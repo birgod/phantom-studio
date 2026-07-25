@@ -1,5 +1,6 @@
 #include "PhTypeRegistry.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhModuleInfo.hpp"
 #include "PhTypeInfo.hpp"
 
 #include <mutex>
@@ -12,6 +13,7 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
+  std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
   mutable std::shared_mutex mutex;
 };
 
@@ -229,6 +231,60 @@ bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
   return getEnumInfoByName(name) != nullptr;
 }
 
+namespace {
+
+// Creates `name` and every ancestor, linking each to its parent. Caller holds
+// the registry lock.
+PhModuleInfo *ensureModule(
+    std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> &modules,
+    std::string_view name) {
+  auto it = modules.find(std::string(name));
+  if (it != modules.end())
+    return it->second.get();
+
+  auto module = std::make_unique<PhModuleInfo>(name);
+  PhModuleInfo *ptr = module.get();
+  modules.emplace(std::string(name), std::move(module));
+
+  if (!name.empty()) {
+    const size_t dot = name.rfind('.');
+    const std::string_view parentName = dot == std::string_view::npos
+                                            ? std::string_view{}
+                                            : name.substr(0, dot);
+    PhModuleInfo *parent = ensureModule(modules, parentName);
+    ptr->setParent(parent);
+    parent->addSubmodule(ptr);
+  }
+  return ptr;
+}
+
+} // namespace
+
+PhModuleInfo *PhTypeRegistry::registerModule(std::string_view name) {
+  auto &registry = getInstance();
+  std::unique_lock lock(registry._impl->mutex);
+  return ensureModule(registry._impl->modules, name);
+}
+
+PhModuleInfo *PhTypeRegistry::getModule(std::string_view name) {
+  auto &registry = getInstance();
+  std::shared_lock lock(registry._impl->mutex);
+  auto it = registry._impl->modules.find(std::string(name));
+  return it != registry._impl->modules.end() ? it->second.get() : nullptr;
+}
+
+PhModuleInfo *PhTypeRegistry::getRootModule() { return registerModule(""); }
+
+std::vector<PhModuleInfo *> PhTypeRegistry::getAllModules() {
+  auto &registry = getInstance();
+  std::shared_lock lock(registry._impl->mutex);
+  std::vector<PhModuleInfo *> result;
+  result.reserve(registry._impl->modules.size());
+  for (const auto &[name, module] : registry._impl->modules)
+    result.push_back(module.get());
+  return result;
+}
+
 void PhTypeRegistry::clear() {
   auto &registry = getInstance();
   std::unique_lock lock(registry._impl->mutex);
@@ -236,4 +292,5 @@ void PhTypeRegistry::clear() {
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();
   registry._impl->typesByName.clear();
+  registry._impl->modules.clear();
 }

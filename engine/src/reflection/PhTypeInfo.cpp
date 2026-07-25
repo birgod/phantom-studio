@@ -47,6 +47,8 @@ struct PhTypeInfo::Impl {
   std::vector<PhMethodInfo> methods;
   std::vector<PhSignalInfo> signals;
   std::vector<PhBaseClassInfo> baseClasses;
+  std::vector<PhConstantInfo> constants;
+  PhStringMap<size_t> constantMap;
   // Name -> position, not name -> pointer: appending to the vectors would
   // invalidate pointers, which used to force a full map rebuild on every single
   // add. Indices stay valid, so registration is linear instead of quadratic.
@@ -312,6 +314,22 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
     return PhCreateResult::fail(std::format(
         "Type '{}' constructor threw an unknown exception", getName()));
   }
+}
+
+void PhTypeInfo::addConstant(PhConstantInfo &&constant) {
+  _impl->constants.push_back(std::move(constant));
+  _impl->constantMap[_impl->constants.back().getName()] =
+      _impl->constants.size() - 1;
+}
+
+PhConstantInfo *PhTypeInfo::getConstant(std::string_view name) const {
+  auto it = _impl->constantMap.find(name);
+  return it != _impl->constantMap.end() ? &_impl->constants[it->second]
+                                        : nullptr;
+}
+
+const std::vector<PhConstantInfo> &PhTypeInfo::getConstants() const {
+  return _impl->constants;
 }
 
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {

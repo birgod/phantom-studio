@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhConstantInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhMetadataHolder.hpp"
 #include "PhMethodInfo.hpp"
@@ -120,6 +121,12 @@ public:
 
   PhVariant create() { return createImpl({}); }
   PhCreateResult tryCreate() { return tryCreateImpl({}); }
+
+  // Class constants (static const members, enum-adjacent values). Same shape as
+  // module constants so bindings surface them identically.
+  void addConstant(PhConstantInfo &&constant);
+  PhConstantInfo *getConstant(std::string_view name) const;
+  const std::vector<PhConstantInfo> &getConstants() const;
 
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);

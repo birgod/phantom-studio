@@ -11,6 +11,7 @@
 
 class PhTypeInfo;
 class PhEnumInfo;
+class PhModuleInfo;
 
 class PH_API PhTypeRegistry {
 private:
@@ -68,6 +69,14 @@ public:
   static std::vector<PhEnumInfo *> getAllEnums();
   static bool isEnumRegistered(const std::type_info *typeInfo);
   static bool isEnumRegistered(std::string_view name);
+
+  // Modules give constants and free functions a home. Names are dot separated
+  // and intermediate modules are created on demand, so registering
+  // "Phantom.Math" also creates "Phantom". The root module has an empty name.
+  static PhModuleInfo *registerModule(std::string_view name);
+  static PhModuleInfo *getModule(std::string_view name);
+  static PhModuleInfo *getRootModule();
+  static std::vector<PhModuleInfo *> getAllModules();
 
   static void clear();
 

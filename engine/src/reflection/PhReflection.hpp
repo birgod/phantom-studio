@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhEnum.hpp"
+#include "PhModule.hpp"
 #include "PhType.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"

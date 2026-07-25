@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhBaseClassInfo.hpp"
+#include "PhCallableBuilder.hpp"
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
@@ -67,36 +68,6 @@ template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
-  template <typename Container> static std::string getContainerTypeName() {
-    if constexpr (requires { typename Container::value_type; }) {
-      using ValueType = typename Container::value_type;
-      if constexpr (std::is_same_v<Container, std::vector<ValueType>>) {
-        return std::format("vector<{}>", PhTypeTraits::typeNameOf<ValueType>());
-      }
-      if constexpr (std::is_same_v<Container, std::list<ValueType>>) {
-        return std::format("list<{}>", PhTypeTraits::typeNameOf<ValueType>());
-      }
-    }
-    return PhTypeTraits::typeNameOf<Container>();
-  }
-
-  template <typename Container> static PhTypeInfo *ensureContainerRegistered() {
-    auto *containerType = PhTypeRegistry::getType<Container>();
-    if (!containerType) {
-      containerType = PhTypeRegistry::registerType<Container>(
-          getContainerTypeName<Container>());
-
-      if constexpr (SequentialContainer<Container>) {
-        containerType->setContainerInfo(
-            PhContainerInfo::createSequential<Container>());
-      } else if constexpr (AssociativeContainer<Container>) {
-        containerType->setContainerInfo(
-            PhContainerInfo::createAssociative<Container>());
-      }
-    }
-    return containerType;
-  }
-
   // Resolve and register the PhTypeInfo for a property type.
   template <typename PropType> static PhTypeInfo *resolvePropType() {
     using D = std::decay_t<PropType>;
@@ -107,7 +78,7 @@ private:
         info = PhTypeRegistry::registerType<E>(PhTypeTraits::typeNameOf<E>());
       return info;
     } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      return ensureContainerRegistered<D>();
+      return PhReflectionDetail::ensureContainerRegistered<D>();
     } else if constexpr (std::is_enum_v<D>) {
       auto *info = PhTypeRegistry::getType<D>();
       if (!info)
@@ -250,91 +221,11 @@ private:
     }
   }
 
-  // Register container types for method parameters/return.
-  template <typename... Args> static void registerContainerArgs() {
-    (
-        []() {
-          using D = std::decay_t<Args>;
-          if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-            ensureContainerRegistered<D>();
-          }
-        }(),
-        ...);
-  }
-
-  template <typename Arg> static PhParameterInfo makeParameterInfo() {
-    PhParameterInfo info;
-    info.setType(
-        &typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Arg>>));
-    return info;
-  }
-
-  template <typename... Args>
-  static std::vector<PhParameterInfo> makeParameterInfos() {
-    std::vector<PhParameterInfo> parameters;
-    parameters.reserve(sizeof...(Args));
-    (parameters.push_back(makeParameterInfo<Args>()), ...);
-    return parameters;
-  }
-
-  template <typename TargetType>
-  static decltype(auto) getArgumentFromVariant(const PhVariant &v) {
-    using DecayedType = std::decay_t<TargetType>;
-
-    if constexpr (std::is_same_v<DecayedType, PhVariant>) {
-      return (const PhVariant &)v;
-    } else if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
-      using ContainedType = typename DecayedType::element_type;
-      return v.template getAs<ContainedType>();
-    } else if constexpr (std::is_pointer_v<DecayedType>) {
-      return v.template getValue<TargetType>();
-    } else if constexpr (SequentialContainer<DecayedType> ||
-                         AssociativeContainer<DecayedType>) {
-      auto ptr = v.getAs<DecayedType>();
-      if (!ptr) {
-        static DecayedType empty;
-        return (const DecayedType &)empty;
-      }
-      return (const DecayedType &)*ptr;
-    } else if constexpr (!PhVariantBasicType<DecayedType> &&
-                         std::is_class_v<DecayedType>) {
-      auto ptr = v.getAs<DecayedType>();
-      if (!ptr) {
-        throw std::runtime_error(
-            std::format("Failed to get object of type '{}' from PhVariant.",
-                        PhTypeTraits::typeNameOf<DecayedType>()));
-      }
-      return *ptr;
-    } else {
-      return v.template getValue<DecayedType>();
-    }
-  }
-
-  template <typename ResultType>
-  static PhVariant resultToVariant(ResultType &&result) {
-    using D = std::decay_t<ResultType>;
-    if constexpr (std::is_void_v<D>) {
-      return PhVariant();
-    } else if constexpr (std::is_same_v<D, PhVariant>) {
-      return std::forward<ResultType>(result);
-    } else if constexpr (std::is_pointer_v<D>) {
-      return PhVariant(std::forward<ResultType>(result));
-    } else if constexpr (PhTypeTraits::SmartPointer<D>) {
-      return PhVariant(std::forward<ResultType>(result));
-    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));
-    } else if constexpr (PhVariantBasicType<D>) {
-      return PhVariant(std::forward<ResultType>(result));
-    } else {
-      return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));
-    }
-  }
-
   template <typename... Args, size_t... Is>
   static PhVariant constructHelper(PhVariant *args,
                                    std::index_sequence<Is...>) {
-    return PhVariant(
-        std::make_shared<T>(getArgumentFromVariant<Args>(args[Is])...));
+    return PhVariant(std::make_shared<T>(
+        PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
   }
 
   // Unified invoke helper — IsConst selects const T* vs T*.
@@ -344,11 +235,12 @@ private:
     using ObjPtr = std::conditional_t<IsConst, const T *, T *>;
     if constexpr (std::is_void_v<RetType>) {
       (static_cast<ObjPtr>(obj)->*method)(
-          getArgumentFromVariant<Args>(args[Is])...);
+          PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
-      return resultToVariant((static_cast<ObjPtr>(obj)->*method)(
-          getArgumentFromVariant<Args>(args[Is])...));
+      return PhReflectionDetail::resultToVariant(
+          (static_cast<ObjPtr>(obj)->*method)(
+              PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
     }
   }
 
@@ -414,7 +306,7 @@ public:
   template <typename... Args> PhType &constructor() {
     PhConstructorInfo ctorInfo;
 
-    ctorInfo.setParameters(makeParameterInfos<Args...>());
+    ctorInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
 
     ctorInfo.setConstruct([](PhVariant *args, size_t) -> PhVariant {
       if constexpr (sizeof...(Args) == 0) {
@@ -613,9 +505,9 @@ public:
   PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      ensureContainerRegistered<D>();
+      PhReflectionDetail::ensureContainerRegistered<D>();
     }
-    registerContainerArgs<Args...>();
+    PhReflectionDetail::registerContainerArgs<Args...>();
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
@@ -624,7 +516,7 @@ public:
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
 
-    methodInfo.setParameters(makeParameterInfos<Args...>());
+    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
 
     methodInfo.setInvoke(
         [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -642,9 +534,9 @@ public:
                  RetType (T::*methodPtr)(Args...) const) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      ensureContainerRegistered<D>();
+      PhReflectionDetail::ensureContainerRegistered<D>();
     }
-    registerContainerArgs<Args...>();
+    PhReflectionDetail::registerContainerArgs<Args...>();
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
@@ -653,7 +545,7 @@ public:
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
 
-    methodInfo.setParameters(makeParameterInfos<Args...>());
+    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
 
     methodInfo.setInvoke(
         [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -670,9 +562,9 @@ public:
   PhType &static_method(std::string_view name, RetType (*funcPtr)(Args...)) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      ensureContainerRegistered<D>();
+      PhReflectionDetail::ensureContainerRegistered<D>();
     }
-    registerContainerArgs<Args...>();
+    PhReflectionDetail::registerContainerArgs<Args...>();
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
@@ -681,29 +573,30 @@ public:
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
 
-    methodInfo.setParameters(makeParameterInfos<Args...>());
+    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
 
-    methodInfo.setInvoke(
-        [funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
-          if constexpr (sizeof...(Args) == 0) {
-            if constexpr (std::is_void_v<RetType>) {
-              funcPtr();
-              return PhVariant();
-            } else {
-              return resultToVariant(funcPtr());
-            }
+    methodInfo.setInvoke([funcPtr](void *, PhVariant *args,
+                                   size_t) -> PhVariant {
+      if constexpr (sizeof...(Args) == 0) {
+        if constexpr (std::is_void_v<RetType>) {
+          funcPtr();
+          return PhVariant();
+        } else {
+          return PhReflectionDetail::resultToVariant(funcPtr());
+        }
+      } else {
+        return [&]<size_t... Is>(std::index_sequence<Is...>) {
+          if constexpr (std::is_void_v<RetType>) {
+            funcPtr(
+                PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...);
+            return PhVariant();
           } else {
-            return [&]<size_t... Is>(std::index_sequence<Is...>) {
-              if constexpr (std::is_void_v<RetType>) {
-                funcPtr(getArgumentFromVariant<Args>(args[Is])...);
-                return PhVariant();
-              } else {
-                return resultToVariant(
-                    funcPtr(getArgumentFromVariant<Args>(args[Is])...));
-              }
-            }(std::index_sequence_for<Args...>{});
+            return PhReflectionDetail::resultToVariant(funcPtr(
+                PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
           }
-        });
+        }(std::index_sequence_for<Args...>{});
+      }
+    });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
@@ -744,6 +637,15 @@ public:
         return PhVariant(funcPtr());
       }
     });
+    return *this;
+  }
+
+  // constant() -- a value that belongs to the type rather than an instance.
+  template <typename ValueType>
+  PhType &constant(std::string_view name, ValueType value) {
+    using D = std::decay_t<ValueType>;
+    _typeInfo->addConstant(
+        PhConstantInfo(name, PhVariant(value), resolvePropType<D>()));
     return *this;
   }
 

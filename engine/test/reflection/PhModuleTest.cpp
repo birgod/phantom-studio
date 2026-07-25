@@ -1,0 +1,197 @@
+#include <PhMath.hpp>
+#include <PhModuleInfo.hpp>
+#include <PhReflection.hpp>
+#include <gtest/gtest.h>
+#include <string>
+
+namespace {
+
+int addInts(int a, int b) { return a + b; }
+std::string repeatText(const std::string &text, int times) {
+  std::string result;
+  for (int i = 0; i < times; ++i)
+    result += text;
+  return result;
+}
+void noReturn(int) {}
+
+enum class ModuleColor { Red, Green };
+
+struct ModuleWidget {
+  int size = 0;
+};
+
+} // namespace
+
+PH_REGISTRATION {
+  PhType<ModuleWidget>("ModuleWidget")
+      .constructor<>()
+      .property("size", &ModuleWidget::size)
+      .constant("MaxSize", 4096)
+      .constant("DefaultLabel", std::string("widget"));
+
+  PhEnum<ModuleColor>("ModuleColor")
+      .value("Red", ModuleColor::Red)
+      .value("Green", ModuleColor::Green)
+      .value_meta("label", "Leaf green");
+
+  PhModule("Test.Sub")
+      .module_meta("doc", "module fixture")
+      .constant("Answer", 42)
+      .meta("unit", "count")
+      .constant("Ratio", 0.5)
+      .function("addInts", &addInts)
+      .params({"a", "b"})
+      .function("repeatText", &repeatText)
+      .params({"text", "times"})
+      .defaults({2})
+      .function("noReturn", &noReturn)
+      .type<ModuleWidget>();
+}
+
+TEST(PhModuleTest, RegistersAndNests) {
+  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  ASSERT_NE(module, nullptr);
+  EXPECT_EQ(module->getName(), "Test.Sub");
+  EXPECT_EQ(module->getShortName(), "Sub");
+
+  PhModuleInfo *parent = module->getParent();
+  ASSERT_NE(parent, nullptr);
+  EXPECT_EQ(parent->getName(), "Test");
+  EXPECT_EQ(parent->getSubmodules().size(), 1u);
+  EXPECT_EQ(parent->getSubmodules()[0], module);
+
+  // The intermediate module is chained up to the root.
+  ASSERT_NE(parent->getParent(), nullptr);
+  EXPECT_EQ(parent->getParent(), PhTypeRegistry::getRootModule());
+  EXPECT_TRUE(PhTypeRegistry::getRootModule()->getName().empty());
+}
+
+TEST(PhModuleTest, ReRegistrationExtendsSameModule) {
+  PhModuleInfo *first = PhModule("Test.Sub").getModuleInfo();
+  EXPECT_EQ(first, PhTypeRegistry::getModule("Test.Sub"));
+}
+
+TEST(PhModuleTest, Constants) {
+  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  ASSERT_NE(module, nullptr);
+  EXPECT_EQ(module->getConstants().size(), 2u);
+
+  const PhConstantInfo *answer = module->getConstant("Answer");
+  ASSERT_NE(answer, nullptr);
+  EXPECT_EQ(answer->getValue().toInteger(), 42);
+  ASSERT_NE(answer->getType(), nullptr);
+  EXPECT_EQ(answer->getType()->getKind(), PhTypeKind::Primitive);
+  EXPECT_EQ(answer->getMetadata("unit").toString(), "count");
+
+  const PhConstantInfo *ratio = module->getConstant("Ratio");
+  ASSERT_NE(ratio, nullptr);
+  EXPECT_DOUBLE_EQ(ratio->getValue().toReal(), 0.5);
+
+  EXPECT_EQ(module->getConstant("Missing"), nullptr);
+  EXPECT_EQ(module->getMetadata("doc").toString(), "module fixture");
+}
+
+TEST(PhModuleTest, CallsFreeFunctions) {
+  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  ASSERT_NE(module, nullptr);
+
+  PhMethodInfo *add = module->getFunction("addInts");
+  ASSERT_NE(add, nullptr);
+  // Free functions are static methods: no object, and every binding layer can
+  // reuse its method path.
+  EXPECT_TRUE(add->isStatic());
+  EXPECT_EQ(add->getParameterCount(), 2u);
+  EXPECT_EQ(add->getParameters()[0].getName(), "a");
+
+  const std::vector<PhVariant> args = {PhVariant(2), PhVariant(3)};
+  PhInvokeResult result = add->tryCall(nullptr, args);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_EQ(result.value.toInteger(), 5);
+}
+
+TEST(PhModuleTest, FreeFunctionDefaultsAndVoid) {
+  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  ASSERT_NE(module, nullptr);
+
+  PhMethodInfo *repeat = module->getFunction("repeatText");
+  ASSERT_NE(repeat, nullptr);
+  EXPECT_EQ(repeat->getRequiredParameterCount(), 1u);
+
+  const std::vector<PhVariant> withDefault = {PhVariant(std::string("ab"))};
+  PhInvokeResult defaulted = repeat->tryCall(nullptr, withDefault);
+  ASSERT_TRUE(defaulted.success) << defaulted.diagnostic;
+  EXPECT_EQ(defaulted.value.toString(), "abab");
+
+  const std::vector<PhVariant> explicitArgs = {PhVariant(std::string("x")),
+                                               PhVariant(3)};
+  PhInvokeResult explicitCall = repeat->tryCall(nullptr, explicitArgs);
+  ASSERT_TRUE(explicitCall.success) << explicitCall.diagnostic;
+  EXPECT_EQ(explicitCall.value.toString(), "xxx");
+
+  PhMethodInfo *voidFn = module->getFunction("noReturn");
+  ASSERT_NE(voidFn, nullptr);
+  const std::vector<PhVariant> voidArgs = {PhVariant(1)};
+  EXPECT_TRUE(voidFn->tryCall(nullptr, voidArgs).success);
+}
+
+TEST(PhModuleTest, WrongArgumentCountFails) {
+  PhMethodInfo *add =
+      PhTypeRegistry::getModule("Test.Sub")->getFunction("addInts");
+  ASSERT_NE(add, nullptr);
+  const std::vector<PhVariant> tooFew = {PhVariant(1)};
+  PhInvokeResult result = add->tryCall(nullptr, tooFew);
+  EXPECT_FALSE(result.success);
+  EXPECT_FALSE(result.diagnostic.empty());
+}
+
+TEST(PhModuleTest, TypeMembership) {
+  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  ASSERT_NE(module, nullptr);
+  ASSERT_EQ(module->getTypes().size(), 1u);
+  EXPECT_EQ(module->getTypes()[0], PhTypeRegistry::getType<ModuleWidget>());
+}
+
+TEST(PhModuleTest, ClassConstants) {
+  PhTypeInfo *type = PhTypeRegistry::getType<ModuleWidget>();
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getConstants().size(), 2u);
+
+  const PhConstantInfo *maxSize = type->getConstant("MaxSize");
+  ASSERT_NE(maxSize, nullptr);
+  EXPECT_EQ(maxSize->getValue().toInteger(), 4096);
+
+  const PhConstantInfo *label = type->getConstant("DefaultLabel");
+  ASSERT_NE(label, nullptr);
+  EXPECT_EQ(label->getValue().toString(), "widget");
+
+  EXPECT_EQ(type->getConstant("Nope"), nullptr);
+}
+
+TEST(PhModuleTest, EnumValueMetadata) {
+  PhEnumInfo *enumInfo = PhTypeRegistry::getEnumInfoByName("ModuleColor");
+  ASSERT_NE(enumInfo, nullptr);
+  ASSERT_EQ(enumInfo->getValues().size(), 2u);
+  EXPECT_EQ(enumInfo->getValues()[1].getName(), "Green");
+  EXPECT_EQ(enumInfo->getValues()[1].getMetadata("label").toString(),
+            "Leaf green");
+  EXPECT_FALSE(enumInfo->getValues()[0].getMetadata("label").isValid());
+}
+
+// The engine's own math module, proving the facility carries real declarations
+// rather than only test fixtures.
+TEST(PhModuleTest, EngineMathModule) {
+  PhModuleInfo *math = PhTypeRegistry::getModule("Phantom.Math");
+  ASSERT_NE(math, nullptr);
+
+  const PhConstantInfo *pi = math->getConstant("PI");
+  ASSERT_NE(pi, nullptr);
+  EXPECT_DOUBLE_EQ(pi->getValue().toReal(), PH_PI_D);
+
+  PhMethodInfo *deg2radFn = math->getFunction("deg2rad");
+  ASSERT_NE(deg2radFn, nullptr);
+  const std::vector<PhVariant> args = {PhVariant(180.0)};
+  PhInvokeResult result = deg2radFn->tryCall(nullptr, args);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_DOUBLE_EQ(result.value.toReal(), PH_PI_D);
+}
