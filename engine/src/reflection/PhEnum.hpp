@@ -9,13 +9,21 @@ template <typename E>
 class PhEnum {
 private:
   PhEnumInfo *_enumInfo;
+  PhEnumValueInfo *_lastValue = nullptr;
 
 public:
   explicit PhEnum(std::string_view name)
       : _enumInfo(PhTypeRegistry::registerEnum<E>(name)) {}
 
   PhEnum &value(std::string_view name, E val) {
-    _enumInfo->addValue(name, static_cast<int64_t>(val));
+    _lastValue = &_enumInfo->addValue(name, static_cast<int64_t>(val));
+    return *this;
+  }
+
+  // Annotates the enumerator declared by the preceding value().
+  PhEnum &value_meta(std::string_view key, PhVariant meta) {
+    if (_lastValue)
+      _lastValue->addMetadata(key, std::move(meta));
     return *this;
   }
 

@@ -304,9 +304,10 @@ std::string reflectedTypeName(const std::type_info *type) {
 Json enumJson(const PhEnumInfo &enumInfo) {
   Json values = Json::object();
   Json valueList = Json::array();
-  for (const auto &[name, value] : enumInfo.getValues()) {
-    values[name] = value;
-    valueList.push_back({{"name", name}, {"value", value}});
+  for (const auto &enumValue : enumInfo.getValues()) {
+    const std::string &name = enumValue.getName();
+    values[name] = enumValue.getValue();
+    valueList.push_back({{"name", name}, {"value", enumValue.getValue()}});
   }
   return Json{{"name", enumInfo.getName()},
               {"flags", enumInfo.isFlags()},

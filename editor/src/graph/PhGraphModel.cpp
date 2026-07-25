@@ -1091,8 +1091,8 @@ QVariantList nodeParams(PhGraphNode *node,
       pm["kind"] = "enum";
       pm["value"] = static_cast<int>(v.toInteger());
       QVariantList options;
-      for (const auto &[label, _] : enumInfo->getValues())
-        options.append(QString::fromStdString(label));
+      for (const auto &enumValue : enumInfo->getValues())
+        options.append(QString::fromStdString(enumValue.getName()));
       pm["options"] = options;
     } else if (v.isInteger()) {
       pm["kind"] = "number";

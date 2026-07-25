@@ -12,14 +12,9 @@ struct PhEnumInfo::Impl {
   bool isFlags = false;
   PhTypeInfo *parentType = nullptr;
 
-  struct EnumValue {
-    std::string name;
-    int64_t value;
-  };
-
-  std::vector<EnumValue> values;
+  std::vector<PhEnumValueInfo> values;
   std::unordered_map<int64_t, size_t> valueToIndex;
-  std::unordered_map<std::string, int64_t> nameToValue;
+  PhStringMap<int64_t> nameToValue;
 
   std::string toFlagsString(int64_t flags) const;
   int64_t parseFlagsString(std::string_view str) const;
@@ -38,10 +33,18 @@ PhEnumInfo::~PhEnumInfo() = default;
 PhEnumInfo::PhEnumInfo(PhEnumInfo &&) noexcept = default;
 PhEnumInfo &PhEnumInfo::operator=(PhEnumInfo &&) noexcept = default;
 
-void PhEnumInfo::addValue(std::string_view name, int64_t value) {
-  _impl->values.push_back({std::string(name), value});
+PhEnumValueInfo::PhEnumValueInfo(std::string_view name, int64_t value)
+    : _name(name), _value(value) {}
+
+const std::string &PhEnumValueInfo::getName() const { return _name; }
+
+int64_t PhEnumValueInfo::getValue() const { return _value; }
+
+PhEnumValueInfo &PhEnumInfo::addValue(std::string_view name, int64_t value) {
+  _impl->values.emplace_back(name, value);
   _impl->valueToIndex[value] = _impl->values.size() - 1;
   _impl->nameToValue[std::string(name)] = value;
+  return _impl->values.back();
 }
 
 std::string PhEnumInfo::toString(int64_t value) const {
@@ -51,7 +54,7 @@ std::string PhEnumInfo::toString(int64_t value) const {
 
   auto it = _impl->valueToIndex.find(value);
   if (it != _impl->valueToIndex.end()) {
-    return _impl->values[it->second].name;
+    return _impl->values[it->second].getName();
   }
   return std::to_string(value);
 }
@@ -61,7 +64,7 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
     return _impl->parseFlagsString(str);
   }
 
-  auto it = _impl->nameToValue.find(std::string(str));
+  auto it = _impl->nameToValue.find(str);
   if (it != _impl->nameToValue.end()) {
     return it->second;
   }
@@ -77,7 +80,7 @@ bool PhEnumInfo::isValid(int64_t value) const {
   if (_impl->isFlags) {
     int64_t allFlags = 0;
     for (const auto &ev : _impl->values) {
-      allFlags |= ev.value;
+      allFlags |= ev.getValue();
     }
     return (value & ~allFlags) == 0;
   }
@@ -117,19 +120,15 @@ int64_t PhEnumInfo::fromVariant(const PhVariant &var) const {
   return var.toInteger();
 }
 
-std::vector<std::pair<std::string, int64_t>> PhEnumInfo::getValues() const {
-  std::vector<std::pair<std::string, int64_t>> result;
-  for (const auto &v : _impl->values) {
-    result.emplace_back(v.name, v.value);
-  }
-  return result;
+const std::vector<PhEnumValueInfo> &PhEnumInfo::getValues() const {
+  return _impl->values;
 }
 
 std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (flags == 0) {
     auto it = valueToIndex.find(0);
     if (it != valueToIndex.end()) {
-      return values[it->second].name;
+      return values[it->second].getName();
     }
     return "0";
   }
@@ -138,8 +137,8 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   std::vector<std::pair<std::string, int64_t>> sortedValues;
 
   for (const auto &ev : values) {
-    if (ev.value != 0) {
-      sortedValues.push_back({ev.name, ev.value});
+    if (ev.getValue() != 0) {
+      sortedValues.push_back({ev.getName(), ev.getValue()});
     }
   }
   std::ranges::sort(sortedValues, [](const auto &a, const auto &b) {
@@ -161,7 +160,7 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (remainingFlags == 0 && names.empty()) {
     auto it = valueToIndex.find(flags);
     if (it != valueToIndex.end()) {
-      return values[it->second].name;
+      return values[it->second].getName();
     }
   }
 
@@ -194,8 +193,7 @@ int64_t PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
       continue;
     token = token.substr(s, e - s + 1);
 
-    if (auto it = nameToValue.find(std::string(token));
-        it != nameToValue.end()) {
+    if (auto it = nameToValue.find(token); it != nameToValue.end()) {
       result |= it->second;
     } else {
       try {

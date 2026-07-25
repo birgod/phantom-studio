@@ -1,17 +1,32 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMetadataHolder.hpp"
 #include "PhVariant.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <typeinfo>
-#include <utility>
 #include <vector>
 
 class PhTypeInfo;
 
-class PH_API PhEnumInfo {
+// One declared enumerator. Carries metadata so bindings and the editor can be
+// told a display label, an icon or a deprecation without a side table.
+class PH_API PhEnumValueInfo : public PhMetadataHolder {
+public:
+  PhEnumValueInfo(std::string_view name, int64_t value);
+
+  const std::string &getName() const;
+  int64_t getValue() const;
+
+private:
+  std::string _name;
+  int64_t _value = 0;
+};
+
+class PH_API PhEnumInfo : public PhMetadataHolder {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -26,7 +41,7 @@ public:
   PhEnumInfo(PhEnumInfo &&) noexcept;
   PhEnumInfo &operator=(PhEnumInfo &&) noexcept;
 
-  void addValue(std::string_view name, int64_t value);
+  PhEnumValueInfo &addValue(std::string_view name, int64_t value);
 
   std::string toString(int64_t value) const;
   int64_t fromString(std::string_view str) const;
@@ -47,5 +62,5 @@ public:
   PhVariant toVariant(int64_t value) const;
   int64_t fromVariant(const PhVariant &var) const;
 
-  std::vector<std::pair<std::string, int64_t>> getValues() const;
+  const std::vector<PhEnumValueInfo> &getValues() const;
 };

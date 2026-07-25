@@ -2690,10 +2690,10 @@ QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
     return values;
   }
 
-  for (const auto &[name, value] : enumInfo->getValues()) {
+  for (const auto &enumValue : enumInfo->getValues()) {
     QVariantMap entry;
-    entry["name"] = QString::fromStdString(name);
-    entry["value"] = static_cast<qlonglong>(value);
+    entry["name"] = QString::fromStdString(enumValue.getName());
+    entry["value"] = static_cast<qlonglong>(enumValue.getValue());
     values.append(entry);
   }
   return values;

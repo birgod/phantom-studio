@@ -337,9 +337,21 @@ private:
     }
   }
 
+  // The method or constructor most recently declared on this builder -- what
+  // the trailing parameter_names() / parameter_meta() / defaults() modifiers
+  // apply to. One lookup for both kinds, now that they share PhCallableInfo.
+  PhCallableInfo *lastCallable() const {
+    if (size_t count = _typeInfo->getMethodCount(); count > 0)
+      return _typeInfo->getMethodAt(count - 1);
+    if (size_t count = _typeInfo->getConstructorCount(); count > 0)
+      return _typeInfo->getConstructorAt(count - 1);
+    return nullptr;
+  }
+
   template <typename E> class EnumBuilder {
     PhType &_parent;
     PhEnumInfo *_enumInfo;
+    PhEnumValueInfo *_lastValue = nullptr;
 
   public:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
@@ -348,7 +360,14 @@ private:
     }
 
     EnumBuilder &value(std::string_view name, E val) {
-      _enumInfo->addValue(name, static_cast<int64_t>(val));
+      _lastValue = &_enumInfo->addValue(name, static_cast<int64_t>(val));
+      return *this;
+    }
+
+    // Annotates the enumerator declared by the preceding value().
+    EnumBuilder &value_meta(std::string_view key, PhVariant meta) {
+      if (_lastValue)
+        _lastValue->addMetadata(key, std::move(meta));
       return *this;
     }
 
@@ -764,9 +783,7 @@ public:
   }
 
   PhType &parameter_names(std::initializer_list<std::string_view> names) {
-    auto applyNames = [names](auto *callable) {
-      if (!callable)
-        return;
+    if (auto *callable = lastCallable()) {
       auto parameters = callable->getParameters();
       size_t index = 0;
       for (std::string_view name : names) {
@@ -776,103 +793,40 @@ public:
         ++index;
       }
       callable->setParameters(std::move(parameters));
-    };
-
-    if (_typeInfo->getMethodCount() > 0) {
-      applyNames(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
-      return *this;
-    }
-    if (_typeInfo->getConstructorCount() > 0) {
-      applyNames(
-          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
     }
     return *this;
   }
 
   PhType &parameter_meta(size_t index, std::string_view key, PhVariant value) {
-    std::string keyName(key);
-    auto applyMetadata = [index, keyName, value](auto *callable) {
-      if (!callable)
-        return;
+    if (auto *callable = lastCallable()) {
       auto parameters = callable->getParameters();
-      if (index >= parameters.size())
-        return;
-      parameters[index].addMetadata(keyName, value);
-      callable->setParameters(std::move(parameters));
-    };
-
-    if (_typeInfo->getMethodCount() > 0) {
-      applyMetadata(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
-      return *this;
-    }
-    if (_typeInfo->getConstructorCount() > 0) {
-      applyMetadata(
-          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
+      if (index < parameters.size()) {
+        parameters[index].addMetadata(key, std::move(value));
+        callable->setParameters(std::move(parameters));
+      }
     }
     return *this;
   }
 
   PhType &parameter_meta(std::string_view name, std::string_view key,
                          PhVariant value) {
-    std::string parameterName(name);
-    std::string keyName(key);
-    auto applyMetadata = [parameterName, keyName, value](auto *callable) {
-      if (!callable)
-        return;
+    if (auto *callable = lastCallable()) {
       auto parameters = callable->getParameters();
       for (auto &parameter : parameters) {
-        if (parameter.getName() == parameterName) {
-          parameter.addMetadata(keyName, value);
+        if (parameter.getName() == name) {
+          parameter.addMetadata(key, std::move(value));
           callable->setParameters(std::move(parameters));
-          return;
+          break;
         }
       }
-    };
-
-    if (_typeInfo->getMethodCount() > 0) {
-      applyMetadata(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
-      return *this;
-    }
-    if (_typeInfo->getConstructorCount() > 0) {
-      applyMetadata(
-          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
     }
     return *this;
   }
 
   // Set default arguments on the last registered method or constructor.
   PhType &defaults(std::initializer_list<PhVariant> defaults) {
-#ifdef PH_PLATFORM_WINDOWS
-    if (_typeInfo->getMethodCount() > 0) {
-      PhMethodInfo *lastMethod =
-          _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
-      if (lastMethod) {
-        lastMethod->setDefaultArguments(defaults);
-        return *this;
-      }
-    }
-    if (_typeInfo->getConstructorCount() > 0) {
-      PhConstructorInfo *lastCtor =
-          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1);
-      if (lastCtor) {
-        lastCtor->setDefaultArguments(defaults);
-        return *this;
-      }
-    }
-#else
-    auto methods = _typeInfo->getMethods();
-    if (!methods.empty()) {
-      auto &lastMethod = const_cast<PhMethodInfo &>(methods.back());
-      lastMethod.setDefaultArguments(defaults);
-      return *this;
-    }
-    auto constructors = _typeInfo->getConstructors();
-    if (!constructors.empty()) {
-      auto &lastCtor = const_cast<PhConstructorInfo &>(constructors.back());
-      lastCtor.setDefaultArguments(defaults);
-      return *this;
-    }
-#endif
+    if (auto *callable = lastCallable())
+      callable->setDefaultArguments(defaults);
     return *this;
   }
 

@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhMetadataHolder.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhSignalInfo.hpp"
@@ -36,7 +37,7 @@ concept PhVariantContainer = requires(T t) {
   requires std::convertible_to<std::ranges::range_value_t<T>, PhVariant>;
 };
 
-class PH_API PhTypeInfo {
+class PH_API PhTypeInfo : public PhMetadataHolder {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -80,9 +81,7 @@ public:
   const PhConstructorInfo *getConstructorAt(size_t index) const;
   PhConstructorInfo *getConstructorAt(size_t index);
   PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
-#ifndef PH_PLATFORM_WINDOWS
-  std::span<const PhConstructorInfo> getConstructors() const;
-#endif
+  const std::vector<PhConstructorInfo> &getConstructors() const;
 
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
   PhVariant getInstance() const;
@@ -133,9 +132,7 @@ public:
   size_t getPropertyCount() const;
   const PhPropertyInfo *getPropertyAt(size_t index) const;
   PhPropertyInfo *getPropertyAt(size_t index);
-#ifndef PH_PLATFORM_WINDOWS
-  std::span<const PhPropertyInfo> getProperties() const;
-#endif
+  const std::vector<PhPropertyInfo> &getProperties() const;
 
   PhVariant getPropertyValue(void *obj, std::string_view name);
   PhPropertyResult tryGetPropertyValue(void *obj, std::string_view name);
@@ -164,9 +161,7 @@ public:
   size_t getMethodCount() const;
   const PhMethodInfo *getMethodAt(size_t index) const;
   PhMethodInfo *getMethodAt(size_t index);
-#ifndef PH_PLATFORM_WINDOWS
-  std::span<const PhMethodInfo> getMethods() const;
-#endif
+  const std::vector<PhMethodInfo> &getMethods() const;
 
   PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
                            std::span<const PhVariant> args);
@@ -178,9 +173,7 @@ public:
   size_t getSignalCount() const;
   const PhSignalInfo *getSignalAt(size_t index) const;
   PhSignalInfo *getSignalAt(size_t index);
-#ifndef PH_PLATFORM_WINDOWS
-  std::span<const PhSignalInfo> getSignals() const;
-#endif
+  const std::vector<PhSignalInfo> &getSignals() const;
 
   template <PhVariantContainer Container>
   PhVariant invoke(std::string_view methodName, void *obj,
@@ -222,15 +215,8 @@ public:
   size_t getBaseClassCount() const;
   const PhBaseClassInfo *getBaseClassAt(size_t index) const;
   PhBaseClassInfo *getBaseClassAt(size_t index);
-#ifndef PH_PLATFORM_WINDOWS
-  std::span<const PhBaseClassInfo> getBaseClasses() const;
-#endif
+  const std::vector<PhBaseClassInfo> &getBaseClasses() const;
 
   bool isDerivedFrom(const PhTypeInfo *base) const;
   void *castTo(void *obj, const PhTypeInfo *targetType) const;
-
-  void addMetadata(std::string_view key, PhVariant value);
-  PhVariant getMetadata(std::string_view key) const;
-  bool hasMetadata(std::string_view key) const;
-  const std::unordered_map<std::string, PhVariant> &getAllMetadata() const;
 };

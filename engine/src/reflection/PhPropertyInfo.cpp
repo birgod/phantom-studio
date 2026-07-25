@@ -21,7 +21,6 @@ struct PhPropertyInfo::Impl {
   PhTypeInfo *type = nullptr;
   std::function<PhVariant(void *)> getter;
   std::function<void(void *, const PhVariant &)> setter;
-  std::unordered_map<std::string, PhVariant> metadata;
 };
 
 PhPropertyResult PhPropertyResult::ok(PhVariant value) {
@@ -42,10 +41,11 @@ PhPropertyInfo::PhPropertyInfo() : _impl(std::make_unique<Impl>()) {}
 PhPropertyInfo::~PhPropertyInfo() = default;
 
 PhPropertyInfo::PhPropertyInfo(const PhPropertyInfo &other)
-    : _impl(std::make_unique<Impl>(*other._impl)) {}
+    : PhMetadataHolder(other), _impl(std::make_unique<Impl>(*other._impl)) {}
 
 PhPropertyInfo &PhPropertyInfo::operator=(const PhPropertyInfo &other) {
   if (this != &other) {
+    PhMetadataHolder::operator=(other);
     _impl = std::make_unique<Impl>(*other._impl);
   }
   return *this;
@@ -143,27 +143,6 @@ void PhPropertyInfo::setSetter(
 }
 
 bool PhPropertyInfo::isReadOnly() const { return !_impl->setter; }
-
-void PhPropertyInfo::addMetadata(std::string_view key, const PhVariant &value) {
-  _impl->metadata[std::string(key)] = value;
-}
-
-PhVariant PhPropertyInfo::getMetadata(std::string_view key) const {
-  auto it = _impl->metadata.find(std::string(key));
-  return it != _impl->metadata.end() ? it->second : PhVariant();
-}
-
-bool PhPropertyInfo::hasMetadata(std::string_view key) const {
-  return _impl->metadata.count(std::string(key)) > 0;
-}
-
-std::vector<std::string> PhPropertyInfo::getMetadataKeys() const {
-  std::vector<std::string> keys;
-  keys.reserve(_impl->metadata.size());
-  for (const auto &[k, _] : _impl->metadata)
-    keys.push_back(k);
-  return keys;
-}
 
 PH_REGISTRATION {
   PhType<PhPropertyResult>("PhPropertyResult")

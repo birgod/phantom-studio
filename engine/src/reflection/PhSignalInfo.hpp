@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMetadataHolder.hpp"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -8,7 +9,7 @@
 #include <string_view>
 #include <typeinfo>
 
-class PH_API PhSignalInfo {
+class PH_API PhSignalInfo : public PhMetadataHolder {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -28,7 +29,8 @@ public:
   const std::type_info *getEventType() const;
   void setEventType(const std::type_info *type);
 
-  // connect: object ptr + type-erased callback (const void* = &Event) → ConnectionId
+  // connect: object ptr + type-erased callback (const void* = &Event) →
+  // ConnectionId
   void setConnect(
       std::function<uint64_t(void *, std::function<void(const void *)>)> fn);
 

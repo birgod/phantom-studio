@@ -11,11 +11,13 @@ PhSignalInfo::PhSignalInfo() : _impl(std::make_unique<Impl>()) {}
 PhSignalInfo::~PhSignalInfo() = default;
 
 PhSignalInfo::PhSignalInfo(const PhSignalInfo &other)
-    : _impl(std::make_unique<Impl>(*other._impl)) {}
+    : PhMetadataHolder(other), _impl(std::make_unique<Impl>(*other._impl)) {}
 
 PhSignalInfo &PhSignalInfo::operator=(const PhSignalInfo &other) {
-  if (this != &other)
+  if (this != &other) {
+    PhMetadataHolder::operator=(other);
     *_impl = *other._impl;
+  }
   return *this;
 }
 
@@ -41,8 +43,9 @@ void PhSignalInfo::setDisconnect(std::function<void(void *, uint64_t)> fn) {
   _impl->disconnectFn = std::move(fn);
 }
 
-uint64_t PhSignalInfo::connect(void *object,
-                               std::function<void(const void *)> callback) const {
+uint64_t
+PhSignalInfo::connect(void *object,
+                      std::function<void(const void *)> callback) const {
   if (!_impl->connectFn)
     return 0;
   return _impl->connectFn(object, std::move(callback));

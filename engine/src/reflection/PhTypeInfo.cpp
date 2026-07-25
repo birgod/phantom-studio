@@ -47,21 +47,15 @@ struct PhTypeInfo::Impl {
   std::vector<PhMethodInfo> methods;
   std::vector<PhSignalInfo> signals;
   std::vector<PhBaseClassInfo> baseClasses;
-  std::unordered_map<std::string, PhVariant> metadata;
-
-  std::unordered_map<std::string, PhPropertyInfo *> propertyMap;
-  std::unordered_map<std::string, PhMethodInfo *> methodMap;
-  std::unordered_map<std::string, PhSignalInfo *> signalMap;
-
-  void rebuildSignalMap() {
-    signalMap.clear();
-    for (auto &sig : signals) {
-      signalMap[sig.getName()] = &sig;
-    }
-  }
+  // Name -> position, not name -> pointer: appending to the vectors would
+  // invalidate pointers, which used to force a full map rebuild on every single
+  // add. Indices stay valid, so registration is linear instead of quadratic.
+  PhStringMap<size_t> propertyMap;
+  PhStringMap<size_t> methodMap;
+  PhStringMap<size_t> signalMap;
 
   std::function<PhVariant()> singletonInstanceGetter;
-  std::unordered_map<std::string, PhEnumInfo *> innerEnums;
+  PhStringMap<PhEnumInfo *> innerEnums;
   std::unique_ptr<PhEnumInfo> enumInfo;
 
   std::unique_ptr<PhContainerInfo> containerInfo;
@@ -72,18 +66,11 @@ struct PhTypeInfo::Impl {
   bool isMoveConstructible = false;
   bool isAbstract = false;
 
-  void rebuildPropertyMap() {
-    propertyMap.clear();
-    for (auto &prop : properties) {
-      propertyMap[prop.getName()] = &prop;
-    }
-  }
-
-  void rebuildMethodMap() {
-    methodMap.clear();
-    for (auto &method : methods) {
-      methodMap[method.getName()] = &method;
-    }
+  template <typename T>
+  static T *lookup(std::vector<T> &items, const PhStringMap<size_t> &index,
+                   std::string_view name) {
+    auto it = index.find(name);
+    return it != index.end() ? &items[it->second] : nullptr;
   }
 };
 
@@ -168,17 +155,14 @@ PhConstructorInfo *PhTypeInfo::getConstructorAt(size_t index) {
   return &_impl->constructors[index];
 }
 
-#ifndef PH_PLATFORM_WINDOWS
-std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
+const std::vector<PhConstructorInfo> &PhTypeInfo::getConstructors() const {
   return _impl->constructors;
 }
-#endif
 
 PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
   for (auto &ctor : _impl->constructors) {
-    size_t requiredParams =
-        ctor.getParameterCount() - ctor.getDefaultArguments().size();
-    if (args.size() < requiredParams || args.size() > ctor.getParameterCount())
+    if (args.size() < ctor.getRequiredParameterCount() ||
+        args.size() > ctor.getParameterCount())
       continue;
 
     bool matches = true;
@@ -223,7 +207,7 @@ void PhTypeInfo::addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
   enumInfo->setParentType(this);
 }
 PhEnumInfo *PhTypeInfo::getInnerEnum(std::string_view name) const {
-  auto it = _impl->innerEnums.find(std::string(name));
+  auto it = _impl->innerEnums.find(name);
   return it != _impl->innerEnums.end() ? it->second : nullptr;
 }
 std::vector<PhEnumInfo *> PhTypeInfo::getInnerEnums() const {
@@ -332,15 +316,12 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
 
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
   _impl->properties.push_back(std::move(prop));
-  _impl->rebuildPropertyMap();
+  _impl->propertyMap[_impl->properties.back().getName()] =
+      _impl->properties.size() - 1;
 }
 
 PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
-  if (auto it = _impl->propertyMap.find(std::string(name));
-      it != _impl->propertyMap.end()) {
-    return it->second;
-  }
-  return nullptr;
+  return Impl::lookup(_impl->properties, _impl->propertyMap, name);
 }
 
 PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name, void *obj,
@@ -377,11 +358,9 @@ PhPropertyInfo *PhTypeInfo::getPropertyAt(size_t index) {
   return &_impl->properties[index];
 }
 
-#ifndef PH_PLATFORM_WINDOWS
-std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
+const std::vector<PhPropertyInfo> &PhTypeInfo::getProperties() const {
   return _impl->properties;
 }
-#endif
 
 PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
   return tryGetPropertyValue(obj, name).value;
@@ -398,15 +377,11 @@ PhPropertyResult PhTypeInfo::tryGetPropertyValue(void *obj,
 
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
   _impl->methods.push_back(std::move(method));
-  _impl->rebuildMethodMap();
+  _impl->methodMap[_impl->methods.back().getName()] = _impl->methods.size() - 1;
 }
 
 PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
-  if (auto it = _impl->methodMap.find(std::string(name));
-      it != _impl->methodMap.end()) {
-    return it->second;
-  }
-  return nullptr;
+  return Impl::lookup(_impl->methods, _impl->methodMap, name);
 }
 
 size_t PhTypeInfo::getMethodCount() const { return _impl->methods.size(); }
@@ -425,14 +400,12 @@ PhMethodInfo *PhTypeInfo::getMethodAt(size_t index) {
   return &_impl->methods[index];
 }
 
-#ifndef PH_PLATFORM_WINDOWS
-std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
+const std::vector<PhMethodInfo> &PhTypeInfo::getMethods() const {
   return _impl->methods;
 }
-#endif
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
-  return _impl->methodMap.contains(std::string(name));
+  return _impl->methodMap.contains(name);
 }
 
 PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
@@ -465,11 +438,9 @@ PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) {
   return &_impl->baseClasses[index];
 }
 
-#ifndef PH_PLATFORM_WINDOWS
-std::span<const PhBaseClassInfo> PhTypeInfo::getBaseClasses() const {
+const std::vector<PhBaseClassInfo> &PhTypeInfo::getBaseClasses() const {
   return _impl->baseClasses;
 }
-#endif
 
 bool PhTypeInfo::isDerivedFrom(const PhTypeInfo *base) const {
   if (this == base)
@@ -502,23 +473,15 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
 
 void PhTypeInfo::addSignal(PhSignalInfo &&signal) {
   _impl->signals.push_back(std::move(signal));
-  _impl->rebuildSignalMap();
+  _impl->signalMap[_impl->signals.back().getName()] = _impl->signals.size() - 1;
 }
 
 PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) {
-  if (auto it = _impl->signalMap.find(std::string(name));
-      it != _impl->signalMap.end()) {
-    return it->second;
-  }
-  return nullptr;
+  return Impl::lookup(_impl->signals, _impl->signalMap, name);
 }
 
 const PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) const {
-  if (auto it = _impl->signalMap.find(std::string(name));
-      it != _impl->signalMap.end()) {
-    return it->second;
-  }
-  return nullptr;
+  return Impl::lookup(_impl->signals, _impl->signalMap, name);
 }
 
 size_t PhTypeInfo::getSignalCount() const { return _impl->signals.size(); }
@@ -535,28 +498,8 @@ PhSignalInfo *PhTypeInfo::getSignalAt(size_t index) {
   return &_impl->signals[index];
 }
 
-#ifndef PH_PLATFORM_WINDOWS
-std::span<const PhSignalInfo> PhTypeInfo::getSignals() const {
+const std::vector<PhSignalInfo> &PhTypeInfo::getSignals() const {
   return _impl->signals;
-}
-#endif
-
-void PhTypeInfo::addMetadata(std::string_view key, PhVariant value) {
-  _impl->metadata[std::string(key)] = std::move(value);
-}
-PhVariant PhTypeInfo::getMetadata(std::string_view key) const {
-  if (auto it = _impl->metadata.find(std::string(key));
-      it != _impl->metadata.end()) {
-    return it->second;
-  }
-  return PhVariant();
-}
-bool PhTypeInfo::hasMetadata(std::string_view key) const {
-  return _impl->metadata.contains(std::string(key));
-}
-const std::unordered_map<std::string, PhVariant> &
-PhTypeInfo::getAllMetadata() const {
-  return _impl->metadata;
 }
 
 PH_REGISTRATION {

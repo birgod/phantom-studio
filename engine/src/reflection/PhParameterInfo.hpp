@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMetadataHolder.hpp"
 #include "PhVariant.hpp"
 #include <memory>
 #include <string>
@@ -14,7 +15,7 @@ enum class PhParameterDirection {
   InOut,
 };
 
-class PH_API PhParameterInfo {
+class PH_API PhParameterInfo : public PhMetadataHolder {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -41,9 +42,4 @@ public:
   const PhVariant &getDefaultValue() const;
   void setDefaultValue(PhVariant value);
   void clearDefaultValue();
-
-  void addMetadata(std::string_view key, PhVariant value);
-  PhVariant getMetadata(std::string_view key) const;
-  bool hasMetadata(std::string_view key) const;
-  std::vector<std::string> getMetadataKeys() const;
 };

@@ -8,18 +8,19 @@ struct PhParameterInfo::Impl {
   PhParameterDirection direction = PhParameterDirection::In;
   bool hasDefault = false;
   PhVariant defaultValue;
-  std::unordered_map<std::string, PhVariant> metadata;
 };
 
 PhParameterInfo::PhParameterInfo() : _impl(std::make_unique<Impl>()) {}
 PhParameterInfo::~PhParameterInfo() = default;
 
 PhParameterInfo::PhParameterInfo(const PhParameterInfo &other)
-    : _impl(std::make_unique<Impl>(*other._impl)) {}
+    : PhMetadataHolder(other), _impl(std::make_unique<Impl>(*other._impl)) {}
 
 PhParameterInfo &PhParameterInfo::operator=(const PhParameterInfo &other) {
-  if (this != &other)
+  if (this != &other) {
+    PhMetadataHolder::operator=(other);
     _impl = std::make_unique<Impl>(*other._impl);
+  }
   return *this;
 }
 
@@ -61,25 +62,4 @@ void PhParameterInfo::setDefaultValue(PhVariant value) {
 void PhParameterInfo::clearDefaultValue() {
   _impl->defaultValue = PhVariant();
   _impl->hasDefault = false;
-}
-
-void PhParameterInfo::addMetadata(std::string_view key, PhVariant value) {
-  _impl->metadata[std::string(key)] = std::move(value);
-}
-
-PhVariant PhParameterInfo::getMetadata(std::string_view key) const {
-  auto it = _impl->metadata.find(std::string(key));
-  return it != _impl->metadata.end() ? it->second : PhVariant();
-}
-
-bool PhParameterInfo::hasMetadata(std::string_view key) const {
-  return _impl->metadata.contains(std::string(key));
-}
-
-std::vector<std::string> PhParameterInfo::getMetadataKeys() const {
-  std::vector<std::string> keys;
-  keys.reserve(_impl->metadata.size());
-  for (const auto &[key, _] : _impl->metadata)
-    keys.push_back(key);
-  return keys;
 }

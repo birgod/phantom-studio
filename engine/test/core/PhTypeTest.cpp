@@ -1565,7 +1565,9 @@ TEST(PhEnumTest, GetAllEnumValues) {
 
   bool hasIdle = false, hasRunning = false, hasPaused = false,
        hasStopped = false;
-  for (const auto &[name, value] : values) {
+  for (const auto &enumValue : values) {
+    const std::string &name = enumValue.getName();
+    const int64_t value = enumValue.getValue();
     if (name == "Idle" && value == 0)
       hasIdle = true;
     if (name == "Running" && value == 1)

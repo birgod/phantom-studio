@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMetadataHolder.hpp"
 #include "PhVariant.hpp"
 #include <functional>
 #include <memory>
@@ -18,7 +19,7 @@ struct PH_API PhPropertyResult {
   static PhPropertyResult fail(std::string diagnostic);
 };
 
-class PH_API PhPropertyInfo {
+class PH_API PhPropertyInfo : public PhMetadataHolder {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -51,9 +52,4 @@ public:
   void setSetter(std::function<void(void *, const PhVariant &)> func);
 
   bool isReadOnly() const;
-
-  void addMetadata(std::string_view key, const PhVariant &value);
-  PhVariant getMetadata(std::string_view key) const;
-  bool hasMetadata(std::string_view key) const;
-  std::vector<std::string> getMetadataKeys() const;
 };
