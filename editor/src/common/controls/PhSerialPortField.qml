@@ -27,20 +27,23 @@ RowLayout {
     }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     PhTextField {
         id: field
         Layout.fillWidth: true
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; rightPadding: 26
+        font.pixelSize: theme.font.size.small; color: theme.color.text
+        leftPadding: 3; rightPadding: 26
         implicitHeight: 24
-        background: Rectangle { color: "#3c3c3c"; radius: 2 }
+        background: Rectangle { color: theme.color.control.background
+                                radius: theme.metric.radiusSmall }
         Component.onCompleted: text = root.value
         onEditingFinished: if (text !== root.value) root.commit(text)
 
         Rectangle {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
-            color: browseArea.containsMouse ? "#4a4a4a" : "transparent"
+            color: browseArea.containsMouse ? theme.color.control.hover : "transparent"
             Image {
                 anchors.centerIn: parent
                 source: "image://phicon/chevron-down?color=%23999999"

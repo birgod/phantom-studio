@@ -14,10 +14,10 @@
 #include <string>
 
 class QMenu;
-class QStyle;
 class QTimer;
 class QResizeEvent;
 class PhAgentModel;
+class PhTheme;
 class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
@@ -97,11 +97,14 @@ private:
   std::shared_ptr<PhSceneRuntime>
   runtimeForPath(const QString &assetPath) const;
 
-  // Re-apply the non-native (Fusion) style to every dock splitter so the QSS
-  // handle colour takes effect — the native macOS style paints handles as a
-  // light divider and ignores QSS/palette. Call after any layout change that
-  // may create splitters (initial build, docking, restoreState).
-  void restyleSplitters();
+  // Design tokens for the widget-side chrome. Never null while the editor is
+  // initialized (PhEditor builds the theme before this window).
+  PhTheme *theme() const;
+  // Push the current tokens into the dock stylesheet. Re-run on theme change.
+  void applyDockTheme();
+  // Tab padding, which ADS won't take from QSS (it pins the tab layout's
+  // vertical margins), so it goes on the layout directly.
+  void applyTabMetrics(ads::CDockWidget *dock) const;
 
   // Session restore: open scenes are persisted to editor.toml as they are
   // opened/closed (independent of Save Project) and reopened on project load.
@@ -147,7 +150,8 @@ private:
   ads::CDockManager *_dockManager = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
-  QStyle *_splitterStyle = nullptr; // Fusion, shared by all dock splitters
+  // ADS's own stylesheet, captured before our theme rules are appended.
+  QString _dockBaseStyleSheet;
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;

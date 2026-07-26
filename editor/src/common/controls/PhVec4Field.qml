@@ -38,14 +38,15 @@ RowLayout {
     // activeFocus), so commit into the already-open focus session directly.
     function wheelStep(key, v) { root.commitChannel(key, v) }
 
-    Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Layout.fillWidth: true; spacing: theme.metric.spacingTiny
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Repeater {
         model: [
-            { key: "x", tint: "#f44747" },
-            { key: "y", tint: "#6a9955" },
-            { key: "z", tint: "#569cd6" },
-            { key: "w", tint: "#cccccc" }
+            { key: "x", tint: theme.color.axis.x },
+            { key: "y", tint: theme.color.axis.y },
+            { key: "z", tint: theme.color.axis.z },
+            { key: "w", tint: theme.color.axis.w }
         ]
         RowLayout {
             id: channel
@@ -63,13 +64,15 @@ RowLayout {
             onRowForceSyncKeyChanged: sync(true)
             onRowDecimalsChanged: sync(false)
             // preferredWidth 1 + fillWidth: equal share regardless of content.
-            Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 2
+            Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: theme.metric.spacingTiny
             PhTextField {
                 id: channelField
                 Layout.fillWidth: true
                 accentColor: channel.modelData.tint
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: accentLeftPadding; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                font.pixelSize: theme.font.size.small; color: theme.color.text
+                leftPadding: accentLeftPadding; implicitHeight: 24
+                background: Rectangle { color: theme.color.field.backgroundFlat
+                                        radius: theme.metric.radiusSmall }
                 // Only commit a typed edit when the user actually changed the
                 // text: editingFinished also fires on plain focus-out, which
                 // would commit a value frozen at focus time over one driven

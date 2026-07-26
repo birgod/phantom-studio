@@ -5,11 +5,11 @@
 #include <QtGlobal>
 
 int main(int argc, char *argv[]) {
-  if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) {
-    qputenv("QT_QUICK_CONTROLS_STYLE", "FluentWinUI3");
-  }
+  PhEditor::configureQtQuickControlsStyle();
 
   QApplication app(argc, argv);
+  // No organization name: keeps user themes at ~/.config/Phantom Studio/themes
+  // rather than nesting them one level deeper.
   app.setApplicationName("Phantom Studio");
 
   PhEditor::configureQtQuickGraphicsApi();

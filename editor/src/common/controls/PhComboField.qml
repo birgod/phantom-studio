@@ -37,16 +37,19 @@ RowLayout {
     }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Rectangle {
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
-        color: clickArea.containsMouse ? "#454545" : "#3c3c3c"
+        color: clickArea.containsMouse ? theme.color.control.hover
+                                       : theme.color.control.background
         Text {
             anchors { left: parent.left; right: chevron.left
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
             text: root.currentText
-            color: root.currentIndex >= 0 ? "#cccccc" : "#666666"
-            font.pixelSize: 10; elide: Text.ElideMiddle
+            color: root.currentIndex >= 0 ? theme.color.control.text
+                                          : theme.color.control.textDisabled
+            font.pixelSize: theme.font.size.small; elide: Text.ElideMiddle
         }
         Image {
             id: chevron

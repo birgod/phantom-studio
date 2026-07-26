@@ -1,36 +1,46 @@
 import QtQuick
 import QtQuick.Controls
 
-// Editor bool building block: a compact toggle switch with consistent dark
-// styling, replacing the default-styled CheckBox in editor panels. The switch
-// sits at the right edge of the control, so give it fillWidth/width to
-// right-align it in a row. Animations run only on user interaction (hovered),
-// so value changes from selection switches or first show snap instantly.
+// Editor bool building block: a compact toggle switch, replacing the
+// default-styled CheckBox in editor panels. The switch sits at the right edge
+// of the control, so give it fillWidth/width to right-align it in a row.
+// Animations run only on user interaction (hovered), so value changes from
+// selection switches or first show snap instantly — and they are skipped
+// entirely when the theme turns animations off (low-power targets).
 Switch {
     id: control
     padding: 0
-    implicitWidth: indicator.implicitWidth + (text.length > 0 ? contentItem.implicitWidth + 6 : 0)
-    implicitHeight: 20
+    implicitWidth: indicator.implicitWidth
+                 + (text.length > 0 ? contentItem.implicitWidth + theme.metric.spacing : 0)
+    implicitHeight: theme.metric.rowHeight
+
+    readonly property bool _animate: control.hovered && theme.animations
 
     indicator: Rectangle {
         implicitWidth: 30; implicitHeight: 14
         x: control.width - width; y: (control.height - height) / 2
         radius: height / 2
-        color: control.checked ? "#4ec9b0" : "#3c3c3c"
-        border.color: control.activeFocus ? "#4ec9b0" : "#555555"
-        Behavior on color { enabled: control.hovered; ColorAnimation { duration: 100 } }
+        color: control.checked ? theme.color.accent
+                               : theme.color.control.background
+        border.color: control.activeFocus ? theme.color.focusRing
+                                          : theme.color.control.border
+        Behavior on color { enabled: control._animate; ColorAnimation { duration: 100 } }
         Rectangle {
             x: control.checked ? parent.width - width - 2 : 2
             anchors.verticalCenter: parent.verticalCenter
             width: 10; height: 10; radius: 5
-            color: control.checked ? "#1e1e1e" : "#aaaaaa"
-            Behavior on x { enabled: control.hovered; NumberAnimation { duration: 100 } }
+            color: control.checked ? theme.color.textOnAccent
+                                   : theme.color.textMuted
+            Behavior on x { enabled: control._animate; NumberAnimation { duration: 100 } }
         }
     }
 
     contentItem: Text {
-        text: control.text; color: "#cccccc"; font.pixelSize: 11
+        text: control.text
+        color: theme.color.control.text
+        font.pixelSize: theme.font.size.normal
         verticalAlignment: Text.AlignVCenter
-        rightPadding: control.indicator.width + (control.text.length > 0 ? 6 : 0)
+        rightPadding: control.indicator.width
+                    + (control.text.length > 0 ? theme.metric.spacing : 0)
     }
 }

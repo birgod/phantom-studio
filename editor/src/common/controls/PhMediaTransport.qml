@@ -16,7 +16,7 @@ Rectangle {
     signal seek(real seconds)   // only emitted when seekable
 
     height: 24
-    color: "#cc2d2d30"
+    color: theme.color.transportBar
     radius: 4
 
     function fmt(t) {
@@ -62,7 +62,7 @@ Rectangle {
         anchors.left: stopBtn.right; anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         text: root.fmt(root.position)
-        color: "#cccccc"; font.pixelSize: 10
+        color: theme.color.text; font.pixelSize: theme.font.size.small
     }
 
     Text {
@@ -70,7 +70,7 @@ Rectangle {
         anchors.right: parent.right; anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: root.fmt(root.duration)
-        color: "#888888"; font.pixelSize: 10
+        color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
     }
 
     // Seek bar fills the space between the time readouts.
@@ -86,19 +86,19 @@ Rectangle {
         Rectangle { // track
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width; height: 3; radius: 1.5
-            color: "#555555"
+            color: theme.color.slider.groove
         }
         Rectangle { // fill
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width * bar.frac; height: 3; radius: 1.5
-            color: "#6a9955"
+            color: theme.color.success
         }
         Rectangle { // handle
             visible: root.seekable
             x: parent.width * bar.frac - 4
             anchors.verticalCenter: parent.verticalCenter
             width: 8; height: 8; radius: 4
-            color: "#dcdcdc"
+            color: theme.color.textStrong
         }
         MouseArea {
             anchors.fill: parent

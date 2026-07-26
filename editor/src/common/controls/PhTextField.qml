@@ -1,24 +1,24 @@
 import QtQuick
 import QtQuick.Controls
 
-// Editor text field building block: consistent dark styling plus a native edit
-// context menu (Cut/Copy/Paste/Select All) that replaces Qt Quick Controls'
-// built-in QML popup. Style defaults can be overridden per instance.
+// Editor text field building block: themed styling plus a native edit context
+// menu (Cut/Copy/Paste/Select All) that replaces Qt Quick Controls' built-in
+// QML popup. Style defaults can be overridden per instance.
 TextField {
     id: control
-    color: "#dddddd"
-    placeholderTextColor: "#777777"
+    color: theme.color.field.text
+    placeholderTextColor: theme.color.field.placeholder
     selectByMouse: true
-    font.pixelSize: 12
+    font.pixelSize: theme.font.size.medium
     // Optional left accent bar (e.g. axis/channel tint). When set, leave room
     // for it with `leftPadding: control.accentLeftPadding`.
     property color accentColor: "transparent"
     readonly property real accentLeftPadding: 9
 
     background: Rectangle {
-        color: "#1e1e1e"
-        border.color: "#3c3c3c"
-        radius: 3
+        color: theme.color.field.background
+        border.color: theme.color.field.border
+        radius: theme.metric.radius
     }
 
     // Accent bar inside the left edge, shown only when a color is given.
@@ -38,8 +38,8 @@ TextField {
     Rectangle {
         anchors.fill: parent
         color: "transparent"
-        radius: control.background ? control.background.radius : 3
-        border.color: "#4ec9b0"
+        radius: control.background ? control.background.radius : theme.metric.radius
+        border.color: theme.color.focusRing
         border.width: 1
         visible: control.activeFocus
     }

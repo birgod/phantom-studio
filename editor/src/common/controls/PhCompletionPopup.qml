@@ -14,8 +14,8 @@ Rectangle {
     visible: items.length > 1
     z: 10
     height: Math.min(maximumHeight, completionList.contentHeight + 8)
-    color: "#202020"
-    border.color: "#3a3a3a"
+    color: theme.color.overlay
+    border.color: theme.color.borderSubtle
     radius: 4
 
     function itemKind(item) {
@@ -42,13 +42,13 @@ Rectangle {
     }
 
     function kindColor(kind) {
-        if (kind === "method") return "#c586c0"
-        if (kind === "property") return "#9cdcfe"
-        if (kind === "type") return "#4ec9b0"
-        if (kind === "function") return "#dcdcaa"
-        if (kind === "enum") return "#b5cea8"
-        if (kind === "module") return "#569cd6"
-        return "#808080"
+        if (kind === "method") return theme.color.completion.method
+        if (kind === "property") return theme.color.completion.property
+        if (kind === "type") return theme.color.completion.type
+        if (kind === "function") return theme.color.completion.function
+        if (kind === "enum") return theme.color.completion.enum
+        if (kind === "module") return theme.color.completion.module
+        return theme.color.completion.other
     }
 
     function positionCurrent() {
@@ -70,8 +70,9 @@ Rectangle {
             width: completionList.width
             height: 38
             radius: 3
-            color: index === popup.currentIndex ? "#33414a"
-                 : completionMouse.containsMouse ? "#333333" : "transparent"
+            color: index === popup.currentIndex ? theme.color.selection
+                 : completionMouse.containsMouse ? theme.color.control.flatPressed
+                 : "transparent"
 
             RowLayout {
                 anchors.fill: parent
@@ -91,7 +92,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: popup.kindLabel(popup.itemKind(modelData))
                         color: popup.kindColor(popup.itemKind(modelData))
-                        font.pixelSize: 9
+                        font.pixelSize: theme.font.size.tiny
                         font.bold: true
                     }
                 }
@@ -103,8 +104,8 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: popup.itemDisplay(modelData)
-                        color: "#d4d4d4"
-                        font.pixelSize: 11
+                        color: theme.color.textStrong
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                         elide: Text.ElideRight
                     }
@@ -112,8 +113,8 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: popup.itemDetail(modelData)
-                        color: "#858585"
-                        font.pixelSize: 10
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
                         font.family: "monospace"
                         elide: Text.ElideRight
                         visible: popup.itemDetail(modelData).length > 0

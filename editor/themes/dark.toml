@@ -1,0 +1,212 @@
+# Phantom Studio editor theme — canonical reference.
+#
+# Loaded first as the default token set, then the selected theme is merged on
+# top, so a user theme only needs to state what it changes. Drop additional
+# themes in <app config>/PhantomStudio/themes/<name>.toml and select them with
+# `[editor] theme = "<name>"` in a project's editor.toml (or $PH_THEME).
+#
+# `[color]` values are either a literal (#rrggbb / #aarrggbb / colour name) or
+# `$name` referencing a `[palette]` entry. `[metric]` and `[font].size.*` are
+# multiplied by `[theme] scale`.
+
+[theme]
+name = "Phantom Dark"
+dark = true
+animations = true
+scale = 1.0
+
+# ── Raw ramps ───────────────────────────────────────────────────────────────
+# Nothing outside this file should reference these; use the semantic roles.
+[palette]
+gray00 = "#141414"
+gray05 = "#1a1a1a"
+gray10 = "#1e1e1e"
+gray15 = "#202020"
+gray20 = "#252526"
+gray25 = "#2a2a2a"
+gray30 = "#2d2d2d"
+gray35 = "#323232"
+gray40 = "#3a3a3a"
+gray45 = "#3c3c3c"
+gray50 = "#454545"
+gray55 = "#4a4a4a"
+gray60 = "#555555"
+gray65 = "#666666"
+gray70 = "#777777"
+gray75 = "#808080"
+gray80 = "#888888"
+gray85 = "#aaaaaa"
+gray90 = "#bdbdbd"
+gray95 = "#cccccc"
+gray97 = "#d4d4d4"
+gray98 = "#dddddd"
+white = "#ffffff"
+
+teal = "#4ec9b0"
+blue = "#569cd6"
+skyBlue = "#9cdcfe"
+steel = "#5a7da0"
+green = "#6a9955"
+olive = "#b5cea8"
+yellow = "#f2c14e"
+amber = "#e9c46a"
+sand = "#d7ba7d"
+orange = "#f48771"
+red = "#f44747"
+purple = "#c586c0"
+magenta = "#d16dff"
+cyan = "#4fc1ff"
+slate = "#8a8d94"
+
+# ── Semantic roles ──────────────────────────────────────────────────────────
+[color]
+# Surfaces, darkest to lightest.
+background = "$gray10"      # window / dock gutter / editor base
+surface = "$gray20"          # panel body
+surfaceAlt = "$gray15"       # inset areas, list stripes
+surfaceRaised = "$gray30"    # buttons, chips, headers
+overlay = "$gray25"          # popups, menus, tooltips
+scrim = "#a0000000"          # modal dim
+
+# Lines.
+border = "$gray45"
+borderStrong = "$gray60"
+borderSubtle = "$gray40"
+divider = "$gray35"
+
+# Text, brightest to dimmest. Anything below `text` is de-emphasis: labels,
+# secondary values, then unavailable.
+text = "$gray95"
+textStrong = "$gray98"
+textMuted = "$gray85"        # row labels, secondary values
+textSubtle = "$gray80"
+textFaint = "$gray70"
+textDisabled = "$gray65"
+placeholder = "$gray70"
+textOnAccent = "$gray10"
+
+# Interaction.
+accent = "$teal"
+accentHover = "#6fd8c4"
+accentPressed = "#3fae99"
+focusRing = "$teal"
+focusFrame = "$steel"        # panel focus outline (PhPanelOverlay)
+hover = "#20ffffff"          # translucent, layers over any surface
+pressed = "$gray30"
+selection = "#1a3a4a"
+selectionText = "$gray98"
+tabHover = "#12ffffff"
+tabActive = "#1cffffff"
+splitterHover = "$gray40"
+transportBar = "#cc2d2d30"   # translucent overlay bar on video/audio previews
+
+# Status.
+success = "$green"
+warning = "$amber"
+error = "$red"
+errorSoft = "$orange"
+info = "$blue"
+
+# Chrome that C++ tints directly.
+icon = "#b4b8c2"
+iconMuted = "$gray70"
+iconActive = "$gray95"
+
+# Buttons and other raised, clickable chrome.
+[color.control]
+background = "$gray45"
+hover = "$gray50"
+pressed = "$gray30"
+border = "$gray60"
+text = "$gray95"
+textDisabled = "$gray65"
+# Flat variants (tool buttons) sit on the panel until hovered.
+flatHover = "$gray40"
+flatPressed = "$gray35"
+flatText = "$gray85"
+
+# Text inputs and other sunken, editable chrome.
+[color.field]
+background = "$gray10"
+backgroundFlat = "$gray45"   # numeric fields, which sit inline in a row
+border = "$gray45"
+text = "$gray98"
+placeholder = "$gray70"
+
+# Code-completion entry kinds (console / script fields).
+[color.completion]
+method = "$purple"
+property = "$skyBlue"
+type = "$teal"
+function = "#dcdcaa"
+enum = "$olive"
+module = "$blue"
+other = "$gray75"
+
+# Per-channel tints on vector editors (the accent bar in each field).
+[color.axis]
+x = "$red"
+y = "$green"
+z = "$blue"
+w = "$gray95"
+
+# Sliders and other range controls.
+[color.slider]
+groove = "$gray60"
+fill = "$blue"
+handle = "$gray85"
+handleActive = "$gray95"
+
+# Graph / property port colours, keyed by normalized data type.
+[color.port]
+exec = "$yellow"
+number = "$cyan"
+bool = "$purple"
+string = "$green"
+image = "$magenta"
+texture = "$teal"
+vector = "$skyBlue"
+object = "$olive"
+any = "$slate"
+default = "$sand"
+unknown = "#6a6d75"
+
+# ── Metrics (px, scaled) ────────────────────────────────────────────────────
+[metric]
+radiusSmall = 2
+radius = 3
+radiusLarge = 6
+spacingTiny = 2
+spacingSmall = 4
+spacing = 6
+spacingLarge = 8
+spacingHuge = 12
+controlHeight = 22
+rowHeight = 20
+borderWidth = 1
+
+[metric.panel]
+radius = 6
+padding = 4
+focusInset = 1
+
+[metric.tab]
+paddingH = 10
+paddingV = 7
+radius = 6
+marginTop = 3
+marginH = 1
+
+# ── Typography ──────────────────────────────────────────────────────────────
+[font]
+family = ""                  # empty = platform default
+mono = "monospace"
+
+[font.size]
+tiny = 9
+small = 10
+normal = 11
+medium = 12
+large = 13
+huge = 14
+display = 30

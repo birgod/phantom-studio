@@ -33,20 +33,21 @@ RowLayout {
     }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"
-           font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 24; radius: 2; color: "#3c3c3c"
+        implicitHeight: 24; radius: theme.metric.radiusSmall
+        color: theme.color.control.background
         Text {
             anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 4 }
             text: root.labelFor(root.value)
-            color: "#cccccc"; font.pixelSize: 10
+            color: theme.color.control.text; font.pixelSize: theme.font.size.small
         }
         Rectangle {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
-            color: browseArea.containsMouse ? "#4a4a4a" : "transparent"
+            color: browseArea.containsMouse ? theme.color.control.hover : "transparent"
             Image {
                 anchors.centerIn: parent
                 source: "image://phicon/chevron-down?color=%23999999"

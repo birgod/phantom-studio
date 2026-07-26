@@ -1,0 +1,334 @@
+#include "PhTheme.hpp"
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QMetaType>
+#include <QPalette>
+#include <QStandardPaths>
+#include <QStyleFactory>
+#include <QtGlobal>
+#include <string>
+
+#include <toml++/toml.hpp>
+
+namespace {
+
+constexpr const char *kDefaultTheme = "dark";
+constexpr const char *kBundleDir = ":/themes";
+
+QVariant tomlToVariant(const toml::node &node) {
+  if (auto *tbl = node.as_table()) {
+    QVariantMap map;
+    for (const auto &[key, value] : *tbl)
+      map.insert(QString::fromUtf8(key.data(), qsizetype(key.length())),
+                 tomlToVariant(value));
+    return map;
+  }
+  if (auto *v = node.as_string())
+    return QString::fromStdString(v->get());
+  if (auto *v = node.as_integer())
+    return qlonglong(v->get());
+  if (auto *v = node.as_floating_point())
+    return v->get();
+  if (auto *v = node.as_boolean())
+    return v->get();
+  return {};
+}
+
+// Deep merge: sub-tables merge key-by-key, everything else overwrites.
+void mergeInto(QVariantMap &base, const QVariantMap &over) {
+  for (auto it = over.begin(); it != over.end(); ++it) {
+    const QVariant &incoming = it.value();
+    if (incoming.typeId() == QMetaType::QVariantMap &&
+        base.value(it.key()).typeId() == QMetaType::QVariantMap) {
+      QVariantMap sub = base.value(it.key()).toMap();
+      mergeInto(sub, incoming.toMap());
+      base.insert(it.key(), sub);
+    } else {
+      base.insert(it.key(), incoming);
+    }
+  }
+}
+
+QColor parseColor(const QString &spec, const QVariantMap &palette) {
+  if (spec.startsWith('$'))
+    return palette.value(spec.mid(1)).value<QColor>();
+  return QColor::fromString(spec);
+}
+
+QVariantMap resolveColors(const QVariantMap &raw, const QVariantMap &palette) {
+  QVariantMap out;
+  for (auto it = raw.begin(); it != raw.end(); ++it) {
+    if (it.value().typeId() == QMetaType::QVariantMap)
+      out.insert(it.key(), resolveColors(it.value().toMap(), palette));
+    else
+      out.insert(it.key(), QVariant::fromValue(
+                               parseColor(it.value().toString(), palette)));
+  }
+  return out;
+}
+
+// Metrics and font sizes are authored at scale 1.0 and baked here, so QML and
+// the widget side never have to remember to multiply.
+QVariantMap scaleNumbers(const QVariantMap &raw, qreal scale) {
+  QVariantMap out;
+  for (auto it = raw.begin(); it != raw.end(); ++it) {
+    const QVariant &v = it.value();
+    switch (v.typeId()) {
+    case QMetaType::QVariantMap:
+      out.insert(it.key(), scaleNumbers(v.toMap(), scale));
+      break;
+    case QMetaType::Int:
+    case QMetaType::LongLong:
+    case QMetaType::Double:
+      out.insert(it.key(), qMax(1, qRound(v.toDouble() * scale)));
+      break;
+    default:
+      out.insert(it.key(), v);
+      break;
+    }
+  }
+  return out;
+}
+
+QVariant lookup(const QVariantMap &root, const QString &dottedKey) {
+  const QStringList parts = dottedKey.split('.');
+  QVariantMap level = root;
+  for (qsizetype i = 0; i < parts.size(); ++i) {
+    const QVariant v = level.value(parts.at(i));
+    if (i + 1 == parts.size())
+      return v;
+    if (v.typeId() != QMetaType::QVariantMap)
+      return {};
+    level = v.toMap();
+  }
+  return {};
+}
+
+bool readFile(const QString &path, std::string &out) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return false;
+  const QByteArray data = file.readAll();
+  out.assign(data.constData(), size_t(data.size()));
+  return true;
+}
+
+// Qt stylesheets accept #rrggbb and rgba(), but not #aarrggbb.
+QString qss(const QColor &c) {
+  if (c.alpha() == 255)
+    return c.name(QColor::HexRgb);
+  return QStringLiteral("rgba(%1, %2, %3, %4)")
+      .arg(c.red())
+      .arg(c.green())
+      .arg(c.blue())
+      .arg(c.alpha());
+}
+
+} // namespace
+
+PhTheme::PhTheme(QObject *parent) : QObject(parent) {
+  load(QString::fromUtf8(kDefaultTheme));
+}
+
+QString PhTheme::userThemeDir() {
+  const QString base =
+      QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+  return base.isEmpty() ? QString() : base + QStringLiteral("/themes");
+}
+
+bool PhTheme::readInto(const QString &id, QVariantMap &palette,
+                       QVariantMap &colors, QVariantMap &metrics,
+                       QVariantMap &fonts, QVariantMap &meta) {
+  const QString userDir = userThemeDir();
+  const QStringList candidates{
+      userDir.isEmpty()
+          ? QString()
+          : userDir + QStringLiteral("/") + id + QStringLiteral(".toml"),
+      QString::fromUtf8(kBundleDir) + QStringLiteral("/") + id +
+          QStringLiteral(".toml")};
+
+  std::string text;
+  bool found = false;
+  for (const QString &path : candidates) {
+    if (!path.isEmpty() && readFile(path, text)) {
+      found = true;
+      break;
+    }
+  }
+  if (!found)
+    return false;
+
+  toml::table tbl;
+  try {
+    tbl = toml::parse(text);
+  } catch (const toml::parse_error &e) {
+    qWarning("[PhTheme] %s.toml: %s", qPrintable(id),
+             std::string(e.description()).c_str());
+    return false;
+  }
+
+  const auto section = [&tbl](const char *key) {
+    auto *node = tbl.get(key);
+    return node ? tomlToVariant(*node).toMap() : QVariantMap{};
+  };
+
+  mergeInto(meta, section("theme"));
+  mergeInto(palette, section("palette"));
+  mergeInto(colors, section("color"));
+  mergeInto(metrics, section("metric"));
+  mergeInto(fonts, section("font"));
+  return true;
+}
+
+bool PhTheme::load(const QString &id) {
+  const QString target = id.isEmpty() ? QString::fromUtf8(kDefaultTheme) : id;
+
+  QVariantMap palette, colors, metrics, fonts, meta;
+  // The bundled dark theme is the default token set; anything else layers over
+  // it so a user theme only has to state its differences.
+  const bool haveDefaults = readInto(QString::fromUtf8(kDefaultTheme), palette,
+                                     colors, metrics, fonts, meta);
+  const bool haveTarget =
+      target == QString::fromUtf8(kDefaultTheme)
+          ? haveDefaults
+          : readInto(target, palette, colors, metrics, fonts, meta);
+
+  if (!haveDefaults && !haveTarget) {
+    qWarning("[PhTheme] no theme could be loaded (wanted '%s')",
+             qPrintable(target));
+    return false;
+  }
+  if (!haveTarget)
+    qWarning("[PhTheme] theme '%s' not found, using defaults",
+             qPrintable(target));
+
+  _id = haveTarget ? target : QString::fromUtf8(kDefaultTheme);
+  _name = meta.value(QStringLiteral("name"), _id).toString();
+  _dark = meta.value(QStringLiteral("dark"), true).toBool();
+  _animations = meta.value(QStringLiteral("animations"), true).toBool();
+  _scale =
+      qBound(0.5, meta.value(QStringLiteral("scale"), 1.0).toDouble(), 4.0);
+
+  const QVariantMap resolvedPalette = resolveColors(palette, {});
+  _colors = resolveColors(colors, resolvedPalette);
+  _metrics = scaleNumbers(metrics, _scale);
+  _fonts = scaleNumbers(fonts, _scale);
+
+  emit changed();
+  return haveTarget;
+}
+
+QColor PhTheme::color(const QString &key, const QColor &fallback) const {
+  const QVariant v = lookup(_colors, key);
+  if (!v.isValid())
+    return fallback;
+  const QColor c = v.value<QColor>();
+  return c.isValid() ? c : fallback;
+}
+
+int PhTheme::metric(const QString &key, int fallback) const {
+  const QVariant v = lookup(_metrics, key);
+  bool ok = false;
+  const int n = v.toInt(&ok);
+  return ok ? n : fallback;
+}
+
+QStringList PhTheme::available() const {
+  QStringList ids;
+  for (const QString &dir : {QString::fromUtf8(kBundleDir), userThemeDir()}) {
+    if (dir.isEmpty())
+      continue;
+    for (const QString &file :
+         QDir(dir).entryList({QStringLiteral("*.toml")}, QDir::Files))
+      ids << file.chopped(5);
+  }
+  ids.removeDuplicates();
+  ids.sort();
+  return ids;
+}
+
+void PhTheme::applyToApplication() const {
+  // Fusion instead of the platform style: it honours our palette everywhere
+  // (the native macOS style ignores it for splitters and dock chrome) and is
+  // present on every platform we ship to, so panels, dialogs and menus resolve
+  // the same colours the QML side does. setStyle() resets the palette, so it
+  // has to come first.
+  if (auto *style = QStyleFactory::create(QStringLiteral("Fusion")))
+    QApplication::setStyle(style);
+
+  QPalette pal;
+  const auto set = [&pal](QPalette::ColorRole role, const QColor &c) {
+    if (c.isValid())
+      pal.setColor(role, c);
+  };
+
+  set(QPalette::Window, color(QStringLiteral("background")));
+  set(QPalette::WindowText, color(QStringLiteral("text")));
+  set(QPalette::Base, color(QStringLiteral("surfaceAlt")));
+  set(QPalette::AlternateBase, color(QStringLiteral("surface")));
+  set(QPalette::Text, color(QStringLiteral("text")));
+  set(QPalette::Button, color(QStringLiteral("surfaceRaised")));
+  set(QPalette::ButtonText, color(QStringLiteral("text")));
+  set(QPalette::BrightText, color(QStringLiteral("error")));
+  set(QPalette::ToolTipBase, color(QStringLiteral("overlay")));
+  set(QPalette::ToolTipText, color(QStringLiteral("text")));
+  set(QPalette::PlaceholderText, color(QStringLiteral("placeholder")));
+  set(QPalette::Highlight, color(QStringLiteral("accent")));
+  set(QPalette::HighlightedText, color(QStringLiteral("textOnAccent")));
+  set(QPalette::Link, color(QStringLiteral("info")));
+  set(QPalette::LinkVisited, color(QStringLiteral("info")));
+  // Frame shading roles — Fusion draws control borders from these.
+  set(QPalette::Light, color(QStringLiteral("surfaceRaised")));
+  set(QPalette::Midlight, color(QStringLiteral("border")));
+  set(QPalette::Mid, color(QStringLiteral("borderStrong")));
+  set(QPalette::Dark, color(QStringLiteral("background")));
+  set(QPalette::Shadow, color(QStringLiteral("background")));
+
+  const QColor disabled = color(QStringLiteral("textDisabled"));
+  for (QPalette::ColorRole role :
+       {QPalette::WindowText, QPalette::Text, QPalette::ButtonText,
+        QPalette::HighlightedText})
+    if (disabled.isValid())
+      pal.setColor(QPalette::Disabled, role, disabled);
+
+  QApplication::setPalette(pal);
+}
+
+QString PhTheme::dockStyleSheet() const {
+  const QString background = qss(color(QStringLiteral("background")));
+  const int tabRadius = metric(QStringLiteral("tab.radius"), 6);
+  const int tabMarginTop = metric(QStringLiteral("tab.marginTop"), 3);
+  const int tabMarginH = metric(QStringLiteral("tab.marginH"), 1);
+
+  return QStringLiteral(
+             // Tab height and vertical centring can't come from QSS — ADS
+             // pins the tab layout's vertical margins — so PhMainWindow sets
+             // them on the tab layout from metric.tab.padding*.
+             "\nads--CDockWidgetTab {"
+             " border: none;"
+             " border-top-left-radius: %1px; border-top-right-radius: %1px;"
+             " border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
+             " margin: %2px %3px 0px %3px; background: transparent; }"
+             "\nads--CDockWidgetTab:hover { background: %4; }"
+             "\nads--CDockWidgetTab[activeTab=\"true\"] { background: %5; }"
+             "\nads--CDockAreaTitleBar { border-bottom: none; }"
+             "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
+             " border-bottom: none; }"
+             // ADS's chrome defaults to palette(window); pin it to the same
+             // base the QML panels sit on so any exposed gutter blends.
+             "\nads--CDockContainerWidget { background: %6; }"
+             "\nads--CDockAreaWidget { background: %6; }"
+             // Splitter handles blend into the gutter and brighten on hover so
+             // they stay grabbable. background-color (not background) to beat
+             // the base `::handle` rule.
+             "\nads--CDockSplitter::handle { background-color: %6; }"
+             "\nads--CDockSplitter::handle:hover { background-color: %7; }")
+      .arg(tabRadius)
+      .arg(tabMarginTop)
+      .arg(tabMarginH)
+      .arg(qss(color(QStringLiteral("tabHover"))),
+           qss(color(QStringLiteral("tabActive"))), background,
+           qss(color(QStringLiteral("splitterHover"))));
+}

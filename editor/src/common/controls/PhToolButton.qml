@@ -5,19 +5,21 @@ import QtQuick.Controls
 // actions (panel toolbars, row buttons).
 ToolButton {
     id: control
-    padding: 4
-    font.pixelSize: 10
+    padding: theme.metric.spacingSmall
+    font.pixelSize: theme.font.size.small
 
     contentItem: Text {
         text: control.text
-        color: control.enabled ? "#aaaaaa" : "#555555"
+        color: control.enabled ? theme.color.control.flatText
+                               : theme.color.control.textDisabled
         font: control.font
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
-        radius: 3
-        color: control.down ? "#333333"
-             : control.hovered && control.enabled ? "#3a3a3a" : "transparent"
+        radius: theme.metric.radius
+        color: control.down ? theme.color.control.flatPressed
+             : control.hovered && control.enabled ? theme.color.control.flatHover
+             : "transparent"
     }
 }

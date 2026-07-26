@@ -20,6 +20,7 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include "PhSequencerModel.hpp"
+#include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
@@ -35,6 +36,7 @@
 #include <PhMcpServer.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPreviewServer.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
@@ -43,7 +45,6 @@
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhPreviewServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
@@ -51,7 +52,6 @@
 #include <QDebug>
 #include <QDir>
 #include <QEvent>
-#include <QNativeGestureEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -60,6 +60,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -76,8 +77,6 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStringList>
-#include <QStyle>
-#include <QStyleFactory>
 #include <QSvgRenderer>
 #include <QTimer>
 #include <QToolButton>
@@ -153,23 +152,41 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
 // kept on top and sized to its parent area.
 class PhPanelOverlay : public QWidget {
 public:
-  // focusInset: distance from the panel's outer edge to the focus accent
-  // border. Smaller than padding so the border sits outside the content with a
-  // gap of (padding - focusInset) px, instead of hugging the content edge.
-  PhPanelOverlay(QWidget *area, int radius, int padding, int focusInset,
-                 QColor backdrop, QColor accent)
-      : QWidget(area), _radius(radius), _padding(padding),
-        _focusInset(focusInset), _backdrop(backdrop), _accent(accent) {
+  // All geometry and colour comes from the theme (metric.panel.* / color.*) so
+  // the panel chrome, the dock stylesheet and the QML panels stay in step.
+  // metric.panel.focusInset is the distance from the panel's outer edge to the
+  // focus accent border; being smaller than padding puts the border outside
+  // the content with a (padding - focusInset) px gap rather than hugging it.
+  PhPanelOverlay(QWidget *area, PhTheme *theme) : QWidget(area) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_TranslucentBackground);
     setGeometry(area->rect());
     area->installEventFilter(this);
+    if (theme) {
+      readTokens(theme);
+      connect(theme, &PhTheme::changed, this, [this, theme] {
+        readTokens(theme);
+        update();
+      });
+    }
     raise();
     show();
   }
 
 protected:
+  void readTokens(PhTheme *theme) {
+    _radius = theme->metric(QStringLiteral("panel.radius"), 6);
+    _padding = theme->metric(QStringLiteral("panel.padding"), 4);
+    _focusInset = theme->metric(QStringLiteral("panel.focusInset"), 1);
+    // The backdrop fills the gutter between panels, so it must match the base
+    // the QML panels sit on rather than palette(window).
+    _backdrop =
+        theme->color(QStringLiteral("background"), QColor(0x1e, 0x1e, 0x1e));
+    _accent =
+        theme->color(QStringLiteral("focusFrame"), QColor(0x5a, 0x7d, 0xa0));
+  }
+
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -225,11 +242,11 @@ protected:
   }
 
 private:
-  int _radius;
-  int _padding;
-  int _focusInset;
-  QColor _backdrop;
-  QColor _accent;
+  int _radius = 6;
+  int _padding = 4;
+  int _focusInset = 1;
+  QColor _backdrop{0x1e, 0x1e, 0x1e};
+  QColor _accent{0x5a, 0x7d, 0xa0};
 };
 
 // Bundled Tabler icon name for each fixed panel (empty = no tab icon).
@@ -251,9 +268,28 @@ QString dockIconName(const QString &title) {
   return {};
 }
 
+// Common setup for every QML-hosting widget in the editor: image providers,
+// warning routing, and the context objects that any panel may reference.
+// Centralized so a new panel can't silently miss `theme` (or a provider) and
+// fall back to unstyled defaults. Call before setSource().
+void prepareQuickWidget(QQuickWidget *qw) {
+  PhIconProvider::install(qw->engine());
+  PhLiveImageProvider::install(qw->engine());
+  qw->engine()->setOutputWarningsToStandardError(true);
+  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  auto *ctx = qw->rootContext();
+  ctx->setContextProperty("editor", &PhEditor::getInstance());
+  ctx->setContextProperty("theme", PhEditor::getInstance().theme());
+}
+
 void applyDockIcon(ads::CDockWidget *dock, const QString &name) {
-  if (dock && !name.isEmpty())
-    dock->setIcon(PhIconProvider::icon(name, QColor(0xb4, 0xb8, 0xc2)));
+  if (!dock || name.isEmpty())
+    return;
+  auto *theme = PhEditor::getInstance().theme();
+  const QColor tint =
+      theme ? theme->color(QStringLiteral("icon")) : QColor(0xb4, 0xb8, 0xc2);
+  dock->setIcon(PhIconProvider::icon(name, tint));
 }
 
 constexpr const char *kEditorCameraName = "EditorCamera";
@@ -547,98 +583,34 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                    false);
   _dockManager = new ads::CDockManager(this);
 
-  // The splitter handles between panels are the most visible bit of ADS chrome.
-  // The native macOS style paints them as a light divider (≈ palette(dark)
-  // under the light system appearance) and ignores QSS/palette overrides, so
-  // they pop against our dark (#1e1e1e) panels. Fix is two-pronged: (1) a dark
-  // palette so any palette-driven chrome resolves dark, and (2)
-  // restyleSplitters() swaps the handles onto a non-native (Fusion) style under
-  // which the QSS `::handle` colour below actually applies. The Fusion instance
-  // is shared by all splitters and parented to the window for cleanup.
-  {
-    QPalette pal = _dockManager->palette();
-    const QColor base(0x1e, 0x1e, 0x1e);
-    for (QPalette::ColorRole role :
-         {QPalette::Window, QPalette::Base, QPalette::Button, QPalette::Mid,
-          QPalette::Midlight, QPalette::Dark, QPalette::Light,
-          QPalette::Shadow})
-      pal.setColor(role, base);
-    _dockManager->setPalette(pal);
-  }
-  _splitterStyle = QStyleFactory::create("Fusion");
-  if (_splitterStyle)
-    _splitterStyle->setParent(this);
-
   // Soften every panel with an OBS-style inset rounded content area + focus
   // accent (see PhPanelOverlay). Connected before the docks are added so the
   // initial areas are covered; restoreState() re-emits dockAreaCreated.
   connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
           [this](ads::CDockAreaWidget *area) {
             if (area)
-              // Backdrop must match the QML panels' dark base (#1e1e1e), NOT
-              // palette(window): on macOS the app runs in the light system
-              // appearance, so palette(window) is a light grey that turned the
-              // inter-panel padding (and thus the dividers) into prominent
-              // light bands against the dark panels.
-              new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
-                                 /*focusInset*/ 1, QColor(0x1e, 0x1e, 0x1e),
-                                 QColor(0x5a, 0x7d, 0xa0));
-            // A new area means a new/changed splitter; restyle once it exists.
-            QTimer::singleShot(0, this, [this] { restyleSplitters(); });
+              new PhPanelOverlay(area, theme());
           });
 
   // Taller tabs with vertically-centred content. ADS pins the tab layout's
   // top/bottom margins to 0 (and ignores QSS vertical padding / min-height
   // centring), so set symmetric margins on the tab layout in code instead.
   // Per dock widget (not per area) so tabs added to an existing area are
-  // covered too; deferred so the tab exists.
+  // covered too. CDockWidget::tabWidget() creates the tab on demand, so this
+  // runs synchronously — deferring it to the event loop made every tab visibly
+  // resize a frame after the window appeared.
   connect(_dockManager, &ads::CDockManager::dockWidgetAdded, this,
-          [](ads::CDockWidget *dw) {
-            if (!dw)
-              return;
-            QTimer::singleShot(0, dw, [dw] {
-              if (auto *tab = dw->tabWidget()) {
-                if (auto *lay = tab->layout())
-                  lay->setContentsMargins(10, 7, 10, 7);
-                tab->updateGeometry();
-              }
-            });
-          });
+          [this](ads::CDockWidget *dw) { applyTabMetrics(dw); });
 
-  // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
-  // subtle active/hover fill, and drop ADS's hard title-bar underline (the
-  // panel overlay already indicates focus). ADS tabs are QSS-painted (no custom
-  // paintEvent), so this styles cleanly. loadStylesheet() runs once in the
-  // ctor, so the append survives.
-  _dockManager->setStyleSheet(
-      _dockManager->styleSheet() +
-      // Height + vertical centering can't be done in QSS here (ADS ignores the
-      // tab's vertical padding and min-height only pads the bottom) — it's set
-      // in code via the tab layout's margins (see dockWidgetAdded below).
-      "\nads--CDockWidgetTab {"
-      " border: none;"
-      " border-top-left-radius: 6px; border-top-right-radius: 6px;"
-      " border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
-      " margin: 3px 1px 0px 1px; background: transparent; }"
-      "\nads--CDockWidgetTab:hover { background: rgba(255, 255, 255, 18); }"
-      "\nads--CDockWidgetTab[activeTab=\"true\"] {"
-      " background: rgba(255, 255, 255, 28); }"
-      "\nads--CDockAreaTitleBar { border-bottom: none; }"
-      "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
-      " border-bottom: none; }"
-      // ADS's chrome backgrounds default to palette(window) — a light grey
-      // under macOS's light system appearance — which clashes with the dark
-      // (#1e1e1e) QML panels. Pin them to the same dark base so any exposed
-      // gutter blends.
-      "\nads--CDockContainerWidget { background: #1e1e1e; }"
-      "\nads--CDockAreaWidget { background: #1e1e1e; }"
-      // Splitter handle: blend into the dark gutter, brighten on hover so it
-      // stays grabbable. Only takes effect because restyleSplitters() puts the
-      // handles on the Fusion style — under the native macOS style this is
-      // ignored. Use background-color to override the base `::handle {
-      // background-color: ... }`.
-      "\nads--CDockSplitter::handle { background-color: #1e1e1e; }"
-      "\nads--CDockSplitter::handle:hover { background-color: #3a3a3a; }");
+  applyDockTheme();
+  // Re-theme in place when the theme changes: no restart, and the QML panels
+  // rebind off the same tokens.
+  if (auto *th = theme())
+    connect(th, &PhTheme::changed, this, [this] {
+      applyDockTheme();
+      for (auto *dw : _dockManager->dockWidgetsMap())
+        applyTabMetrics(dw);
+    });
 
   auto *hierarchyDock =
       createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",
@@ -652,12 +624,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // open and otherwise serves as an empty viewport background.
   _placeholderDock = _dockManager->createDockWidget("Viewport");
   auto *welcomeWidget = new QQuickWidget();
-  PhIconProvider::install(welcomeWidget->engine());
-  welcomeWidget->engine()->setOutputWarningsToStandardError(true);
+  prepareQuickWidget(welcomeWidget);
   welcomeWidget->rootContext()->setContextProperty("editorState", _editorState);
-  welcomeWidget->rootContext()->setContextProperty("editor",
-                                                   &PhEditor::getInstance());
-  welcomeWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
   _placeholderDock->setWidget(welcomeWidget);
   _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
@@ -822,17 +790,39 @@ void PhMainWindow::closeEvent(QCloseEvent *event) {
   QMainWindow::closeEvent(event);
 }
 
-void PhMainWindow::restyleSplitters() {
-  if (!_splitterStyle || !_dockManager)
+PhTheme *PhMainWindow::theme() const { return PhEditor::getInstance().theme(); }
+
+void PhMainWindow::applyDockTheme() {
+  if (!_dockManager || !theme())
     return;
-  // QSplitterHandle paints via its splitter's style(), so assigning the Fusion
-  // style to each CDockSplitter is what lets the QSS handle colour apply (the
-  // native macOS style ignores it). Cheap and idempotent — safe to re-run on
-  // any layout change.
-  const auto splitters = _dockManager->findChildren<ads::CDockSplitter *>();
-  for (auto *s : splitters)
-    if (s->style() != _splitterStyle)
-      s->setStyle(_splitterStyle);
+  // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
+  // subtle active/hover fill, and no hard title-bar underline (the panel
+  // overlay already indicates focus). ADS tabs are QSS-painted (no custom
+  // paintEvent), so this styles cleanly. ADS's own loadStylesheet() runs once
+  // when the manager is constructed, hence appending to it rather than
+  // replacing; _dockBaseStyleSheet keeps that base around so re-theming
+  // doesn't stack our rules over and over.
+  if (_dockBaseStyleSheet.isNull())
+    _dockBaseStyleSheet = _dockManager->styleSheet();
+  _dockManager->setStyleSheet(_dockBaseStyleSheet + theme()->dockStyleSheet());
+
+  // Dock tab icons are rasterized with a baked-in tint, so they have to be
+  // re-rendered rather than repainted.
+  for (auto *dw : _dockManager->dockWidgetsMap())
+    applyDockIcon(dw, dockIconName(dw->windowTitle()));
+}
+
+void PhMainWindow::applyTabMetrics(ads::CDockWidget *dock) const {
+  if (!dock || !theme())
+    return;
+  auto *tab = dock->tabWidget();
+  auto *layout = tab ? tab->layout() : nullptr;
+  if (!layout)
+    return;
+  const int h = theme()->metric(QStringLiteral("tab.paddingH"), 10);
+  const int v = theme()->metric(QStringLiteral("tab.paddingV"), 7);
+  layout->setContentsMargins(h, v, h, v);
+  tab->updateGeometry();
 }
 
 void PhMainWindow::applyInitialPanelSizes() {
@@ -960,12 +950,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
     auto *qw = new QQuickWidget();
-    PhIconProvider::install(qw->engine());
-    PhLiveImageProvider::install(qw->engine());
-    qw->engine()->setOutputWarningsToStandardError(true);
-    qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
-    qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
+    prepareQuickWidget(qw);
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     applyDockIcon(dock, "square");
     dock->setWidget(qw);
@@ -1045,11 +1030,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
     auto *qw = new QQuickWidget();
-    PhIconProvider::install(qw->engine());
-    PhLiveImageProvider::install(qw->engine());
-    qw->engine()->setOutputWarningsToStandardError(true);
-    qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
-    qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    prepareQuickWidget(qw);
     // Keyboard shortcuts (zoom, delete) need the widget to take focus.
     qw->setFocusPolicy(Qt::StrongFocus);
 
@@ -1061,7 +1042,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     graphModel->setSceneId(sceneId);
     graphModel->setSelectionModel(_selection);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
-    qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     applyDockIcon(dock, "sitemap");
     dock->setWidget(qw);
@@ -1178,12 +1158,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
   auto *qw = new QQuickWidget();
-  PhIconProvider::install(qw->engine());
-  PhLiveImageProvider::install(qw->engine());
-  qw->engine()->setOutputWarningsToStandardError(true);
-  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
+  prepareQuickWidget(qw);
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhPinchGestureFilter(qw));
@@ -2168,7 +2143,16 @@ QString PhMainWindow::lastBrowseDir() const {
 }
 
 bool PhMainWindow::loadEditorConfig(const QString &path) {
-  return PhEditorConfigBackend::load(_editorConfig, path.toStdString());
+  const bool ok =
+      PhEditorConfigBackend::load(_editorConfig, path.toStdString());
+  // A project may pick a theme; applying it re-emits PhTheme::changed, which
+  // repaints the dock chrome and re-evaluates every QML binding. $PH_THEME
+  // still wins so a session can be forced to one theme regardless of project.
+  if (ok && !_editorConfig.theme.empty() &&
+      !qEnvironmentVariableIsSet("PH_THEME"))
+    PhEditor::getInstance().setTheme(
+        QString::fromStdString(_editorConfig.theme));
+  return ok;
 }
 
 bool PhMainWindow::saveEditorConfig(const QString &path) const {
@@ -2222,9 +2206,7 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
   applyDockIcon(dock, dockIconName(title));
 
   auto *qw = new QQuickWidget();
-  PhIconProvider::install(qw->engine());
-  PhLiveImageProvider::install(qw->engine());
-  qw->engine()->setOutputWarningsToStandardError(true);
+  prepareQuickWidget(qw);
   connect(qw->engine(), &QQmlEngine::warnings,
           [title](const QList<QQmlError> &warns) {
             for (const auto &w : warns)
@@ -2233,7 +2215,6 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
 
   auto *ctx = qw->rootContext();
   ctx->setContextProperty("editorState", _editorState);
-  ctx->setContextProperty("editor", &PhEditor::getInstance());
   for (const auto &[name, obj] : props)
     ctx->setContextProperty(name, obj);
 
@@ -2241,9 +2222,6 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
 
   if (qw->status() == QQuickWidget::Error)
     qDebug() << "[QML:" << title << "] loading errors:" << qw->errors();
-
-  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
   dock->setWidget(qw);
   return dock;

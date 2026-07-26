@@ -35,13 +35,14 @@ RowLayout {
     function wheelStep(key, v) { root.commitChannel(key, v) }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Repeater {
         model: [
-            { key: "r", tint: "#f44747" },
-            { key: "g", tint: "#6a9955" },
-            { key: "b", tint: "#569cd6" },
-            { key: "a", tint: "#cccccc" }
+            { key: "r", tint: theme.color.axis.x },
+            { key: "g", tint: theme.color.axis.y },
+            { key: "b", tint: theme.color.axis.z },
+            { key: "a", tint: theme.color.axis.w }
         ]
         RowLayout {
             id: channel
@@ -62,8 +63,10 @@ RowLayout {
                 id: channelField
                 Layout.fillWidth: true
                 accentColor: channel.modelData.tint
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: accentLeftPadding; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                font.pixelSize: theme.font.size.small; color: theme.color.text
+                leftPadding: accentLeftPadding; implicitHeight: 24
+                background: Rectangle { color: theme.color.field.backgroundFlat
+                                        radius: theme.metric.radiusSmall }
                 // Only commit a typed edit when the user actually changed the
                 // text: editingFinished also fires on plain focus-out, which
                 // would commit a value frozen at focus time over one driven
@@ -101,8 +104,9 @@ RowLayout {
     // Swatch button: white backing makes alpha visible; click opens the picker.
     Rectangle {
         Layout.preferredWidth: 32; Layout.preferredHeight: 24
-        radius: 2; color: "#ffffff"
-        border.color: swatchArea.containsMouse ? "#4ec9b0" : "#3c3c3c"
+        radius: theme.metric.radiusSmall; color: "#ffffff"
+        border.color: swatchArea.containsMouse ? theme.color.focusRing
+                                               : theme.color.field.border
         Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 2; color: root.value }
         MouseArea {
             id: swatchArea

@@ -50,6 +50,16 @@ qt_add_resources(PhEditor "qml"
     FILES ${QML_FILES}
 )
 
+# Bundled themes. dark.toml is the canonical token set (every other theme is
+# merged over it); user themes live outside the bundle, see PhTheme.
+file(GLOB THEME_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/themes/*.toml)
+qt_add_resources(PhEditor "themes"
+    PREFIX "/themes"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/themes"
+    FILES ${THEME_FILES}
+)
+
 # Tree-shaken Tabler icon set (added via tools/icon/add.py).
 file(GLOB ICON_FILES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/icons/*.svg)
@@ -80,6 +90,7 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/viewport>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/common>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/agent>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/theme>
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Svg)

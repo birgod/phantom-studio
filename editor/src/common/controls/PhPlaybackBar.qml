@@ -22,7 +22,7 @@ Row {
         height: root.iconSize + 6
         Rectangle {
             anchors.fill: parent; radius: 3
-            color: playMouse.containsMouse ? "#3a3a3a" : "transparent"
+            color: playMouse.containsMouse ? theme.color.control.flatHover : "transparent"
         }
         Image {
             anchors.centerIn: parent
@@ -32,7 +32,9 @@ Row {
             source: "image://phicon/"
                     + (root.running ? "player-pause" : "player-play")
                     + "?color=" + encodeURIComponent(
-                        root.running ? "#6a9955" : root.paused ? "#d7ba7d" : "#cccccc")
+                        root.running ? theme.color.success
+                                     : root.paused ? theme.color.warning
+                                     : theme.color.iconActive)
         }
         MouseArea {
             id: playMouse
@@ -48,7 +50,8 @@ Row {
         readonly property bool active: root.running || root.paused
         Rectangle {
             anchors.fill: parent; radius: 3
-            color: stopMouse.containsMouse && parent.active ? "#3a3a3a" : "transparent"
+            color: stopMouse.containsMouse && parent.active ? theme.color.control.flatHover
+                                                            : "transparent"
         }
         Image {
             anchors.centerIn: parent
@@ -56,7 +59,8 @@ Row {
             sourceSize.width: root.iconSize; sourceSize.height: root.iconSize
             smooth: true
             source: "image://phicon/player-stop?color="
-                    + encodeURIComponent(parent.active ? "#cccccc" : "#555555")
+                    + encodeURIComponent(parent.active ? theme.color.iconActive
+                                                     : theme.color.textDisabled)
         }
         MouseArea {
             id: stopMouse
@@ -73,7 +77,8 @@ Row {
         height: root.iconSize + 6
         Rectangle {
             anchors.fill: parent; radius: 3
-            color: stepMouse.containsMouse && root.paused ? "#3a3a3a" : "transparent"
+            color: stepMouse.containsMouse && root.paused ? theme.color.control.flatHover
+                                                          : "transparent"
         }
         Image {
             anchors.centerIn: parent
@@ -81,7 +86,8 @@ Row {
             sourceSize.width: root.iconSize; sourceSize.height: root.iconSize
             smooth: true
             source: "image://phicon/player-skip-forward?color="
-                    + encodeURIComponent(root.paused ? "#cccccc" : "#555555")
+                    + encodeURIComponent(root.paused ? theme.color.iconActive
+                                                   : theme.color.textDisabled)
         }
         MouseArea {
             id: stepMouse

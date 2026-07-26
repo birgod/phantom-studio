@@ -1,5 +1,9 @@
 #pragma once
 
+// Complete type, not a forward declaration: the `theme` Q_PROPERTY below is a
+// QObject pointer, which moc can only register for a fully-defined type.
+#include "theme/PhTheme.hpp"
+
 #include <QColor>
 #include <QJSValue>
 #include <QList>
@@ -52,6 +56,21 @@ public:
   static PhEditor &getInstance();
 
   static void configureQtQuickGraphicsApi();
+
+  // Pins the Qt Quick Controls style before any QML engine exists. Must run
+  // before QApplication so the choice is in place for the first engine.
+  static void configureQtQuickControlsStyle();
+
+  // Design tokens (colours, metrics, typography) shared by QML, the widget
+  // palette and the dock chrome. Owned here so it outlives the main window and
+  // is reachable from plugin panels. Never null after initialize(). The object
+  // identity is stable across theme switches (only its tokens change), so QML
+  // can bind through it.
+  Q_PROPERTY(PhTheme *theme READ theme CONSTANT)
+  PhTheme *theme() const { return _theme.get(); }
+  // Loads a theme by id and re-applies it everywhere (palette, dock chrome,
+  // QML bindings). No restart needed.
+  Q_INVOKABLE bool setTheme(const QString &id);
 
   bool initialize();
   void finalize();
@@ -152,6 +171,7 @@ private:
   QWidget *hostWidget() const;
 
   bool _initialized = false;
+  std::unique_ptr<PhTheme> _theme;
   std::unique_ptr<PhMainWindow> _mainWindow;
   std::unique_ptr<QTimer> _engineUpdateTimer;
   PhEditorHost *_host = nullptr;

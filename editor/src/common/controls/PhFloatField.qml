@@ -51,8 +51,9 @@ RowLayout {
     // committed mid-edit and rebuilt the delegate, stealing focus.
     function wheelStep(v) { root.commit(v) }
 
-    Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Layout.fillWidth: true; spacing: theme.metric.spacingTiny
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Slider {
         id: sliderItem
         visible: root.slider
@@ -79,23 +80,28 @@ RowLayout {
         }
         background: Rectangle {
             x: 0; y: (sliderItem.availableHeight - height) / 2
-            width: sliderItem.availableWidth; height: 4; radius: 2; color: "#555555"
+            width: sliderItem.availableWidth; height: 4
+            radius: theme.metric.radiusSmall; color: theme.color.slider.groove
             Rectangle { width: sliderItem.visualPosition * parent.width
-                        height: parent.height; color: "#569cd6"; radius: 2 }
+                        height: parent.height; color: theme.color.slider.fill
+                        radius: theme.metric.radiusSmall }
         }
         handle: Rectangle {
             x: sliderItem.visualPosition * sliderItem.availableWidth - width / 2
             y: (sliderItem.availableHeight - height) / 2
             width: 12; height: 12; radius: 6
-            color: sliderItem.pressed ? "#cccccc" : "#aaaaaa"
+            color: sliderItem.pressed ? theme.color.slider.handleActive
+                                      : theme.color.slider.handle
         }
     }
     PhTextField {
         id: field
         Layout.fillWidth: !root.slider
         Layout.preferredWidth: root.slider ? 50 : -1
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-        background: Rectangle { color: "#3c3c3c"; radius: 2 }
+        font.pixelSize: theme.font.size.small; color: theme.color.text
+        leftPadding: 3; implicitHeight: 24
+        background: Rectangle { color: theme.color.field.backgroundFlat
+                                radius: theme.metric.radiusSmall }
         // Only commit a typed edit when the user actually changed the text:
         // editingFinished also fires on plain focus-out, which would otherwise
         // commit a value frozen at focus time over one driven externally.

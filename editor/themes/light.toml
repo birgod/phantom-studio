@@ -1,0 +1,64 @@
+# Phantom Studio light theme. Overrides dark.toml (loaded first as defaults),
+# so only the tokens that actually differ are listed. Existing to prove the
+# semantic roles carry a light scheme without touching a single QML file.
+
+[theme]
+name = "Phantom Light"
+dark = false
+
+[palette]
+gray00 = "#ffffff"
+gray05 = "#fafafa"
+gray10 = "#f3f3f3"
+gray15 = "#eeeeee"
+gray20 = "#e8e8e8"
+gray25 = "#e0e0e0"
+gray30 = "#d6d6d6"
+gray35 = "#cccccc"
+gray40 = "#c2c2c2"
+gray45 = "#b8b8b8"
+gray50 = "#a8a8a8"
+gray55 = "#999999"
+gray60 = "#8a8a8a"
+gray65 = "#767676"
+gray70 = "#6a6a6a"
+gray75 = "#5c5c5c"
+gray80 = "#4d4d4d"
+gray85 = "#3d3d3d"
+gray90 = "#2f2f2f"
+gray95 = "#242424"
+gray98 = "#161616"
+white = "#000000"
+
+teal = "#1a8a76"
+blue = "#1f6fb8"
+skyBlue = "#2a7fc4"
+steel = "#3d6b8f"
+green = "#3f7a2e"
+olive = "#5f7a3a"
+yellow = "#b8860b"
+amber = "#a8730a"
+sand = "#8a6d2f"
+orange = "#c4552f"
+red = "#c72a2a"
+purple = "#8a3f9c"
+magenta = "#9c2fb8"
+cyan = "#0f6fa8"
+slate = "#6a6d75"
+
+[color]
+background = "$gray20"
+surface = "$gray05"
+surfaceAlt = "$gray10"
+surfaceRaised = "$gray15"
+overlay = "$gray00"
+scrim = "#50000000"
+
+textOnAccent = "$gray00"
+hover = "#14000000"
+pressed = "$gray30"
+selection = "#cde3f5"
+tabHover = "#0f000000"
+tabActive = "#1a000000"
+
+icon = "#4d4d4d"

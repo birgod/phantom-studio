@@ -32,12 +32,15 @@ RowLayout {
     }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
-        color: (drop.containsDrag && drop.acceptable) ? "#1a3a4a" : "#3c3c3c"
-        border.color: (drop.containsDrag && drop.acceptable) || activeFocus ? "#4ec9b0" : "transparent"
+        color: (drop.containsDrag && drop.acceptable) ? theme.color.selection
+                                                      : theme.color.control.background
+        border.color: (drop.containsDrag && drop.acceptable) || activeFocus
+                      ? theme.color.focusRing : "transparent"
         border.width: 1
         activeFocusOnTab: true
 
@@ -76,7 +79,7 @@ RowLayout {
             visible: root.thumbUrl.length > 0
             anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 3 }
             width: 18; height: 18; radius: 2
-            color: "#2a2a2a"; clip: true
+            color: theme.color.overlay; clip: true
             Image {
                 anchors.fill: parent; anchors.margins: 1
                 source: root.thumbUrl
@@ -89,8 +92,9 @@ RowLayout {
                       right: searchButton.visible ? searchButton.left : parent.right
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
             text: root.valueName
-            color: root.hasValue ? "#cccccc" : "#666666"
-            font.pixelSize: 10; elide: Text.ElideMiddle
+            color: root.hasValue ? theme.color.control.text
+                                 : theme.color.control.textDisabled
+            font.pixelSize: theme.font.size.small; elide: Text.ElideMiddle
         }
         DropArea {
             id: drop
@@ -126,7 +130,7 @@ RowLayout {
             visible: root.candidatesProvider !== null
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
-            color: searchArea.containsMouse ? "#4a4a4a" : "transparent"
+            color: searchArea.containsMouse ? theme.color.control.hover : "transparent"
             Image {
                 anchors.centerIn: parent
                 source: "image://phicon/search?color=%23999999"

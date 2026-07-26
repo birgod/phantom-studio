@@ -2,6 +2,7 @@
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
+#include "theme/PhTheme.hpp"
 
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -45,9 +46,37 @@ void PhEditor::configureQtQuickGraphicsApi() {
 #endif
 }
 
+void PhEditor::configureQtQuickControlsStyle() {
+  // Basic is the only style guaranteed to ship with every Qt build (the
+  // platform styles are optional modules — FluentWinUI3 in particular is
+  // missing from several distro packages, e.g. on Raspberry Pi). Our Ph*
+  // controls override contentItem/background anyway, so a platform style
+  // contributed almost nothing while making the editor unlaunchable where it
+  // is absent. An explicit QT_QUICK_CONTROLS_STYLE still wins, for trying
+  // other styles out.
+  if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+}
+
+bool PhEditor::setTheme(const QString &id) {
+  if (!_theme)
+    return false;
+  const bool ok = _theme->load(id);
+  // Widget-side chrome doesn't observe changed(); re-apply it here. QML
+  // rebinds on its own, PhMainWindow listens for the dock stylesheet.
+  _theme->applyToApplication();
+  return ok;
+}
+
 bool PhEditor::initialize() {
   if (_initialized)
     return true;
+
+  // Before the main window: the palette and style it is built against must be
+  // in place, or the first paint shows platform defaults.
+  _theme = std::make_unique<PhTheme>();
+  _theme->load(qEnvironmentVariable("PH_THEME", QStringLiteral("dark")));
+  _theme->applyToApplication();
 
   _mainWindow = std::make_unique<PhMainWindow>();
   setHost(_mainWindow.get());
@@ -74,6 +103,7 @@ void PhEditor::finalize() {
 
   setHost(nullptr);
   _mainWindow.reset();
+  _theme.reset();
   _initialized = false;
 }
 

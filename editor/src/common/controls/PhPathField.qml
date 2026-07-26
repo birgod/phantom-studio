@@ -29,15 +29,18 @@ RowLayout {
     }
 
     Layout.fillWidth: true; spacing: 2
-    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Text { visible: label.length > 0; text: label; color: theme.color.textMuted
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     PhTextField {
         id: field
         Layout.fillWidth: true
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; rightPadding: 26
+        font.pixelSize: theme.font.size.small; color: theme.color.text
+        leftPadding: 3; rightPadding: 26
         implicitHeight: 24
         background: Rectangle {
-            color: drop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-            border.color: drop.containsDrag ? "#4ec9b0" : "transparent"
+            color: drop.containsDrag ? theme.color.selection
+                                     : theme.color.control.background
+            border.color: drop.containsDrag ? theme.color.focusRing : "transparent"
             radius: 2
         }
         Component.onCompleted: text = root.value
@@ -56,7 +59,7 @@ RowLayout {
         Rectangle {
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
-            color: browseArea.containsMouse ? "#4a4a4a" : "transparent"
+            color: browseArea.containsMouse ? theme.color.control.hover : "transparent"
             Image {
                 anchors.centerIn: parent
                 source: "image://phicon/folder?color=%23999999"
