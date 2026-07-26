@@ -142,3 +142,17 @@ PH_REGISTRATION {
       .method("isData", &PhGraphPort::isData)
       .method("isExec", &PhGraphPort::isExec);
 }
+
+PH_REGISTRATION {
+  // Ports are described by scene_objects over MCP, so their direction and kind
+  // need names rather than raw integers.
+  PhEnum<PhGraphPortDirection>("PhGraphPortDirection")
+      .module("Graph")
+      .value("Input", PhGraphPortDirection::Input)
+      .value("Output", PhGraphPortDirection::Output);
+
+  PhEnum<PhGraphPortKind>("PhGraphPortKind")
+      .module("Graph")
+      .value("Data", PhGraphPortKind::Data)
+      .value("Exec", PhGraphPortKind::Exec);
+}

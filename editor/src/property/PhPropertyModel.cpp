@@ -24,8 +24,8 @@
 #include <PhMath.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhNode3d.hpp>
-#include <PhObjectPreset.hpp>
 #include <PhObject.hpp>
+#include <PhObjectPreset.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -3053,7 +3053,7 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
             elems.append(e);
           }
         } else {
-          const QString kind = scalarElementKind(ci->getElementType());
+          const QString kind = scalarElementKind(ci->getElementTypeId());
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
@@ -3211,7 +3211,7 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
             elems.append(e);
           }
         } else {
-          const QString kind = scalarElementKind(ci->getElementType());
+          const QString kind = scalarElementKind(ci->getElementTypeId());
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
@@ -4108,8 +4108,8 @@ makeListResizeEdit(PhObject *comp, std::string propName, bool append,
     auto *prop = typeInfo->getProperty(propName);
     const QString kind = prop && prop->hasMetadata("refElement")
                              ? QString("ref")
-                             : scalarElementKind(ci->getElementType());
-    ci->pushBack(ptr, defaultElementVariant(kind, ci->getElementType()));
+                             : scalarElementKind(ci->getElementTypeId());
+    ci->pushBack(ptr, defaultElementVariant(kind, ci->getElementTypeId()));
   } else {
     if (eraseIndex < 0 || eraseIndex >= static_cast<int>(ci->getSize(ptr)))
       return std::nullopt;

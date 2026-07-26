@@ -764,3 +764,13 @@ PH_REGISTRATION {
       .params({"typeName"})
       .method("getAllComponents", &PhNode3d::getAllComponents);
 }
+
+PH_REGISTRATION {
+  PhEnum<PhNodeFlag>("PhNodeFlag")
+      .module("Scene3d")
+      .flags()
+      .value("EditorOnly", PhNodeFlag::EditorOnly)
+      .value("HiddenInHierarchy", PhNodeFlag::HiddenInHierarchy)
+      .value("NotSerializable", PhNodeFlag::NotSerializable)
+      .value("NotSelectable", PhNodeFlag::NotSelectable);
+}

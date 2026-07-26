@@ -138,3 +138,10 @@ PH_REGISTRATION {
       .method("load", &PhSceneObject::load)
       .method("unload", &PhSceneObject::unload);
 }
+
+PH_REGISTRATION {
+  PhEnum<PhComponentFlag>("PhComponentFlag")
+      .module("Scene")
+      .flags()
+      .value("EditorOnly", PhComponentFlag::EditorOnly);
+}

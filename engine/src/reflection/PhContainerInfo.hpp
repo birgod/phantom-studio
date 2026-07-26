@@ -10,6 +10,7 @@
 #include <vector>
 
 class PhVariant;
+class PhTypeInfo;
 
 enum class PhContainerType : uint8_t { Sequential, Associative, Set };
 
@@ -72,16 +73,22 @@ public:
   // Getters
   PhContainerType getType() const;
   const std::type_info &getContainerType() const;
-  const std::type_info *getElementType() const;
-  const std::type_info *getKeyType() const;
-  const std::type_info *getValueType() const;
+  // Element / key / value types in both representations, as on
+  // PhParameterInfo: the typeid identifies the C++ type, the PhTypeInfo is what
+  // bindings and the property panel describe. Resolution is lazy.
+  const std::type_info *getElementTypeId() const;
+  const std::type_info *getKeyTypeId() const;
+  const std::type_info *getValueTypeId() const;
+  PhTypeInfo *getElementType() const;
+  PhTypeInfo *getKeyType() const;
+  PhTypeInfo *getValueType() const;
 
   // Setters for template implementation
   void setType(PhContainerType type);
   void setContainerType(const std::type_info *type);
-  void setElementType(const std::type_info *type);
-  void setKeyType(const std::type_info *type);
-  void setValueType(const std::type_info *type);
+  void setElementTypeId(const std::type_info *typeId);
+  void setKeyTypeId(const std::type_info *typeId);
+  void setValueTypeId(const std::type_info *typeId);
 
   // Operation setters
   void setGetSize(std::function<size_t(void *)> func);
@@ -133,7 +140,7 @@ PhContainerInfo PhContainerInfo::createSequential() {
   PhContainerInfo info;
   info.setType(PhContainerType::Sequential);
   info.setContainerType(&typeid(Container));
-  info.setElementType(&typeid(ValueType));
+  info.setElementTypeId(&typeid(ValueType));
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();
@@ -252,8 +259,8 @@ PhContainerInfo PhContainerInfo::createAssociative() {
   PhContainerInfo info;
   info.setType(PhContainerType::Associative);
   info.setContainerType(&typeid(Container));
-  info.setKeyType(&typeid(KeyType));
-  info.setValueType(&typeid(MappedType));
+  info.setKeyTypeId(&typeid(KeyType));
+  info.setValueTypeId(&typeid(MappedType));
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();

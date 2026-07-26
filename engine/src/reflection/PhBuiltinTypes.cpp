@@ -1,4 +1,6 @@
+#include "PhContainerInfo.hpp"
 #include "PhModuleInfo.hpp"
+#include "PhParameterInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhTypeTraits.hpp"
 #include <cstdint>
@@ -49,4 +51,27 @@ PH_REGISTRATION {
       PhTypeRegistry::registerType<PhVariant>("PhVariant");
   variantType->setSize(sizeof(PhVariant));
   PhTypeRegistry::registerModule("Core")->addType(variantType);
+}
+
+PH_REGISTRATION {
+  // Reflection describing itself: bindings that enumerate types need to name
+  // what a kind or a container is.
+  PhEnum<PhTypeKind>("PhTypeKind")
+      .module("Reflection")
+      .value("Primitive", PhTypeKind::Primitive)
+      .value("Class", PhTypeKind::Class)
+      .value("Enum", PhTypeKind::Enum)
+      .value("Container", PhTypeKind::Container);
+
+  PhEnum<PhContainerType>("PhContainerType")
+      .module("Reflection")
+      .value("Sequential", PhContainerType::Sequential)
+      .value("Associative", PhContainerType::Associative)
+      .value("Set", PhContainerType::Set);
+
+  PhEnum<PhParameterDirection>("PhParameterDirection")
+      .module("Reflection")
+      .value("In", PhParameterDirection::In)
+      .value("Out", PhParameterDirection::Out)
+      .value("InOut", PhParameterDirection::InOut);
 }

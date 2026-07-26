@@ -4,9 +4,11 @@
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhMediaSourceResource.hpp"
+#include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhSoundServer.hpp"
 #include "PhSoundSource.hpp"
+#include "PhTransport.hpp"
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -441,9 +443,7 @@ void PhMediaPlayer::stop() {
   _impl->wallSet(0.0, false);
 }
 
-void PhMediaPlayer::seek(double seconds) {
-  _impl->seekRequest.store(seconds);
-}
+void PhMediaPlayer::seek(double seconds) { _impl->seekRequest.store(seconds); }
 
 PhPlaybackState PhMediaPlayer::playbackState() const {
   return _impl->state.load();
@@ -512,4 +512,18 @@ std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {
   return std::make_shared<PhAudioBuffer>(std::move(samples),
                                          PhSoundServer::kChannels,
                                          PhSoundServer::kSampleRate, ptsNs);
+}
+
+PH_REGISTRATION {
+  PhEnum<PhPlaybackState>("PhPlaybackState")
+      .module("Media")
+      .value("Stopped", PhPlaybackState::Stopped)
+      .value("Playing", PhPlaybackState::Playing)
+      .value("Paused", PhPlaybackState::Paused)
+      .value("Ended", PhPlaybackState::Ended);
+
+  PhEnum<PhClockMode>("PhClockMode")
+      .module("Media")
+      .value("Internal", PhClockMode::Internal)
+      .value("External", PhClockMode::External);
 }

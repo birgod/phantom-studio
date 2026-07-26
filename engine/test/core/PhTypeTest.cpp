@@ -936,8 +936,8 @@ TEST(PhContainerTest, MultipleContainerTypes) {
   auto *vecIntContainerInfo = vecIntType->getContainerInfo();
   auto *vecStringContainerInfo = vecStringType->getContainerInfo();
 
-  EXPECT_EQ(*vecIntContainerInfo->getElementType(), typeid(int));
-  EXPECT_EQ(*vecStringContainerInfo->getElementType(), typeid(std::string));
+  EXPECT_EQ(*vecIntContainerInfo->getElementTypeId(), typeid(int));
+  EXPECT_EQ(*vecStringContainerInfo->getElementTypeId(), typeid(std::string));
 }
 
 TEST(PhContainerMethodTest, ContainerReturnType) {
