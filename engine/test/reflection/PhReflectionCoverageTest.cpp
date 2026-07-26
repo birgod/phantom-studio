@@ -87,16 +87,16 @@ void expectMatchesKnownGaps(const std::set<std::string> &found,
 // one of these must exist and hold types, so a whole group silently losing its
 // membership declarations is caught.
 constexpr std::string_view kEngineModules[] = {
-    "Core",       "Reflection", "Math",
-    "AI",         "ML",         "Animation",
-    "Asset",      "Codec",      "Command",
-    "Event",      "Gpu",        "Media",
-    "Network",    "Os",         "Output",
-    "Peripheral", "Physics",    "Plugin",
-    "Resource",   "Scene",      "Scene2d",
-    "Scene3d",    "Graph",      "Scripting",
-    "Serial",     "Sound",
+    "Core",     "Reflection", "Math",    "AI",         "ML",      "Animation",
+    "Asset",    "Codec",      "Command", "Event",      "Gpu",     "Media",
+    "Network",  "Os",         "Output",  "Peripheral", "Physics", "Plugin",
+    "Resource", "Scene",      "Scene2d", "Scene3d",    "Graph",   "Scripting",
+    "Serial",   "Sound",
 };
+
+// Class / enum types that belong to no module. Auto-registered entries (a
+// pointer element type nobody declared) land here.
+const std::set<std::string> kModulelessTypes = {};
 
 // Metadata keys whose value names another reflected type.
 constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
@@ -208,6 +208,27 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
 
   std::set<std::string> found(duplicates.begin(), duplicates.end());
   expectMatchesKnownGaps(found, kShadowedMembers, "shadowed members");
+}
+
+// A class or enum with no module sits at the root, where bindings cannot place
+// it in any namespace. Primitives and containers are registered on demand and
+// deliberately have none. Plugins declare their own module, so this covers them
+// too once the engine has loaded them.
+TEST(ReflectionCoverage, DeclaredTypesBelongToAModule) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes()) {
+    const PhTypeKind kind = type->getKind();
+    if (kind != PhTypeKind::Class && kind != PhTypeKind::Enum)
+      continue;
+    // An inner enum belongs to its declaring type, which carries the module.
+    if (const PhEnumInfo *enumInfo = type->getEnumInfo();
+        enumInfo && enumInfo->isInnerEnum())
+      continue;
+    PhModuleInfo *module = type->getModule();
+    if (!module || module->getName().empty())
+      found.insert(type->getName());
+  }
+  expectMatchesKnownGaps(found, kModulelessTypes, "types with no module");
 }
 
 // Modules are how bindings organise the namespace, so a group that lost its

@@ -328,6 +328,42 @@ void PhToolCatalog::installReflectionTools() {
        }(),
        [](const Json &args) { return setProperties(args); }});
 
+  // Constants and free functions belong to no type, so modules are the only
+  // way an agent can reach them.
+  add({"engine_list_modules",
+       "List reflected module names. Modules hold constants and free functions "
+       "that belong to no type, plus the types declared in them.",
+       Json{{"type", "object"}, {"properties", Json::object()}},
+       [](const Json &) {
+         return reflect([] { return PhReflectionRpc::listModules(); });
+       }});
+
+  add({"engine_describe_module",
+       "Describe a reflected module: its constants, free functions, member "
+       "types and submodules.",
+       objectSchema({"module"}), [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::describeModule(args); });
+       }});
+
+  add({"engine_get_constant",
+       "Read a module constant. Params: { module, name }.",
+       objectSchema({"module", "name"}), [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::getConstant(args); });
+       }});
+
+  add({"engine_call_function",
+       "Call a module free function. Params: { module, function, args:[], "
+       "kwargs:{} }.",
+       [] {
+         Json schema = objectSchema({"module", "function"});
+         schema["properties"]["args"] = {{"type", "array"}};
+         schema["properties"]["kwargs"] = {{"type", "object"}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::callFunction(args); });
+       }});
+
   add({"object_call",
        "Invoke a reflected method on a live object (by id) or static method on "
        "a type. Params: { object|type, method, args:[], kwargs:{} }.",

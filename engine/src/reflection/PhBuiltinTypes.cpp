@@ -1,3 +1,4 @@
+#include "PhModuleInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhTypeTraits.hpp"
 #include <cstdint>
@@ -44,6 +45,8 @@ PH_REGISTRATION {
   // PhVariant is the dynamic value type, so properties declared as one are
   // deliberately untyped rather than unresolved. It is registered opaquely:
   // its content is inspected through PhVariant itself, not through reflection.
-  PhTypeRegistry::registerType<PhVariant>("PhVariant")
-      ->setSize(sizeof(PhVariant));
+  PhTypeInfo *variantType =
+      PhTypeRegistry::registerType<PhVariant>("PhVariant");
+  variantType->setSize(sizeof(PhVariant));
+  PhTypeRegistry::registerModule("Core")->addType(variantType);
 }

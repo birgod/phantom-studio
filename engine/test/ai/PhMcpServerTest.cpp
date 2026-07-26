@@ -364,6 +364,50 @@ TEST_F(McpFixture, ToolsCallEnumCatalog) {
   ASSERT_TRUE(description["valueList"].is_array());
 }
 
+// Constants and free functions are only reachable through modules, so an agent
+// that cannot see them cannot use any of the engine's non-member API.
+TEST_F(McpFixture, ToolsCallModuleCatalog) {
+  auto listRes = client->call("tools/call", {{"name", "engine_list_modules"},
+                                             {"arguments", Json::object()}});
+  ASSERT_TRUE(listRes.ok) << listRes.errorMessage;
+  EXPECT_FALSE(listRes.result["isError"].get<bool>());
+  Json names = toolResultJson(listRes.result);
+  bool foundMath = false;
+  for (const auto &name : names)
+    foundMath = foundMath || name == "Math";
+  EXPECT_TRUE(foundMath);
+
+  auto describeRes =
+      client->call("tools/call", {{"name", "engine_describe_module"},
+                                  {"arguments", {{"module", "Math"}}}});
+  ASSERT_TRUE(describeRes.ok) << describeRes.errorMessage;
+  EXPECT_FALSE(describeRes.result["isError"].get<bool>());
+  Json description = toolResultJson(describeRes.result);
+  EXPECT_EQ(description["name"], "Math");
+  EXPECT_FALSE(description["constants"].empty());
+  EXPECT_FALSE(description["functions"].empty());
+}
+
+TEST_F(McpFixture, ToolsCallModuleConstantAndFunction) {
+  auto constantRes = client->call(
+      "tools/call", {{"name", "engine_get_constant"},
+                     {"arguments", {{"module", "Math"}, {"name", "PI"}}}});
+  ASSERT_TRUE(constantRes.ok) << constantRes.errorMessage;
+  EXPECT_FALSE(constantRes.result["isError"].get<bool>());
+  Json constant = toolResultJson(constantRes.result);
+  EXPECT_EQ(constant["name"], "PI");
+  EXPECT_NEAR(constant["value"].get<double>(), 3.14159265358979, 1e-12);
+
+  auto callRes = client->call("tools/call", {{"name", "engine_call_function"},
+                                             {"arguments",
+                                              {{"module", "Math"},
+                                               {"function", "rad2deg"},
+                                               {"args", {3.14159265358979}}}}});
+  ASSERT_TRUE(callRes.ok) << callRes.errorMessage;
+  EXPECT_FALSE(callRes.result["isError"].get<bool>());
+  EXPECT_NEAR(toolResultJson(callRes.result).get<double>(), 180.0, 1e-9);
+}
+
 TEST_F(McpFixture, ToolsCallObjectMethod) {
   widget->value = 5;
   auto res = client->call("tools/call", {{"name", "object_call"},
