@@ -29,6 +29,10 @@ public:
   void setVertices(std::vector<PhVector3f> vertices);
   const std::vector<uint32_t> &getElements() const;
   void setElements(std::vector<uint32_t> elements);
+  const std::vector<PhVector2f> &getTextureCoordinates() const;
+  void setTextureCoordinates(std::vector<PhVector2f> coordinates);
+  const std::vector<uint32_t> &getElementTextureCoordinates() const;
+  void setElementTextureCoordinates(std::vector<uint32_t> coordinates);
   float getMass() const;
   void setMass(float mass);
   float getRadius() const;

@@ -11,6 +11,8 @@
 struct PhDeformableComponent3d::Impl {
   PhPhysicsDeformableDesc desc;
   std::vector<PhVector3f> displayVertices;
+  std::vector<PhVector2f> textureCoordinates;
+  std::vector<uint32_t> elementTextureCoordinates;
   std::weak_ptr<PhMesh3dResource> ownedRenderMesh;
 };
 
@@ -91,6 +93,30 @@ const std::vector<uint32_t> &PhDeformableComponent3d::getElements() const {
 void PhDeformableComponent3d::setElements(std::vector<uint32_t> elements) {
   _impl->desc.elements = std::move(elements);
   notifyPropertyChanged("elements");
+  refreshRenderMesh();
+}
+
+const std::vector<PhVector2f> &
+PhDeformableComponent3d::getTextureCoordinates() const {
+  return _impl->textureCoordinates;
+}
+
+void PhDeformableComponent3d::setTextureCoordinates(
+    std::vector<PhVector2f> coordinates) {
+  _impl->textureCoordinates = std::move(coordinates);
+  notifyPropertyChanged("textureCoordinates");
+  refreshRenderMesh();
+}
+
+const std::vector<uint32_t> &
+PhDeformableComponent3d::getElementTextureCoordinates() const {
+  return _impl->elementTextureCoordinates;
+}
+
+void PhDeformableComponent3d::setElementTextureCoordinates(
+    std::vector<uint32_t> coordinates) {
+  _impl->elementTextureCoordinates = std::move(coordinates);
+  notifyPropertyChanged("elementTextureCoordinates");
   refreshRenderMesh();
 }
 
@@ -181,59 +207,113 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   }
 
   const size_t pointCount = points.size();
-  std::vector<PhMesh3d::Vertex> vertices(pointCount * 2);
-  for (size_t i = 0; i < pointCount; ++i) {
-    PhVector3f n = normals[i];
-    if (n.squaredNorm() <= 1e-12f)
-      n = PhVector3f::UnitY();
+  for (auto &normal : normals) {
+    if (normal.squaredNorm() <= 1e-12f)
+      normal = PhVector3f::UnitY();
     else
-      n.normalize();
-    vertices[i].position = points[i] + n * _impl->desc.radius;
-    vertices[i].normal = n;
-    vertices[i].color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-    vertices[pointCount + i].position = points[i] - n * _impl->desc.radius;
-    vertices[pointCount + i].normal = -n;
-    vertices[pointCount + i].color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+      normal.normalize();
   }
-
+  std::vector<PhMesh3d::Vertex> vertices;
   std::vector<uint32_t> indices;
   indices.reserve(_impl->desc.elements.size() * 2);
   struct Edge {
-    uint32_t from = 0;
-    uint32_t to = 0;
+    uint32_t frontFrom = 0;
+    uint32_t frontTo = 0;
+    uint32_t backFrom = 0;
+    uint32_t backTo = 0;
     int count = 0;
   };
   std::map<std::pair<uint32_t, uint32_t>, Edge> edges;
-  auto addEdge = [&](uint32_t from, uint32_t to) {
+  auto addEdge = [&](uint32_t from, uint32_t to, uint32_t frontFrom,
+                     uint32_t frontTo, uint32_t backFrom, uint32_t backTo) {
     const auto key = std::minmax(from, to);
     auto &edge = edges[{key.first, key.second}];
     if (edge.count == 0) {
-      edge.from = from;
-      edge.to = to;
+      edge.frontFrom = frontFrom;
+      edge.frontTo = frontTo;
+      edge.backFrom = backFrom;
+      edge.backTo = backTo;
     }
     ++edge.count;
   };
-  for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
-    const uint32_t a = _impl->desc.elements[i];
-    const uint32_t b = _impl->desc.elements[i + 1];
-    const uint32_t c = _impl->desc.elements[i + 2];
-    if (a >= pointCount || b >= pointCount || c >= pointCount)
-      continue;
-    indices.insert(indices.end(),
-                   {a, b, c, static_cast<uint32_t>(pointCount + c),
-                    static_cast<uint32_t>(pointCount + b),
-                    static_cast<uint32_t>(pointCount + a)});
-    addEdge(a, b);
-    addEdge(b, c);
-    addEdge(c, a);
+
+  const bool textured =
+      !_impl->textureCoordinates.empty() &&
+      _impl->elementTextureCoordinates.size() == _impl->desc.elements.size();
+  if (textured) {
+    vertices.reserve(_impl->desc.elements.size() * 2);
+    for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
+      const std::array<uint32_t, 3> point = {_impl->desc.elements[i],
+                                             _impl->desc.elements[i + 1],
+                                             _impl->desc.elements[i + 2]};
+      const std::array<uint32_t, 3> texture = {
+          _impl->elementTextureCoordinates[i],
+          _impl->elementTextureCoordinates[i + 1],
+          _impl->elementTextureCoordinates[i + 2]};
+      if (std::ranges::any_of(
+              point,
+              [pointCount](uint32_t index) { return index >= pointCount; }) ||
+          std::ranges::any_of(texture, [this](uint32_t index) {
+            return index >= _impl->textureCoordinates.size();
+          }))
+        continue;
+
+      const uint32_t base = static_cast<uint32_t>(vertices.size());
+      for (int corner = 0; corner < 3; ++corner) {
+        PhMesh3d::Vertex vertex;
+        vertex.position =
+            points[point[corner]] + normals[point[corner]] * _impl->desc.radius;
+        vertex.normal = normals[point[corner]];
+        vertex.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+        vertex.texCoord = _impl->textureCoordinates[texture[corner]];
+        vertices.push_back(vertex);
+      }
+      for (int corner = 0; corner < 3; ++corner) {
+        PhMesh3d::Vertex vertex;
+        vertex.position =
+            points[point[corner]] - normals[point[corner]] * _impl->desc.radius;
+        vertex.normal = -normals[point[corner]];
+        vertex.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+        vertex.texCoord = _impl->textureCoordinates[texture[corner]];
+        vertices.push_back(vertex);
+      }
+      indices.insert(indices.end(),
+                     {base, base + 1, base + 2, base + 5, base + 4, base + 3});
+      addEdge(point[0], point[1], base, base + 1, base + 3, base + 4);
+      addEdge(point[1], point[2], base + 1, base + 2, base + 4, base + 5);
+      addEdge(point[2], point[0], base + 2, base, base + 5, base + 3);
+    }
+  } else {
+    vertices.resize(pointCount * 2);
+    for (size_t i = 0; i < pointCount; ++i) {
+      vertices[i].position = points[i] + normals[i] * _impl->desc.radius;
+      vertices[i].normal = normals[i];
+      vertices[i].color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+      vertices[pointCount + i].position =
+          points[i] - normals[i] * _impl->desc.radius;
+      vertices[pointCount + i].normal = -normals[i];
+      vertices[pointCount + i].color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
+      const uint32_t a = _impl->desc.elements[i];
+      const uint32_t b = _impl->desc.elements[i + 1];
+      const uint32_t c = _impl->desc.elements[i + 2];
+      if (a >= pointCount || b >= pointCount || c >= pointCount)
+        continue;
+      const uint32_t backA = static_cast<uint32_t>(pointCount + a);
+      const uint32_t backB = static_cast<uint32_t>(pointCount + b);
+      const uint32_t backC = static_cast<uint32_t>(pointCount + c);
+      indices.insert(indices.end(), {a, b, c, backC, backB, backA});
+      addEdge(a, b, a, b, backA, backB);
+      addEdge(b, c, b, c, backB, backC);
+      addEdge(c, a, c, a, backC, backA);
+    }
   }
   for (const auto &[_, edge] : edges) {
     if (edge.count != 1)
       continue;
-    const uint32_t backFrom = static_cast<uint32_t>(pointCount + edge.from);
-    const uint32_t backTo = static_cast<uint32_t>(pointCount + edge.to);
-    indices.insert(indices.end(),
-                   {edge.from, edge.to, backTo, edge.from, backTo, backFrom});
+    indices.insert(indices.end(), {edge.frontFrom, edge.frontTo, edge.backTo,
+                                   edge.frontFrom, edge.backTo, edge.backFrom});
   }
 
   auto mesh = std::make_shared<PhMesh3d>();
@@ -290,6 +370,12 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setVertices)
       .property("elements", &PhDeformableComponent3d::getElements,
                 &PhDeformableComponent3d::setElements)
+      .property("textureCoordinates",
+                &PhDeformableComponent3d::getTextureCoordinates,
+                &PhDeformableComponent3d::setTextureCoordinates)
+      .property("elementTextureCoordinates",
+                &PhDeformableComponent3d::getElementTextureCoordinates,
+                &PhDeformableComponent3d::setElementTextureCoordinates)
       .property("mass", &PhDeformableComponent3d::getMass,
                 &PhDeformableComponent3d::setMass)
       .property("radius", &PhDeformableComponent3d::getRadius,

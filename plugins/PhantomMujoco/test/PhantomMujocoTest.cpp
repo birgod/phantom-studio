@@ -166,7 +166,8 @@ private:
 
 std::string makeInterpolatedTestMesh(int longitudeCount = 8,
                                      int latitudeSegments = 5,
-                                     double yOffset = 0.0) {
+                                     double yOffset = 0.0,
+                                     bool withTextureCoordinates = false) {
   std::ostringstream obj;
   obj << "v 0 " << yOffset << " .1\n";
   for (int latitude = 1; latitude < latitudeSegments; ++latitude) {
@@ -182,26 +183,60 @@ std::string makeInterpolatedTestMesh(int longitudeCount = 8,
   }
   const int bottom = 2 + (latitudeSegments - 1) * longitudeCount;
   obj << "v 0 " << yOffset << " -.1\n";
+  if (withTextureCoordinates) {
+    for (int i = 0; i < bottom; ++i)
+      obj << "vt " << static_cast<double>(i) / std::max(bottom - 1, 1) << ' '
+          << static_cast<double>(i % longitudeCount) /
+                 std::max(longitudeCount - 1, 1)
+          << '\n';
+    obj << "vt 1 1\n";
+  }
+  const auto writeVertex = [&](int index, bool seam = false) {
+    obj << index;
+    if (withTextureCoordinates)
+      obj << '/' << (seam ? bottom + 1 : index);
+  };
   for (int longitude = 0; longitude < longitudeCount; ++longitude) {
     const int next = (longitude + 1) % longitudeCount;
-    obj << "f 1 " << 2 + longitude << ' ' << 2 + next << '\n';
+    obj << "f ";
+    writeVertex(1);
+    obj << ' ';
+    writeVertex(2 + longitude);
+    obj << ' ';
+    writeVertex(2 + next, longitude + 1 == longitudeCount);
+    obj << '\n';
   }
   for (int ring = 0; ring < latitudeSegments - 2; ++ring) {
     const int first = 2 + ring * longitudeCount;
     const int nextFirst = first + longitudeCount;
     for (int longitude = 0; longitude < longitudeCount; ++longitude) {
       const int next = (longitude + 1) % longitudeCount;
-      obj << "f " << first + longitude << ' ' << nextFirst + longitude << ' '
-          << nextFirst + next << '\n';
-      obj << "f " << first + longitude << ' ' << nextFirst + next << ' '
-          << first + next << '\n';
+      obj << "f ";
+      writeVertex(first + longitude);
+      obj << ' ';
+      writeVertex(nextFirst + longitude);
+      obj << ' ';
+      writeVertex(nextFirst + next, longitude + 1 == longitudeCount);
+      obj << '\n';
+      obj << "f ";
+      writeVertex(first + longitude);
+      obj << ' ';
+      writeVertex(nextFirst + next, longitude + 1 == longitudeCount);
+      obj << ' ';
+      writeVertex(first + next, longitude + 1 == longitudeCount);
+      obj << '\n';
     }
   }
   const int lastRing = bottom - longitudeCount;
   for (int longitude = 0; longitude < longitudeCount; ++longitude) {
     const int next = (longitude + 1) % longitudeCount;
-    obj << "f " << lastRing + longitude << ' ' << bottom << ' '
-        << lastRing + next << '\n';
+    obj << "f ";
+    writeVertex(lastRing + longitude);
+    obj << ' ';
+    writeVertex(bottom);
+    obj << ' ';
+    writeVertex(lastRing + next, longitude + 1 == longitudeCount);
+    obj << '\n';
   }
   return obj.str();
 }
@@ -266,6 +301,47 @@ std::string writeQuadraticTestScene(const TempMjcfDirectory &source) {
               euler="90 0 0" radius=".002" rgba="0 .7 .7 1" mass=".05"
               name="softbody" dof="quadratic">
       <elasticity young="1e3" poisson=".1" damping=".0001"
+                  elastic2d="stretch"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+  <actuator>
+    <position name="press" joint="press" gear="-1 0 0 0 0 0"
+              ctrlrange="-1 1" kp="1000"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
+std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  source.write("bunny_with_uv.obj", makeInterpolatedTestMesh(8, 5, 0.0, true));
+  return source.write("textured_trilinear.xml", R"MJCF(
+<mujoco model="Textured Trilinear">
+  <include file="scene.xml"/>
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <asset>
+    <texture name="texsponge" type="2d" builtin="checker"
+             width="8" height="8" rgb1=".8 .7 .3" rgb2=".2 .1 .05"/>
+    <material name="matsponge" texture="texsponge" specular=".3"/>
+  </asset>
+  <worldbody>
+    <body>
+      <joint name="press" type="slide" axis="0 0 1" damping="500"/>
+      <geom type="box" size=".02 .2 .2" pos="0 0 .5"/>
+    </body>
+    <flexcomp type="mesh" file="bunny_with_uv.obj" pos="0 0 .1" dim="2"
+              euler="90 0 0" radius=".001" material="matsponge" mass=".05"
+              name="softbody" dof="trilinear">
+      <elasticity young="1e3" poisson=".1" damping=".001"
                   elastic2d="stretch"/>
       <contact selfcollide="none" internal="false"/>
     </flexcomp>
@@ -1813,6 +1889,91 @@ TEST(PhantomMujocoImportTest,
   for (const auto &vertex : moved.deformables[0].worldVertices)
     EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
                 std::isfinite(vertex.z()));
+}
+
+TEST(PhantomMujocoImportTest,
+     ImportsTexturedFlexAndPreservesUvsWhileDeforming) {
+  TempMjcfDirectory source;
+  const std::string path = writeTexturedTrilinearTestScene(source);
+
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  auto material =
+      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
+  ASSERT_NE(material, nullptr);
+  ASSERT_NE(material->getAlbedoMap().get(), nullptr);
+  EXPECT_EQ(container->getTextureCount(), 1u);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path, container.get());
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *softbodyNode = findDescendant(root, "softbody");
+  ASSERT_NE(softbodyNode, nullptr);
+  auto *deformable = softbodyNode->getComponent<PhDeformableComponent3d>();
+  auto *meshComponent = softbodyNode->getComponent<PhMeshComponent3d>();
+  auto *renderer = softbodyNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  ASSERT_NE(meshComponent, nullptr);
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto directMaterial = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      renderer->getMaterials()[0]);
+  ASSERT_NE(directMaterial, nullptr);
+  EXPECT_NE(directMaterial->getAlbedoMap().get(), nullptr);
+
+  const auto &textureCoordinates = deformable->getTextureCoordinates();
+  const auto &elementTextureCoordinates =
+      deformable->getElementTextureCoordinates();
+  ASSERT_FALSE(textureCoordinates.empty());
+  EXPECT_EQ(elementTextureCoordinates.size(), deformable->getElements().size());
+  EXPECT_GT(textureCoordinates.size(), deformable->getVertices().size())
+      << "the OBJ seam must remain a per-corner UV mapping";
+
+  const auto expectVariedUvs = [](const PhMesh3dResource &mesh) {
+    ASSERT_EQ(mesh.getVertexData().size(),
+              mesh.getVertexCount() * sizeof(PhMesh3d::Vertex));
+    const auto *vertices =
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+    float minimumU = std::numeric_limits<float>::max();
+    float maximumU = std::numeric_limits<float>::lowest();
+    float minimumV = std::numeric_limits<float>::max();
+    float maximumV = std::numeric_limits<float>::lowest();
+    for (uint32_t i = 0; i < mesh.getVertexCount(); ++i) {
+      minimumU = std::min(minimumU, vertices[i].texCoord.x());
+      maximumU = std::max(maximumU, vertices[i].texCoord.x());
+      minimumV = std::min(minimumV, vertices[i].texCoord.y());
+      maximumV = std::max(maximumV, vertices[i].texCoord.y());
+    }
+    EXPECT_GT(maximumU - minimumU, 0.5f);
+    EXPECT_GT(maximumV - minimumV, 0.5f);
+  };
+
+  auto renderMesh = meshComponent->getMesh().get();
+  ASSERT_NE(renderMesh, nullptr);
+  EXPECT_EQ(renderMesh->getVertexCount(), 2 * deformable->getElements().size());
+  expectVariedUvs(*renderMesh);
+
+  auto movedVertices = deformable->getVertices();
+  for (auto &vertex : movedVertices)
+    vertex.y() += 0.01f;
+  deformable->applyWorldVertices(movedVertices);
+  renderMesh = meshComponent->getMesh().get();
+  ASSERT_NE(renderMesh, nullptr);
+  EXPECT_EQ(renderMesh->getVertexCount(), 2 * deformable->getElements().size());
+  expectVariedUvs(*renderMesh);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  auto *reloadedSoftbody = findDescendant(reloaded.getRootNode(), "softbody");
+  ASSERT_NE(reloadedSoftbody, nullptr);
+  auto *reloadedDeformable =
+      reloadedSoftbody->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(reloadedDeformable, nullptr);
+  EXPECT_EQ(reloadedDeformable->getTextureCoordinates(), textureCoordinates);
+  EXPECT_EQ(reloadedDeformable->getElementTextureCoordinates(),
+            elementTextureCoordinates);
 }
 
 TEST(PhantomMujocoImportTest,

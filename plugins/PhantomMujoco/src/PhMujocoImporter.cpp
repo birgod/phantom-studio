@@ -595,10 +595,9 @@ buildFlexMeshes(const mjModel *model, mjData *data) {
   return result;
 }
 
-// The albedo texture a geom's material samples, or -1. MuJoCo uses cube maps
-// as ordinary surface textures too; those are flattened into a 2D atlas below.
-int geomAlbedoTexId(const mjModel *m, int geomIndex) {
-  const int matId = m->geom_matid[geomIndex];
+// The albedo texture a material samples, or -1. MuJoCo uses cube maps as
+// ordinary surface textures too; those are flattened into a 2D atlas below.
+int materialAlbedoTexId(const mjModel *m, int matId) {
   if (matId < 0)
     return -1;
   int texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGB];
@@ -611,6 +610,14 @@ int geomAlbedoTexId(const mjModel *m, int geomIndex) {
       type != mjTEXTURE_SKYBOX)
     return -1;
   return texId;
+}
+
+int geomAlbedoTexId(const mjModel *m, int geomIndex) {
+  return materialAlbedoTexId(m, m->geom_matid[geomIndex]);
+}
+
+int flexAlbedoTexId(const mjModel *m, int flexIndex) {
+  return materialAlbedoTexId(m, m->flex_matid[flexIndex]);
 }
 
 // MuJoCo hides geoms in groups 3+ by convention (they carry collision geometry
@@ -741,6 +748,30 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
   auto flexMeshes = buildFlexMeshes(model, data);
   // Textures are shared across materials, so publish each once and reuse it.
   std::unordered_map<int, std::shared_ptr<PhTextureResource>> texByMjId;
+  const auto textureById = [&](int texId) {
+    if (texId < 0)
+      return std::shared_ptr<PhTextureResource>();
+    auto it = texByMjId.find(texId);
+    if (it != texByMjId.end())
+      return it->second;
+
+    std::shared_ptr<PhTextureResource> texture;
+    if (auto image = buildTextureImage(model, texId)) {
+      auto imageTexture = std::make_shared<PhImageTextureResource>();
+      imageTexture->setImage(std::move(image));
+      if (isCubeTexture(model, texId)) {
+        imageTexture->setWrapU(PhTextureResource::WrapMode::ClampToEdge);
+        imageTexture->setWrapV(PhTextureResource::WrapMode::ClampToEdge);
+      }
+      const char *textureName = mj_id2name(model, mjOBJ_TEXTURE, texId);
+      const std::string textureResourceId = "tex_" + std::to_string(texId);
+      addTexture(textureResourceId,
+                 textureName ? textureName : textureResourceId, imageTexture);
+      texture = std::move(imageTexture);
+    }
+    texByMjId.emplace(texId, texture);
+    return texture;
+  };
   for (int g = 0; g < model->ngeom; ++g) {
     if (!isRenderableGeom(model, g))
       continue; // collision-only geom: no visual resources
@@ -759,27 +790,8 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     addMesh(meshId(g), name, std::move(mesh));
 
     auto material = makeGeomMaterial(model, g);
-    if (const int texId = geomAlbedoTexId(model, g); texId >= 0) {
-      auto it = texByMjId.find(texId);
-      if (it == texByMjId.end()) {
-        std::shared_ptr<PhTextureResource> tex;
-        if (auto image = buildTextureImage(model, texId)) {
-          auto imageTex = std::make_shared<PhImageTextureResource>();
-          imageTex->setImage(std::move(image));
-          if (isCubeTexture(model, texId)) {
-            imageTex->setWrapU(PhTextureResource::WrapMode::ClampToEdge);
-            imageTex->setWrapV(PhTextureResource::WrapMode::ClampToEdge);
-          }
-          const char *texName = mj_id2name(model, mjOBJ_TEXTURE, texId);
-          const std::string texResId = "tex_" + std::to_string(texId);
-          addTexture(texResId, texName ? texName : texResId, imageTex);
-          tex = std::move(imageTex);
-        }
-        it = texByMjId.emplace(texId, std::move(tex)).first;
-      }
-      if (it->second)
-        material->setAlbedoMap(it->second);
-    }
+    if (auto texture = textureById(geomAlbedoTexId(model, g)))
+      material->setAlbedoMap(std::move(texture));
     addMaterial(materialId(g), name, std::move(material));
   }
   for (int f = 0; f < model->nflex; ++f) {
@@ -790,7 +802,10 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     const std::string name =
         flexName ? flexName : ("flex_" + std::to_string(f));
     addMesh(flexMeshId(f), name, std::move(mesh));
-    addMaterial(flexMaterialId(f), name, makeFlexMaterial(model, f));
+    auto material = makeFlexMaterial(model, f);
+    if (auto texture = textureById(flexAlbedoTexId(model, f)))
+      material->setAlbedoMap(std::move(texture));
+    addMaterial(flexMaterialId(f), name, std::move(material));
   }
   mj_deleteData(data);
   mj_deleteModel(model);
@@ -1397,6 +1412,38 @@ PhNode3d *importMujocoScene(const std::string &path,
       elements.push_back(
           static_cast<uint32_t>(model->flex_elem[elementAddress + i]));
     deformable->setElements(std::move(elements));
+    const int textureAddress = model->flex_texcoordadr[f];
+    if (textureAddress >= 0) {
+      std::vector<uint32_t> elementTextureCoordinates;
+      elementTextureCoordinates.reserve(static_cast<size_t>(elementCount));
+      uint32_t maximumTextureCoordinate = 0;
+      bool validTextureCoordinates = true;
+      for (int i = 0; i < elementCount; ++i) {
+        const int sourceCoordinate =
+            model->flex_elemtexcoord[elementAddress + i];
+        if (sourceCoordinate < 0) {
+          validTextureCoordinates = false;
+          break;
+        }
+        const uint32_t coordinate = static_cast<uint32_t>(sourceCoordinate);
+        elementTextureCoordinates.push_back(coordinate);
+        maximumTextureCoordinate =
+            std::max(maximumTextureCoordinate, coordinate);
+      }
+      if (validTextureCoordinates) {
+        std::vector<PhVector2f> textureCoordinates;
+        textureCoordinates.reserve(
+            static_cast<size_t>(maximumTextureCoordinate) + 1);
+        for (uint32_t i = 0; i <= maximumTextureCoordinate; ++i) {
+          const float *coordinate =
+              model->flex_texcoord + 2 * (textureAddress + static_cast<int>(i));
+          textureCoordinates.emplace_back(coordinate[0], coordinate[1]);
+        }
+        deformable->setTextureCoordinates(std::move(textureCoordinates));
+        deformable->setElementTextureCoordinates(
+            std::move(elementTextureCoordinates));
+      }
+    }
 
     float mass = 0.0f;
     std::unordered_set<int> massBodies;
