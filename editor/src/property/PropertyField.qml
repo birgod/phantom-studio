@@ -305,13 +305,13 @@ RowLayout {
                 moveCurrentIndex: index => codeBox.completionIndex = index
             }
 
-            ScrollView {
+            PhScrollView {
                 anchors.fill: parent
                 anchors.margins: 1
                 anchors.rightMargin: field.codeRun !== null ? 27 : 1
                 clip: true
 
-                TextArea {
+                PhTextArea {
                     id: editor
                     selectByMouse: true
                     textFormat: TextEdit.PlainText

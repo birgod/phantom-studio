@@ -41,7 +41,7 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
     }
 
-    ScrollView {
+    PhScrollView {
         id: propScroll
         anchors { top: parent.top; left: parent.left; right: parent.right
                   bottom: previewArea.top }

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 
 // Curve editor. Reads read-only snapshots from timelineModel (context property)
 // and routes every edit (scrub, transport, key move/delete) back through it;
@@ -74,17 +75,17 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
 
-        Button {
+        PhButton {
             text: timelineModel.playing ? "❚❚" : "▶"
             width: 34
             onClicked: timelineModel.playing ? timelineModel.stop() : timelineModel.play()
         }
-        Button {
+        PhButton {
             text: "■"
             width: 34
             onClicked: timelineModel.stop()
         }
-        Label {
+        PhLabel {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.sequencer.label
             text: timelineModel.hasTarget
@@ -224,7 +225,7 @@ Rectangle {
         }
     }
 
-    Label {
+    PhLabel {
         anchors.centerIn: parent
         visible: !timelineModel.hasTarget
         color: "#666"

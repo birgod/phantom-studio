@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../common/controls"
 
 // Center-area page shown while no project is open. Offers project creation,
 // opening, and quick access to recent projects. Hidden once a project loads,
@@ -46,7 +47,7 @@ Rectangle {
                         { label: "New Project", accent: true,  icon: "cube" },
                         { label: "Open Project", accent: false, icon: "search" }
                     ]
-                    delegate: Button {
+                    delegate: PhButton {
                         Layout.fillWidth: true
                         implicitHeight: 44
                         onClicked: index === 0 ? editorState.requestNewProject()

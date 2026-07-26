@@ -84,7 +84,7 @@ Rectangle {
         completionIndex = completionItems.length > 0 ? 0 : -1
     }
 
-    component IconButton: ToolButton {
+    component IconButton: PhToolButton {
         id: button
         property string iconName: ""
         property string tip: ""
@@ -130,7 +130,7 @@ Rectangle {
                     font.bold: true
                 }
 
-                ComboBox {
+                PhComboBox {
                     id: languageBox
                     Layout.preferredWidth: 120
                     Layout.preferredHeight: 24
@@ -296,7 +296,7 @@ Rectangle {
                 }
             }
 
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: PhScrollBar {
                 id: vScroll
                 onPressedChanged: if (!pressed) list.syncFollow()
             }
@@ -335,12 +335,12 @@ Rectangle {
                     font.family: "monospace"
                 }
 
-                ScrollView {
+                PhScrollView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
 
-                    TextArea {
+                    PhTextArea {
                         id: input
                         selectByMouse: true
                         textFormat: TextEdit.PlainText

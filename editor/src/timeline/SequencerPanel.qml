@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 
 // Multi-track sequencer. Reads read-only snapshots from sequencerModel (context
 // property) and routes every edit (scrub, transport, clip move/add/delete) back
@@ -47,30 +48,30 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
 
-        Button {
+        PhButton {
             text: sequencerModel.playing ? "❚❚" : "▶"
             width: 34
             onClicked: sequencerModel.playing ? sequencerModel.pause() : sequencerModel.play()
         }
-        Button {
+        PhButton {
             text: "■"
             width: 34
             onClicked: sequencerModel.stop()
         }
-        Button {
+        PhButton {
             text: "+ Track"
             enabled: sequencerModel.hasTarget
             onClicked: addMenu.open()
-            Menu {
+            PhMenu {
                 id: addMenu
-                MenuItem { text: "Animation"; onTriggered: sequencerModel.addTrack(0, "Animation") }
-                MenuItem { text: "Audio";      onTriggered: sequencerModel.addTrack(1, "Audio") }
-                MenuItem { text: "Media";      onTriggered: sequencerModel.addTrack(2, "Media") }
-                MenuItem { text: "Activation"; onTriggered: sequencerModel.addTrack(3, "Activation") }
-                MenuItem { text: "Marker";     onTriggered: sequencerModel.addTrack(4, "Marker") }
+                PhMenuItem { text: "Animation"; onTriggered: sequencerModel.addTrack(0, "Animation") }
+                PhMenuItem { text: "Audio";      onTriggered: sequencerModel.addTrack(1, "Audio") }
+                PhMenuItem { text: "Media";      onTriggered: sequencerModel.addTrack(2, "Media") }
+                PhMenuItem { text: "Activation"; onTriggered: sequencerModel.addTrack(3, "Activation") }
+                PhMenuItem { text: "Marker";     onTriggered: sequencerModel.addTrack(4, "Marker") }
             }
         }
-        Label {
+        PhLabel {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.sequencer.label
             text: sequencerModel.hasTarget
@@ -118,17 +119,17 @@ Rectangle {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 60
-                            Label {
+                            PhLabel {
                                 width: parent.width; elide: Text.ElideRight
                                 color: theme.color.sequencer.trackName; font.pixelSize: theme.font.size.medium
                                 text: modelData.name.length ? modelData.name : modelData.kindName
                             }
-                            Label {
+                            PhLabel {
                                 color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
                                 text: modelData.kindName
                             }
                         }
-                        Button {
+                        PhButton {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 20
                             text: modelData.muted ? "M" : "•"
@@ -157,7 +158,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 color: theme.color.sequencer.rulerBackground
-                Label {
+                PhLabel {
                     anchors.right: parent.right; anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
@@ -209,7 +210,7 @@ Rectangle {
                                 border.color: clip.dragging ? theme.color.sequencer.clipDragBorder
                                                               : Qt.darker(color, 1.4)
 
-                                Label {
+                                PhLabel {
                                     anchors.left: parent.left; anchors.leftMargin: 5
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 10; elide: Text.ElideRight
@@ -262,7 +263,7 @@ Rectangle {
         }
     }
 
-    Label {
+    PhLabel {
         anchors.centerIn: parent
         visible: !sequencerModel.hasTarget
         color: "#666"

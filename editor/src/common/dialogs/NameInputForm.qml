@@ -16,7 +16,7 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
         spacing: 8
 
-        Label { text: label }
+        PhLabel { text: label }
         PhTextField {
             id: field
             Layout.fillWidth: true

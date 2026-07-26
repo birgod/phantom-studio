@@ -18,6 +18,7 @@ ItemDelegate 6.0 ItemDelegate.qml
 Label 6.0 Label.qml
 Menu 6.0 Menu.qml
 MenuItem 6.0 MenuItem.qml
+RadioButton 6.0 RadioButton.qml
 ScrollBar 6.0 ScrollBar.qml
 ScrollView 6.0 ScrollView.qml
 Slider 6.0 Slider.qml

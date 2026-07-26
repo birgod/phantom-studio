@@ -269,7 +269,7 @@ Rectangle {
                     source: "image://phicon/search?color=%23777777"
                 }
             }
-            ToolButton {
+            PhToolButton {
                 id: sceneFilter
                 implicitHeight: 24
                 implicitWidth: 28
@@ -296,7 +296,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            TreeView {
+            PhTreeView {
                 id: treeView
                 anchors.fill: parent
                 model: outlinerModel

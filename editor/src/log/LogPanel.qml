@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import "../common/controls"
 import QtQuick.Layouts
+import "../common/controls"
 
 Rectangle {
     color: theme.color.background
@@ -83,7 +83,7 @@ Rectangle {
                 }
             }
 
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: PhScrollBar {
                 id: vScroll
                 onPressedChanged: if (!pressed) logList.syncFollow()
             }

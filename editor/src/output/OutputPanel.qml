@@ -254,7 +254,7 @@ Rectangle {
                 font.pixelSize: theme.font.size.normal
             }
 
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: PhScrollBar {}
         }
     }
 }

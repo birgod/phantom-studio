@@ -262,7 +262,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
 
             // ── Tree view (slider left of threshold) ──────────────────────────
-            TreeView {
+            PhTreeView {
                 id: assetTree
                 anchors.fill: parent
                 visible: !assetPanel.gridMode
@@ -787,7 +787,7 @@ Rectangle {
                 opacity: assetPanel.gridMode ? 0.5 : 1.0
                 source: "image://phicon/sitemap?color=%23cccccc"
             }
-            Slider {
+            PhSlider {
                 id: zoomSlider
                 Layout.preferredWidth: 120
                 implicitHeight: 22

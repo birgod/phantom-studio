@@ -1,25 +1,20 @@
 import QtQuick
 import QtQuick.Controls
 
-// Editor text field building block: themed styling plus a native edit context
-// menu (Cut/Copy/Paste/Select All) that replaces Qt Quick Controls' built-in
-// QML popup. Style defaults can be overridden per instance.
+// Editor text field building block. The look — colours, padding, background,
+// selection — comes from the PhantomStyle TextField; this adds the three
+// things a style cannot provide:
+//   - a native edit context menu (Cut/Copy/Paste/Select All), replacing Qt
+//     Quick Controls' built-in QML popup;
+//   - an optional channel/axis accent bar;
+//   - a focus ring that survives call sites replacing `background`.
 TextField {
     id: control
-    color: theme.color.field.text
-    placeholderTextColor: theme.color.field.placeholder
-    selectByMouse: true
-    font.pixelSize: theme.font.size.medium
+
     // Optional left accent bar (e.g. axis/channel tint). When set, leave room
     // for it with `leftPadding: control.accentLeftPadding`.
     property color accentColor: "transparent"
     readonly property real accentLeftPadding: 9
-
-    background: Rectangle {
-        color: theme.color.field.background
-        border.color: theme.color.field.border
-        radius: theme.metric.radius
-    }
 
     // Accent bar inside the left edge, shown only when a color is given.
     Rectangle {
@@ -33,8 +28,9 @@ TextField {
         color: control.accentColor
     }
 
-    // Focus ring drawn above the background so the highlight survives even when
-    // `background` is overridden per instance (Name/Tag, numeric/color fields…).
+    // Drawn above the background so the highlight survives even when
+    // `background` is overridden per instance (Name/Tag, numeric/color fields…),
+    // which would otherwise drop the style's own focus border.
     Rectangle {
         anchors.fill: parent
         color: "transparent"

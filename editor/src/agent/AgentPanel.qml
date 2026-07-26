@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../common/controls"
 
 Rectangle {
     id: root
@@ -72,7 +73,7 @@ Rectangle {
         height: contentHeight
     }
 
-    component CopyButton: ToolButton {
+    component CopyButton: PhToolButton {
         id: copyButton
         Layout.preferredWidth: 24
         Layout.preferredHeight: 24
@@ -147,7 +148,7 @@ Rectangle {
                 anchors.rightMargin: 10
                 spacing: 8
 
-                ComboBox {
+                PhComboBox {
                     id: backendBox
                     Layout.preferredWidth: 132
                     Layout.preferredHeight: 24
@@ -157,7 +158,7 @@ Rectangle {
                     onActivated: agentModel.backend = currentText
                 }
 
-                ComboBox {
+                PhComboBox {
                     id: modelBox
                     Layout.preferredWidth: 180
                     Layout.preferredHeight: 24
@@ -171,7 +172,7 @@ Rectangle {
                     ToolTip.text: agentModel.model.length > 0 ? agentModel.model : "CLI default"
                 }
 
-                ToolButton {
+                PhToolButton {
                     id: refreshModelsButton
                     Layout.preferredWidth: 52
                     Layout.preferredHeight: 24
@@ -196,7 +197,7 @@ Rectangle {
                     }
                 }
 
-                CheckBox {
+                PhCheckBox {
                     id: autoApproveBox
                     visible: !root.backendIsCli
                     checked: agentModel.autoApprove
@@ -212,14 +213,14 @@ Rectangle {
 
                 Item { Layout.fillWidth: true }
 
-                BusyIndicator {
+                PhBusyIndicator {
                     running: agentModel.busy || agentModel.modelLoading
                     visible: running
                     implicitWidth: 22
                     implicitHeight: 22
                 }
 
-                ToolButton {
+                PhToolButton {
                     id: resetButton
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 24
@@ -274,7 +275,7 @@ Rectangle {
                         color: theme.color.banner.warningText
                         font.pixelSize: theme.font.size.medium
                     }
-                    Button {
+                    PhButton {
                         text: "Sign in"
                         font.pixelSize: theme.font.size.normal
                         padding: 5
@@ -296,7 +297,7 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    TextField {
+                    PhTextField {
                         id: codeField
                         Layout.fillWidth: true
                         Layout.preferredHeight: 24
@@ -314,7 +315,7 @@ Rectangle {
                         }
                     }
 
-                    Button {
+                    PhButton {
                         text: "Submit"
                         font.pixelSize: theme.font.size.normal
                         padding: 5
@@ -486,7 +487,7 @@ Rectangle {
                             visible: !model.resolved
                             spacing: 6
 
-                            Button {
+                            PhButton {
                                 text: "Approve"
                                 font.pixelSize: theme.font.size.normal
                                 padding: 4
@@ -497,7 +498,7 @@ Rectangle {
                                 }
                             }
 
-                            Button {
+                            PhButton {
                                 text: "Reject"
                                 font.pixelSize: theme.font.size.normal
                                 padding: 4
@@ -531,7 +532,7 @@ Rectangle {
                 anchors.margins: 9
                 spacing: 8
 
-                TextArea {
+                PhTextArea {
                     id: input
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min(96, Math.max(42, contentHeight + 16))
@@ -556,7 +557,7 @@ Rectangle {
                     }
                 }
 
-                Button {
+                PhButton {
                     id: sendButton
                     Layout.preferredWidth: 64
                     Layout.preferredHeight: 34
