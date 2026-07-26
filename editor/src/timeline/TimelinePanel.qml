@@ -6,7 +6,7 @@ import QtQuick.Controls
 // the model marshals them onto the scene runtime.
 Rectangle {
     id: root
-    color: "#1e1e1e"
+    color: theme.color.sequencer.background
     focus: true
 
     // Plot margins.
@@ -16,7 +16,7 @@ Rectangle {
     readonly property int padBottom: 24
 
     // Channel colours by index (x/r, y/g, z/b, w/a).
-    readonly property var channelColors: ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
+    readonly property var channelColors: theme.color.sequencer.channels
 
     property var trackData: []
     property real timeStart: 0
@@ -86,7 +86,7 @@ Rectangle {
         }
         Label {
             anchors.verticalCenter: parent.verticalCenter
-            color: "#c8c8c8"
+            color: theme.color.sequencer.label
             text: timelineModel.hasTarget
                   ? (timelineModel.targetName + "   t=" + timelineModel.playhead.toFixed(3)
                      + " / " + timelineModel.duration.toFixed(3) + "s")
@@ -104,14 +104,14 @@ Rectangle {
             ctx.clearRect(0, 0, width, height);
 
             // Axes frame.
-            ctx.strokeStyle = "#3a3a3a";
+            ctx.strokeStyle = theme.color.sequencer.grid;
             ctx.lineWidth = 1;
             ctx.strokeRect(root.padLeft, root.padTop, root.plotW(), root.plotH());
 
             // Zero value line.
             if (root.valueMin < 0 && root.valueMax > 0) {
                 var yz = root.yOf(0);
-                ctx.strokeStyle = "#4a4a4a";
+                ctx.strokeStyle = theme.color.sequencer.gridStrong;
                 ctx.beginPath();
                 ctx.moveTo(root.padLeft, yz);
                 ctx.lineTo(root.width - root.padRight, yz);
@@ -148,7 +148,7 @@ Rectangle {
 
             // Playhead.
             var phx = root.xOf(timelineModel.playhead);
-            ctx.strokeStyle = "#f0f0f0";
+            ctx.strokeStyle = theme.color.sequencer.playhead;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(phx, root.padTop);

@@ -72,11 +72,12 @@ scrim = "#a0000000"          # modal dim
 border = "$gray45"
 borderStrong = "$gray60"
 borderSubtle = "$gray40"
-divider = "$gray35"
+divider = "$gray45"
 
 # Text, brightest to dimmest. Anything below `text` is de-emphasis: labels,
 # secondary values, then unavailable.
 text = "$gray95"
+textBright = "$white"        # the one field that should out-shine everything
 textStrong = "$gray98"
 textMuted = "$gray85"        # row labels, secondary values
 textSubtle = "$gray80"
@@ -93,8 +94,17 @@ focusRing = "$teal"
 focusFrame = "$steel"        # panel focus outline (PhPanelOverlay)
 hover = "#20ffffff"          # translucent, layers over any surface
 pressed = "$gray30"
-selection = "#1a3a4a"
+selection = "#094771"        # selected row in a list / tree
+selectionSoft = "#1a3a4a"    # softer tint: drop targets, grid selection
 selectionText = "$gray98"
+rowHover = "#2a2d2e"
+rowDragging = "#3a3d41"
+separator = "$gray05"         # hairline between stacked areas
+# Zebra striping. Lists sit on either `surface` or `background`, so both bases
+# carry their own stripe.
+rowStripe = "#2a2a2b"        # pairs with `surface`
+rowStripeDark = "#232323"    # pairs with `background`
+dangerBackground = "#c0392b" # error toast / destructive confirm
 tabHover = "#12ffffff"
 tabActive = "#1cffffff"
 splitterHover = "$gray40"
@@ -124,6 +134,10 @@ textDisabled = "$gray65"
 flatHover = "$gray40"
 flatPressed = "$gray35"
 flatText = "$gray85"
+# Call-to-action variant (send, confirm).
+primary = "#0e639c"
+primaryHover = "#1177bb"
+primaryText = "$white"
 
 # Text inputs and other sunken, editable chrome.
 [color.field]
@@ -132,6 +146,152 @@ backgroundFlat = "$gray45"   # numeric fields, which sit inline in a row
 border = "$gray45"
 text = "$gray98"
 placeholder = "$gray70"
+
+# Collapsible section headers in the property panel and elsewhere. The tints
+# distinguish header kinds at a glance; `title` is the default.
+[color.section]
+background = "$gray30"
+title = "$blue"
+input = "$teal"
+output = "#ce9178"
+property = "$purple"
+
+# Scene viewport chrome (2D and 3D). Its own blue cast so the canvas reads as a
+# separate surface from the docked panels around it.
+[color.viewport]
+background = "#1a1a2e"
+button = "#2a2a50"
+buttonHover = "#3a3a60"
+buttonChecked = "#4a4aaa"
+border = "#444466"
+borderChecked = "#8888ff"
+text = "#aaaacc"
+textChecked = "$white"
+overlayText = "#888899"
+canvasFill = "#334ec9b0"
+canvasBorder = "$teal"
+gizmoLabel = "$white"
+gizmoBackground = "#101018"
+
+# Welcome screen: a standalone splash surface, not a docked panel.
+[color.welcome]
+background = "#1a1a2e"
+title = "#f0f0f5"
+subtitle = "#8a8aa0"
+action = "#3d5cf5"
+actionHover = "#4f6ef0"
+actionText = "#f0f0f5"
+secondary = "#24243a"
+secondaryHover = "#2c2c40"
+secondaryBorder = "#3a3a52"
+itemText = "#e0e0ea"
+itemSubtext = "#6a6a80"
+
+# Sequencer / timeline: darker than the panels so clips read as content.
+[color.sequencer]
+background = "$gray10"
+rulerBackground = "$gray15"
+trackHeader = "#282828"
+trackHeaderAlt = "#242424"
+trackHeaderBorder = "#1a1a1a"
+lane = "#202020"
+laneAlt = "#1c1c1c"
+laneBorder = "#191919"
+clipLabel = "#101010"
+clipDragBorder = "$white"
+playhead = "#f0f0f0"
+label = "#c8c8c8"
+trackName = "#e0e0e0"
+trackMeta = "$gray75"
+grid = "$gray40"
+gridStrong = "$gray55"
+# Cycled by track kind index.
+kinds = ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0"]
+# Cycled by animation channel index (x/y/z/w).
+channels = ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
+
+# Scene-kind badge in the outliner.
+[color.sceneType]
+scene3d = "$blue"
+scene2d = "$teal"
+graph = "$purple"
+unknown = "$gray75"
+
+# Asset browser icon tints (assigned by PhAssetBrowserModel).
+[color.asset]
+folder = "$blue"
+parentFolder = "$gray40"
+prefab = "$olive"
+default = "$gray65"
+
+# Log severity tints. Read by PhLogPanelModel, so a theme covers the log too.
+[color.log]
+trace = "$gray80"
+debug = "$skyBlue"
+info = "$gray95"
+warn = "#dcdcaa"
+error = "$red"
+critical = "#ff0000"
+
+# Console transcript entries: a faint success/failure tint on the row border.
+[color.console]
+okBorder = "#2d3a32"
+failBorder = "#4a2b2b"
+
+# Inline callout banners (agent approvals, notices). Tinted surfaces rather
+# than plain panels, so they carry their own background/border/text triple.
+[color.banner]
+warningBackground = "#3a2f1c"
+warningBorder = "#7a5b1e"
+warningText = "$amber"
+infoBackground = "#1c2a3a"
+infoBorder = "#2b4a6b"
+infoTitle = "#7fb0e0"
+infoText = "#9db8d4"
+
+# Node graph canvas. Its own domain: nodes, links and the canvas chrome are
+# drawn, not composed from panel surfaces.
+[color.graph]
+canvas = "$gray10"
+node = "#2d2d30"
+nodeHeader = "#3c3c40"
+nodeBorder = "#3f3f46"
+nodeSelected = "#007acc"
+nodeLocked = "#e0b050"
+portBorder = "$gray10"
+portCompatible = "$white"
+portLabel = "$gray90"
+deleteHandle = "#3a3d41"
+marqueeFill = "#3399ff22"
+marqueeBorder = "#3399ff"
+gridDash = "$gray65"
+emptyHint = "#5a5a5a"
+overlayText = "#888899"
+# Breadcrumb bar for sub-graph navigation.
+crumbBackground = "#2a2a2ee6"
+crumbSeparator = "#6a6a70"
+crumbCurrent = "#e0e0e0"
+crumbLink = "#8ab4f8"
+# Node execution policy badge.
+policyReactive = "$teal"
+policyExec = "$yellow"
+policyManual = "$purple"
+policyDefault = "$blue"
+# Async run-state badge.
+statusPending = "$yellow"
+statusRunning = "$blue"
+statusIdle = "$gray75"
+
+# Code-ish tints for values, type names and annotations shown in panels
+# (property rows, graph nodes, console echo). Named by what they mark, not by
+# hue, so a light theme can re-pick them.
+[color.syntax]
+value = "$skyBlue"
+type = "#dcdcaa"
+string = "#ce9178"
+keyword = "$blue"
+number = "$olive"
+comment = "$green"
 
 # Code-completion entry kinds (console / script fields).
 [color.completion]

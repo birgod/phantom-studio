@@ -31,6 +31,15 @@
 
 namespace {
 
+// Asset icon tints resolved from the theme (see [color.asset]).
+QString assetColor(const char *token) {
+  auto *theme = PhEditor::getInstance().theme();
+  const QColor c =
+      theme ? theme->color(QStringLiteral("asset.") + QLatin1String(token))
+            : QColor();
+  return c.isValid() ? c.name() : QString();
+}
+
 QString displayTypeName(QString typeName) {
   if (typeName.startsWith("Ph"))
     typeName.remove(0, 2);
@@ -199,7 +208,7 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     case IconRole:
       return QString("folder-up");
     case IconColorRole:
-      return QString("#3a3a3a");
+      return assetColor("parentFolder");
     case BadgeRole:
       return QString("FILE");
     case IsSceneRole:
@@ -856,9 +865,9 @@ void PhAssetBrowserModel::styleNode(AssetNode &node) {
   if (node.icon.isEmpty() && node.isDirectory)
     node.icon = "folder";
   if (node.iconColor.isEmpty())
-    node.iconColor = node.isDirectory             ? "#569cd6"
-                     : node.assetType == "prefab" ? "#b5cea8"
-                                                  : "#666666";
+    node.iconColor = node.isDirectory             ? assetColor("folder")
+                     : node.assetType == "prefab" ? assetColor("prefab")
+                                                  : assetColor("default");
 
   node.badge = node.assetType == "prefab" ? "PRE"
                : desc.isScene             ? "SCN"

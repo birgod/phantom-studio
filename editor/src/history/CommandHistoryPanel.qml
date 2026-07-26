@@ -4,7 +4,7 @@ import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
-    color: "#1e1e1e"
+    color: theme.color.background
     enabled: editorState.projectOpen
 
     // Opaque cover while no project is open.
@@ -12,9 +12,9 @@ Rectangle {
         anchors.fill: parent
         z: 100
         visible: !editorState.projectOpen
-        color: "#1e1e1e"
+        color: theme.color.background
         Text { anchors.centerIn: parent; text: "No project open"
-               color: "#555555"; font.pixelSize: 11 }
+               color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal }
     }
 
     ColumnLayout {
@@ -27,8 +27,8 @@ Rectangle {
 
             Text {
                 text: "History"
-                color: "#cccccc"
-                font.pixelSize: 12
+                color: theme.color.text
+                font.pixelSize: theme.font.size.medium
                 font.bold: true
             }
 
@@ -65,9 +65,9 @@ Rectangle {
                 color: {
                     if (!model.isApplied)
                         return "transparent"
-                    return index % 2 === 0 ? "#252526" : "#2a2a2b"
+                    return index % 2 === 0 ? theme.color.surface : theme.color.rowStripe
                 }
-                border.color: index === historyModel.cursorPosition - 1 ? "#4ec9b0" : "transparent"
+                border.color: index === historyModel.cursorPosition - 1 ? theme.color.accent : "transparent"
                 border.width: 1
                 radius: 2
 
@@ -87,7 +87,7 @@ Rectangle {
                         width: 6
                         height: 6
                         radius: 3
-                        color: model.isApplied ? "#4ec9b0" : "#555555"
+                        color: model.isApplied ? theme.color.accent : theme.color.textDisabled
                         visible: index === historyModel.cursorPosition - 1
                     }
 
@@ -99,8 +99,8 @@ Rectangle {
 
                     Text {
                         text: model.name
-                        color: model.isApplied ? "#cccccc" : "#666666"
-                        font.pixelSize: 11
+                        color: model.isApplied ? theme.color.text : theme.color.textDisabled
+                        font.pixelSize: theme.font.size.normal
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }

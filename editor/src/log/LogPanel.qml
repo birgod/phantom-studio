@@ -4,7 +4,7 @@ import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
-    color: "#1e1e1e"
+    color: theme.color.background
 
     ColumnLayout {
         anchors.fill: parent
@@ -16,8 +16,8 @@ Rectangle {
 
             Text {
                 text: "Log"
-                color: "#cccccc"
-                font.pixelSize: 12
+                color: theme.color.text
+                font.pixelSize: theme.font.size.medium
                 font.bold: true
             }
 
@@ -53,7 +53,7 @@ Rectangle {
             delegate: Rectangle {
                 width: logList.width
                 height: logText.implicitHeight + 6
-                color: index % 2 === 0 ? "#1e1e1e" : "#232323"
+                color: index % 2 === 0 ? theme.color.background : theme.color.rowStripeDark
 
                 RowLayout {
                     anchors.fill: parent
@@ -65,8 +65,8 @@ Rectangle {
 
                     Text {
                         text: model.time
-                        color: "#555555"
-                        font.pixelSize: 10
+                        color: theme.color.textDisabled
+                        font.pixelSize: theme.font.size.small
                         font.family: "monospace"
                         Layout.preferredWidth: 60
                     }
@@ -75,7 +75,7 @@ Rectangle {
                         id: logText
                         text: model.message
                         color: model.levelColor
-                        font.pixelSize: 11
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true

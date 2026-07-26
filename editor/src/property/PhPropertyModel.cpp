@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include "PhEditor.hpp"
 #include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAsset.hpp>
@@ -1807,29 +1808,38 @@ QString PhPropertyModel::headerIcon() const {
   return {};
 }
 
+// Same scene-kind tints the outliner badge uses, resolved from the theme.
+static QString sceneTypeColor(const char *token) {
+  auto *theme = PhEditor::getInstance().theme();
+  const QColor c =
+      theme ? theme->color(QStringLiteral("sceneType.") + QLatin1String(token))
+            : QColor();
+  return c.isValid() ? c.name() : QStringLiteral("#858585");
+}
+
 QString PhPropertyModel::headerColor() const {
   switch (headerKind()) {
   case HeaderKind::Node3d:
-    return "#569cd6";
+    return sceneTypeColor("scene3d");
   case HeaderKind::Node2d:
-    return "#4ec9b0";
+    return sceneTypeColor("scene2d");
   case HeaderKind::Object:
-    return "#c586c0";
+    return sceneTypeColor("graph");
   case HeaderKind::Scene: {
     const QString t = sceneName();
     if (t.contains("3d", Qt::CaseInsensitive))
-      return "#569cd6";
+      return sceneTypeColor("scene3d");
     if (t.contains("Graph", Qt::CaseInsensitive))
-      return "#c586c0";
+      return sceneTypeColor("graph");
     if (t.contains("2d", Qt::CaseInsensitive))
-      return "#4ec9b0";
-    return "#858585";
+      return sceneTypeColor("scene2d");
+    return sceneTypeColor("unknown");
   }
   case HeaderKind::Resource:
   case HeaderKind::None:
-    return "#858585";
+    return sceneTypeColor("unknown");
   }
-  return "#858585";
+  return sceneTypeColor("unknown");
 }
 
 QString PhPropertyModel::headerSceneName() const {

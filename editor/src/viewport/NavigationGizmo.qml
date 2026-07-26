@@ -61,7 +61,7 @@ Item {
         anchors.fill: parent
         radius: width / 2
         z: -200
-        color: "#ffffff"
+        color: theme.color.viewport.gizmoLabel
         opacity: (mouse.containsMouse || mouse.dragging) ? 0.12 : 0.0
         Behavior on opacity { NumberAnimation { duration: 120 } }
     }
@@ -121,8 +121,8 @@ Item {
                 anchors.centerIn: parent
                 visible: ball.modelData.positive
                 text: ball.modelData.label
-                color: "#101018"
-                font.pixelSize: 10
+                color: theme.color.viewport.gizmoBackground
+                font.pixelSize: theme.font.size.small
                 font.bold: true
             }
         }

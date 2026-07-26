@@ -2,7 +2,7 @@ import QtQuick
 import Phantom 1.0
 
 Rectangle {
-    color: "#1a1a2e"
+    color: theme.color.viewport.background
 
     PhScene2dView {
         id: scene2dView
@@ -48,17 +48,17 @@ Rectangle {
 
             Rectangle {
                 anchors.fill: parent
-                color: "#334ec9b0"
+                color: theme.color.viewport.canvasFill
                 visible: parent.containsDrag
-                border.color: "#4ec9b0"
+                border.color: theme.color.viewport.canvasBorder
                 border.width: 2
                 radius: 4
 
                 Text {
                     anchors.centerIn: parent
                     text: "Drop to add sprite"
-                    color: "#4ec9b0"
-                    font.pixelSize: 14
+                    color: theme.color.viewport.canvasBorder
+                    font.pixelSize: theme.font.size.huge
                 }
             }
         }
@@ -70,8 +70,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.margins: 6
         text: Math.round(scene2dView.viewZoom * 100) + "%"
-        color: "#888899"
-        font.pixelSize: 11
+        color: theme.color.viewport.overlayText
+        font.pixelSize: theme.font.size.normal
     }
 
     // FPS readout "scene (viewport)": scene = runtime update rate, viewport =
@@ -84,8 +84,8 @@ Rectangle {
         property real sceneFps: 0
         property real viewFps: 0
         text: sceneFps.toFixed(2) + " (" + viewFps.toFixed(2) + ") FPS"
-        color: "#888899"
-        font.pixelSize: 11
+        color: theme.color.viewport.overlayText
+        font.pixelSize: theme.font.size.normal
     }
     FrameAnimation {
         running: true
@@ -102,15 +102,16 @@ Rectangle {
         anchors.margins: 6
         width: 24; height: 24
         radius: 3
-        color: resetArea.containsMouse ? "#3a3a60" : "#2a2a50"
-        border.color: "#444466"
+        color: resetArea.containsMouse ? theme.color.viewport.buttonHover
+                                        : theme.color.viewport.button
+        border.color: theme.color.viewport.border
         border.width: 1
 
         Text {
             anchors.centerIn: parent
             text: "⌂"
-            color: "#aaaacc"
-            font.pixelSize: 13
+            color: theme.color.viewport.text
+            font.pixelSize: theme.font.size.large
         }
 
         MouseArea {
@@ -130,15 +131,19 @@ Rectangle {
         implicitWidth: btnText.implicitWidth + 16
         implicitHeight: 22
         radius: 3
-        color: checked ? "#4a4aaa" : (btnArea.containsMouse ? "#3a3a60" : "#2a2a50")
-        border.color: checked ? "#8888ff" : "#444466"
+        color: checked ? theme.color.viewport.buttonChecked
+                        : (btnArea.containsMouse ? theme.color.viewport.buttonHover
+                                                 : theme.color.viewport.button)
+        border.color: checked ? theme.color.viewport.borderChecked
+                               : theme.color.viewport.border
         border.width: 1
         Text {
             id: btnText
             anchors.centerIn: parent
             text: btn.label
-            color: btn.checked ? "#ffffff" : "#aaaacc"
-            font.pixelSize: 11
+            color: btn.checked ? theme.color.viewport.textChecked
+                                     : theme.color.viewport.text
+            font.pixelSize: theme.font.size.normal
         }
         MouseArea {
             id: btnArea

@@ -7,7 +7,7 @@ import QtQuick.Shapes
 // and routes every edit back through it (engine commands → undo/redo).
 Rectangle {
     id: root
-    color: "#1e1e1e"
+    color: theme.color.graph.canvas
     focus: true
 
     // Layout constants (world coordinates).
@@ -148,12 +148,12 @@ Rectangle {
 
     function executionPolicyColor(policy) {
         if (policy === "onInputChanged")
-            return "#4ec9b0"
+            return theme.color.graph.policyReactive
         if (policy === "onExecute")
-            return "#f2c14e"
+            return theme.color.graph.policyExec
         if (policy === "manual")
-            return "#c586c0"
-        return "#569cd6"
+            return theme.color.graph.policyManual
+        return theme.color.graph.policyDefault
     }
 
     function asyncStatusTooltip(n) {
@@ -176,10 +176,10 @@ Rectangle {
 
     function asyncStatusColor(n) {
         if (n.asyncDeferredTriggerPending)
-            return "#f2c14e"
+            return theme.color.graph.statusPending
         if (n.asyncRunning)
-            return "#569cd6"
-        return "#808080"
+            return theme.color.graph.statusRunning
+        return theme.color.graph.statusIdle
     }
 
     // ── Selection helpers ─────────────────────────────────────────────────────
@@ -286,37 +286,11 @@ Rectangle {
         return { x: px, y: py }
     }
 
-    function normalizedDataType(port) {
-        if (!port || !port.dataType)
-            return "any"
-        return ("" + port.dataType).toLowerCase()
-    }
-
-    function portColor(port) {
-        if (!port)
-            return "#6a6d75"
-        if (port.kind === "exec")
-            return "#f2c14e"
-
-        var t = normalizedDataType(port)
-        if (t === "number" || t === "float" || t === "double" || t === "int")
-            return "#4fc1ff"
-        if (t === "bool" || t === "boolean")
-            return "#c586c0"
-        if (t === "string" || t === "text" || t === "path")
-            return "#6a9955"
-        if (t.indexOf("image") >= 0)
-            return "#d16dff"
-        if (t.indexOf("texture") >= 0)
-            return "#4ec9b0"
-        if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
-            return "#9cdcfe"
-        if (t.indexOf("object") >= 0 || t.indexOf("ref") >= 0)
-            return "#b5cea8"
-        if (t === "any")
-            return "#8a8d94"
-        return "#d7ba7d"
-    }
+    // Port tints and the type -> role mapping live in PhPortPalette, shared
+    // with the other panel that draws these ports.
+    property PhPortPalette ports: PhPortPalette {}
+    function normalizedDataType(port) { return ports.normalizedType(port) }
+    function portColor(port) { return ports.colorFor(port) }
 
     function portIdColor(portId) {
         return portColor(portById[portId])
@@ -812,8 +786,9 @@ Rectangle {
                 // Delete handle at the curve midpoint.
                 Rectangle {
                     width: 12; height: 12; radius: 6
-                    color: del.containsMouse ? "#f44747" : "#3a3d41"
-                    border.color: "#f44747"; border.width: 1
+                    color: del.containsMouse ? theme.color.error
+                                             : theme.color.graph.deleteHandle
+                    border.color: theme.color.error; border.width: 1
                     x: (conn.a && conn.b ? (conn.a.x + conn.b.x) / 2 : 0) - 6
                     y: (conn.a && conn.b ? (conn.a.y + conn.b.y) / 2 : 0) - 6
                     visible: conn.visible && (lineHover.hovered || del.containsMouse)
@@ -871,9 +846,9 @@ Rectangle {
                 width: { root.rev; root.nodeWidthOf(modelData) }
                 height: root.nodeHeight(modelData)
                 radius: 6
-                color: "#2d2d30"
+                color: theme.color.graph.node
                 border.width: locked ? 1 : 0
-                border.color: "#e0b050"
+                border.color: theme.color.graph.nodeLocked
 
                 // Bottom layer covering the whole node: press anywhere to
                 // select, drag empty areas to move. Param editors, ports and the
@@ -1012,7 +987,7 @@ Rectangle {
                     id: header
                     width: parent.width; height: root.headerH
                     radius: nodeRect.radius
-                    color: "#3c3c40"
+                    color: theme.color.graph.nodeHeader
                     // Square off the bottom corners (only the top follows the
                     // node radius).
                     Rectangle {
@@ -1107,7 +1082,7 @@ Rectangle {
                         }
                         Text {
                             text: modelData.name
-                            color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
+                            color: theme.color.textStrong; font.pixelSize: theme.font.size.medium; font.bold: true
                             elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth,
@@ -1130,7 +1105,7 @@ Rectangle {
                             visible: (modelData.typeLabel ?? "") !== ""
                                      && modelData.name !== modelData.typeLabel
                             text: modelData.typeLabel ?? ""
-                            color: "#808080"; font.pixelSize: 10
+                            color: theme.color.textFaint; font.pixelSize: theme.font.size.small
                             elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -1170,7 +1145,7 @@ Rectangle {
                             spacing: 4
                             Text {
                                 text: root.humanizeName(modelData.label ?? modelData.name)
-                                color: "#bdbdbd"; font.pixelSize: 10
+                                color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.small
                                 width: 46; elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
                             }
@@ -1189,10 +1164,11 @@ Rectangle {
                             PhTextField {
                                 visible: modelData.kind === "string"
                                 width: parent.width - 50
-                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3
+                                font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3
                                 implicitHeight: 24
                                 anchors.verticalCenter: parent.verticalCenter
-                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                background: Rectangle { color: theme.color.field.backgroundFlat
+                                                        radius: theme.metric.radiusSmall }
                                 text: modelData.kind === "string" ? (modelData.value ?? "") : ""
                                 onActiveFocusChanged: {
                                     if (activeFocus) { nodeRect.selectSelf(); root.fieldEditBegin() }
@@ -1288,7 +1264,8 @@ Rectangle {
                     anchors.fill: parent
                     radius: nodeRect.radius
                     color: "transparent"
-                    border.color: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? "#007acc" : "#3f3f46"
+                    border.color: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? theme.color.graph.nodeSelected
+                                                              : theme.color.graph.nodeBorder
                     border.width: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? 2 : 1
                 }
 
@@ -1308,7 +1285,9 @@ Rectangle {
                             radius: root.portRadius
                             opacity: parent.linkState === "disabled" ? 0.35 : 1.0
                             color: root.portColor(parent.modelData)
-                            border.color: parent.linkState === "compatible" ? "#ffffff" : "#1e1e1e"
+                            border.color: parent.linkState === "compatible"
+                                          ? theme.color.graph.portCompatible
+                                          : theme.color.graph.portBorder
                             border.width: parent.linkState === "compatible" ? 2 : 1
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -4
@@ -1333,7 +1312,7 @@ Rectangle {
                             anchors.left: parent.left; anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.humanizeName(parent.modelData.name)
-                            color: "#bdbdbd"; font.pixelSize: 11
+                            color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.normal
                         }
                     }
                 }
@@ -1354,7 +1333,9 @@ Rectangle {
                             radius: root.portRadius
                             opacity: parent.linkState === "disabled" ? 0.35 : 1.0
                             color: root.portColor(parent.modelData)
-                            border.color: parent.linkState === "compatible" ? "#ffffff" : "#1e1e1e"
+                            border.color: parent.linkState === "compatible"
+                                          ? theme.color.graph.portCompatible
+                                          : theme.color.graph.portBorder
                             border.width: parent.linkState === "compatible" ? 2 : 1
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -4
@@ -1384,7 +1365,7 @@ Rectangle {
                                 var label = root.humanizeName(parent.modelData.name)
                                 return v ? label + " = " + v : label
                             }
-                            color: "#bdbdbd"; font.pixelSize: 11
+                            color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.normal
                         }
                     }
                 }
@@ -1397,7 +1378,7 @@ Rectangle {
                               bottom: parent.bottom }
                     anchors.margins: 6
                     height: root.previewHeight(nodeRect.modelData) - 12
-                    color: "#1e1e1e"
+                    color: theme.color.graph.canvas
                     radius: 3
                     PhLiveImage {
                         anchors.fill: parent
@@ -1432,11 +1413,11 @@ Rectangle {
                             graphModel.setNodeProperty(nodeRect.nodeId, "width", l.w)
                     }
                     Rectangle {
-                        width: 8; height: 1; color: "#666666"; rotation: -45
+                        width: 8; height: 1; color: theme.color.graph.gridDash; rotation: -45
                         x: 4; y: 9
                     }
                     Rectangle {
-                        width: 4; height: 1; color: "#666666"; rotation: -45
+                        width: 4; height: 1; color: theme.color.graph.gridDash; rotation: -45
                         x: 8; y: 11
                     }
                 }
@@ -1450,7 +1431,7 @@ Rectangle {
         anchors.centerIn: parent
         visible: root.nodeData.length === 0
         text: "Right-click to add a node"
-        color: "#5a5a5a"; font.pixelSize: 14
+        color: theme.color.graph.emptyHint; font.pixelSize: theme.font.size.huge
     }
 
     // FPS readout: graph has no rendered viewport, so only the scene (runtime
@@ -1463,8 +1444,8 @@ Rectangle {
         z: 1
         property real sceneFps: 0
         text: sceneFps.toFixed(2) + " FPS"
-        color: "#888899"
-        font.pixelSize: 11
+        color: theme.color.graph.overlayText
+        font.pixelSize: theme.font.size.normal
     }
     FrameAnimation {
         running: true
@@ -1479,8 +1460,8 @@ Rectangle {
         anchors.margins: 6
         z: 1
         text: Math.round(world.scale * 100) + "%"
-        color: "#888899"
-        font.pixelSize: 11
+        color: theme.color.graph.overlayText
+        font.pixelSize: theme.font.size.normal
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
@@ -1497,8 +1478,8 @@ Rectangle {
         y: Math.min(root.marqueeY0, root.marqueeY1)
         width: Math.abs(root.marqueeX1 - root.marqueeX0)
         height: Math.abs(root.marqueeY1 - root.marqueeY0)
-        color: "#3399ff22"
-        border.color: "#3399ff"
+        color: theme.color.graph.marqueeFill
+        border.color: theme.color.graph.marqueeBorder
         border.width: 1
     }
 
@@ -1513,8 +1494,8 @@ Rectangle {
         height: 24
         width: crumbRow.width + 16
         radius: 4
-        color: "#2a2a2eE6"
-        border.color: "#3f3f46"
+        color: theme.color.graph.crumbBackground
+        border.color: theme.color.graph.nodeBorder
         border.width: 1
 
         Row {
@@ -1532,15 +1513,16 @@ Rectangle {
                     spacing: 4
                     Text {
                         text: index > 0 ? "›" : ""
-                        color: "#6a6a70"
-                        font.pixelSize: 12
+                        color: theme.color.graph.crumbSeparator
+                        font.pixelSize: theme.font.size.medium
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
                         text: modelData.name
                         color: index === root.breadcrumbData.length - 1
-                               ? "#e0e0e0" : "#8ab4f8"
-                        font.pixelSize: 12
+                               ? theme.color.graph.crumbCurrent
+                               : theme.color.graph.crumbLink
+                        font.pixelSize: theme.font.size.medium
                         font.bold: index === root.breadcrumbData.length - 1
                         anchors.verticalCenter: parent.verticalCenter
                         MouseArea {

@@ -37,7 +37,7 @@ RowLayout {
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
-        color: (drop.containsDrag && drop.acceptable) ? theme.color.selection
+        color: (drop.containsDrag && drop.acceptable) ? theme.color.selectionSoft
                                                       : theme.color.control.background
         border.color: (drop.containsDrag && drop.acceptable) || activeFocus
                       ? theme.color.focusRing : "transparent"

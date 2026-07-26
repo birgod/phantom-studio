@@ -55,10 +55,103 @@ overlay = "$gray00"
 scrim = "#50000000"
 
 textOnAccent = "$gray00"
+accentHover = "#25a58c"
+accentPressed = "#146e5e"
 hover = "#14000000"
 pressed = "$gray30"
 selection = "#cde3f5"
+selectionSoft = "#e3f0fa"
+rowHover = "#ececec"
+rowDragging = "$gray30"
+rowStripe = "#f0f0f0"
+rowStripeDark = "#e4e4e4"
+dangerBackground = "#c0392b"
 tabHover = "#0f000000"
 tabActive = "#1a000000"
+transportBar = "#ccf0f0f0"
+separator = "$gray35"
 
 icon = "#4d4d4d"
+
+[color.control]
+primary = "#1e6fb8"
+primaryHover = "#2a82cf"
+
+[color.section]
+output = "#a8532f"
+
+[color.syntax]
+type = "#7a6a20"
+string = "#a8532f"
+
+[color.log]
+warn = "#8a6d0a"
+critical = "#b00000"
+
+[color.console]
+okBorder = "#bcd9c4"
+failBorder = "#e5bdbd"
+
+[color.banner]
+warningBackground = "#fdf3d6"
+warningBorder = "#d8b64a"
+infoBackground = "#e4eef8"
+infoBorder = "#a8c6e2"
+infoTitle = "#1f5c94"
+infoText = "#3a6d99"
+
+[color.viewport]
+background = "#e6e6f0"
+button = "#d2d2e6"
+buttonHover = "#c2c2dc"
+buttonChecked = "#7a7ac8"
+border = "#b0b0c8"
+borderChecked = "#5555cc"
+text = "#40405a"
+textChecked = "$gray00"
+overlayText = "#5a5a70"
+gizmoBackground = "#e0e0ea"
+gizmoLabel = "#101018"
+
+[color.welcome]
+background = "#ececf4"
+title = "#1a1a2e"
+subtitle = "#5a5a70"
+action = "#3d5cf5"
+actionHover = "#5570f7"
+actionText = "#ffffff"
+secondary = "#dcdce8"
+secondaryHover = "#d0d0e0"
+secondaryBorder = "#c0c0d4"
+itemText = "#24243a"
+itemSubtext = "#6a6a80"
+
+[color.sequencer]
+trackHeader = "#e2e2e2"
+trackHeaderAlt = "#dcdcdc"
+trackHeaderBorder = "#c8c8c8"
+lane = "#f0f0f0"
+laneAlt = "#eaeaea"
+laneBorder = "#d8d8d8"
+clipLabel = "#101010"
+clipDragBorder = "#101010"
+playhead = "#202020"
+label = "#3d3d3d"
+trackName = "#242424"
+
+[color.graph]
+node = "#e8e8ec"
+nodeHeader = "#d4d4dc"
+nodeBorder = "#bcbcc8"
+nodeSelected = "#007acc"
+nodeLocked = "#b07c10"
+portCompatible = "#101010"
+deleteHandle = "#d0d0d6"
+marqueeFill = "#3399ff22"
+marqueeBorder = "#1177dd"
+emptyHint = "#9a9a9a"
+overlayText = "#6a6a78"
+crumbBackground = "#f4f4f8e6"
+crumbSeparator = "#9a9aa4"
+crumbCurrent = "#202020"
+crumbLink = "#1a5fb4"

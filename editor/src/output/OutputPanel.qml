@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: panel
-    color: "#1e1e1e"
+    color: theme.color.background
     enabled: editorState.projectOpen
 
     // Expansion state kept by output id so it survives delegate rebuilds (the
@@ -22,9 +22,9 @@ Rectangle {
         anchors.fill: parent
         z: 100
         visible: !editorState.projectOpen
-        color: "#1e1e1e"
+        color: theme.color.background
         Text { anchors.centerIn: parent; text: "No project open"
-               color: "#555555"; font.pixelSize: 11 }
+               color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal }
     }
 
     // Slider numeric row for output params. While dragging the handle or typing,
@@ -46,8 +46,8 @@ Rectangle {
 
             Text {
                 text: "Outputs"
-                color: "#cccccc"
-                font.pixelSize: 12
+                color: theme.color.text
+                font.pixelSize: theme.font.size.medium
                 font.bold: true
             }
 
@@ -112,7 +112,7 @@ Rectangle {
 
                 width: list.width
                 height: header.height + (expanded ? cropEditor.height + 6 : 0)
-                color: index % 2 === 0 ? "#252526" : "#2a2a2b"
+                color: index % 2 === 0 ? theme.color.surface : theme.color.rowStripe
                 radius: 2
 
                 Column {
@@ -129,8 +129,8 @@ Rectangle {
 
                         Text {
                             text: row.modelData.label
-                            color: "#cccccc"
-                            font.pixelSize: 11
+                            color: theme.color.text
+                            font.pixelSize: theme.font.size.normal
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -156,7 +156,7 @@ Rectangle {
 
                         Text {
                             text: "Placement in window (0..1)"
-                            color: "#888888"; font.pixelSize: 10
+                            color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                         }
                         OutSlider {
                             label: "X"; value: row.dx; min: 0; max: 1
@@ -177,7 +177,7 @@ Rectangle {
 
                         Text {
                             text: "Source crop (0..1)"
-                            color: "#888888"; font.pixelSize: 10
+                            color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                         }
                         OutSlider {
                             label: "X"; value: row.cx; min: 0; max: 1
@@ -198,7 +198,7 @@ Rectangle {
 
                         Text {
                             text: "Edge blend width (0..1, 0 = off)"
-                            color: "#888888"; font.pixelSize: 10
+                            color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                         }
                         OutSlider {
                             label: "L"; value: row.bl; min: 0; max: 1
@@ -219,7 +219,7 @@ Rectangle {
 
                         Text {
                             text: "Edge blend gamma"
-                            color: "#888888"; font.pixelSize: 10
+                            color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                         }
                         OutSlider {
                             label: "L"; value: row.bgl; min: 0.1; max: 4
@@ -250,8 +250,8 @@ Rectangle {
                 visible: list.count === 0
                 text: "No outputs.\nClick Add to send a canvas to a window."
                 horizontalAlignment: Text.AlignHCenter
-                color: "#555555"
-                font.pixelSize: 11
+                color: theme.color.textDisabled
+                font.pixelSize: theme.font.size.normal
             }
 
             ScrollBar.vertical: ScrollBar {}

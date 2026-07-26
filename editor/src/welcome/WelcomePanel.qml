@@ -7,7 +7,7 @@ import QtQuick.Layouts
 // leaving an empty viewport background behind the scene tabs.
 Rectangle {
     id: root
-    color: "#1a1a2e"
+    color: theme.color.welcome.background
 
     // Welcome content only while no project is open; otherwise this acts as a
     // plain empty viewport background for the center dock area.
@@ -26,14 +26,14 @@ Rectangle {
                 spacing: 6
                 Text {
                     text: "Phantom Studio"
-                    color: "#f0f0f5"
-                    font.pixelSize: 30
+                    color: theme.color.welcome.title
+                    font.pixelSize: theme.font.size.display
                     font.bold: true
                 }
                 Text {
                     text: "Open a project to begin."
-                    color: "#8a8aa0"
-                    font.pixelSize: 13
+                    color: theme.color.welcome.subtitle
+                    font.pixelSize: theme.font.size.large
                 }
             }
 
@@ -54,15 +54,17 @@ Rectangle {
                         background: Rectangle {
                             radius: 6
                             color: modelData.accent
-                                ? (parent.hovered ? "#4f6ef0" : "#3d5cf5")
-                                : (parent.hovered ? "#2c2c40" : "#24243a")
-                            border.color: modelData.accent ? "transparent" : "#3a3a52"
+                                ? (parent.hovered ? theme.color.welcome.actionHover
+                                                : theme.color.welcome.action)
+                                : (parent.hovered ? theme.color.welcome.secondaryHover
+                                                : theme.color.welcome.secondary)
+                            border.color: modelData.accent ? "transparent" : theme.color.welcome.secondaryBorder
                             border.width: 1
                         }
                         contentItem: Text {
                             text: modelData.label
-                            color: "#f0f0f5"
-                            font.pixelSize: 13
+                            color: theme.color.welcome.actionText
+                            font.pixelSize: theme.font.size.large
                             font.bold: modelData.accent
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -78,8 +80,8 @@ Rectangle {
 
                 Text {
                     text: "Recent Projects"
-                    color: "#8a8aa0"
-                    font.pixelSize: 11
+                    color: theme.color.welcome.subtitle
+                    font.pixelSize: theme.font.size.normal
                     font.bold: true
                 }
 
@@ -89,7 +91,7 @@ Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 46
                         radius: 5
-                        color: recentMouse.containsMouse ? "#24243a" : "transparent"
+                        color: recentMouse.containsMouse ? theme.color.welcome.secondary : "transparent"
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -98,15 +100,15 @@ Rectangle {
                             spacing: 1
                             Text {
                                 text: modelData.name
-                                color: "#e0e0ea"
-                                font.pixelSize: 13
+                                color: theme.color.welcome.itemText
+                                font.pixelSize: theme.font.size.large
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             Text {
                                 text: modelData.path
-                                color: "#6a6a80"
-                                font.pixelSize: 10
+                                color: theme.color.welcome.itemSubtext
+                                font.pixelSize: theme.font.size.small
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
                             }

@@ -38,7 +38,7 @@ RowLayout {
         leftPadding: 3; rightPadding: 26
         implicitHeight: 24
         background: Rectangle {
-            color: drop.containsDrag ? theme.color.selection
+            color: drop.containsDrag ? theme.color.selectionSoft
                                      : theme.color.control.background
             border.color: drop.containsDrag ? theme.color.focusRing : "transparent"
             radius: 2

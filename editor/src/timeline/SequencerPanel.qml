@@ -7,7 +7,7 @@ import QtQuick.Controls
 // arrangement view (tracks of clips); the curve editor lives in TimelinePanel.
 Rectangle {
     id: root
-    color: "#1e1e1e"
+    color: theme.color.sequencer.background
     focus: true
 
     readonly property int headerW: 148
@@ -16,7 +16,7 @@ Rectangle {
     readonly property int toolbarH: 30
 
     // Clip colour by track kind (Animation/Audio/Media/Activation/Marker).
-    readonly property var kindColors: ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0"]
+    readonly property var kindColors: theme.color.sequencer.kinds
 
     property var trackData: []
     property real durSafe: 1
@@ -72,7 +72,7 @@ Rectangle {
         }
         Label {
             anchors.verticalCenter: parent.verticalCenter
-            color: "#c8c8c8"
+            color: theme.color.sequencer.label
             text: sequencerModel.hasTarget
                   ? (sequencerModel.targetName + "   t=" + sequencerModel.playhead.toFixed(3)
                      + " / " + sequencerModel.duration.toFixed(3) + "s")
@@ -100,8 +100,9 @@ Rectangle {
                 Rectangle {
                     width: root.headerW
                     height: root.laneH
-                    color: index % 2 ? "#242424" : "#282828"
-                    border.color: "#1a1a1a"
+                    color: index % 2 ? theme.color.sequencer.trackHeaderAlt
+                                          : theme.color.sequencer.trackHeader
+                    border.color: theme.color.sequencer.trackHeaderBorder
 
                     Row {
                         anchors.fill: parent
@@ -119,11 +120,11 @@ Rectangle {
                             width: parent.width - 60
                             Label {
                                 width: parent.width; elide: Text.ElideRight
-                                color: "#e0e0e0"; font.pixelSize: 12
+                                color: theme.color.sequencer.trackName; font.pixelSize: theme.font.size.medium
                                 text: modelData.name.length ? modelData.name : modelData.kindName
                             }
                             Label {
-                                color: "#808080"; font.pixelSize: 9
+                                color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
                                 text: modelData.kindName
                             }
                         }
@@ -155,11 +156,11 @@ Rectangle {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                color: "#202020"
+                color: theme.color.sequencer.rulerBackground
                 Label {
                     anchors.right: parent.right; anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    color: "#808080"; font.pixelSize: 9
+                    color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
                     text: sequencerModel.duration.toFixed(2) + "s"
                 }
             }
@@ -188,8 +189,9 @@ Rectangle {
                         property var trackModel: modelData
                         width: lanes.width
                         height: root.laneH
-                        color: index % 2 ? "#1c1c1c" : "#202020"
-                        border.color: "#191919"
+                        color: index % 2 ? theme.color.sequencer.laneAlt
+                                              : theme.color.sequencer.lane
+                        border.color: theme.color.sequencer.laneBorder
 
                         Repeater {
                             model: lane.trackModel.clips
@@ -204,13 +206,14 @@ Rectangle {
                                 radius: 3
                                 opacity: lane.trackModel.muted ? 0.4 : 1.0
                                 color: root.kindColors[lane.trackModel.kind % root.kindColors.length]
-                                border.color: clip.dragging ? "#ffffff" : Qt.darker(color, 1.4)
+                                border.color: clip.dragging ? theme.color.sequencer.clipDragBorder
+                                                              : Qt.darker(color, 1.4)
 
                                 Label {
                                     anchors.left: parent.left; anchors.leftMargin: 5
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 10; elide: Text.ElideRight
-                                    color: "#101010"; font.pixelSize: 10
+                                    color: theme.color.sequencer.clipLabel; font.pixelSize: theme.font.size.small
                                     text: clip.clipModel.label
                                 }
 
@@ -250,7 +253,7 @@ Rectangle {
             // Playhead.
             Rectangle {
                 width: 1
-                color: "#f0f0f0"
+                color: theme.color.sequencer.playhead
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 x: root.xOf(sequencerModel.playhead)

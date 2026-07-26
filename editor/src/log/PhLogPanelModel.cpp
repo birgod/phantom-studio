@@ -1,8 +1,17 @@
 #include "PhLogPanelModel.hpp"
+#include "PhEditor.hpp"
+#include "theme/PhTheme.hpp"
 #include <spdlog/spdlog.h>
 
-PhLogPanelModel::PhLogPanelModel(QObject *parent)
-    : QAbstractListModel(parent) {}
+PhLogPanelModel::PhLogPanelModel(QObject *parent) : QAbstractListModel(parent) {
+  // Severity tints come from the theme, and the view caches them per row, so
+  // re-emit them when the theme changes.
+  if (auto *theme = PhEditor::getInstance().theme())
+    connect(theme, &PhTheme::changed, this, [this] {
+      if (!_entries.isEmpty())
+        emit dataChanged(index(0), index(_entries.size() - 1), {ColorRole});
+    });
+}
 
 int PhLogPanelModel::rowCount(const QModelIndex &parent) const {
   if (parent.isValid())
@@ -16,20 +25,24 @@ QVariant PhLogPanelModel::data(const QModelIndex &index, int role) const {
 
   const auto &e = _entries[index.row()];
   switch (role) {
-  case LevelRole:   return e.level;
-  case TimeRole:    return e.time;
-  case MessageRole: return e.message;
-  case ColorRole:   return colorForLevel(e.level).name();
+  case LevelRole:
+    return e.level;
+  case TimeRole:
+    return e.time;
+  case MessageRole:
+    return e.message;
+  case ColorRole:
+    return colorForLevel(e.level).name();
   }
   return {};
 }
 
 QHash<int, QByteArray> PhLogPanelModel::roleNames() const {
   return {
-      {LevelRole,   "level"},
-      {TimeRole,    "time"},
+      {LevelRole, "level"},
+      {TimeRole, "time"},
       {MessageRole, "message"},
-      {ColorRole,   "levelColor"},
+      {ColorRole, "levelColor"},
   };
 }
 
@@ -49,13 +62,27 @@ void PhLogPanelModel::clear() {
 }
 
 QColor PhLogPanelModel::colorForLevel(int level) {
+  const char *token = "log.info";
   switch (level) {
-  case SPDLOG_LEVEL_TRACE:    return QColor("#888888");
-  case SPDLOG_LEVEL_DEBUG:    return QColor("#9cdcfe");
-  case SPDLOG_LEVEL_INFO:     return QColor("#cccccc");
-  case SPDLOG_LEVEL_WARN:     return QColor("#dcdcaa");
-  case SPDLOG_LEVEL_ERROR:    return QColor("#f44747");
-  case SPDLOG_LEVEL_CRITICAL: return QColor("#ff0000");
-  default:                    return QColor("#cccccc");
+  case SPDLOG_LEVEL_TRACE:
+    token = "log.trace";
+    break;
+  case SPDLOG_LEVEL_DEBUG:
+    token = "log.debug";
+    break;
+  case SPDLOG_LEVEL_WARN:
+    token = "log.warn";
+    break;
+  case SPDLOG_LEVEL_ERROR:
+    token = "log.error";
+    break;
+  case SPDLOG_LEVEL_CRITICAL:
+    token = "log.critical";
+    break;
+  default:
+    break;
   }
+  auto *theme = PhEditor::getInstance().theme();
+  return theme ? theme->color(QString::fromLatin1(token), QColor("#cccccc"))
+               : QColor("#cccccc");
 }

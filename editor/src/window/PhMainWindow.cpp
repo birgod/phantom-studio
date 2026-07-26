@@ -1933,7 +1933,8 @@ void PhMainWindow::restoreOpenScenes() {
 
 void PhMainWindow::setupLayoutButton() {
   auto *btn = new QToolButton(menuBar());
-  btn->setIcon(menuBarIcon("layout-board-split", QColor("#cccccc")));
+  btn->setIcon(menuBarIcon("layout-board-split",
+                           theme()->color(QStringLiteral("iconActive"))));
   btn->setToolTip(tr("Layouts"));
   btn->setAutoRaise(true);
   btn->setPopupMode(QToolButton::InstantPopup);

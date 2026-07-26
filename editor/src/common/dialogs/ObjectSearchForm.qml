@@ -48,14 +48,14 @@ Item {
                 required property var modelData
                 required property int index
                 width: list.width; height: 22; radius: 2
-                color: list.currentIndex === index ? "#1a3a4a"
-                     : rowArea.containsMouse ? "#2a2d2e" : "transparent"
+                color: list.currentIndex === index ? theme.color.selectionSoft
+                     : rowArea.containsMouse ? theme.color.rowHover : "transparent"
                 Text {
                     anchors { left: parent.left; right: parent.right
                               verticalCenter: parent.verticalCenter; leftMargin: 6 }
                     text: modelData.name
-                    color: modelData.id === "" ? "#888888" : "#cccccc"
-                    font.pixelSize: 11; elide: Text.ElideRight
+                    color: modelData.id === "" ? theme.color.textSubtle : theme.color.text
+                    font.pixelSize: theme.font.size.normal; elide: Text.ElideRight
                 }
                 MouseArea {
                     id: rowArea

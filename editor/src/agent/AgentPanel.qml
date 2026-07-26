@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
 
-    color: "#1e1e1e"
+    color: theme.color.background
 
     property bool backendIsCli: agentModel.backendIsCli
     property bool backendNeedsAuthUi: agentModel.backendNeedsAuthUi
@@ -67,8 +67,8 @@ Rectangle {
         wrapMode: TextEdit.Wrap
         activeFocusOnPress: true
         cursorVisible: activeFocus
-        font.pixelSize: 12
-        color: "#d4d4d4"
+        font.pixelSize: theme.font.size.medium
+        color: theme.color.textStrong
         height: contentHeight
     }
 
@@ -77,18 +77,18 @@ Rectangle {
         Layout.preferredWidth: 24
         Layout.preferredHeight: 24
         text: "Copy"
-        font.pixelSize: 10
+        font.pixelSize: theme.font.size.small
         ToolTip.visible: hovered
         ToolTip.text: "Copy"
         contentItem: Text {
             text: copyButton.text
-            color: "#9da0a3"
+            color: theme.color.textMuted
             font.pixelSize: copyButton.font.pixelSize
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            color: copyButton.hovered ? "#333333" : "transparent"
+            color: copyButton.hovered ? theme.color.control.flatPressed : "transparent"
             radius: 4
         }
     }
@@ -138,8 +138,8 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            color: "#252526"
-            border.color: "#323232"
+            color: theme.color.surface
+            border.color: theme.color.borderSubtle
 
             RowLayout {
                 anchors.fill: parent
@@ -151,7 +151,7 @@ Rectangle {
                     id: backendBox
                     Layout.preferredWidth: 132
                     Layout.preferredHeight: 24
-                    font.pixelSize: 11
+                    font.pixelSize: theme.font.size.normal
                     model: agentModel.backendNames
                     currentIndex: root.backendIndex(agentModel.backend)
                     onActivated: agentModel.backend = currentText
@@ -162,7 +162,7 @@ Rectangle {
                     Layout.preferredWidth: 180
                     Layout.preferredHeight: 24
                     enabled: !agentModel.modelLoading && count > 0
-                    font.pixelSize: 11
+                    font.pixelSize: theme.font.size.normal
                     model: agentModel.modelNames
                     currentIndex: root.modelIndex(agentModel.model)
                     displayText: agentModel.model.length > 0 ? agentModel.model : "Default"
@@ -182,14 +182,16 @@ Rectangle {
                     onClicked: agentModel.refreshModels()
                     contentItem: Text {
                         text: refreshModelsButton.text
-                        color: refreshModelsButton.enabled ? "#b4b8c2" : "#6a6a6a"
-                        font.pixelSize: 11
+                        color: refreshModelsButton.enabled ? theme.color.icon
+                                                           : theme.color.textDisabled
+                        font.pixelSize: theme.font.size.normal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        color: refreshModelsButton.hovered ? "#333333" : "transparent"
-                        border.color: "#3a3a3a"
+                        color: refreshModelsButton.hovered ? theme.color.control.flatPressed
+                                                           : "transparent"
+                        border.color: theme.color.borderSubtle
                         radius: 4
                     }
                 }
@@ -201,8 +203,8 @@ Rectangle {
                     onToggled: agentModel.autoApprove = checked
                     contentItem: Text {
                         text: "auto-approve"
-                        color: "#9da0a3"
-                        font.pixelSize: 11
+                        color: theme.color.textMuted
+                        font.pixelSize: theme.font.size.normal
                         leftPadding: autoApproveBox.indicator.width + 6
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -231,14 +233,16 @@ Rectangle {
                     }
                     contentItem: Text {
                         text: resetButton.text
-                        color: resetButton.enabled ? "#b4b8c2" : "#6a6a6a"
-                        font.pixelSize: 11
+                        color: resetButton.enabled ? theme.color.icon
+                                                   : theme.color.textDisabled
+                        font.pixelSize: theme.font.size.normal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        color: resetButton.hovered ? "#333333" : "transparent"
-                        border.color: "#3a3a3a"
+                        color: resetButton.hovered ? theme.color.control.flatPressed
+                                                   : "transparent"
+                        border.color: theme.color.borderSubtle
                         radius: 4
                     }
                 }
@@ -249,8 +253,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: authContent.implicitHeight + 16
             visible: root.backendNeedsAuthUi && (!agentModel.authenticated || agentModel.awaitingLoginCode)
-            color: "#3a2f1c"
-            border.color: "#7a5b1e"
+            color: theme.color.banner.warningBackground
+            border.color: theme.color.banner.warningBorder
 
             ColumnLayout {
                 id: authContent
@@ -267,12 +271,12 @@ Rectangle {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         text: "Claude Code is not signed in."
-                        color: "#e9c46a"
-                        font.pixelSize: 12
+                        color: theme.color.banner.warningText
+                        font.pixelSize: theme.font.size.medium
                     }
                     Button {
                         text: "Sign in"
-                        font.pixelSize: 11
+                        font.pixelSize: theme.font.size.normal
                         padding: 5
                         onClicked: agentModel.signIn()
                     }
@@ -283,8 +287,8 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: "Authorize in your browser, then paste the code here:"
-                    color: "#e9c46a"
-                    font.pixelSize: 12
+                    color: theme.color.banner.warningText
+                    font.pixelSize: theme.font.size.medium
                 }
 
                 RowLayout {
@@ -296,12 +300,12 @@ Rectangle {
                         id: codeField
                         Layout.fillWidth: true
                         Layout.preferredHeight: 24
-                        font.pixelSize: 11
-                        color: "#e6e6e6"
+                        font.pixelSize: theme.font.size.normal
+                        color: theme.color.textStrong
                         placeholderText: "Authorization code"
                         background: Rectangle {
-                            color: "#3c3c3c"
-                            border.color: "#4a4a4a"
+                            color: theme.color.field.backgroundFlat
+                            border.color: theme.color.border
                             radius: 4
                         }
                         onAccepted: {
@@ -312,7 +316,7 @@ Rectangle {
 
                     Button {
                         text: "Submit"
-                        font.pixelSize: 11
+                        font.pixelSize: theme.font.size.normal
                         padding: 5
                         onClicked: {
                             agentModel.submitLoginCode(codeField.text)
@@ -341,7 +345,7 @@ Rectangle {
                     anchors.right: parent.right
                     width: Math.min(parent.width * 0.8, Math.max(120, userText.contentWidth + 20))
                     height: userText.contentHeight + 12
-                    color: "#0e639c"
+                    color: theme.color.control.primary
                     radius: 7
 
                     CopyableText {
@@ -349,7 +353,7 @@ Rectangle {
                         anchors.centerIn: parent
                         width: parent.width - 20
                         text: model.body
-                        color: "#ffffff"
+                        color: theme.color.control.primaryText
                     }
                 }
 
@@ -372,8 +376,8 @@ Rectangle {
                     visible: model.kind === "tool" || model.kind === "toolresult"
                     width: toolRow.implicitWidth + 16
                     height: 24
-                    color: "#252526"
-                    border.color: "#3c3c3c"
+                    color: theme.color.surface
+                    border.color: theme.color.border
                     radius: 5
 
                     Row {
@@ -386,15 +390,15 @@ Rectangle {
                         Text {
                             text: model.kind === "tool" ? "tool" : (model.ok ? "ok" : "error")
                             color: model.kind === "toolresult"
-                                ? (model.ok ? "#6a9955" : "#f48771")
-                                : "#858585"
-                            font.pixelSize: 10
+                                ? (model.ok ? theme.color.success : theme.color.errorSoft)
+                                : theme.color.textSubtle
+                            font.pixelSize: theme.font.size.small
                         }
 
                         Text {
                             text: model.body
-                            color: "#9cdcfe"
-                            font.pixelSize: 11
+                            color: theme.color.syntax.value
+                            font.pixelSize: theme.font.size.normal
                             font.family: "monospace"
                         }
                     }
@@ -404,8 +408,8 @@ Rectangle {
                     visible: model.kind === "retrieval"
                     width: parent.width
                     height: retrievalCol.implicitHeight + 14
-                    color: "#1c2a3a"
-                    border.color: "#2b4a6b"
+                    color: theme.color.banner.infoBackground
+                    border.color: theme.color.banner.infoBorder
                     radius: 5
 
                     Column {
@@ -418,15 +422,15 @@ Rectangle {
 
                         Text {
                             text: "context · " + model.count + " retrieved"
-                            color: "#7fb0e0"
-                            font.pixelSize: 10
+                            color: theme.color.banner.infoTitle
+                            font.pixelSize: theme.font.size.small
                         }
 
                         CopyableText {
                             width: parent.width
                             text: model.body
-                            color: "#9db8d4"
-                            font.pixelSize: 11
+                            color: theme.color.banner.infoText
+                            font.pixelSize: theme.font.size.normal
                         }
                     }
                 }
@@ -439,7 +443,7 @@ Rectangle {
                     CopyableText {
                         Layout.fillWidth: true
                         text: model.body
-                        color: "#f48771"
+                        color: theme.color.errorSoft
                     }
 
                     CopyButton {
@@ -451,8 +455,8 @@ Rectangle {
                     visible: model.kind === "approval"
                     width: parent.width
                     height: approvalCol.implicitHeight + 14
-                    color: "#3a2f1c"
-                    border.color: "#7a5b1e"
+                    color: theme.color.banner.warningBackground
+                    border.color: theme.color.banner.warningBorder
                     radius: 5
 
                     Column {
@@ -465,16 +469,16 @@ Rectangle {
 
                         Text {
                             text: "Approve " + model.body + " ?"
-                            color: "#e9c46a"
-                            font.pixelSize: 12
+                            color: theme.color.banner.warningText
+                            font.pixelSize: theme.font.size.medium
                         }
 
                         CopyableText {
                             visible: !model.resolved
                             width: parent.width
                             text: model.args
-                            color: "#9cdcfe"
-                            font.pixelSize: 10
+                            color: theme.color.syntax.value
+                            font.pixelSize: theme.font.size.small
                             font.family: "monospace"
                         }
 
@@ -484,7 +488,7 @@ Rectangle {
 
                             Button {
                                 text: "Approve"
-                                font.pixelSize: 11
+                                font.pixelSize: theme.font.size.normal
                                 padding: 4
                                 onClicked: {
                                     agentModel.approve()
@@ -495,7 +499,7 @@ Rectangle {
 
                             Button {
                                 text: "Reject"
-                                font.pixelSize: 11
+                                font.pixelSize: theme.font.size.normal
                                 padding: 4
                                 onClicked: {
                                     agentModel.reject()
@@ -506,9 +510,9 @@ Rectangle {
 
                         Text {
                             visible: model.resolved
-                            font.pixelSize: 11
+                            font.pixelSize: theme.font.size.normal
                             text: model.accepted ? "approved" : "rejected"
-                            color: model.accepted ? "#6a9955" : "#f48771"
+                            color: model.accepted ? theme.color.success : theme.color.errorSoft
                         }
                     }
                 }
@@ -519,8 +523,8 @@ Rectangle {
             id: inputHost
             Layout.fillWidth: true
             Layout.preferredHeight: Math.max(60, input.implicitHeight + 18)
-            color: "#252526"
-            border.color: "#323232"
+            color: theme.color.surface
+            border.color: theme.color.borderSubtle
 
             RowLayout {
                 anchors.fill: parent
@@ -533,13 +537,14 @@ Rectangle {
                     Layout.preferredHeight: Math.min(96, Math.max(42, contentHeight + 16))
                     placeholderText: (root.backendNeedsAuthUi && !agentModel.authenticated)
                         ? "Sign in to start..." : "Ask the agent..."
-                    color: "#e6e6e6"
-                    font.pixelSize: 12
+                    color: theme.color.textStrong
+                    font.pixelSize: theme.font.size.medium
                     wrapMode: TextEdit.Wrap
                     enabled: !agentModel.busy && (!root.backendNeedsAuthUi || agentModel.authenticated)
                     background: Rectangle {
-                        color: "#1e1e1e"
-                        border.color: input.activeFocus ? "#4f8cc9" : "#3c3c3c"
+                        color: theme.color.field.background
+                        border.color: input.activeFocus ? theme.color.focusRing
+                                                        : theme.color.field.border
                         radius: 5
                     }
                     Keys.onPressed: function(event) {
@@ -559,7 +564,7 @@ Rectangle {
                         && !agentModel.busy
                         && (!root.backendNeedsAuthUi || agentModel.authenticated)
                     text: "Send"
-                    font.pixelSize: 12
+                    font.pixelSize: theme.font.size.medium
                     onClicked: root.submitPrompt()
                 }
             }

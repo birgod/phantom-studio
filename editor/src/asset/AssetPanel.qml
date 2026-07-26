@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: assetPanel
-    color: "#1e1e1e"
+    color: theme.color.background
     enabled: editorState.projectOpen
 
     // ── View-morph state ──────────────────────────────────────────────────────
@@ -164,7 +164,7 @@ Rectangle {
     // ── Shared icon/color helpers (used by both the grid and tree delegates) ──
     // Icon, colour and badge come from the model, which resolves them from the
     // asset type's declared metadata (PhAssetTypeDesc). No type branching here.
-    function swatchColor(m) { return m.iconColor ?? "#666666" }
+    function swatchColor(m) { return m.iconColor ?? theme.color.textDisabled }
     function iconName(m)    { return m.icon ?? "" }
     function badgeText(m)   { return m.badge ?? "FILE" }
 
@@ -183,9 +183,9 @@ Rectangle {
         anchors.fill: parent
         z: 100
         visible: !editorState.projectOpen
-        color: "#1e1e1e"
+        color: theme.color.background
         Text { anchors.centerIn: parent; text: "No project open"
-               color: "#555555"; font.pixelSize: 11 }
+               color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal }
     }
 
     Connections {
@@ -218,7 +218,7 @@ Rectangle {
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 40 }
         width: Math.min(parent.width - 24, errorText.implicitWidth + 24)
         height: errorText.implicitHeight + 16; radius: 6
-        color: "#c0392b"; opacity: 0; visible: opacity > 0
+        color: theme.color.dangerBackground; opacity: 0; visible: opacity > 0
 
         function show(msg) { errorText.text = msg; showAnim.restart() }
 
@@ -228,7 +228,7 @@ Rectangle {
             PropertyAnimation { target: errorToast; property: "opacity"; to: 0; duration: 300 }
         }
         Text { id: errorText; anchors.centerIn: parent; color: "white"
-               font.pixelSize: 11; wrapMode: Text.WordWrap
+               font.pixelSize: theme.font.size.normal; wrapMode: Text.WordWrap
                width: parent.width - 20; horizontalAlignment: Text.AlignHCenter }
     }
 
@@ -373,8 +373,8 @@ Rectangle {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: selected ? "#094771"
-                             : treeMouse.containsMouse ? "#2a2d2e" : "transparent"
+                        color: selected ? theme.color.selection
+                             : treeMouse.containsMouse ? theme.color.rowHover : "transparent"
                     }
 
                     // Expand/collapse chevron.
@@ -424,7 +424,7 @@ Rectangle {
                             visible: (model.thumbnailUrl ?? "").length === 0
                                      && assetPanel.iconName(model) === ""
                             text: assetPanel.badgeText(model)
-                            color: "#1e1e1e"; font.pixelSize: 7; font.bold: true
+                            color: theme.color.background; font.pixelSize: theme.font.size.tiny - 2; font.bold: true
                         }
                     }
 
@@ -441,8 +441,8 @@ Rectangle {
                             id: treeNameLabel
                             Text {
                                 text: model.fileName ?? ""
-                                color: model.isLoaded ? "#4ec9b0" : "#cccccc"
-                                font.pixelSize: 12
+                                color: model.isLoaded ? theme.color.accent : theme.color.text
+                                font.pixelSize: theme.font.size.medium
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                             }
@@ -451,11 +451,11 @@ Rectangle {
                             id: treeRenameField
                             PhTextField {
                                 text: model.fileName ?? ""
-                                font.pixelSize: 12
-                                color: "#cccccc"
+                                font.pixelSize: theme.font.size.medium
+                                color: theme.color.text
                                 implicitHeight: 20
                                 leftPadding: 3
-                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                                 Component.onCompleted: { selectAll(); forceActiveFocus() }
                                 onEditingFinished: assetPanel.commitTreeRename(model.filePath ?? "", text)
                                 Keys.onEscapePressed: assetPanel.renamingPath = ""
@@ -541,7 +541,7 @@ Rectangle {
                 highlight: Rectangle {
                     visible: assetGrid.activeFocus
                     color: "transparent"; radius: 3
-                    border.color: "#4ec9b0"; border.width: 1
+                    border.color: theme.color.accent; border.width: 1
                 }
 
                 Keys.onPressed: (event) => {
@@ -583,9 +583,9 @@ Rectangle {
                 delegate: Rectangle {
                     id: assetDelegate
                     width: assetPanel.cellW - 4; height: assetPanel.cellH - 4
-                    color: (assetModel.selectedRow === index && !model.isDirectory) ? "#1a3a4a"
-                         : rma.containsMouse ? "#2a2d2e" : "transparent"
-                    border.color: (assetModel.selectedRow === index && !model.isDirectory) ? "#4ec9b0" : "transparent"
+                    color: (assetModel.selectedRow === index && !model.isDirectory) ? theme.color.selectionSoft
+                         : rma.containsMouse ? theme.color.rowHover : "transparent"
+                    border.color: (assetModel.selectedRow === index && !model.isDirectory) ? theme.color.accent : "transparent"
                     border.width: 1
                     radius: 3
 
@@ -637,8 +637,8 @@ Rectangle {
                                    visible: (model.thumbnailUrl ?? "").length === 0
                                             && assetDelegate.icon === ""
                                    text: assetPanel.badgeText(model)
-                                   color: "#1e1e1e"
-                                   font.pixelSize: 8; font.bold: true }
+                                   color: theme.color.background
+                                   font.pixelSize: theme.font.size.tiny - 1; font.bold: true }
                         }
 
                         // ── Inline rename editor / label ──────────────────────
@@ -651,7 +651,7 @@ Rectangle {
                                 id: nameLabel
                                 Text {
                                     width: assetPanel.cellW - 8; text: assetDelegate.displayName
-                                    color: model.isLoaded ? "#4ec9b0" : "#999999"
+                                    color: model.isLoaded ? theme.color.accent : theme.color.textSubtle
                                     font.pixelSize: Math.round(assetPanel.lerp(9, 11, assetPanel.gridT))
                                     elide: Text.ElideMiddle
                                     horizontalAlignment: Text.AlignHCenter
@@ -663,10 +663,10 @@ Rectangle {
                                 PhTextField {
                                     width: assetPanel.cellW - 8
                                     text: assetDelegate.displayName
-                                    font.pixelSize: 10
-                                    color: "#cccccc"
+                                    font.pixelSize: theme.font.size.small
+                                    color: theme.color.text
                                     horizontalAlignment: Text.AlignHCenter
-                                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                    background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                                     Component.onCompleted: { selectAll(); forceActiveFocus() }
                                     onEditingFinished: assetGrid.commitRename(index, text)
                                     Keys.onEscapePressed: assetGrid.renamingRow = -1
@@ -741,13 +741,13 @@ Rectangle {
                 }
                 Rectangle {
                     anchors.fill: parent; visible: parent.containsDrag
-                    color: "#4ec9b0"; opacity: 0.08; radius: 4
-                    border.color: "#4ec9b0"; border.width: 2
+                    color: theme.color.accent; opacity: 0.08; radius: 4
+                    border.color: theme.color.accent; border.width: 2
                 }
                 Text {
                     anchors.centerIn: parent; visible: parent.containsDrag
-                    text: "Drop to import"; color: "#4ec9b0"
-                    font.pixelSize: 14; font.bold: true
+                    text: "Drop to import"; color: theme.color.accent
+                    font.pixelSize: theme.font.size.huge; font.bold: true
                 }
             }
         }
@@ -757,14 +757,14 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
 
-            PhToolButton { text: "+"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { text: "+"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "New asset..."; ToolTip.visible: hovered; ToolTip.delay: 500
                 // In tree mode create into the selected folder (or the selected
                 // asset's folder); in grid mode use the displayed folder.
                 onClicked: assetModel.showCreateAssetMenu(
                                assetPanel.gridMode ? "" : assetPanel.selectedTreePath)
             }
-            PhToolButton { text: "↓"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { text: "↓"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
                 onClicked: assetModel.importFileInteractive()
             }
@@ -774,7 +774,7 @@ Rectangle {
                 readonly property var keyNames: ["Name", "Type", "Date"]
                 text: (keyNames[assetModel.sortKey] ?? "Name")
                       + (assetModel.sortAscending ? "  ↑" : "  ↓")
-                font.pixelSize: 10; implicitHeight: 22
+                font.pixelSize: theme.font.size.small; implicitHeight: 22
                 ToolTip.text: "Sort"; ToolTip.visible: hovered; ToolTip.delay: 500
                 onClicked: assetModel.showSortMenu()
             }

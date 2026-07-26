@@ -4,7 +4,7 @@ import Phantom 1.0
 
 Rectangle {
     id: viewportPanel
-    color: "#1a1a2e"
+    color: theme.color.viewport.background
 
     PhScene3dView { id: scene3dView; anchors.fill: parent }
 
@@ -63,8 +63,8 @@ Rectangle {
         property real sceneFps: 0
         property real viewFps: 0
         text: sceneFps.toFixed(2) + " (" + viewFps.toFixed(2) + ") FPS"
-        color: "#888899"
-        font.pixelSize: 11
+        color: theme.color.viewport.overlayText
+        font.pixelSize: theme.font.size.normal
     }
     FrameAnimation {
         running: true
@@ -94,8 +94,10 @@ Rectangle {
                 readonly property bool active: scene3dView.gizmoMode === modelData.mode
                 width: 24; height: 24
                 radius: 3
-                color: modeBtn.active ? "#4a4aaa" : "#2a2a50"
-                border.color: modeBtn.active ? "#8888ff" : "#444466"
+                color: modeBtn.active ? theme.color.viewport.buttonChecked
+                                    : theme.color.viewport.button
+                border.color: modeBtn.active ? theme.color.viewport.borderChecked
+                                           : theme.color.viewport.border
                 border.width: 1
 
                 Image {
@@ -136,8 +138,9 @@ Rectangle {
             anchors.right: parent.right
             width: 26; height: 26
             radius: 3
-            color: projectionArea.containsMouse ? "#3a3a70" : "#2a2a50"
-            border.color: "#444466"
+            color: projectionArea.containsMouse ? theme.color.viewport.buttonHover
+                                                 : theme.color.viewport.button
+            border.color: theme.color.viewport.border
             border.width: 1
 
             Image {

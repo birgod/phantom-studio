@@ -60,11 +60,19 @@ QColor parseColor(const QString &spec, const QVariantMap &palette) {
 QVariantMap resolveColors(const QVariantMap &raw, const QVariantMap &palette) {
   QVariantMap out;
   for (auto it = raw.begin(); it != raw.end(); ++it) {
-    if (it.value().typeId() == QMetaType::QVariantMap)
-      out.insert(it.key(), resolveColors(it.value().toMap(), palette));
-    else
-      out.insert(it.key(), QVariant::fromValue(
-                               parseColor(it.value().toString(), palette)));
+    const QVariant &v = it.value();
+    if (v.typeId() == QMetaType::QVariantMap) {
+      out.insert(it.key(), resolveColors(v.toMap(), palette));
+    } else if (v.typeId() == QMetaType::QVariantList) {
+      // Ordered ramps (e.g. per-kind clip tints cycled by index).
+      QVariantList colors;
+      for (const QVariant &e : v.toList())
+        colors.append(QVariant::fromValue(parseColor(e.toString(), palette)));
+      out.insert(it.key(), colors);
+    } else {
+      out.insert(it.key(),
+                 QVariant::fromValue(parseColor(v.toString(), palette)));
+    }
   }
   return out;
 }

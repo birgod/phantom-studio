@@ -70,7 +70,7 @@ Rectangle {
             width: completionList.width
             height: 38
             radius: 3
-            color: index === popup.currentIndex ? theme.color.selection
+            color: index === popup.currentIndex ? theme.color.selectionSoft
                  : completionMouse.containsMouse ? theme.color.control.flatPressed
                  : "transparent"
 

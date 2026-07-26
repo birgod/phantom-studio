@@ -73,7 +73,7 @@ ColumnLayout {
             }
 
             Text {
-                text: "[" + row.index + "]"; color: "#777777"; font.pixelSize: 10
+                text: "[" + row.index + "]"; color: theme.color.textFaint; font.pixelSize: theme.font.size.small
                 Layout.preferredWidth: 24; verticalAlignment: Text.AlignVCenter
             }
             Loader {
@@ -82,7 +82,7 @@ ColumnLayout {
             }
             PhToolButton {
                 visible: field.canRemove
-                text: "×"; font.pixelSize: 11
+                text: "×"; font.pixelSize: theme.font.size.normal
                 implicitWidth: 18; implicitHeight: 18
                 onClicked: field.doRemove(row.index)
             }
@@ -92,7 +92,7 @@ ColumnLayout {
                     text: field.elementKind === "ref"
                           ? (row.modelData?.name ?? "None")
                           : (row.modelData !== undefined && row.modelData !== null ? String(row.modelData) : "")
-                    color: "#888888"; font.pixelSize: 10
+                    color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                     verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
                 } }
 
@@ -130,8 +130,8 @@ ColumnLayout {
             Component { id: stringRow
                 PhTextField {
                     text: row.modelData ?? ""
-                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
+                    background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                     onEditingFinished: field.doValue(row.index, text)
                 } }
 
@@ -185,12 +185,12 @@ ColumnLayout {
         Layout.fillWidth: true; spacing: 4
         Text {
             text: (field.elements ?? []).length + " element" + ((field.elements ?? []).length === 1 ? "" : "s")
-            color: "#666666"; font.pixelSize: 9
+            color: theme.color.textDisabled; font.pixelSize: theme.font.size.tiny
         }
         Item { Layout.fillWidth: true }
         PhToolButton {
             visible: field.canAdd
-            text: "+ Add"; font.pixelSize: 10
+            text: "+ Add"; font.pixelSize: theme.font.size.small
             implicitHeight: 18
             onClicked: field.doAppend()
         }

@@ -5,7 +5,7 @@ import "../common/controls"
 
 Rectangle {
     id: root
-    color: "#1e1e1e"
+    color: theme.color.background
     property var completionItems: []
     property int completionIndex: -1
 
@@ -95,14 +95,14 @@ Rectangle {
         ToolTip.text: tip
         contentItem: Image {
             source: "image://phicon/" + button.iconName + "?color="
-                    + encodeURIComponent(button.enabled ? "#b4b8c2" : "#555555")
+                    + encodeURIComponent(button.enabled ? theme.color.icon : theme.color.textDisabled)
             sourceSize: Qt.size(14, 14)
             fillMode: Image.PreserveAspectFit
         }
         background: Rectangle {
             radius: 3
-            color: button.down ? "#333333"
-                 : button.hovered && button.enabled ? "#3a3a3a" : "transparent"
+            color: button.down ? theme.color.control.flatPressed
+                 : button.hovered && button.enabled ? theme.color.control.flatHover : "transparent"
         }
     }
 
@@ -114,8 +114,8 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 32
-            color: "#252526"
-            border.color: "#323232"
+            color: theme.color.surface
+            border.color: theme.color.borderSubtle
 
             RowLayout {
                 anchors.fill: parent
@@ -125,8 +125,8 @@ Rectangle {
 
                 Text {
                     text: "Console"
-                    color: "#cccccc"
-                    font.pixelSize: 12
+                    color: theme.color.text
+                    font.pixelSize: theme.font.size.medium
                     font.bold: true
                 }
 
@@ -135,7 +135,7 @@ Rectangle {
                     Layout.preferredWidth: 120
                     Layout.preferredHeight: 24
                     enabled: consoleModel.languages.length > 0
-                    font.pixelSize: 11
+                    font.pixelSize: theme.font.size.normal
                     model: consoleModel.languages
                     currentIndex: root.languageIndex(consoleModel.language)
                     onActivated: consoleModel.language = currentText
@@ -145,7 +145,7 @@ Rectangle {
                     Layout.preferredWidth: 7
                     Layout.preferredHeight: 7
                     radius: 4
-                    color: consoleModel.ready ? "#4ec9b0" : "#f44747"
+                    color: consoleModel.ready ? theme.color.success : theme.color.error
                 }
 
                 Item { Layout.fillWidth: true }
@@ -198,8 +198,8 @@ Rectangle {
                 width: list.width
                 height: body.implicitHeight + 12
                 radius: 4
-                color: index % 2 === 0 ? "#252526" : "#232323"
-                border.color: model.success ? "#2d3a32" : "#4a2b2b"
+                color: index % 2 === 0 ? theme.color.surface : theme.color.surfaceAlt
+                border.color: model.success ? theme.color.console.okBorder : theme.color.console.failBorder
 
                 ColumnLayout {
                     id: body
@@ -215,15 +215,15 @@ Rectangle {
 
                         Text {
                             text: "#" + model.sequence
-                            color: "#6a6a6a"
-                            font.pixelSize: 10
+                            color: theme.color.textDisabled
+                            font.pixelSize: theme.font.size.small
                             font.family: "monospace"
                         }
 
                         Text {
                             text: model.language
-                            color: "#9cdcfe"
-                            font.pixelSize: 10
+                            color: theme.color.syntax.value
+                            font.pixelSize: theme.font.size.small
                             font.family: "monospace"
                         }
 
@@ -231,7 +231,7 @@ Rectangle {
                             Layout.preferredWidth: 6
                             Layout.preferredHeight: 6
                             radius: 3
-                            color: model.success ? "#4ec9b0" : "#f44747"
+                            color: model.success ? theme.color.success : theme.color.error
                         }
 
                         Item { Layout.fillWidth: true }
@@ -245,8 +245,8 @@ Rectangle {
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        color: "#d4d4d4"
-                        font.pixelSize: 11
+                        color: theme.color.textStrong
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                     }
 
@@ -259,8 +259,8 @@ Rectangle {
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        color: "#cccccc"
-                        font.pixelSize: 11
+                        color: theme.color.text
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                     }
 
@@ -273,8 +273,8 @@ Rectangle {
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        color: "#9cdcfe"
-                        font.pixelSize: 11
+                        color: theme.color.syntax.value
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                     }
 
@@ -289,8 +289,8 @@ Rectangle {
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        color: "#f48771"
-                        font.pixelSize: 11
+                        color: theme.color.errorSoft
+                        font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
                     }
                 }
@@ -305,8 +305,8 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 118
-            color: "#252526"
-            border.color: input.activeFocus ? "#4ec9b0" : "#323232"
+            color: theme.color.surface
+            border.color: input.activeFocus ? theme.color.focusRing : theme.color.borderSubtle
             radius: 4
 
             PhCompletionPopup {
@@ -330,8 +330,8 @@ Rectangle {
                 Text {
                     Layout.alignment: Qt.AlignTop
                     text: consoleModel.prompt
-                    color: "#9cdcfe"
-                    font.pixelSize: 12
+                    color: theme.color.syntax.value
+                    font.pixelSize: theme.font.size.medium
                     font.family: "monospace"
                 }
 
@@ -345,10 +345,10 @@ Rectangle {
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        color: "#d4d4d4"
+                        color: theme.color.textStrong
                         placeholderText: consoleModel.ready ? "PhEngine.describe_type('PhConsoleSession')" : "No scripting language"
-                        placeholderTextColor: "#666666"
-                        font.pixelSize: 12
+                        placeholderTextColor: theme.color.placeholder
+                        font.pixelSize: theme.font.size.medium
                         font.family: "monospace"
                         background: Rectangle { color: "transparent" }
                         Keys.onPressed: event => {

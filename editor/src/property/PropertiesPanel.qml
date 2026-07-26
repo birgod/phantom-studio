@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    color: "#252526"; clip: true
+    color: theme.color.surface; clip: true
     enabled: editorState.projectOpen
 
     // Friendly display name: split camelCase / letter-digit boundaries and
@@ -18,46 +18,21 @@ Rectangle {
         return out.charAt(0).toUpperCase() + out.slice(1)
     }
 
-    function normalizedDataType(port) {
-        if (!port || !port.dataType)
-            return "any"
-        return ("" + port.dataType).toLowerCase()
-    }
-
-    function portColor(port) {
-        if (!port)
-            return "#6a6d75"
-        if (port.kind === "exec")
-            return "#f2c14e"
-
-        var t = normalizedDataType(port)
-        if (t === "number" || t === "float" || t === "double" || t === "int")
-            return "#4fc1ff"
-        if (t === "bool" || t === "boolean")
-            return "#c586c0"
-        if (t === "string" || t === "text" || t === "path")
-            return "#6a9955"
-        if (t.indexOf("image") >= 0)
-            return "#d16dff"
-        if (t.indexOf("texture") >= 0)
-            return "#4ec9b0"
-        if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
-            return "#9cdcfe"
-        if (t.indexOf("object") >= 0 || t.indexOf("ref") >= 0)
-            return "#b5cea8"
-        if (t === "any")
-            return "#8a8d94"
-        return "#d7ba7d"
-    }
+    // Port tints and the type -> role mapping live in PhPortPalette, shared
+    // with the other panel that draws these ports.
+    property PhPortPalette ports: PhPortPalette {}
+    function normalizedDataType(port) { return ports.normalizedType(port) }
+    function portColor(port) { return ports.colorFor(port) }
 
     // Opaque cover while no project is open.
     Rectangle {
         anchors.fill: parent
         z: 100
         visible: !editorState.projectOpen
-        color: "#252526"
+        color: theme.color.surface
         Text { anchors.centerIn: parent; text: "No project open"
-               color: "#555555"; font.pixelSize: 11 }
+               color: theme.color.textDisabled
+               font.pixelSize: theme.font.size.normal }
     }
 
     // Unity-style preview footer; zero-height when nothing previewable.
@@ -80,7 +55,8 @@ Rectangle {
             spacing: 4
 
         Text { visible: !propertyModel.hasHeader
-               text: "No selection"; color: "#555555"; font.pixelSize: 11 }
+               text: "No selection"; color: theme.color.textDisabled
+               font.pixelSize: theme.font.size.normal }
 
         // ── Unified identity header ────────────────────────────────────────
         ColumnLayout {
@@ -103,7 +79,7 @@ Rectangle {
                     text: (propertyModel.headerSceneName !== ""
                            ? propertyModel.headerSceneName + " > " : "")
                           + propertyModel.headerTypeName
-                    color: "#cccccc"; font.pixelSize: 11; font.bold: true
+                    color: theme.color.text; font.pixelSize: theme.font.size.normal; font.bold: true
                     elide: Text.ElideRight
                 }
                 // Scene playback controls, shown only when the scene itself is
@@ -152,7 +128,8 @@ Rectangle {
             // Name
             RowLayout {
                 Layout.fillWidth: true; spacing: 6
-                Text { text: "Name"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                Text { text: "Name"; color: theme.color.textMuted
+                       font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 40 }
                 PhTextField {
                     Layout.fillWidth: true
                     // Imperative sync (not a live text binding) so external
@@ -161,8 +138,10 @@ Rectangle {
                     onModelNameChanged: if (!activeFocus) text = modelName
                     Component.onCompleted: text = modelName
                     enabled: propertyModel.headerNameEditable
-                    font.pixelSize: 12; color: "#ffffff"; leftPadding: 6; implicitHeight: 26
-                    background: Rectangle { color: "#3c3c3c"; radius: 3 }
+                    font.pixelSize: theme.font.size.medium; color: theme.color.textBright
+                    leftPadding: 6; implicitHeight: 26
+                    background: Rectangle { color: theme.color.field.backgroundFlat
+                                            radius: theme.metric.radius }
                     onEditingFinished: if (propertyModel.headerNameEditable)
                                            propertyModel.headerName = text
                 }
@@ -172,22 +151,25 @@ Rectangle {
             RowLayout {
                 visible: propertyModel.headerHasTag
                 Layout.fillWidth: true; spacing: 4
-                Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                Text { text: "Tag"; color: theme.color.textMuted
+                       font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 40 }
                 PhTextField {
                     Layout.fillWidth: true
                     enabled: !propertyModel.headerLocked
                     readonly property string modelTag: propertyModel.headerTag
                     onModelTagChanged: if (!activeFocus) text = modelTag
                     Component.onCompleted: text = modelTag
-                    font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
-                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    font.pixelSize: theme.font.size.normal; color: theme.color.text
+                    leftPadding: 4; implicitHeight: 24
+                    background: Rectangle { color: theme.color.field.backgroundFlat
+                                            radius: theme.metric.radiusSmall }
                     onEditingFinished: if (!propertyModel.headerLocked)
                                            propertyModel.headerTag = text
                 }
             }
 
             Rectangle { Layout.fillWidth: true; Layout.topMargin: 2
-                        implicitHeight: 1; color: "#3c3c3c" }
+                        implicitHeight: 1; color: theme.color.divider }
         }
 
         // ── Scene ─────────────────────────────────────────────────────────
@@ -214,9 +196,10 @@ Rectangle {
 
         // Inputs (graph-node input ports): name / type / live value, read-only.
         Rectangle { visible: propertyModel.hasObject && propertyModel.objectInputs.length > 0
-            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Inputs"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Inputs"; color: theme.color.section.input
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectInputs : []
@@ -226,15 +209,16 @@ Rectangle {
                     Layout.preferredWidth: 10; Layout.preferredHeight: 10
                     radius: 5
                     color: root.portColor(modelData)
-                    border.color: "#1e1e1e"; border.width: 1
+                    border.color: theme.color.background; border.width: 1
                 }
-                Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
+                Text { text: root.humanizeName(modelData.name ?? ""); color: theme.color.text; font.pixelSize: theme.font.size.normal
                        Layout.preferredWidth: 70; elide: Text.ElideRight }
-                Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
+                Text { text: modelData.dataType ?? ""; color: theme.color.textFaint
+                       font.pixelSize: theme.font.size.small }
                 Item { Layout.fillWidth: true }
                 // Live value (refreshed each tick) falling back to the snapshot.
                 Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
-                       color: "#9cdcfe"; font.pixelSize: 11
+                       color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
                        horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
                        Layout.maximumWidth: 110 }
             }
@@ -242,9 +226,10 @@ Rectangle {
 
         // Outputs (graph-node output ports): name / type / live value, read-only.
         Rectangle { visible: propertyModel.hasObject && propertyModel.objectOutputs.length > 0
-            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Outputs"; color: "#ce9178"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Outputs"; color: theme.color.section.output
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectOutputs : []
@@ -254,15 +239,16 @@ Rectangle {
                     Layout.preferredWidth: 10; Layout.preferredHeight: 10
                     radius: 5
                     color: root.portColor(modelData)
-                    border.color: "#1e1e1e"; border.width: 1
+                    border.color: theme.color.background; border.width: 1
                 }
-                Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
+                Text { text: root.humanizeName(modelData.name ?? ""); color: theme.color.text; font.pixelSize: theme.font.size.normal
                        Layout.preferredWidth: 70; elide: Text.ElideRight }
-                Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
+                Text { text: modelData.dataType ?? ""; color: theme.color.textFaint
+                       font.pixelSize: theme.font.size.small }
                 Item { Layout.fillWidth: true }
                 // Live value (refreshed each tick) falling back to the snapshot.
                 Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
-                       color: "#9cdcfe"; font.pixelSize: 11
+                       color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
                        horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
                        Layout.maximumWidth: 110 }
             }
@@ -271,9 +257,10 @@ Rectangle {
         // Properties: the node's editable reflected parameters (the same set the
         // node editor shows inline), gathered here for full-width editing.
         Rectangle { visible: propertyModel.hasObject && propertyModel.objectProperties.length > 0
-            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Properties"; color: "#c586c0"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Properties"; color: theme.color.section.property
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectProperties : []
@@ -299,7 +286,7 @@ Rectangle {
             visible: propertyModel.hasScriptResource
             Layout.fillWidth: true
             implicitHeight: scriptTools.implicitHeight + 12
-            color: "#2d2d2d"
+            color: theme.color.section.background
             radius: 4
 
             ColumnLayout {
@@ -316,8 +303,8 @@ Rectangle {
 
                     Text {
                         text: "Script"
-                        color: "#9cdcfe"
-                        font.pixelSize: 11
+                        color: theme.color.syntax.value
+                        font.pixelSize: theme.font.size.normal
                         font.bold: true
                     }
 
@@ -348,8 +335,8 @@ Rectangle {
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     text: propertyModel.scriptRunOutput
-                    color: "#cccccc"
-                    font.pixelSize: 11
+                    color: theme.color.text
+                    font.pixelSize: theme.font.size.normal
                     font.family: "monospace"
                 }
 
@@ -362,8 +349,8 @@ Rectangle {
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     text: propertyModel.scriptRunValue
-                    color: "#9cdcfe"
-                    font.pixelSize: 11
+                    color: theme.color.syntax.value
+                    font.pixelSize: theme.font.size.normal
                     font.family: "monospace"
                 }
 
@@ -376,8 +363,8 @@ Rectangle {
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     text: propertyModel.scriptRunError
-                    color: "#f48771"
-                    font.pixelSize: 11
+                    color: theme.color.errorSoft
+                    font.pixelSize: theme.font.size.normal
                     font.family: "monospace"
                 }
             }
@@ -403,9 +390,10 @@ Rectangle {
 
         // ── 2D Node ──────────────────────────────────────────────────────
 
-        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Transform"; color: theme.color.section.title
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         PhVec2Field { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
@@ -460,16 +448,17 @@ Rectangle {
             onCommit: v => propertyModel.opacity2d = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Components"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Components"; color: theme.color.section.title
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         Repeater {
             model: propertyModel.hasNode2d ? propertyModel.components2d : []
             delegate: Rectangle {
                 id: comp2dDelegate
                 Layout.fillWidth: true; Layout.bottomMargin: 2
-                color: "#2d2d2d"; radius: 4
+                color: theme.color.section.background; radius: theme.metric.spacingSmall
                 implicitHeight: c2dBody.implicitHeight + 16
                 readonly property int compIndex: modelData.index
                 ColumnLayout {
@@ -478,10 +467,11 @@ Rectangle {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
+                        Text { text: modelData.type ?? ""; color: theme.color.syntax.type
+                                font.pixelSize: theme.font.size.normal; font.bold: true }
                         Item { Layout.fillWidth: true }
                         PhToolButton {
-                            text: "x"; font.pixelSize: 8
+                            text: "x"; font.pixelSize: theme.font.size.tiny - 1
                             implicitWidth: 18; implicitHeight: 18
                             enabled: !propertyModel.headerLocked
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
@@ -510,16 +500,17 @@ Rectangle {
         PhButton {
             visible: propertyModel.hasNode2d; text: "Add Component"
             enabled: !propertyModel.headerLocked
-            Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
+            Layout.fillWidth: true; font.pixelSize: theme.font.size.tiny; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu2d()
         }
 
         // ── 3D Node ──────────────────────────────────────────────────────
 
         // Transform header
-        Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+        Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Transform"; color: theme.color.section.title
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         // Position
         PhVec3Field { visible: propertyModel.hasNode
@@ -564,9 +555,10 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Components header
-        Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+        Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Components"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Components"; color: theme.color.section.title
+                   font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         // Component list
         Repeater {
@@ -574,7 +566,7 @@ Rectangle {
             delegate: Rectangle {
                 id: compDelegate
                 Layout.fillWidth: true; Layout.bottomMargin: 2
-                color: "#2d2d2d"; radius: 4
+                color: theme.color.section.background; radius: theme.metric.spacingSmall
                 implicitHeight: cBody.implicitHeight + 16
 
                 readonly property int compIndex: modelData.index
@@ -585,10 +577,11 @@ Rectangle {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
+                        Text { text: modelData.type ?? ""; color: theme.color.syntax.type
+                                font.pixelSize: theme.font.size.normal; font.bold: true }
                         Item { Layout.fillWidth: true }
                         PhToolButton {
-                            text: "x"; font.pixelSize: 8
+                            text: "x"; font.pixelSize: theme.font.size.tiny - 1
                             implicitWidth: 18; implicitHeight: 18
                             enabled: !propertyModel.headerLocked
                             onClicked: propertyModel.removeComponentAt(modelData.index)
@@ -624,7 +617,7 @@ Rectangle {
         PhButton {
             visible: propertyModel.hasNode; text: "Add Component"
             enabled: !propertyModel.headerLocked
-            Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
+            Layout.fillWidth: true; font.pixelSize: theme.font.size.tiny; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu()
         }
 

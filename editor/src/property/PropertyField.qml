@@ -141,7 +141,7 @@ RowLayout {
         return v !== undefined && v !== null ? String(v) : ""
     }
 
-    Text { text: pLabel; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60
+    Text { text: pLabel; color: theme.color.textMuted; font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60
            elide: Text.ElideRight }
     Loader {
         Layout.fillWidth: true
@@ -149,7 +149,7 @@ RowLayout {
     }
 
     Component { id: readonlyEditor
-        Text { text: field.readonlyText(); color: "#888888"; font.pixelSize: 10
+        Text { text: field.readonlyText(); color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
                verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
                // Say why it cannot be edited, when the reason is not obvious
                // from the value itself (an unsupported physics backend, say).
@@ -188,8 +188,8 @@ RowLayout {
     Component { id: stringEditor
         PhTextField {
             text: prop.value ?? ""
-            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
             onEditingFinished: field.doCommit(text)
         } }
 
@@ -231,8 +231,8 @@ RowLayout {
             id: codeBox
             Layout.fillWidth: true
             implicitHeight: 160
-            color: "#1e1e1e"
-            border.color: editor.activeFocus ? "#4ec9b0" : "#3c3c3c"
+            color: theme.color.field.background
+            border.color: editor.activeFocus ? theme.color.focusRing : theme.color.field.border
             radius: 3
 
             readonly property string modelText: prop.value ?? ""
@@ -316,10 +316,10 @@ RowLayout {
                     selectByMouse: true
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.NoWrap
-                    color: "#d4d4d4"
-                    selectionColor: "#264f78"
-                    selectedTextColor: "#ffffff"
-                    font.pixelSize: 11
+                    color: theme.color.textStrong
+                    selectionColor: theme.color.selection
+                    selectedTextColor: theme.color.selectionText
+                    font.pixelSize: theme.font.size.normal
                     font.family: "monospace"
                     leftPadding: 6
                     rightPadding: 6
@@ -372,8 +372,8 @@ RowLayout {
                 width: 22
                 height: 22
                 radius: 3
-                color: runMouse.pressed ? "#333333"
-                     : runMouse.containsMouse ? "#3a3a3a" : "transparent"
+                color: runMouse.pressed ? theme.color.control.flatPressed
+                     : runMouse.containsMouse ? theme.color.control.flatHover : "transparent"
                 Image {
                     anchors.centerIn: parent
                     source: "image://phicon/player-play?color=%23cccccc"

@@ -5,7 +5,7 @@ import "../common/controls"
 
 Rectangle {
     id: outlinerPanel
-    color: "#252526"
+    color: theme.color.surface
     enabled: editorState.projectOpen
     property var draggedIndex
     property bool draggingNode: false
@@ -36,7 +36,7 @@ Rectangle {
         visible: !editorState.projectOpen
         color: outlinerPanel.color
         Text { anchors.centerIn: parent; text: "No project open"
-               color: "#555555"; font.pixelSize: 11 }
+               color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal }
     }
 
     // Restore synchronously while the reset is delivered, before the first
@@ -212,12 +212,12 @@ Rectangle {
 
     function typeBadgeColor(sceneType) {
         if (sceneType === "3D")
-            return "#569cd6"
+            return theme.color.sceneType.scene3d
         if (sceneType === "2D")
-            return "#4ec9b0"
+            return theme.color.sceneType.scene2d
         if (sceneType === "Graph")
-            return "#c586c0"
-        return "#858585"
+            return theme.color.sceneType.graph
+        return theme.color.sceneType.unknown
     }
 
     function sceneTypeIcon(sceneType) {
@@ -276,8 +276,8 @@ Rectangle {
                 padding: 0
                 onClicked: outlinerModel.showFilterMenu()
                 background: Rectangle {
-                    color: sceneFilter.hovered ? "#2a2d2e" : "transparent"
-                    border.color: "#3c3c3c"
+                    color: sceneFilter.hovered ? theme.color.rowHover : "transparent"
+                    border.color: theme.color.border
                     radius: 3
                 }
                 contentItem: Image {
@@ -426,9 +426,9 @@ Rectangle {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: nodeMouse.isDragging ? "#3a3d41"
-                             : selected ? "#094771"
-                             : nodeMouse.containsMouse ? "#2a2d2e" : "transparent"
+                        color: nodeMouse.isDragging ? theme.color.rowDragging
+                             : selected ? theme.color.selection
+                             : nodeMouse.containsMouse ? theme.color.rowHover : "transparent"
                     }
 
                     Image {
@@ -484,8 +484,8 @@ Rectangle {
                             id: nameLabel
                             Text {
                                 text: nameLoader.displayName
-                                color: model.active ? "#cccccc" : "#777777"
-                                font.pixelSize: 12
+                                color: model.active ? theme.color.text : theme.color.textFaint
+                                font.pixelSize: theme.font.size.medium
                                 font.bold: model.activeScene === true
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
@@ -496,11 +496,11 @@ Rectangle {
                             id: renameField
                             PhTextField {
                                 text: nameLoader.displayName
-                                font.pixelSize: 12
-                                color: "#cccccc"
+                                font.pixelSize: theme.font.size.medium
+                                color: theme.color.text
                                 implicitHeight: 20
                                 leftPadding: 3
-                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                                 Component.onCompleted: { selectAll(); forceActiveFocus() }
                                 onEditingFinished: outlinerPanel.commitRename(nodeIndex, text)
                                 Keys.onEscapePressed: outlinerPanel.renamingKey = ""
@@ -721,7 +721,7 @@ Rectangle {
                         Rectangle {
                             anchors.fill: parent
                             visible: parent.containsDrag && parent.currentDropMode === "child"
-                            color: "#4ec9b0"
+                            color: theme.color.accent
                             opacity: 0.10
                         }
                         Rectangle {
@@ -730,7 +730,7 @@ Rectangle {
                             anchors.top: parent.top
                             height: 2
                             visible: parent.containsDrag && parent.currentDropMode === "before"
-                            color: "#4ec9b0"
+                            color: theme.color.accent
                         }
                         Rectangle {
                             anchors.left: parent.left
@@ -738,7 +738,7 @@ Rectangle {
                             anchors.bottom: parent.bottom
                             height: 2
                             visible: parent.containsDrag && parent.currentDropMode === "after"
-                            color: "#4ec9b0"
+                            color: theme.color.accent
                         }
                     }
 
@@ -782,9 +782,9 @@ Rectangle {
                         Rectangle {
                             anchors.fill: parent
                             visible: parent.containsDrag && parent.acceptable
-                            color: "#4ec9b0"
+                            color: theme.color.accent
                             opacity: 0.10
-                            border.color: "#4ec9b0"
+                            border.color: theme.color.accent
                             border.width: 1
                         }
                     }
