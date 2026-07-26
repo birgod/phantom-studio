@@ -2709,6 +2709,22 @@ QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
   return values;
 }
 
+// A reflected property can expose an enum either as its declared C++ type or
+// as an integer tagged with enum metadata. Graph nodes use the latter form.
+PhEnumInfo *phPropertyEnumInfo(const PhPropertyInfo *property) {
+  if (!property)
+    return nullptr;
+
+  auto *propertyType = property->getType();
+  if (propertyType && propertyType->isEnum())
+    return propertyType->getEnumInfo();
+
+  if (!property->hasMetadata("enum"))
+    return nullptr;
+  return PhTypeRegistry::getEnumInfoByName(
+      property->getMetadata("enum").toString());
+}
+
 QVariant phVariantToQVariant(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
@@ -2991,9 +3007,7 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
     auto val = prop->getValue(object);
-    auto *propType = prop->getType();
-    auto *enumInfo =
-        propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
+    auto *enumInfo = phPropertyEnumInfo(prop);
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->getName());
@@ -3139,9 +3153,7 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
     auto valueIt = entry.propertyValues.find(prop->getName());
     PhVariant val =
         valueIt != entry.propertyValues.end() ? valueIt->second : PhVariant();
-    auto *propType = prop->getType();
-    auto *enumInfo =
-        propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
+    auto *enumInfo = phPropertyEnumInfo(prop);
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->getName());

@@ -1095,8 +1095,12 @@ QVariantList nodeParams(PhGraphNode *node,
         options.append(QString::fromStdString(enumValue.getName()));
       pm["options"] = options;
     } else if (v.isInteger()) {
-      pm["kind"] = "number";
-      pm["integer"] = true;
+      const bool isGpioPin =
+          prop->hasMetadata("widget") &&
+          prop->getMetadata("widget").toString() == "gpioPin";
+      pm["kind"] = isGpioPin ? "gpioPin" : "number";
+      if (!isGpioPin)
+        pm["integer"] = true;
       pm["value"] = static_cast<int>(v.toInteger());
     } else if (v.isReal()) {
       pm["kind"] = "number";

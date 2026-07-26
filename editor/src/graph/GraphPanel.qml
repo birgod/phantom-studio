@@ -1200,6 +1200,18 @@ Rectangle {
                                 onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, idx)
                             }
+                            PhGpioPinField {
+                                visible: modelData.kind === "gpioPin"
+                                width: parent.width - 50
+                                anchors.verticalCenter: parent.verticalCenter
+                                value: modelData.kind === "gpioPin"
+                                       ? Number(modelData.value) : -1
+                                onCommit: pin => {
+                                    nodeRect.selectSelf()
+                                    graphModel.setNodeProperty(
+                                        nodeRect.nodeId, modelData.name, pin)
+                                }
+                            }
                             PhBoolField {
                                 visible: modelData.kind === "bool"
                                 width: parent.width - 50
