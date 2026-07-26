@@ -480,7 +480,7 @@ struct PhJoltWorld::Impl {
       } else if (deformable.dof != PhPhysicsDeformableDof::Vertex &&
                  young > 0.0f) {
         const float complianceScale =
-            deformable.vertices.size() >= 1024 ? 0.025f : 0.1f;
+            deformable.vertices.size() >= 1024 ? 0.05f : 0.1f;
         bendCompliance = complianceScale / (young * thickness);
         bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
       }
@@ -501,11 +501,14 @@ struct PhJoltWorld::Impl {
       settings.mNumIterations =
           deformable.dof != PhPhysicsDeformableDof::Vertex &&
                   deformable.vertices.size() >= 1024
-              ? 5
+              ? 8
               : (deformable.dof == PhPhysicsDeformableDof::Vertex ? 10 : 20);
-      settings.mLinearDamping =
+      const float authoredDamping =
           1.0f - std::exp(-std::max(0.0f, deformable.edgeDamping +
                                               deformable.elasticDamping));
+      settings.mLinearDamping = deformable.dof == PhPhysicsDeformableDof::Vertex
+                                    ? authoredDamping
+                                    : std::max(authoredDamping, 0.5f);
       settings.mFriction = std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
       settings.mAllowSleeping = true;

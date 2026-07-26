@@ -250,29 +250,40 @@ PhPhysicsSceneSnapshot makeImportedTrilinearPressSnapshot() {
   return scene.buildPhysicsSnapshot();
 }
 
+struct TrilinearPressRun {
+  PhPhysicsWriteBack late;
+  PhPhysicsWriteBack final;
+};
+
 template <typename Provider>
-PhPhysicsWriteBack runTrilinearPress(Provider &provider,
-                                     PhPhysicsSceneSnapshot snapshot,
-                                     float control) {
+TrilinearPressRun runTrilinearPress(Provider &provider,
+                                    PhPhysicsSceneSnapshot snapshot,
+                                    float control) {
   snapshot.actuators.front().control = control;
   auto world = provider.createWorld(snapshot.world);
   world->rebuild(snapshot);
-  for (int i = 0; i < 2000; ++i)
+  TrilinearPressRun result;
+  for (int i = 0; i < 2000; ++i) {
     world->step(0.001);
-  PhPhysicsWriteBack result;
-  world->writeBack(result);
+    if (i == 1499)
+      world->writeBack(result.late);
+  }
+  world->writeBack(result.final);
   return result;
 }
 
 template <typename Provider>
 void expectTrilinearPressWorks(Provider &provider,
-                               bool checkHorizontalStability) {
+                               bool checkHorizontalStability,
+                               bool checkSettling) {
   const auto snapshot = makeImportedTrilinearPressSnapshot();
   ASSERT_EQ(snapshot.deformables.size(), 1u);
   ASSERT_EQ(snapshot.joints.size(), 1u);
   ASSERT_EQ(snapshot.actuators.size(), 1u);
-  const auto baseline = runTrilinearPress(provider, snapshot, 0.0f);
-  const auto pressed = runTrilinearPress(provider, snapshot, 0.25f);
+  const auto baselineRun = runTrilinearPress(provider, snapshot, 0.0f);
+  const auto pressedRun = runTrilinearPress(provider, snapshot, 0.25f);
+  const auto &baseline = baselineRun.final;
+  const auto &pressed = pressedRun.final;
 
   const auto *baselineBody = findBody(baseline, snapshot.joints[0].bodyId);
   const auto *pressedBody = findBody(pressed, snapshot.joints[0].bodyId);
@@ -286,13 +297,18 @@ void expectTrilinearPressWorks(Provider &provider,
 
   const auto *baselineSoftbody =
       findDeformable(baseline, snapshot.deformables[0].deformableId);
+  const auto *lateBaselineSoftbody =
+      findDeformable(baselineRun.late, snapshot.deformables[0].deformableId);
   const auto *pressedSoftbody =
       findDeformable(pressed, snapshot.deformables[0].deformableId);
   ASSERT_NE(baselineSoftbody, nullptr);
+  ASSERT_NE(lateBaselineSoftbody, nullptr);
   ASSERT_NE(pressedSoftbody, nullptr);
   ASSERT_EQ(pressedSoftbody->worldVertices.size(),
             snapshot.deformables[0].vertices.size());
   ASSERT_EQ(pressedSoftbody->worldVertices.size(),
+            baselineSoftbody->worldVertices.size());
+  ASSERT_EQ(lateBaselineSoftbody->worldVertices.size(),
             baselineSoftbody->worldVertices.size());
 
   PhVector3f initialCenter = PhVector3f::Zero();
@@ -315,16 +331,25 @@ void expectTrilinearPressWorks(Provider &provider,
         << "the deformable mesh was launched sideways";
   float initialSquaredRadius = 0.0f;
   float baselineSquaredRadius = 0.0f;
+  float lateSquaredMotion = 0.0f;
   for (size_t i = 0; i < baselineSoftbody->worldVertices.size(); ++i) {
     const PhVector3f initial = snapshot.deformables[0].vertices[i].cwiseProduct(
         snapshot.deformables[0].worldTransform.scale());
     initialSquaredRadius += (initial - initialCenter).squaredNorm();
     baselineSquaredRadius +=
         (baselineSoftbody->worldVertices[i] - baselineCenter).squaredNorm();
+    lateSquaredMotion += (baselineSoftbody->worldVertices[i] -
+                          lateBaselineSoftbody->worldVertices[i])
+                             .squaredNorm();
   }
   EXPECT_GT(baselineSquaredRadius, initialSquaredRadius * 0.64f)
       << "the trilinear approximation collapsed below 80% of its original "
          "RMS radius";
+  if (checkSettling)
+    EXPECT_LT(lateSquaredMotion /
+                  static_cast<float>(baselineSoftbody->worldVertices.size()),
+              0.0001f)
+        << "the deformable mesh did not settle after landing";
 
   float baselineTop = -std::numeric_limits<float>::infinity();
   float pressedTop = -std::numeric_limits<float>::infinity();
@@ -1757,14 +1782,14 @@ TEST(PhantomMujocoImportTest,
 #if defined(PH_TEST_JOLT)
 TEST(PhantomMujocoImportTest, JoltPressesImportedTrilinearMesh) {
   PhJoltProvider provider;
-  expectTrilinearPressWorks(provider, false);
+  expectTrilinearPressWorks(provider, false, false);
 }
 #endif
 
 #if defined(PH_TEST_BULLET)
 TEST(PhantomMujocoImportTest, BulletPressesImportedTrilinearMesh) {
   PhBulletProvider provider;
-  expectTrilinearPressWorks(provider, true);
+  expectTrilinearPressWorks(provider, true, true);
 }
 #endif
 

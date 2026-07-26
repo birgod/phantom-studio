@@ -217,6 +217,7 @@ struct PhBulletWorld::Impl {
     btScalar internalDampingRate = 0;
     btScalar collisionRadius = 0;
     btScalar shapeMatching = 0;
+    btScalar contactFriction = 0;
     short collisionGroup = 1;
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
@@ -603,7 +604,9 @@ struct PhBulletWorld::Impl {
       record.collisionRadius = collisionRadius;
       if (deformable.dof != PhPhysicsDeformableDof::Vertex)
         record.shapeMatching =
-            std::clamp(stretch * btScalar(0.4), btScalar(0.04), btScalar(0.5));
+            std::clamp(stretch * btScalar(0.5), btScalar(0.05), btScalar(0.6));
+      record.contactFriction = std::clamp(btScalar(deformable.friction.x()),
+                                          btScalar(0), btScalar(1));
       record.collisionGroup = collisionGroup;
       record.collisionMask = collisionMask;
       record.previousPositions.reserve(
@@ -660,7 +663,7 @@ struct PhBulletWorld::Impl {
     }
   }
 
-  void resolvePlaneDeformableContacts() {
+  void resolvePlaneDeformableContacts(btScalar timestep) {
     for (auto &[_, rigid] : bodiesById) {
       if (rigid.planeColliders.empty())
         continue;
@@ -693,6 +696,26 @@ struct PhBulletWorld::Impl {
           }
         }
         if (positionChanged) {
+          btVector3 centerVelocity(0, 0, 0);
+          btScalar totalMass = 0;
+          for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+            const auto &node = softBody.m_nodes[i];
+            if (node.m_im <= btScalar(0))
+              continue;
+            const btScalar mass = btScalar(1) / node.m_im;
+            centerVelocity += node.m_v * mass;
+            totalMass += mass;
+          }
+          if (totalMass > SIMD_EPSILON) {
+            centerVelocity /= totalMass;
+            const btScalar retainedRelativeVelocity =
+                btExp(-btScalar(20) * deformable.contactFriction * timestep);
+            for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+              auto &node = softBody.m_nodes[i];
+              node.m_v = centerVelocity +
+                         (node.m_v - centerVelocity) * retainedRelativeVelocity;
+            }
+          }
           softBody.updateNormals();
           softBody.updateBounds();
           world->updateSingleAabb(&softBody);
@@ -1989,7 +2012,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->resolveSphereDeformableContacts();
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching();
-    _impl->resolvePlaneDeformableContacts();
+    _impl->resolvePlaneDeformableContacts(timestep);
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
