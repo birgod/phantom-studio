@@ -104,6 +104,29 @@
 
 namespace {
 
+// ADS normally follows QApplication::focusChanged, but clicking a dock tab
+// updates ADS's focused dock without moving QWidget focus. If focus was already
+// in another QQuickWidget, clicking that QML panel again emits no focusChanged
+// signal and leaves the ADS focus frame on the tab-selected dock. Synchronize
+// the dock explicitly at the QQuickWidget mouse boundary.
+class PhQuickWidgetFocusFilter : public QObject {
+public:
+  using QObject::QObject;
+
+protected:
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (e->type() == QEvent::MouseButtonPress) {
+      auto *qw = qobject_cast<QQuickWidget *>(o);
+      auto *dock =
+          qw ? ads::internal::findParent<ads::CDockWidget *>(qw) : nullptr;
+      if (dock)
+        if (auto *dockManager = dock->dockManager())
+          dockManager->setDockWidgetFocused(dock);
+    }
+    return QObject::eventFilter(o, e);
+  }
+};
+
 // QQuickWidget keeps touchpad pinch events at the widget boundary. Forward the
 // incremental zoom either to a scene view or to the graph root's QML handler.
 class PhNativeZoomGestureFilter : public QObject {
@@ -2228,6 +2251,7 @@ QQuickWidget *PhMainWindow::createQuickWidget(bool isolated) {
   }
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  qw->installEventFilter(new PhQuickWidgetFocusFilter(qw));
   return qw;
 }
 
