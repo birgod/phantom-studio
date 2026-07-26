@@ -9,11 +9,11 @@
 #include <PhJoltProvider.hpp>
 #endif
 #include <PhActuatorComponent3d.hpp>
-#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhDeformableComponent3d.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
@@ -409,6 +409,252 @@ std::string writeFloppyTestScene(const TempMjcfDirectory &source) {
   </actuator>
 </mujoco>
 )MJCF");
+}
+
+std::string writeMovingPinnedFlexTestScene(const TempMjcfDirectory &source) {
+  return source.write("moving_pin.xml", R"MJCF(
+<mujoco model="moving pin">
+  <option timestep=".001"/>
+  <worldbody>
+    <body name="hand" pos="0 0 .5">
+      <joint name="lift" type="slide" axis="0 0 1" range="0 1"/>
+      <geom type="box" size=".1 .1 .05"/>
+      <body name="finger">
+        <joint name="finger_joint" type="slide" axis="1 0 0"/>
+        <geom type="box" size=".02 .1 .1" pos="0 0 -.1"/>
+        <flexcomp name="pad" type="grid" count="2 2 1"
+                  spacing=".05 .05 .05" pos="0 0 -.2" dim="2" mass=".1">
+          <edge equality="true"/>
+          <pin id="0 1"/>
+        </flexcomp>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="lift" joint="lift" kp="200" ctrlrange="0 1"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
+std::string writeSliderTendonTestScene(const TempMjcfDirectory &source) {
+  return source.write("slider_tendon.xml", R"MJCF(
+<mujoco model="slider tendon">
+  <option gravity="0 0 0" timestep=".001"/>
+  <worldbody>
+    <body name="base">
+      <geom type="box" size=".05 .05 .05"/>
+      <body name="right" pos=".2 0 0">
+        <joint name="right_joint" type="slide" axis="-1 0 0"/>
+        <geom type="box" size=".02 .04 .04"/>
+      </body>
+      <body name="left" pos="-.2 0 0">
+        <joint name="left_joint" type="slide" axis="1 0 0"/>
+        <geom type="box" size=".02 .04 .04"/>
+      </body>
+    </body>
+  </worldbody>
+  <equality>
+    <joint joint1="right_joint" joint2="left_joint"/>
+  </equality>
+  <tendon>
+    <fixed name="grasp">
+      <joint joint="right_joint" coef="1"/>
+      <joint joint="left_joint" coef="1"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <position name="grasp" tendon="grasp" kp="200" dampratio="1"
+              ctrlrange="0 .2"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
+std::string
+writeOneWayCollisionFilterTestScene(const TempMjcfDirectory &source) {
+  return source.write("one_way_filter.xml", R"MJCF(
+<mujoco model="one way filter">
+  <option timestep=".001"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 .1"
+          contype="1" conaffinity="1"/>
+    <body name="box" pos="0 0 1">
+      <freejoint/>
+      <geom type="box" size=".1 .1 .1" mass="1"
+            contype="2" conaffinity="1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
+std::string writePinnedVolumePadTestScene(const TempMjcfDirectory &source) {
+  return source.write("pinned_volume_pad.xml", R"MJCF(
+<mujoco model="pinned volume pad">
+  <option timestep=".001"/>
+  <worldbody>
+    <body name="finger" pos="0 0 .5">
+      <geom type="box" size=".05 .05 .05"/>
+      <flexcomp name="pad" type="grid" count="2 2 2"
+                spacing=".1 .1 .1" pos="0 0 -.15" dim="3" mass=".5">
+        <edge equality="true"/>
+        <pin id="0 1 2 3"/>
+      </flexcomp>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
+template <class Provider>
+void expectMovingBodyPinsFollow(Provider &provider, float tolerance) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeMovingPinnedFlexTestScene(source)));
+  auto *finger = findDescendant(scene.getRootNode(), "finger");
+  auto *hand = findDescendant(scene.getRootNode(), "hand");
+  ASSERT_NE(finger, nullptr);
+  ASSERT_NE(hand, nullptr);
+  auto *fingerBody = finger->getComponent<PhRigidBodyComponent3d>();
+  auto *actuator = hand->getComponent<PhActuatorComponent3d>();
+  ASSERT_NE(fingerBody, nullptr);
+  ASSERT_NE(actuator, nullptr);
+  actuator->setControl(0.2f);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].pins.size(), 2u);
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    physics->step(0.001);
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *fingerState = findBody(writeBack, fingerBody->getId());
+  const auto *padState =
+      findDeformable(writeBack, snapshot.deformables[0].deformableId);
+  ASSERT_NE(fingerState, nullptr);
+  ASSERT_NE(padState, nullptr);
+  for (const auto &pin : snapshot.deformables[0].pins) {
+    ASSERT_LT(pin.vertex, padState->worldVertices.size());
+    const PhVector4f expected(fingerState->worldTransform.toMatrix() *
+                              PhVector4f(pin.localAnchor.x(),
+                                         pin.localAnchor.y(),
+                                         pin.localAnchor.z(), 1.0f));
+    EXPECT_LT((padState->worldVertices[pin.vertex] -
+               PhVector3f(expected.x(), expected.y(), expected.z()))
+                  .norm(),
+              tolerance);
+  }
+}
+
+template <class Provider>
+void expectSliderTendonClosesSymmetrically(Provider &provider,
+                                           float tolerance) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeSliderTendonTestScene(source)));
+  auto *right = findDescendant(scene.getRootNode(), "right");
+  auto *left = findDescendant(scene.getRootNode(), "left");
+  ASSERT_NE(right, nullptr);
+  ASSERT_NE(left, nullptr);
+  auto *rightBody = right->getComponent<PhRigidBodyComponent3d>();
+  auto *leftBody = left->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(rightBody, nullptr);
+  ASSERT_NE(leftBody, nullptr);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.joints.size(), 2u);
+  ASSERT_EQ(snapshot.jointCouplings.size(), 1u);
+  ASSERT_EQ(snapshot.tendons.size(), 1u);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  EXPECT_GT(snapshot.actuators[0].damping, 0.0f);
+  snapshot.actuators[0].control = 0.12f;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 500; ++i)
+    physics->step(0.001);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *rightState = findBody(writeBack, rightBody->getId());
+  const auto *leftState = findBody(writeBack, leftBody->getId());
+  ASSERT_NE(rightState, nullptr);
+  ASSERT_NE(leftState, nullptr);
+  const float rightTravel = 0.2f - rightState->worldTransform.position().x();
+  const float leftTravel = leftState->worldTransform.position().x() + 0.2f;
+  EXPECT_GT(rightTravel, 0.015f);
+  EXPECT_GT(leftTravel, 0.015f);
+  EXPECT_LT(rightTravel, 0.15f);
+  EXPECT_LT(leftTravel, 0.15f);
+  EXPECT_NEAR(rightTravel, leftTravel, tolerance);
+}
+
+template <class Provider>
+void expectMujocoEitherCollisionFilter(Provider &provider) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeOneWayCollisionFilterTestScene(source)));
+  auto *box = findDescendant(scene.getRootNode(), "box");
+  ASSERT_NE(box, nullptr);
+  auto *boxBody = box->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(boxBody, nullptr);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_EQ(snapshot.world.collisionFilterMode,
+            PhPhysicsCollisionFilterMode::Either);
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 1500; ++i)
+    physics->step(0.001);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *boxState = findBody(writeBack, boxBody->getId());
+  ASSERT_NE(boxState, nullptr);
+  EXPECT_GT(boxState->worldTransform.position().y(), 0.08f);
+  EXPECT_LT(boxState->worldTransform.position().y(), 0.13f);
+}
+
+template <class Provider>
+void expectPinnedVolumePadKeepsShape(Provider &provider) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writePinnedVolumePadTestScene(source)));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].dimension, 3);
+  ASSERT_TRUE(snapshot.deformables[0].edgeEquality);
+  ASSERT_EQ(snapshot.deformables[0].pins.size(), 4u);
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 1000; ++i)
+    physics->step(0.001);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *pad =
+      findDeformable(writeBack, snapshot.deformables[0].deformableId);
+  ASSERT_NE(pad, nullptr);
+  ASSERT_EQ(pad->worldVertices.size(), snapshot.deformables[0].vertices.size());
+  float minimumY = std::numeric_limits<float>::max();
+  float maximumY = std::numeric_limits<float>::lowest();
+  for (const auto &vertex : pad->worldVertices) {
+    minimumY = std::min(minimumY, vertex.y());
+    maximumY = std::max(maximumY, vertex.y());
+  }
+  EXPECT_GT(minimumY, 0.15f);
+  EXPECT_LT(maximumY - minimumY, 0.2f);
 }
 
 PhPhysicsSceneSnapshot makeImportedFlagSnapshot() {
@@ -1405,8 +1651,8 @@ TEST(PhantomMujocoWorldTest, CommonBuoyancyCanBalanceGravity) {
 
 TEST(PhantomMujocoWorldTest, UsesCommonExponentialDampingRate) {
   auto snapshot = makeFallingBoxSnapshot();
-  snapshot.world.gravity.setZero();
   snapshot.world.substeps = 12;
+  snapshot.world.gravity.setZero();
   snapshot.bodies[0].linearVelocity = {10.0f, 0.0f, 0.0f};
   snapshot.bodies[0].linearDamping = 0.7f;
 
@@ -2363,6 +2609,137 @@ TEST(PhantomMujocoImportTest, ImportsPinnedFlagAndAmbientWind) {
         (moved.deformables[0].worldVertices[i] - initialVertices[i]).norm());
   EXPECT_GT(maximumFreeDisplacement, 0.01f);
 }
+
+TEST(PhantomMujocoImportTest, MovingBodyPinsFollowTheirRigidBody) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeMovingPinnedFlexTestScene(source)));
+
+  auto *pad = findDescendant(scene.getRootNode(), "pad");
+  auto *finger = findDescendant(scene.getRootNode(), "finger");
+  auto *hand = findDescendant(scene.getRootNode(), "hand");
+  ASSERT_NE(pad, nullptr);
+  ASSERT_NE(finger, nullptr);
+  ASSERT_NE(hand, nullptr);
+  auto *deformable = pad->getComponent<PhDeformableComponent3d>();
+  auto *fingerBody = finger->getComponent<PhRigidBodyComponent3d>();
+  auto *actuator = hand->getComponent<PhActuatorComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  ASSERT_NE(fingerBody, nullptr);
+  ASSERT_NE(actuator, nullptr);
+  ASSERT_EQ(deformable->getPins().size(), 2u);
+  EXPECT_TRUE(deformable->getFixedVertices().empty());
+  for (const auto &pin : deformable->getPins())
+    EXPECT_EQ(pin.bodyId, fingerBody->getId());
+
+  actuator->setControl(0.2f);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].pins.size(), 2u);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  ASSERT_EQ(reloadedSnapshot.deformables[0].pins.size(), 2u);
+  for (size_t i = 0; i < snapshot.deformables[0].pins.size(); ++i) {
+    EXPECT_EQ(reloadedSnapshot.deformables[0].pins[i].vertex,
+              snapshot.deformables[0].pins[i].vertex);
+    EXPECT_EQ(reloadedSnapshot.deformables[0].pins[i].bodyId,
+              snapshot.deformables[0].pins[i].bodyId);
+    EXPECT_TRUE(reloadedSnapshot.deformables[0].pins[i].localAnchor.isApprox(
+        snapshot.deformables[0].pins[i].localAnchor, 1e-6f));
+  }
+
+  PhMujocoProvider provider;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    physics->step(0.001);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *fingerState = findBody(writeBack, fingerBody->getId());
+  const auto *padState =
+      findDeformable(writeBack, snapshot.deformables[0].deformableId);
+  ASSERT_NE(fingerState, nullptr);
+  ASSERT_NE(padState, nullptr);
+  for (const auto &pin : snapshot.deformables[0].pins) {
+    ASSERT_LT(pin.vertex, padState->worldVertices.size());
+    const PhVector4f expected(fingerState->worldTransform.toMatrix() *
+                              PhVector4f(pin.localAnchor.x(),
+                                         pin.localAnchor.y(),
+                                         pin.localAnchor.z(), 1.0f));
+    EXPECT_NEAR((padState->worldVertices[pin.vertex] -
+                 PhVector3f(expected.x(), expected.y(), expected.z()))
+                    .norm(),
+                0.0f, 0.002f);
+  }
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltMovingBodyPinsFollowTheirRigidBody) {
+  PhJoltProvider provider;
+  expectMovingBodyPinsFollow(provider, 0.003f);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletMovingBodyPinsFollowTheirRigidBody) {
+  PhBulletProvider provider;
+  expectMovingBodyPinsFollow(provider, 0.003f);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, FixedTendonPositionActuatorDrivesSliders) {
+  PhMujocoProvider provider;
+  expectSliderTendonClosesSymmetrically(provider, 0.005f);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltFixedTendonPositionActuatorDrivesSliders) {
+  PhJoltProvider provider;
+  expectSliderTendonClosesSymmetrically(provider, 0.01f);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletFixedTendonPositionActuatorDrivesSliders) {
+  PhBulletProvider provider;
+  expectSliderTendonClosesSymmetrically(provider, 0.015f);
+}
+#endif
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltUsesMujocoEitherCollisionFilter) {
+  PhJoltProvider provider;
+  expectMujocoEitherCollisionFilter(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletUsesMujocoEitherCollisionFilter) {
+  PhBulletProvider provider;
+  expectMujocoEitherCollisionFilter(provider);
+}
+#endif
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltKeepsPinnedVolumePadShape) {
+  PhJoltProvider provider;
+  expectPinnedVolumePadKeepsShape(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletKeepsPinnedVolumePadShape) {
+  PhBulletProvider provider;
+  expectPinnedVolumePadKeepsShape(provider);
+}
+#endif
 
 #if defined(PH_TEST_JOLT)
 TEST(PhantomMujocoImportTest, JoltKeepsImportedFlagPinnedAndAppliesWind) {

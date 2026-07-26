@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhPhysicsSettingsResource.hpp"
+#include "PhPhysicsTypes.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -41,6 +42,9 @@ public:
 
   bool getDeterministic() const;
   void setDeterministic(bool deterministic);
+
+  PhPhysicsCollisionFilterMode getCollisionFilterMode() const;
+  void setCollisionFilterMode(PhPhysicsCollisionFilterMode mode);
 
   // Ambient fluid the world's bodies and deformables can interact with
   // (0 density = none). Rigid bodies opt in via PhRigidBodyComponent3d.

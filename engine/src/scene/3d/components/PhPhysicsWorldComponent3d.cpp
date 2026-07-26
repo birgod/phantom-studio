@@ -7,6 +7,8 @@ struct PhPhysicsWorldComponent3d::Impl {
   PhVector3f gravity{0.0f, -9.80665f, 0.0f};
   int substeps = 1;
   bool deterministic = true;
+  PhPhysicsCollisionFilterMode collisionFilterMode =
+      PhPhysicsCollisionFilterMode::Mutual;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
   PhVector3f fluidVelocity{0.0f, 0.0f, 0.0f};
@@ -49,6 +51,19 @@ void PhPhysicsWorldComponent3d::setDeterministic(bool deterministic) {
     return;
   _impl->deterministic = deterministic;
   notifyPropertyChanged("deterministic");
+}
+
+PhPhysicsCollisionFilterMode
+PhPhysicsWorldComponent3d::getCollisionFilterMode() const {
+  return _impl->collisionFilterMode;
+}
+
+void PhPhysicsWorldComponent3d::setCollisionFilterMode(
+    PhPhysicsCollisionFilterMode mode) {
+  if (_impl->collisionFilterMode == mode)
+    return;
+  _impl->collisionFilterMode = mode;
+  notifyPropertyChanged("collisionFilterMode");
 }
 
 float PhPhysicsWorldComponent3d::getFluidDensity() const {
@@ -120,6 +135,10 @@ void PhPhysicsWorldComponent3d::setSettings(
 }
 
 PH_REGISTRATION {
+  PhEnum<PhPhysicsCollisionFilterMode>("PhPhysicsCollisionFilterMode")
+      .module("Physics")
+      .value("Mutual", PhPhysicsCollisionFilterMode::Mutual)
+      .value("Either", PhPhysicsCollisionFilterMode::Either);
   PhType<PhPhysicsWorldComponent3d>("PhPhysicsWorldComponent3d")
       .module("Scene3d")
       .constructor<>()
@@ -132,6 +151,9 @@ PH_REGISTRATION {
                 &PhPhysicsWorldComponent3d::setSubsteps)
       .property("deterministic", &PhPhysicsWorldComponent3d::getDeterministic,
                 &PhPhysicsWorldComponent3d::setDeterministic)
+      .property("collisionFilterMode",
+                &PhPhysicsWorldComponent3d::getCollisionFilterMode,
+                &PhPhysicsWorldComponent3d::setCollisionFilterMode)
       .property("fluidDensity", &PhPhysicsWorldComponent3d::getFluidDensity,
                 &PhPhysicsWorldComponent3d::setFluidDensity)
       .property("fluidViscosity", &PhPhysicsWorldComponent3d::getFluidViscosity,

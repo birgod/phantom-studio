@@ -3,12 +3,12 @@
 #include "PhMujocoSettingsResource.hpp"
 
 #include <PhActuatorComponent3d.hpp>
-#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhColor.hpp>
 #include <PhDeformableComponent3d.hpp>
+#include <PhDropServer.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
@@ -704,6 +704,7 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
     if (kp != 0.0) {
       actuator.setActuatorType(PhPhysicsActuatorType::Position);
       actuator.setGain(static_cast<float>(kp));
+      actuator.setDamping(static_cast<float>(kv));
     } else if (kv != 0.0) {
       actuator.setActuatorType(PhPhysicsActuatorType::Velocity);
       actuator.setGain(static_cast<float>(kv));
@@ -818,7 +819,8 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoContainer3dResource>("PhMujocoContainer3dResource").module("Mujoco")
+  PhType<PhMujocoContainer3dResource>("PhMujocoContainer3dResource")
+      .module("Mujoco")
       .constructor<>()
       .base_class<PhSceneContainer3dResource>()
       .type_meta("extensions", "xml mjcf")
@@ -902,6 +904,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   // reproduces only approximately. Clearing this falls back to the engine
   // default, which is the way to try the model elsewhere.
   world->setProviderName("mujoco");
+  world->setCollisionFilterMode(PhPhysicsCollisionFilterMode::Either);
   world->setGravity(toPhantom(model->opt.gravity));
   world->setFluidDensity(static_cast<float>(model->opt.density));
   world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
@@ -1425,28 +1428,72 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setElements(std::move(elements));
 
     std::vector<uint32_t> fixedVertices;
+    std::vector<PhPhysicsDeformablePin> pins;
+    const auto appendPin = [&](uint32_t vertex, int targetBodyId) {
+      if (vertex >= static_cast<uint32_t>(vertexCount) || targetBodyId <= 0 ||
+          targetBodyId >= model->nbody) {
+        fixedVertices.push_back(vertex);
+        return;
+      }
+      auto *targetBody = bodyRigid[static_cast<size_t>(targetBodyId)];
+      auto *targetNode = bodyNodes[static_cast<size_t>(targetBodyId)];
+      if (!targetBody || !targetNode) {
+        fixedVertices.push_back(vertex);
+        return;
+      }
+      const PhVector3f worldVertex =
+          toPhantom(data->flexvert_xpos + 3 * (vertexAddress + vertex));
+      const PhVector4f local(
+          targetNode->getWorldMatrix().inverse() *
+          PhVector4f(worldVertex.x(), worldVertex.y(), worldVertex.z(), 1.0f));
+      pins.push_back(
+          {vertex, targetBody->getId(), {local.x(), local.y(), local.z()}});
+    };
+
+    // A <flexcomp><pin> vertex is compiled directly onto the containing body
+    // instead of getting a generated three-slider particle body. Recover that
+    // implicit attachment before processing explicit equality/connect pins.
+    if (model->flex_interp[f] == 0) {
+      for (int i = 0; i < vertexCount; ++i) {
+        const int bodyId = model->flex_vertbodyid[vertexAddress + i];
+        if (bodyId < 0 || bodyId >= model->nbody ||
+            generatedFlexOwner[static_cast<size_t>(bodyId)] == f)
+          continue;
+        appendPin(static_cast<uint32_t>(i), bodyId);
+      }
+    }
+
     for (int e = 0; e < model->neq; ++e) {
       if (!model->eq_active0[e] || model->eq_type[e] != mjEQ_CONNECT ||
           model->eq_objtype[e] != mjOBJ_BODY)
         continue;
       const int bodyA = model->eq_obj1id[e];
       const int bodyB = model->eq_obj2id[e];
-      const auto appendFixedVertex = [&](int generatedBody, int otherBody) {
+      const auto appendEqualityPin = [&](int generatedBody, int otherBody) {
         if (generatedBody < 0 || generatedBody >= model->nbody ||
             generatedFlexOwner[static_cast<size_t>(generatedBody)] != f ||
-            otherBody < 0 || otherBody >= model->nbody ||
-            model->body_dofnum[otherBody] != 0)
+            otherBody < 0 || otherBody >= model->nbody)
           return;
-        fixedVertices.push_back(static_cast<uint32_t>(
-            generatedFlexVertex[static_cast<size_t>(generatedBody)]));
+        const uint32_t vertex = static_cast<uint32_t>(
+            generatedFlexVertex[static_cast<size_t>(generatedBody)]);
+        appendPin(vertex, otherBody);
       };
-      appendFixedVertex(bodyA, bodyB);
-      appendFixedVertex(bodyB, bodyA);
+      appendEqualityPin(bodyA, bodyB);
+      appendEqualityPin(bodyB, bodyA);
     }
     std::sort(fixedVertices.begin(), fixedVertices.end());
     fixedVertices.erase(std::unique(fixedVertices.begin(), fixedVertices.end()),
                         fixedVertices.end());
     deformable->setFixedVertices(std::move(fixedVertices));
+    std::sort(pins.begin(), pins.end(),
+              [](const auto &a, const auto &b) { return a.vertex < b.vertex; });
+    pins.erase(std::unique(pins.begin(), pins.end(),
+                           [](const auto &a, const auto &b) {
+                             return a.vertex == b.vertex &&
+                                    a.bodyId == b.bodyId;
+                           }),
+               pins.end());
+    deformable->setPins(std::move(pins));
 
     const int textureAddress = model->flex_texcoordadr[f];
     if (textureAddress >= 0) {

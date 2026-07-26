@@ -105,11 +105,20 @@ PH_API const char *phPhysicsFeatureName(PhPhysicsFeature feature);
 PH_API bool phPhysicsFeatureFromName(const std::string &name,
                                      PhPhysicsFeature &out);
 
+enum class PhPhysicsCollisionFilterMode {
+  // Both objects must opt in: layerA intersects maskB and vice versa.
+  Mutual,
+  // Either object may opt in. This matches MuJoCo's contype/conaffinity rule.
+  Either,
+};
+
 struct PH_API PhPhysicsWorldDesc {
   std::string sceneId;
   PhVector3f gravity{0.0f, -9.80665f, 0.0f};
   int substeps = 1;
   bool deterministic = true;
+  PhPhysicsCollisionFilterMode collisionFilterMode =
+      PhPhysicsCollisionFilterMode::Mutual;
   // Ambient fluid (0 density = none). Drives buoyancy + drag on bodies that opt
   // in through PhPhysicsBodyDesc::fluidModel (e.g. cards or balloons in air).
   float fluidDensity = 0.0f;
@@ -288,9 +297,11 @@ struct PH_API PhPhysicsActuatorDesc {
   float ctrlMin = 0.0f;
   float ctrlMax = 0.0f; // ctrlMin == ctrlMax => unlimited
   float control = 0.0f; // current command value
-  // Adhesion gain (Body target): the maximum attractive force applied at the
-  // body's near-contacts, reached at control = ctrlMax. Zero on other targets.
+  // Servo feedback gain, or adhesion strength for a Body target.
   float gain = 0.0f;
+  // Derivative gain for Position actuators. MuJoCo's dampratio is compiled to
+  // this value, allowing other backends to reproduce the same PD servo.
+  float damping = 0.0f;
 };
 
 // One end or waypoint of a tendon: a point fixed to a body. `pulleyDivisor`
@@ -357,6 +368,14 @@ enum class PhPhysicsDeformableDof {
   Quadratic,
 };
 
+// A deformable vertex attached to a rigid body. localAnchor is stated in the
+// rigid body's authored local frame, so the pin follows articulated motion.
+struct PH_API PhPhysicsDeformablePin {
+  uint32_t vertex = 0;
+  std::string bodyId;
+  PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
+};
+
 // Backend-independent surface/volume deformable data. Vertices and elements
 // are local to the component node; providers transform them through
 // worldTransform when their native representation is world-based.
@@ -371,6 +390,9 @@ struct PH_API PhPhysicsDeformableDesc {
   // Vertices constrained to their authored world positions. Importers use
   // this for cloth pins such as a flex-generated body connected to the world.
   std::vector<uint32_t> fixedVertices;
+  // Vertices constrained to moving rigid bodies. This is distinct from
+  // fixedVertices because a gripper pad must follow its articulated finger.
+  std::vector<PhPhysicsDeformablePin> pins;
   float mass = 1.0f;
   float radius = 0.0f;
 

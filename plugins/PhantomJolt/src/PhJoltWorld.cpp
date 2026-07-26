@@ -126,6 +126,8 @@ public:
 
 class ObjectPairFilter final : public JPH::ObjectLayerPairFilter {
 public:
+  void setMode(PhPhysicsCollisionFilterMode mode) { _mode = mode; }
+
   void reset() {
     _policies.clear();
     _policies.push_back({});
@@ -148,7 +150,11 @@ public:
       return false;
     const auto &a = _policies[layerA];
     const auto &b = _policies[layerB];
-    return (a.layer & b.mask) != 0 && (b.layer & a.mask) != 0;
+    const bool aAcceptsB = (a.layer & b.mask) != 0;
+    const bool bAcceptsA = (b.layer & a.mask) != 0;
+    return _mode == PhPhysicsCollisionFilterMode::Either
+               ? aAcceptsB || bAcceptsA
+               : aAcceptsB && bAcceptsA;
   }
 
 private:
@@ -157,6 +163,7 @@ private:
     uint32_t mask = 0;
   };
   std::vector<Policy> _policies{{}};
+  PhPhysicsCollisionFilterMode _mode = PhPhysicsCollisionFilterMode::Mutual;
 };
 
 JPH::Vec3 toJolt(const PhVector3f &v) { return JPH::Vec3(v.x(), v.y(), v.z()); }
@@ -211,6 +218,8 @@ bool isIdentityLike(const PhTransformf &transform) {
 
 std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   std::ostringstream stream;
+  stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
+         << ';';
   for (const auto &shape : snapshot.shapes)
     stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
            << shape.halfExtents.transpose() << ':' << shape.radius << ':'
@@ -284,6 +293,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << element << ',';
     for (uint32_t fixedVertex : deformable.fixedVertices)
       stream << 'f' << fixedVertex << ',';
+    for (const auto &pin : deformable.pins)
+      stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
+             << pin.localAnchor.transpose() << ',';
     stream << ';';
   }
   return stream.str();
@@ -314,10 +326,47 @@ struct PhJoltWorld::Impl {
   };
 
   struct DeformableRecord {
+    struct Pin {
+      uint32_t vertex = 0;
+      JPH::BodyID body;
+      JPH::Vec3 localAnchor = JPH::Vec3::sZero();
+    };
+
     std::string deformableId;
     std::string nodeId;
     JPH::BodyID joltId;
     std::vector<uint32_t> elements;
+    std::vector<Pin> pins;
+  };
+
+  struct HingeRecord {
+    JPH::Ref<JPH::Constraint> constraint;
+    JPH::Vec3 axis;
+    JPH::BodyID child;
+  };
+
+  struct JointConstraintRecord {
+    JPH::Ref<JPH::Constraint> constraint;
+    PhPhysicsJointType type;
+    JPH::Vec3 axis;
+    JPH::BodyID parent;
+    JPH::BodyID child;
+    float damping;
+    float initialPosition;
+  };
+
+  struct JointMotorForce {
+    JPH::BodyID body;
+    JPH::Vec3 axis;
+    float magnitude;
+    bool linear;
+  };
+
+  struct CouplingRecord {
+    JointConstraintRecord *dependent = nullptr;
+    JointConstraintRecord *driver = nullptr;
+    float offset = 0.0f;
+    float ratio = 1.0f;
   };
 
   class ContactSink final : public JPH::ContactListener {
@@ -436,12 +485,24 @@ struct PhJoltWorld::Impl {
       shared->mVertices.reserve(deformable.vertices.size());
       const float totalMass = positive(deformable.mass, 0.000001f);
       std::vector<bool> fixed(deformable.vertices.size(), false);
+      std::vector<DeformableRecord::Pin> pins;
       size_t fixedCount = 0;
       for (uint32_t vertex : deformable.fixedVertices) {
         if (vertex < fixed.size() && !fixed[vertex]) {
           fixed[vertex] = true;
           ++fixedCount;
         }
+      }
+      for (const auto &pin : deformable.pins) {
+        auto target = bodiesById.find(pin.bodyId);
+        if (pin.vertex >= fixed.size() || target == bodiesById.end())
+          continue;
+        if (!fixed[pin.vertex]) {
+          fixed[pin.vertex] = true;
+          ++fixedCount;
+        }
+        pins.push_back(
+            {pin.vertex, target->second.joltId, toJolt(pin.localAnchor)});
       }
       const size_t dynamicCount = deformable.vertices.size() - fixedCount;
       const float inverseVertexMass =
@@ -554,11 +615,17 @@ struct PhJoltWorld::Impl {
                                   .cwiseProduct(scale)
                                   .norm());
           for (const auto &[u, v] : tetraEdges)
-            if ((deformable.vertices[u] - deformable.vertices[v])
-                    .cwiseProduct(scale)
-                    .norm() <= 1.01f * shortestEdge) {
+            if (deformable.edgeEquality ||
+                (deformable.vertices[u] - deformable.vertices[v])
+                        .cwiseProduct(scale)
+                        .norm() <= 1.01f * shortestEdge) {
               const float edgeCompliance =
-                  young > 0.0f ? 1.0f / (young * shortestEdge) : FLT_MAX;
+                  deformable.edgeEquality
+                      ? (deformable.edgeStiffness > 0.0f
+                             ? 1.0f / deformable.edgeStiffness
+                             : 0.0f)
+                      : (young > 0.0f ? 1.0f / (young * shortestEdge)
+                                      : FLT_MAX);
               addEdge(u, v, edgeCompliance);
             }
           const PhVector3f ab =
@@ -618,7 +685,48 @@ struct PhJoltWorld::Impl {
       if (bodyId.IsInvalid())
         continue;
       deformablesById[deformable.deformableId] = {
-          deformable.deformableId, deformable.nodeId, bodyId, surfaceElements};
+          deformable.deformableId, deformable.nodeId, bodyId, surfaceElements,
+          std::move(pins)};
+    }
+  }
+
+  void applyDeformablePins() {
+    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (record.pins.empty())
+        continue;
+      std::vector<std::pair<JPH::RVec3, JPH::Vec3>> targets;
+      targets.reserve(record.pins.size());
+      for (const auto &pin : record.pins) {
+        const JPH::RVec3 world =
+            bodyInterface.GetWorldTransform(pin.body) * pin.localAnchor;
+        targets.emplace_back(world,
+                             bodyInterface.GetPointVelocity(pin.body, world));
+      }
+      bodyInterface.ActivateBody(record.joltId);
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+      auto &vertices = motion->GetVertices();
+      const JPH::RMat44 inverse =
+          lock.GetBody().GetCenterOfMassTransform().Inversed();
+      const JPH::Quat inverseRotation =
+          lock.GetBody().GetRotation().Conjugated();
+      for (size_t i = 0; i < record.pins.size(); ++i) {
+        const auto &pin = record.pins[i];
+        if (pin.vertex >= vertices.size())
+          continue;
+        const auto &[world, velocity] = targets[i];
+        auto &vertex = vertices[pin.vertex];
+        vertex.mPreviousPosition = vertex.mPosition;
+        vertex.mPosition = JPH::Vec3(inverse * world);
+        vertex.mVelocity = inverseRotation * velocity;
+      }
     }
   }
 
@@ -1084,6 +1192,7 @@ struct PhJoltWorld::Impl {
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
     physics.SetGravity(toJolt(desc.gravity));
+    objectPairFilter.setMode(desc.collisionFilterMode);
     objectPairFilter.reset();
 
     auto &bodyInterface = physics.GetBodyInterface();
@@ -1400,9 +1509,13 @@ struct PhJoltWorld::Impl {
                                             childIt->second.joltId};
         if (joint.type == PhPhysicsJointType::Hinge ||
             joint.type == PhPhysicsJointType::Slider)
-          jointConstraintsById[joint.jointId] = {constraint, joint.type, axis,
+          jointConstraintsById[joint.jointId] = {constraint,
+                                                 joint.type,
+                                                 axis,
+                                                 parentIt->second.joltId,
                                                  childIt->second.joltId,
-                                                 joint.damping};
+                                                 joint.damping,
+                                                 joint.initialPosition};
       }
     }
   }
@@ -1540,31 +1653,65 @@ struct PhJoltWorld::Impl {
     for (const auto &coupling : snapshot.jointCouplings) {
       if (coupling.jointId2.empty())
         continue;
-      auto a = hingesByJointId.find(coupling.jointId1); // dependent
-      auto b = hingesByJointId.find(coupling.jointId2); // driver
-      if (a == hingesByJointId.end() || b == hingesByJointId.end())
+      auto a = jointConstraintsById.find(coupling.jointId1); // dependent
+      auto b = jointConstraintsById.find(coupling.jointId2); // driver
+      if (a == jointConstraintsById.end() || b == jointConstraintsById.end() ||
+          a->second.type != b->second.type)
         continue;
       const float ratio = coupling.polycoef[1]; // qA = c1 * qB
       if (ratio == 0.0f)
         continue;
-      jointCouplings.push_back({a->second.child, a->second.axis,
-                                b->second.child, b->second.axis, ratio});
+      jointCouplings.push_back(
+          {&a->second, &b->second, coupling.polycoef[0], ratio});
     }
   }
 
-  // Slave each dependent joint's angular rate about its hinge axis to the
-  // driver's, scaled by the ratio, preserving the off-axis spin.
-  void applyJointCouplings() {
+  float jointPosition(const JointConstraintRecord &joint) const {
+    if (joint.type == PhPhysicsJointType::Slider)
+      return joint.initialPosition +
+             static_cast<JPH::SliderConstraint *>(joint.constraint.GetPtr())
+                 ->GetCurrentPosition();
+    return joint.initialPosition +
+           static_cast<JPH::HingeConstraint *>(joint.constraint.GetPtr())
+               ->GetCurrentAngle();
+  }
+
+  float jointVelocity(const JointConstraintRecord &joint) const {
+    auto &bodyInterface = physics.GetBodyInterface();
+    if (joint.type == PhPhysicsJointType::Slider)
+      return joint.axis.Dot(bodyInterface.GetLinearVelocity(joint.child) -
+                            bodyInterface.GetLinearVelocity(joint.parent));
+    return joint.axis.Dot(bodyInterface.GetAngularVelocity(joint.child) -
+                          bodyInterface.GetAngularVelocity(joint.parent));
+  }
+
+  // Slave each dependent joint's rate to the driver's, including the position
+  // correction needed to keep slider equalities from drifting apart.
+  void applyJointCouplings(float timestep) {
+    if (timestep <= 0.0f)
+      return;
+    constexpr float correctionFraction = 0.2f;
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &coupling : jointCouplings) {
-      JPH::Vec3 dependent =
-          bodyInterface.GetAngularVelocity(coupling.dependent);
-      const JPH::Vec3 driver =
-          bodyInterface.GetAngularVelocity(coupling.driver);
-      const float target = coupling.ratio * coupling.driverAxis.Dot(driver);
-      dependent += coupling.dependentAxis *
-                   (target - coupling.dependentAxis.Dot(dependent));
-      bodyInterface.SetAngularVelocity(coupling.dependent, dependent);
+      if (!coupling.dependent || !coupling.driver)
+        continue;
+      const float positionError =
+          jointPosition(*coupling.dependent) -
+          (coupling.offset + coupling.ratio * jointPosition(*coupling.driver));
+      const float target = coupling.ratio * jointVelocity(*coupling.driver) -
+                           correctionFraction * positionError / timestep;
+      const float current = jointVelocity(*coupling.dependent);
+      if (coupling.dependent->type == PhPhysicsJointType::Slider) {
+        JPH::Vec3 velocity =
+            bodyInterface.GetLinearVelocity(coupling.dependent->child);
+        velocity += coupling.dependent->axis * (target - current);
+        bodyInterface.SetLinearVelocity(coupling.dependent->child, velocity);
+      } else {
+        JPH::Vec3 velocity =
+            bodyInterface.GetAngularVelocity(coupling.dependent->child);
+        velocity += coupling.dependent->axis * (target - current);
+        bodyInterface.SetAngularVelocity(coupling.dependent->child, velocity);
+      }
     }
   }
 
@@ -1576,25 +1723,14 @@ struct PhJoltWorld::Impl {
   // configuration -- simpler than tracking which actuators actually changed.
   void applyJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     motorForceByJoint.clear();
-    for (const auto &act : snapshot.actuators) {
-      if (act.target != PhPhysicsActuatorTarget::Joint)
-        continue;
-      auto it = jointConstraintsById.find(act.targetId);
-      if (it == jointConstraintsById.end())
-        continue;
-      const auto &rec = it->second;
-      float ctrl = act.control;
-      if (act.ctrlMin != act.ctrlMax)
-        ctrl = std::clamp(ctrl, act.ctrlMin, act.ctrlMax);
-      const float target = act.gear * ctrl;
-
+    const auto configure = [&](const PhPhysicsActuatorDesc &act,
+                               JointConstraintRecord &rec, float target) {
+      physics.GetBodyInterface().ActivateBody(rec.child);
       if (act.type == PhPhysicsActuatorType::Motor) {
-        // No constraint-level "constant force" motor mode in Jolt: apply the
-        // torque/force directly to the driven body every step instead.
         if (target != 0.0f)
           motorForceByJoint.push_back({rec.child, rec.axis, target,
                                        rec.type == PhPhysicsJointType::Slider});
-        continue;
+        return;
       }
 
       const bool isHinge = rec.type == PhPhysicsJointType::Hinge;
@@ -1608,23 +1744,22 @@ struct PhJoltWorld::Impl {
       JPH::MotorSettings &motor =
           isHinge ? hinge->GetMotorSettings() : slider->GetMotorSettings();
       if (act.type == PhPhysicsActuatorType::Position) {
-        // gain carries kp; preserve authored joint damping and only use a small
-        // fallback when the source leaves damping unspecified.
         const float stiffness = act.gain > 0.0f ? act.gain : 10.0f;
         motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
         motor.mSpringSettings.mStiffness = stiffness;
         motor.mSpringSettings.mDamping =
-            rec.damping > 0.0f ? rec.damping : 1.0f;
+            act.damping > 0.0f ? act.damping
+                               : (rec.damping > 0.0f ? rec.damping : 1.0f);
         motor.mMinTorqueLimit = motor.mMinForceLimit = -FLT_MAX;
         motor.mMaxTorqueLimit = motor.mMaxForceLimit = FLT_MAX;
         if (isHinge) {
           hinge->SetMotorState(JPH::EMotorState::Position);
-          hinge->SetTargetAngle(target);
+          hinge->SetTargetAngle(target - rec.initialPosition);
         } else {
           slider->SetMotorState(JPH::EMotorState::Position);
-          slider->SetTargetPosition(target);
+          slider->SetTargetPosition(target - rec.initialPosition);
         }
-      } else { // Velocity
+      } else {
         const float limit = act.gain > 0.0f ? act.gain : FLT_MAX;
         motor.mMinTorqueLimit = motor.mMinForceLimit = -limit;
         motor.mMaxTorqueLimit = motor.mMaxForceLimit = limit;
@@ -1636,6 +1771,51 @@ struct PhJoltWorld::Impl {
           slider->SetTargetVelocity(target);
         }
       }
+    };
+
+    for (const auto &act : snapshot.actuators) {
+      float ctrl = act.control;
+      if (act.ctrlMin != act.ctrlMax)
+        ctrl = std::clamp(ctrl, act.ctrlMin, act.ctrlMax);
+      const float target = act.gear * ctrl;
+
+      if (act.target == PhPhysicsActuatorTarget::Tendon) {
+        auto tendon = std::find_if(
+            snapshot.tendons.begin(), snapshot.tendons.end(),
+            [&](const auto &value) { return value.tendonId == act.targetId; });
+        if (tendon == snapshot.tendons.end() || tendon->jointTerms.empty())
+          continue;
+        float current = 0.0f;
+        float squaredCoefficients = 0.0f;
+        std::vector<std::pair<JointConstraintRecord *, float>> joints;
+        for (const auto &term : tendon->jointTerms) {
+          auto joint = jointConstraintsById.find(term.jointId);
+          if (joint == jointConstraintsById.end())
+            continue;
+          current += term.coefficient * jointPosition(joint->second);
+          squaredCoefficients += term.coefficient * term.coefficient;
+          joints.emplace_back(&joint->second, term.coefficient);
+        }
+        if (joints.empty() || squaredCoefficients <= 0.0f)
+          continue;
+        for (const auto &[joint, coefficient] : joints) {
+          float jointTarget = act.type == PhPhysicsActuatorType::Motor
+                                  ? coefficient * target
+                                  : coefficient * target / squaredCoefficients;
+          if (act.type == PhPhysicsActuatorType::Position)
+            jointTarget = jointPosition(*joint) + coefficient *
+                                                      (target - current) /
+                                                      squaredCoefficients;
+          configure(act, *joint, jointTarget);
+        }
+        continue;
+      }
+      if (act.target != PhPhysicsActuatorTarget::Joint)
+        continue;
+      auto it = jointConstraintsById.find(act.targetId);
+      if (it == jointConstraintsById.end())
+        continue;
+      configure(act, it->second, target);
     }
   }
 
@@ -1738,11 +1918,6 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, DeformableRecord> deformablesById;
   std::unordered_map<JPH::BodyID, std::string> bodyIdsByJolt;
   std::vector<JPH::Ref<JPH::Constraint>> constraints;
-  struct HingeRecord {
-    JPH::Ref<JPH::Constraint> constraint;
-    JPH::Vec3 axis;
-    JPH::BodyID child;
-  };
   std::unordered_map<std::string, HingeRecord> hingesByJointId;
   // Hinge and slider constraints, keyed by joint id, for actuators that drive
   // a joint (MuJoCo's <position>/<velocity>/<motor>) rather than a body
@@ -1750,31 +1925,11 @@ struct PhJoltWorld::Impl {
   // creation and the driven body, used to apply a raw Motor-type (torque or
   // force) actuator directly when a constraint-level motor is not the right
   // fit for it.
-  struct JointConstraintRecord {
-    JPH::Ref<JPH::Constraint> constraint;
-    PhPhysicsJointType type; // Hinge or Slider
-    JPH::Vec3 axis;
-    JPH::BodyID child;
-    float damping;
-  };
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
   // Raw torque/force for Motor-type joint actuators (rebuilt each
   // syncFromScene by applyJointActuators, consumed each substep by
   // applyJointMotorForces).
-  struct JointMotorForce {
-    JPH::BodyID body;
-    JPH::Vec3 axis;
-    float magnitude;
-    bool linear; // true: force along axis (slider); false: torque (hinge)
-  };
   std::vector<JointMotorForce> motorForceByJoint;
-  struct CouplingRecord {
-    JPH::BodyID dependent;
-    JPH::Vec3 dependentAxis;
-    JPH::BodyID driver;
-    JPH::Vec3 driverAxis;
-    float ratio = 1.0f;
-  };
   std::vector<CouplingRecord> jointCouplings;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
@@ -1819,6 +1974,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   }
 
   _impl->buildMaps(snapshot);
+  _impl->objectPairFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->captureAdhesion(snapshot);
   _impl->applyJointActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
@@ -1862,16 +2018,18 @@ void PhJoltWorld::step(double fixedDt) {
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyDeformablePins();
     _impl->applyDeformableWind(timestep);
     _impl->applyJointMotorForces();
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
-    _impl->applyJointCouplings();
+    _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
     _impl->allowSleepingNearPlane();
     _impl->removeSmallSeparatingVelocity();
+    _impl->applyDeformablePins();
   }
 }
 

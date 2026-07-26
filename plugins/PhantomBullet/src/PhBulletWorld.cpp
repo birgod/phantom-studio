@@ -57,6 +57,25 @@ btScalar toBulletDamping(float rate) {
 
 short filterBits(uint32_t value) { return static_cast<short>(value & 0x7fffu); }
 
+class CollisionFilter final : public btOverlapFilterCallback {
+public:
+  void setMode(PhPhysicsCollisionFilterMode mode) { _mode = mode; }
+
+  bool needBroadphaseCollision(btBroadphaseProxy *a,
+                               btBroadphaseProxy *b) const override {
+    const bool aAcceptsB =
+        (a->m_collisionFilterGroup & b->m_collisionFilterMask) != 0;
+    const bool bAcceptsA =
+        (b->m_collisionFilterGroup & a->m_collisionFilterMask) != 0;
+    return _mode == PhPhysicsCollisionFilterMode::Either
+               ? aAcceptsB || bAcceptsA
+               : aAcceptsB && bAcceptsA;
+  }
+
+private:
+  PhPhysicsCollisionFilterMode _mode = PhPhysicsCollisionFilterMode::Mutual;
+};
+
 btTransform jointFrame(const btVector3 &origin, const btVector3 &axis) {
   btTransform frame;
   frame.setIdentity();
@@ -79,6 +98,8 @@ btTransform hingeFrame(const btVector3 &origin, const btVector3 &axis) {
 
 std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   std::ostringstream stream;
+  stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
+         << ';';
   for (const auto &shape : snapshot.shapes) {
     stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
            << shape.halfExtents.x() << ':' << shape.halfExtents.y() << ':'
@@ -158,6 +179,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << element << ',';
     for (uint32_t fixedVertex : deformable.fixedVertices)
       stream << 'f' << fixedVertex << ',';
+    for (const auto &pin : deformable.pins)
+      stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
+             << pin.localAnchor.transpose() << ',';
     stream << ';';
   }
   return stream.str();
@@ -218,6 +242,12 @@ struct PhBulletWorld::Impl {
       btScalar minimumSixVolume = 0;
     };
 
+    struct Pin {
+      int vertex = 0;
+      BodyRecord *body = nullptr;
+      btVector3 localAnchor{0, 0, 0};
+    };
+
     std::string deformableId;
     std::string nodeId;
     std::unique_ptr<btSoftBody> body;
@@ -229,6 +259,7 @@ struct PhBulletWorld::Impl {
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
     std::vector<VolumeConstraint> volumeConstraints;
+    std::vector<Pin> pins;
   };
 
   struct JointConstraintRecord {
@@ -245,6 +276,7 @@ struct PhBulletWorld::Impl {
     PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
     btScalar target = 0;
     btScalar gain = 0;
+    btScalar damping = 0;
   };
 
   struct JointDampingRecord {
@@ -275,6 +307,9 @@ struct PhBulletWorld::Impl {
         world(std::make_unique<btSoftRigidDynamicsWorld>(
             dispatcher.get(), broadphase.get(), solver.get(),
             collisionConfiguration.get(), softSolver.get())) {
+    collisionFilter.setMode(desc.collisionFilterMode);
+    broadphase->getOverlappingPairCache()->setOverlapFilterCallback(
+        &collisionFilter);
     world->setGravity(toBullet(desc.gravity));
     auto &worldInfo = world->getWorldInfo();
     worldInfo.m_gravity = toBullet(desc.gravity);
@@ -484,6 +519,7 @@ struct PhBulletWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    collisionFilter.setMode(desc.collisionFilterMode);
     shapesById.clear();
     materialsById.clear();
     collidersByBodyId.clear();
@@ -601,6 +637,10 @@ struct PhBulletWorld::Impl {
       for (uint32_t vertex : deformable.fixedVertices)
         if (vertex < static_cast<uint32_t>(body->m_nodes.size()))
           body->setMass(static_cast<int>(vertex), 0);
+      for (const auto &pin : deformable.pins)
+        if (pin.vertex < static_cast<uint32_t>(body->m_nodes.size()) &&
+            bodiesById.count(pin.bodyId))
+          body->setMass(static_cast<int>(pin.vertex), 0);
       body->setTotalMass(positive(deformable.mass, 0.000001f));
       const btScalar effectiveThickness =
           deformable.dimension == 3 ? btScalar(1)
@@ -675,9 +715,10 @@ struct PhBulletWorld::Impl {
       auto *softBody = body.get();
       const short collisionGroup = filterBits(deformable.layer);
       const short collisionMask = filterBits(deformable.mask);
-      const short nativeCollisionMask =
-          deformable.dof == PhPhysicsDeformableDof::Vertex ? collisionMask : 0;
-      world->addSoftBody(softBody, collisionGroup, nativeCollisionMask);
+      const bool nativeCollision =
+          deformable.dof == PhPhysicsDeformableDof::Vertex;
+      world->addSoftBody(softBody, nativeCollision ? collisionGroup : 0,
+                         nativeCollision ? collisionMask : 0);
 
       DeformableRecord record;
       record.deformableId = deformable.deformableId;
@@ -695,6 +736,14 @@ struct PhBulletWorld::Impl {
       record.collisionGroup = collisionGroup;
       record.collisionMask = collisionMask;
       record.volumeConstraints = std::move(volumeConstraints);
+      for (const auto &pin : deformable.pins) {
+        auto target = bodiesById.find(pin.bodyId);
+        if (pin.vertex >= static_cast<uint32_t>(record.body->m_nodes.size()) ||
+            target == bodiesById.end())
+          continue;
+        record.pins.push_back({static_cast<int>(pin.vertex), &target->second,
+                               toBullet(pin.localAnchor)});
+      }
       record.previousPositions.reserve(
           static_cast<size_t>(record.body->m_nodes.size()));
       for (int i = 0; i < record.body->m_nodes.size(); ++i)
@@ -725,6 +774,33 @@ struct PhBulletWorld::Impl {
         a.m_v += impulse * a.m_im;
         b.m_v -= impulse * b.m_im;
       }
+    }
+  }
+
+  void applyDeformablePins() {
+    for (auto &[_, record] : deformablesById) {
+      bool changed = false;
+      for (const auto &pin : record.pins) {
+        if (!pin.body || pin.vertex < 0 ||
+            pin.vertex >= record.body->m_nodes.size())
+          continue;
+        const btTransform targetTransform =
+            pin.body->body->getWorldTransform() *
+            pin.body->bodyToPhysics.inverse();
+        const btVector3 target = targetTransform * pin.localAnchor;
+        auto &node = record.body->m_nodes[pin.vertex];
+        node.m_x = target;
+        node.m_q = target;
+        node.m_v = pin.body->body->getVelocityInLocalPoint(
+            target - pin.body->body->getCenterOfMassPosition());
+        changed = true;
+      }
+      if (!changed)
+        continue;
+      record.body->activate(true);
+      record.body->updateNormals();
+      record.body->updateBounds();
+      world->updateSingleAabb(record.body.get());
     }
   }
 
@@ -808,8 +884,9 @@ struct PhBulletWorld::Impl {
       if (rigid.planeColliders.empty())
         continue;
       for (auto &[__, deformable] : deformablesById) {
-        if ((rigid.collisionGroup & deformable.collisionMask) == 0 ||
-            (deformable.collisionGroup & rigid.collisionMask) == 0)
+        if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask))
           continue;
 
         auto &softBody = *deformable.body;
@@ -866,6 +943,15 @@ struct PhBulletWorld::Impl {
 
   static btTransform bodyOriginTransform(const BodyRecord &record) {
     return record.body->getWorldTransform() * record.bodyToPhysics.inverse();
+  }
+
+  bool filtersCollide(short groupA, short maskA, short groupB,
+                      short maskB) const {
+    const bool aAcceptsB = (groupA & maskB) != 0;
+    const bool bAcceptsA = (groupB & maskA) != 0;
+    return desc.collisionFilterMode == PhPhysicsCollisionFilterMode::Either
+               ? aAcceptsB || bAcceptsA
+               : aAcceptsB && bAcceptsA;
   }
 
   void captureDeformableContactState() {
@@ -982,8 +1068,9 @@ struct PhBulletWorld::Impl {
           continue;
         bool rigidPositionChanged = false;
         for (auto &[__, deformable] : deformablesById) {
-          if ((rigid.collisionGroup & deformable.collisionMask) == 0 ||
-              (deformable.collisionGroup & rigid.collisionMask) == 0 ||
+          if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                              deformable.collisionGroup,
+                              deformable.collisionMask) ||
               deformable.previousPositions.size() !=
                   static_cast<size_t>(deformable.body->m_nodes.size()))
             continue;
@@ -1130,8 +1217,9 @@ struct PhBulletWorld::Impl {
       if (rigid.boxColliders.empty())
         continue;
       for (auto &[__, deformable] : deformablesById) {
-        if ((rigid.collisionGroup & deformable.collisionMask) == 0 ||
-            (deformable.collisionGroup & rigid.collisionMask) == 0 ||
+        if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask) ||
             deformable.previousPositions.size() !=
                 static_cast<size_t>(deformable.body->m_nodes.size()))
           continue;
@@ -1676,8 +1764,9 @@ struct PhBulletWorld::Impl {
       auto driver = jointConstraintsById.find(coupling.jointId2);
       if (dependent == jointConstraintsById.end() ||
           driver == jointConstraintsById.end() ||
-          dependent->second.type != PhPhysicsJointType::Hinge ||
-          driver->second.type != PhPhysicsJointType::Hinge)
+          dependent->second.type != driver->second.type ||
+          (dependent->second.type != PhPhysicsJointType::Hinge &&
+           dependent->second.type != PhPhysicsJointType::Slider))
         continue;
       const btScalar ratio = coupling.polycoef[1];
       if (ratio == btScalar(0))
@@ -1689,26 +1778,14 @@ struct PhBulletWorld::Impl {
 
   void applyJointCouplings(btScalar timestep) {
     constexpr btScalar correctionFraction = btScalar(0.2);
-    const auto hingeState = [](JointConstraintRecord &joint) {
-      auto *hinge = static_cast<btHingeConstraint *>(joint.constraint);
-      const btVector3 axis =
-          joint.parent->body->getWorldTransform().getBasis() *
-          hinge->getAFrame().getBasis().getColumn(2);
-      const btScalar velocity = (joint.child->body->getAngularVelocity() -
-                                 joint.parent->body->getAngularVelocity())
-                                    .dot(axis);
-      return std::tuple(axis, joint.initialPosition + hinge->getHingeAngle(),
-                        velocity);
-    };
 
     for (const auto &coupling : jointCouplings) {
       if (!coupling.dependent || !coupling.driver)
         continue;
-      auto [dependentAxis, dependentPosition, dependentVelocity] =
-          hingeState(*coupling.dependent);
-      auto [driverAxis, driverPosition, driverVelocity] =
-          hingeState(*coupling.driver);
-      (void)driverAxis;
+      const btScalar dependentPosition = jointPosition(*coupling.dependent);
+      const btScalar dependentVelocity = jointVelocity(*coupling.dependent);
+      const btScalar driverPosition = jointPosition(*coupling.driver);
+      const btScalar driverVelocity = jointVelocity(*coupling.driver);
       const btScalar targetPosition =
           coupling.offset + coupling.ratio * driverPosition;
       const btScalar positionError = dependentPosition - targetPosition;
@@ -1716,27 +1793,93 @@ struct PhBulletWorld::Impl {
           coupling.ratio * driverVelocity -
           correctionFraction * positionError / timestep;
       auto &dependentBody = *coupling.dependent->child->body;
-      btVector3 velocity = dependentBody.getAngularVelocity();
-      velocity += dependentAxis * (targetVelocity - dependentVelocity);
-      dependentBody.setAngularVelocity(velocity);
+      if (coupling.dependent->type == PhPhysicsJointType::Slider) {
+        btVector3 velocity = dependentBody.getLinearVelocity();
+        velocity +=
+            coupling.dependent->axis * (targetVelocity - dependentVelocity);
+        dependentBody.setLinearVelocity(velocity);
+      } else {
+        btVector3 velocity = dependentBody.getAngularVelocity();
+        velocity +=
+            coupling.dependent->axis * (targetVelocity - dependentVelocity);
+        dependentBody.setAngularVelocity(velocity);
+      }
       dependentBody.activate(true);
     }
+  }
+
+  btScalar jointPosition(const JointConstraintRecord &joint) const {
+    if (joint.type == PhPhysicsJointType::Slider)
+      return joint.initialPosition +
+             static_cast<btSliderConstraint *>(joint.constraint)
+                 ->getLinearPos();
+    return joint.initialPosition +
+           static_cast<btHingeConstraint *>(joint.constraint)->getHingeAngle();
+  }
+
+  btScalar jointVelocity(const JointConstraintRecord &joint) const {
+    if (joint.type == PhPhysicsJointType::Slider)
+      return (joint.child->body->getLinearVelocity() -
+              joint.parent->body->getLinearVelocity())
+          .dot(joint.axis);
+    return (joint.child->body->getAngularVelocity() -
+            joint.parent->body->getAngularVelocity())
+        .dot(joint.axis);
   }
 
   void configureJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     jointActuators.clear();
     for (const auto &actuator : snapshot.actuators) {
+      float control = actuator.control;
+      if (actuator.ctrlMin != actuator.ctrlMax)
+        control = std::clamp(control, actuator.ctrlMin, actuator.ctrlMax);
+      const btScalar target = btScalar(actuator.gear * control);
+
+      if (actuator.target == PhPhysicsActuatorTarget::Tendon) {
+        auto tendon =
+            std::find_if(snapshot.tendons.begin(), snapshot.tendons.end(),
+                         [&](const auto &value) {
+                           return value.tendonId == actuator.targetId;
+                         });
+        if (tendon == snapshot.tendons.end() || tendon->jointTerms.empty())
+          continue;
+        btScalar current = 0;
+        btScalar squaredCoefficients = 0;
+        std::vector<std::pair<JointConstraintRecord *, btScalar>> joints;
+        for (const auto &term : tendon->jointTerms) {
+          auto joint = jointConstraintsById.find(term.jointId);
+          if (joint == jointConstraintsById.end())
+            continue;
+          const btScalar coefficient = btScalar(term.coefficient);
+          current += coefficient * jointPosition(joint->second);
+          squaredCoefficients += coefficient * coefficient;
+          joints.emplace_back(&joint->second, coefficient);
+        }
+        if (joints.empty() || squaredCoefficients <= SIMD_EPSILON)
+          continue;
+        for (const auto &[joint, coefficient] : joints) {
+          btScalar jointTarget =
+              actuator.type == PhPhysicsActuatorType::Motor
+                  ? coefficient * target
+                  : coefficient * target / squaredCoefficients;
+          if (actuator.type == PhPhysicsActuatorType::Position)
+            jointTarget = jointPosition(*joint) + coefficient *
+                                                      (target - current) /
+                                                      squaredCoefficients;
+          jointActuators.push_back({joint, actuator.type, jointTarget,
+                                    btScalar(actuator.gain),
+                                    btScalar(actuator.damping)});
+        }
+        continue;
+      }
       if (actuator.target != PhPhysicsActuatorTarget::Joint)
         continue;
       auto joint = jointConstraintsById.find(actuator.targetId);
       if (joint == jointConstraintsById.end())
         continue;
-      float control = actuator.control;
-      if (actuator.ctrlMin != actuator.ctrlMax)
-        control = std::clamp(control, actuator.ctrlMin, actuator.ctrlMax);
-      jointActuators.push_back({&joint->second, actuator.type,
-                                btScalar(actuator.gear * control),
-                                btScalar(actuator.gain)});
+      jointActuators.push_back({&joint->second, actuator.type, target,
+                                btScalar(actuator.gain),
+                                btScalar(actuator.damping)});
     }
   }
 
@@ -1779,7 +1922,9 @@ struct PhBulletWorld::Impl {
           const btScalar error = actuator.target -
                                  actuator.joint->initialPosition -
                                  slider->getLinearPos();
-          const btVector3 force = actuator.joint->axis * (gain * error);
+          const btScalar forceMagnitude =
+              gain * error - actuator.damping * jointVelocity(*actuator.joint);
+          const btVector3 force = actuator.joint->axis * forceMagnitude;
           slider->setPoweredLinMotor(false);
           body.applyCentralForce(force);
           if (actuator.joint->parent) {
@@ -2067,6 +2212,7 @@ struct PhBulletWorld::Impl {
   }
 
   PhPhysicsWorldDesc desc;
+  CollisionFilter collisionFilter;
   std::unique_ptr<btSoftBodyRigidBodyCollisionConfiguration>
       collisionConfiguration;
   std::unique_ptr<btCollisionDispatcher> dispatcher;
@@ -2109,6 +2255,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     return;
   }
   _impl->desc = snapshot.world;
+  _impl->collisionFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->world->setGravity(toBullet(snapshot.world.gravity));
   _impl->world->getWorldInfo().m_gravity = toBullet(snapshot.world.gravity);
   _impl->createJointCouplings(snapshot);
@@ -2144,6 +2291,7 @@ void PhBulletWorld::step(double fixedDt) {
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyDeformablePins();
     _impl->applyDeformableDamping(timestep);
     _impl->applyJointActuators(timestep);
     _impl->solveTendons(timestep);
@@ -2157,6 +2305,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
+    _impl->applyDeformablePins();
   }
   _impl->collectContacts();
 }

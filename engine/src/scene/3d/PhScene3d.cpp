@@ -770,6 +770,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   snapshot.world.gravity = world->getGravity();
   snapshot.world.substeps = world->getSubsteps();
   snapshot.world.deterministic = world->getDeterministic();
+  snapshot.world.collisionFilterMode = world->getCollisionFilterMode();
   snapshot.world.fluidDensity = world->getFluidDensity();
   snapshot.world.fluidViscosity = world->getFluidViscosity();
   snapshot.world.fluidVelocity = world->getFluidVelocity();
@@ -963,6 +964,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.type = actuator->getActuatorType();
           desc.gear = actuator->getGear();
           desc.gain = actuator->getGain();
+          desc.damping = actuator->getDamping();
           desc.ctrlMin = actuator->getControlMin();
           desc.ctrlMax = actuator->getControlMax();
           desc.control = actuator->getControl();

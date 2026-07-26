@@ -12,6 +12,7 @@ struct PhActuatorComponent3d::Impl {
   float controlMax = 0.0f;
   float control = 0.0f;
   float gain = 0.0f;
+  float damping = 0.0f;
   PhRef<PhTendonComponent3d> targetTendon;
   PhRef<PhRigidBodyComponent3d> targetBody;
 };
@@ -62,6 +63,15 @@ void PhActuatorComponent3d::setGain(float gain) {
     return;
   _impl->gain = gain;
   notifyPropertyChanged("gain");
+}
+
+float PhActuatorComponent3d::getDamping() const { return _impl->damping; }
+
+void PhActuatorComponent3d::setDamping(float damping) {
+  if (_impl->damping == damping)
+    return;
+  _impl->damping = damping;
+  notifyPropertyChanged("damping");
 }
 
 PhRef<PhRigidBodyComponent3d> PhActuatorComponent3d::getTargetBody() const {
@@ -151,6 +161,8 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setGear)
       .property("gain", &PhActuatorComponent3d::getGain,
                 &PhActuatorComponent3d::setGain)
+      .property("damping", &PhActuatorComponent3d::getDamping,
+                &PhActuatorComponent3d::setDamping)
       .property("controlMin", &PhActuatorComponent3d::getControlMin,
                 &PhActuatorComponent3d::setControlMin)
       .property("controlMax", &PhActuatorComponent3d::getControlMax,

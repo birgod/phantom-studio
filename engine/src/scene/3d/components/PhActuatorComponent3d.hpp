@@ -45,9 +45,12 @@ public:
   float getGear() const;
   void setGear(float gear);
 
-  // Adhesion strength (Body target): maximum attractive force at control = max.
+  // Servo feedback gain, or adhesion strength for a Body target.
   float getGain() const;
   void setGain(float gain);
+
+  float getDamping() const;
+  void setDamping(float damping);
 
   float getControlMin() const;
   void setControlMin(float value);

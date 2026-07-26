@@ -31,6 +31,8 @@ public:
   void setElements(std::vector<uint32_t> elements);
   const std::vector<uint32_t> &getFixedVertices() const;
   void setFixedVertices(std::vector<uint32_t> vertices);
+  const std::vector<PhPhysicsDeformablePin> &getPins() const;
+  void setPins(std::vector<PhPhysicsDeformablePin> pins);
   const std::vector<PhVector2f> &getTextureCoordinates() const;
   void setTextureCoordinates(std::vector<PhVector2f> coordinates);
   const std::vector<uint32_t> &getElementTextureCoordinates() const;

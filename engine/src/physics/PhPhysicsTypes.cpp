@@ -316,3 +316,21 @@ PH_REGISTRATION {
           [](const PhPhysicsTendonJointTerm &t) { return t.coefficient; },
           [](PhPhysicsTendonJointTerm &t, float v) { t.coefficient = v; });
 }
+
+PH_REGISTRATION {
+  PhType<PhPhysicsDeformablePin>("PhPhysicsDeformablePin")
+      .module("Physics")
+      .constructor<>()
+      .property(
+          "vertex", [](const PhPhysicsDeformablePin &p) { return p.vertex; },
+          [](PhPhysicsDeformablePin &p, uint32_t v) { p.vertex = v; })
+      .property(
+          "bodyId", [](const PhPhysicsDeformablePin &p) { return p.bodyId; },
+          [](PhPhysicsDeformablePin &p, const std::string &v) { p.bodyId = v; })
+      .property(
+          "localAnchor",
+          [](const PhPhysicsDeformablePin &p) { return p.localAnchor; },
+          [](PhPhysicsDeformablePin &p, const PhVector3f &v) {
+            p.localAnchor = v;
+          });
+}

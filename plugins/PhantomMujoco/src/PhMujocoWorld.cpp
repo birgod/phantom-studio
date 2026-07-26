@@ -110,8 +110,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 'a' << actuator.actuatorId << ':'
            << static_cast<int>(actuator.target) << ':' << actuator.targetId
            << ':' << static_cast<int>(actuator.type) << ':' << actuator.gear
-           << ':' << actuator.gain << ':' << actuator.ctrlMin << ':'
-           << actuator.ctrlMax << ';';
+           << ':' << actuator.gain << ':' << actuator.damping << ':'
+           << actuator.ctrlMin << ':' << actuator.ctrlMax << ';';
   for (const auto &coupling : snapshot.jointCouplings) {
     stream << 'c' << coupling.couplingId << ':' << coupling.jointId1 << ':'
            << coupling.jointId2;
@@ -150,6 +150,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << element << ',';
     for (uint32_t fixedVertex : deformable.fixedVertices)
       stream << 'f' << fixedVertex << ',';
+    for (const auto &pin : deformable.pins)
+      stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
+             << pin.localAnchor.transpose() << ',';
     stream << ';';
   }
   return stream.str();
@@ -946,6 +949,20 @@ struct PhMujocoWorld::Impl {
         xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
             << vertex << "\" anchor=\"0 0 0\"/>\n";
       }
+      for (const auto &pin : deformable.pins) {
+        if (pin.vertex >= deformable.vertices.size())
+          continue;
+        auto body = bodyNamesById.find(pin.bodyId);
+        if (body == bodyNamesById.end())
+          continue;
+        if (!wroteEqualityHeader) {
+          xml << "  <equality>\n";
+          wroteEqualityHeader = true;
+        }
+        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
+            << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
+            << "\" anchor=\"0 0 0\"/>\n";
+      }
     }
     for (const auto &coupling : snapshot.jointCouplings) {
       auto j1 = jointNamesById.find(coupling.jointId1);
@@ -1063,6 +1080,8 @@ struct PhMujocoWorld::Impl {
         xml << " kp=\"" << std::setprecision(9) << act.gain << "\"";
       else if (act.type == PhPhysicsActuatorType::Velocity && act.gain != 0.0f)
         xml << " kv=\"" << std::setprecision(9) << act.gain << "\"";
+      if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
+        xml << " kv=\"" << std::setprecision(9) << act.damping << "\"";
       if (act.ctrlMin != act.ctrlMax)
         xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
             << "\" ctrllimited=\"true\"";
