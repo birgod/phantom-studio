@@ -96,6 +96,15 @@ void PhDeformableComponent3d::setElements(std::vector<uint32_t> elements) {
   refreshRenderMesh();
 }
 
+const std::vector<uint32_t> &PhDeformableComponent3d::getFixedVertices() const {
+  return _impl->desc.fixedVertices;
+}
+
+void PhDeformableComponent3d::setFixedVertices(std::vector<uint32_t> vertices) {
+  _impl->desc.fixedVertices = std::move(vertices);
+  notifyPropertyChanged("fixedVertices");
+}
+
 const std::vector<PhVector2f> &
 PhDeformableComponent3d::getTextureCoordinates() const {
   return _impl->textureCoordinates;
@@ -370,6 +379,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setVertices)
       .property("elements", &PhDeformableComponent3d::getElements,
                 &PhDeformableComponent3d::setElements)
+      .property("fixedVertices", &PhDeformableComponent3d::getFixedVertices,
+                &PhDeformableComponent3d::setFixedVertices)
       .property("textureCoordinates",
                 &PhDeformableComponent3d::getTextureCoordinates,
                 &PhDeformableComponent3d::setTextureCoordinates)

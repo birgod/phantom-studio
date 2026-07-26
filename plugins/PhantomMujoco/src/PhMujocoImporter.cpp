@@ -862,6 +862,8 @@ PhNode3d *importMujocoScene(const std::string &path,
   // recreating the Flex would duplicate every particle. Keep authored bodies,
   // but suppress the recognizable generated point bodies.
   std::vector<bool> generatedFlexBody(static_cast<size_t>(model->nbody), false);
+  std::vector<int> generatedFlexOwner(static_cast<size_t>(model->nbody), -1);
+  std::vector<int> generatedFlexVertex(static_cast<size_t>(model->nbody), -1);
   for (int f = 0; f < model->nflex; ++f) {
     const bool interpolated = model->flex_interp[f] != 0;
     const int address =
@@ -879,6 +881,10 @@ PhNode3d *importMujocoScene(const std::string &path,
       for (int j = 0; j < 3; ++j)
         sliders = sliders && model->jnt_type[jointAddress + j] == mjJNT_SLIDE;
       generatedFlexBody[static_cast<size_t>(bodyId)] = sliders;
+      if (sliders && !interpolated) {
+        generatedFlexOwner[static_cast<size_t>(bodyId)] = f;
+        generatedFlexVertex[static_cast<size_t>(bodyId)] = i;
+      }
     }
   }
 
@@ -899,6 +905,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   world->setGravity(toPhantom(model->opt.gravity));
   world->setFluidDensity(static_cast<float>(model->opt.density));
   world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
+  world->setFluidVelocity(toPhantom(model->opt.wind));
   auto worldSettings = std::make_shared<PhMujocoSettingsResource>();
   worldSettings->setIntegrator(model->opt.integrator);
   worldSettings->setSolver(model->opt.solver);
@@ -1105,6 +1112,9 @@ PhNode3d *importMujocoScene(const std::string &path,
     if (bodyA < 0 || bodyB < 0 || bodyA >= model->nbody ||
         bodyB >= model->nbody || !bodyNodes[static_cast<size_t>(bodyA)] ||
         !bodyRigid[static_cast<size_t>(bodyB)])
+      continue;
+    if (generatedFlexBody[static_cast<size_t>(bodyA)] ||
+        generatedFlexBody[static_cast<size_t>(bodyB)])
       continue;
 
     auto constraint = std::make_shared<PhJointComponent3d>();
@@ -1412,6 +1422,31 @@ PhNode3d *importMujocoScene(const std::string &path,
       elements.push_back(
           static_cast<uint32_t>(model->flex_elem[elementAddress + i]));
     deformable->setElements(std::move(elements));
+
+    std::vector<uint32_t> fixedVertices;
+    for (int e = 0; e < model->neq; ++e) {
+      if (!model->eq_active0[e] || model->eq_type[e] != mjEQ_CONNECT ||
+          model->eq_objtype[e] != mjOBJ_BODY)
+        continue;
+      const int bodyA = model->eq_obj1id[e];
+      const int bodyB = model->eq_obj2id[e];
+      const auto appendFixedVertex = [&](int generatedBody, int otherBody) {
+        if (generatedBody < 0 || generatedBody >= model->nbody ||
+            generatedFlexOwner[static_cast<size_t>(generatedBody)] != f ||
+            otherBody < 0 || otherBody >= model->nbody ||
+            model->body_dofnum[otherBody] != 0)
+          return;
+        fixedVertices.push_back(static_cast<uint32_t>(
+            generatedFlexVertex[static_cast<size_t>(generatedBody)]));
+      };
+      appendFixedVertex(bodyA, bodyB);
+      appendFixedVertex(bodyB, bodyA);
+    }
+    std::sort(fixedVertices.begin(), fixedVertices.end());
+    fixedVertices.erase(std::unique(fixedVertices.begin(), fixedVertices.end()),
+                        fixedVertices.end());
+    deformable->setFixedVertices(std::move(fixedVertices));
+
     const int textureAddress = model->flex_texcoordadr[f];
     if (textureAddress >= 0) {
       std::vector<uint32_t> elementTextureCoordinates;

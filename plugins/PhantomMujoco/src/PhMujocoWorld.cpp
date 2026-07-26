@@ -141,6 +141,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << vertex.transpose() << ',';
     for (uint32_t element : deformable.elements)
       stream << element << ',';
+    for (uint32_t fixedVertex : deformable.fixedVertices)
+      stream << 'f' << fixedVertex << ',';
     stream << ';';
   }
   return stream.str();
@@ -699,6 +701,8 @@ struct PhMujocoWorld::Impl {
     if (snapshot.world.fluidViscosity > 0.0f)
       xml << " viscosity=\"" << std::setprecision(9)
           << snapshot.world.fluidViscosity << "\"";
+    if (snapshot.world.fluidVelocity.squaredNorm() > 0.0f)
+      xml << " wind=\"" << vec3(snapshot.world.fluidVelocity) << "\"";
     if (snapshot.world.fluidDensity > 0.0f ||
         snapshot.world.fluidViscosity > 0.0f)
       xml << " integrator=\"implicit\"";
@@ -921,6 +925,21 @@ struct PhMujocoWorld::Impl {
     // are already named; before <tendon> per MJCF section order). A coupling
     // whose first joint was not emitted (a free joint) is dropped.
     bool wroteEqualityHeader = false;
+    for (const auto &deformable : snapshot.deformables) {
+      const auto name = deformableNamesById.find(deformable.deformableId);
+      if (name == deformableNamesById.end())
+        continue;
+      for (uint32_t vertex : deformable.fixedVertices) {
+        if (vertex >= deformable.vertices.size())
+          continue;
+        if (!wroteEqualityHeader) {
+          xml << "  <equality>\n";
+          wroteEqualityHeader = true;
+        }
+        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
+            << vertex << "\" anchor=\"0 0 0\"/>\n";
+      }
+    }
     for (const auto &coupling : snapshot.jointCouplings) {
       auto j1 = jointNamesById.find(coupling.jointId1);
       if (j1 == jointNamesById.end())

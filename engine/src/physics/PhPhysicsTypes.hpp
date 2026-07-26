@@ -114,6 +114,7 @@ struct PH_API PhPhysicsWorldDesc {
   // in through PhPhysicsBodyDesc::fluidModel (e.g. cards or balloons in air).
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
+  PhVector3f fluidVelocity{0.0f, 0.0f, 0.0f};
   // Backend-specific tuning, opaque to the engine. A provider downcasts this to
   // its own settings type and ignores it when it is not one of its own.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
@@ -367,6 +368,9 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
   std::vector<PhVector3f> vertices;
   std::vector<uint32_t> elements;
+  // Vertices constrained to their authored world positions. Importers use
+  // this for cloth pins such as a flex-generated body connected to the world.
+  std::vector<uint32_t> fixedVertices;
   float mass = 1.0f;
   float radius = 0.0f;
 

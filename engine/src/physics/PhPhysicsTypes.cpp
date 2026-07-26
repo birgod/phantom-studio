@@ -109,7 +109,8 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
       -world.gravity * density * volume * std::max(0.0f, body.buoyancyScale);
 
   const PhQuaternionf inverseRotation = worldRotation.conjugate();
-  const PhVector3f localVelocity = inverseRotation * linearVelocity;
+  const PhVector3f localVelocity =
+      inverseRotation * (linearVelocity - world.fluidVelocity);
   const PhVector3f localAngularVelocity = inverseRotation * angularVelocity;
   const float speed = localVelocity.norm();
   const float angularSpeed = localAngularVelocity.norm();

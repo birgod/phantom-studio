@@ -143,6 +143,28 @@ TEST(PhPhysicsTypesTest, BuoyancyCanBeDisabledIndependentlyOfFluidDrag) {
   EXPECT_NEAR(dragOnly.force.norm(), 0.0f, 1.0e-8f);
 }
 
+TEST(PhPhysicsTypesTest, AmbientFluidVelocityUsesRelativeMotion) {
+  PhPhysicsWorldDesc world;
+  world.gravity.setZero();
+  world.fluidDensity = 1.225f;
+  world.fluidVelocity = {2.0f, 0.0f, 0.0f};
+
+  PhPhysicsBodyDesc body;
+  body.fluidModel = PhPhysicsFluidModel::Drag;
+  body.buoyancyScale = 0.0f;
+  const PhVector3f semiaxes{0.1f, 0.1f, 0.1f};
+
+  const auto stationary =
+      phPhysicsFluidForces(body, world, semiaxes, PhQuaternionf::Identity(),
+                           PhVector3f::Zero(), PhVector3f::Zero());
+  EXPECT_GT(stationary.force.x(), 0.0f);
+
+  const auto matching =
+      phPhysicsFluidForces(body, world, semiaxes, PhQuaternionf::Identity(),
+                           world.fluidVelocity, PhVector3f::Zero());
+  EXPECT_NEAR(matching.force.norm(), 0.0f, 1.0e-8f);
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());

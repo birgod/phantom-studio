@@ -9,6 +9,7 @@ struct PhPhysicsWorldComponent3d::Impl {
   bool deterministic = true;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
+  PhVector3f fluidVelocity{0.0f, 0.0f, 0.0f};
   std::string providerName;
   PhSharedRef<PhPhysicsSettingsResource> settings;
 };
@@ -72,6 +73,17 @@ void PhPhysicsWorldComponent3d::setFluidViscosity(float viscosity) {
   notifyPropertyChanged("fluidViscosity");
 }
 
+PhVector3f PhPhysicsWorldComponent3d::getFluidVelocity() const {
+  return _impl->fluidVelocity;
+}
+
+void PhPhysicsWorldComponent3d::setFluidVelocity(const PhVector3f &velocity) {
+  if (_impl->fluidVelocity == velocity)
+    return;
+  _impl->fluidVelocity = velocity;
+  notifyPropertyChanged("fluidVelocity");
+}
+
 const std::string &PhPhysicsWorldComponent3d::getProviderName() const {
   return _impl->providerName;
 }
@@ -124,6 +136,8 @@ PH_REGISTRATION {
                 &PhPhysicsWorldComponent3d::setFluidDensity)
       .property("fluidViscosity", &PhPhysicsWorldComponent3d::getFluidViscosity,
                 &PhPhysicsWorldComponent3d::setFluidViscosity)
+      .property("fluidVelocity", &PhPhysicsWorldComponent3d::getFluidVelocity,
+                &PhPhysicsWorldComponent3d::setFluidVelocity)
       .method("getProviderOptions",
               &PhPhysicsWorldComponent3d::getProviderOptions)
       .property("providerName", &PhPhysicsWorldComponent3d::getProviderName,

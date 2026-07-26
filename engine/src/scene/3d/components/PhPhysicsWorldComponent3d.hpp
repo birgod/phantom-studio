@@ -42,12 +42,14 @@ public:
   bool getDeterministic() const;
   void setDeterministic(bool deterministic);
 
-  // Ambient fluid the world's bodies can be buoyed and dragged by (0 density =
-  // none). Bodies opt in individually via PhRigidBodyComponent3d.
+  // Ambient fluid the world's bodies and deformables can interact with
+  // (0 density = none). Rigid bodies opt in via PhRigidBodyComponent3d.
   float getFluidDensity() const;
   void setFluidDensity(float density);
   float getFluidViscosity() const;
   void setFluidViscosity(float viscosity);
+  PhVector3f getFluidVelocity() const;
+  void setFluidVelocity(const PhVector3f &velocity);
 
   // Physics backend for this world. Empty follows the engine default, which is
   // what lets one scene run on different backends per machine.

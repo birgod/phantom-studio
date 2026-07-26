@@ -772,6 +772,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   snapshot.world.deterministic = world->getDeterministic();
   snapshot.world.fluidDensity = world->getFluidDensity();
   snapshot.world.fluidViscosity = world->getFluidViscosity();
+  snapshot.world.fluidVelocity = world->getFluidVelocity();
   snapshot.world.settings = world->getSettings().shared();
 
   std::unordered_set<std::string> shapeIds;

@@ -280,6 +280,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << vertex.transpose() << ',';
     for (uint32_t element : deformable.elements)
       stream << element << ',';
+    for (uint32_t fixedVertex : deformable.fixedVertices)
+      stream << 'f' << fixedVertex << ',';
     stream << ';';
   }
   return stream.str();
@@ -313,6 +315,7 @@ struct PhJoltWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     JPH::BodyID joltId;
+    std::vector<uint32_t> elements;
   };
 
   class ContactSink final : public JPH::ContactListener {
@@ -424,14 +427,25 @@ struct PhJoltWorld::Impl {
           new JPH::SoftBodySharedSettings();
       shared->mVertices.reserve(deformable.vertices.size());
       const float totalMass = positive(deformable.mass, 0.000001f);
+      std::vector<bool> fixed(deformable.vertices.size(), false);
+      size_t fixedCount = 0;
+      for (uint32_t vertex : deformable.fixedVertices) {
+        if (vertex < fixed.size() && !fixed[vertex]) {
+          fixed[vertex] = true;
+          ++fixedCount;
+        }
+      }
+      const size_t dynamicCount = deformable.vertices.size() - fixedCount;
       const float inverseVertexMass =
-          static_cast<float>(deformable.vertices.size()) / totalMass;
+          dynamicCount > 0 ? static_cast<float>(dynamicCount) / totalMass
+                           : 0.0f;
       const PhVector3f scale = deformable.worldTransform.scale();
-      for (const auto &vertex : deformable.vertices) {
+      for (size_t i = 0; i < deformable.vertices.size(); ++i) {
+        const auto &vertex = deformable.vertices[i];
         const PhVector3f scaled = vertex.cwiseProduct(scale);
         shared->mVertices.emplace_back(
             JPH::Float3(scaled.x(), scaled.y(), scaled.z()), JPH::Float3(),
-            inverseVertexMass);
+            fixed[i] ? 0.0f : inverseVertexMass);
       }
 
       bool valid = true;
@@ -487,7 +501,12 @@ struct PhJoltWorld::Impl {
 
       const JPH::SoftBodySharedSettings::VertexAttributes attributes(
           edgeCompliance, shearCompliance, bendCompliance);
-      shared->CreateConstraints(&attributes, 1, bendType);
+      // Edge equality constrains only authored mesh edges, not Jolt's
+      // additional quad shear diagonal.
+      if (deformable.edgeEquality)
+        shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
+      else
+        shared->CreateConstraints(&attributes, 1, bendType);
       shared->mVertexRadius =
           std::max(0.0f, deformable.radius + deformable.contactMargin -
                              deformable.contactGap);
@@ -518,7 +537,61 @@ struct PhJoltWorld::Impl {
       if (bodyId.IsInvalid())
         continue;
       deformablesById[deformable.deformableId] = {deformable.deformableId,
-                                                  deformable.nodeId, bodyId};
+                                                  deformable.nodeId, bodyId,
+                                                  deformable.elements};
+    }
+  }
+
+  void applyDeformableWind(float timestep) {
+    if (desc.fluidDensity <= 0.0f || desc.fluidVelocity.squaredNorm() <= 0.0f)
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      bodyInterface.ActivateBody(record.joltId);
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+      auto &vertices = motion->GetVertices();
+      const JPH::Vec3 localWind =
+          lock.GetBody().GetRotation().Conjugated() *
+          (toJolt(desc.fluidVelocity) - lock.GetBody().GetLinearVelocity());
+      for (size_t i = 0; i + 2 < record.elements.size(); i += 3) {
+        const uint32_t a = record.elements[i];
+        const uint32_t b = record.elements[i + 1];
+        const uint32_t c = record.elements[i + 2];
+        if (a >= vertices.size() || b >= vertices.size() ||
+            c >= vertices.size())
+          continue;
+        const JPH::Vec3 relativeVelocity =
+            localWind - (vertices[a].mVelocity + vertices[b].mVelocity +
+                         vertices[c].mVelocity) /
+                            3.0f;
+        const float speed = relativeVelocity.Length();
+        if (speed <= 1.0e-5f)
+          continue;
+        const JPH::Vec3 areaNormal =
+            0.5f * (vertices[b].mPosition - vertices[a].mPosition)
+                       .Cross(vertices[c].mPosition - vertices[a].mPosition);
+        const float projectedArea =
+            std::abs(areaNormal.Dot(relativeVelocity)) / speed;
+        const JPH::Vec3 force =
+            0.5f * desc.fluidDensity * projectedArea * speed * relativeVelocity;
+        for (uint32_t vertex : {a, b, c}) {
+          if (vertices[vertex].mInvMass <= 0.0f)
+            continue;
+          JPH::Vec3 deltaVelocity =
+              force * (vertices[vertex].mInvMass * timestep / 3.0f);
+          const float maximumDelta = 0.25f * speed;
+          if (deltaVelocity.LengthSq() > maximumDelta * maximumDelta)
+            deltaVelocity = deltaVelocity.Normalized() * maximumDelta;
+          vertices[vertex].mVelocity += deltaVelocity;
+        }
+      }
     }
   }
 
@@ -1709,6 +1782,7 @@ void PhJoltWorld::step(double fixedDt) {
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyDeformableWind(timestep);
     _impl->applyJointMotorForces();
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();

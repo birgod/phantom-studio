@@ -156,6 +156,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << vertex.transpose() << ',';
     for (uint32_t element : deformable.elements)
       stream << element << ',';
+    for (uint32_t fixedVertex : deformable.fixedVertices)
+      stream << 'f' << fixedVertex << ',';
     stream << ';';
   }
   return stream.str();
@@ -270,6 +272,7 @@ struct PhBulletWorld::Impl {
     world->setGravity(toBullet(desc.gravity));
     auto &worldInfo = world->getWorldInfo();
     worldInfo.m_gravity = toBullet(desc.gravity);
+    worldInfo.air_density = std::max(btScalar(0), btScalar(desc.fluidDensity));
     auto &solverInfo = world->getSolverInfo();
     solverInfo.m_numIterations = 20;
     solverInfo.m_splitImpulse = true;
@@ -528,6 +531,10 @@ struct PhBulletWorld::Impl {
 
       body->transform(toBullet(deformable.worldTransform));
       body->setTotalMass(positive(deformable.mass, 0.000001f), true);
+      for (uint32_t vertex : deformable.fixedVertices)
+        if (vertex < static_cast<uint32_t>(body->m_nodes.size()))
+          body->setMass(static_cast<int>(vertex), 0);
+      body->setTotalMass(positive(deformable.mass, 0.000001f));
       const btScalar effectiveThickness =
           deformable.dof == PhPhysicsDeformableDof::Vertex
               ? btScalar(deformable.thickness)
@@ -569,6 +576,12 @@ struct PhBulletWorld::Impl {
       body->m_cfg.kSHR = btScalar(1);
       body->m_cfg.piterations = 20;
       body->m_cfg.viterations = 20;
+      if (desc.fluidDensity > 0.0f && desc.fluidVelocity.squaredNorm() > 0.0f) {
+        body->m_cfg.aeromodel = btSoftBody::eAeroModel::F_TwoSidedLiftDrag;
+        body->m_cfg.kDG = btScalar(1);
+        body->m_cfg.kLF = btScalar(0);
+        body->setWindVelocity(toBullet(desc.fluidVelocity));
+      }
       if (deformable.dof != PhPhysicsDeformableDof::Vertex) {
         body->m_cfg.kMT =
             std::clamp(stretch * btScalar(0.1), btScalar(0.01), btScalar(0.2));

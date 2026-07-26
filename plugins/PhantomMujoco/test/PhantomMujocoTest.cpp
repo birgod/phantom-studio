@@ -354,6 +354,106 @@ std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeFlagTestScene(const TempMjcfDirectory &source) {
+  return source.write("flag.xml", R"MJCF(
+<mujoco model="Flag">
+  <option wind="5 5 0" density="10" solver="CG" tolerance="1e-6"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 .1"/>
+    <body name="pin" pos="0 0 1.5">
+      <flexcomp type="grid" count="9 19 1" spacing=".05 .05 .05"
+                mass="10" name="flag" radius=".001">
+        <edge equality="true" damping=".001"/>
+        <elasticity poisson="0" thickness=".01" young="3e6"
+                    elastic2d="none"/>
+      </flexcomp>
+    </body>
+  </worldbody>
+  <equality>
+    <connect body1="flag_0" anchor="0 0 0"/>
+  </equality>
+</mujoco>
+)MJCF");
+}
+
+PhPhysicsSceneSnapshot makeImportedFlagSnapshot() {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(writeFlagTestScene(source)));
+  return scene.buildPhysicsSnapshot();
+}
+
+template <class Provider>
+PhPhysicsWriteBack runImportedFlag(Provider &provider,
+                                   PhPhysicsSceneSnapshot snapshot) {
+  auto physics = provider.createWorld(snapshot.world);
+  if (!physics)
+    return {};
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 500; ++i)
+    physics->step(0.002);
+  PhPhysicsWriteBack result;
+  physics->writeBack(result);
+  return result;
+}
+
+template <class Provider>
+void expectImportedFlagFlaps(Provider &provider, float fixedTolerance,
+                             PhPhysicsWriteBack *windyResult = nullptr) {
+  const auto snapshot = makeImportedFlagSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].fixedVertices, std::vector<uint32_t>({0}));
+
+  auto calmSnapshot = snapshot;
+  calmSnapshot.world.fluidVelocity.setZero();
+  const auto calm = runImportedFlag(provider, std::move(calmSnapshot));
+  const auto windy = runImportedFlag(provider, snapshot);
+  ASSERT_EQ(calm.deformables.size(), 1u);
+  ASSERT_EQ(windy.deformables.size(), 1u);
+  ASSERT_EQ(calm.deformables[0].worldVertices.size(), 171u);
+  ASSERT_EQ(windy.deformables[0].worldVertices.size(), 171u);
+
+  const PhVector4f authoredFixed(
+      snapshot.deformables[0].worldTransform.toMatrix() *
+      PhVector4f(snapshot.deformables[0].vertices[0].x(),
+                 snapshot.deformables[0].vertices[0].y(),
+                 snapshot.deformables[0].vertices[0].z(), 1.0f));
+  const PhVector3f fixedPosition(authoredFixed.x(), authoredFixed.y(),
+                                 authoredFixed.z());
+  EXPECT_LT((windy.deformables[0].worldVertices[0] - fixedPosition).norm(),
+            fixedTolerance);
+
+  float maximumWindDifference = 0.0f;
+  for (size_t i = 1; i < windy.deformables[0].worldVertices.size(); ++i) {
+    const auto &windyVertex = windy.deformables[0].worldVertices[i];
+    const auto &calmVertex = calm.deformables[0].worldVertices[i];
+    EXPECT_TRUE(std::isfinite(windyVertex.x()) &&
+                std::isfinite(windyVertex.y()) &&
+                std::isfinite(windyVertex.z()));
+    maximumWindDifference =
+        std::max(maximumWindDifference, (windyVertex - calmVertex).norm());
+  }
+  EXPECT_GT(maximumWindDifference, 0.005f);
+  if (windyResult)
+    *windyResult = windy;
+}
+
+float flagSpanRatio(const PhPhysicsSceneSnapshot &snapshot,
+                    const PhPhysicsWriteBack &writeBack) {
+  const auto &authored = snapshot.deformables[0].vertices;
+  size_t farthestVertex = 0;
+  for (size_t i = 1; i < authored.size(); ++i)
+    if ((authored[i] - authored[0]).squaredNorm() >
+        (authored[farthestVertex] - authored[0]).squaredNorm())
+      farthestVertex = i;
+  const float authoredSpan =
+      (authored[farthestVertex] - authored[0])
+          .cwiseProduct(snapshot.deformables[0].worldTransform.scale())
+          .norm();
+  const auto &simulated = writeBack.deformables[0].worldVertices;
+  return (simulated[farthestVertex] - simulated[0]).norm() / authoredSpan;
+}
+
 PhPhysicsSceneSnapshot makeImportedTrilinearPressSnapshot() {
   TempMjcfDirectory source;
   PhScene3d scene;
@@ -1975,6 +2075,106 @@ TEST(PhantomMujocoImportTest,
   EXPECT_EQ(reloadedDeformable->getElementTextureCoordinates(),
             elementTextureCoordinates);
 }
+
+TEST(PhantomMujocoImportTest, ImportsPinnedFlagAndAmbientWind) {
+  TempMjcfDirectory source;
+  const std::string path = writeFlagTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_vertnum[0], 171);
+  const int firstFlagBody = mj_name2id(native.get(), mjOBJ_BODY, "flag_0");
+  ASSERT_GT(firstFlagBody, 0);
+  int connectEquality = -1;
+  for (int e = 0; e < native->neq; ++e)
+    if (native->eq_type[e] == mjEQ_CONNECT)
+      connectEquality = e;
+  ASSERT_GE(connectEquality, 0);
+  EXPECT_EQ(native->eq_obj1id[connectEquality], firstFlagBody);
+  EXPECT_EQ(native->eq_obj2id[connectEquality], 0);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *world = root->getComponent<PhPhysicsWorldComponent3d>();
+  ASSERT_NE(world, nullptr);
+  EXPECT_FLOAT_EQ(world->getFluidDensity(), 10.0f);
+  EXPECT_TRUE(
+      world->getFluidVelocity().isApprox(PhVector3f(5.0f, 0.0f, -5.0f), 1e-6f));
+
+  auto *flagNode = findDescendant(root, "flag");
+  ASSERT_NE(flagNode, nullptr);
+  auto *deformable = flagNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  EXPECT_EQ(deformable->getVertices().size(), 171u);
+  EXPECT_EQ(deformable->getFixedVertices(), std::vector<uint32_t>({0}));
+  EXPECT_TRUE(deformable->getEdgeEquality());
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::None);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_TRUE(snapshot.world.fluidVelocity.isApprox(
+      PhVector3f(5.0f, 0.0f, -5.0f), 1e-6f));
+  EXPECT_EQ(snapshot.deformables[0].fixedVertices, std::vector<uint32_t>({0}));
+  EXPECT_TRUE(snapshot.joints.empty())
+      << "the flex pin belongs to the deformable, not a duplicate rigid joint";
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  EXPECT_TRUE(reloadedSnapshot.world.fluidVelocity.isApprox(
+      snapshot.world.fluidVelocity, 1e-6f));
+  EXPECT_EQ(reloadedSnapshot.deformables[0].fixedVertices,
+            snapshot.deformables[0].fixedVertices);
+
+  PhMujocoProvider provider;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(), 171u);
+  const auto initialVertices = initial.deformables[0].worldVertices;
+  for (int i = 0; i < 500; ++i)
+    physics->step(0.002);
+  PhPhysicsWriteBack moved;
+  physics->writeBack(moved);
+  ASSERT_EQ(moved.deformables.size(), 1u);
+  ASSERT_EQ(moved.deformables[0].worldVertices.size(), 171u);
+  EXPECT_LT((moved.deformables[0].worldVertices[0] - initialVertices[0]).norm(),
+            0.05f);
+  float maximumFreeDisplacement = 0.0f;
+  for (size_t i = 1; i < initialVertices.size(); ++i)
+    maximumFreeDisplacement = std::max(
+        maximumFreeDisplacement,
+        (moved.deformables[0].worldVertices[i] - initialVertices[i]).norm());
+  EXPECT_GT(maximumFreeDisplacement, 0.01f);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltKeepsImportedFlagPinnedAndAppliesWind) {
+  PhJoltProvider provider;
+  const auto snapshot = makeImportedFlagSnapshot();
+  PhPhysicsWriteBack windy;
+  expectImportedFlagFlaps(provider, 0.001f, &windy);
+  ASSERT_EQ(windy.deformables.size(), 1u);
+  EXPECT_LT(flagSpanRatio(snapshot, windy), 0.95f);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletKeepsImportedFlagPinnedAndAppliesWind) {
+  PhBulletProvider provider;
+  expectImportedFlagFlaps(provider, 0.001f);
+}
+#endif
 
 TEST(PhantomMujocoImportTest,
      ImportsQuadraticMeshFlexWithoutGeneratedNodeBodies) {
