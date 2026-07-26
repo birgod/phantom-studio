@@ -14,6 +14,8 @@
 #include <string>
 
 class QMenu;
+class QQmlEngine;
+class QQuickWidget;
 class QTimer;
 class QResizeEvent;
 class PhAgentModel;
@@ -146,7 +148,20 @@ private:
   createPanelDock(const QString &title, const QString &qmlFile,
                   const QList<QPair<QString, QObject *>> &props);
 
+  // A QML-hosting widget wired up for the editor (providers + shared context).
+  //
+  // Sharing one QQmlEngine across panels also shares one root context, so a
+  // panel that publishes a *per-instance* context object (a graph panel's own
+  // PhGraphModel) would overwrite its siblings'. Those pass isolated = true and
+  // get a private engine; everything else — whose context objects are
+  // editor-wide singletons — shares `_qmlEngine`.
+  QQuickWidget *createQuickWidget(bool isolated = false);
+
 private:
+  // Shared by every panel that doesn't need an isolated context (see
+  // createQuickWidget). A unique_ptr member, so it is destroyed after the
+  // destructor body has deleted _dockManager and with it every QQuickWidget.
+  std::unique_ptr<QQmlEngine> _qmlEngine;
   ads::CDockManager *_dockManager = nullptr;
 
   PhAgentModel *_agentModel = nullptr;

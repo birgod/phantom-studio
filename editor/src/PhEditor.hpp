@@ -28,6 +28,9 @@ struct PhPanelDescriptor {
   QString id;
   QString title;
   QString qmlUrl;
+  // Published as QML context properties. Panels share one QML engine, and so
+  // one root context: pick names unique across all panels (prefix them with
+  // the plugin), or two panels using the same name will overwrite each other.
   QList<QPair<QString, QObject *>> contextObjects;
   Area area = Area::Right;
 };

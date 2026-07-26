@@ -1,0 +1,27 @@
+# Qt Quick Controls style module. A style is resolved by name to a QML module
+# of that same name, so this ships as "PhantomStyle" under the built-in QML
+# import path :/qt-project.org/imports (see editor/CMakeLists.txt). The name is
+# not just "Phantom" because that module is already taken by the C++ types
+# (PhScene3dView, the Theme singleton) these files import.
+#
+# "import QtQuick.Controls.Basic auto" makes Basic supply every control we do
+# not implement here, so this file only lists the ones we restyle.
+module PhantomStyle
+import QtQuick.Controls.Basic auto
+depends QtQuick auto
+depends QtQuick.Templates auto
+BusyIndicator 6.0 BusyIndicator.qml
+Button 6.0 Button.qml
+CheckBox 6.0 CheckBox.qml
+ComboBox 6.0 ComboBox.qml
+ItemDelegate 6.0 ItemDelegate.qml
+Label 6.0 Label.qml
+Menu 6.0 Menu.qml
+MenuItem 6.0 MenuItem.qml
+ScrollBar 6.0 ScrollBar.qml
+ScrollView 6.0 ScrollView.qml
+Slider 6.0 Slider.qml
+TextArea 6.0 TextArea.qml
+TextField 6.0 TextField.qml
+ToolButton 6.0 ToolButton.qml
+ToolTip 6.0 ToolTip.qml

@@ -19,11 +19,14 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJSEngine>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QQmlEngine>
+#include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
@@ -47,15 +50,23 @@ void PhEditor::configureQtQuickGraphicsApi() {
 }
 
 void PhEditor::configureQtQuickControlsStyle() {
-  // Basic is the only style guaranteed to ship with every Qt build (the
-  // platform styles are optional modules — FluentWinUI3 in particular is
-  // missing from several distro packages, e.g. on Raspberry Pi). Our Ph*
-  // controls override contentItem/background anyway, so a platform style
-  // contributed almost nothing while making the editor unlaunchable where it
-  // is absent. An explicit QT_QUICK_CONTROLS_STYLE still wins, for trying
-  // other styles out.
+  // PhantomStyle is our own style: plain QtQuick.Controls types then pick up
+  // the theme without every call site overriding contentItem/background.
+  //
+  // A style name resolves to the QML module of the same name (casing must
+  // match), so this picks up the bundled PhantomStyle module — see
+  // editor/styles/PhantomStyle/qmldir. That qmldir imports Basic for the
+  // controls it does not define; setFallbackStyle additionally covers the case
+  // where the module itself fails to load. Basic is the only style guaranteed
+  // to ship with every Qt build: the platform styles are optional modules, and
+  // FluentWinUI3 is missing from several distro packages (e.g. on Raspberry
+  // Pi), which is why it is no longer used. An explicit QT_QUICK_CONTROLS_STYLE
+  // still wins, for comparing against a stock style.
+  //
+  // Must run before the first QML engine exists.
+  QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
   if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
-    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+    QQuickStyle::setStyle(QStringLiteral("PhantomStyle"));
 }
 
 bool PhEditor::setTheme(const QString &id) {
@@ -77,6 +88,24 @@ bool PhEditor::initialize() {
   _theme = std::make_unique<PhTheme>();
   _theme->load(qEnvironmentVariable("PH_THEME", QStringLiteral("dark")));
   _theme->applyToApplication();
+  // Also reachable as a singleton (`import Phantom; Theme.color.x`). The panels
+  // use the `theme` context property, but Qt Quick Controls style files are
+  // instantiated outside any panel's context and can only get at it this way.
+  // Registered before the first engine exists, i.e. before the main window.
+  //
+  // Callback form, not qmlRegisterSingletonInstance: an *instance* singleton
+  // may only be accessed from one engine, and the editor has several (the
+  // shared panel engine, a private one per graph panel, one per QML dialog).
+  // The second engine to touch it would get null and every `Theme.x` read in
+  // the style would resolve to undefined. The callback runs once per engine
+  // and hands out the same object; CppOwnership keeps any of them from
+  // deleting it.
+  qmlRegisterSingletonType<PhTheme>(
+      "Phantom", 1, 0, "Theme", [](QQmlEngine *, QJSEngine *) -> QObject * {
+        auto *theme = PhEditor::getInstance().theme();
+        QJSEngine::setObjectOwnership(theme, QJSEngine::CppOwnership);
+        return theme;
+      });
 
   _mainWindow = std::make_unique<PhMainWindow>();
   setHost(_mainWindow.get());

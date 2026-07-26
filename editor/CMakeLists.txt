@@ -19,7 +19,7 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickControls2 QuickWidgets Svg REQUIRED)
 
 # Qt Quick private headers. Two packaging layouts must both work:
 #   - upstream / Arch ship a separate Qt6QuickPrivate component config, which
@@ -60,6 +60,22 @@ qt_add_resources(PhEditor "themes"
     FILES ${THEME_FILES}
 )
 
+# "Phantom" Qt Quick Controls style: plain QtQuick.Controls types pick up the
+# theme without every call site restyling them.
+#
+# A style is resolved by name to a QML module of that same name, so the files
+# ship as the "PhantomStyle" module on a QML import path.
+# ":/qt-project.org/imports" is one of Qt's built-in import paths, which is why
+# no extra import path has to be registered. The qmldir is what makes the
+# directory a module, so it must be listed in FILES.
+file(GLOB STYLE_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/styles/PhantomStyle/*.qml)
+qt_add_resources(PhEditor "styles"
+    PREFIX "/qt-project.org/imports/PhantomStyle"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/styles/PhantomStyle"
+    FILES ${STYLE_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/styles/PhantomStyle/qmldir
+)
+
 # Tree-shaken Tabler icon set (added via tools/icon/add.py).
 file(GLOB ICON_FILES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/icons/*.svg)
@@ -93,7 +109,7 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/theme>
 )
 
-target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Svg)
+target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::QuickWidgets Qt6::Svg)
 # QSGPlainTexture (in-place viewport texture updates) lives in Quick private API.
 target_link_libraries(PhEditor PRIVATE Qt6::QuickPrivate)
 target_link_libraries(PhEditor PUBLIC PhEngine)

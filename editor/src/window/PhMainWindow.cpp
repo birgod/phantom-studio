@@ -274,19 +274,26 @@ QString dockIconName(const QString &title) {
   return {};
 }
 
-// Common setup for every QML-hosting widget in the editor: image providers,
-// warning routing, and the context objects that any panel may reference.
-// Centralized so a new panel can't silently miss `theme` (or a provider) and
-// fall back to unstyled defaults. Call before setSource().
-void prepareQuickWidget(QQuickWidget *qw) {
-  PhIconProvider::install(qw->engine());
-  PhLiveImageProvider::install(qw->engine());
-  qw->engine()->setOutputWarningsToStandardError(true);
-  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  auto *ctx = qw->rootContext();
+// Image providers and warning routing. Per engine, not per widget — panels
+// that share an engine share these.
+void prepareQmlEngine(QQmlEngine *engine) {
+  PhIconProvider::install(engine);
+  PhLiveImageProvider::install(engine);
+  engine->setOutputWarningsToStandardError(true);
+  QObject::connect(engine, &QQmlEngine::warnings,
+                   [](const QList<QQmlError> &warns) {
+                     for (const auto &w : warns)
+                       qCritical() << "[QML]" << w.toString();
+                   });
+}
+
+// Context objects every panel may reference, published on the engine's root
+// context. Centralized so a new panel can't silently miss `theme` and fall
+// back to unstyled defaults.
+void publishSharedContext(QQmlContext *ctx, PhEditorState *editorState) {
   ctx->setContextProperty("editor", &PhEditor::getInstance());
   ctx->setContextProperty("theme", PhEditor::getInstance().theme());
+  ctx->setContextProperty("editorState", editorState);
 }
 
 void applyDockIcon(ads::CDockWidget *dock, const QString &name) {
@@ -629,9 +636,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Placeholder dock: hidden tab, hosts the welcome page while no project is
   // open and otherwise serves as an empty viewport background.
   _placeholderDock = _dockManager->createDockWidget("Viewport");
-  auto *welcomeWidget = new QQuickWidget();
-  prepareQuickWidget(welcomeWidget);
-  welcomeWidget->rootContext()->setContextProperty("editorState", _editorState);
+  auto *welcomeWidget = createQuickWidget();
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
   _placeholderDock->setWidget(welcomeWidget);
   _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
@@ -955,8 +960,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setObjectName(assetPath);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget();
-    prepareQuickWidget(qw);
+    auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     applyDockIcon(dock, "square");
@@ -1036,8 +1040,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setObjectName(assetPath);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget();
-    prepareQuickWidget(qw);
+    // Isolated: `graphModel` is per graph panel, and a shared engine would
+    // mean a shared root context.
+    auto *qw = createQuickWidget(/*isolated*/ true);
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     // Keyboard shortcuts (zoom, delete) need the widget to take focus.
     qw->setFocusPolicy(Qt::StrongFocus);
@@ -1165,8 +1170,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   applyDockIcon(dock, "cube");
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-  auto *qw = new QQuickWidget();
-  prepareQuickWidget(qw);
+  auto *qw = createQuickWidget();
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
@@ -2208,29 +2212,47 @@ void PhMainWindow::applyMcpConfig() {
   }
 }
 
+QQuickWidget *PhMainWindow::createQuickWidget(bool isolated) {
+  QQuickWidget *qw = nullptr;
+  if (isolated) {
+    qw = new QQuickWidget();
+    prepareQmlEngine(qw->engine());
+    publishSharedContext(qw->rootContext(), _editorState);
+  } else {
+    if (!_qmlEngine) {
+      _qmlEngine = std::make_unique<QQmlEngine>();
+      prepareQmlEngine(_qmlEngine.get());
+      publishSharedContext(_qmlEngine->rootContext(), _editorState);
+    }
+    qw = new QQuickWidget(_qmlEngine.get(), nullptr);
+  }
+  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  return qw;
+}
+
 ads::CDockWidget *
 PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
                               const QList<QPair<QString, QObject *>> &props) {
   auto *dock = _dockManager->createDockWidget(title);
   applyDockIcon(dock, dockIconName(title));
 
-  auto *qw = new QQuickWidget();
-  prepareQuickWidget(qw);
-  connect(qw->engine(), &QQmlEngine::warnings,
-          [title](const QList<QQmlError> &warns) {
-            for (const auto &w : warns)
-              qCritical() << "[QML:" << title << "]" << w.toString();
-          });
-
+  // Fixed panels: their context objects are editor-wide singletons, so the
+  // shared engine's root context can carry them.
+  auto *qw = createQuickWidget();
   auto *ctx = qw->rootContext();
-  ctx->setContextProperty("editorState", _editorState);
   for (const auto &[name, obj] : props)
     ctx->setContextProperty(name, obj);
 
   qw->setSource(QUrl(qmlFile));
 
+  // Straight to stderr, not qDebug: the app routes Qt logging into the
+  // in-app Log panel, so a panel that fails to load would report its
+  // failure into a panel that may itself have failed to load.
   if (qw->status() == QQuickWidget::Error)
-    qDebug() << "[QML:" << title << "] loading errors:" << qw->errors();
+    for (const auto &e : qw->errors())
+      fprintf(stderr, "[QML:%s] %s\n", qPrintable(title),
+              qPrintable(e.toString()));
 
   dock->setWidget(qw);
   return dock;
