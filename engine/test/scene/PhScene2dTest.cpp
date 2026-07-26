@@ -1,3 +1,4 @@
+#include <PhCanvasControllerComponent2d.hpp>
 #include <PhComponent2d.hpp>
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
@@ -5,12 +6,12 @@
 #include <PhGizmoComponent2d.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhNode2d.hpp>
+#include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
-#include <PhRendererComponent2d.hpp>
 #include <PhSpriteComponent2d.hpp>
-#include <PhTextLayout.hpp>
 #include <PhTextComponent2d.hpp>
+#include <PhTextLayout.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -85,6 +86,55 @@ public:
 };
 
 } // namespace
+
+TEST(PhCanvasControllerComponent2dTest, TouchpadScrollPansWithoutZooming) {
+  PhScene2d scene;
+  scene.setViewZoom(2.0f);
+  scene.setViewOffset(10.0f, -5.0f);
+  auto controller = std::make_shared<PhCanvasControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  PhMouseScrollEvent scroll;
+  scroll.source = PhMouseScrollEvent::Source::Touchpad;
+  scroll.dx = 12.0f;
+  scroll.dy = -8.0f;
+
+  EXPECT_TRUE(controller->onEvent(scroll));
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 22.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -13.0f);
+}
+
+TEST(PhCanvasControllerComponent2dTest, PinchZoomUsesIncrementalScale) {
+  PhScene2d scene;
+  scene.setViewZoom(2.0f);
+  scene.setViewOffset(10.0f, -5.0f);
+  auto controller = std::make_shared<PhCanvasControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  PhMouseScrollEvent pinch;
+  pinch.source = PhMouseScrollEvent::Source::Touchpad;
+  pinch.gesture = PhMouseScrollEvent::Gesture::Zoom;
+  pinch.dy = std::log(1.25f);
+
+  EXPECT_TRUE(controller->onEvent(pinch));
+  EXPECT_NEAR(scene.getViewZoom(), 2.5f, 1e-5f);
+  EXPECT_NEAR(scene.getViewOffsetX(), 12.5f, 1e-5f);
+  EXPECT_NEAR(scene.getViewOffsetY(), -6.25f, 1e-5f);
+}
+
+TEST(PhCanvasControllerComponent2dTest, MouseWheelStillZooms) {
+  PhScene2d scene;
+  scene.setViewZoom(1.0f);
+  auto controller = std::make_shared<PhCanvasControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  PhMouseScrollEvent wheel;
+  wheel.dy = 120.0f;
+
+  EXPECT_TRUE(controller->onEvent(wheel));
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
+}
 
 TEST(PhGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
   GizmoFixture fixture;
@@ -350,4 +400,3 @@ TEST(PhScene2dArchiveTest, LoadSceneDeletesExistingRootChildren) {
   EXPECT_EQ(CountingNode2d::destroyed, 1);
   EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
 }
-

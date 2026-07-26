@@ -389,6 +389,18 @@ void PhSceneView::wheelEvent(QWheelEvent *e) {
     update();
 }
 
+void PhSceneView::pinchZoom(float scaleDelta) {
+  if (!hasScene())
+    return;
+
+  PhMouseScrollEvent scroll;
+  scroll.gesture = PhMouseScrollEvent::Gesture::Zoom;
+  scroll.dy = scaleDelta;
+  flushPendingPointerMove();
+  postViewportEvent(scroll, [this](bool) { onAfterWheelScroll(); });
+  update();
+}
+
 bool PhSceneView::event(QEvent *e) {
   if (e->type() == QEvent::NativeGesture) {
     auto *g = static_cast<QNativeGestureEvent *>(e);
@@ -403,13 +415,8 @@ bool PhSceneView::event(QEvent *e) {
 
     if (type == Qt::ZoomNativeGesture && hasScene()) {
       // value() is a signed incremental scale factor (>0 zoom in).
-      PhMouseScrollEvent scroll;
-      scroll.gesture = PhMouseScrollEvent::Gesture::Zoom;
-      scroll.dy = static_cast<float>(g->value());
-      flushPendingPointerMove();
-      postViewportEvent(scroll, [this](bool) { onAfterWheelScroll(); });
+      pinchZoom(static_cast<float>(g->value()));
       e->accept();
-      update();
       return true;
     }
   }

@@ -104,10 +104,9 @@
 
 namespace {
 
-// A viewport lives in a QQuickWidget, so touchpad pinch (QNativeGestureEvent)
-// is delivered to the widget and never reaches the embedded PhScene3dView.
-// This filter catches it at the widget and forwards the zoom to the view.
-class PhPinchGestureFilter : public QObject {
+// QQuickWidget keeps touchpad pinch events at the widget boundary. Forward the
+// incremental zoom either to a scene view or to the graph root's QML handler.
+class PhNativeZoomGestureFilter : public QObject {
 public:
   using QObject::QObject;
 
@@ -116,10 +115,17 @@ protected:
     if (e->type() == QEvent::NativeGesture) {
       auto *g = static_cast<QNativeGestureEvent *>(e);
       if (g->gestureType() == Qt::ZoomNativeGesture) {
-        if (auto *qw = qobject_cast<QQuickWidget *>(o))
-          if (auto *root = qw->rootObject())
-            if (auto *view = root->findChild<PhScene3dView *>())
+        if (auto *qw = qobject_cast<QQuickWidget *>(o)) {
+          if (auto *root = qw->rootObject()) {
+            if (auto *view = root->findChild<PhSceneView *>()) {
               view->pinchZoom(static_cast<float>(g->value()));
+            } else {
+              QMetaObject::invokeMethod(
+                  root, "pinchZoom", Qt::DirectConnection,
+                  Q_ARG(QVariant, QVariant::fromValue(g->value())));
+            }
+          }
+        }
       }
     }
     return QObject::eventFilter(o, e);
@@ -951,6 +957,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = new QQuickWidget();
     prepareQuickWidget(qw);
+    qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     applyDockIcon(dock, "square");
     dock->setWidget(qw);
@@ -1031,6 +1038,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = new QQuickWidget();
     prepareQuickWidget(qw);
+    qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     // Keyboard shortcuts (zoom, delete) need the widget to take focus.
     qw->setFocusPolicy(Qt::StrongFocus);
 
@@ -1161,7 +1169,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   prepareQuickWidget(qw);
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
-  qw->installEventFilter(new PhPinchGestureFilter(qw));
+  qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
   dock->setWidget(qw);
 
   const std::string sceneId = scene->getId();

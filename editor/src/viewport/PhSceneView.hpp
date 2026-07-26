@@ -29,6 +29,11 @@ public:
   bool hasScene() const { return !_sceneId.empty(); }
   uint64_t viewportId() const { return _viewportId; }
 
+  // QQuickWidget keeps native touchpad pinch events at the widget boundary.
+  // The host forwards their incremental scale delta through this common entry
+  // point so every scene viewport receives the same zoom gesture.
+  void pinchZoom(float scaleDelta);
+
   // Latest instantaneous viewport present rate (1 / interval between
   // handleBeforeRendering() calls), updated every frame without smoothing.
   float renderFps() const { return _renderFps.load(std::memory_order_relaxed); }

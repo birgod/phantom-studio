@@ -11,7 +11,8 @@
 //
 // Controls:
 //   Middle mouse drag / Alt+Left drag → pan
-//   Scroll wheel                       → zoom (pivot at mouse)
+//   Touchpad two-finger scroll         → pan
+//   Touchpad pinch / scroll wheel      → zoom (pivot at viewport center)
 class PH_API PhCanvasControllerComponent2d : public PhComponent2d {
 private:
   struct Impl;

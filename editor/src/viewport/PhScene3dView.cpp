@@ -389,17 +389,8 @@ void PhScene3dView::navOrbit(qreal dxPixels, qreal dyPixels) {
   // dragging the gizmo turns the view the same way as dragging in the scene.
   const float dx = -static_cast<float>(dxPixels);
   const float dy = -static_cast<float>(dyPixels);
-  postSceneTask([controller, dx, dy](PhScene &) { controller->orbitBy(dx, dy); });
-  captureCameraState();
-  updateRuntimeRenderRequest();
-  update();
-}
-
-void PhScene3dView::pinchZoom(float scaleDelta) {
-  PhMouseScrollEvent scroll;
-  scroll.gesture = PhMouseScrollEvent::Gesture::Zoom;
-  scroll.dy = scaleDelta;
-  postSceneTask([scroll](PhScene &scene) { scene.dispatchEvent(scroll); });
+  postSceneTask(
+      [controller, dx, dy](PhScene &) { controller->orbitBy(dx, dy); });
   captureCameraState();
   updateRuntimeRenderRequest();
   update();
@@ -411,8 +402,9 @@ void PhScene3dView::orbitStep(qreal yawDegrees, qreal pitchDegrees) {
     return;
   const float yaw = static_cast<float>(yawDegrees);
   const float pitch = static_cast<float>(pitchDegrees);
-  postSceneTask(
-      [controller, yaw, pitch](PhScene &) { controller->orbitStep(yaw, pitch); });
+  postSceneTask([controller, yaw, pitch](PhScene &) {
+    controller->orbitStep(yaw, pitch);
+  });
   captureCameraState();
   updateRuntimeRenderRequest();
   update();

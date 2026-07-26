@@ -481,6 +481,26 @@ Rectangle {
         world.y += vy - p2.y
     }
 
+    // Called by the QQuickWidget native-gesture filter. Qt reports pinch as a
+    // signed incremental scale delta, so retain its magnitude for smooth zoom.
+    function pinchZoom(scaleDelta) {
+        if (!isFinite(scaleDelta) || scaleDelta === 0)
+            return
+        zoomAt(width / 2, height / 2, Math.exp(scaleDelta))
+    }
+
+    function isTouchpadScroll(e) {
+        return e.phase !== Qt.NoScrollPhase
+                || e.pixelDelta.x !== 0 || e.pixelDelta.y !== 0
+    }
+
+    function wheelAxisDelta(e, horizontal) {
+        var pixel = horizontal ? e.pixelDelta.x : e.pixelDelta.y
+        if (pixel !== 0)
+            return pixel
+        return (horizontal ? e.angleDelta.x : e.angleDelta.y) / 8
+    }
+
     Keys.onPressed: (e) => {
         // Keyboard zoom about the view center (Ctrl +/-, Ctrl+0 resets).
         if (e.modifiers & Qt.ControlModifier) {
@@ -571,16 +591,33 @@ Rectangle {
         }
     }
 
+    // WheelHandler ignores a horizontal-only first event while inactive when
+    // its orientation is vertical. Keep one handler per axis so either axis
+    // can begin a two-finger gesture; each handler applies only its own delta.
     WheelHandler {
         target: null
-        // Default acceptedDevices is mouse-only; touchpads scroll via
-        // pixelDelta, so accept both and fall back accordingly.
+        orientation: Qt.Horizontal
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        // Zoom about the view center.
+        blocking: false
         onWheel: (e) => {
-            var delta = e.angleDelta.y !== 0 ? e.angleDelta.y : e.pixelDelta.y
-            if (delta !== 0)
-                root.zoomAt(root.width / 2, root.height / 2, delta > 0 ? 1.1 : 1 / 1.1)
+            if (root.isTouchpadScroll(e))
+                world.x += root.wheelAxisDelta(e, true)
+        }
+    }
+
+    WheelHandler {
+        target: null
+        orientation: Qt.Vertical
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        blocking: false
+        onWheel: (e) => {
+            if (root.isTouchpadScroll(e)) {
+                world.y += root.wheelAxisDelta(e, false)
+                return
+            }
+            if (e.angleDelta.y !== 0)
+                root.zoomAt(root.width / 2, root.height / 2,
+                            e.angleDelta.y > 0 ? 1.1 : 1 / 1.1)
         }
     }
 

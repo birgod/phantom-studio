@@ -88,10 +88,28 @@ bool PhCanvasControllerComponent2d::onMouseScroll(const PhMouseScrollEvent &e) {
   if (!s)
     return false;
 
-  // We don't have mouse position here; zoom around viewport center.
-  float delta = e.dy > 0 ? 1.05f : (1.0f / 1.05f);
+  using Gesture = PhMouseScrollEvent::Gesture;
+  using Source = PhMouseScrollEvent::Source;
+
+  // A precise two-finger scroll moves the canvas in screen space. Mouse-wheel
+  // scroll remains zoom so existing desktop navigation is unchanged.
+  if (e.gesture == Gesture::Scroll && e.source == Source::Touchpad) {
+    if (e.dx == 0.0f && e.dy == 0.0f)
+      return false;
+    s->setViewOffset(s->getViewOffsetX() + e.dx, s->getViewOffsetY() + e.dy);
+    return true;
+  }
+
+  if (e.dy == 0.0f)
+    return false;
+
+  // Native pinch values are small incremental scale deltas; preserve their
+  // magnitude for smooth zooming. A discrete wheel keeps the existing step.
+  const float factor = e.gesture == Gesture::Zoom
+                           ? std::exp(e.dy)
+                           : (e.dy > 0.0f ? 1.05f : (1.0f / 1.05f));
   float oldZoom = s->getViewZoom();
-  float newZoom = std::clamp(oldZoom * delta, 0.05f, 32.0f);
+  float newZoom = std::clamp(oldZoom * factor, 0.05f, 32.0f);
   float ratio = newZoom / oldZoom;
   s->setViewOffset(s->getViewOffsetX() * ratio, s->getViewOffsetY() * ratio);
   s->setViewZoom(newZoom);

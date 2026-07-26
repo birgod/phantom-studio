@@ -56,9 +56,10 @@ inline PhMouseMoveEvent toPhMouseMoveEvent(QMouseEvent *e, float prevX = 0.0f,
 inline PhMouseScrollEvent toPhMouseScrollEvent(QWheelEvent *e) {
   // Wayland routes the mouse wheel and the touchpad through one wl_pointer, so
   // the device type is unreliable (a laptop pointer often reports TouchPad for
-  // both). The scroll phase is the real discriminator: a touchpad emits
-  // ScrollBegin/Update/End while a discrete wheel stays at NoScrollPhase.
-  const bool touchpad = e->phase() != Qt::NoScrollPhase;
+  // both). Scroll phases are the best discriminator; pixelDelta covers
+  // platforms that omit the phase for precise touchpad scrolling.
+  const bool touchpad =
+      e->phase() != Qt::NoScrollPhase || !e->pixelDelta().isNull();
 
   PhMouseScrollEvent out;
   out.modifiers = toPhModifiers(e->modifiers());
