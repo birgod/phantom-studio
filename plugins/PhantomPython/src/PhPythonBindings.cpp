@@ -642,10 +642,10 @@ std::string reflectedTypeName(const std::type_info *type) {
   if (!type)
     return "<unknown>";
 
+  // Enums are ordinary registry entries whose name is the enum name, so one
+  // lookup covers every declared type.
   if (auto *typeInfo = PhTypeRegistry::getType(type))
     return typeInfo->getName();
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(type))
-    return enumInfo->getName();
   return type->name();
 }
 
@@ -791,7 +791,7 @@ std::string methodDoc(const PhMethodInfo *methodInfo, bool includeSelf) {
   if (!methodInfo)
     return {};
   return signatureText(methodInfo->getName(), methodInfo->getParameters(),
-                       methodInfo->getReturnType(), includeSelf) +
+                       methodInfo->getReturnTypeId(), includeSelf) +
          "\n\nReflected " +
          std::string(methodInfo->isStatic() ? "static" : "instance") +
          " method.";
@@ -843,7 +843,7 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
       if (methodInfo) {
         text += "\n  " + signatureText(methodInfo->getName(),
                                        methodInfo->getParameters(),
-                                       methodInfo->getReturnType(), false);
+                                       methodInfo->getReturnTypeId(), false);
       }
     }
   }
@@ -1014,15 +1014,15 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
 
   result["name"] = methodInfo->getName();
   result["declaringType"] = declaringType ? declaringType->getName() : "";
-  result["returnType"] = reflectedTypeName(methodInfo->getReturnType());
-  result["pythonReturnType"] = pythonTypeName(methodInfo->getReturnType());
+  result["returnType"] = reflectedTypeName(methodInfo->getReturnTypeId());
+  result["pythonReturnType"] = pythonTypeName(methodInfo->getReturnTypeId());
   result["const"] = methodInfo->isConst();
   result["static"] = methodInfo->isStatic();
   result["parameters"] = describeParameters(methodInfo->getParameters());
   const bool includeSelf = !methodInfo->isStatic();
   result["signature"] =
       signatureText(methodInfo->getName(), methodInfo->getParameters(),
-                    methodInfo->getReturnType(), includeSelf);
+                    methodInfo->getReturnTypeId(), includeSelf);
   result["textSignature"] =
       textSignature(methodInfo->getParameters(), includeSelf);
   result["doc"] = methodDoc(methodInfo, includeSelf);
@@ -1046,8 +1046,8 @@ py::dict describeSignal(const PhSignalInfo *signalInfo,
 
   result["name"] = signalInfo->getName();
   result["declaringType"] = declaringType ? declaringType->getName() : "";
-  result["eventType"] = reflectedTypeName(signalInfo->getEventType());
-  result["pythonEventType"] = pythonTypeName(signalInfo->getEventType());
+  result["eventType"] = reflectedTypeName(signalInfo->getEventTypeId());
+  result["pythonEventType"] = pythonTypeName(signalInfo->getEventTypeId());
   return result;
 }
 
@@ -1197,15 +1197,15 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   if (typeInfo->isContainer()) {
     if (auto *containerInfo = typeInfo->getContainerInfo()) {
       result["containerKind"] = containerKindName(containerInfo->getType());
-      if (auto *elementType = containerInfo->getElementType()) {
+      if (auto *elementType = containerInfo->getElementTypeId()) {
         result["elementType"] = reflectedTypeName(elementType);
         result["pythonElementType"] = pythonTypeName(elementType);
       }
-      if (auto *keyType = containerInfo->getKeyType()) {
+      if (auto *keyType = containerInfo->getKeyTypeId()) {
         result["keyType"] = reflectedTypeName(keyType);
         result["pythonKeyType"] = pythonTypeName(keyType);
       }
-      if (auto *valueType = containerInfo->getValueType()) {
+      if (auto *valueType = containerInfo->getValueTypeId()) {
         result["valueType"] = reflectedTypeName(valueType);
         result["pythonValueType"] = pythonTypeName(valueType);
       }
@@ -1722,7 +1722,7 @@ std::string reflectedCompletionDetail(const std::string &expression,
   if (member.methodInfo) {
     return signatureText(
         member.methodInfo->getName(), member.methodInfo->getParameters(),
-        member.methodInfo->getReturnType(), !member.methodInfo->isStatic());
+        member.methodInfo->getReturnTypeId(), !member.methodInfo->isStatic());
   }
 
   if (member.propertyInfo)

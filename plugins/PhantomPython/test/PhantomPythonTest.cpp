@@ -138,7 +138,7 @@ TEST_F(PhantomPythonTest, ModuleFreeFunctionsAreCallable) {
 
 TEST_F(PhantomPythonTest, ListsModules) {
   PhScriptResult result = scriptingServer->runString(
-      "'Phantom.Math' in PhEngine.list_modules()", "python");
+      "'Math' in PhEngine.list_modules()", "python");
   ASSERT_TRUE(result.success) << result.diagnostic;
   EXPECT_TRUE(result.value.toBool());
 }
@@ -662,7 +662,7 @@ asset = asset_server.assetByPath(assetPath)
 assert asset.isValid()
 assert asset.id == assetId
 assert asset.type == "PhScriptResource"
-assert asset.mode == "internal"
+assert asset.mode == PhEngine.PhAssetMode.Internal
 assert asset.originalName == "python_snapshot"
 
 asset_from_id = asset_server.assetById(assetId)
@@ -725,7 +725,7 @@ engine = PhEngine.PhEngine()
 asset_server = engine.getSubsystem("PhAssetServer")
 resource_server = engine.getSubsystem("PhResourceServer")
 
-assert asset_server.openAsset(assetPath, resource_server)
+assert asset_server.openAsset(assetPath)
 resource = resource_server.getById(assetId)
 assert resource is not None
 assert resource.typeName == "PhScriptResource"
@@ -736,11 +736,11 @@ run_result = resource.run()
 assert run_result.success, run_result.diagnostic
 assert "persisted from python asset server" in run_result.output
 
-asset_server.saveInstanceAssets(resource_server)
+asset_server.saveInstanceAssets()
 resource_server.destroy(assetId)
 assert not resource_server.isCreated(assetId)
 
-assert asset_server.openAssetById(assetId, resource_server)
+assert asset_server.openAssetById(assetId)
 reloaded = resource_server.getById(assetId)
 assert reloaded is not None
 assert reloaded.typeName == "PhScriptResource"
