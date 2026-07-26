@@ -49,7 +49,7 @@ void PhMujocoPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoPlugin>("PhMujocoPlugin")
+  PhType<PhMujocoPlugin>("PhMujocoPlugin").module("Mujoco")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

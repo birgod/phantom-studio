@@ -90,7 +90,7 @@ void PhUdpReceiveNode::process() {
 
 PH_REGISTRATION {
   PhType<PhUdpReceiveNode>("PhUdpReceiveNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")

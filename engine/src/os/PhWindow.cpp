@@ -111,7 +111,7 @@ void *PhWindow::nativeWindow() const { return _impl->window; }
 
 PH_REGISTRATION {
   PhType<PhWindow>("PhWindow")
-      .module("Phantom.Os")
+      .module("Os")
       .constructor<>()
       .constructor<int, int>()
       .constructor<int, int, std::string>()

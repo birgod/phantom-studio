@@ -156,7 +156,7 @@ void PhLlmNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhLlmNode>("PhLlmNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")

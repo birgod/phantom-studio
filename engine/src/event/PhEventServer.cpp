@@ -338,6 +338,6 @@ void PhEventServer::pollEvents(PhEventPollMode mode) {
 
 PH_REGISTRATION {
   PhType<PhEventServer>("PhEventServer")
-      .module("Phantom.Event")
+      .module("Event")
       .base_class<PhSubsystem>();
 }

@@ -69,7 +69,7 @@ public:
   // type -> module direction to place a class, so the link is kept on both
   // sides and PhModuleInfo::addType is the only writer.
   PhModuleInfo *getModule() const;
-  // "Phantom.Math.PhVector3f". getName() stays the bare, stable name that
+  // "Math.PhVector3f". getName() stays the bare, stable name that
   // serialization writes, so this is derived rather than stored.
   std::string getQualifiedName() const;
   void setKind(PhTypeKind kind);

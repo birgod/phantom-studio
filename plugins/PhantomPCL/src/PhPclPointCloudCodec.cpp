@@ -350,7 +350,7 @@ bool PhPclPointCloudCodec::encode(const std::string &filepath,
 }
 
 PH_REGISTRATION {
-  PhType<PhPclPointCloudCodec>("PhPclPointCloudCodec")
+  PhType<PhPclPointCloudCodec>("PhPclPointCloudCodec").module("PCL")
       .constructor<>()
       .base_class<PhPointCloudCodecInterface>();
 }

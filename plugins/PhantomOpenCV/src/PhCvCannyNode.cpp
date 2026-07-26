@@ -65,7 +65,7 @@ void PhCvCannyNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCvCannyNode>("PhCvCannyNode")
+  PhType<PhCvCannyNode>("PhCvCannyNode").module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "OpenCV")

@@ -89,7 +89,7 @@ void PhGpioWriteNode::process() {
 
 PH_REGISTRATION {
   PhType<PhGpioWriteNode>("PhGpioWriteNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")

@@ -219,7 +219,7 @@ void *PhGpuShader::nativeFragmentShader() const {
 
 PH_REGISTRATION {
   PhType<PhGpuShader>("PhGpuShader")
-      .module("Phantom.Gpu")
+      .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuShader::destroy)
       .method("isValid", &PhGpuShader::isValid);

@@ -92,7 +92,7 @@ void PhWarpComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
   PhType<PhWarpComponent2d>("PhWarpComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Warp")

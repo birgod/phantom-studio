@@ -109,7 +109,7 @@ PhAnimationClip::sampleAll(double time) const {
 
 PH_REGISTRATION {
   PhType<PhAnimationClip>("PhAnimationClip")
-      .module("Phantom.Animation")
+      .module("Animation")
       .constructor<>()
       .property("tracks", &PhAnimationClip::getTracks,
                 &PhAnimationClip::setTracks)

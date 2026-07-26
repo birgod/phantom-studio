@@ -289,7 +289,7 @@ void PhGroupNode::process() {}
 
 PH_REGISTRATION {
   PhType<PhGroupNode>("PhGroupNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhGraphNode>();

@@ -8,6 +8,6 @@ void PhPrimitiveMesh3dResource::onLoad() { regenerate(); }
 
 PH_REGISTRATION {
   PhType<PhPrimitiveMesh3dResource>("PhPrimitiveMesh3dResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .base_class<PhMesh3dResource>();
 }

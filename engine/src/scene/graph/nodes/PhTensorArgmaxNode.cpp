@@ -51,7 +51,7 @@ void PhTensorArgmaxNode::process() {
 
 PH_REGISTRATION {
   PhType<PhTensorArgmaxNode>("PhTensorArgmaxNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")

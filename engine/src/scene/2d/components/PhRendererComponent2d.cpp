@@ -343,7 +343,7 @@ void PhRendererComponent2d::onStop() {
 
 PH_REGISTRATION {
   PhType<PhRendererComponent2d>("PhRendererComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Renderer")

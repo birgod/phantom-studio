@@ -371,7 +371,7 @@ void PhOutputServer::present() {
 
 PH_REGISTRATION {
   PhType<PhOutputServer>("PhOutputServer")
-      .module("Phantom.Output")
+      .module("Output")
       .base_class<PhSubsystem>()
       .method("outputCount", &PhOutputServer::outputCount)
       .method("removeOutput", &PhOutputServer::removeOutput)

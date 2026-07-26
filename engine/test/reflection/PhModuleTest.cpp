@@ -204,7 +204,7 @@ TEST(PhModuleTest, EnumValueMetadata) {
 // The engine's own math module, proving the facility carries real declarations
 // rather than only test fixtures.
 TEST(PhModuleTest, EngineMathModule) {
-  PhModuleInfo *math = PhTypeRegistry::getModule("Phantom.Math");
+  PhModuleInfo *math = PhTypeRegistry::getModule("Math");
   ASSERT_NE(math, nullptr);
 
   const PhConstantInfo *pi = math->getConstant("PI");

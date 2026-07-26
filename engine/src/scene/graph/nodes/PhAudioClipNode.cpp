@@ -62,7 +62,7 @@ void PhAudioClipNode::process() {
 
 PH_REGISTRATION {
   PhType<PhAudioClipNode>("PhAudioClipNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")

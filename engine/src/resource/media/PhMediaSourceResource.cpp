@@ -61,7 +61,7 @@ double PhMediaSourceResource::duration() const { return _impl->duration; }
 
 PH_REGISTRATION {
   PhType<PhMediaSourceResource>("PhMediaSourceResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "mp4 mov mkv webm avi m4v")

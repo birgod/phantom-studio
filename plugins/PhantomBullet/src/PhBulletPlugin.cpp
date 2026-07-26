@@ -30,7 +30,7 @@ void PhBulletPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhBulletPlugin>("PhBulletPlugin")
+  PhType<PhBulletPlugin>("PhBulletPlugin").module("Bullet")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

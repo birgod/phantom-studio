@@ -15,7 +15,7 @@ class PhTypeInfo;
 //
 // Without this there is nowhere to put a constant or a free function, so
 // anything not written as a class member is invisible to scripting and to the
-// editor. Modules are named with dots ("Phantom.Math") and nest accordingly.
+// editor. Modules are named with dots ("Scene.Graph") and nest accordingly.
 //
 // Free functions are plain PhMethodInfo with isStatic() == true, so every
 // binding layer describes, argument-matches and calls them with the code it

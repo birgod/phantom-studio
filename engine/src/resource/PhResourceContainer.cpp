@@ -90,7 +90,7 @@ void PhResourceContainer::clearResources() {
 
 PH_REGISTRATION {
   PhType<PhResourceContainer>("PhResourceContainer")
-      .module("Phantom.Resource")
+      .module("Resource")
       .constructor<>()
       .base_class<PhResource>()
       .method("getResourceCount", &PhResourceContainer::getResourceCount);

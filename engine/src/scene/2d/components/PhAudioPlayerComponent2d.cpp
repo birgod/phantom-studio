@@ -93,7 +93,7 @@ void PhAudioPlayerComponent2d::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
   PhType<PhAudioPlayerComponent2d>("PhAudioPlayerComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Audio Player")

@@ -6,7 +6,7 @@ bool PhCPeripheryPlugin::initialize() { return true; }
 void PhCPeripheryPlugin::finalize() {}
 
 PH_REGISTRATION {
-  PhType<PhCPeripheryPlugin>("PhCPeripheryPlugin")
+  PhType<PhCPeripheryPlugin>("PhCPeripheryPlugin").module("CPeriphery")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

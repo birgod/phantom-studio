@@ -1092,7 +1092,7 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
 
 PH_REGISTRATION {
   PhType<PhScene3d>("PhScene3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhScene>()
       .type_meta(PhMeta::SceneKind, "3D")

@@ -124,7 +124,7 @@ void PhSceneObject::setStarted(bool started) { _impl->started = started; }
 
 PH_REGISTRATION {
   PhType<PhSceneObject>("PhSceneObject")
-      .module("Phantom.Scene")
+      .module("Scene")
       .constructor<>()
       .base_class<PhObject>()
       .property("enabled", &PhSceneObject::isEnabled,

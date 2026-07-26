@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhVector2f>("PhVector2f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<float, float>()
       .property(
@@ -23,7 +23,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhVector3f>("PhVector3f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<float, float, float>()
       .property(
@@ -47,7 +47,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhVector4f>("PhVector4f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
       .property(
@@ -74,7 +74,7 @@ PH_REGISTRATION {
 // their components but none of the floating-point geometry methods.
 PH_REGISTRATION {
   PhType<PhVector2i>("PhVector2i")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<int, int>()
       .property(
@@ -87,7 +87,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhVector3i>("PhVector3i")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<int, int, int>()
       .property(
@@ -103,7 +103,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhVector4i>("PhVector4i")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<int, int, int, int>()
       .property(

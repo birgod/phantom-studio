@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhQuaternionf>("PhQuaternionf")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
       .property(

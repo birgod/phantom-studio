@@ -32,7 +32,7 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
 
 PH_REGISTRATION {
   PhType<PhAnimationBinding>("PhAnimationBinding")
-      .module("Phantom.Animation")
+      .module("Animation")
       .constructor<>()
       .property("path", &PhAnimationBinding::path, &PhAnimationBinding::setPath)
       .property("objectId", &PhAnimationBinding::objectId,

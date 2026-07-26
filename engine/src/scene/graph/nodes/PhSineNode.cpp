@@ -38,7 +38,7 @@ void PhSineNode::process() {
 
 PH_REGISTRATION {
   PhType<PhSineNode>("PhSineNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")

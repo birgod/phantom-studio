@@ -177,7 +177,7 @@ void PhJointComponent3d::setInitialPosition(float position) {
 
 PH_REGISTRATION {
   PhEnum<PhPhysicsJointType>("PhPhysicsJointType")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .value("Fixed", PhPhysicsJointType::Fixed)
       .value("Hinge", PhPhysicsJointType::Hinge)
       .value("Slider", PhPhysicsJointType::Slider)
@@ -185,7 +185,7 @@ PH_REGISTRATION {
       .value("Generic6Dof", PhPhysicsJointType::Generic6Dof);
 
   PhType<PhJointComponent3d>("PhJointComponent3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Joint")

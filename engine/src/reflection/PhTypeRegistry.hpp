@@ -71,8 +71,12 @@ public:
   static bool isEnumRegistered(std::string_view name);
 
   // Modules give constants and free functions a home. Names are dot separated
-  // and intermediate modules are created on demand, so registering
-  // "Phantom.Math" also creates "Phantom". The root module has an empty name.
+  // and intermediate modules are created on demand, so registering "Scene.Graph"
+  // also creates "Scene". The root module has an empty name.
+  //
+  // Names carry no vendor prefix: engine modules are "Math" / "Scene3d", and a
+  // plugin uses its own name ("Bullet", "Mujoco"). Whether to namespace them
+  // further is the binding layer's decision, not the registry's.
   static PhModuleInfo *registerModule(std::string_view name);
   static PhModuleInfo *getModule(std::string_view name);
   static PhModuleInfo *getRootModule();

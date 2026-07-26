@@ -454,7 +454,7 @@ void PhPbrMaterial3dResource::onDisable() {
 
 PH_REGISTRATION {
   PhType<PhPbrMaterial3dResource>("PhPbrMaterial3dResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()
       .property("baseColor", &PhPbrMaterial3dResource::getBaseColor,

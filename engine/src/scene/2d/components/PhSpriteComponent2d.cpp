@@ -52,7 +52,7 @@ void PhSpriteComponent2d::onUnload() { _impl->texture.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhSpriteComponent2d>("PhSpriteComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Sprite")

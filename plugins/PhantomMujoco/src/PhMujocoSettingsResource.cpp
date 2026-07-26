@@ -62,7 +62,7 @@ void PhMujocoSettingsResource::setTolerance(double tolerance) {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoSettingsResource>("PhMujocoSettingsResource")
+  PhType<PhMujocoSettingsResource>("PhMujocoSettingsResource").module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()

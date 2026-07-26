@@ -74,7 +74,7 @@ void PhAnimationComponent3d::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhAnimationComponent3d>("PhAnimationComponent3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .property("clipResource", &PhAnimationComponent3d::clipResource,

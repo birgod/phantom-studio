@@ -254,7 +254,7 @@ void PhTextComponent2d::onUnload() { _impl->font.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhTextComponent2d>("PhTextComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Text")

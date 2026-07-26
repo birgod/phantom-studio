@@ -186,7 +186,7 @@ void PhAgentNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhAgentNode>("PhAgentNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")

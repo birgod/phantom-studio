@@ -129,7 +129,7 @@ void PhMethodInfo::setInvoke(
 
 PH_REGISTRATION {
   PhType<PhInvokeResult>("PhInvokeResult")
-      .module("Phantom.Reflection")
+      .module("Reflection")
       .constructor<>()
       .property("success", &PhInvokeResult::success)
       .property("value", &PhInvokeResult::value)

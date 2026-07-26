@@ -4,7 +4,7 @@
 // Math constants and free functions had no way into reflection before modules:
 // they belong to no class, so scripting and the editor could not see them.
 PH_REGISTRATION {
-  PhModule("Phantom.Math")
+  PhModule("Math")
       .module_meta("doc", "Math constants and scalar helpers")
       .constant("PI", PH_PI_D)
       .constant("TAU", PH_TAU_D)

@@ -548,7 +548,7 @@ PH_REGISTRATION {
   // No nodePreset: the "Mesh" preset lives on PhMeshComponent3d, which pulls
   // this renderer in as a companion so a mesh node is drawable by default.
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .property(

@@ -113,7 +113,7 @@ void PhI2cNode::process() {
 
 PH_REGISTRATION {
   PhType<PhI2cNode>("PhI2cNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")

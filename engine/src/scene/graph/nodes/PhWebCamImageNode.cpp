@@ -52,7 +52,7 @@ void PhWebCamImageNode::process() {
 
 PH_REGISTRATION {
   PhType<PhWebCamImageNode>("PhWebCamImageNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

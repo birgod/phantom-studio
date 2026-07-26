@@ -194,7 +194,7 @@ PhMlServer::createSession(const PhModelDesc &desc) const {
 
 PH_REGISTRATION {
   PhType<PhMlServer>("PhMlServer")
-      .module("Phantom.ML")
+      .module("ML")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("hasBackend", &PhMlServer::hasBackend)

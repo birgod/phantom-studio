@@ -60,7 +60,7 @@ void PhPythonPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPythonPlugin>("PhPythonPlugin")
+  PhType<PhPythonPlugin>("PhPythonPlugin").module("Python")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

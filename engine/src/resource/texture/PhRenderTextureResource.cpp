@@ -143,7 +143,7 @@ void PhRenderTextureResource::onEnable() { prepareGpuResources(); }
 
 PH_REGISTRATION {
   PhType<PhRenderTextureResource>("PhRenderTextureResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
       .property("width", &PhRenderTextureResource::getWidth,

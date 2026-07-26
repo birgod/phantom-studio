@@ -10,7 +10,7 @@
 // Declares constants, free functions and type membership for a namespace:
 //
 //   PH_REGISTRATION {
-//     PhModule("Phantom.Math")
+//     PhModule("Math")
 //         .constant("PI", PH_PI_D)
 //         .function("deg2rad", &deg2rad<double>).params({"degrees"})
 //         .type<PhVector3f>();

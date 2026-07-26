@@ -21,7 +21,7 @@ bool PhFileFontResource::loadSource(const std::string &path) {
 
 PH_REGISTRATION {
   PhType<PhFileFontResource>("PhFileFontResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .constructor<>()
       .base_class<PhFontResource>()
       .type_meta(PhMeta::Extensions, "ttf otf")

@@ -128,7 +128,7 @@ bool PhJpegCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
 
 PH_REGISTRATION {
   PhType<PhJpegCodec>("PhJpegCodec")
-      .module("Phantom.Codec")
+      .module("Codec")
       .constructor<>()
       .base_class<PhImageCodecInterface>();
 }

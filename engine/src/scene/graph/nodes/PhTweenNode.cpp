@@ -130,7 +130,7 @@ void PhTweenNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhTweenNode>("PhTweenNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")

@@ -25,7 +25,7 @@ void PhSelectNode::process() {
 
 PH_REGISTRATION {
   PhType<PhSelectNode>("PhSelectNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math");

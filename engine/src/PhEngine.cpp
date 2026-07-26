@@ -356,7 +356,7 @@ std::string PhEngine::getProjectRoot() const {
 
 PH_REGISTRATION {
   PhType<PhEngine>("PhEngine")
-      .module("Phantom.Core")
+      .module("Core")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
       .method("finalize", &PhEngine::finalize)

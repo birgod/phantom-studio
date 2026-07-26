@@ -134,7 +134,7 @@ void PhMediaPlayerComponent2d::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
   PhType<PhMediaPlayerComponent2d>("PhMediaPlayerComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Media Player")

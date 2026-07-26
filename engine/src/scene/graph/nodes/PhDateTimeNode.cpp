@@ -22,7 +22,7 @@ void PhDateTimeNode::process() {
 
 PH_REGISTRATION {
   PhType<PhDateTimeNode>("PhDateTimeNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time");

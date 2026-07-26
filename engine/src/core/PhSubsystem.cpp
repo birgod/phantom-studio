@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhSubsystem>("PhSubsystem")
-      .module("Phantom.Core")
+      .module("Core")
       .method("initialize", &PhSubsystem::initialize)
       .method("finalize", &PhSubsystem::finalize);
 }

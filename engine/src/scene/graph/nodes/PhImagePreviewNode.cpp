@@ -40,7 +40,7 @@ void PhImagePreviewNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImagePreviewNode>("PhImagePreviewNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

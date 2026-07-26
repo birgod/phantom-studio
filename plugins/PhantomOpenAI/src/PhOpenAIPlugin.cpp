@@ -34,7 +34,7 @@ void PhOpenAIPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhOpenAIPlugin>("PhOpenAIPlugin")
+  PhType<PhOpenAIPlugin>("PhOpenAIPlugin").module("OpenAI")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

@@ -54,7 +54,7 @@ void PhWebCamResource::onDisable() { _impl->webcam.close(); }
 
 PH_REGISTRATION {
   PhType<PhWebCamResource>("PhWebCamResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()

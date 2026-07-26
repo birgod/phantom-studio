@@ -64,7 +64,7 @@ void PhDoNNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhDoNNode>("PhDoNNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

@@ -109,7 +109,7 @@ void PhPhysicsWorldComponent3d::setSettings(
 
 PH_REGISTRATION {
   PhType<PhPhysicsWorldComponent3d>("PhPhysicsWorldComponent3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Physics World")

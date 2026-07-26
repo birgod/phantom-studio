@@ -99,7 +99,7 @@ void PhTimelineComponent2d::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhTimelineComponent2d>("PhTimelineComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Timeline")

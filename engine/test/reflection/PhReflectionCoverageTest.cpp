@@ -87,15 +87,15 @@ void expectMatchesKnownGaps(const std::set<std::string> &found,
 // one of these must exist and hold types, so a whole group silently losing its
 // membership declarations is caught.
 constexpr std::string_view kEngineModules[] = {
-    "Phantom.Core",       "Phantom.Reflection", "Phantom.Math",
-    "Phantom.AI",         "Phantom.ML",         "Phantom.Animation",
-    "Phantom.Asset",      "Phantom.Codec",      "Phantom.Command",
-    "Phantom.Event",      "Phantom.Gpu",        "Phantom.Media",
-    "Phantom.Network",    "Phantom.Os",         "Phantom.Output",
-    "Phantom.Peripheral", "Phantom.Physics",    "Phantom.Plugin",
-    "Phantom.Resource",   "Phantom.Scene",      "Phantom.Scene2d",
-    "Phantom.Scene3d",    "Phantom.Graph",      "Phantom.Scripting",
-    "Phantom.Serial",     "Phantom.Sound",
+    "Core",       "Reflection", "Math",
+    "AI",         "ML",         "Animation",
+    "Asset",      "Codec",      "Command",
+    "Event",      "Gpu",        "Media",
+    "Network",    "Os",         "Output",
+    "Peripheral", "Physics",    "Plugin",
+    "Resource",   "Scene",      "Scene2d",
+    "Scene3d",    "Graph",      "Scripting",
+    "Serial",     "Sound",
 };
 
 // Metadata keys whose value names another reflected type.

@@ -91,7 +91,7 @@ void PhVectorShapeComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
   PhType<PhVectorShapeComponent2d>("PhVectorShapeComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Vector Shape")

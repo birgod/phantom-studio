@@ -2558,8 +2558,9 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
 }
 
 // Projects reflected modules onto Python submodules, so a constant declared as
-// Phantom.Math.PI is reachable as PhEngine.Math.PI and a free function as
-// PhEngine.Math.deg2rad(x). Free functions are static PhMethodInfo, so the
+// Math.PI is reachable as PhEngine.Math.PI and a free function as
+// PhEngine.Math.deg2rad(x). Module names carry no vendor prefix, so the
+// PhEngine module is the only namespace this layer adds. Free functions are static PhMethodInfo, so the
 // existing method-call path handles them unchanged.
 void PhPythonBindings::bindAllModules(py::module_ &m) {
   std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
@@ -2572,13 +2573,7 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
     if (!module || module->getName().empty())
       continue;
 
-    // The engine's own "Phantom" prefix is redundant inside a module already
-    // called PhEngine, so it is dropped when projecting.
-    std::string path = module->getName();
-    if (path.starts_with("Phantom."))
-      path = path.substr(std::string("Phantom.").size());
-    else if (path == "Phantom")
-      continue;
+    const std::string &path = module->getName();
 
     py::module_ parent = m;
     if (const size_t dot = path.rfind('.'); dot != std::string::npos) {

@@ -27,7 +27,7 @@ void PhManualTriggerNode::onStart() { _impl->pulseCount = 0; }
 
 PH_REGISTRATION {
   PhType<PhManualTriggerNode>("PhManualTriggerNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

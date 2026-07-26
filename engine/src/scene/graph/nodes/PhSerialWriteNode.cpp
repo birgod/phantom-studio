@@ -113,7 +113,7 @@ void PhSerialWriteNode::publishResult() {
 
 PH_REGISTRATION {
   PhType<PhSerialWriteNode>("PhSerialWriteNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")

@@ -47,13 +47,13 @@ std::string localOf(std::string_view id) {
 
 PH_REGISTRATION {
   PhEnum<PhAssetMode>("PhAssetMode")
-      .module("Phantom.Asset")
+      .module("Asset")
       .value("Copy", PhAssetMode::Copy)
       .value("Reference", PhAssetMode::Reference)
       .value("Internal", PhAssetMode::Internal);
 
   PhType<PhAsset>("PhAsset")
-      .module("Phantom.Asset")
+      .module("Asset")
       .constructor<>()
       .property("id", &PhAsset::id)
       .property("type", &PhAsset::typeName)

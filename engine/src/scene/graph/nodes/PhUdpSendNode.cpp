@@ -118,7 +118,7 @@ void PhUdpSendNode::publishResult() {
 
 PH_REGISTRATION {
   PhType<PhUdpSendNode>("PhUdpSendNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")

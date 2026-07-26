@@ -342,7 +342,7 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
 
 PH_REGISTRATION {
   PhType<PhPropertyChangeEvent>("PhPropertyChangeEvent")
-      .module("Phantom.Core")
+      .module("Core")
       .property(
           "propertyPath",
           [](const PhPropertyChangeEvent &e) { return e.propertyPath; },
@@ -355,7 +355,7 @@ PH_REGISTRATION {
                          });
 
   PhType<PhObject>("PhObject")
-      .module("Phantom.Core")
+      .module("Core")
       .constructor<>()
       .constructor<std::string>()
       .property("id", &PhObject::getId, &PhObject::setId)

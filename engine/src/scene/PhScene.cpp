@@ -175,7 +175,7 @@ PH_REGISTRATION {
   // be serialized nor applied mid-load. Persistence of the running state is
   // carried by "autoStart" (set to isRunning() on save, honored on open).
   PhType<PhScene>("PhScene")
-      .module("Phantom.Scene")
+      .module("Scene")
       .base_class<PhObject>()
       .type_meta(PhMeta::AssetKind, "scene")
       .type_meta(PhMeta::AssetColor, "#dcdcaa")

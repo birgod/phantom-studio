@@ -203,7 +203,7 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
 
 PH_REGISTRATION {
   PhType<PhVectorShape2d>("PhVectorShape2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .constructor<>()
       .property(
           "interpolation",

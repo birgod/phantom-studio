@@ -328,7 +328,7 @@ void PhProcessNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhProcessNode>("PhProcessNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "OS")

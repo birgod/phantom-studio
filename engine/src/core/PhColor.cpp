@@ -206,7 +206,7 @@ const PhColor PhColor::Purple(0.5f, 0.0f, 0.5f, 1.0f);
 
 PH_REGISTRATION {
   PhType<PhColor>("PhColor")
-      .module("Phantom.Core")
+      .module("Core")
       .constructor<>()
       .constructor<float, float, float>()
       .constructor<float, float, float, float>()

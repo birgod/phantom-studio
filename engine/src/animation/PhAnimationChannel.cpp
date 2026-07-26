@@ -110,7 +110,7 @@ double PhAnimationChannel::evaluate(double time) const {
 
 PH_REGISTRATION {
   PhEnum<PhKeyInterp>("PhKeyInterp")
-      .module("Phantom.Animation")
+      .module("Animation")
       .value("Constant", PhKeyInterp::Constant)
       .value("Linear", PhKeyInterp::Linear)
       .value("Bezier", PhKeyInterp::Bezier)
@@ -119,7 +119,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhKeyframe>("PhKeyframe")
-      .module("Phantom.Animation")
+      .module("Animation")
       .constructor<>()
       .property("time", &PhKeyframe::time)
       .property("value", &PhKeyframe::value)
@@ -134,7 +134,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhAnimationChannel>("PhAnimationChannel")
-      .module("Phantom.Animation")
+      .module("Animation")
       .constructor<>()
       .property("keys", &PhAnimationChannel::getKeys,
                 &PhAnimationChannel::setKeys);

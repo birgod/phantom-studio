@@ -331,7 +331,7 @@ PhGlyphBitmap PhFontResource::glyphBitmap(char32_t codepoint,
 // from PhFileFontResource / PhSystemFontResource.
 PH_REGISTRATION {
   PhType<PhFontResource>("PhFontResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Text")
       .type_meta(PhMeta::AssetKind, "font")

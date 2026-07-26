@@ -75,7 +75,7 @@ void PhPythonLanguage::executeFile(const std::string &path) {
 }
 
 PH_REGISTRATION {
-  PhType<PhPythonLanguage>("PhPythonLanguage")
+  PhType<PhPythonLanguage>("PhPythonLanguage").module("Python")
       .constructor<>()
       .base_class<PhScriptingLanguage>()
       .base_class<PhObject>()

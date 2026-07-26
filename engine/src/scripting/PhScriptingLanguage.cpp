@@ -46,7 +46,7 @@ PhScriptCompletionResult PhScriptingLanguage::completeWithContext(
 
 PH_REGISTRATION {
   PhType<PhScriptingLanguage>("PhScriptingLanguage")
-      .module("Phantom.Scripting")
+      .module("Scripting")
       .method("getName", &PhScriptingLanguage::getName)
       .method("getExtension", &PhScriptingLanguage::getExtension)
       .method("executeString", &PhScriptingLanguage::executeString)

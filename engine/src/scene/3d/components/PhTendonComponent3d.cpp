@@ -93,7 +93,7 @@ void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 
 PH_REGISTRATION {
   PhType<PhTendonComponent3d>("PhTendonComponent3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Tendon")

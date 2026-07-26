@@ -110,7 +110,7 @@ void PhGetPropertyNode::process() {
 
 PH_REGISTRATION {
   PhType<PhGetPropertyNode>("PhGetPropertyNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")

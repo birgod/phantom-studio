@@ -112,7 +112,7 @@ void PhEmbedNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhEmbedNode>("PhEmbedNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")

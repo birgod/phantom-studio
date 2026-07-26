@@ -87,7 +87,7 @@ void PhTensorReshapeNode::process() {
 
 PH_REGISTRATION {
   PhType<PhTensorReshapeNode>("PhTensorReshapeNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")

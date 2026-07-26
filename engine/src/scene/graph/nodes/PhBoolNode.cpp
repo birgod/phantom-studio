@@ -63,7 +63,7 @@ void PhBoolNode::process() {
 
 PH_REGISTRATION {
   PhType<PhBoolNode>("PhBoolNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")

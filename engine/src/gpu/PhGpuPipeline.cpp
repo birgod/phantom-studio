@@ -342,7 +342,7 @@ void *PhGpuPipeline::nativePipeline() const { return _impl->pipeline; }
 
 PH_REGISTRATION {
   PhType<PhGpuPipeline>("PhGpuPipeline")
-      .module("Phantom.Gpu")
+      .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuPipeline::destroy)
       .method("isValid", &PhGpuPipeline::isValid);

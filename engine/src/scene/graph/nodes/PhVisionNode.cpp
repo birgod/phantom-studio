@@ -190,7 +190,7 @@ void PhVisionNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhVisionNode>("PhVisionNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")

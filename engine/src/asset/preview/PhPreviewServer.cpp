@@ -369,7 +369,7 @@ int PhPreviewServer::sweepCache(
 
 PH_REGISTRATION {
   PhType<PhPreviewServer>("PhPreviewServer")
-      .module("Phantom.Asset")
+      .module("Asset")
       .base_class<PhSubsystem>()
       .method("update", &PhPreviewServer::update)
       .method("invalidate", &PhPreviewServer::invalidate)

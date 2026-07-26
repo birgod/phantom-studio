@@ -94,7 +94,7 @@ void PhByteArray::copyFrom(const uint8_t *src, size_t srcSize, size_t offset) {
 // Registration
 PH_REGISTRATION {
   PhType<PhByteArray>("PhByteArray")
-      .module("Phantom.Core")
+      .module("Core")
       .constructor<>()
       .constructor<size_t>()
       .readonly_property("size", &PhByteArray::size)

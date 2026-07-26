@@ -688,7 +688,7 @@ bool PhNode3d::onEvent(const PhEvent &event) {
 
 PH_REGISTRATION {
   PhType<PhNode3d>("PhNode3d")
-      .module("Phantom.Scene3d")
+      .module("Scene3d")
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()

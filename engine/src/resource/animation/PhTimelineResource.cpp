@@ -18,7 +18,7 @@ bool PhTimelineResource::loadSource(const std::string &path) {
 
 PH_REGISTRATION {
   PhType<PhTimelineResource>("PhTimelineResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .type_meta(PhMeta::Category, "Animation")
       .constructor<>()
       .base_class<PhResource>()

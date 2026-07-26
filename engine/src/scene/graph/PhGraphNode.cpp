@@ -201,7 +201,7 @@ bool PhGraphNode::needsGraphTick() const { return false; }
 
 PH_REGISTRATION {
   PhType<PhGraphNode>("PhGraphNode")
-      .module("Phantom.Graph")
+      .module("Graph")
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()

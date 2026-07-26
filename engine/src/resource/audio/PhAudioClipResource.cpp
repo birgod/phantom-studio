@@ -82,7 +82,7 @@ double PhAudioClipResource::duration() const { return _impl->clip->duration(); }
 
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("PhAudioClipResource")
-      .module("Phantom.Resource")
+      .module("Resource")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()

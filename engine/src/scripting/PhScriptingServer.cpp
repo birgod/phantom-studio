@@ -229,7 +229,7 @@ void PhScriptingServer::Impl::cleanExpiredBackends() {
 
 PH_REGISTRATION {
   PhType<PhScriptingServer>("PhScriptingServer")
-      .module("Phantom.Scripting")
+      .module("Scripting")
       .constructor<>()
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

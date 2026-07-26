@@ -124,16 +124,16 @@ bool PhSerialServer::send(const std::string &path, const std::string &data) {
 // Shared serial line-setting enums, reflected once for every serial node.
 PH_REGISTRATION {
   PhEnum<PhSerialParity>("SerialParity")
-      .module("Phantom.Serial")
+      .module("Serial")
       .value("None", PhSerialParity::None)
       .value("Even", PhSerialParity::Even)
       .value("Odd", PhSerialParity::Odd);
   PhEnum<PhSerialStopBits>("SerialStopBits")
-      .module("Phantom.Serial")
+      .module("Serial")
       .value("One", PhSerialStopBits::One)
       .value("Two", PhSerialStopBits::Two);
   PhEnum<PhSerialFlowControl>("SerialFlowControl")
-      .module("Phantom.Serial")
+      .module("Serial")
       .value("None", PhSerialFlowControl::None)
       .value("RtsCts", PhSerialFlowControl::RtsCts)
       .value("XonXoff", PhSerialFlowControl::XonXoff);
@@ -141,7 +141,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSerialServer>("PhSerialServer")
-      .module("Phantom.Serial")
+      .module("Serial")
       .base_class<PhSubsystem>()
       .method("send", &PhSerialServer::send)
       .params({"path", "data"});

@@ -41,7 +41,7 @@ float phFrameRateToFps(PhFrameRate rate, float customFps) {
 
 PH_REGISTRATION {
   PhEnum<PhFrameRate>("PhFrameRate")
-      .module("Phantom.Scene")
+      .module("Scene")
       .value("Fps_2398", PhFrameRate::Fps_2398)
       .value("Fps_24", PhFrameRate::Fps_24)
       .value("Fps_25", PhFrameRate::Fps_25)

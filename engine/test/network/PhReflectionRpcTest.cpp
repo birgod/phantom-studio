@@ -252,13 +252,13 @@ TEST_F(RpcFixture, ListsAndDescribesModules) {
   ASSERT_TRUE(listed.result.is_array());
   bool hasMath = false;
   for (const auto &name : listed.result)
-    hasMath = hasMath || name == "Phantom.Math";
+    hasMath = hasMath || name == "Math";
   EXPECT_TRUE(hasMath);
 
   auto described =
-      client->call("reflect.describeModule", {{"module", "Phantom.Math"}});
+      client->call("reflect.describeModule", {{"module", "Math"}});
   ASSERT_TRUE(described.ok) << described.errorMessage;
-  EXPECT_EQ(described.result["name"], "Phantom.Math");
+  EXPECT_EQ(described.result["name"], "Math");
   EXPECT_TRUE(described.result["constants"].is_array());
   EXPECT_FALSE(described.result["constants"].empty());
   EXPECT_TRUE(described.result["functions"].is_array());
@@ -267,7 +267,7 @@ TEST_F(RpcFixture, ListsAndDescribesModules) {
 
 TEST_F(RpcFixture, GetsModuleConstant) {
   auto res = client->call("reflect.getConstant",
-                          {{"module", "Phantom.Math"}, {"name", "PI"}});
+                          {{"module", "Math"}, {"name", "PI"}});
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result["name"], "PI");
   EXPECT_NEAR(res.result["value"].get<double>(), 3.14159265358979, 1e-12);
@@ -275,7 +275,7 @@ TEST_F(RpcFixture, GetsModuleConstant) {
 
 TEST_F(RpcFixture, CallsModuleFunction) {
   auto res =
-      client->call("reflect.callFunction", {{"module", "Phantom.Math"},
+      client->call("reflect.callFunction", {{"module", "Math"},
                                             {"function", "rad2deg"},
                                             {"args", {3.14159265358979}}});
   ASSERT_TRUE(res.ok) << res.errorMessage;

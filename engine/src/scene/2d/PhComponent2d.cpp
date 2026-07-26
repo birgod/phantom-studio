@@ -32,7 +32,7 @@ bool PhComponent2d::hasFlag(PhComponentFlag flag) const {
 
 PH_REGISTRATION {
   PhType<PhComponent2d>("PhComponent2d")
-      .module("Phantom.Scene2d")
+      .module("Scene2d")
       .base_class<PhSceneObject>()
       .readonly_property("node", &PhComponent2d::getNode)
       .method("getNode", &PhComponent2d::getNode);

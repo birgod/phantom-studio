@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhMatrix2f>("PhMatrix2f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix2f &m) { return m.rows(); })
       .readonly_property("cols", [](const PhMatrix2f &m) { return m.cols(); })
@@ -16,7 +16,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhMatrix3f>("PhMatrix3f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix3f &m) { return m.rows(); })
       .readonly_property("cols", [](const PhMatrix3f &m) { return m.cols(); })
@@ -29,7 +29,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhMatrix4f>("PhMatrix4f")
-      .module("Phantom.Math")
+      .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix4f &m) { return m.rows(); })
       .readonly_property("cols", [](const PhMatrix4f &m) { return m.cols(); })
