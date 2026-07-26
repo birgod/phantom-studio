@@ -41,6 +41,35 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name) {
   return nullptr;
 }
 
+// Overload-aware lookup: the declaring type picks among same-named methods by
+// argument list, so a caller reaches the overload its arguments fit.
+PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
+                         std::span<const PhVariant> args) {
+  if (auto *method = type->getMethod(name, args)) {
+    return method;
+  }
+  for (auto *base : PhTypeRegistry::getBaseTypes(type)) {
+    if (auto *method = findMethod(base, name, args)) {
+      return method;
+    }
+  }
+  return nullptr;
+}
+
+// Uncoerced positional arguments, used only to choose between overloads before
+// the chosen one's declared types are known. Keyword calls cannot be matched
+// this way, so they keep resolving to the first overload.
+std::vector<PhVariant> rawPositionalArgs(const Json &params) {
+  std::vector<PhVariant> args;
+  if (params.contains("kwargs"))
+    return args;
+  if (params.contains("args") && params["args"].is_array()) {
+    for (const auto &arg : params["args"])
+      args.push_back(PhReflectionRpc::fromJson(arg));
+  }
+  return args;
+}
+
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter);
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo);
 
@@ -226,7 +255,7 @@ Json callOnObject(const Json &params) {
     throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
   }
   const std::string method = params.at("method").get<std::string>();
-  PhMethodInfo *info = findMethod(type, method);
+  PhMethodInfo *info = findMethod(type, method, rawPositionalArgs(params));
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
@@ -247,7 +276,7 @@ Json callOnType(const Json &params) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
   }
   const std::string method = params.at("method").get<std::string>();
-  PhMethodInfo *info = findMethod(type, method);
+  PhMethodInfo *info = findMethod(type, method, rawPositionalArgs(params));
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }

@@ -41,6 +41,8 @@ public:
     sum = a + b;
     return sum;
   }
+  std::string tag(int v) { return "int:" + std::to_string(v); }
+  std::string tag(const std::string &v) { return "string:" + v; }
   std::string configure(const std::map<std::string, PhVariant> &values) {
     if (auto it = values.find("sum"); it != values.end())
       sum = it->second.toInt32();
@@ -93,6 +95,25 @@ void registerRpcCalc() {
       return PhVariant(static_cast<RpcCalc *>(obj)->configure(*values));
     });
     type->addMethod(std::move(configure));
+
+    // Two overloads under one name, so the RPC layer has to pick by arguments.
+    PhMethodInfo tagInt;
+    tagInt.setName("tag");
+    tagInt.setReturnType(&typeid(std::string));
+    tagInt.setParameters({parameter("value", typeid(int))});
+    tagInt.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
+      return PhVariant(static_cast<RpcCalc *>(obj)->tag(args[0].toInt32()));
+    });
+    type->addMethod(std::move(tagInt));
+
+    PhMethodInfo tagText;
+    tagText.setName("tag");
+    tagText.setReturnType(&typeid(std::string));
+    tagText.setParameters({parameter("text", typeid(std::string))});
+    tagText.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
+      return PhVariant(static_cast<RpcCalc *>(obj)->tag(args[0].toString()));
+    });
+    type->addMethod(std::move(tagText));
 
     PhPropertyInfo sum;
     sum.setName("sum");
@@ -246,6 +267,22 @@ TEST_F(RpcFixture, ObjectNotFound) {
 
 // Constants and free functions belong to no type, so they are only reachable
 // over RPC through the module surface.
+// Methods sharing a name form an overload set; the call must reach the one
+// whose parameters fit, not simply the first declared.
+TEST_F(RpcFixture, CallsResolveOverloads) {
+  auto intRes = client->call(
+      "reflect.call",
+      {{"object", object->getId()}, {"method", "tag"}, {"args", {5}}});
+  ASSERT_TRUE(intRes.ok) << intRes.errorMessage;
+  EXPECT_EQ(intRes.result.get<std::string>(), "int:5");
+
+  auto textRes = client->call(
+      "reflect.call",
+      {{"object", object->getId()}, {"method", "tag"}, {"args", {"hello"}}});
+  ASSERT_TRUE(textRes.ok) << textRes.errorMessage;
+  EXPECT_EQ(textRes.result.get<std::string>(), "string:hello");
+}
+
 TEST_F(RpcFixture, ListsAndDescribesModules) {
   auto listed = client->call("reflect.listModules", {});
   ASSERT_TRUE(listed.ok) << listed.errorMessage;
@@ -255,8 +292,7 @@ TEST_F(RpcFixture, ListsAndDescribesModules) {
     hasMath = hasMath || name == "Math";
   EXPECT_TRUE(hasMath);
 
-  auto described =
-      client->call("reflect.describeModule", {{"module", "Math"}});
+  auto described = client->call("reflect.describeModule", {{"module", "Math"}});
   ASSERT_TRUE(described.ok) << described.errorMessage;
   EXPECT_EQ(described.result["name"], "Math");
   EXPECT_TRUE(described.result["constants"].is_array());
@@ -266,8 +302,8 @@ TEST_F(RpcFixture, ListsAndDescribesModules) {
 }
 
 TEST_F(RpcFixture, GetsModuleConstant) {
-  auto res = client->call("reflect.getConstant",
-                          {{"module", "Math"}, {"name", "PI"}});
+  auto res =
+      client->call("reflect.getConstant", {{"module", "Math"}, {"name", "PI"}});
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result["name"], "PI");
   EXPECT_NEAR(res.result["value"].get<double>(), 3.14159265358979, 1e-12);

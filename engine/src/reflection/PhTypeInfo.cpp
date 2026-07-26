@@ -54,7 +54,8 @@ struct PhTypeInfo::Impl {
   // invalidate pointers, which used to force a full map rebuild on every single
   // add. Indices stay valid, so registration is linear instead of quadratic.
   PhStringMap<size_t> propertyMap;
-  PhStringMap<size_t> methodMap;
+  // A method name maps to every overload declared under it, in order.
+  PhStringMap<std::vector<size_t>> methodMap;
   PhStringMap<size_t> signalMap;
 
   std::function<PhVariant()> singletonInstanceGetter;
@@ -409,11 +410,55 @@ PhPropertyResult PhTypeInfo::tryGetPropertyValue(void *obj,
 
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
   _impl->methods.push_back(std::move(method));
-  _impl->methodMap[_impl->methods.back().getName()] = _impl->methods.size() - 1;
+  _impl->methodMap[_impl->methods.back().getName()].push_back(
+      _impl->methods.size() - 1);
 }
 
 PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
-  return Impl::lookup(_impl->methods, _impl->methodMap, name);
+  auto it = _impl->methodMap.find(name);
+  return it != _impl->methodMap.end() && !it->second.empty()
+             ? &_impl->methods[it->second.front()]
+             : nullptr;
+}
+
+PhMethodInfo *PhTypeInfo::getMethod(std::string_view name,
+                                    std::span<const PhVariant> args) {
+  auto it = _impl->methodMap.find(name);
+  if (it == _impl->methodMap.end() || it->second.empty())
+    return nullptr;
+
+  PhMethodInfo *arityMatch = nullptr;
+  for (size_t index : it->second) {
+    PhMethodInfo &method = _impl->methods[index];
+    if (args.size() < method.getRequiredParameterCount() ||
+        args.size() > method.getParameterCount())
+      continue;
+
+    // Remember the first candidate that at least accepts this many arguments,
+    // so a mismatch still reports a real signature rather than "no method".
+    if (!arityMatch)
+      arityMatch = &method;
+
+    const auto &types = method.getParameterTypes();
+    bool converts = true;
+    for (size_t i = 0; i < args.size() && converts; ++i)
+      converts = !types[i] || args[i].canConvertTo(*types[i]);
+    if (converts)
+      return &method;
+  }
+  return arityMatch ? arityMatch : &_impl->methods[it->second.front()];
+}
+
+std::vector<PhMethodInfo *>
+PhTypeInfo::getMethodOverloads(std::string_view name) {
+  std::vector<PhMethodInfo *> overloads;
+  auto it = _impl->methodMap.find(name);
+  if (it == _impl->methodMap.end())
+    return overloads;
+  overloads.reserve(it->second.size());
+  for (size_t index : it->second)
+    overloads.push_back(&_impl->methods[index]);
+  return overloads;
 }
 
 size_t PhTypeInfo::getMethodCount() const { return _impl->methods.size(); }
@@ -442,7 +487,7 @@ bool PhTypeInfo::hasMethod(std::string_view name) const {
 
 PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
                                      std::span<const PhVariant> args) {
-  if (auto *method = getMethod(methodName))
+  if (auto *method = getMethod(methodName, args))
     return method->tryCall(obj, args);
   return PhInvokeResult::fail(
       std::format("Type '{}' has no method '{}'", _impl->name, methodName));

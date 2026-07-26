@@ -175,7 +175,16 @@ public:
   }
 
   void addMethod(PhMethodInfo &&method);
+  // First declared overload of `name`, for callers that only need identity.
   PhMethodInfo *getMethod(std::string_view name);
+  // Overload resolution by argument list, exactly as getConstructor does:
+  // methods sharing a name form an overload set, and the reflected API keeps
+  // the same shape as the C++ one instead of forcing declarations to be
+  // renamed apart.
+  PhMethodInfo *getMethod(std::string_view name,
+                          std::span<const PhVariant> args);
+  // Every overload of `name`, in declaration order. Bindings describe them all.
+  std::vector<PhMethodInfo *> getMethodOverloads(std::string_view name);
   bool hasMethod(std::string_view name) const;
 
   size_t getMethodCount() const;

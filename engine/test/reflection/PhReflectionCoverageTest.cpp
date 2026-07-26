@@ -39,11 +39,8 @@ const std::set<std::string> kEnumsWithoutValues = {};
 // refType / refElement metadata naming a type that is not registered.
 const std::set<std::string> kDanglingReferenceMetadata = {};
 
-// Overloads registered under one name; only the last one is reachable.
-const std::set<std::string> kShadowedMembers = {
-    "method PhByteArray::append",
-    "method PhImage::fill",
-};
+// Members made unreachable by an identical later registration.
+const std::set<std::string> kShadowedMembers = {};
 
 // std::format has no range support here, so entries are joined by hand.
 std::string join(const std::vector<std::string> &items) {
@@ -182,10 +179,9 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
                          "properties with unresolvable reference metadata");
 }
 
-// Members are looked up by name, so a duplicate is not an error anywhere -- the
-// later registration simply wins and the earlier one becomes unreachable.
-// Reflection has no overload support: these are genuine C++ overloads whose
-// earlier variant is currently unreachable through reflection.
+// A property is looked up by name alone, so a second one under the same name
+// makes the first unreachable. Methods form overload sets and are resolved by
+// argument list, so only an identical signature shadows.
 TEST(ReflectionCoverage, NoDuplicateMemberNames) {
   std::vector<std::string> duplicates;
   for (PhTypeInfo *type : sortedTypes()) {
@@ -197,10 +193,15 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
             std::format("property {}::{}", type->getName(), prop->getName()));
     }
 
-    std::set<std::string> methodNames;
+    std::set<std::string> signatures;
     for (size_t i = 0; i < type->getMethodCount(); ++i) {
       const PhMethodInfo *method = type->getMethodAt(i);
-      if (method && !methodNames.insert(method->getName()).second)
+      if (!method)
+        continue;
+      std::string signature = method->getName();
+      for (const std::type_info *parameter : method->getParameterTypes())
+        signature += "|" + std::string(parameter ? parameter->name() : "?");
+      if (!signatures.insert(signature).second)
         duplicates.push_back(
             std::format("method {}::{}", type->getName(), method->getName()));
     }

@@ -1607,6 +1607,75 @@ TEST(PhEnumTest, NonEnumTypeCheck) {
   EXPECT_FALSE(typeInfo->isEnum());
 }
 
+// --- Overload tests ---
+
+namespace {
+struct OverloadTarget {
+  std::string last;
+  void set(int32_t v) { last = "int:" + std::to_string(v); }
+  void set(const std::string &v) { last = "string:" + v; }
+  void set(int32_t a, int32_t b) {
+    last = "pair:" + std::to_string(a) + "," + std::to_string(b);
+  }
+};
+} // namespace
+
+PH_REGISTRATION {
+  PhType<OverloadTarget>("OverloadTarget")
+      .constructor<>()
+      .method("set", PhOverload<void(int32_t)>::of(&OverloadTarget::set))
+      .params({"value"})
+      .method("set",
+              PhOverload<void(const std::string &)>::of(&OverloadTarget::set))
+      .params({"text"})
+      .method("set",
+              PhOverload<void(int32_t, int32_t)>::of(&OverloadTarget::set))
+      .params({"a", "b"});
+}
+
+TEST(PhOverloadTest, AllOverloadsAreReachable) {
+  auto *type = PhTypeRegistry::getType<OverloadTarget>();
+  ASSERT_NE(type, nullptr);
+
+  auto overloads = type->getMethodOverloads("set");
+  ASSERT_EQ(overloads.size(), 3u);
+  EXPECT_EQ(overloads[0]->getParameterCount(), 1u);
+  EXPECT_EQ(overloads[0]->getParameters()[0].getName(), "value");
+  EXPECT_EQ(overloads[2]->getParameterCount(), 2u);
+
+  EXPECT_TRUE(type->getMethodOverloads("missing").empty());
+}
+
+TEST(PhOverloadTest, ResolvesByArgumentList) {
+  auto *type = PhTypeRegistry::getType<OverloadTarget>();
+  ASSERT_NE(type, nullptr);
+  OverloadTarget target;
+
+  // Same name, three signatures: each call must reach a different one.
+  ASSERT_TRUE(type->tryInvoke("set", &target, {PhVariant(int32_t(7))}).success);
+  EXPECT_EQ(target.last, "int:7");
+
+  ASSERT_TRUE(
+      type->tryInvoke("set", &target, {PhVariant(std::string("hi"))}).success);
+  EXPECT_EQ(target.last, "string:hi");
+
+  ASSERT_TRUE(type->tryInvoke("set", &target,
+                              {PhVariant(int32_t(1)), PhVariant(int32_t(2))})
+                  .success);
+  EXPECT_EQ(target.last, "pair:1,2");
+}
+
+TEST(PhOverloadTest, UnmatchedArgumentCountFails) {
+  auto *type = PhTypeRegistry::getType<OverloadTarget>();
+  ASSERT_NE(type, nullptr);
+  OverloadTarget target;
+
+  PhInvokeResult result = type->tryInvoke(
+      "set", &target, {PhVariant(1), PhVariant(2), PhVariant(3)});
+  EXPECT_FALSE(result.success);
+  EXPECT_FALSE(result.diagnostic.empty());
+}
+
 // --- Type name tests ---
 TEST(PhTypeNameTest, DemangledBasicTypes) {
   EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<int32_t>()));
