@@ -1,10 +1,12 @@
 #include "PhParameterInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include <unordered_map>
 #include <utility>
 
 struct PhParameterInfo::Impl {
   std::string name;
-  const std::type_info *type = nullptr;
+  const std::type_info *typeId = nullptr;
+  PhTypeInfo *type = nullptr;
   PhParameterDirection direction = PhParameterDirection::In;
   bool hasDefault = false;
   PhVariant defaultValue;
@@ -34,10 +36,19 @@ void PhParameterInfo::setName(std::string name) {
   _impl->name = std::move(name);
 }
 
-const std::type_info *PhParameterInfo::getType() const { return _impl->type; }
+const std::type_info *PhParameterInfo::getTypeId() const {
+  return _impl->typeId;
+}
 
-void PhParameterInfo::setType(const std::type_info *type) {
-  _impl->type = type;
+void PhParameterInfo::setTypeId(const std::type_info *typeId) {
+  _impl->typeId = typeId;
+  _impl->type = nullptr;
+}
+
+PhTypeInfo *PhParameterInfo::getType() const {
+  if (!_impl->type && _impl->typeId)
+    _impl->type = PhTypeRegistry::getType(_impl->typeId);
+  return _impl->type;
 }
 
 PhParameterDirection PhParameterInfo::getDirection() const {

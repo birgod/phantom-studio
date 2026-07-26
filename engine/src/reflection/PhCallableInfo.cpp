@@ -12,7 +12,7 @@ struct PhCallableInfo::Impl {
     parameterTypes.clear();
     parameterTypes.reserve(parameters.size());
     for (const auto &parameter : parameters)
-      parameterTypes.push_back(parameter.getType());
+      parameterTypes.push_back(parameter.getTypeId());
   }
 
   // Defaults bind to the trailing parameters, as they do in C++ itself.
@@ -80,7 +80,7 @@ void PhCallableInfo::setParameterTypes(
   _impl->parameterTypes = types;
   _impl->parameters.resize(types.size());
   for (size_t i = 0; i < types.size(); ++i)
-    _impl->parameters[i].setType(types[i]);
+    _impl->parameters[i].setTypeId(types[i]);
   _impl->applyDefaultArguments();
 }
 

@@ -1118,8 +1118,10 @@ TEST(PhTypeTest, MethodParameterInfoNamesAndDefaults) {
   EXPECT_EQ(parameters[0].getName(), "a");
   EXPECT_EQ(parameters[1].getName(), "b");
   EXPECT_EQ(parameters[2].getName(), "c");
+  ASSERT_NE(parameters[0].getTypeId(), nullptr);
+  EXPECT_EQ(*parameters[0].getTypeId(), typeid(int32_t));
   ASSERT_NE(parameters[0].getType(), nullptr);
-  EXPECT_EQ(*parameters[0].getType(), typeid(int32_t));
+  EXPECT_EQ(parameters[0].getType()->getKind(), PhTypeKind::Primitive);
   EXPECT_FALSE(parameters[0].hasDefaultValue());
   ASSERT_TRUE(parameters[1].hasDefaultValue());
   ASSERT_TRUE(parameters[2].hasDefaultValue());
@@ -1154,9 +1156,12 @@ TEST(PhContainerMethodTest, MethodReturnTypeInfo) {
   auto *method = type->getMethod("getNumbers");
   ASSERT_NE(method, nullptr);
 
-  auto *returnType = method->getReturnType();
-  ASSERT_NE(returnType, nullptr);
-  EXPECT_EQ(*returnType, typeid(std::vector<int>));
+  // Both representations agree: the typeid drives matching, the PhTypeInfo is
+  // what bindings describe.
+  ASSERT_NE(method->getReturnTypeId(), nullptr);
+  EXPECT_EQ(*method->getReturnTypeId(), typeid(std::vector<int>));
+  ASSERT_NE(method->getReturnType(), nullptr);
+  EXPECT_TRUE(method->getReturnType()->isContainer());
 }
 
 TEST(PhContainerConstructorTest, VectorArgument) {
@@ -1908,7 +1913,7 @@ PH_REGISTRATION {
 TEST(PhSignalInfoTest, ConnectReceivesEvent) {
   PhSignalInfo info;
   info.setName("event");
-  info.setEventType(&typeid(TestEvent));
+  info.setEventTypeId(&typeid(TestEvent));
 
   TestEmitter emitter;
   info.setConnect(
@@ -1934,7 +1939,7 @@ TEST(PhSignalInfoTest, ConnectReceivesEvent) {
 TEST(PhSignalInfoTest, DisconnectStopsDelivery) {
   PhSignalInfo info;
   info.setName("event");
-  info.setEventType(&typeid(TestEvent));
+  info.setEventTypeId(&typeid(TestEvent));
 
   TestEmitter emitter;
   info.setConnect(
@@ -1976,7 +1981,7 @@ TEST(PhTypeInfoSignalTest, GetSignalByName) {
   auto *sig = typeInfo->getSignal("event");
   ASSERT_NE(sig, nullptr);
   EXPECT_EQ(sig->getName(), "event");
-  EXPECT_EQ(sig->getEventType(), &typeid(TestEvent));
+  EXPECT_EQ(sig->getEventTypeId(), &typeid(TestEvent));
 }
 
 TEST(PhTypeInfoSignalTest, GetSignalByNameReturnsNullForUnknown) {

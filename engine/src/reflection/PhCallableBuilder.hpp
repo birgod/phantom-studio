@@ -65,7 +65,8 @@ template <typename... Args> inline void registerContainerArgs() {
 
 template <typename Arg> inline PhParameterInfo makeParameterInfo() {
   PhParameterInfo info;
-  info.setType(&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Arg>>));
+  info.setTypeId(
+      &typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Arg>>));
   return info;
 }
 
@@ -144,7 +145,7 @@ inline PhMethodInfo makeFunctionInfo(std::string_view name,
 
   PhMethodInfo info;
   info.setName(std::string(name));
-  info.setReturnType(&typeid(PhTypeTraits::get_reflected_type_t<RetType>));
+  info.setReturnTypeId(&typeid(PhTypeTraits::get_reflected_type_t<RetType>));
   info.setConst(false);
   info.setStatic(true);
   info.setParameters(makeParameterInfos<Args...>());

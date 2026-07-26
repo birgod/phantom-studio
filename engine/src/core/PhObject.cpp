@@ -85,12 +85,12 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name, void *obj,
   return nullptr;
 }
 
-std::string reflectedTypeName(const std::type_info *type) {
-  if (!type)
-    return "void";
-  if (auto *reflectedType = PhTypeRegistry::getType(type))
-    return reflectedType->getName();
-  return type->name();
+// Reflected name of a declared type. The Info classes resolve the PhTypeInfo
+// themselves, so this only has to handle a type nobody registered.
+std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
+  if (type)
+    return type->getName();
+  return typeId ? typeId->name() : "void";
 }
 } // namespace
 
@@ -225,7 +225,7 @@ std::string PhObject::getMethodReturnTypeName(const std::string &name) const {
   if (!method)
     throw std::runtime_error(
         std::format("Type '{}' has no method '{}'", getTypeName(), name));
-  return reflectedTypeName(method->getReturnType());
+  return reflectedTypeName(method->getReturnType(), method->getReturnTypeId());
 }
 
 std::vector<std::string>
@@ -255,11 +255,14 @@ PhObject::getMethodParameterTypeNames(const std::string &name) const {
     throw std::runtime_error(
         std::format("Type '{}' has no method '{}'", getTypeName(), name));
 
+  // Parameters carry both representations, so this reads them directly instead
+  // of re-resolving the typeid list.
   std::vector<std::string> typeNames;
-  const auto &parameterTypes = method->getParameterTypes();
-  typeNames.reserve(parameterTypes.size());
-  for (auto *parameterType : parameterTypes)
-    typeNames.push_back(reflectedTypeName(parameterType));
+  const auto &parameters = method->getParameters();
+  typeNames.reserve(parameters.size());
+  for (const auto &parameter : parameters)
+    typeNames.push_back(
+        reflectedTypeName(parameter.getType(), parameter.getTypeId()));
   return typeNames;
 }
 

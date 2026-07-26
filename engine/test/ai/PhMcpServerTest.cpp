@@ -26,7 +26,7 @@ enum class McpWidgetMode { Auto = 0, Manual = 1 };
 PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
   info.setName(std::move(name));
-  info.setType(&type);
+  info.setTypeId(&type);
   info.addMetadata("source", "test");
   return info;
 }
@@ -68,7 +68,7 @@ void registerMcpWidget() {
 
     PhMethodInfo doubleValue;
     doubleValue.setName("doubleValue");
-    doubleValue.setReturnType(&typeid(int));
+    doubleValue.setReturnTypeId(&typeid(int));
     doubleValue.setInvoke([](void *obj, PhVariant *, size_t) -> PhVariant {
       return PhVariant(static_cast<McpWidget *>(obj)->doubleValue());
     });
@@ -76,7 +76,7 @@ void registerMcpWidget() {
 
     PhMethodInfo configure;
     configure.setName("configure");
-    configure.setReturnType(&typeid(std::string));
+    configure.setReturnTypeId(&typeid(std::string));
     configure.addMetadata("category", "Config");
     configure.setParameters(
         {parameter("values", typeid(std::map<std::string, PhVariant>))});

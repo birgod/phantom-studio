@@ -736,7 +736,7 @@ std::string parameterName(const PhParameterInfo &parameter, size_t index) {
 
 std::string parameterDoc(const PhParameterInfo &parameter, size_t index) {
   std::string text = parameterName(parameter, index) + ": " +
-                     pythonTypeName(parameter.getType());
+                     pythonTypeName(parameter.getTypeId());
   if (parameter.hasDefaultValue())
     text += " = ...";
   return text;
@@ -857,8 +857,8 @@ const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo);
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   result["name"] = parameter.getName();
-  result["type"] = reflectedTypeName(parameter.getType());
-  result["pythonType"] = pythonTypeName(parameter.getType());
+  result["type"] = reflectedTypeName(parameter.getTypeId());
+  result["pythonType"] = pythonTypeName(parameter.getTypeId());
   result["hasDefault"] = parameter.hasDefaultValue();
   result["default"] =
       parameter.hasDefaultValue()
@@ -937,7 +937,7 @@ const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo) {
   if (!parameterInfo)
     return nullptr;
 
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameterInfo->getType()))
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameterInfo->getTypeId()))
     return enumInfo;
 
   return enumInfoFromMetadata(parameterInfo->getMetadata("enum"));

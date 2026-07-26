@@ -1,5 +1,6 @@
 #include "PhMethodInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <exception>
 #include <format>
@@ -13,7 +14,8 @@ std::string typeName(const std::type_info *type) {
 } // namespace
 
 struct PhMethodInfo::Impl {
-  const std::type_info *returnType = nullptr;
+  const std::type_info *returnTypeId = nullptr;
+  PhTypeInfo *returnType = nullptr;
   bool isConst = false;
   bool isStatic = false;
   std::function<PhVariant(void *, PhVariant *, size_t)> invoke;
@@ -109,11 +111,17 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
   }
 }
 
-const std::type_info *PhMethodInfo::getReturnType() const {
-  return _impl->returnType;
+const std::type_info *PhMethodInfo::getReturnTypeId() const {
+  return _impl->returnTypeId;
 }
-void PhMethodInfo::setReturnType(const std::type_info *type) {
-  _impl->returnType = type;
+void PhMethodInfo::setReturnTypeId(const std::type_info *typeId) {
+  _impl->returnTypeId = typeId;
+  _impl->returnType = nullptr;
+}
+PhTypeInfo *PhMethodInfo::getReturnType() const {
+  if (!_impl->returnType && _impl->returnTypeId)
+    _impl->returnType = PhTypeRegistry::getType(_impl->returnTypeId);
+  return _impl->returnType;
 }
 
 bool PhMethodInfo::isConst() const { return _impl->isConst; }

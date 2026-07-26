@@ -321,14 +321,13 @@ PhObject *resolveObject(const Json &params) {
   return object;
 }
 
-std::string reflectedTypeName(const std::type_info *type) {
-  if (!type)
-    return {};
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(type))
-    return enumInfo->getName();
-  if (auto *reflectedType = PhTypeRegistry::getType(type))
-    return reflectedType->getName();
-  return PhTypeTraits::demangle(type->name());
+// Reflected name of a declared type. Enums are ordinary registry entries whose
+// name is the enum name, so no separate enum lookup is needed; only a type
+// nobody registered still needs demangling.
+std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
+  if (type)
+    return type->getName();
+  return typeId ? PhTypeTraits::demangle(typeId->name()) : std::string{};
 }
 
 Json enumJson(const PhEnumInfo &enumInfo) {
@@ -367,7 +366,7 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
 }
 
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameter.getType()))
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameter.getTypeId()))
     return enumInfo;
   return enumInfoFromMetadata(parameter.getMetadata(PhMeta::Enum));
 }
@@ -382,7 +381,8 @@ Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
   Json result = Json::array();
   for (const auto &parameter : parameters) {
     Json item = {{"name", parameter.getName()},
-                 {"type", reflectedTypeName(parameter.getType())}};
+                 {"type", reflectedTypeName(parameter.getType(),
+                                            parameter.getTypeId())}};
     if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameter)) {
       const Json enumInfoJson = enumJson(*enumInfo);
       item["enumName"] = enumInfo->getName();
@@ -408,7 +408,8 @@ Json signalJson(const PhSignalInfo &signalInfo,
   return Json{{"name", signalInfo.getName()},
               {"declaringType",
                declaringType ? Json(declaringType->getName()) : Json("")},
-              {"eventType", reflectedTypeName(signalInfo.getEventType())}};
+              {"eventType", reflectedTypeName(signalInfo.getEventType(),
+                                              signalInfo.getEventTypeId())}};
 }
 
 Json directSignalsJson(const PhTypeInfo &type) {
@@ -504,7 +505,8 @@ Json methodJson(const PhMethodInfo &method) {
   Json result = {{"name", method.getName()},
                  {"params", method.getParameterCount()},
                  {"parameters", parametersJson(method.getParameters())},
-                 {"returnType", reflectedTypeName(method.getReturnType())},
+                 {"returnType", reflectedTypeName(method.getReturnType(),
+                                                  method.getReturnTypeId())},
                  {"static", method.isStatic()},
                  {"const", method.isConst()}};
   Json metadata = methodMetadataJson(method);
@@ -745,7 +747,8 @@ Json PhReflectionRpc::describe(const Json &params) {
     Json item = {{"name", method->getName()},
                  {"params", method->getParameterCount()},
                  {"parameters", parametersJson(method->getParameters())},
-                 {"returnType", reflectedTypeName(method->getReturnType())},
+                 {"returnType", reflectedTypeName(method->getReturnType(),
+                                                  method->getReturnTypeId())},
                  {"static", method->isStatic()},
                  {"const", method->isConst()}};
     Json metadata = methodMetadataJson(*method);

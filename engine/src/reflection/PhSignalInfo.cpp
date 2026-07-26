@@ -1,8 +1,10 @@
 #include "PhSignalInfo.hpp"
+#include "PhTypeRegistry.hpp"
 
 struct PhSignalInfo::Impl {
   std::string name;
-  const std::type_info *eventType = nullptr;
+  const std::type_info *eventTypeId = nullptr;
+  PhTypeInfo *eventType = nullptr;
   std::function<uint64_t(void *, std::function<void(const void *)>)> connectFn;
   std::function<void(void *, uint64_t)> disconnectFn;
 };
@@ -27,11 +29,17 @@ PhSignalInfo &PhSignalInfo::operator=(PhSignalInfo &&) noexcept = default;
 const std::string &PhSignalInfo::getName() const { return _impl->name; }
 void PhSignalInfo::setName(const std::string &name) { _impl->name = name; }
 
-const std::type_info *PhSignalInfo::getEventType() const {
-  return _impl->eventType;
+const std::type_info *PhSignalInfo::getEventTypeId() const {
+  return _impl->eventTypeId;
 }
-void PhSignalInfo::setEventType(const std::type_info *type) {
-  _impl->eventType = type;
+void PhSignalInfo::setEventTypeId(const std::type_info *typeId) {
+  _impl->eventTypeId = typeId;
+  _impl->eventType = nullptr;
+}
+PhTypeInfo *PhSignalInfo::getEventType() const {
+  if (!_impl->eventType && _impl->eventTypeId)
+    _impl->eventType = PhTypeRegistry::getType(_impl->eventTypeId);
+  return _impl->eventType;
 }
 
 void PhSignalInfo::setConnect(

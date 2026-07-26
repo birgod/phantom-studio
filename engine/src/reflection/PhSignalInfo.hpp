@@ -9,6 +9,8 @@
 #include <string_view>
 #include <typeinfo>
 
+class PhTypeInfo;
+
 class PH_API PhSignalInfo : public PhMetadataHolder {
 private:
   struct Impl;
@@ -26,8 +28,10 @@ public:
   const std::string &getName() const;
   void setName(const std::string &name);
 
-  const std::type_info *getEventType() const;
-  void setEventType(const std::type_info *type);
+  // Both representations, as on PhParameterInfo.
+  const std::type_info *getEventTypeId() const;
+  void setEventTypeId(const std::type_info *typeId);
+  PhTypeInfo *getEventType() const;
 
   // connect: object ptr + type-erased callback (const void* = &Event) →
   // ConnectionId

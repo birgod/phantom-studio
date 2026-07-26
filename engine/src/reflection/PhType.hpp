@@ -618,7 +618,7 @@ public:
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-    methodInfo.setReturnType(
+    methodInfo.setReturnTypeId(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
@@ -647,7 +647,7 @@ public:
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-    methodInfo.setReturnType(
+    methodInfo.setReturnTypeId(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
@@ -676,7 +676,7 @@ public:
 
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-    methodInfo.setReturnType(
+    methodInfo.setReturnTypeId(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
@@ -780,7 +780,7 @@ public:
          void (T::*disconnectFn)(uint64_t)) {
     PhSignalInfo signalInfo;
     signalInfo.setName(std::string(name));
-    signalInfo.setEventType(&typeid(EventType));
+    signalInfo.setEventTypeId(&typeid(EventType));
 
     signalInfo.setConnect(
         [connectFn](void *obj,

@@ -15,6 +15,8 @@ enum class PhParameterDirection {
   InOut,
 };
 
+class PhTypeInfo;
+
 class PH_API PhParameterInfo : public PhMetadataHolder {
 private:
   struct Impl;
@@ -32,8 +34,13 @@ public:
   const std::string &getName() const;
   void setName(std::string name);
 
-  const std::type_info *getType() const;
-  void setType(const std::type_info *type);
+  // The declared type in both representations: the typeid drives argument
+  // matching (PhVariant compares against it), the PhTypeInfo is what bindings
+  // describe. Resolution is lazy, so a type registered after this parameter was
+  // declared still resolves.
+  const std::type_info *getTypeId() const;
+  void setTypeId(const std::type_info *typeId);
+  PhTypeInfo *getType() const;
 
   PhParameterDirection getDirection() const;
   void setDirection(PhParameterDirection direction);

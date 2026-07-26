@@ -26,7 +26,7 @@ enum class RpcCalcMode { Auto = 0, Manual = 1 };
 PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
   info.setName(std::move(name));
-  info.setType(&type);
+  info.setTypeId(&type);
   info.addMetadata("source", "test");
   return info;
 }
@@ -73,7 +73,7 @@ void registerRpcCalc() {
 
     PhMethodInfo add;
     add.setName("add");
-    add.setReturnType(&typeid(int));
+    add.setReturnTypeId(&typeid(int));
     add.setParameters(
         {parameter("a", typeid(int)), parameter("b", typeid(int))});
     add.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -84,7 +84,7 @@ void registerRpcCalc() {
 
     PhMethodInfo configure;
     configure.setName("configure");
-    configure.setReturnType(&typeid(std::string));
+    configure.setReturnTypeId(&typeid(std::string));
     configure.addMetadata("category", "Config");
     configure.setParameters(
         {parameter("values", typeid(std::map<std::string, PhVariant>))});
@@ -99,7 +99,7 @@ void registerRpcCalc() {
     // Two overloads under one name, so the RPC layer has to pick by arguments.
     PhMethodInfo tagInt;
     tagInt.setName("tag");
-    tagInt.setReturnType(&typeid(std::string));
+    tagInt.setReturnTypeId(&typeid(std::string));
     tagInt.setParameters({parameter("value", typeid(int))});
     tagInt.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
       return PhVariant(static_cast<RpcCalc *>(obj)->tag(args[0].toInt32()));
@@ -108,7 +108,7 @@ void registerRpcCalc() {
 
     PhMethodInfo tagText;
     tagText.setName("tag");
-    tagText.setReturnType(&typeid(std::string));
+    tagText.setReturnTypeId(&typeid(std::string));
     tagText.setParameters({parameter("text", typeid(std::string))});
     tagText.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
       return PhVariant(static_cast<RpcCalc *>(obj)->tag(args[0].toString()));

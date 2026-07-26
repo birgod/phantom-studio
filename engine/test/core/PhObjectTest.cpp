@@ -49,12 +49,11 @@ TEST(PhObjectSignalReflectionTest, SignalRegistered) {
 
   auto *sig = typeInfo->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
-  EXPECT_EQ(sig->getEventType(), &typeid(PhPropertyChangeEvent));
+  EXPECT_EQ(sig->getEventTypeId(), &typeid(PhPropertyChangeEvent));
 }
 
 TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {
-  auto *sig =
-      PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -76,8 +75,7 @@ TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {
 }
 
 TEST(PhObjectSignalReflectionTest, DisconnectViaReflectionStopsCallbacks) {
-  auto *sig =
-      PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -92,8 +90,7 @@ TEST(PhObjectSignalReflectionTest, DisconnectViaReflectionStopsCallbacks) {
 }
 
 TEST(PhObjectSignalReflectionTest, MultipleConnectionsAllReceive) {
-  auto *sig =
-      PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -111,16 +108,14 @@ TEST(PhObjectSignalReflectionTest, MultipleConnectionsAllReceive) {
 }
 
 TEST(PhObjectSignalReflectionTest, EventDataMatchesDirectCallback) {
-  auto *sig =
-      PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
 
   PhPropertyChangeEvent directEvent;
-  object.onPropertyChanged([&](const PhPropertyChangeEvent &e) {
-    directEvent = e;
-  });
+  object.onPropertyChanged(
+      [&](const PhPropertyChangeEvent &e) { directEvent = e; });
 
   PhPropertyChangeEvent reflectedEvent;
   auto id = sig->connect(&object, [&](const void *ptr) {

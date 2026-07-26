@@ -155,6 +155,32 @@ TEST(ReflectionCoverage, EnumPropertiesHaveValues) {
                          "enum properties without declared values");
 }
 
+// Now that parameters resolve to a PhTypeInfo, an enum-typed parameter can be
+// recognised at all -- with only a typeid there was no way to tell one from a
+// plain integer, so this whole class of gap was invisible.
+TEST(ReflectionCoverage, EnumParametersHaveValues) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes()) {
+    for (size_t i = 0; i < type->getMethodCount(); ++i) {
+      const PhMethodInfo *method = type->getMethodAt(i);
+      if (!method)
+        continue;
+      for (const PhParameterInfo &parameter : method->getParameters()) {
+        PhTypeInfo *parameterType = parameter.getType();
+        if (!parameterType || !parameterType->isEnum())
+          continue;
+        const PhEnumInfo *enumInfo = parameterType->getEnumInfo();
+        if (!enumInfo || enumInfo->getValues().empty())
+          found.insert(std::format("{}::{}({})", type->getName(),
+                                   method->getName(),
+                                   parameterType->getName()));
+      }
+    }
+  }
+  expectMatchesKnownGaps(found, kEnumsWithoutValues,
+                         "enum parameters without declared values");
+}
+
 // refType / refElement drive reference serialization and the object picker. A
 // name that resolves to nothing silently disables both.
 TEST(ReflectionCoverage, ReferenceMetadataResolves) {

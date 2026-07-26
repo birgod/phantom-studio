@@ -10,6 +10,7 @@
 
 // Forward declarations
 class PhVariant;
+class PhTypeInfo;
 
 struct PH_API PhInvokeResult {
   bool success = false;
@@ -37,8 +38,10 @@ public:
   PhVariant call(void *object, std::span<const PhVariant> args) const;
   PhInvokeResult tryCall(void *object, std::span<const PhVariant> args) const;
 
-  const std::type_info *getReturnType() const;
-  void setReturnType(const std::type_info *type);
+  // Both representations, as on PhParameterInfo.
+  const std::type_info *getReturnTypeId() const;
+  void setReturnTypeId(const std::type_info *typeId);
+  PhTypeInfo *getReturnType() const;
 
   bool isConst() const;
   void setConst(bool isConst);
