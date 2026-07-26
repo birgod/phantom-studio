@@ -164,11 +164,11 @@ private:
   std::filesystem::path _path;
 };
 
-std::string makeTrilinearTestMesh() {
-  constexpr int longitudeCount = 8;
-  constexpr int latitudeSegments = 5;
+std::string makeInterpolatedTestMesh(int longitudeCount = 8,
+                                     int latitudeSegments = 5,
+                                     double yOffset = 0.0) {
   std::ostringstream obj;
-  obj << "v 0 0 .1\n";
+  obj << "v 0 " << yOffset << " .1\n";
   for (int latitude = 1; latitude < latitudeSegments; ++latitude) {
     const double polar =
         std::numbers::pi * static_cast<double>(latitude) / latitudeSegments;
@@ -176,12 +176,12 @@ std::string makeTrilinearTestMesh() {
       const double azimuth =
           2.0 * std::numbers::pi * longitude / longitudeCount;
       obj << "v " << 0.1 * std::sin(polar) * std::cos(azimuth) << ' '
-          << 0.1 * std::sin(polar) * std::sin(azimuth) << ' '
+          << yOffset + 0.1 * std::sin(polar) * std::sin(azimuth) << ' '
           << 0.1 * std::cos(polar) << '\n';
     }
   }
   const int bottom = 2 + (latitudeSegments - 1) * longitudeCount;
-  obj << "v 0 0 -.1\n";
+  obj << "v 0 " << yOffset << " -.1\n";
   for (int longitude = 0; longitude < longitudeCount; ++longitude) {
     const int next = (longitude + 1) % longitudeCount;
     obj << "f 1 " << 2 + longitude << ' ' << 2 + next << '\n';
@@ -214,7 +214,7 @@ std::string writeTrilinearTestScene(const TempMjcfDirectory &source) {
   </worldbody>
 </mujoco>
 )MJCF");
-  source.write("bunny.obj", makeTrilinearTestMesh());
+  source.write("bunny.obj", makeInterpolatedTestMesh());
   return source.write("trilinear.xml", R"MJCF(
 <mujoco model="Trilinear">
   <include file="scene.xml"/>
@@ -230,6 +230,42 @@ std::string writeTrilinearTestScene(const TempMjcfDirectory &source) {
               euler="90 0 0" radius=".001" rgba="0 .7 .7 1" mass=".05"
               name="softbody" dof="trilinear">
       <elasticity young="1e3" poisson=".1" damping=".001"
+                  elastic2d="stretch"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+  <actuator>
+    <position name="press" joint="press" gear="-1 0 0 0 0 0"
+              ctrlrange="-1 1" kp="1000"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
+std::string writeQuadraticTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  source.write("bunny.obj", makeInterpolatedTestMesh(16, 12, 0.11));
+  return source.write("quadratic.xml", R"MJCF(
+<mujoco model="Quadratic">
+  <include file="scene.xml"/>
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".0005"
+          integrator="implicitfast"/>
+  <worldbody>
+    <body>
+      <joint name="press" type="slide" axis="0 0 1" damping="500"/>
+      <geom type="box" size=".02 .2 .2" pos="0 0 .5"/>
+    </body>
+    <flexcomp type="mesh" file="bunny.obj" pos="0 0 -.01" dim="2"
+              euler="90 0 0" radius=".002" rgba="0 .7 .7 1" mass=".05"
+              name="softbody" dof="quadratic">
+      <elasticity young="1e3" poisson=".1" damping=".0001"
                   elastic2d="stretch"/>
       <contact selfcollide="none" internal="false"/>
     </flexcomp>
@@ -1775,6 +1811,86 @@ TEST(PhantomMujocoImportTest,
   ASSERT_EQ(moved.deformables.size(), 1u);
   ASSERT_EQ(moved.deformables[0].worldVertices.size(), 34u);
   for (const auto &vertex : moved.deformables[0].worldVertices)
+    EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                std::isfinite(vertex.z()));
+}
+
+TEST(PhantomMujocoImportTest,
+     ImportsQuadraticMeshFlexWithoutGeneratedNodeBodies) {
+  TempMjcfDirectory source;
+  const std::string path = writeQuadraticTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_interp[0], 2);
+  EXPECT_EQ(native->flex_nodenum[0], 27);
+  EXPECT_EQ(native->flex_vertnum[0], 178);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+
+  auto *softbodyNode = findDescendant(root, "softbody");
+  ASSERT_NE(softbodyNode, nullptr);
+  auto *deformable = softbodyNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  EXPECT_EQ(deformable->getDof(), PhPhysicsDeformableDof::Quadratic);
+  EXPECT_EQ(deformable->getVertices().size(), 178u);
+  EXPECT_EQ(deformable->getElements().size(), 1056u);
+  EXPECT_NEAR(deformable->getMass(), 0.05f, 1e-6f);
+  EXPECT_NEAR(deformable->getRadius(), 0.002f, 1e-7f);
+  EXPECT_NEAR(deformable->getYoung(), 1000.0f, 1e-3f);
+  EXPECT_NEAR(deformable->getPoisson(), 0.1f, 1e-6f);
+  EXPECT_NEAR(deformable->getElasticDamping(), 0.0001f, 1e-8f);
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::Stretch);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.bodies.size(), 2u)
+      << "the 27 quadratic interpolation nodes are native implementation "
+         "details";
+  EXPECT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Quadratic);
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  EXPECT_EQ(reloadedSnapshot.deformables[0].dof,
+            PhPhysicsDeformableDof::Quadratic);
+
+  snapshot.actuators[0].control = 0.25f;
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  world->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u)
+      << "the portable scene must rebuild as a native quadratic Flex";
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(), 178u);
+  const auto *initialPress = findBody(initial, snapshot.joints[0].bodyId);
+  ASSERT_NE(initialPress, nullptr);
+
+  for (int i = 0; i < 2000; ++i)
+    world->step(0.0005);
+  PhPhysicsWriteBack moved;
+  world->writeBack(moved);
+  const auto *movedPress = findBody(moved, snapshot.joints[0].bodyId);
+  const auto *movedSoftbody =
+      findDeformable(moved, snapshot.deformables[0].deformableId);
+  ASSERT_NE(movedPress, nullptr);
+  ASSERT_NE(movedSoftbody, nullptr);
+  ASSERT_EQ(movedSoftbody->worldVertices.size(), 178u);
+  EXPECT_LT(movedPress->worldTransform.position().y(),
+            initialPress->worldTransform.position().y() - 0.05f);
+  for (const auto &vertex : movedSoftbody->worldVertices)
     EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
                 std::isfinite(vertex.z()));
 }
