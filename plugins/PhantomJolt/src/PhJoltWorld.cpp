@@ -45,10 +45,12 @@
 // clang-format on
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -419,8 +421,14 @@ struct PhJoltWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
-      if (deformable.dimension != 2 || deformable.vertices.size() < 3 ||
-          deformable.elements.size() < 3 || deformable.elements.size() % 3 != 0)
+      const int elementSize =
+          deformable.dimension == 2 ? 3 : (deformable.dimension == 3 ? 4 : 0);
+      const std::vector<uint32_t> surfaceElements =
+          phPhysicsDeformableSurfaceTriangles(deformable);
+      if (elementSize == 0 || deformable.vertices.size() < 3 ||
+          deformable.elements.size() < static_cast<size_t>(elementSize) ||
+          deformable.elements.size() % static_cast<size_t>(elementSize) != 0 ||
+          surfaceElements.empty())
         continue;
 
       JPH::Ref<JPH::SoftBodySharedSettings> shared =
@@ -449,10 +457,10 @@ struct PhJoltWorld::Impl {
       }
 
       bool valid = true;
-      for (size_t i = 0; i < deformable.elements.size(); i += 3) {
-        const uint32_t a = deformable.elements[i];
-        const uint32_t b = deformable.elements[i + 1];
-        const uint32_t c = deformable.elements[i + 2];
+      for (size_t i = 0; i < surfaceElements.size(); i += 3) {
+        const uint32_t a = surfaceElements[i];
+        const uint32_t b = surfaceElements[i + 1];
+        const uint32_t c = surfaceElements[i + 2];
         if (a >= deformable.vertices.size() ||
             b >= deformable.vertices.size() ||
             c >= deformable.vertices.size() || a == b || a == c || b == c) {
@@ -464,52 +472,123 @@ struct PhJoltWorld::Impl {
       if (!valid)
         continue;
 
-      const float thickness = deformable.dof == PhPhysicsDeformableDof::Vertex
-                                  ? std::max(0.000001f, deformable.thickness)
-                                  : 1.0f;
       const float young = std::max(0.0f, deformable.young);
       const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
-      float edgeCompliance = FLT_MAX;
-      if (deformable.edgeEquality) {
-        edgeCompliance = deformable.edgeStiffness > 0.0f
-                             ? 1.0f / deformable.edgeStiffness
-                             : 0.0f;
-      } else if (hasStretchElasticity(deformable.elastic2d) && young > 0.0f) {
-        edgeCompliance = 1.0f / (young * thickness);
-      }
-      float shearCompliance = edgeCompliance;
-      if (!deformable.edgeEquality &&
-          hasStretchElasticity(deformable.elastic2d) && young > 0.0f)
-        shearCompliance = 2.0f * (1.0f + poisson) / (young * thickness);
+      if (deformable.dimension == 2) {
+        const float thickness = deformable.dof == PhPhysicsDeformableDof::Vertex
+                                    ? std::max(0.000001f, deformable.thickness)
+                                    : 1.0f;
+        float edgeCompliance = FLT_MAX;
+        if (deformable.edgeEquality) {
+          edgeCompliance = deformable.edgeStiffness > 0.0f
+                               ? 1.0f / deformable.edgeStiffness
+                               : 0.0f;
+        } else if (hasStretchElasticity(deformable.elastic2d) && young > 0.0f) {
+          edgeCompliance = 1.0f / (young * thickness);
+        }
+        float shearCompliance = edgeCompliance;
+        if (!deformable.edgeEquality &&
+            hasStretchElasticity(deformable.elastic2d) && young > 0.0f)
+          shearCompliance = 2.0f * (1.0f + poisson) / (young * thickness);
 
-      float bendCompliance = FLT_MAX;
-      JPH::SoftBodySharedSettings::EBendType bendType =
-          JPH::SoftBodySharedSettings::EBendType::None;
-      if (hasBendElasticity(deformable.elastic2d) && young > 0.0f) {
-        const float rigidity =
-            young * thickness * thickness * thickness /
-            (12.0f * std::max(0.0001f, 1.0f - poisson * poisson));
-        bendCompliance = 1.0f / std::max(0.000001f, rigidity);
-        bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
-      } else if (deformable.dof != PhPhysicsDeformableDof::Vertex &&
-                 young > 0.0f) {
-        const float complianceScale =
-            deformable.vertices.size() >= 1024 ? 0.05f : 0.1f;
-        bendCompliance = complianceScale / (young * thickness);
-        bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
-      }
+        float bendCompliance = FLT_MAX;
+        JPH::SoftBodySharedSettings::EBendType bendType =
+            JPH::SoftBodySharedSettings::EBendType::None;
+        if (hasBendElasticity(deformable.elastic2d) && young > 0.0f) {
+          const float rigidity =
+              young * thickness * thickness * thickness /
+              (12.0f * std::max(0.0001f, 1.0f - poisson * poisson));
+          bendCompliance = 1.0f / std::max(0.000001f, rigidity);
+          bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
+        } else if (deformable.dof != PhPhysicsDeformableDof::Vertex &&
+                   young > 0.0f) {
+          const float complianceScale =
+              deformable.vertices.size() >= 1024 ? 0.05f : 0.1f;
+          bendCompliance = complianceScale / (young * thickness);
+          bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
+        }
 
-      const JPH::SoftBodySharedSettings::VertexAttributes attributes(
-          edgeCompliance, shearCompliance, bendCompliance);
-      // Edge equality constrains only authored mesh edges, not Jolt's
-      // additional quad shear diagonal.
-      if (deformable.edgeEquality)
-        shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
-      else
-        shared->CreateConstraints(&attributes, 1, bendType);
-      shared->mVertexRadius =
-          std::max(0.0f, deformable.radius + deformable.contactMargin -
-                             deformable.contactGap);
+        const JPH::SoftBodySharedSettings::VertexAttributes attributes(
+            edgeCompliance, shearCompliance, bendCompliance);
+        // Edge equality constrains only authored mesh edges, not Jolt's
+        // additional quad shear diagonal.
+        if (deformable.edgeEquality)
+          shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
+        else
+          shared->CreateConstraints(&attributes, 1, bendType);
+      } else {
+        std::unordered_set<uint64_t> edges;
+        const auto addEdge = [&](uint32_t a, uint32_t b, float compliance) {
+          if (a > b)
+            std::swap(a, b);
+          const uint64_t key = (static_cast<uint64_t>(a) << 32) | b;
+          if (edges.insert(key).second)
+            shared->mEdgeConstraints.emplace_back(a, b, compliance);
+        };
+        for (size_t i = 0; i < deformable.elements.size(); i += 4) {
+          const uint32_t a = deformable.elements[i];
+          const uint32_t b = deformable.elements[i + 1];
+          uint32_t c = deformable.elements[i + 2];
+          uint32_t d = deformable.elements[i + 3];
+          if (a >= deformable.vertices.size() ||
+              b >= deformable.vertices.size() ||
+              c >= deformable.vertices.size() ||
+              d >= deformable.vertices.size()) {
+            valid = false;
+            break;
+          }
+          const std::array<std::pair<uint32_t, uint32_t>, 6> tetraEdges{{
+              {a, b},
+              {a, c},
+              {a, d},
+              {b, c},
+              {b, d},
+              {c, d},
+          }};
+          // Tetrahedralization adds diagonals; only lattice edges are
+          // structural.
+          float shortestEdge = std::numeric_limits<float>::max();
+          for (const auto &[u, v] : tetraEdges)
+            shortestEdge = std::min(
+                shortestEdge, (deformable.vertices[u] - deformable.vertices[v])
+                                  .cwiseProduct(scale)
+                                  .norm());
+          for (const auto &[u, v] : tetraEdges)
+            if ((deformable.vertices[u] - deformable.vertices[v])
+                    .cwiseProduct(scale)
+                    .norm() <= 1.01f * shortestEdge) {
+              const float edgeCompliance =
+                  young > 0.0f ? 1.0f / (young * shortestEdge) : FLT_MAX;
+              addEdge(u, v, edgeCompliance);
+            }
+          const PhVector3f ab =
+              (deformable.vertices[b] - deformable.vertices[a])
+                  .cwiseProduct(scale);
+          const PhVector3f ac =
+              (deformable.vertices[c] - deformable.vertices[a])
+                  .cwiseProduct(scale);
+          const PhVector3f ad =
+              (deformable.vertices[d] - deformable.vertices[a])
+                  .cwiseProduct(scale);
+          if (ab.cross(ac).dot(ad) < 0.0f)
+            std::swap(c, d);
+          const float volume = std::abs(ab.cross(ac).dot(ad)) / 6.0f;
+          const float bulkModulus =
+              young > 0.0f
+                  ? young / (3.0f * std::max(0.02f, 1.0f - 2.0f * poisson))
+                  : 0.0f;
+          const float volumeCompliance =
+              bulkModulus > 0.0f ? 36.0f * volume / bulkModulus : FLT_MAX;
+          shared->mVolumeConstraints.emplace_back(a, b, c, d, volumeCompliance);
+        }
+        if (!valid)
+          continue;
+        shared->CalculateEdgeLengths();
+        shared->CalculateVolumeConstraintVolumes();
+      }
+      shared->mVertexRadius = std::max(
+          deformable.dimension == 3 ? 0.005f : 0.0f,
+          deformable.radius + deformable.contactMargin - deformable.contactGap);
       shared->Optimize();
 
       const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
@@ -530,15 +609,16 @@ struct PhJoltWorld::Impl {
                                     : std::max(authoredDamping, 0.5f);
       settings.mFriction = std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
+      if (deformable.dimension == 3)
+        settings.mMaxLinearVelocity = 20.0f;
       settings.mAllowSleeping = true;
 
       const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
           settings, JPH::EActivation::Activate);
       if (bodyId.IsInvalid())
         continue;
-      deformablesById[deformable.deformableId] = {deformable.deformableId,
-                                                  deformable.nodeId, bodyId,
-                                                  deformable.elements};
+      deformablesById[deformable.deformableId] = {
+          deformable.deformableId, deformable.nodeId, bodyId, surfaceElements};
     }
   }
 

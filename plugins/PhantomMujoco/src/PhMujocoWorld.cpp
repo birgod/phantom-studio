@@ -30,6 +30,13 @@ void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
   model.opt.solver = settings->getSolver();
   model.opt.iterations = settings->getIterations();
   model.opt.tolerance = settings->getTolerance();
+  model.opt.timestep = settings->getTimestep();
+}
+
+double maximumTimestep(const PhPhysicsWorldDesc &desc) {
+  const auto *settings =
+      dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
+  return settings ? settings->getTimestep() : 0.002;
 }
 
 constexpr const char *cModelName = "phantom_mujoco";
@@ -1178,6 +1185,7 @@ struct PhMujocoWorld::Impl {
                    "recompiled, sim reset)\n",
                    ++rebuilds);
     }
+    desc = snapshot.world;
     clearModel();
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
@@ -1359,6 +1367,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     return;
   }
 
+  _impl->desc = snapshot.world;
   _impl->buildMaps(snapshot);
   if (!_impl->model || !_impl->data)
     return;
@@ -1368,6 +1377,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   applySettings(*_impl->model, snapshot.world);
   _impl->applyBodyDamping(snapshot);
 
+  bool movedKinematicBody = false;
   for (const auto &body : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(body.bodyId);
     if (recordIt == _impl->bodiesById.end())
@@ -1376,10 +1386,12 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     if (body.motion == PhPhysicsBodyMotion::Kinematic) {
       setMocapState(_impl->model, _impl->data, record.mocapId,
                     body.worldTransform);
+      movedKinematicBody = true;
     }
   }
   _impl->applyControls(snapshot);
-  mj_forward(_impl->model, _impl->data);
+  if (movedKinematicBody)
+    mj_forward(_impl->model, _impl->data);
 }
 
 void PhMujocoWorld::step(double fixedDt) {
@@ -1391,7 +1403,8 @@ void PhMujocoWorld::step(double fixedDt) {
   // explodes at a coarse dt, so integrate at a bounded internal timestep near
   // MuJoCo's own default and take as many substeps as needed to cover the
   // frame. An explicit substep request only ever raises the count.
-  const int substeps = phPhysicsSubstepCount(_impl->desc, fixedDt);
+  const int substeps =
+      phPhysicsSubstepCount(_impl->desc, fixedDt, maximumTimestep(_impl->desc));
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i)
     mj_step(_impl->model, _impl->data);

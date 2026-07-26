@@ -8,6 +8,7 @@ struct PhMujocoSettingsResource::Impl {
   int solver = mjSOL_NEWTON;
   int iterations = 100;
   double tolerance = 1e-8;
+  double timestep = 0.002;
 };
 
 PhMujocoSettingsResource::PhMujocoSettingsResource()
@@ -61,8 +62,19 @@ void PhMujocoSettingsResource::setTolerance(double tolerance) {
   notifyPropertyChanged("tolerance");
 }
 
+double PhMujocoSettingsResource::getTimestep() const { return _impl->timestep; }
+
+void PhMujocoSettingsResource::setTimestep(double timestep) {
+  timestep = std::max(1.0e-6, timestep);
+  if (_impl->timestep == timestep)
+    return;
+  _impl->timestep = timestep;
+  notifyPropertyChanged("timestep");
+}
+
 PH_REGISTRATION {
-  PhType<PhMujocoSettingsResource>("PhMujocoSettingsResource").module("Mujoco")
+  PhType<PhMujocoSettingsResource>("PhMujocoSettingsResource")
+      .module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
@@ -73,5 +85,7 @@ PH_REGISTRATION {
       .property("iterations", &PhMujocoSettingsResource::getIterations,
                 &PhMujocoSettingsResource::setIterations)
       .property("tolerance", &PhMujocoSettingsResource::getTolerance,
-                &PhMujocoSettingsResource::setTolerance);
+                &PhMujocoSettingsResource::setTolerance)
+      .property("timestep", &PhMujocoSettingsResource::getTimestep,
+                &PhMujocoSettingsResource::setTimestep);
 }

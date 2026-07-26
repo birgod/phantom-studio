@@ -34,4 +34,7 @@ public:
 
   double getTolerance() const;
   void setTolerance(double tolerance);
+
+  double getTimestep() const;
+  void setTimestep(double timestep);
 };

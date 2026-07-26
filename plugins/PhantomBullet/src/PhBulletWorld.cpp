@@ -213,6 +213,11 @@ struct PhBulletWorld::Impl {
   };
 
   struct DeformableRecord {
+    struct VolumeConstraint {
+      std::array<int, 4> vertices{};
+      btScalar minimumSixVolume = 0;
+    };
+
     std::string deformableId;
     std::string nodeId;
     std::unique_ptr<btSoftBody> body;
@@ -223,6 +228,7 @@ struct PhBulletWorld::Impl {
     short collisionGroup = 1;
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
+    std::vector<VolumeConstraint> volumeConstraints;
   };
 
   struct JointConstraintRecord {
@@ -497,48 +503,114 @@ struct PhBulletWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &worldInfo = world->getWorldInfo();
     for (const auto &deformable : snapshot.deformables) {
-      if (deformable.dimension != 2 || deformable.vertices.size() < 3 ||
-          deformable.elements.size() < 3 || deformable.elements.size() % 3 != 0)
+      const int elementSize =
+          deformable.dimension == 2 ? 3 : (deformable.dimension == 3 ? 4 : 0);
+      const std::vector<uint32_t> surfaceElements =
+          phPhysicsDeformableSurfaceTriangles(deformable);
+      if (elementSize == 0 || deformable.vertices.size() < 3 ||
+          deformable.elements.size() < static_cast<size_t>(elementSize) ||
+          deformable.elements.size() % static_cast<size_t>(elementSize) != 0 ||
+          surfaceElements.empty())
         continue;
 
-      std::vector<btScalar> vertices;
-      vertices.reserve(deformable.vertices.size() * 3);
+      std::vector<btVector3> points;
+      points.reserve(deformable.vertices.size());
       const PhVector3f scale = deformable.worldTransform.scale();
       for (const auto &vertex : deformable.vertices) {
         const PhVector3f scaled = vertex.cwiseProduct(scale);
-        vertices.push_back(scaled.x());
-        vertices.push_back(scaled.y());
-        vertices.push_back(scaled.z());
+        points.emplace_back(scaled.x(), scaled.y(), scaled.z());
       }
-      std::vector<int> triangles;
-      triangles.reserve(deformable.elements.size());
+
       bool valid = true;
       for (uint32_t index : deformable.elements) {
         if (index >= deformable.vertices.size()) {
           valid = false;
           break;
         }
-        triangles.push_back(static_cast<int>(index));
       }
       if (!valid)
         continue;
 
-      std::unique_ptr<btSoftBody> body(btSoftBodyHelpers::CreateFromTriMesh(
-          worldInfo, vertices.data(), triangles.data(),
-          static_cast<int>(triangles.size() / 3), false));
+      std::unique_ptr<btSoftBody> body;
+      std::vector<DeformableRecord::VolumeConstraint> volumeConstraints;
+      constexpr btScalar minimumVolumeRatio = btScalar(0.2);
+      if (deformable.dimension == 2) {
+        std::vector<btScalar> vertices;
+        vertices.reserve(points.size() * 3);
+        for (const auto &point : points) {
+          vertices.push_back(point.x());
+          vertices.push_back(point.y());
+          vertices.push_back(point.z());
+        }
+        std::vector<int> triangles;
+        triangles.reserve(surfaceElements.size());
+        for (uint32_t index : surfaceElements)
+          triangles.push_back(static_cast<int>(index));
+        body.reset(btSoftBodyHelpers::CreateFromTriMesh(
+            worldInfo, vertices.data(), triangles.data(),
+            static_cast<int>(triangles.size() / 3), false));
+      } else {
+        std::vector<btScalar> masses(points.size(),
+                                     positive(deformable.mass, 0.000001f) /
+                                         static_cast<btScalar>(points.size()));
+        body = std::make_unique<btSoftBody>(&worldInfo,
+                                            static_cast<int>(points.size()),
+                                            points.data(), masses.data());
+        for (size_t i = 0; i < deformable.elements.size(); i += 4) {
+          const int a = static_cast<int>(deformable.elements[i]);
+          const int b = static_cast<int>(deformable.elements[i + 1]);
+          int c = static_cast<int>(deformable.elements[i + 2]);
+          int d = static_cast<int>(deformable.elements[i + 3]);
+          btScalar sixVolume = (points[b] - points[a])
+                                   .cross(points[c] - points[a])
+                                   .dot(points[d] - points[a]);
+          if (sixVolume < btScalar(0)) {
+            std::swap(c, d);
+            sixVolume = -sixVolume;
+          }
+          body->appendTetra(a, b, c, d);
+          volumeConstraints.push_back(
+              {{a, b, c, d}, minimumVolumeRatio * sixVolume});
+          const std::array<std::pair<int, int>, 6> tetraEdges{{
+              {a, b},
+              {a, c},
+              {a, d},
+              {b, c},
+              {b, d},
+              {c, d},
+          }};
+          for (const auto &[u, v] : tetraEdges)
+            body->appendLink(u, v, nullptr, true);
+        }
+        for (size_t i = 0; i < surfaceElements.size(); i += 3)
+          body->appendFace(static_cast<int>(surfaceElements[i]),
+                           static_cast<int>(surfaceElements[i + 1]),
+                           static_cast<int>(surfaceElements[i + 2]));
+        body->initializeDmInverse();
+        body->m_tetraScratches.resize(body->m_tetras.size());
+        body->m_tetraScratchesTn.resize(body->m_tetras.size());
+      }
       if (!body)
         continue;
 
       body->transform(toBullet(deformable.worldTransform));
-      body->setTotalMass(positive(deformable.mass, 0.000001f), true);
+      if (deformable.dimension == 3)
+        body->setVolumeMass(positive(deformable.mass, 0.000001f));
+      else
+        body->setTotalMass(positive(deformable.mass, 0.000001f), true);
       for (uint32_t vertex : deformable.fixedVertices)
         if (vertex < static_cast<uint32_t>(body->m_nodes.size()))
           body->setMass(static_cast<int>(vertex), 0);
       body->setTotalMass(positive(deformable.mass, 0.000001f));
       const btScalar effectiveThickness =
-          deformable.dof == PhPhysicsDeformableDof::Vertex
+          deformable.dimension == 3 ? btScalar(1)
+          : deformable.dof == PhPhysicsDeformableDof::Vertex
               ? btScalar(deformable.thickness)
               : btScalar(1);
+      // Parallel tetrahedral links otherwise saturate Bullet's normalized
+      // stiffness long before a volumetric Young modulus becomes soft.
+      const btScalar stiffnessReference =
+          deformable.dimension == 3 ? btScalar(2'000'000) : btScalar(1'000);
       const btScalar stretch =
           deformable.edgeEquality
               ? (deformable.edgeStiffness > 0.0f
@@ -550,7 +622,7 @@ struct PhBulletWorld::Impl {
               : std::clamp(
                     btScalar(deformable.young) * effectiveThickness /
                         (btScalar(deformable.young) * effectiveThickness +
-                         btScalar(1000)),
+                         stiffnessReference),
                     btScalar(0), btScalar(1));
       body->m_materials[0]->m_kLST = stretch;
       if (hasBendElasticity(deformable.elastic2d) && deformable.young > 0.0f &&
@@ -622,6 +694,7 @@ struct PhBulletWorld::Impl {
                                           btScalar(0), btScalar(1));
       record.collisionGroup = collisionGroup;
       record.collisionMask = collisionMask;
+      record.volumeConstraints = std::move(volumeConstraints);
       record.previousPositions.reserve(
           static_cast<size_t>(record.body->m_nodes.size()));
       for (int i = 0; i < record.body->m_nodes.size(); ++i)
@@ -670,6 +743,60 @@ struct PhBulletWorld::Impl {
         const btVector3 target = pose.m_rot * pose.m_pos[i] + pose.m_com;
         node.m_x = node.m_x.lerp(target, record.shapeMatching);
       }
+      body.updateNormals();
+      body.updateBounds();
+      world->updateSingleAabb(&body);
+    }
+  }
+
+  void enforceLocalDeformableVolumes(btScalar timestep) {
+    if (timestep <= SIMD_EPSILON)
+      return;
+    for (auto &[_, record] : deformablesById) {
+      if (record.volumeConstraints.empty() || !record.body->isActive())
+        continue;
+      auto &body = *record.body;
+      std::vector<btVector3> originalPositions;
+      originalPositions.reserve(static_cast<size_t>(body.m_nodes.size()));
+      for (int i = 0; i < body.m_nodes.size(); ++i)
+        originalPositions.push_back(body.m_nodes[i].m_x);
+
+      for (int iteration = 0; iteration < 2; ++iteration) {
+        for (const auto &constraint : record.volumeConstraints) {
+          auto &x0 = body.m_nodes[constraint.vertices[0]];
+          auto &x1 = body.m_nodes[constraint.vertices[1]];
+          auto &x2 = body.m_nodes[constraint.vertices[2]];
+          auto &x3 = body.m_nodes[constraint.vertices[3]];
+          const btVector3 x01 = x1.m_x - x0.m_x;
+          const btVector3 x02 = x2.m_x - x0.m_x;
+          const btVector3 x03 = x3.m_x - x0.m_x;
+          const btScalar sixVolume = x01.cross(x02).dot(x03);
+          const btScalar error = sixVolume - constraint.minimumSixVolume;
+          if (error >= btScalar(0))
+            continue;
+
+          const std::array<btVector3, 4> gradient = {
+              (x3.m_x - x1.m_x).cross(x2.m_x - x1.m_x), x02.cross(x03),
+              x03.cross(x01), x01.cross(x02)};
+          const std::array<btScalar, 4> inverseMass = {x0.m_im, x1.m_im,
+                                                       x2.m_im, x3.m_im};
+          btScalar denominator = 0;
+          for (int i = 0; i < 4; ++i)
+            denominator += inverseMass[i] * gradient[i].length2();
+          if (denominator <= SIMD_EPSILON)
+            continue;
+          const btScalar multiplier = error / denominator;
+          x0.m_x -= multiplier * inverseMass[0] * gradient[0];
+          x1.m_x -= multiplier * inverseMass[1] * gradient[1];
+          x2.m_x -= multiplier * inverseMass[2] * gradient[2];
+          x3.m_x -= multiplier * inverseMass[3] * gradient[3];
+        }
+      }
+
+      const btScalar inverseTimestep = btScalar(1) / timestep;
+      for (int i = 0; i < body.m_nodes.size(); ++i)
+        body.m_nodes[i].m_v +=
+            (body.m_nodes[i].m_x - originalPositions[i]) * inverseTimestep;
       body.updateNormals();
       body.updateBounds();
       world->updateSingleAabb(&body);
@@ -2025,6 +2152,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->resolveSphereDeformableContacts();
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching();
+    _impl->enforceLocalDeformableVolumes(timestep);
     _impl->resolvePlaneDeformableContacts(timestep);
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);

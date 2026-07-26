@@ -2,6 +2,7 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <utility>
 
@@ -39,6 +40,57 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "deformables";
   }
   return "unknown";
+}
+
+std::vector<uint32_t>
+phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable) {
+  if (deformable.dimension == 2)
+    return deformable.elements;
+  if (deformable.dimension != 3 || deformable.elements.size() % 4 != 0)
+    return {};
+
+  struct Face {
+    std::array<uint32_t, 3> oriented{};
+    int count = 0;
+  };
+  std::map<std::array<uint32_t, 3>, Face> faces;
+  const auto addFace = [&](uint32_t a, uint32_t b, uint32_t c,
+                           uint32_t opposite) {
+    if (a >= deformable.vertices.size() || b >= deformable.vertices.size() ||
+        c >= deformable.vertices.size() ||
+        opposite >= deformable.vertices.size())
+      return;
+    const auto &pa = deformable.vertices[a];
+    if ((deformable.vertices[b] - pa)
+            .cross(deformable.vertices[c] - pa)
+            .dot(deformable.vertices[opposite] - pa) > 0.0f)
+      std::swap(b, c);
+    std::array<uint32_t, 3> key{a, b, c};
+    std::sort(key.begin(), key.end());
+    auto &face = faces[key];
+    if (face.count == 0)
+      face.oriented = {a, b, c};
+    ++face.count;
+  };
+
+  for (size_t i = 0; i < deformable.elements.size(); i += 4) {
+    const uint32_t a = deformable.elements[i];
+    const uint32_t b = deformable.elements[i + 1];
+    const uint32_t c = deformable.elements[i + 2];
+    const uint32_t d = deformable.elements[i + 3];
+    addFace(a, c, b, d);
+    addFace(a, b, d, c);
+    addFace(a, d, c, b);
+    addFace(b, c, d, a);
+  }
+
+  std::vector<uint32_t> result;
+  for (const auto &[_, face] : faces) {
+    if (face.count != 1)
+      continue;
+    result.insert(result.end(), face.oriented.begin(), face.oriented.end());
+  }
+  return result;
 }
 
 bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {

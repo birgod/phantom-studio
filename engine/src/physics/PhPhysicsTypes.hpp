@@ -396,6 +396,9 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
 };
 
+PH_API std::vector<uint32_t>
+phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable);
+
 struct PH_API PhPhysicsSceneSnapshot {
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;

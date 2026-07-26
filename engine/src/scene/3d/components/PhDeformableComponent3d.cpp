@@ -183,8 +183,10 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   auto *node = getNode();
   auto *meshComponent =
       node ? node->getComponent<PhMeshComponent3d>() : nullptr;
-  if (!meshComponent || _impl->desc.dimension != 2 ||
-      _impl->desc.elements.size() < 3 || _impl->desc.vertices.empty())
+  const std::vector<uint32_t> surfaceElements =
+      phPhysicsDeformableSurfaceTriangles(_impl->desc);
+  if (!meshComponent || surfaceElements.size() < 3 ||
+      _impl->desc.vertices.empty())
     return;
   PhMesh3dResource *resource = meshComponent->getMesh().get();
   if (resource != _impl->ownedRenderMesh.lock().get()) {
@@ -202,10 +204,10 @@ void PhDeformableComponent3d::refreshRenderMesh() {
           ? _impl->displayVertices
           : _impl->desc.vertices;
   std::vector<PhVector3f> normals(points.size(), PhVector3f::Zero());
-  for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
-    const uint32_t ia = _impl->desc.elements[i];
-    const uint32_t ib = _impl->desc.elements[i + 1];
-    const uint32_t ic = _impl->desc.elements[i + 2];
+  for (size_t i = 0; i + 2 < surfaceElements.size(); i += 3) {
+    const uint32_t ia = surfaceElements[i];
+    const uint32_t ib = surfaceElements[i + 1];
+    const uint32_t ic = surfaceElements[i + 2];
     if (ia >= normals.size() || ib >= normals.size() || ic >= normals.size())
       continue;
     const PhVector3f n =
@@ -224,7 +226,7 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   }
   std::vector<PhMesh3d::Vertex> vertices;
   std::vector<uint32_t> indices;
-  indices.reserve(_impl->desc.elements.size() * 2);
+  indices.reserve(surfaceElements.size() * 2);
   struct Edge {
     uint32_t frontFrom = 0;
     uint32_t frontTo = 0;
@@ -247,14 +249,13 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   };
 
   const bool textured =
-      !_impl->textureCoordinates.empty() &&
-      _impl->elementTextureCoordinates.size() == _impl->desc.elements.size();
+      _impl->desc.dimension == 2 && !_impl->textureCoordinates.empty() &&
+      _impl->elementTextureCoordinates.size() == surfaceElements.size();
   if (textured) {
-    vertices.reserve(_impl->desc.elements.size() * 2);
-    for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
-      const std::array<uint32_t, 3> point = {_impl->desc.elements[i],
-                                             _impl->desc.elements[i + 1],
-                                             _impl->desc.elements[i + 2]};
+    vertices.reserve(surfaceElements.size() * 2);
+    for (size_t i = 0; i + 2 < surfaceElements.size(); i += 3) {
+      const std::array<uint32_t, 3> point = {
+          surfaceElements[i], surfaceElements[i + 1], surfaceElements[i + 2]};
       const std::array<uint32_t, 3> texture = {
           _impl->elementTextureCoordinates[i],
           _impl->elementTextureCoordinates[i + 1],
@@ -303,10 +304,10 @@ void PhDeformableComponent3d::refreshRenderMesh() {
       vertices[pointCount + i].normal = -normals[i];
       vertices[pointCount + i].color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
     }
-    for (size_t i = 0; i + 2 < _impl->desc.elements.size(); i += 3) {
-      const uint32_t a = _impl->desc.elements[i];
-      const uint32_t b = _impl->desc.elements[i + 1];
-      const uint32_t c = _impl->desc.elements[i + 2];
+    for (size_t i = 0; i + 2 < surfaceElements.size(); i += 3) {
+      const uint32_t a = surfaceElements[i];
+      const uint32_t b = surfaceElements[i + 1];
+      const uint32_t c = surfaceElements[i + 2];
       if (a >= pointCount || b >= pointCount || c >= pointCount)
         continue;
       const uint32_t backA = static_cast<uint32_t>(pointCount + a);

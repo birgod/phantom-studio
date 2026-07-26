@@ -911,6 +911,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   worldSettings->setSolver(model->opt.solver);
   worldSettings->setIterations(model->opt.iterations);
   worldSettings->setTolerance(model->opt.tolerance);
+  worldSettings->setTimestep(model->opt.timestep);
   world->setSettings(
       PhSharedRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
   root->addComponent(std::move(world));

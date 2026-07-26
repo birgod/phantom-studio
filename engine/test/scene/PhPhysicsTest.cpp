@@ -165,6 +165,25 @@ TEST(PhPhysicsTypesTest, AmbientFluidVelocityUsesRelativeMotion) {
   EXPECT_NEAR(matching.force.norm(), 0.0f, 1.0e-8f);
 }
 
+TEST(PhPhysicsTypesTest, ExtractsOnlyBoundaryFacesFromTetrahedra) {
+  PhPhysicsDeformableDesc deformable;
+  deformable.dimension = 3;
+  deformable.vertices = {{0.0f, 0.0f, 0.0f},
+                         {1.0f, 0.0f, 0.0f},
+                         {0.0f, 1.0f, 0.0f},
+                         {0.0f, 0.0f, 1.0f},
+                         {0.0f, 0.0f, -1.0f}};
+  deformable.elements = {0, 1, 2, 3, 0, 2, 1, 4};
+
+  const auto surface = phPhysicsDeformableSurfaceTriangles(deformable);
+  ASSERT_EQ(surface.size(), 18u);
+  for (size_t i = 0; i < surface.size(); i += 3) {
+    std::array<uint32_t, 3> face{surface[i], surface[i + 1], surface[i + 2]};
+    std::sort(face.begin(), face.end());
+    EXPECT_NE(face, (std::array<uint32_t, 3>{0, 1, 2}));
+  }
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());

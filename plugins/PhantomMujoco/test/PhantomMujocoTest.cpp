@@ -376,6 +376,41 @@ std::string writeFlagTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeFloppyTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("floppy.xml", R"MJCF(
+<mujoco model="Floppy">
+  <include file="scene.xml"/>
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"/>
+  <worldbody>
+    <flexcomp type="grid" count="24 4 4" spacing=".1 .1 .1"
+              pos=".1 0 1.5" radius="0" rgba="0 .7 .7 1"
+              name="softbody" dim="3" mass="25">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"
+               selfcollide="none"/>
+      <elasticity young="5e4" damping=".002" poisson=".2"/>
+    </flexcomp>
+    <body>
+      <joint name="hinge" pos="0 0 .5" axis="0 1 0" damping="50"/>
+      <geom type="cylinder" size=".4" fromto="0 -.5 .5 0 .5 .5"
+            density="300"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="cylinder" joint="hinge" gear="1 0 0 0 0 0"
+           ctrlrange="-100 100"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
 PhPhysicsSceneSnapshot makeImportedFlagSnapshot() {
   TempMjcfDirectory source;
   PhScene3d scene;
@@ -452,6 +487,177 @@ float flagSpanRatio(const PhPhysicsSceneSnapshot &snapshot,
           .norm();
   const auto &simulated = writeBack.deformables[0].worldVertices;
   return (simulated[farthestVertex] - simulated[0]).norm() / authoredSpan;
+}
+
+PhPhysicsSceneSnapshot makeImportedFloppySnapshot() {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeFloppyTestScene(source)));
+  return scene.buildPhysicsSnapshot();
+}
+
+float tetrahedralVolume(const PhPhysicsDeformableDesc &deformable,
+                        const std::vector<PhVector3f> &vertices) {
+  float volume = 0.0f;
+  for (size_t i = 0; i + 3 < deformable.elements.size(); i += 4) {
+    const uint32_t a = deformable.elements[i];
+    const uint32_t b = deformable.elements[i + 1];
+    const uint32_t c = deformable.elements[i + 2];
+    const uint32_t d = deformable.elements[i + 3];
+    if (a >= vertices.size() || b >= vertices.size() || c >= vertices.size() ||
+        d >= vertices.size())
+      continue;
+    volume += std::abs((vertices[b] - vertices[a])
+                           .cross(vertices[c] - vertices[a])
+                           .dot(vertices[d] - vertices[a])) /
+              6.0f;
+  }
+  return volume;
+}
+
+template <class Provider>
+void expectImportedFloppySimulates(Provider &provider) {
+  auto snapshot = makeImportedFloppySnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].dimension, 3);
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  snapshot.actuators[0].control = 0.0f;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(),
+            snapshot.deformables[0].vertices.size());
+
+  const auto shapeDifference = [&initial](const PhPhysicsDeformableWriteBack
+                                              &deformable) {
+    double squaredDifference = 0.0;
+    double squaredReference = 0.0;
+    for (size_t i = 0; i < deformable.worldVertices.size(); ++i)
+      for (size_t j = i + 1; j < deformable.worldVertices.size(); ++j) {
+        const double reference = (initial.deformables[0].worldVertices[i] -
+                                  initial.deformables[0].worldVertices[j])
+                                     .norm();
+        const double current =
+            (deformable.worldVertices[i] - deformable.worldVertices[j]).norm();
+        squaredDifference += (current - reference) * (current - reference);
+        squaredReference += reference * reference;
+      }
+    return static_cast<float>(std::sqrt(squaredDifference / squaredReference));
+  };
+  float maximumShapeDifference = 0.0f;
+  float maximumEdgeRatio = 1.0f;
+  float minimumVolumeRatio = 1.0f;
+  int invertedTetrahedra = 0;
+  PhPhysicsWriteBack preContact;
+  for (int i = 0; i < 90; ++i) {
+    physics->syncFromScene(snapshot);
+    physics->step(1.0 / 60.0);
+    PhPhysicsWriteBack sample;
+    physics->writeBack(sample);
+    ASSERT_EQ(sample.deformables.size(), 1u);
+    maximumShapeDifference = std::max(maximumShapeDifference,
+                                      shapeDifference(sample.deformables[0]));
+    const auto &reference = initial.deformables[0].worldVertices;
+    const auto &current = sample.deformables[0].worldVertices;
+    for (size_t e = 0; e + 3 < snapshot.deformables[0].elements.size();
+         e += 4) {
+      const std::array<uint32_t, 4> tetra = {
+          snapshot.deformables[0].elements[e],
+          snapshot.deformables[0].elements[e + 1],
+          snapshot.deformables[0].elements[e + 2],
+          snapshot.deformables[0].elements[e + 3]};
+      const float referenceSixVolume =
+          (reference[tetra[1]] - reference[tetra[0]])
+              .cross(reference[tetra[2]] - reference[tetra[0]])
+              .dot(reference[tetra[3]] - reference[tetra[0]]);
+      const float currentSixVolume =
+          (current[tetra[1]] - current[tetra[0]])
+              .cross(current[tetra[2]] - current[tetra[0]])
+              .dot(current[tetra[3]] - current[tetra[0]]);
+      if (referenceSixVolume * currentSixVolume < 0.0f)
+        ++invertedTetrahedra;
+      if (std::abs(referenceSixVolume) > 1.0e-9f)
+        minimumVolumeRatio =
+            std::min(minimumVolumeRatio,
+                     std::abs(currentSixVolume / referenceSixVolume));
+      const std::array<std::pair<uint32_t, uint32_t>, 6> edges{{
+          {tetra[0], tetra[1]},
+          {tetra[0], tetra[2]},
+          {tetra[0], tetra[3]},
+          {tetra[1], tetra[2]},
+          {tetra[1], tetra[3]},
+          {tetra[2], tetra[3]},
+      }};
+      for (const auto &[a, b] : edges) {
+        const float referenceLength = (reference[b] - reference[a]).norm();
+        if (referenceLength > 1.0e-6f)
+          maximumEdgeRatio =
+              std::max(maximumEdgeRatio,
+                       (current[b] - current[a]).norm() / referenceLength);
+      }
+    }
+    if (i == 11)
+      preContact = sample;
+  }
+  EXPECT_GT(maximumShapeDifference, 0.08f);
+  EXPECT_LT(maximumShapeDifference, 0.5f);
+  EXPECT_LT(maximumEdgeRatio, 1.6f);
+  EXPECT_GT(minimumVolumeRatio, 0.15f);
+  EXPECT_EQ(invertedTetrahedra, 0);
+  PhPhysicsWriteBack moved;
+  physics->writeBack(moved);
+  ASSERT_EQ(preContact.deformables.size(), 1u);
+  ASSERT_EQ(moved.deformables.size(), 1u);
+  ASSERT_EQ(moved.deformables[0].worldVertices.size(),
+            initial.deformables[0].worldVertices.size());
+
+  const auto centerOf = [](const PhPhysicsDeformableWriteBack &deformable) {
+    PhVector3f center = PhVector3f::Zero();
+    for (const auto &vertex : deformable.worldVertices)
+      center += vertex;
+    return center / static_cast<float>(deformable.worldVertices.size());
+  };
+  const PhVector3f initialCenter = centerOf(initial.deformables[0]);
+  const PhVector3f preContactCenter = centerOf(preContact.deformables[0]);
+  const PhVector3f movedCenter = centerOf(moved.deformables[0]);
+  EXPECT_NEAR(preContactCenter.y(), initialCenter.y() - 0.5f * 9.81f * 0.04f,
+              0.03f);
+  EXPECT_LT((preContactCenter - initialCenter)
+                .cwiseProduct({1.0f, 0.0f, 1.0f})
+                .norm(),
+            0.01f);
+
+  const float initialVolume = tetrahedralVolume(
+      snapshot.deformables[0], initial.deformables[0].worldVertices);
+  const float preContactVolume = tetrahedralVolume(
+      snapshot.deformables[0], preContact.deformables[0].worldVertices);
+  const float movedVolume = tetrahedralVolume(
+      snapshot.deformables[0], moved.deformables[0].worldVertices);
+  ASSERT_GT(initialVolume, 0.0f);
+  EXPECT_NEAR(preContactVolume, initialVolume, 0.05f * initialVolume);
+  EXPECT_GT(movedVolume, 0.7f * initialVolume);
+  EXPECT_LT(movedVolume, 1.3f * initialVolume);
+
+  bool allFinite = true;
+  for (const auto &vertex : moved.deformables[0].worldVertices) {
+    allFinite = allFinite && std::isfinite(vertex.x()) &&
+                std::isfinite(vertex.y()) && std::isfinite(vertex.z());
+  }
+  ASSERT_TRUE(allFinite);
+  EXPECT_LT(movedCenter.y(), initialCenter.y() - 0.05f);
+  float maximumSpan = 0.0f;
+  for (size_t i = 0; i < moved.deformables[0].worldVertices.size(); ++i)
+    for (size_t j = i + 1; j < moved.deformables[0].worldVertices.size(); ++j)
+      maximumSpan =
+          std::max(maximumSpan, (moved.deformables[0].worldVertices[i] -
+                                 moved.deformables[0].worldVertices[j])
+                                    .norm());
+  EXPECT_GT(maximumSpan, 1.0f);
 }
 
 PhPhysicsSceneSnapshot makeImportedTrilinearPressSnapshot() {
@@ -2173,6 +2379,90 @@ TEST(PhantomMujocoImportTest, JoltKeepsImportedFlagPinnedAndAppliesWind) {
 TEST(PhantomMujocoImportTest, BulletKeepsImportedFlagPinnedAndAppliesWind) {
   PhBulletProvider provider;
   expectImportedFlagFlaps(provider, 0.001f);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, ImportsAndSimulatesVolumetricFloppyGrid) {
+  TempMjcfDirectory source;
+  const std::string path = writeFloppyTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 3);
+  EXPECT_EQ(native->flex_vertnum[0], 384);
+  EXPECT_GT(native->flex_elemnum[0], 0);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *softbodyNode = findDescendant(root, "softbody");
+  ASSERT_NE(softbodyNode, nullptr);
+  auto *deformable = softbodyNode->getComponent<PhDeformableComponent3d>();
+  auto *mesh = softbodyNode->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ(deformable->getDimension(), 3);
+  EXPECT_EQ(deformable->getVertices().size(), 384u);
+  EXPECT_EQ(deformable->getElements().size() % 4, 0u);
+  EXPECT_NEAR(deformable->getMass(), 25.0f, 1.0e-4f);
+  EXPECT_NEAR(deformable->getYoung(), 5.0e4f, 1.0f);
+  EXPECT_NEAR(deformable->getPoisson(), 0.2f, 1.0e-6f);
+  EXPECT_NEAR(deformable->getElasticDamping(), 0.002f, 1.0e-7f);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto surface =
+      phPhysicsDeformableSurfaceTriangles(snapshot.deformables[0]);
+  ASSERT_FALSE(surface.empty());
+  EXPECT_EQ(surface.size() % 3, 0u);
+  deformable->applyWorldVertices(deformable->getVertices());
+  ASSERT_NE(mesh->getMesh().get(), nullptr);
+  EXPECT_EQ(mesh->getMesh()->getIndexCount(), 2 * surface.size());
+
+  EXPECT_EQ(snapshot.deformables[0].dimension, 3);
+  EXPECT_EQ(snapshot.deformables[0].vertices.size(), 384u);
+  const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+      snapshot.world.settings.get());
+  ASSERT_NE(settings, nullptr);
+  EXPECT_NEAR(settings->getTimestep(), 0.001, 1.0e-9);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  const auto *reloadedSettings = dynamic_cast<const PhMujocoSettingsResource *>(
+      reloadedSnapshot.world.settings.get());
+  ASSERT_NE(reloadedSettings, nullptr);
+  EXPECT_NEAR(reloadedSettings->getTimestep(), 0.001, 1.0e-9);
+  EXPECT_LT(snapshot.bodies.size(), 10u)
+      << "generated volumetric flex particles must not become rigid bodies";
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  EXPECT_EQ(snapshot.joints[0].type, PhPhysicsJointType::Hinge);
+  EXPECT_NEAR(snapshot.joints[0].damping, 50.0f, 1.0e-5f);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  EXPECT_EQ(snapshot.actuators[0].type, PhPhysicsActuatorType::Motor);
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMin, -100.0f, 1.0e-5f);
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMax, 100.0f, 1.0e-5f);
+
+  PhMujocoProvider provider;
+  expectImportedFloppySimulates(provider);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltSimulatesImportedVolumetricFloppyGrid) {
+  PhJoltProvider provider;
+  expectImportedFloppySimulates(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletSimulatesImportedVolumetricFloppyGrid) {
+  PhBulletProvider provider;
+  expectImportedFloppySimulates(provider);
 }
 #endif
 
