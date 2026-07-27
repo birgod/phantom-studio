@@ -15,6 +15,7 @@
 #include "PhPhysicsServer.hpp"
 #include "PhPreviewServer.hpp"
 #include "PhPropertyEditSession.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhReflectionRpc.hpp"
 #include "PhRemoveGraphNodeCommand.hpp"
 #include "PhScene.hpp"
@@ -22,6 +23,7 @@
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -772,6 +774,139 @@ const PhAsset *resolveAssetArg(const std::string &ref, PhAsset &synthetic) {
   return &synthetic;
 }
 } // namespace
+
+namespace {
+
+PhSettingsServer *settingsServer() {
+  auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  if (!server)
+    throw std::runtime_error("settings server unavailable");
+  return server;
+}
+
+// A section by reflected type name, e.g. "PhGpuSettings".
+PhTypeInfo *settingsSection(const PhToolCatalog::Json &args) {
+  const std::string name = args.value("section", std::string{});
+  if (name.empty())
+    throw std::runtime_error("section is required");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+  if (!type || !settingsServer()->getSection(type))
+    throw std::runtime_error("no such settings section: " + name);
+  return type;
+}
+
+bool isSecret(const PhPropertyInfo *property) {
+  return property && property->metaBool(PhMeta::Secret);
+}
+
+} // namespace
+
+void PhToolCatalog::installSettingsTools() {
+  add({"settings_list",
+       "List the settings sections. Each reports its storage scope (Project = "
+       "committed with the project, User = personal to this machine) and its "
+       "domain (Runtime = honoured by the engine, Editor = by the GUI only).",
+       Json{{"type", "object"}, {"properties", Json::object()}},
+       [](const Json &) -> Json {
+         Json sections = Json::array();
+         for (PhTypeInfo *type : settingsServer()->getSections()) {
+           Json properties = Json::array();
+           for (const auto &property : type->getProperties())
+             properties.push_back(
+                 {{"name", property.getName()},
+                  {"type", property.getType() ? property.getType()->getName()
+                                              : std::string{}},
+                  {"readonly", property.isReadOnly()},
+                  {"secret", isSecret(&property)}});
+           sections.push_back(
+               {{"section", type->getName()},
+                {"scope", std::string(phSettingsScopeName(
+                              PhSettingsServer::scopeOf(type)))},
+                {"domain", std::string(phSettingsDomainName(
+                               PhSettingsServer::domainOf(type)))},
+                {"description", type->metaString(PhMeta::Description)},
+                {"properties", properties}});
+         }
+         return sections;
+       }});
+
+  add({"settings_get",
+       "Read a settings section's values. A property marked secret reports "
+       "whether it is set, never what it is set to.",
+       [] {
+         Json schema{{"type", "object"},
+                     {"properties",
+                      {{"section", {{"type", "string"}}},
+                       {"property", {{"type", "string"}}}}},
+                     {"required", Json::array({"section"})}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         PhTypeInfo *type = settingsSection(args);
+         void *section = settingsServer()->getSection(type);
+         const std::string one = args.value("property", std::string{});
+
+         Json values = Json::object();
+         for (const auto &property : type->getProperties()) {
+           if (!one.empty() && property.getName() != one)
+             continue;
+           // A credential never leaves the process. Whether one is configured
+           // is still useful ("is the API key set?") and gives nothing away.
+           if (isSecret(&property)) {
+             const PhVariant value = property.getValue(section);
+             values[property.getName()] =
+                 value.isString() && !value.toString().empty() ? "<set>"
+                                                               : "<unset>";
+             continue;
+           }
+           values[property.getName()] =
+               PhReflectionRpc::toJson(property.getValue(section));
+         }
+         if (!one.empty() && values.empty())
+           throw std::runtime_error("no such property: " + one);
+         return values;
+       }});
+
+  add({"settings_set",
+       "Change a setting. Applies at once and is written to the file its scope "
+       "owns. Refuses secrets: a credential is set by the person who owns it.",
+       [] {
+         Json schema{
+             {"type", "object"},
+             {"properties",
+              {{"section", {{"type", "string"}}},
+               {"property", {{"type", "string"}}},
+               {"value", Json::object()}}},
+             {"required", Json::array({"section", "property", "value"})}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         PhTypeInfo *type = settingsSection(args);
+         const std::string name = args.value("property", std::string{});
+         PhPropertyInfo *property = type->getProperty(name);
+         if (!property)
+           throw std::runtime_error("no such property: " + name);
+         if (property->isReadOnly())
+           throw std::runtime_error("property is read-only: " + name);
+         // Writing is refused as well as reading: an agent that could set a
+         // token could point the editor at a host of its choosing.
+         if (isSecret(property))
+           throw std::runtime_error("property is a secret and cannot be set "
+                                    "through a tool: " +
+                                    name);
+
+         auto *server = settingsServer();
+         if (!server->setValue(type, name,
+                               PhReflectionRpc::fromJson(args.at("value"))))
+           throw std::runtime_error("could not set property: " + name);
+         server->saveScope(PhSettingsServer::scopeOf(type));
+
+         return Json{{"section", type->getName()},
+                     {"property", name},
+                     {"value", PhReflectionRpc::toJson(property->getValue(
+                                   server->getSection(type)))}};
+       }});
+}
 
 void PhToolCatalog::installAssetTools() {
   add({"asset_list",

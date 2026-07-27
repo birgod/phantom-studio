@@ -1,6 +1,8 @@
 #include "PhLlamaProvider.hpp"
+#include "PhLlamaSettings.hpp"
 #include <PhAiTypes.hpp>
 #include <PhLog.hpp>
+#include <PhSettingsServer.hpp>
 #include <chat.h>
 #include <cmath>
 #include <cstdlib>
@@ -33,6 +35,10 @@ const char *roleName(PhAiRole role) {
 std::string resolveModelPath(const std::string &requestModel) {
   if (!requestModel.empty() && std::filesystem::exists(requestModel))
     return requestModel;
+  // The setting first, the environment second (which is what CI supplies).
+  if (const auto *settings = PhSettingsServer::section<PhLlamaSettings>();
+      settings && !settings->modelPath.empty())
+    return settings->modelPath;
   if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"))
     return env;
   return {};
@@ -146,8 +152,8 @@ struct PhLlamaProvider::Impl {
     return true;
   }
 
-  // Lazily create a second context in embedding mode (mean pooling), sharing the
-  // loaded model.
+  // Lazily create a second context in embedding mode (mean pooling), sharing
+  // the loaded model.
   bool ensureEmbedContext() {
     if (embCtx)
       return true;
@@ -193,6 +199,10 @@ PhLlamaProvider::PhLlamaProvider() : _impl(std::make_unique<Impl>()) {}
 PhLlamaProvider::~PhLlamaProvider() = default;
 
 std::string PhLlamaProvider::defaultModel() const {
+  // The setting first, the environment second (which is what CI supplies).
+  if (const auto *settings = PhSettingsServer::section<PhLlamaSettings>();
+      settings && !settings->modelPath.empty())
+    return settings->modelPath;
   if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"))
     return env;
   return {};
@@ -215,7 +225,8 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   const std::string path = resolveModelPath(request.model);
   if (path.empty()) {
     response.errorMessage =
-        "No GGUF model (set PHANTOM_LLAMA_MODEL or request.model)";
+        "No GGUF model: set one in settings, in PHANTOM_LLAMA_MODEL, or "
+        "in request.model";
     return response;
   }
 
@@ -235,9 +246,10 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   const std::string &prompt = params.prompt;
 
   // Tokenize (size probe, then fill).
-  int32_t needed = -llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(),
-                                   nullptr, 0, /*add_special=*/true,
-                                   /*parse_special=*/true);
+  int32_t needed =
+      -llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(), nullptr, 0,
+                      /*add_special=*/true,
+                      /*parse_special=*/true);
   if (needed <= 0) {
     response.errorMessage = "Tokenization failed";
     return response;
@@ -279,7 +291,8 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
       break;
 
     char piece[256];
-    int32_t pn = llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, false);
+    int32_t pn =
+        llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, false);
     if (pn > 0) {
       text.append(piece, pn);
       if (onToken)
@@ -310,20 +323,22 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
     common_chat_syntax syntax;
     syntax.format = params.format;
     syntax.parse_tool_calls = true;
-    common_chat_msg parsed = common_chat_parse(text, /*is_partial=*/false, syntax);
+    common_chat_msg parsed =
+        common_chat_parse(text, /*is_partial=*/false, syntax);
 
     if (!parsed.tool_calls.empty()) {
       response.message.content = parsed.content;
       nlohmann::json calls = nlohmann::json::array();
       int i = 0;
       for (const auto &tc : parsed.tool_calls) {
-        nlohmann::json args =
-            nlohmann::json::parse(tc.arguments, nullptr, /*allow_exceptions=*/false);
+        nlohmann::json args = nlohmann::json::parse(tc.arguments, nullptr,
+                                                    /*allow_exceptions=*/false);
         if (args.is_discarded())
           args = tc.arguments;
-        calls.push_back({{"id", tc.id.empty() ? "call_" + std::to_string(i) : tc.id},
-                         {"name", tc.name},
-                         {"arguments", args}});
+        calls.push_back(
+            {{"id", tc.id.empty() ? "call_" + std::to_string(i) : tc.id},
+             {"name", tc.name},
+             {"arguments", args}});
         ++i;
       }
       response.message.toolCalls = std::move(calls);
@@ -331,7 +346,8 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
       response.message.content = parsed.content.empty() ? text : parsed.content;
     }
   } catch (const std::exception &e) {
-    PH_LOG_WARN("Llama: output parse failed ({}), returning raw text", e.what());
+    PH_LOG_WARN("Llama: output parse failed ({}), returning raw text",
+                e.what());
     response.message.content = text;
   }
   return response;
@@ -360,7 +376,8 @@ std::vector<float> PhLlamaProvider::embed(const std::string &text) {
                  (int32_t)tokens.size(), true, true);
 
   llama_memory_clear(llama_get_memory(ctx), true);
-  llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t)tokens.size());
+  llama_batch batch =
+      llama_batch_get_one(tokens.data(), (int32_t)tokens.size());
   if (llama_decode(ctx, batch) != 0) {
     PH_LOG_ERROR("Llama: embedding decode failed");
     return {};

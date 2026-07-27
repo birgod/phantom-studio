@@ -50,6 +50,14 @@ public:
   // PhSceneServer and the readonly per-scene object directory snapshot.
   void installSceneTools();
 
+  // Register the settings tools (settings_list, settings_get, settings_set).
+  //
+  // Settings need their own tools rather than riding on object_get/object_set:
+  // a section is not a PhObject and is deliberately absent from the object
+  // registry, precisely because a section can hold a credential. These tools
+  // are the only way in, and they withhold any property marked PhMeta::Secret.
+  void installSettingsTools();
+
   // Register the asset tools: asset_list (enumerate project assets) and
   // asset_thumbnail (render an asset preview and return it as an MCP image
   // content block, so an AI can *see* the asset). GPU-backed thumbnails run on

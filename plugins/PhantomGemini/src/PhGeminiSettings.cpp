@@ -1,0 +1,19 @@
+#include "PhGeminiSettings.hpp"
+#include <PhReflection.hpp>
+
+PH_REGISTRATION {
+  PhType<PhGeminiSettings>("PhGeminiSettings")
+      .module("Gemini")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .type_meta(PhMeta::Category, "AI")
+      .property("apiKey", &PhGeminiSettings::apiKey)
+      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Description,
+            "Google AI API key. Falls back to GEMINI_API_KEY, then "
+            "GOOGLE_API_KEY, when empty.")
+      .property("model", &PhGeminiSettings::model)
+      .meta(PhMeta::Description, "Model to use when a request names none.");
+}

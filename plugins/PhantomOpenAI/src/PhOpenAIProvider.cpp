@@ -1,7 +1,9 @@
 #include "PhOpenAIProvider.hpp"
+#include "PhOpenAISettings.hpp"
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
+#include <PhSettingsServer.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
@@ -9,6 +11,23 @@
 
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";
+
+// The setting first, the environment second. A key in the environment is how
+// CI and headless runs supply one without a settings file to write to.
+std::string openAiKey() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->apiKey.empty())
+    return settings->apiKey;
+  const char *env = std::getenv("OPENAI_API_KEY");
+  return env ? env : std::string{};
+}
+
+std::string configuredModel() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->model.empty())
+    return settings->model;
+  return kDefaultModel;
+}
 constexpr const char *kEmbeddingModel = "text-embedding-3-small";
 
 using Json = nlohmann::json;
@@ -68,9 +87,9 @@ Json buildInput(const PhAiRequest &request, std::string &instructions) {
       if (!m.content.empty())
         content.push_back({{"type", "input_text"}, {"text", m.content}});
       for (const auto &img : m.images)
-        content.push_back({{"type", "input_image"},
-                           {"image_url", "data:" + img.mimeType + ";base64," +
-                                             img.base64}});
+        content.push_back(
+            {{"type", "input_image"},
+             {"image_url", "data:" + img.mimeType + ";base64," + img.base64}});
       input.push_back({{"role", roleName(m.role)}, {"content", content}});
     } else {
       input.push_back({{"role", roleName(m.role)}, {"content", m.content}});
@@ -181,12 +200,12 @@ std::vector<std::string> readCodexAppServerModels(const std::string &program) {
 }
 } // namespace
 
-std::string PhOpenAIProvider::defaultModel() const { return kDefaultModel; }
+std::string PhOpenAIProvider::defaultModel() const { return configuredModel(); }
 
 std::vector<std::string> PhOpenAIProvider::modelNames() const {
-  const char *key = std::getenv("OPENAI_API_KEY");
-  if (!key || !*key)
-    return {kDefaultModel};
+  const std::string key = openAiKey();
+  if (key.empty())
+    return {configuredModel()};
 
   PhHttpClient client("https://api.openai.com");
   client.setConnectionTimeout(5);
@@ -212,15 +231,16 @@ std::vector<std::string> PhOpenAIProvider::modelNames() const {
 PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
 
-  const char *key = std::getenv("OPENAI_API_KEY");
-  if (!key || !*key) {
-    out.errorMessage = "OPENAI_API_KEY not set";
+  const std::string key = openAiKey();
+  if (key.empty()) {
+    out.errorMessage = "No OpenAI API key: set it in settings, or in the "
+                       "OPENAI_API_KEY environment variable";
     return out;
   }
 
   std::string instructions;
   Json body;
-  body["model"] = request.model.empty() ? kDefaultModel : request.model;
+  body["model"] = request.model.empty() ? configuredModel() : request.model;
   body["input"] = buildInput(request, instructions);
   if (!instructions.empty())
     body["instructions"] = instructions;
@@ -266,8 +286,8 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
 }
 
 std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
-  const char *key = std::getenv("OPENAI_API_KEY");
-  if (!key || !*key)
+  const std::string key = openAiKey();
+  if (key.empty())
     return {};
 
   Json body;

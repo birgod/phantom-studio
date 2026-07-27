@@ -1,7 +1,9 @@
 #include "PhGeminiProvider.hpp"
+#include "PhGeminiSettings.hpp"
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhString.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
@@ -13,10 +15,23 @@ constexpr const char *kEmbeddingModel = "text-embedding-004";
 
 using Json = nlohmann::json;
 
-const char *geminiKey() {
+// The setting first, the environment second. A key in the environment is how
+// CI and headless runs supply one without a settings file to write to.
+std::string geminiKey() {
+  if (const auto *settings = PhSettingsServer::section<PhGeminiSettings>();
+      settings && !settings->apiKey.empty())
+    return settings->apiKey;
   if (const char *key = std::getenv("GEMINI_API_KEY"); key && *key)
     return key;
-  return std::getenv("GOOGLE_API_KEY");
+  const char *fallback = std::getenv("GOOGLE_API_KEY");
+  return fallback ? fallback : std::string{};
+}
+
+std::string geminiModel(const char *whenUnset) {
+  if (const auto *settings = PhSettingsServer::section<PhGeminiSettings>();
+      settings && !settings->model.empty())
+    return settings->model;
+  return whenUnset;
 }
 
 Json buildTools(const PhAiRequest &request) {
@@ -167,9 +182,10 @@ std::vector<std::string> PhGeminiProvider::modelNames() const {
 PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
 
-  const char *key = geminiKey();
-  if (!key || !*key) {
-    out.errorMessage = "GEMINI_API_KEY or GOOGLE_API_KEY not set";
+  const std::string key = geminiKey();
+  if (key.empty()) {
+    out.errorMessage = "No Google AI API key: set it in settings, or in the "
+                       "GEMINI_API_KEY / GOOGLE_API_KEY environment variables";
     return out;
   }
 
@@ -180,7 +196,7 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
 
   Json body;
   body["model"] = request.model.empty() ? kDefaultModel : request.model;
-  body["input"] = hasFunctionResults ? input
+  body["input"] = hasFunctionResults   ? input
                   : hasImages(request) ? buildMultimodalInput(request)
                                        : textInputFromHistory(request);
   if (hasFunctionResults)
@@ -233,8 +249,8 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
 }
 
 std::vector<float> PhGeminiProvider::embed(const std::string &text) {
-  const char *key = geminiKey();
-  if (!key || !*key)
+  const std::string key = geminiKey();
+  if (key.empty())
     return {};
 
   Json body;

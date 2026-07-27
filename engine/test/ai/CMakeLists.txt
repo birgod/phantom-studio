@@ -114,3 +114,15 @@ set_target_properties(PhVisionNodeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhVisionNodeTest)
+
+add_executable(PhSettingsToolsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSettingsToolsTest.cpp)
+
+target_link_libraries(PhSettingsToolsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSettingsToolsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSettingsToolsTest)
