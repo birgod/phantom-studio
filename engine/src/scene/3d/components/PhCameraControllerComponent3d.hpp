@@ -17,7 +17,7 @@
 //
 // Press events are never consumed (return false) so other components can
 // also react. Move events are consumed only while actively dragging.
-// Event priority vs. PhGizmoComponent3d is handled by PhScene3d's
+// Event priority vs. PhTransformGizmoComponent3d is handled by PhScene3d's
 // priority handler mechanism — the gizmo is registered there and runs
 // before the normal tree traversal that reaches this component.
 class PH_API PhCameraControllerComponent3d : public PhComponent3d {

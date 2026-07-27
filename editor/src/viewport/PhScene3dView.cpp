@@ -231,13 +231,13 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
 
   if (!_selectedObjectId.empty() && _hasScene3d) {
     if (!_gizmoComponent)
-      _gizmoComponent = std::make_shared<PhGizmoComponent3d>();
+      _gizmoComponent = std::make_shared<PhTransformGizmoComponent3d>();
     auto gizmo = _gizmoComponent;
     const std::string selectedId = _selectedObjectId;
     const std::string cameraNodeId = _cameraNodeId;
     const uint32_t viewportWidth = static_cast<uint32_t>(width());
     const uint32_t viewportHeight = static_cast<uint32_t>(height());
-    const auto mode = static_cast<GizmoMode>(_gizmoMode);
+    const auto mode = static_cast<PhTransformGizmoMode>(_gizmoMode);
     runSceneTask([gizmo, selectedId, cameraNodeId, viewportWidth,
                   viewportHeight, mode](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene3D)
@@ -285,7 +285,7 @@ void PhScene3dView::setGizmoMode(int mode) {
   if (_gizmoMode == mode)
     return;
   _gizmoMode = mode;
-  auto m = static_cast<GizmoMode>(mode);
+  auto m = static_cast<PhTransformGizmoMode>(mode);
   auto gizmo = _gizmoComponent;
   postSceneTask([gizmo, m](PhScene &) {
     if (gizmo)

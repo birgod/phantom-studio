@@ -1,4 +1,4 @@
-#include "PhGizmoComponent2d.hpp"
+#include "PhTransformGizmoComponent2d.hpp"
 #include "PhCanvasComponent2d.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
@@ -78,15 +78,15 @@ static PhCursorShape resizeCursorForCorner(const PhVector2f &corner,
 // ---------------------------------------------------------------------------
 enum class DragMode2d { None, Move, Rotate, Resize };
 
-struct PhGizmoComponent2d::Impl {
+struct PhTransformGizmoComponent2d::Impl {
   // Draw order: stripes (out-of-canvas) → outline → handles on top.
   PhGpuPrimitiveBatch stripeBatch;
   PhGpuPrimitiveBatch outlineBatch;
   PhGpuPrimitiveBatch handleBatch;
 
   DragMode2d dragMode = DragMode2d::None;
-  GizmoHandle2d resizeHandle = GizmoHandle2d::None;
-  GizmoHandle2d highlightHandle = GizmoHandle2d::None;
+  PhTransformGizmoHandle2d resizeHandle = PhTransformGizmoHandle2d::None;
+  PhTransformGizmoHandle2d highlightHandle = PhTransformGizmoHandle2d::None;
 
   // Move
   PhVector2f moveDragStartLocal;
@@ -104,66 +104,70 @@ struct PhGizmoComponent2d::Impl {
   float resizeDragStartRot = 0.0f;
 };
 
-PhGizmoComponent2d::PhGizmoComponent2d() : _impl(std::make_unique<Impl>()) {
+PhTransformGizmoComponent2d::PhTransformGizmoComponent2d()
+    : _impl(std::make_unique<Impl>()) {
   setFlag(PhComponentFlag::EditorOnly);
 }
-PhGizmoComponent2d::~PhGizmoComponent2d() = default;
+PhTransformGizmoComponent2d::~PhTransformGizmoComponent2d() = default;
 
-bool PhGizmoComponent2d::isDragging() const {
+bool PhTransformGizmoComponent2d::isDragging() const {
   return _impl->dragMode != DragMode2d::None;
 }
-GizmoHandle2d PhGizmoComponent2d::getHighlightHandle() const {
+PhTransformGizmoHandle2d
+PhTransformGizmoComponent2d::getHighlightHandle() const {
   return _impl->highlightHandle;
 }
 
-PhCursorShape PhGizmoComponent2d::desiredCursor() const {
+PhCursorShape PhTransformGizmoComponent2d::desiredCursor() const {
   const auto handles = computeHandlesViewport();
   switch (_impl->highlightHandle) {
-  case GizmoHandle2d::RotateHandle:
+  case PhTransformGizmoHandle2d::RotateHandle:
     return PhCursorShape::Rotate;
-  case GizmoHandle2d::TL:
+  case PhTransformGizmoHandle2d::TL:
     return resizeCursorForCorner(handles.tl, handles.tc, handles.ml,
                                  PhCursorShape::ResizeNESW);
-  case GizmoHandle2d::BR:
+  case PhTransformGizmoHandle2d::BR:
     return resizeCursorForCorner(handles.br, handles.bc, handles.mr,
                                  PhCursorShape::ResizeNESW);
-  case GizmoHandle2d::TR:
+  case PhTransformGizmoHandle2d::TR:
     return resizeCursorForCorner(handles.tr, handles.tc, handles.mr,
                                  PhCursorShape::ResizeNWSE);
-  case GizmoHandle2d::BL:
+  case PhTransformGizmoHandle2d::BL:
     return resizeCursorForCorner(handles.bl, handles.bc, handles.ml,
                                  PhCursorShape::ResizeNWSE);
-  case GizmoHandle2d::TC:
-  case GizmoHandle2d::BC:
+  case PhTransformGizmoHandle2d::TC:
+  case PhTransformGizmoHandle2d::BC:
     return resizeCursorForDirection(handles.tc, handles.bc,
                                     PhCursorShape::ResizeV);
-  case GizmoHandle2d::ML:
-  case GizmoHandle2d::MR:
+  case PhTransformGizmoHandle2d::ML:
+  case PhTransformGizmoHandle2d::MR:
     return resizeCursorForDirection(handles.ml, handles.mr,
                                     PhCursorShape::ResizeH);
-  case GizmoHandle2d::Body:
+  case PhTransformGizmoHandle2d::Body:
     return PhCursorShape::Move;
   default:
     return PhCursorShape::Default;
   }
 }
 
-void PhGizmoComponent2d::onStart() {}
-void PhGizmoComponent2d::onStop() { invalidateGpu(); }
+void PhTransformGizmoComponent2d::onStart() {}
+void PhTransformGizmoComponent2d::onStop() { invalidateGpu(); }
 
 // ---------------------------------------------------------------------------
 // Coordinate helpers
 // ---------------------------------------------------------------------------
 // "Canvas space" here is the scene world frame (== the parent frame of a node
 // parented to the scene root).
-PhVector2f PhGizmoComponent2d::viewportToCanvas(float vpX, float vpY) const {
+PhVector2f PhTransformGizmoComponent2d::viewportToCanvas(float vpX,
+                                                         float vpY) const {
   auto *s = static_cast<PhScene2d *>(getNode()->getScene());
   if (!s)
     return {};
   return s->viewportToWorld(vpX, vpY);
 }
 
-PhVector2f PhGizmoComponent2d::canvasToViewport(float cx, float cy) const {
+PhVector2f PhTransformGizmoComponent2d::canvasToViewport(float cx,
+                                                         float cy) const {
   auto *s = static_cast<PhScene2d *>(getNode()->getScene());
   if (!s)
     return {};
@@ -176,8 +180,8 @@ PhVector2f PhGizmoComponent2d::canvasToViewport(float cx, float cy) const {
   return {vx, vy};
 }
 
-PhVector2f PhGizmoComponent2d::rotateLocal(float lx, float ly,
-                                           float deg) const {
+PhVector2f PhTransformGizmoComponent2d::rotateLocal(float lx, float ly,
+                                                    float deg) const {
   float rad = deg * std::numbers::pi_v<float> / 180.0f;
   float c = std::cos(rad), s = std::sin(rad);
   return {lx * c - ly * s, lx * s + ly * c};
@@ -193,7 +197,8 @@ static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
           m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
 }
 
-std::optional<PhRectf> PhGizmoComponent2d::containingCanvasBounds() const {
+std::optional<PhRectf>
+PhTransformGizmoComponent2d::containingCanvasBounds() const {
   for (auto *n = getNode() ? getNode()->getParent() : nullptr; n;
        n = n->getParent()) {
     if (n->getComponent<PhCanvasComponent2d>())
@@ -202,25 +207,29 @@ std::optional<PhRectf> PhGizmoComponent2d::containingCanvasBounds() const {
   return std::nullopt;
 }
 
-PhMatrix4f PhGizmoComponent2d::parentWorldMatrix() const {
+PhMatrix4f PhTransformGizmoComponent2d::parentWorldMatrix() const {
   auto *node = getNode();
   auto *parent = node ? node->getParent() : nullptr;
   return parent ? parent->getWorldMatrix() : PhMatrix4f::Identity();
 }
 
-PhVector2f PhGizmoComponent2d::localToCanvas(const PhVector2f &p) const {
+PhVector2f
+PhTransformGizmoComponent2d::localToCanvas(const PhVector2f &p) const {
   return transformPoint2d(parentWorldMatrix(), p);
 }
 
-PhVector2f PhGizmoComponent2d::canvasToLocal(const PhVector2f &p) const {
+PhVector2f
+PhTransformGizmoComponent2d::canvasToLocal(const PhVector2f &p) const {
   return transformPoint2d(parentWorldMatrix().inverse(), p);
 }
 
-PhVector2f PhGizmoComponent2d::viewportToLocal(float vpX, float vpY) const {
+PhVector2f PhTransformGizmoComponent2d::viewportToLocal(float vpX,
+                                                        float vpY) const {
   return canvasToLocal(viewportToCanvas(vpX, vpY));
 }
 
-PhVector2f PhGizmoComponent2d::localToViewport(const PhVector2f &p) const {
+PhVector2f
+PhTransformGizmoComponent2d::localToViewport(const PhVector2f &p) const {
   auto c = localToCanvas(p);
   return canvasToViewport(c.x(), c.y());
 }
@@ -228,8 +237,8 @@ PhVector2f PhGizmoComponent2d::localToViewport(const PhVector2f &p) const {
 // ---------------------------------------------------------------------------
 // Handle positions
 // ---------------------------------------------------------------------------
-PhGizmoComponent2d::HandlePositions
-PhGizmoComponent2d::computeHandlesLocal() const {
+PhTransformGizmoComponent2d::HandlePositions
+PhTransformGizmoComponent2d::computeHandlesLocal() const {
   HandlePositions h;
   auto *node = getNode();
   if (!node)
@@ -269,8 +278,8 @@ PhGizmoComponent2d::computeHandlesLocal() const {
   return h;
 }
 
-PhGizmoComponent2d::HandlePositions
-PhGizmoComponent2d::computeHandlesViewport() const {
+PhTransformGizmoComponent2d::HandlePositions
+PhTransformGizmoComponent2d::computeHandlesViewport() const {
   auto hc = computeHandlesLocal();
   if (!hc.valid)
     return {};
@@ -289,52 +298,52 @@ PhGizmoComponent2d::computeHandlesViewport() const {
   return hv;
 }
 
-bool PhGizmoComponent2d::hitHandle(const PhVector2f &vp,
-                                   const PhVector2f &h) const {
+bool PhTransformGizmoComponent2d::hitHandle(const PhVector2f &vp,
+                                            const PhVector2f &h) const {
   float dx = vp.x() - h.x(), dy = vp.y() - h.y();
   return std::sqrt(dx * dx + dy * dy) <= kHitRadius;
 }
 
-GizmoHandle2d
-PhGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const {
+PhTransformGizmoHandle2d
+PhTransformGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const {
   auto *node = getNode();
   if (!node)
-    return GizmoHandle2d::None;
+    return PhTransformGizmoHandle2d::None;
 
   auto hv = computeHandlesViewport();
   if (!hv.valid)
-    return GizmoHandle2d::None;
+    return PhTransformGizmoHandle2d::None;
 
   if (hitHandle(vpMouse, hv.rot))
-    return GizmoHandle2d::RotateHandle;
+    return PhTransformGizmoHandle2d::RotateHandle;
   if (hitHandle(vpMouse, hv.tl))
-    return GizmoHandle2d::TL;
+    return PhTransformGizmoHandle2d::TL;
   if (hitHandle(vpMouse, hv.tr))
-    return GizmoHandle2d::TR;
+    return PhTransformGizmoHandle2d::TR;
   if (hitHandle(vpMouse, hv.bl))
-    return GizmoHandle2d::BL;
+    return PhTransformGizmoHandle2d::BL;
   if (hitHandle(vpMouse, hv.br))
-    return GizmoHandle2d::BR;
+    return PhTransformGizmoHandle2d::BR;
   if (hitHandle(vpMouse, hv.tc))
-    return GizmoHandle2d::TC;
+    return PhTransformGizmoHandle2d::TC;
   if (hitHandle(vpMouse, hv.bc))
-    return GizmoHandle2d::BC;
+    return PhTransformGizmoHandle2d::BC;
   if (hitHandle(vpMouse, hv.ml))
-    return GizmoHandle2d::ML;
+    return PhTransformGizmoHandle2d::ML;
   if (hitHandle(vpMouse, hv.mr))
-    return GizmoHandle2d::MR;
+    return PhTransformGizmoHandle2d::MR;
 
   // Body hit test
   if (node->containsPoint(viewportToCanvas(vpMouse.x(), vpMouse.y())))
-    return GizmoHandle2d::Body;
+    return PhTransformGizmoHandle2d::Body;
 
-  return GizmoHandle2d::None;
+  return PhTransformGizmoHandle2d::None;
 }
 
 // ---------------------------------------------------------------------------
 // Event handling
 // ---------------------------------------------------------------------------
-bool PhGizmoComponent2d::onEvent(const PhEvent &event) {
+bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
   // A locked node cannot be transformed via the gizmo.
   if (auto *node = getNode(); node && node->isLockedInHierarchy())
     return false;
@@ -345,7 +354,7 @@ bool PhGizmoComponent2d::onEvent(const PhEvent &event) {
   return false;
 }
 
-bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
+bool PhTransformGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
   auto *node = getNode();
@@ -354,17 +363,17 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
     PhVector2f vp{e.x, e.y};
-    GizmoHandle2d hit = hitTestGizmo(vp);
-    if (hit == GizmoHandle2d::None)
+    PhTransformGizmoHandle2d hit = hitTestGizmo(vp);
+    if (hit == PhTransformGizmoHandle2d::None)
       return false;
     // Shift+left-drag on the body pans the view (canvas controller)
-    if (hit == GizmoHandle2d::Body && (e.modifiers & PhModShift))
+    if (hit == PhTransformGizmoHandle2d::Body && (e.modifiers & PhModShift))
       return false;
 
     // A body press only moves this node when it is the topmost one under the
     // cursor. If another node is drawn in front here, don't consume the press
     // so the editor can reselect that front layer (handles still win above).
-    if (hit == GizmoHandle2d::Body) {
+    if (hit == PhTransformGizmoHandle2d::Body) {
       auto *scene = static_cast<PhScene2d *>(node->getScene());
       if (scene && scene->pickNode(viewportToCanvas(e.x, e.y),
                                    static_cast<uint32_t>(
@@ -374,7 +383,7 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 
     auto local = viewportToLocal(e.x, e.y);
 
-    if (hit == GizmoHandle2d::RotateHandle) {
+    if (hit == PhTransformGizmoHandle2d::RotateHandle) {
       _impl->dragMode = DragMode2d::Rotate;
       _impl->rotatePivotLocal = {node->position().x(), node->position().y()};
       float dx = local.x() - _impl->rotatePivotLocal.x();
@@ -385,7 +394,7 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
       return true;
     }
 
-    if (hit == GizmoHandle2d::Body) {
+    if (hit == PhTransformGizmoHandle2d::Body) {
       _impl->dragMode = DragMode2d::Move;
       _impl->moveDragStartLocal = local;
       _impl->moveDragStartPos = node->position();
@@ -407,35 +416,35 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 
     float fixLx = 0, fixLy = 0;
     switch (hit) {
-    case GizmoHandle2d::TL:
+    case PhTransformGizmoHandle2d::TL:
       fixLx = (1 - piv.x()) * ex;
       fixLy = (1 - piv.y()) * ey;
       break;
-    case GizmoHandle2d::TR:
+    case PhTransformGizmoHandle2d::TR:
       fixLx = -piv.x() * ex;
       fixLy = (1 - piv.y()) * ey;
       break;
-    case GizmoHandle2d::BL:
+    case PhTransformGizmoHandle2d::BL:
       fixLx = (1 - piv.x()) * ex;
       fixLy = -piv.y() * ey;
       break;
-    case GizmoHandle2d::BR:
+    case PhTransformGizmoHandle2d::BR:
       fixLx = -piv.x() * ex;
       fixLy = -piv.y() * ey;
       break;
-    case GizmoHandle2d::TC:
+    case PhTransformGizmoHandle2d::TC:
       fixLx = 0;
       fixLy = (1 - piv.y()) * ey;
       break;
-    case GizmoHandle2d::BC:
+    case PhTransformGizmoHandle2d::BC:
       fixLx = 0;
       fixLy = -piv.y() * ey;
       break;
-    case GizmoHandle2d::ML:
+    case PhTransformGizmoHandle2d::ML:
       fixLx = (1 - piv.x()) * ex;
       fixLy = 0;
       break;
-    case GizmoHandle2d::MR:
+    case PhTransformGizmoHandle2d::MR:
       fixLx = -piv.x() * ex;
       fixLy = 0;
       break;
@@ -497,13 +506,13 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
       break;
     }
     _impl->dragMode = DragMode2d::None;
-    _impl->resizeHandle = GizmoHandle2d::None;
+    _impl->resizeHandle = PhTransformGizmoHandle2d::None;
     return true;
   }
   return false;
 }
 
-bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
+bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   if (_impl->dragMode == DragMode2d::None) {
     _impl->highlightHandle = hitTestGizmo({e.x, e.y});
     return false;
@@ -572,7 +581,7 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
 }
 
 // Snap the node's world-space bounding box to the containing canvas edges.
-void PhGizmoComponent2d::snapMoveToCanvasEdges() {
+void PhTransformGizmoComponent2d::snapMoveToCanvasEdges() {
   auto *node = getNode();
   auto *s = static_cast<PhScene2d *>(node->getScene());
   if (!s)
@@ -609,7 +618,8 @@ void PhGizmoComponent2d::snapMoveToCanvasEdges() {
                      node->position().y() + inv(1, 0) * dx + inv(1, 1) * dy});
 }
 
-void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
+void PhTransformGizmoComponent2d::applyResize(float mx, float my,
+                                              bool keepAspect) {
   auto *node = getNode();
   if (!node)
     return;
@@ -626,45 +636,45 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
   const auto &piv = node->pivot();
   float newEx = 0, newEy = 0;
   switch (_impl->resizeHandle) {
-  case GizmoHandle2d::BR:
+  case PhTransformGizmoHandle2d::BR:
     newEx = localW;
     newEy = localH;
     break;
-  case GizmoHandle2d::TL:
+  case PhTransformGizmoHandle2d::TL:
     newEx = -localW;
     newEy = -localH;
     break;
-  case GizmoHandle2d::TR:
+  case PhTransformGizmoHandle2d::TR:
     newEx = localW;
     newEy = -localH;
     break;
-  case GizmoHandle2d::BL:
+  case PhTransformGizmoHandle2d::BL:
     newEx = -localW;
     newEy = localH;
     break;
-  case GizmoHandle2d::TC:
+  case PhTransformGizmoHandle2d::TC:
     newEx = _impl->resizeDragStartSize.x() * sc.x();
     newEy = -localH;
     break;
-  case GizmoHandle2d::BC:
+  case PhTransformGizmoHandle2d::BC:
     newEx = _impl->resizeDragStartSize.x() * sc.x();
     newEy = localH;
     break;
-  case GizmoHandle2d::ML:
+  case PhTransformGizmoHandle2d::ML:
     newEx = -localW;
     newEy = _impl->resizeDragStartSize.y() * sc.y();
     break;
-  case GizmoHandle2d::MR:
+  case PhTransformGizmoHandle2d::MR:
     newEx = localW;
     newEy = _impl->resizeDragStartSize.y() * sc.y();
     break;
   default:
     return;
   }
-  const bool isCorner = _impl->resizeHandle == GizmoHandle2d::TL ||
-                        _impl->resizeHandle == GizmoHandle2d::TR ||
-                        _impl->resizeHandle == GizmoHandle2d::BL ||
-                        _impl->resizeHandle == GizmoHandle2d::BR;
+  const bool isCorner = _impl->resizeHandle == PhTransformGizmoHandle2d::TL ||
+                        _impl->resizeHandle == PhTransformGizmoHandle2d::TR ||
+                        _impl->resizeHandle == PhTransformGizmoHandle2d::BL ||
+                        _impl->resizeHandle == PhTransformGizmoHandle2d::BR;
   if (keepAspect && isCorner) {
     float startEx = std::max(_impl->resizeDragStartSize.x() * sc.x(), 1e-3f);
     float startEy = std::max(_impl->resizeDragStartSize.y() * sc.y(), 1e-3f);
@@ -675,12 +685,12 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
     if (auto *s = static_cast<PhScene2d *>(node->getScene());
         auto bounds = s ? containingCanvasBounds() : std::nullopt) {
       const PhVector2f cmin = bounds->min(), cmax = bounds->max();
-      float sx = (_impl->resizeHandle == GizmoHandle2d::TL ||
-                  _impl->resizeHandle == GizmoHandle2d::BL)
+      float sx = (_impl->resizeHandle == PhTransformGizmoHandle2d::TL ||
+                  _impl->resizeHandle == PhTransformGizmoHandle2d::BL)
                      ? -1.0f
                      : 1.0f;
-      float sy = (_impl->resizeHandle == GizmoHandle2d::TL ||
-                  _impl->resizeHandle == GizmoHandle2d::TR)
+      float sy = (_impl->resizeHandle == PhTransformGizmoHandle2d::TL ||
+                  _impl->resizeHandle == PhTransformGizmoHandle2d::TR)
                      ? -1.0f
                      : 1.0f;
       auto off = rotateLocal(sx * startEx, sy * startEy, rot);
@@ -719,35 +729,35 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
 
   float pivOffLx = 0, pivOffLy = 0;
   switch (_impl->resizeHandle) {
-  case GizmoHandle2d::BR:
+  case PhTransformGizmoHandle2d::BR:
     pivOffLx = piv.x() * newEx;
     pivOffLy = piv.y() * newEy;
     break;
-  case GizmoHandle2d::TL:
+  case PhTransformGizmoHandle2d::TL:
     pivOffLx = -(1 - piv.x()) * newEx;
     pivOffLy = -(1 - piv.y()) * newEy;
     break;
-  case GizmoHandle2d::TR:
+  case PhTransformGizmoHandle2d::TR:
     pivOffLx = piv.x() * newEx;
     pivOffLy = -(1 - piv.y()) * newEy;
     break;
-  case GizmoHandle2d::BL:
+  case PhTransformGizmoHandle2d::BL:
     pivOffLx = -(1 - piv.x()) * newEx;
     pivOffLy = piv.y() * newEy;
     break;
-  case GizmoHandle2d::TC:
+  case PhTransformGizmoHandle2d::TC:
     pivOffLx = 0;
     pivOffLy = -(1 - piv.y()) * newEy;
     break;
-  case GizmoHandle2d::BC:
+  case PhTransformGizmoHandle2d::BC:
     pivOffLx = 0;
     pivOffLy = piv.y() * newEy;
     break;
-  case GizmoHandle2d::ML:
+  case PhTransformGizmoHandle2d::ML:
     pivOffLx = -(1 - piv.x()) * newEx;
     pivOffLy = 0;
     break;
-  case GizmoHandle2d::MR:
+  case PhTransformGizmoHandle2d::MR:
     pivOffLx = piv.x() * newEx;
     pivOffLy = 0;
     break;
@@ -765,7 +775,7 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
 // ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
-void PhGizmoComponent2d::invalidateGpu() {
+void PhTransformGizmoComponent2d::invalidateGpu() {
   _impl->stripeBatch.invalidate();
   _impl->outlineBatch.invalidate();
   _impl->handleBatch.invalidate();
@@ -791,8 +801,8 @@ static void clipStripePoly(std::vector<PhVector2f> &poly, float c, float sign) {
   poly = std::move(out);
 }
 
-void PhGizmoComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
-                                       const PhMatrix4f &ortho) {
+void PhTransformGizmoComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
+                                                const PhMatrix4f &ortho) {
   auto *node = getNode();
   if (!node)
     return;

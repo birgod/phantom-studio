@@ -1,4 +1,4 @@
-#include "PhGizmoComponent3d.hpp"
+#include "PhTransformGizmoComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
@@ -128,8 +128,8 @@ static int hitTestPlane(const PhVector3f &rayOrigin, const PhVector3f &rayDir,
 // ---------------------------------------------------------------------------
 // Impl
 // ---------------------------------------------------------------------------
-struct PhGizmoComponent3d::Impl {
-  GizmoMode mode = GizmoMode::Translate;
+struct PhTransformGizmoComponent3d::Impl {
+  PhTransformGizmoMode mode = PhTransformGizmoMode::Translate;
   int highlightAxis = -1;
   PhCameraComponent3d *camera = nullptr;
   uint32_t viewportWidth = 1;
@@ -159,55 +159,62 @@ struct PhGizmoComponent3d::Impl {
 };
 
 // ---------------------------------------------------------------------------
-// PhGizmoComponent3d
+// PhTransformGizmoComponent3d
 // ---------------------------------------------------------------------------
-PhGizmoComponent3d::PhGizmoComponent3d() : _impl(std::make_unique<Impl>()) {
+PhTransformGizmoComponent3d::PhTransformGizmoComponent3d()
+    : _impl(std::make_unique<Impl>()) {
   setFlag(PhComponentFlag::EditorOnly);
 }
-PhGizmoComponent3d::~PhGizmoComponent3d() = default;
+PhTransformGizmoComponent3d::~PhTransformGizmoComponent3d() = default;
 
-void PhGizmoComponent3d::setMode(GizmoMode mode) {
+void PhTransformGizmoComponent3d::setMode(PhTransformGizmoMode mode) {
   _impl->mode = mode;
   _impl->dragAxis = -1;
 }
-GizmoMode PhGizmoComponent3d::getMode() const { return _impl->mode; }
-bool PhGizmoComponent3d::isDragging() const { return _impl->dragAxis >= 0; }
+PhTransformGizmoMode PhTransformGizmoComponent3d::getMode() const {
+  return _impl->mode;
+}
+bool PhTransformGizmoComponent3d::isDragging() const {
+  return _impl->dragAxis >= 0;
+}
 
-void PhGizmoComponent3d::setView(PhCameraComponent3d *camera,
-                                 uint32_t viewportWidth,
-                                 uint32_t viewportHeight) {
+void PhTransformGizmoComponent3d::setView(PhCameraComponent3d *camera,
+                                          uint32_t viewportWidth,
+                                          uint32_t viewportHeight) {
   _impl->camera = camera;
   _impl->viewportWidth = viewportWidth;
   _impl->viewportHeight = viewportHeight;
 }
 
-PhCursorShape PhGizmoComponent3d::desiredCursor() const {
+PhCursorShape PhTransformGizmoComponent3d::desiredCursor() const {
   int axis = _impl->dragAxis >= 0 ? _impl->dragAxis : _impl->highlightAxis;
   if (axis < 0)
     return PhCursorShape::Default;
   switch (_impl->mode) {
-  case GizmoMode::Rotate:
+  case PhTransformGizmoMode::Rotate:
     return PhCursorShape::Rotate;
-  case GizmoMode::Scale:
+  case PhTransformGizmoMode::Scale:
     return PhCursorShape::ResizeH;
-  case GizmoMode::Translate:
+  case PhTransformGizmoMode::Translate:
   default:
     return PhCursorShape::Move;
   }
 }
 
-void PhGizmoComponent3d::onStart() {}
+void PhTransformGizmoComponent3d::onStart() {}
 
-void PhGizmoComponent3d::onStop() { invalidateGpu(); }
+void PhTransformGizmoComponent3d::onStop() { invalidateGpu(); }
 
-void PhGizmoComponent3d::invalidateGpu() { _impl->batch.invalidate(); }
+void PhTransformGizmoComponent3d::invalidateGpu() { _impl->batch.invalidate(); }
 
 // ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
-void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
-                                const PhVector3f &cameraPos,
-                                float viewportWidth, float viewportHeight) {
+void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
+                                         const PhMatrix4f &vp,
+                                         const PhVector3f &cameraPos,
+                                         float viewportWidth,
+                                         float viewportHeight) {
   auto *node = getNode();
   if (!node)
     return;
@@ -262,7 +269,7 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
   };
 
   switch (_impl->mode) {
-  case GizmoMode::Translate:
+  case PhTransformGizmoMode::Translate:
     for (int a = 0; a < 3; a++) {
       const PhVector3f &dir = AXIS_DIRS[a];
       batch.addLine(pos + dir * (SHAFT_START * scale),
@@ -274,14 +281,14 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
     }
     drawPlanes();
     break;
-  case GizmoMode::Rotate:
+  case PhTransformGizmoMode::Rotate:
     for (int a = 0; a < 3; a++)
       batch.addCircle(pos, RING_TANGENT1[a], RING_TANGENT2[a],
                       (RING_INNER_RADIUS + RING_OUTER_RADIUS) * 0.5f * scale,
                       RING_WIDTH_PX, axisColor(a), 64);
     drawFacingCircle(OUTER_CIRCLE_RADIUS, OUTER_WIDTH_PX, OUTER_COLOR);
     break;
-  case GizmoMode::Scale:
+  case PhTransformGizmoMode::Scale:
     for (int a = 0; a < 3; a++) {
       const PhVector3f &dir = AXIS_DIRS[a];
       batch.addLine(pos + dir * (SHAFT_START * scale),
@@ -308,7 +315,7 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
 // Ray computation
 // ---------------------------------------------------------------------------
 std::pair<PhVector3f, PhVector3f>
-PhGizmoComponent3d::computeRay(float screenX, float screenY) const {
+PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
   auto *node = getNode();
   if (!node)
     return {{}, {}};
@@ -341,8 +348,9 @@ PhGizmoComponent3d::computeRay(float screenX, float screenY) const {
   return {near, (far - near).normalized()};
 }
 
-void PhGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
-                                   PhMatrix4f &outVP, float &outScale) const {
+void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
+                                            PhMatrix4f &outVP,
+                                            float &outScale) const {
   auto *cam = _impl->camera;
   const float vpH = static_cast<float>(_impl->viewportHeight);
   if (!cam || vpH <= 0.0f) {
@@ -382,7 +390,7 @@ void PhGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
 // ---------------------------------------------------------------------------
 // Event handling
 // ---------------------------------------------------------------------------
-bool PhGizmoComponent3d::onEvent(const PhEvent &event) {
+bool PhTransformGizmoComponent3d::onEvent(const PhEvent &event) {
   // A locked node cannot be transformed via the gizmo.
   if (auto *node = getNode(); node && node->isLockedInHierarchy())
     return false;
@@ -393,7 +401,7 @@ bool PhGizmoComponent3d::onEvent(const PhEvent &event) {
   return false;
 }
 
-bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
+bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
 
@@ -415,7 +423,7 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
     // Hit test
     int hitAxis = -1;
-    if (_impl->mode == GizmoMode::Rotate) {
+    if (_impl->mode == PhTransformGizmoMode::Rotate) {
       float bestT = 0.0f;
       for (int a = 0; a < 3; a++) {
         float denom = AXIS_DIRS[a].dot(rayDir);
@@ -454,7 +462,7 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
     // Plane handles (translate/scale only): checked when no axis was hit.
     PhVector3f planeHit;
-    if (hitAxis < 0 && _impl->mode != GizmoMode::Rotate) {
+    if (hitAxis < 0 && _impl->mode != PhTransformGizmoMode::Rotate) {
       int p = hitTestPlane(rayOrigin, rayDir, gizmoPos, scale, planeHit);
       if (p >= 0)
         hitAxis = 3 + p;
@@ -468,7 +476,7 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
     if (hitAxis >= 3) { // Plane handle
       _impl->dragPlaneStart = planeHit;
-      if (_impl->mode == GizmoMode::Translate) {
+      if (_impl->mode == PhTransformGizmoMode::Translate) {
         _impl->dragNodeStart = node->transform().position();
       } else { // Scale
         _impl->dragScaleStart = node->transform().scale();
@@ -476,11 +484,11 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
         if (_impl->dragPlaneDistStart < 1e-4f)
           _impl->dragPlaneDistStart = 1e-4f;
       }
-    } else if (_impl->mode == GizmoMode::Translate) {
+    } else if (_impl->mode == PhTransformGizmoMode::Translate) {
       _impl->dragNodeStart = node->transform().position();
       _impl->dragParamStart =
           closestAxisParam(rayOrigin, rayDir, gizmoPos, AXIS_DIRS[hitAxis]);
-    } else if (_impl->mode == GizmoMode::Rotate) {
+    } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
       _impl->dragRotStart = node->transform().rotation();
       float denom = AXIS_DIRS[hitAxis].dot(rayDir);
       float t = std::abs(denom) > 1e-6f
@@ -529,13 +537,13 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
             std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
     };
 
-    if (_impl->mode == GizmoMode::Translate) {
+    if (_impl->mode == PhTransformGizmoMode::Translate) {
       PhVector3f finalPos = node->transform().position();
       node->transform().setPosition(_impl->dragNodeStart);
       commit("position",
              PhVariant(std::make_shared<PhVector3f>(_impl->dragNodeStart)),
              PhVariant(std::make_shared<PhVector3f>(finalPos)));
-    } else if (_impl->mode == GizmoMode::Rotate) {
+    } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
       PhQuaternionf finalRot = node->transform().rotation();
       node->transform().setRotation(_impl->dragRotStart);
       commit("rotation",
@@ -554,7 +562,7 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   return false;
 }
 
-bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
+bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
   auto *node = getNode();
   if (!node)
     return false;
@@ -575,7 +583,7 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     (void)gizmoVP;
 
     int hitAxis = -1;
-    if (_impl->mode == GizmoMode::Rotate) {
+    if (_impl->mode == PhTransformGizmoMode::Rotate) {
       for (int a = 0; a < 3; a++) {
         float denom = AXIS_DIRS[a].dot(rayDir);
         if (std::abs(denom) < 1e-6f)
@@ -608,7 +616,7 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
         }
       }
     }
-    if (hitAxis < 0 && _impl->mode != GizmoMode::Rotate) {
+    if (hitAxis < 0 && _impl->mode != PhTransformGizmoMode::Rotate) {
       PhVector3f planeHit;
       int p = hitTestPlane(rayOrigin, rayDir, gizmoPos, scale, planeHit);
       if (p >= 0)
@@ -645,7 +653,7 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     if (std::abs(denom) > 1e-6f) {
       float t = n.dot(_impl->dragWorldStart - rayOrigin) / denom;
       PhVector3f hit = rayOrigin + rayDir * t;
-      if (_impl->mode == GizmoMode::Translate) {
+      if (_impl->mode == PhTransformGizmoMode::Translate) {
         PhVector3f delta = hit - _impl->dragPlaneStart; // lies in the plane
         node->transform().setPosition(_impl->dragNodeStart +
                                       worldDirToParent(delta));
@@ -659,14 +667,14 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
         node->transform().setScale(PhVector3f(comp[0], comp[1], comp[2]));
       }
     }
-  } else if (_impl->mode == GizmoMode::Translate) {
+  } else if (_impl->mode == PhTransformGizmoMode::Translate) {
     float t = closestAxisParam(rayOrigin, rayDir, _impl->dragWorldStart,
                                AXIS_DIRS[axis]);
     PhVector3f delta = AXIS_DIRS[axis] * (t - _impl->dragParamStart);
     node->transform().setPosition(_impl->dragNodeStart +
                                   worldDirToParent(delta));
 
-  } else if (_impl->mode == GizmoMode::Rotate) {
+  } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
     float denom = AXIS_DIRS[axis].dot(rayDir);
     if (std::abs(denom) > 1e-6f) {
       float t = AXIS_DIRS[axis].dot(_impl->dragWorldStart - rayOrigin) / denom;

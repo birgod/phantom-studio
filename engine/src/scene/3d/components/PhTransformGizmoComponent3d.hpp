@@ -11,24 +11,26 @@
 class PhGpuCommandBuffer;
 class PhCameraComponent3d;
 
-enum class GizmoMode { Translate, Rotate, Scale };
+enum class PhTransformGizmoMode { Translate, Rotate, Scale };
 
-class PH_API PhGizmoComponent3d : public PhComponent3d {
+class PH_API PhTransformGizmoComponent3d : public PhComponent3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGizmoComponent3d();
-  ~PhGizmoComponent3d() override;
+  PhTransformGizmoComponent3d();
+  ~PhTransformGizmoComponent3d() override;
 
-  PhGizmoComponent3d(const PhGizmoComponent3d &) = delete;
-  PhGizmoComponent3d &operator=(const PhGizmoComponent3d &) = delete;
-  PhGizmoComponent3d(PhGizmoComponent3d &&) = delete;
-  PhGizmoComponent3d &operator=(PhGizmoComponent3d &&) = delete;
+  PhTransformGizmoComponent3d(const PhTransformGizmoComponent3d &) = delete;
+  PhTransformGizmoComponent3d &
+  operator=(const PhTransformGizmoComponent3d &) = delete;
+  PhTransformGizmoComponent3d(PhTransformGizmoComponent3d &&) = delete;
+  PhTransformGizmoComponent3d &
+  operator=(PhTransformGizmoComponent3d &&) = delete;
 
-  void setMode(GizmoMode mode);
-  GizmoMode getMode() const;
+  void setMode(PhTransformGizmoMode mode);
+  PhTransformGizmoMode getMode() const;
   bool isDragging() const;
   PhCursorShape desiredCursor() const;
 

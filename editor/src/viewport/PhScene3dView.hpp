@@ -3,8 +3,8 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCameraControllerComponent3d.hpp>
-#include <PhGizmoComponent3d.hpp>
 #include <PhQuaternion.hpp>
+#include <PhTransformGizmoComponent3d.hpp>
 #include <PhVector.hpp>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
@@ -106,7 +106,7 @@ private:
 
   std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
-  std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
+  std::shared_ptr<PhTransformGizmoComponent3d> _gizmoComponent;
   int _gizmoMode = 0;
   // Mirrors the editor camera's projection for the toolbar. The camera node is
   // born perspective, so this resets with it.

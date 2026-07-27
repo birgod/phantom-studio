@@ -7,7 +7,6 @@
 #include "PhDeformableComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEvent.hpp"
-#include "PhGizmoComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
@@ -25,6 +24,7 @@
 #include "PhRenderTextureResource.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include "PhTendonComponent3d.hpp"
+#include "PhTransformGizmoComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -477,7 +477,8 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                   uint32_t viewportHeight,
                                   const PhNode3d *selectedNode) {
   if (_impl->rootNode) {
-    auto *gizmo = _impl->rootNode->getComponentInChildren<PhGizmoComponent3d>();
+    auto *gizmo =
+        _impl->rootNode->getComponentInChildren<PhTransformGizmoComponent3d>();
     if (gizmo)
       gizmo->render(commandBuffer, viewProjection, cameraPosition,
                     static_cast<float>(viewportWidth),

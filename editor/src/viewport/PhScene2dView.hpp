@@ -3,7 +3,7 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
-#include <PhGizmoComponent2d.hpp>
+#include <PhTransformGizmoComponent2d.hpp>
 #include <PhVectorShapeEditComponent2d.hpp>
 #include <PhWarpEditComponent2d.hpp>
 #include <QPointF>
@@ -94,7 +94,7 @@ private:
 
   int _toolMode = 0;
 
-  std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
+  std::shared_ptr<PhTransformGizmoComponent2d> _gizmoComponent;
   std::shared_ptr<PhWarpEditComponent2d> _warpEditComponent;
   std::shared_ptr<PhVectorShapeEditComponent2d> _maskEditComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;

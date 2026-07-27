@@ -3,7 +3,6 @@
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
 #include <PhFileFontResource.hpp>
-#include <PhGizmoComponent2d.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhRendererComponent2d.hpp>
@@ -12,6 +11,7 @@
 #include <PhSpriteComponent2d.hpp>
 #include <PhTextComponent2d.hpp>
 #include <PhTextLayout.hpp>
+#include <PhTransformGizmoComponent2d.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -40,7 +40,7 @@ std::string findFont() {
 struct GizmoFixture {
   PhScene2d scene;
   PhNode2d *node = nullptr;
-  std::shared_ptr<PhGizmoComponent2d> gizmo;
+  std::shared_ptr<PhTransformGizmoComponent2d> gizmo;
 
   GizmoFixture() {
     scene.setViewportSize(1000, 1000);
@@ -53,7 +53,7 @@ struct GizmoFixture {
     node->setSize({100.0f, 100.0f});
     scene.getRootNode()->addChild(node);
 
-    gizmo = std::make_shared<PhGizmoComponent2d>();
+    gizmo = std::make_shared<PhTransformGizmoComponent2d>();
     node->addComponent(gizmo);
   }
 
@@ -136,14 +136,15 @@ TEST(PhCanvasControllerComponent2dTest, MouseWheelStillZooms) {
   EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
 }
 
-TEST(PhGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
+TEST(PhTransformGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
   GizmoFixture fixture;
 
   EXPECT_EQ(fixture.cursorAt(450.0f, 550.0f), PhCursorShape::ResizeNESW);
   EXPECT_EQ(fixture.cursorAt(550.0f, 500.0f), PhCursorShape::ResizeH);
 }
 
-TEST(PhGizmoComponent2dTest, UnrotatedCornerCursorsIgnoreNodeAspectRatio) {
+TEST(PhTransformGizmoComponent2dTest,
+     UnrotatedCornerCursorsIgnoreNodeAspectRatio) {
   GizmoFixture fixture;
 
   fixture.node->setSize({400.0f, 40.0f});
@@ -159,7 +160,7 @@ TEST(PhGizmoComponent2dTest, UnrotatedCornerCursorsIgnoreNodeAspectRatio) {
   EXPECT_EQ(fixture.cursorAt(520.0f, 300.0f), PhCursorShape::ResizeNESW);
 }
 
-TEST(PhGizmoComponent2dTest, ResizeCursorTracksNodeRotation) {
+TEST(PhTransformGizmoComponent2dTest, ResizeCursorTracksNodeRotation) {
   GizmoFixture fixture;
 
   fixture.node->setRotation(45.0f);
@@ -171,7 +172,7 @@ TEST(PhGizmoComponent2dTest, ResizeCursorTracksNodeRotation) {
   EXPECT_EQ(fixture.cursorAt(500.0f, 450.0f), PhCursorShape::ResizeV);
 }
 
-TEST(PhGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
+TEST(PhTransformGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
   PhScene2d scene;
   scene.setViewportSize(1000, 1000);
 
@@ -185,7 +186,7 @@ TEST(PhGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
   node->setSize({100.0f, 100.0f});
   parent->addChild(node);
 
-  auto gizmo = std::make_shared<PhGizmoComponent2d>();
+  auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   node->addComponent(gizmo);
   gizmo->onEvent(
       PhMouseMoveEvent{.x = 550.0f, .y = 550.0f, .dx = 0.0f, .dy = 0.0f});

@@ -182,7 +182,7 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
     return;
   }
   if (!_gizmoComponent)
-    _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
+    _gizmoComponent = std::make_shared<PhTransformGizmoComponent2d>();
   auto gizmo = _gizmoComponent;
   runSceneTask([gizmo, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
@@ -378,10 +378,10 @@ void PhScene2dView::onHoverMoved(float x, float y) {
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     PhNode2d *hit = nullptr;
-    const bool overlayBusy =
-        (gizmo && (gizmo->isDragging() ||
-                   gizmo->getHighlightHandle() != GizmoHandle2d::None)) ||
-        (warp && warp->isDragging());
+    const bool overlayBusy = (gizmo && (gizmo->isDragging() ||
+                                        gizmo->getHighlightHandle() !=
+                                            PhTransformGizmoHandle2d::None)) ||
+                             (warp && warp->isDragging());
     if (!overlayBusy)
       hit =
           scene2d.pickNode(scene2d.viewportToWorld(x, y),

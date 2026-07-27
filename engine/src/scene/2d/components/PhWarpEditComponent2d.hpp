@@ -16,10 +16,11 @@ class PhWarpComponent2d;
 class PhWarp2d;
 
 // Editor-only overlay that edits the warp control grid of a sibling
-// PhWarpComponent2d on the same node. Mirrors PhGizmoComponent2d: registered as
-// a priority event handler and drawn as an overlay; mutually exclusive with the
-// gizmo via the editor tool mode. Draws the control lattice + draggable point
-// handles and commits each drag as one undoable property edit.
+// PhWarpComponent2d on the same node. Mirrors PhTransformGizmoComponent2d:
+// registered as a priority event handler and drawn as an overlay; mutually
+// exclusive with the gizmo via the editor tool mode. Draws the control lattice
+// + draggable point handles and commits each drag as one undoable property
+// edit.
 class PH_API PhWarpEditComponent2d : public PhComponent2d {
 private:
   struct Impl;
