@@ -3,14 +3,24 @@
 #include <unordered_map>
 
 namespace {
-// Function-local statics to avoid static init-order issues.
+// Function-local statics settle initialization order; these are additionally
+// never destroyed, which settles destruction order.
+//
+// The registry has to outlive every PhObject, and at exit it does not: it is
+// first touched when the first object is created, so it is constructed after
+// the PhEngine singleton and therefore destroyed before it. PhEngine's own
+// destructor then finalizes its subsystems, each ~PhObject calls
+// unregisterObject(), and the map and mutex it reaches are already gone.
+//
+// Leaking them is the fix, not a concession: they are process-lifetime state,
+// and the memory returns to the OS at exit either way.
 std::mutex &registryMutex() {
-  static std::mutex m;
-  return m;
+  static auto *m = new std::mutex();
+  return *m;
 }
 std::unordered_map<std::string, PhObject *> &registryMap() {
-  static std::unordered_map<std::string, PhObject *> m;
-  return m;
+  static auto *m = new std::unordered_map<std::string, PhObject *>();
+  return *m;
 }
 } // namespace
 
