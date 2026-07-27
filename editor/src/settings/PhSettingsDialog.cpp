@@ -28,11 +28,17 @@ void phShowSettingsDialog(QWidget *parent) {
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->resize(720, 480);
 
-  auto *model = new PhSettingsModel(dialog);
-
   auto *view = new QQuickWidget(dialog);
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);
   view->setClearColor(dialog->palette().color(QPalette::Window));
+
+  // Parented to the view, not to the dialog: the model has to outlive the QML
+  // that reads it. ~QQuickWidget tears the item tree down in its own body,
+  // which runs before ~QObject deletes its children, so the bindings are gone
+  // by the time the model is. Parented to the dialog instead, the model (added
+  // first) would be deleted first and every `settingsModel.x` binding would
+  // re-evaluate against null on the way out.
+  auto *model = new PhSettingsModel(view);
 
   auto *ctx = view->rootContext();
   ctx->setContextProperty("editor", &PhEditor::getInstance());
