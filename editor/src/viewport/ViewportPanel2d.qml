@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import Phantom 1.0
 
 Rectangle {
@@ -8,6 +9,7 @@ Rectangle {
         id: scene2dView
         anchors.fill: parent
         focus: true
+
 
         Keys.onDeletePressed: (event) => {
             // In Edit mode Delete removes the selected points; in Select mode
@@ -132,36 +134,60 @@ Rectangle {
         }
     }
 
-    // Small toggle/momentary button used across the 2D viewport toolbar.
+    // Small toggle/momentary button used across the 2D viewport toolbar. Shows
+    // `icon` when set (a bundled Tabler name, tools/icon/add.py), else `label`.
     component ToolBtn: Rectangle {
         id: btn
         property string label: ""
+        property string icon: ""
         property bool checked: false
+        // Shown dimmed and ignoring taps, rather than Item.enabled: false --
+        // a disabled item gets no hover, and the tooltip is where an icon
+        // button says why it is unavailable.
+        property bool active: true
         signal tapped()
-        implicitWidth: btnText.implicitWidth + 16
+        // The icon tints with the same tokens as the label, so checked and
+        // disabled states stay in step with the text buttons.
+        readonly property color contentColor: btn.checked
+                ? theme.color.viewport.textChecked
+                : theme.color.viewport.text
+        implicitWidth: (btn.icon !== "" ? 22 : btnText.implicitWidth + 16)
         implicitHeight: 22
         radius: 3
-        // Item.enabled already gates the MouseArea below; dim to match.
-        opacity: btn.enabled ? 1.0 : 0.4
+        opacity: btn.active ? 1.0 : 0.4
         color: checked ? theme.color.viewport.buttonChecked
                         : (btnArea.containsMouse ? theme.color.viewport.buttonHover
                                                  : theme.color.viewport.button)
         border.color: checked ? theme.color.viewport.borderChecked
                                : theme.color.viewport.border
         border.width: 1
+        // An icon button keeps its label as the tooltip, so the mode and its
+        // shortcut stay discoverable without widening the toolbar.
+        ToolTip.text: btn.label
+        ToolTip.visible: btn.icon !== "" && btn.label !== ""
+                         && btnArea.containsMouse
+        ToolTip.delay: 500
         Text {
             id: btnText
+            visible: btn.icon === ""
             anchors.centerIn: parent
             text: btn.label
-            color: btn.checked ? theme.color.viewport.textChecked
-                                     : theme.color.viewport.text
+            color: btn.contentColor
             font.pixelSize: theme.font.size.normal
+        }
+        Image {
+            visible: btn.icon !== ""
+            anchors.centerIn: parent
+            sourceSize: Qt.size(14, 14)
+            smooth: true
+            source: btn.icon === "" ? "" : "image://phicon/" + btn.icon
+                    + "?color=" + encodeURIComponent(btn.contentColor)
         }
         MouseArea {
             id: btnArea
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: btn.tapped()
+            onClicked: if (btn.active) btn.tapped()
         }
     }
 
@@ -175,13 +201,17 @@ Rectangle {
         spacing: 4
 
         ToolBtn {
-            label: "Select"
+            icon: "pointer"
+            label: qsTr("Select (Tab)")
             checked: scene2dView.toolMode === PhScene2dView.Select
             onTapped: scene2dView.toolMode = PhScene2dView.Select
         }
         ToolBtn {
-            label: "Edit"
-            enabled: scene2dView.selectionEditable
+            icon: "edit"
+            label: scene2dView.selectionEditable
+                   ? qsTr("Edit (Tab)")
+                   : qsTr("This node has no editable shape")
+            active: scene2dView.selectionEditable
             checked: scene2dView.toolMode === PhScene2dView.Edit
             onTapped: scene2dView.toolMode = PhScene2dView.Edit
         }
