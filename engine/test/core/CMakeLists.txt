@@ -117,3 +117,15 @@ ph_gtest_discover_tests(PhStringTest)
 ph_gtest_discover_tests(PhScriptingServerTest)
 ph_gtest_discover_tests(PhConsoleServerTest)
 ph_gtest_discover_tests(PhPluginServerTest)
+
+add_executable(PhProjectFileTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectFileTest.cpp)
+
+target_link_libraries(PhProjectFileTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProjectFileTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhProjectFileTest)

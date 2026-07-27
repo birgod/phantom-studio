@@ -29,7 +29,6 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
-#include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
@@ -40,7 +39,6 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPreviewServer.hpp>
-#include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -1672,10 +1670,8 @@ void PhMainWindow::newProject() {
     return;
   }
 
-  PhProjectConfig projCfg;
-  projCfg.name = QFileInfo(projectDir).fileName().toStdString();
-  PhConfigBackend::saveProject(projCfg,
-                               dir.filePath("phantom.toml").toStdString());
+  PhEngine::createProject(dir.filePath("phantom.toml").toStdString(),
+                          QFileInfo(projectDir).fileName().toStdString());
 
   loadProject(dir.filePath("phantom.toml"));
 }
@@ -1747,10 +1743,8 @@ void PhMainWindow::saveProjectAs() {
     return;
   }
 
-  PhProjectConfig projCfg;
-  projCfg.name = QFileInfo(projectDir).fileName().toStdString();
-  PhConfigBackend::saveProject(projCfg,
-                               dir.filePath("phantom.toml").toStdString());
+  PhEngine::createProject(dir.filePath("phantom.toml").toStdString(),
+                          QFileInfo(projectDir).fileName().toStdString());
 
   _phantomTomlPath = dir.filePath("phantom.toml");
 

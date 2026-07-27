@@ -2,7 +2,6 @@
 #include "PhAiServer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCommandServer.hpp"
-#include "PhConfigBackend.hpp"
 #include "PhConsoleServer.hpp"
 #include "PhDropServer.hpp"
 #include "PhEventServer.hpp"
@@ -19,7 +18,6 @@
 #include "PhPhysicsServer.hpp"
 #include "PhPluginServer.hpp"
 #include "PhPreviewServer.hpp"
-#include "PhProjectConfig.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include "PhSceneServer.hpp"
@@ -31,10 +29,55 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
+#include <sstream>
+#include <toml++/toml.hpp>
 #include <unordered_map>
 #include <vector>
 
 namespace fs = std::filesystem;
+
+namespace {
+
+// phantom.toml: the little that has to be readable before any subsystem is up,
+// which is only enough to find the project's assets. Everything else a project
+// carries is a settings section, loaded once the type registry and the plugins
+// are in place (see PhSettingsServer).
+struct ProjectFile {
+  std::string name = "MyProject";
+  std::string assets = "assets";
+};
+
+bool readProjectFile(ProjectFile &out, const std::string &path) {
+  try {
+    PhFile file(path);
+    if (!file.open(PhFile::ReadOnly | PhFile::Text))
+      return false;
+    const auto table = toml::parse(file.readAll());
+    if (auto v = table["phantom"]["name"].value<std::string>())
+      out.name = *v;
+    if (auto v = table["paths"]["assets"].value<std::string>())
+      out.assets = *v;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+bool writeProjectFile(const ProjectFile &in, const std::string &path) {
+  toml::table table;
+  table.insert_or_assign("phantom", toml::table{{"name", in.name}});
+  table.insert_or_assign("paths", toml::table{{"assets", in.assets}});
+
+  std::ostringstream text;
+  text << table;
+
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(text.str());
+}
+
+} // namespace
 
 struct PhEngine::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>> servers;
@@ -42,7 +85,7 @@ struct PhEngine::Impl {
   bool running = false;
 
   std::string projectRoot;
-  PhProjectConfig projectConfig;
+  ProjectFile projectFile;
 
   std::vector<std::type_index> initializationOrder;
 
@@ -304,12 +347,12 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
       fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
 
-  PhProjectConfig projCfg;
-  if (!PhConfigBackend::loadProject(projCfg, phantomTomlPath))
+  ProjectFile project;
+  if (!readProjectFile(project, phantomTomlPath))
     return false;
 
-  const std::string assetsRoot = PhFilePath::toUtf8(
-      projectDir / PhFilePath::fromUtf8(projCfg.paths.assets));
+  const std::string assetsRoot =
+      PhFilePath::toUtf8(projectDir / PhFilePath::fromUtf8(project.assets));
 
   PhFilePath::setAssetsRoot(assetsRoot);
 
@@ -325,7 +368,7 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   }
 
   _impl->projectRoot = PhFilePath::toUtf8(projectDir);
-  _impl->projectConfig = projCfg;
+  _impl->projectFile = project;
 
   return true;
 }
@@ -338,7 +381,19 @@ bool PhEngine::save(const std::string &phantomTomlPath) const {
   if (auto *settings = getSubsystem<PhSettingsServer>())
     settings->saveAll();
 
-  return PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath);
+  return writeProjectFile(_impl->projectFile, phantomTomlPath);
+}
+
+bool PhEngine::createProject(const std::string &phantomTomlPath,
+                             const std::string &name) {
+  ProjectFile project;
+  if (!name.empty())
+    project.name = name;
+  return writeProjectFile(project, phantomTomlPath);
+}
+
+std::string PhEngine::getProjectName() const {
+  return _impl ? _impl->projectFile.name : std::string{};
 }
 
 std::string PhEngine::getProjectRoot() const {

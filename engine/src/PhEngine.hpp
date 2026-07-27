@@ -66,6 +66,14 @@ public:
   bool load(const std::string &phantomTomlPath);
   bool save(const std::string &phantomTomlPath) const;
 
+  // Write a fresh phantom.toml. The shape of a project file is the engine's to
+  // know, so a front end creating a project asks for one rather than
+  // assembling the fields itself.
+  static bool createProject(const std::string &phantomTomlPath,
+                            const std::string &name);
+
   // Absolute path of the loaded project directory (empty before load())
   std::string getProjectRoot() const;
+  // Name the loaded project declares (empty before load())
+  std::string getProjectName() const;
 };
