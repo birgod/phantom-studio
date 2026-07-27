@@ -348,6 +348,7 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Renderer")
       .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::Unique, true)
       .property(
           "tint", [](const PhRendererComponent2d &r) { return r.getTint(); },
           [](PhRendererComponent2d &r, const PhColor &v) { r.setTint(v); });

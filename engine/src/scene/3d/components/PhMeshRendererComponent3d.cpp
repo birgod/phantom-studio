@@ -551,6 +551,7 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .type_meta(PhMeta::Unique, true)
       .property(
           "castShadows",
           [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },

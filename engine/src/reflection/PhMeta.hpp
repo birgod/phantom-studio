@@ -64,4 +64,12 @@ inline constexpr std::string_view CompanionComponents = "companionComponents";
 inline constexpr std::string_view RequiresFeature = "requiresFeature";
 inline constexpr std::string_view Priority = "priority";
 
+// --- Component composition --------------------------------------------------
+// At most one component of this exact type per node.
+inline constexpr std::string_view Unique = "unique";
+// Space-separated roles a node holds at most one component of. Components that
+// answer the same single-provider lookup declare the same role, so a second one
+// is rejected instead of being silently ignored. See PhComponentRules.hpp.
+inline constexpr std::string_view ExclusiveRoles = "exclusiveRoles";
+
 } // namespace PhMeta

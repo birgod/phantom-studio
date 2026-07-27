@@ -403,6 +403,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
+      .type_meta(PhMeta::Unique, true)
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)

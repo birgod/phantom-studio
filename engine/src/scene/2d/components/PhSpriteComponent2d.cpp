@@ -1,4 +1,5 @@
 #include "PhSpriteComponent2d.hpp"
+#include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhTextureResource.hpp"
@@ -58,6 +59,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Sprite")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::ExclusiveRoles,
+                 phExclusiveRoles(PhTextureProvider2d::Role))
       .property("texture", &PhSpriteComponent2d::getTexture,
                 &PhSpriteComponent2d::setTexture)
       .property(

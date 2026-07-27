@@ -1,4 +1,5 @@
 #include "PhTextComponent2d.hpp"
+#include "PhComponentRules.hpp"
 #include "PhFontResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
@@ -260,6 +261,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Text")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(
+          PhMeta::ExclusiveRoles,
+          phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
       .begin_enum<PhTextAlign>("TextAlign")
       .value("Left", PhTextAlign::Left)
       .value("Center", PhTextAlign::Center)

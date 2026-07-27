@@ -11,6 +11,7 @@
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhComponentRules.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhDateTime.hpp>
 #include <PhDropServer.hpp>
@@ -3438,6 +3439,10 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
     QVariantMap m;
     m["index"] = i;
     m["enabled"] = comp->isEnabled();
+    // Raw reflected name alongside the display label: the Add Component menu
+    // keys its conflict check off it (see PhComponentRules.hpp).
+    m["typeName"] =
+        typeInfo ? QString::fromStdString(typeInfo->getName()) : QString();
     m["type"] =
         typeInfo
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
@@ -3461,6 +3466,10 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
     QVariantMap m;
     m["index"] = i;
+    // Raw reflected name alongside the display label: the Add Component menu
+    // keys its conflict check off it (see PhComponentRules.hpp).
+    m["typeName"] =
+        typeInfo ? QString::fromStdString(typeInfo->getName()) : QString();
     m["type"] =
         typeInfo
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
@@ -3485,6 +3494,7 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["enabled"] = entry->active;
+    m["typeName"] = QString::fromStdString(entry->typeName);
     m["type"] =
         entry->typeName.empty()
             ? QString("Unknown")
@@ -3507,6 +3517,7 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
     QVariantMap m;
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
+    m["typeName"] = QString::fromStdString(entry->typeName);
     m["type"] =
         entry->typeName.empty()
             ? QString("Unknown")
@@ -3777,12 +3788,45 @@ QStringList PhPropertyModel::componentTypes() const {
   return result;
 }
 
+namespace {
+// Builds the Add Component menu from `types`, disabling the entries the node
+// cannot take because a component already on it conflicts (PhComponentRules).
+// `present` are the node's current raw type names, from the snapshot.
+template <typename AddFn>
+void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
+                            const QVariantList &present, AddFn add) {
+  std::vector<const PhTypeInfo *> presentTypes;
+  for (const QVariant &entry : present) {
+    const QString name = entry.toMap().value("typeName").toString();
+    if (!name.isEmpty())
+      presentTypes.push_back(PhTypeRegistry::getTypeByName(name.toStdString()));
+  }
+
+  for (const QString &type : types) {
+    const std::string conflict = phComponentConflict(
+        PhTypeRegistry::getTypeByName(type.toStdString()), presentTypes);
+    QAction *action = menu.addAction(phDisplayTypeName(type));
+    if (conflict.empty()) {
+      QObject::connect(action, &QAction::triggered, &menu,
+                       [add, type] { add(type); });
+      continue;
+    }
+    // Kept visible but disabled, so the rule is discoverable rather than the
+    // entry silently missing.
+    action->setEnabled(false);
+    action->setToolTip(
+        QObject::tr("Conflicts with %1")
+            .arg(phDisplayTypeName(QString::fromStdString(conflict))));
+  }
+}
+} // namespace
+
 void PhPropertyModel::showAddComponentMenu() {
   auto *parentWidget = qobject_cast<QWidget *>(parent());
   QMenu menu(parentWidget);
-  for (const QString &type : componentTypes())
-    menu.addAction(phDisplayTypeName(type), this,
-                   [this, type] { addComponent(type); });
+  menu.setToolTipsVisible(true);
+  phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
+                         [this](const QString &type) { addComponent(type); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }
@@ -3790,9 +3834,9 @@ void PhPropertyModel::showAddComponentMenu() {
 void PhPropertyModel::showAddComponentMenu2d() {
   auto *parentWidget = qobject_cast<QWidget *>(parent());
   QMenu menu(parentWidget);
-  for (const QString &type : componentTypes2d())
-    menu.addAction(phDisplayTypeName(type), this,
-                   [this, type] { addComponent2d(type); });
+  menu.setToolTipsVisible(true);
+  phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
+                         [this](const QString &type) { addComponent2d(type); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }

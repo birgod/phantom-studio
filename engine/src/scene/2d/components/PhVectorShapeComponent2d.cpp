@@ -1,4 +1,5 @@
 #include "PhVectorShapeComponent2d.hpp"
+#include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
@@ -97,6 +98,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Vector Shape")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(
+          PhMeta::ExclusiveRoles,
+          phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
       .property("fillColor", &PhVectorShapeComponent2d::getFillColor,
                 &PhVectorShapeComponent2d::setFillColor)
       .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,

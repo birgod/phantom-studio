@@ -839,7 +839,9 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   auto visibleComponent = std::make_shared<PhCameraComponent3d>();
   visibleComponent->setEnabled(false);
   node->addComponent(visibleComponent);
-  auto editorComponent = std::make_shared<PhCameraComponent3d>();
+  // A second camera would be rejected (PhMeta::Unique); any other component
+  // serves, the directory only distinguishes them by the EditorOnly flag.
+  auto editorComponent = std::make_shared<PhProjectorComponent3d>();
   editorComponent->setFlag(PhComponentFlag::EditorOnly);
   node->addComponent(editorComponent);
   auto *child = new PhNode3d("DirectoryChild");

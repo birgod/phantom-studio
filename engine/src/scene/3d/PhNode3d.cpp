@@ -1,5 +1,7 @@
 #include "PhNode3d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhComponentRules.hpp"
+#include "PhLog.hpp"
 #include "PhObject.hpp"
 #include "PhObjectPreset.hpp"
 #include "PhReflection.hpp"
@@ -237,8 +239,23 @@ std::vector<PhNode3d *> PhNode3d::getChildren() const {
   return _impl->children;
 }
 
+std::string PhNode3d::componentConflict(const std::string &typeName) const {
+  return phComponentConflictOn(*this, PhTypeRegistry::getTypeByName(typeName));
+}
+
+std::string PhNode3d::componentConflict(const PhComponent3d &component) const {
+  return phComponentConflictOn(*this,
+                               PhTypeRegistry::getType(&typeid(component)));
+}
+
 void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   if (!component) {
+    return;
+  }
+  if (const std::string conflict = componentConflict(*component);
+      !conflict.empty()) {
+    PH_LOG_WARN("PhNode3d '{}' already has {}; not adding {}", getName(),
+                conflict, component->getTypeName());
     return;
   }
 

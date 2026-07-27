@@ -145,6 +145,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Physics World")
       .type_meta(PhMeta::PresetCategory, "Physics")
+      .type_meta(PhMeta::Unique, true)
       .property("gravity", &PhPhysicsWorldComponent3d::getGravity,
                 &PhPhysicsWorldComponent3d::setGravity)
       .property("substeps", &PhPhysicsWorldComponent3d::getSubsteps,

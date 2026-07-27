@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <string_view>
 
 class PhMaterial2d;
 
@@ -13,6 +14,9 @@ class PhMaterial2d;
  */
 class PH_API PhMaterialProvider2d {
 public:
+  // One material provider per node; see PhShapeProvider2d::Role.
+  static constexpr std::string_view Role = "material2d";
+
   virtual ~PhMaterialProvider2d() = default;
 
   // The material to shade with (nullptr to fall back to the default).

@@ -314,6 +314,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Rigid Body")
       .type_meta(PhMeta::PresetCategory, "Physics")
+      .type_meta(PhMeta::Unique, true)
       .property("motionType", &PhRigidBodyComponent3d::getMotionType,
                 &PhRigidBodyComponent3d::setMotionType)
       .property("mass", &PhRigidBodyComponent3d::getMass,

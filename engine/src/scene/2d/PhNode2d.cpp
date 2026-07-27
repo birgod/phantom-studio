@@ -1,5 +1,7 @@
 #include "PhNode2d.hpp"
 #include "PhComponent2d.hpp"
+#include "PhComponentRules.hpp"
+#include "PhLog.hpp"
 #include "PhMath.hpp"
 #include "PhObject.hpp"
 #include "PhObjectPreset.hpp"
@@ -289,9 +291,24 @@ PhNode2d *PhNode2d::findChild(const std::string &name, bool recursive) const {
   return nullptr;
 }
 
+std::string PhNode2d::componentConflict(const std::string &typeName) const {
+  return phComponentConflictOn(*this, PhTypeRegistry::getTypeByName(typeName));
+}
+
+std::string PhNode2d::componentConflict(const PhComponent2d &component) const {
+  return phComponentConflictOn(*this,
+                               PhTypeRegistry::getType(&typeid(component)));
+}
+
 void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (!component)
     return;
+  if (const std::string conflict = componentConflict(*component);
+      !conflict.empty()) {
+    PH_LOG_WARN("PhNode2d '{}' already has {}; not adding {}", getName(),
+                conflict, component->getTypeName());
+    return;
+  }
   component->setNode(this);
   _impl->components.push_back(component);
   _impl->componentPropertyChangeConnections[component.get()] =

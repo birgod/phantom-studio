@@ -1,4 +1,5 @@
 #include "PhWarpComponent2d.hpp"
+#include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
 
@@ -98,6 +99,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Warp")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::ExclusiveRoles,
+                 phExclusiveRoles(PhShapeProvider2d::Role))
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpComponent2d::getWarpMode,

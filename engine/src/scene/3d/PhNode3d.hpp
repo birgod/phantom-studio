@@ -51,6 +51,11 @@ public:
   size_t getChildCount() const;
   std::vector<PhNode3d *> getChildren() const;
 
+  // Name of the component already here that a new one of `typeName` would
+  // conflict with, or empty when it may be added. See PhComponentRules.hpp.
+  std::string componentConflict(const std::string &typeName) const;
+  std::string componentConflict(const PhComponent3d &component) const;
+  // Ignores `component` when it conflicts with one already on the node.
   void addComponent(std::shared_ptr<PhComponent3d> component);
   PhComponent3d *createComponent(const std::string &typeName);
   PhComponent3d *createComponentWithProperties(

@@ -257,6 +257,7 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Canvas")
       .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::Unique, true)
       .property(
           "backgroundColor",
           [](const PhCanvasComponent2d &c) { return c.getBackgroundColor(); },

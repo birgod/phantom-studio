@@ -1,4 +1,5 @@
 #include "PhMediaPlayerComponent2d.hpp"
+#include "PhComponentRules.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMediaPlayer.hpp"
@@ -140,6 +141,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::ExclusiveRoles,
+                 phExclusiveRoles(PhTextureProvider2d::Role))
       .property("source", &PhMediaPlayerComponent2d::getSource,
                 &PhMediaPlayerComponent2d::setSource)
       .property("loop", &PhMediaPlayerComponent2d::getLoop,

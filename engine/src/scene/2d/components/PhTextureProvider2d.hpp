@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <string_view>
 
 class PhTextureResource;
 
@@ -9,10 +10,14 @@ class PhTextureResource;
  *
  * One aspect of the source/renderer split: a content component (sprite / media)
  * provides the texture, and PhRendererComponent2d on the same node samples it.
- * Combine with a PhShapeProvider2d (warp) to draw the texture on a custom shape.
+ * Combine with a PhShapeProvider2d (warp) to draw the texture on a custom
+ * shape.
  */
 class PH_API PhTextureProvider2d {
 public:
+  // One texture provider per node; see PhShapeProvider2d::Role.
+  static constexpr std::string_view Role = "texture2d";
+
   virtual ~PhTextureProvider2d() = default;
 
   // The GPU texture the renderer should sample (nullptr until ready). Kept

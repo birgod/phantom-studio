@@ -81,6 +81,11 @@ public:
   PhNode2d *findChild(const std::string &name, bool recursive = false) const;
 
   // Components
+  // Name of the component already here that a new one of `typeName` would
+  // conflict with, or empty when it may be added. See PhComponentRules.hpp.
+  std::string componentConflict(const std::string &typeName) const;
+  std::string componentConflict(const PhComponent2d &component) const;
+  // Ignores `component` when it conflicts with one already on the node.
   void addComponent(std::shared_ptr<PhComponent2d> component);
   PhComponent2d *createComponent(const std::string &typeName);
   PhComponent2d *createComponentWithProperties(
