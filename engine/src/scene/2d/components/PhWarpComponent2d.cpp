@@ -101,6 +101,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhShapeProvider2d::Role))
+      .type_meta(PhMeta::EditComponent, "PhWarpEditComponent2d")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpComponent2d::getWarpMode,

@@ -3,12 +3,16 @@
 #include "PhInputTranslator.hpp"
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
+#include <PhComponentRules.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
+#include <PhObjectPreset.hpp>
+#include <PhReflection.hpp>
 #include <PhScene2d.hpp>
+#include <PhShapeProvider2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -73,6 +77,8 @@ void PhScene2dView::setSceneId(std::string sceneId) {
   _hasScene2d = !sceneId.empty();
   if (!_hasScene2d) {
     _selectedObjectId.clear();
+    _editComponent.reset();
+    setSelectionEditable(false);
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
   }
@@ -102,6 +108,10 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
     return;
 
   detachOverlays(_selectedObjectId);
+  // The editor belongs to the node that was selected; the new one resolves its
+  // own (or none). Dropping it here keeps nudge/delete from reaching a detached
+  // overlay in the window before attachOverlay's callback lands.
+  _editComponent.reset();
   _selectedObjectId = std::move(objectId);
   attachOverlay(_selectedObjectId);
 
@@ -125,122 +135,152 @@ void PhScene2dView::detachOverlays(const std::string &nodeId) {
   if (!_hasScene2d)
     return;
   auto gizmo = _gizmoComponent;
-  auto warp = _warpEditComponent;
-  auto mask = _maskEditComponent;
-  runSceneTask([gizmo, warp, mask, nodeId](PhScene &scene) {
+  auto editor = _editComponent;
+  runSceneTask([gizmo, editor, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     auto *node = findNode2dById(&scene2d, nodeId);
-    if (gizmo) {
-      scene2d.removePriorityEventHandler(gizmo.get());
+    for (PhComponent2d *overlay :
+         {static_cast<PhComponent2d *>(gizmo.get()),
+          static_cast<PhComponent2d *>(editor.get())}) {
+      if (!overlay)
+        continue;
+      scene2d.removePriorityEventHandler(overlay);
       if (node)
-        node->removeComponent(gizmo.get());
-    }
-    if (warp) {
-      scene2d.removePriorityEventHandler(warp.get());
-      if (node)
-        node->removeComponent(warp.get());
-    }
-    if (mask) {
-      scene2d.removePriorityEventHandler(mask.get());
-      if (node)
-        node->removeComponent(mask.get());
+        node->removeComponent(overlay);
     }
   });
 }
 
+std::string PhScene2dView::editComponentTypeFor(PhScene2d &scene,
+                                                const std::string &nodeId) {
+  auto *node = findNode2dById(&scene, nodeId);
+  if (!node)
+    return {};
+  // The node holds at most one shape provider, so the editor it names is
+  // unambiguous -- that is what makes a single Edit mode possible.
+  for (auto *component : node->getAllComponents()) {
+    if (!dynamic_cast<PhShapeProvider2d *>(component))
+      continue;
+    auto editType =
+        phEditComponentFor(PhTypeRegistry::getType(&typeid(*component)));
+    if (!editType.empty())
+      return editType;
+  }
+  return {};
+}
+
 void PhScene2dView::attachOverlay(const std::string &nodeId) {
-  if (nodeId.empty() || !_hasScene2d)
+  if (nodeId.empty() || !_hasScene2d) {
+    setSelectionEditable(false);
     return;
-  if (_toolMode == 1) {
-    if (!_warpEditComponent)
-      _warpEditComponent = std::make_shared<PhWarpEditComponent2d>();
-    auto warp = _warpEditComponent;
-    runSceneTask([warp, nodeId](PhScene &scene) {
+  }
+
+  if (_toolMode == Edit) {
+    // The editor is chosen by the node, not by the tool: resolve its shape
+    // provider's PhMeta::EditComponent and build that. Resolution has to happen
+    // on the runtime thread, so the component comes back through the callback.
+    QPointer<PhScene2dView> view(this);
+    const std::string sceneId = baseSceneId();
+    runSceneTask([view, sceneId, nodeId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
-      if (auto *node = findNode2dById(&scene2d, nodeId))
-        node->addComponent(warp);
-      scene2d.addPriorityEventHandler(warp.get());
-    });
-    return;
-  }
-  if (_toolMode == 2) {
-    if (!_maskEditComponent)
-      _maskEditComponent = std::make_shared<PhVectorShapeEditComponent2d>();
-    auto mask = _maskEditComponent;
-    runSceneTask([mask, nodeId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      const std::string editType = editComponentTypeFor(scene2d, nodeId);
+      std::shared_ptr<PhShapeEditComponent2d> editor;
+      if (!editType.empty())
+        editor = std::dynamic_pointer_cast<PhShapeEditComponent2d>(
+            phCreateComponentInstance<PhComponent2d>(editType));
+      if (editor) {
+        if (auto *node = findNode2dById(&scene2d, nodeId))
+          node->addComponent(editor);
+        scene2d.addPriorityEventHandler(editor.get());
+      }
+      if (!view)
         return;
-      auto &scene2d = static_cast<PhScene2d &>(scene);
-      if (auto *node = findNode2dById(&scene2d, nodeId))
-        node->addComponent(mask);
-      scene2d.addPriorityEventHandler(mask.get());
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, editor] {
+            if (!view || view->baseSceneId() != sceneId)
+              return;
+            view->_editComponent = editor;
+            view->setSelectionEditable(editor != nullptr);
+            view->update();
+          },
+          Qt::QueuedConnection);
     });
     return;
   }
+
   if (!_gizmoComponent)
     _gizmoComponent = std::make_shared<PhTransformGizmoComponent2d>();
   auto gizmo = _gizmoComponent;
-  runSceneTask([gizmo, nodeId](PhScene &scene) {
+  QPointer<PhScene2dView> view(this);
+  const std::string sceneId = baseSceneId();
+  runSceneTask([view, sceneId, gizmo, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     if (auto *node = findNode2dById(&scene2d, nodeId))
       node->addComponent(gizmo);
     scene2d.addPriorityEventHandler(gizmo.get());
+    // Still report whether Edit would have something to offer, so the UI can
+    // enable the toggle while the gizmo is the one attached.
+    const bool editable = !editComponentTypeFor(scene2d, nodeId).empty();
+    if (!view)
+      return;
+    QMetaObject::invokeMethod(
+        view,
+        [view, sceneId, editable] {
+          if (view && view->baseSceneId() == sceneId)
+            view->setSelectionEditable(editable);
+        },
+        Qt::QueuedConnection);
   });
 }
 
-void PhScene2dView::setToolMode(int mode) {
+void PhScene2dView::setSelectionEditable(bool editable) {
+  if (_selectionEditable == editable)
+    return;
+  _selectionEditable = editable;
+  emit selectionEditableChanged();
+}
+
+void PhScene2dView::setToolMode(ToolMode mode) {
   if (mode == _toolMode)
     return;
   detachOverlays(_selectedObjectId);
   _toolMode = mode;
+  _editComponent.reset();
   attachOverlay(_selectedObjectId);
   emit toolModeChanged();
   updateRuntimeRenderRequest();
   update();
 }
 
-void PhScene2dView::nudgeWarp(int dirX, int dirY, bool fine) {
-  if (_toolMode != 1 || !_warpEditComponent)
+void PhScene2dView::nudgeEditSelection(int dirX, int dirY, bool fine) {
+  auto editor = _editComponent;
+  if (_toolMode != Edit || !editor)
     return;
   // World y is up, so a screen-up arrow (+dirY) maps to +world y.
   const float step = fine ? 0.1f : 1.0f;
   const float wx = static_cast<float>(dirX) * step;
   const float wy = static_cast<float>(dirY) * step;
-  auto warp = _warpEditComponent;
-  runSceneTask([warp, wx, wy](PhScene &scene) {
+  runSceneTask([editor, wx, wy](PhScene &scene) {
     if (scene.getSceneType() == PhScene::SceneType::Scene2D)
-      warp->nudgeSelection(wx, wy);
+      editor->nudgeSelection(wx, wy);
   });
   update();
 }
 
-void PhScene2dView::nudgeMask(int dirX, int dirY, bool fine) {
-  if (_toolMode != 2 || !_maskEditComponent)
+void PhScene2dView::deleteEditSelection() {
+  auto editor = _editComponent;
+  if (_toolMode != Edit || !editor)
     return;
-  const float step = fine ? 0.1f : 1.0f;
-  const float wx = static_cast<float>(dirX) * step;
-  const float wy = static_cast<float>(dirY) * step;
-  auto mask = _maskEditComponent;
-  runSceneTask([mask, wx, wy](PhScene &scene) {
+  runSceneTask([editor](PhScene &scene) {
     if (scene.getSceneType() == PhScene::SceneType::Scene2D)
-      mask->nudgeSelection(wx, wy);
-  });
-  update();
-}
-
-void PhScene2dView::deleteMaskSelection() {
-  if (_toolMode != 2 || !_maskEditComponent)
-    return;
-  auto mask = _maskEditComponent;
-  runSceneTask([mask](PhScene &scene) {
-    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
-      mask->removeSelection();
+      editor->removeSelection();
   });
   update();
 }
@@ -368,12 +408,16 @@ void PhScene2dView::onHoverMoved(float x, float y) {
   if (!_hasScene2d)
     return;
 
-  auto gizmo = _toolMode == 0 ? _gizmoComponent : nullptr;
-  auto warp = _toolMode == 1 ? _warpEditComponent : nullptr;
+  // Exactly one overlay is attached per mode, so both branches feed the same
+  // busy / cursor logic -- Select asks the gizmo, Edit asks whichever shape
+  // editor the node resolved to.
+  auto gizmo = _toolMode == Select ? _gizmoComponent : nullptr;
+  auto editor = _toolMode == Edit ? _editComponent : nullptr;
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, gizmo, warp, selectedId, sceneId, x, y](PhScene &scene) {
+  postSceneTask([view, gizmo, editor, selectedId, sceneId, x,
+                 y](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -381,7 +425,7 @@ void PhScene2dView::onHoverMoved(float x, float y) {
     const bool overlayBusy = (gizmo && (gizmo->isDragging() ||
                                         gizmo->getHighlightHandle() !=
                                             PhTransformGizmoHandle2d::None)) ||
-                             (warp && warp->isDragging());
+                             (editor && editor->isDragging());
     if (!overlayBusy)
       hit =
           scene2d.pickNode(scene2d.viewportToWorld(x, y),
@@ -391,9 +435,9 @@ void PhScene2dView::onHoverMoved(float x, float y) {
     if (hit != scene2d.getHoverNode())
       scene2d.setHoverNode(hit);
 
-    const PhCursorShape cursor = gizmo  ? gizmo->desiredCursor()
-                                 : warp ? warp->desiredCursor()
-                                        : PhCursorShape::Default;
+    const PhCursorShape cursor = gizmo    ? gizmo->desiredCursor()
+                                 : editor ? editor->desiredCursor()
+                                          : PhCursorShape::Default;
     if (view)
       QMetaObject::invokeMethod(
           view,

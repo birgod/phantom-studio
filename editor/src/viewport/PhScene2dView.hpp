@@ -3,9 +3,8 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
+#include <PhShapeEditComponent2d.hpp>
 #include <PhTransformGizmoComponent2d.hpp>
-#include <PhVectorShapeEditComponent2d.hpp>
-#include <PhWarpEditComponent2d.hpp>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
@@ -18,11 +17,21 @@ class PhScene2dView : public PhSceneView {
   QML_NAMED_ELEMENT(PhScene2dView)
   Q_PROPERTY(float viewZoom READ viewZoom NOTIFY viewChanged)
   Q_PROPERTY(QPointF viewOffset READ viewOffset NOTIFY viewChanged)
-  // 0 = Transform (gizmo), 1 = Warp, 2 = Mask (polygon outline editing).
+  // Select places the transform gizmo on the selected node; Edit swaps it for
+  // the overlay that edits that node's shape (warp lattice, vector outline).
+  // Which editor that is comes from the shape provider's PhMeta::EditComponent,
+  // never from the tool -- a node carries at most one (PhComponentRules).
   Q_PROPERTY(
-      int toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
+      ToolMode toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
+  // False when the selected node has nothing to edit, so the UI can disable
+  // the Edit affordance instead of switching to an empty overlay.
+  Q_PROPERTY(bool selectionEditable READ selectionEditable NOTIFY
+                 selectionEditableChanged)
 
 public:
+  enum ToolMode { Select, Edit };
+  Q_ENUM(ToolMode)
+
   explicit PhScene2dView(QQuickItem *parent = nullptr);
   ~PhScene2dView() override;
 
@@ -34,8 +43,9 @@ public:
   float viewZoom() const;
   QPointF viewOffset() const;
 
-  int toolMode() const { return _toolMode; }
-  void setToolMode(int mode);
+  ToolMode toolMode() const { return _toolMode; }
+  void setToolMode(ToolMode mode);
+  bool selectionEditable() const { return _selectionEditable; }
 
   Q_INVOKABLE void resetView();
   // Drop a unified drag descriptor at a viewport point; the engine instancer
@@ -43,16 +53,16 @@ public:
   Q_INVOKABLE void dropItem(const QString &descriptor, qreal viewportX,
                             qreal viewportY);
 
-  // Arrow-key nudge of the warp tool's selected control points. dirX/dirY are
-  // -1/0/1 in screen orientation (up = +screen); fine uses a smaller step.
-  Q_INVOKABLE void nudgeWarp(int dirX, int dirY, bool fine);
-  // Mask tool: arrow-key nudge of the selected outline points, and Delete.
-  Q_INVOKABLE void nudgeMask(int dirX, int dirY, bool fine);
-  Q_INVOKABLE void deleteMaskSelection();
+  // Edit mode: arrow-key nudge of the active editor's selected points. dirX and
+  // dirY are -1/0/1 in screen orientation (up = +screen); fine uses a smaller
+  // step. Delete removes them where the editor supports it.
+  Q_INVOKABLE void nudgeEditSelection(int dirX, int dirY, bool fine);
+  Q_INVOKABLE void deleteEditSelection();
 
 signals:
   void viewChanged();
   void toolModeChanged();
+  void selectionEditableChanged();
 
 protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
@@ -78,9 +88,16 @@ private:
   void refreshViewState(bool notify = true);
   void updateRuntimeRenderRequest();
 
-  // Overlay attachment: gizmo in Transform mode, warp editor in Warp mode.
+  // Overlay attachment: the gizmo in Select mode, the node's shape editor in
+  // Edit mode. Detach always removes both, so a mode or selection change never
+  // leaves a stale overlay behind.
   void detachOverlays(const std::string &nodeId);
   void attachOverlay(const std::string &nodeId);
+  // Reflected name of the editor for `nodeId`'s shape provider, empty when it
+  // has none. Runs in a scene task, so it is only called from one.
+  static std::string editComponentTypeFor(PhScene2d &scene,
+                                          const std::string &nodeId);
+  void setSelectionEditable(bool editable);
 
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;
@@ -92,10 +109,13 @@ private:
   float _viewZoom = 1.0f;
   QPointF _viewOffset{0.0, 0.0};
 
-  int _toolMode = 0;
+  ToolMode _toolMode = Select;
+  bool _selectionEditable = false;
 
   std::shared_ptr<PhTransformGizmoComponent2d> _gizmoComponent;
-  std::shared_ptr<PhWarpEditComponent2d> _warpEditComponent;
-  std::shared_ptr<PhVectorShapeEditComponent2d> _maskEditComponent;
+  // The shape editor for the current selection, rebuilt whenever the selected
+  // node's editable component changes. Held through the base interface: the
+  // view never names a concrete editor.
+  std::shared_ptr<PhShapeEditComponent2d> _editComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;
 };

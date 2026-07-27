@@ -25,6 +25,7 @@
 #include <PhMaterial3dResource.hpp>
 #include <PhMath.hpp>
 #include <PhMediaDecoder.hpp>
+#include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhObjectPreset.hpp>
@@ -3782,7 +3783,9 @@ QStringList PhPropertyModel::componentTypes() const {
     return {};
   QStringList result;
   for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType)) {
-    if (t->getConstructorCount() > 0)
+    // Editor overlays (gizmo, shape editors) are reflected so they can be
+    // created by name, but the user never adds them by hand.
+    if (t->getConstructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
       result << QString::fromStdString(t->getName());
   }
   return result;
@@ -4678,7 +4681,7 @@ QStringList PhPropertyModel::componentTypes2d() const {
     return {};
   QStringList result;
   for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType))
-    if (t->getConstructorCount() > 0)
+    if (t->getConstructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
       result << QString::fromStdString(t->getName());
   return result;
 }

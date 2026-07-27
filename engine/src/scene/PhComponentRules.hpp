@@ -33,6 +33,10 @@ template <typename... Roles> std::string phExclusiveRoles(Roles... roles) {
 // Roles `type` occupies. Empty when it declares none.
 PH_API std::vector<std::string> phComponentRoles(const PhTypeInfo *type);
 
+// Reflected name of the overlay component that edits `type` in the viewport
+// (PhMeta::EditComponent), or empty when the type is not viewport-editable.
+PH_API std::string phEditComponentFor(const PhTypeInfo *type);
+
 // Type name of the component already on the node that `candidate` conflicts
 // with, or empty when `candidate` may be added. `present` is the node's current
 // component types; null entries are skipped.

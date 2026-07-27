@@ -101,6 +101,7 @@ PH_REGISTRATION {
       .type_meta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
+      .type_meta(PhMeta::EditComponent, "PhVectorShapeEditComponent2d")
       .property("fillColor", &PhVectorShapeComponent2d::getFillColor,
                 &PhVectorShapeComponent2d::setFillColor)
       .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,

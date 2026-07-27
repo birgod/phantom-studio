@@ -23,6 +23,10 @@ std::vector<std::string> phComponentRoles(const PhTypeInfo *type) {
   return roles;
 }
 
+std::string phEditComponentFor(const PhTypeInfo *type) {
+  return type ? type->metaString(PhMeta::EditComponent) : std::string{};
+}
+
 std::string
 phComponentConflict(const PhTypeInfo *candidate,
                     const std::vector<const PhTypeInfo *> &present) {

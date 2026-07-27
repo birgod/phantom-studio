@@ -1,0 +1,88 @@
+#include "PhShapeEditComponent2d.hpp"
+#include "PhMatrix.hpp"
+#include "PhNode2d.hpp"
+#include "PhScene2d.hpp"
+#include <cmath>
+
+static constexpr float kHitRadiusPx = 9.0f;
+
+namespace {
+PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
+  return {m(0, 0) * p.x() + m(0, 1) * p.y() + m(0, 3),
+          m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
+}
+PhVector2f transformVector2d(const PhMatrix4f &m, const PhVector2f &v) {
+  return {m(0, 0) * v.x() + m(0, 1) * v.y(), m(1, 0) * v.x() + m(1, 1) * v.y()};
+}
+} // namespace
+
+bool PhShapeEditComponent2d::onEvent(const PhEvent &event) {
+  // Nothing to edit, or a locked node: leave the event to the picker below.
+  if (!hasTarget())
+    return false;
+  if (auto *node = getNode(); node && node->isLockedInHierarchy())
+    return false;
+  if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
+    return onMouseButton(*e);
+  if (auto *e = std::get_if<PhMouseMoveEvent>(&event))
+    return onMouseMove(*e);
+  return false;
+}
+
+PhVector2f PhShapeEditComponent2d::localToWorld(const PhVector2f &local) const {
+  auto *node = getNode();
+  return node ? transformPoint2d(node->getRenderMatrix(), local) : local;
+}
+
+PhVector2f PhShapeEditComponent2d::worldToLocal(const PhVector2f &world) const {
+  auto *node = getNode();
+  return node ? transformPoint2d(node->getRenderMatrix().inverse(), world)
+              : world;
+}
+
+PhVector2f
+PhShapeEditComponent2d::worldVectorToLocal(const PhVector2f &worldDelta) const {
+  auto *node = getNode();
+  return node ? transformVector2d(node->getRenderMatrix().inverse(), worldDelta)
+              : worldDelta;
+}
+
+PhVector2f
+PhShapeEditComponent2d::localToViewport(const PhVector2f &local) const {
+  auto *node = getNode();
+  auto *scene = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
+  if (!scene)
+    return {};
+  const PhVector2f world = transformPoint2d(node->getRenderMatrix(), local);
+  const float centerX = scene->getViewportWidth() * 0.5f;
+  const float centerY = scene->getViewportHeight() * 0.5f;
+  const float zoom = scene->getViewZoom();
+  return {world.x() * zoom + centerX + scene->getViewOffsetX(),
+          -world.y() * zoom + centerY + scene->getViewOffsetY()};
+}
+
+PhVector2f PhShapeEditComponent2d::viewportToLocal(float viewportX,
+                                                   float viewportY) const {
+  auto *node = getNode();
+  auto *scene = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
+  if (!scene)
+    return {};
+  const PhVector2f world = scene->viewportToWorld(viewportX, viewportY);
+  return transformPoint2d(node->getRenderMatrix().inverse(), world);
+}
+
+int PhShapeEditComponent2d::hitTest(const PhVector2f &viewportMouse) const {
+  const std::vector<PhVector2f> points = controlPoints();
+  int best = -1;
+  float bestDist = kHitRadiusPx;
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector2f handle = localToViewport(points[i]);
+    const float d = std::hypot(viewportMouse.x() - handle.x(),
+                               viewportMouse.y() - handle.y());
+    if (d <= bestDist) {
+      bestDist = d;
+      best = static_cast<int>(i);
+    }
+  }
+  return best;
+}

@@ -3,12 +3,13 @@
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
-#include "PhVectorShape2d.hpp"
-#include "PhVectorShapeComponent2d.hpp"
 #include "PhNode2d.hpp"
+#include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include "PhVectorShape2d.hpp"
+#include "PhVectorShapeComponent2d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -16,7 +17,6 @@
 #include <vector>
 
 static constexpr float kHandlePx = 9.0f;
-static constexpr float kHitRadiusPx = 9.0f;
 static constexpr float kEdgeHitPx = 7.0f;
 static constexpr float kLineWidthPx = 1.5f;
 
@@ -53,9 +53,19 @@ PhVectorShapeEditComponent2d::PhVectorShapeEditComponent2d()
 }
 PhVectorShapeEditComponent2d::~PhVectorShapeEditComponent2d() = default;
 
-bool PhVectorShapeEditComponent2d::isDragging() const { return _impl->dragging; }
+bool PhVectorShapeEditComponent2d::hasTarget() const {
+  return maskComponent() != nullptr;
+}
+bool PhVectorShapeEditComponent2d::isDragging() const {
+  return _impl->dragging;
+}
 bool PhVectorShapeEditComponent2d::hasSelection() const {
   return !_impl->selection.empty();
+}
+
+std::vector<PhVector2f> PhVectorShapeEditComponent2d::controlPoints() const {
+  auto *comp = maskComponent();
+  return comp ? comp->vectorShape().getPoints() : std::vector<PhVector2f>{};
 }
 PhCursorShape PhVectorShapeEditComponent2d::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->dragging || _impl->hoverInside)
@@ -73,65 +83,8 @@ PhVectorShapeComponent2d *PhVectorShapeEditComponent2d::maskComponent() const {
   return node ? node->getComponent<PhVectorShapeComponent2d>() : nullptr;
 }
 
-// Outline points live in [0,1] node-local space, mapped to world by the node
-// render matrix (the same convention the warp editor uses).
-static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
-  return {m(0, 0) * p.x() + m(0, 1) * p.y() + m(0, 3),
-          m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
-}
-static PhVector2f transformVector2d(const PhMatrix4f &m, const PhVector2f &v) {
-  return {m(0, 0) * v.x() + m(0, 1) * v.y(), m(1, 0) * v.x() + m(1, 1) * v.y()};
-}
-
-PhVector2f
-PhVectorShapeEditComponent2d::worldVectorToLocal(const PhVector2f &worldDelta) const {
-  auto *node = getNode();
-  return node ? transformVector2d(node->getRenderMatrix().inverse(), worldDelta)
-              : worldDelta;
-}
-
-PhVector2f PhVectorShapeEditComponent2d::localToViewport(const PhVector2f &p) const {
-  auto *node = getNode();
-  auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
-  if (!s)
-    return {};
-  const PhVector2f w = transformPoint2d(node->getRenderMatrix(), p);
-  const float vpCx = s->getViewportWidth() * 0.5f;
-  const float vpCy = s->getViewportHeight() * 0.5f;
-  const float z = s->getViewZoom();
-  return {w.x() * z + vpCx + s->getViewOffsetX(),
-          -w.y() * z + vpCy + s->getViewOffsetY()};
-}
-
-PhVector2f PhVectorShapeEditComponent2d::viewportToLocal(float vpX, float vpY) const {
-  auto *node = getNode();
-  auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
-  if (!s)
-    return {};
-  const PhVector2f world = s->viewportToWorld(vpX, vpY);
-  return transformPoint2d(node->getRenderMatrix().inverse(), world);
-}
-
-int PhVectorShapeEditComponent2d::hitTest(const PhVector2f &vp) const {
-  auto *comp = maskComponent();
-  if (!comp)
-    return -1;
-  const std::vector<PhVector2f> pts = comp->vectorShape().getPoints();
-  int best = -1;
-  float bestDist = kHitRadiusPx;
-  for (size_t i = 0; i < pts.size(); ++i) {
-    const PhVector2f h = localToViewport(pts[i]);
-    const float d = std::hypot(vp.x() - h.x(), vp.y() - h.y());
-    if (d <= bestDist) {
-      bestDist = d;
-      best = static_cast<int>(i);
-    }
-  }
-  return best;
-}
-
 int PhVectorShapeEditComponent2d::hitEdge(const PhVector2f &vp,
-                                   PhVector2f &localOut) const {
+                                          PhVector2f &localOut) const {
   auto *comp = maskComponent();
   if (!comp)
     return -1;
@@ -175,15 +128,14 @@ bool PhVectorShapeEditComponent2d::containsLocal(const PhVector2f &p) const {
     const PhVector2f &a = poly[i];
     const PhVector2f &b = poly[j];
     if (((a.y() > p.y()) != (b.y() > p.y())) &&
-        (p.x() <
-         (b.x() - a.x()) * (p.y() - a.y()) / (b.y() - a.y()) + a.x()))
+        (p.x() < (b.x() - a.x()) * (p.y() - a.y()) / (b.y() - a.y()) + a.x()))
       inside = !inside;
   }
   return inside;
 }
 
 void PhVectorShapeEditComponent2d::commitMask(const PhVectorShape2d &before,
-                                       uint64_t mergeKey) {
+                                              uint64_t mergeKey) {
   auto *comp = maskComponent();
   if (!comp)
     return;
@@ -194,19 +146,8 @@ void PhVectorShapeEditComponent2d::commitMask(const PhVectorShape2d &before,
   const PhVariant oldV = wrap(before);
   const PhVariant newV = wrap(comp->getVectorShape());
   if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-    cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "vectorShape", oldV, newV,
-                                                       mergeKey));
-}
-
-bool PhVectorShapeEditComponent2d::onEvent(const PhEvent &event) {
-  // A locked node cannot be edited via the overlay handles.
-  if (auto *node = getNode(); node && node->isLockedInHierarchy())
-    return false;
-  if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
-    return onMouseButton(*e);
-  if (auto *e = std::get_if<PhMouseMoveEvent>(&event))
-    return onMouseMove(*e);
-  return false;
+    cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "vectorShape",
+                                                       oldV, newV, mergeKey));
 }
 
 bool PhVectorShapeEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
@@ -329,7 +270,8 @@ bool PhVectorShapeEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
       return true;
   }
 
-  const PhVector2f delta = viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
+  const PhVector2f delta =
+      viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
   PhVectorShape2d m = _impl->dragStartMask;
   for (size_t k = 0; k < _impl->selection.size(); ++k)
     m.setPoint(_impl->selection[k], _impl->dragStartPoints[k] + delta);
@@ -337,7 +279,8 @@ bool PhVectorShapeEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   return true;
 }
 
-void PhVectorShapeEditComponent2d::nudgeSelection(float worldDx, float worldDy) {
+void PhVectorShapeEditComponent2d::nudgeSelection(float worldDx,
+                                                  float worldDy) {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
@@ -367,7 +310,7 @@ void PhVectorShapeEditComponent2d::removeSelection() {
 }
 
 void PhVectorShapeEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
-                                          const PhMatrix4f &ortho) {
+                                                 const PhMatrix4f &ortho) {
   auto *node = getNode();
   auto *comp = maskComponent();
   if (!node || !comp)
@@ -412,4 +355,12 @@ void PhVectorShapeEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
 
   lines.flush(cb, viewProjection, vpW, vpH);
   handles.flush(cb, viewProjection, vpW, vpH);
+}
+
+PH_REGISTRATION {
+  PhType<PhVectorShapeEditComponent2d>("PhVectorShapeEditComponent2d")
+      .module("Scene2d")
+      .constructor<>()
+      .base_class<PhComponent2d>()
+      .type_meta(PhMeta::EditorOnly, true);
 }

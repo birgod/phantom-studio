@@ -10,17 +10,17 @@ Rectangle {
         focus: true
 
         Keys.onDeletePressed: (event) => {
-            // Mask tool: Delete removes the selected outline points. Otherwise
+            // In Edit mode Delete removes the selected points; in Select mode
             // deletion is handled via the hierarchy panel.
-            if (scene2dView.toolMode === 2) {
-                scene2dView.deleteMaskSelection()
+            if (scene2dView.toolMode === PhScene2dView.Edit) {
+                scene2dView.deleteEditSelection()
                 event.accepted = true
             }
         }
 
-        // Arrow keys nudge the active tool's selected points; Shift = fine.
+        // Arrow keys nudge the edited shape's selected points; Shift = fine.
         Keys.onPressed: (event) => {
-            if (scene2dView.toolMode !== 1 && scene2dView.toolMode !== 2)
+            if (scene2dView.toolMode !== PhScene2dView.Edit)
                 return
             var fine = (event.modifiers & Qt.ShiftModifier) !== 0
             var dx = 0, dy = 0
@@ -29,10 +29,7 @@ Rectangle {
             else if (event.key === Qt.Key_Up) dy = 1
             else if (event.key === Qt.Key_Down) dy = -1
             else return
-            if (scene2dView.toolMode === 1)
-                scene2dView.nudgeWarp(dx, dy, fine)
-            else
-                scene2dView.nudgeMask(dx, dy, fine)
+            scene2dView.nudgeEditSelection(dx, dy, fine)
             event.accepted = true
         }
 
@@ -131,6 +128,8 @@ Rectangle {
         implicitWidth: btnText.implicitWidth + 16
         implicitHeight: 22
         radius: 3
+        // Item.enabled already gates the MouseArea below; dim to match.
+        opacity: btn.enabled ? 1.0 : 0.4
         color: checked ? theme.color.viewport.buttonChecked
                         : (btnArea.containsMouse ? theme.color.viewport.buttonHover
                                                  : theme.color.viewport.button)
@@ -153,33 +152,25 @@ Rectangle {
         }
     }
 
-    // Tool mode + warp controls (top-left).
-    Column {
+    // Tool mode (top-left). Select transforms the node; Edit edits whatever
+    // shape it carries -- the viewport does not name warp or vector shape, the
+    // node's own component decides which editor appears.
+    Row {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 6
-        spacing: 6
+        spacing: 4
 
-        Row {
-            spacing: 4
-            ToolBtn {
-                label: "Move"
-                checked: scene2dView.toolMode === 0
-                onTapped: scene2dView.toolMode = 0
-            }
-            ToolBtn {
-                label: "Warp"
-                checked: scene2dView.toolMode === 1
-                onTapped: scene2dView.toolMode = 1
-            }
-            ToolBtn {
-                label: "Mask"
-                checked: scene2dView.toolMode === 2
-                onTapped: scene2dView.toolMode = 2
-            }
+        ToolBtn {
+            label: "Select"
+            checked: scene2dView.toolMode === PhScene2dView.Select
+            onTapped: scene2dView.toolMode = PhScene2dView.Select
         }
-        // Warp parameters (mode / interpolation / grid / tessellation) now live
-        // on the component, edited via the Inspector. The viewport keeps only
-        // the tool switch and the on-canvas control-point handles.
+        ToolBtn {
+            label: "Edit"
+            enabled: scene2dView.selectionEditable
+            checked: scene2dView.toolMode === PhScene2dView.Edit
+            onTapped: scene2dView.toolMode = PhScene2dView.Edit
+        }
     }
 }

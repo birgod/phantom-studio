@@ -71,5 +71,12 @@ inline constexpr std::string_view Unique = "unique";
 // answer the same single-provider lookup declare the same role, so a second one
 // is rejected instead of being silently ignored. See PhComponentRules.hpp.
 inline constexpr std::string_view ExclusiveRoles = "exclusiveRoles";
+// Reflected name of the editor-only overlay component that edits this one in
+// the viewport. The editor attaches it in Edit mode instead of hard-coding a
+// tool per component type.
+inline constexpr std::string_view EditComponent = "editComponent";
+// An overlay the editor attaches by itself (gizmo, shape editor). Reflected so
+// it can be created by name, but never offered in Add Component.
+inline constexpr std::string_view EditorOnly = "editorOnly";
 
 } // namespace PhMeta
