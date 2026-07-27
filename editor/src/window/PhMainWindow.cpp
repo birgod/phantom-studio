@@ -1654,10 +1654,6 @@ void PhMainWindow::newProject() {
   projCfg.name = QFileInfo(projectDir).fileName().toStdString();
   PhConfigBackend::saveProject(projCfg,
                                dir.filePath("phantom.toml").toStdString());
-  PhConfigBackend::saveEngine(PhEngineConfig{},
-                              dir.filePath("engine.toml").toStdString());
-  PhConfigBackend::savePlugin(PhPluginConfig{},
-                              dir.filePath("plugins.toml").toStdString());
 
   loadProject(dir.filePath("phantom.toml"));
 }
@@ -1733,10 +1729,6 @@ void PhMainWindow::saveProjectAs() {
   projCfg.name = QFileInfo(projectDir).fileName().toStdString();
   PhConfigBackend::saveProject(projCfg,
                                dir.filePath("phantom.toml").toStdString());
-  PhConfigBackend::saveEngine(PhEngineConfig{},
-                              dir.filePath("engine.toml").toStdString());
-  PhConfigBackend::savePlugin(PhPluginConfig{},
-                              dir.filePath("plugins.toml").toStdString());
 
   _phantomTomlPath = dir.filePath("phantom.toml");
 

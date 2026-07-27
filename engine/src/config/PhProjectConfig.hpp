@@ -1,36 +1,15 @@
 #pragma once
 
 #include <string>
-#include <vector>
 
-struct PhSceneServerConfig {
-  std::vector<std::string> startup_scenes;
-};
-
-struct PhEngineConfig {
-  PhSceneServerConfig scene_server;
-};
-
-struct PhPluginConfig {
-  std::vector<std::string> enabled;
-};
-
-struct PhProjectConfigRefs {
-  std::string engine = "engine.toml";
-  std::string editor = "editor.toml";
-  std::string plugins = "plugins.toml";
-};
-
+// Bootstrap configuration: the minimum needed to locate a project before any
+// subsystem is up. Everything else belongs in the settings layer, which is only
+// readable once the type registry and plugins have been loaded.
 struct PhProjectPaths {
   std::string assets = "assets";
-  std::string data = "data";
-  std::string scenes = "scenes";
-  std::string graphs = "graphs";
 };
 
 struct PhProjectConfig {
   std::string name = "MyProject";
-  std::string version = "0.1.0";
-  PhProjectConfigRefs config;
   PhProjectPaths paths;
 };

@@ -5,11 +5,6 @@
 #include <string>
 #include <vector>
 
-struct PhViewportConfig {
-  std::string sync_mode = "latest_frame";
-  bool show_fps = true;
-};
-
 // Persisted editor view for a single scene, keyed by asset path. One scene has
 // exactly one kind, and only that kind's fields are meaningful:
 //   "3d"    -> position (camera) + target (orbit pivot / lookAt) + orthographic
@@ -23,12 +18,6 @@ struct PhSceneViewState {
   std::array<float, 2> offset{{0.0f, 0.0f}};
   float zoom = 1.0f;
   bool orthographic = false;
-};
-
-struct PhPanelsConfig {
-  bool scene_tree = true;
-  bool resource_browser = true;
-  bool node_graph = true;
 };
 
 // Local MCP server the editor hosts so external AI tools (Claude Code etc.)
@@ -94,8 +83,6 @@ struct PhCanvasOutputState {
 
 struct PhEditorConfig {
   std::string theme = "dark";
-  PhViewportConfig viewport;
-  PhPanelsConfig panels;
   PhMcpConfig mcp;
   PhScenesConfig scenes;
   PhLayoutConfig layout;

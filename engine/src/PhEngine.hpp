@@ -62,7 +62,7 @@ public:
   void stop();
   void update(PhEventPollMode eventPollMode = PhEventPollMode::All);
 
-  // Project load / save (reads/writes phantom.toml and referenced sub-configs)
+  // Project load / save (reads/writes phantom.toml)
   bool load(const std::string &phantomTomlPath);
   bool save(const std::string &phantomTomlPath) const;
 

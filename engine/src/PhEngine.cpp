@@ -42,8 +42,6 @@ struct PhEngine::Impl {
 
   std::string projectRoot;
   PhProjectConfig projectConfig;
-  PhEngineConfig engineConfig;
-  PhPluginConfig pluginConfig;
 
   std::vector<std::type_index> initializationOrder;
 
@@ -305,14 +303,6 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   if (!PhConfigBackend::loadProject(projCfg, phantomTomlPath))
     return false;
 
-  PhEngineConfig engCfg;
-  const std::string enginePath = "project://" + projCfg.config.engine;
-  PhConfigBackend::loadEngine(engCfg, enginePath);
-
-  PhPluginConfig plugCfg;
-  const std::string pluginPath = "project://" + projCfg.config.plugins;
-  PhConfigBackend::loadPlugin(plugCfg, pluginPath);
-
   const std::string assetsRoot = PhFilePath::toUtf8(
       projectDir / PhFilePath::fromUtf8(projCfg.paths.assets));
 
@@ -326,8 +316,6 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 
   _impl->projectRoot = PhFilePath::toUtf8(projectDir);
   _impl->projectConfig = projCfg;
-  _impl->engineConfig = engCfg;
-  _impl->pluginConfig = plugCfg;
 
   return true;
 }
@@ -337,17 +325,7 @@ bool PhEngine::save(const std::string &phantomTomlPath) const {
       fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
 
-  if (!PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath))
-    return false;
-
-  const std::string enginePath =
-      "project://" + _impl->projectConfig.config.engine;
-  if (!PhConfigBackend::saveEngine(_impl->engineConfig, enginePath))
-    return false;
-
-  const std::string pluginPath =
-      "project://" + _impl->projectConfig.config.plugins;
-  return PhConfigBackend::savePlugin(_impl->pluginConfig, pluginPath);
+  return PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath);
 }
 
 std::string PhEngine::getProjectRoot() const {

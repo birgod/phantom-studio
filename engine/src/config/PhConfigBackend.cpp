@@ -3,60 +3,23 @@
 #include <sstream>
 #include <toml++/toml.hpp>
 
-namespace {
-
-bool readTable(toml::table &tbl, const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return false;
-  tbl = toml::parse(file.readAll());
-  return true;
-}
-
-bool writeTable(const toml::table &tbl, const std::string &path) {
-  std::ostringstream ss;
-  ss << tbl;
-
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(ss.str());
-}
-
-} // namespace
-
 bool PhConfigBackend::loadProject(PhProjectConfig &cfg,
                                   const std::string &path) {
   try {
-    toml::table tbl;
-    if (!readTable(tbl, path))
+    PhFile file(path);
+    if (!file.open(PhFile::ReadOnly | PhFile::Text))
       return false;
+
+    auto tbl = toml::parse(file.readAll());
 
     if (auto *phantom = tbl["phantom"].as_table()) {
       if (auto v = (*phantom)["name"].value<std::string>())
         cfg.name = *v;
-      if (auto v = (*phantom)["version"].value<std::string>())
-        cfg.version = *v;
-    }
-
-    if (auto *config = tbl["config"].as_table()) {
-      if (auto v = (*config)["engine"].value<std::string>())
-        cfg.config.engine = *v;
-      if (auto v = (*config)["editor"].value<std::string>())
-        cfg.config.editor = *v;
-      if (auto v = (*config)["plugins"].value<std::string>())
-        cfg.config.plugins = *v;
     }
 
     if (auto *paths = tbl["paths"].as_table()) {
       if (auto v = (*paths)["assets"].value<std::string>())
         cfg.paths.assets = *v;
-      if (auto v = (*paths)["data"].value<std::string>())
-        cfg.paths.data = *v;
-      if (auto v = (*paths)["scenes"].value<std::string>())
-        cfg.paths.scenes = *v;
-      if (auto v = (*paths)["graphs"].value<std::string>())
-        cfg.paths.graphs = *v;
     }
 
     return true;
@@ -68,86 +31,14 @@ bool PhConfigBackend::loadProject(PhProjectConfig &cfg,
 bool PhConfigBackend::saveProject(const PhProjectConfig &cfg,
                                   const std::string &path) {
   toml::table tbl;
+  tbl.insert_or_assign("phantom", toml::table{{"name", cfg.name}});
+  tbl.insert_or_assign("paths", toml::table{{"assets", cfg.paths.assets}});
 
-  tbl.insert_or_assign(
-      "phantom", toml::table{{"name", cfg.name}, {"version", cfg.version}});
+  std::ostringstream ss;
+  ss << tbl;
 
-  tbl.insert_or_assign("config", toml::table{{"engine", cfg.config.engine},
-                                             {"editor", cfg.config.editor},
-                                             {"plugins", cfg.config.plugins}});
-
-  tbl.insert_or_assign("paths", toml::table{{"assets", cfg.paths.assets},
-                                            {"data", cfg.paths.data},
-                                            {"scenes", cfg.paths.scenes},
-                                            {"graphs", cfg.paths.graphs}});
-
-  return writeTable(tbl, path);
-}
-
-bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
-  try {
-    toml::table tbl;
-    if (!readTable(tbl, path))
-      return false;
-
-    if (auto *ss = tbl["scene_server"].as_table()) {
-      cfg.scene_server.startup_scenes.clear();
-      if (auto *arr = (*ss)["startup_scenes"].as_array()) {
-        arr->for_each([&](const toml::value<std::string> &s) {
-          cfg.scene_server.startup_scenes.push_back(s.get());
-        });
-      }
-    }
-
-    return true;
-  } catch (...) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  }
-}
-
-bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
-                                 const std::string &path) {
-  toml::table tbl;
-
-  toml::array startupArr;
-  for (const auto &s : cfg.scene_server.startup_scenes)
-    startupArr.push_back(s);
-  tbl.insert_or_assign("scene_server",
-                       toml::table{{"startup_scenes", std::move(startupArr)}});
-
-  return writeTable(tbl, path);
-}
-
-bool PhConfigBackend::loadPlugin(PhPluginConfig &cfg, const std::string &path) {
-  try {
-    toml::table tbl;
-    if (!readTable(tbl, path))
-      return false;
-
-    if (auto *plugins = tbl["plugins"].as_table()) {
-      cfg.enabled.clear();
-      if (auto *arr = (*plugins)["enabled"].as_array()) {
-        arr->for_each([&](const toml::value<std::string> &s) {
-          cfg.enabled.push_back(s.get());
-        });
-      }
-    }
-
-    return true;
-  } catch (...) {
-    return false;
-  }
-}
-
-bool PhConfigBackend::savePlugin(const PhPluginConfig &cfg,
-                                 const std::string &path) {
-  toml::array enabledArr;
-  for (const auto &s : cfg.enabled)
-    enabledArr.push_back(s);
-
-  toml::table tbl;
-  tbl.insert_or_assign("plugins",
-                       toml::table{{"enabled", std::move(enabledArr)}});
-
-  return writeTable(tbl, path);
+  return file.write(ss.str());
 }
