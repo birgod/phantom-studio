@@ -18,8 +18,21 @@ Rectangle {
             }
         }
 
-        // Arrow keys nudge the edited shape's selected points; Shift = fine.
         Keys.onPressed: (event) => {
+            // Tab toggles Select <-> Edit. Entering Edit needs something to
+            // edit; when there is nothing it stays in Select rather than
+            // switching to an empty overlay. Accepted either way, so Tab never
+            // walks the focus chain out of the viewport.
+            if (event.key === Qt.Key_Tab) {
+                if (scene2dView.toolMode === PhScene2dView.Edit)
+                    scene2dView.toolMode = PhScene2dView.Select
+                else if (scene2dView.selectionEditable)
+                    scene2dView.toolMode = PhScene2dView.Edit
+                event.accepted = true
+                return
+            }
+
+            // Arrow keys nudge the edited shape's selected points; Shift = fine.
             if (scene2dView.toolMode !== PhScene2dView.Edit)
                 return
             var fine = (event.modifiers & Qt.ShiftModifier) !== 0

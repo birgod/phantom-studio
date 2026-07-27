@@ -55,6 +55,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
@@ -123,7 +124,35 @@ protected:
         if (auto *dockManager = dock->dockManager())
           dockManager->setDockWidgetFocused(dock);
     }
+    if (e->type() == QEvent::KeyPress && offerTabToQml(o, e))
+      return true;
     return QObject::eventFilter(o, e);
+  }
+
+private:
+  // QWidget::event() runs its Tab focus traversal *before* keyPressEvent, so a
+  // plain Tab moves the dock focus and never reaches the QML scene. This filter
+  // sits on the QQuickWidget, ahead of that, and gives QML first refusal:
+  // accepted (a panel bound Tab to something, e.g. the 2D viewport's
+  // Select/Edit toggle) means consume it, otherwise traversal proceeds as
+  // usual. Returns true when the event was consumed.
+  static bool offerTabToQml(QObject *o, QEvent *e) {
+    auto *key = static_cast<QKeyEvent *>(e);
+    if (key->key() != Qt::Key_Tab && key->key() != Qt::Key_Backtab)
+      return false;
+    // Ctrl/Alt+Tab belong to the window manager and the dock switcher.
+    if (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier))
+      return false;
+    auto *qw = qobject_cast<QQuickWidget *>(o);
+    auto *window = qw ? qw->quickWindow() : nullptr;
+    if (!window)
+      return false;
+
+    // Sent to the offscreen window, not back through the widget, so this filter
+    // does not see its own event again.
+    key->setAccepted(false);
+    QCoreApplication::sendEvent(window, key);
+    return key->isAccepted();
   }
 };
 

@@ -206,6 +206,11 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
               return;
             view->_editComponent = editor;
             view->setSelectionEditable(editor != nullptr);
+            // Selecting a node with nothing to edit would otherwise leave Edit
+            // mode showing no overlay at all -- not even the gizmo. Fall back
+            // to Select so the node stays manipulable.
+            if (!editor)
+              view->setToolMode(Select);
             view->update();
           },
           Qt::QueuedConnection);
