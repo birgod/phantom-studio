@@ -79,4 +79,15 @@ inline constexpr std::string_view EditComponent = "editComponent";
 // it can be created by name, but never offered in Add Component.
 inline constexpr std::string_view EditorOnly = "editorOnly";
 
+// --- Settings ---------------------------------------------------------------
+// Type-level, on a PhSettings section. The two are independent: where a
+// section is stored (who owns it) and who honours it (engine or editor).
+// "Project" | "User" -- committed with the project, or personal to this user.
+inline constexpr std::string_view SettingsScope = "settingsScope";
+// "Runtime" | "Editor" -- honoured by the headless engine, or by the GUI only.
+inline constexpr std::string_view SettingsDomain = "settingsDomain";
+// Property-level. A credential: masked in the panel, withheld from the generic
+// tools, and never written into a committed (Project scope) file.
+inline constexpr std::string_view Secret = "secret";
+
 } // namespace PhMeta

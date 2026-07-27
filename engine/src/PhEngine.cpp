@@ -25,6 +25,7 @@
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhSoundServer.hpp"
 #include "PhSubsystem.hpp"
 #include <SDL3/SDL.h>
@@ -58,6 +59,9 @@ struct PhEngine::Impl {
     // Keep their shared libraries loaded until all plugin-owned objects have
     // been finalized and destroyed by the dependent subsystems.
     addIfExists(std::type_index(typeid(PhPluginServer)));
+    // Right after plugins: every section type is registered by then, and every
+    // other subsystem may read its settings while initializing.
+    addIfExists(std::type_index(typeid(PhSettingsServer)));
     addIfExists(std::type_index(typeid(PhEventServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
     addIfExists(std::type_index(typeid(PhNetworkServer)));
@@ -119,6 +123,7 @@ bool PhEngine::initialize() {
     return false;
   }
 
+  registerSubsystem(std::make_unique<PhSettingsServer>());
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
   registerSubsystem(std::make_unique<PhNetworkServer>());
@@ -308,6 +313,10 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 
   PhFilePath::setAssetsRoot(assetsRoot);
 
+  // Before anything reads the project: settings may steer what follows.
+  if (auto *settings = getSubsystem<PhSettingsServer>())
+    settings->loadAll();
+
   if (auto *as = getSubsystem<PhAssetServer>()) {
     as->scanDirectory(assetsRoot);
     if (auto *rs = getSubsystem<PhResourceServer>())
@@ -324,6 +333,9 @@ bool PhEngine::save(const std::string &phantomTomlPath) const {
   const fs::path projectDir =
       fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
+
+  if (auto *settings = getSubsystem<PhSettingsServer>())
+    settings->saveAll();
 
   return PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath);
 }

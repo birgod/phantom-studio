@@ -1,0 +1,90 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSettings.hpp"
+#include "PhSubsystem.hpp"
+#include "PhTypeRegistry.hpp"
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhVariant;
+
+// Owns one instance of every registered PhSettings section and moves their
+// values to and from disk.
+//
+// Sections are discovered from the type registry, not from a list here, so a
+// plugin that registers a section is saved, restored and shown without this
+// file knowing it exists. Files are one per (scope, domain) pair:
+//
+//   Project / Runtime   <project>/settings.toml    committed
+//   Project / Editor    <project>/editor.toml      committed
+//   User    / Runtime   <user>/settings.toml       personal
+//   User    / Editor    <user>/editor.toml         personal
+//
+// Only values that differ from the section's freshly constructed defaults are
+// written, so a file stays small and a changed default reaches everyone who had
+// not overridden it.
+class PH_API PhSettingsServer : public PhSubsystem {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSettingsServer();
+  ~PhSettingsServer() override;
+
+  PhSettingsServer(const PhSettingsServer &) = delete;
+  PhSettingsServer &operator=(const PhSettingsServer &) = delete;
+
+  bool initialize() override;
+  void finalize() override;
+
+  // Picks up sections registered after initialize() -- a plugin loaded later,
+  // or a test's own type. Existing instances are kept.
+  void discoverSections();
+
+  // The single instance of a section. Null before the server is initialized or
+  // if the type is not a registered section.
+  template <typename T> static T *section() {
+    return static_cast<T *>(sectionRaw(PhTypeRegistry::getType<T>()));
+  }
+  static void *sectionRaw(PhTypeInfo *type);
+
+  void *getSection(PhTypeInfo *type) const;
+  std::vector<PhTypeInfo *> getSections() const;
+  std::vector<PhTypeInfo *> getSections(PhSettingsScope scope,
+                                        PhSettingsDomain domain) const;
+
+  static PhSettingsScope scopeOf(PhTypeInfo *type);
+  static PhSettingsDomain domainOf(PhTypeInfo *type);
+
+  // Path a (scope, domain) pair is stored at. Project paths are virtual
+  // ("project://..."), so they follow the loaded project.
+  static std::string standardPath(PhSettingsScope scope,
+                                  PhSettingsDomain domain);
+
+  // Persistence. A file with no registered sections is left untouched rather
+  // than rewritten empty. Entries the current build does not know (a plugin
+  // that is not loaded) are preserved verbatim across a save.
+  bool loadFile(PhSettingsScope scope, PhSettingsDomain domain,
+                const std::string &path);
+  bool saveFile(PhSettingsScope scope, PhSettingsDomain domain,
+                const std::string &path) const;
+  void loadAll();
+  void saveAll() const;
+
+  // The mutation entry point: applies the value, then notifies. Editing a
+  // section's member directly skips both -- call notifyChanged() if you do.
+  bool setValue(PhTypeInfo *type, const std::string &property,
+                const PhVariant &value);
+  void resetToDefaults(PhTypeInfo *type);
+  void notifyChanged(PhTypeInfo *type, const std::string &property);
+
+  // property is empty when a whole section changed (load, reset).
+  using ChangedCallback =
+      std::function<void(PhTypeInfo *type, const std::string &property)>;
+  size_t addChangedCallback(ChangedCallback callback);
+  void removeChangedCallback(size_t id);
+};

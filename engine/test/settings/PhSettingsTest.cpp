@@ -1,0 +1,283 @@
+// The settings layer: sections are found through reflection, persisted as a
+// diff against their defaults, and kept apart by scope and domain.
+
+#include <PhArchive.hpp>
+#include <PhReflection.hpp>
+#include <PhSettingsServer.hpp>
+#include <PhVariant.hpp>
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <sstream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Sections declared exactly as production code would declare them. They exist
+// only in this binary, which is the point: nothing central lists them.
+class TestSceneSettings : public PhSettings {
+public:
+  float fixedTimeStep = 1.0f / 60.0f;
+  bool autoStart = false;
+  int appliedCount = 0;
+
+  void applied() override { ++appliedCount; }
+};
+
+class TestThemeSettings : public PhSettings {
+public:
+  std::string theme = "dark";
+};
+
+// Project scope with a credential on it: a declaration mistake the save path
+// has to refuse rather than trust.
+class TestBadSecretSettings : public PhSettings {
+public:
+  std::string apiKey;
+};
+
+class TestUserSecretSettings : public PhSettings {
+public:
+  std::string apiKey;
+};
+
+std::string readFile(const fs::path &path) {
+  std::ifstream in(path);
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+class PhSettingsTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    _dir =
+        fs::temp_directory_path() /
+        ("ph-settings-" +
+         std::to_string(
+             ::testing::UnitTest::GetInstance()->current_test_info()->line()) +
+         std::to_string(reinterpret_cast<uintptr_t>(this)));
+    fs::create_directories(_dir);
+    _server.initialize();
+  }
+
+  void TearDown() override {
+    _server.finalize();
+    std::error_code ec;
+    fs::remove_all(_dir, ec);
+  }
+
+  std::string path(const std::string &name) const {
+    return (_dir / name).string();
+  }
+
+  template <typename T> PhTypeInfo *typeOf() const {
+    return PhTypeRegistry::getType<T>();
+  }
+
+  fs::path _dir;
+  PhSettingsServer _server;
+};
+
+} // namespace
+
+PH_REGISTRATION {
+  PhType<TestSceneSettings>("TestSceneSettings")
+      .module("Settings")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "Project")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .property("fixedTimeStep", &TestSceneSettings::fixedTimeStep)
+      .property("autoStart", &TestSceneSettings::autoStart);
+
+  PhType<TestThemeSettings>("TestThemeSettings")
+      .module("Settings")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .property("theme", &TestThemeSettings::theme);
+
+  PhType<TestBadSecretSettings>("TestBadSecretSettings")
+      .module("Settings")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "Project")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .property("apiKey", &TestBadSecretSettings::apiKey)
+      .meta(PhMeta::Secret, true);
+
+  PhType<TestUserSecretSettings>("TestUserSecretSettings")
+      .module("Settings")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .property("apiKey", &TestUserSecretSettings::apiKey)
+      .meta(PhMeta::Secret, true);
+}
+
+TEST_F(PhSettingsTest, DiscoversSectionsThroughReflection) {
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  ASSERT_NE(scene, nullptr) << "a registered section must exist without being "
+                               "listed anywhere";
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 1.0f / 60.0f);
+
+  EXPECT_EQ(PhSettingsServer::scopeOf(typeOf<TestSceneSettings>()),
+            PhSettingsScope::Project);
+  EXPECT_EQ(PhSettingsServer::domainOf(typeOf<TestSceneSettings>()),
+            PhSettingsDomain::Runtime);
+  EXPECT_EQ(PhSettingsServer::scopeOf(typeOf<TestThemeSettings>()),
+            PhSettingsScope::User);
+  EXPECT_EQ(PhSettingsServer::domainOf(typeOf<TestThemeSettings>()),
+            PhSettingsDomain::Editor);
+}
+
+TEST_F(PhSettingsTest, SectionsAreGroupedByScopeAndDomain) {
+  const auto projectRuntime =
+      _server.getSections(PhSettingsScope::Project, PhSettingsDomain::Runtime);
+  const auto userEditor =
+      _server.getSections(PhSettingsScope::User, PhSettingsDomain::Editor);
+
+  EXPECT_NE(std::find(projectRuntime.begin(), projectRuntime.end(),
+                      typeOf<TestSceneSettings>()),
+            projectRuntime.end());
+  EXPECT_EQ(std::find(projectRuntime.begin(), projectRuntime.end(),
+                      typeOf<TestThemeSettings>()),
+            projectRuntime.end());
+  EXPECT_NE(std::find(userEditor.begin(), userEditor.end(),
+                      typeOf<TestThemeSettings>()),
+            userEditor.end());
+}
+
+TEST_F(PhSettingsTest, WritesOnlyWhatDiffersFromTheDefaults) {
+  const std::string file = path("settings.toml");
+
+  // Nothing touched yet: the file exists but names no section.
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+  EXPECT_EQ(readFile(file).find("TestSceneSettings"), std::string::npos);
+
+  PhSettingsServer::section<TestSceneSettings>()->autoStart = true;
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+
+  const std::string text = readFile(file);
+  EXPECT_NE(text.find("TestSceneSettings"), std::string::npos);
+  EXPECT_NE(text.find("autoStart"), std::string::npos);
+  // Still at its default, so it must not be pinned in the file.
+  EXPECT_EQ(text.find("fixedTimeStep"), std::string::npos);
+}
+
+TEST_F(PhSettingsTest, RoundTripsThroughAFile) {
+  const std::string file = path("settings.toml");
+
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  scene->fixedTimeStep = 0.008f;
+  scene->autoStart = true;
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+
+  scene->fixedTimeStep = 999.0f;
+  scene->autoStart = false;
+  ASSERT_TRUE(_server.loadFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 0.008f);
+  EXPECT_TRUE(scene->autoStart);
+}
+
+TEST_F(PhSettingsTest, KeepsEntriesOfSectionsThisBuildDoesNotKnow) {
+  const std::string file = path("settings.toml");
+  {
+    std::ofstream out(file);
+    out << "[TestSceneSettings]\nautoStart = true\n\n"
+        << "[SomeUnloadedPluginSettings]\nquality = 3\n";
+  }
+
+  ASSERT_TRUE(_server.loadFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+  EXPECT_TRUE(PhSettingsServer::section<TestSceneSettings>()->autoStart);
+
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+
+  const std::string text = readFile(file);
+  EXPECT_NE(text.find("SomeUnloadedPluginSettings"), std::string::npos)
+      << "opening a project without a plugin must not delete its settings";
+  EXPECT_NE(text.find("quality"), std::string::npos);
+}
+
+TEST_F(PhSettingsTest, NeverWritesASecretIntoACommittedFile) {
+  const std::string projectFile = path("settings.toml");
+  const std::string userFile = path("user-settings.toml");
+
+  PhSettingsServer::section<TestBadSecretSettings>()->apiKey = "sk-committed";
+  PhSettingsServer::section<TestUserSecretSettings>()->apiKey = "sk-personal";
+
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, projectFile));
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::User, PhSettingsDomain::Runtime,
+                               userFile));
+
+  EXPECT_EQ(readFile(projectFile).find("sk-committed"), std::string::npos)
+      << "a secret declared on a Project section must be refused, not written";
+  EXPECT_NE(readFile(userFile).find("sk-personal"), std::string::npos)
+      << "the User file is where a secret is allowed to live";
+}
+
+TEST_F(PhSettingsTest, LeavesFilesOfPairsItOwnsNoSectionsFor) {
+  // Nothing declares Project/Editor in this binary.
+  const std::string file = path("editor.toml");
+  {
+    std::ofstream out(file);
+    out << "[session]\nsomething = \"untouched\"\n";
+  }
+
+  EXPECT_FALSE(_server.saveFile(PhSettingsScope::Project,
+                                PhSettingsDomain::Editor, file));
+  EXPECT_NE(readFile(file).find("untouched"), std::string::npos)
+      << "a file the settings layer owns no section in must be left alone";
+}
+
+TEST_F(PhSettingsTest, AppliesAndNotifiesOnEdit) {
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  const int before = scene->appliedCount;
+
+  std::string changedProperty;
+  PhTypeInfo *changedType = nullptr;
+  const size_t id = _server.addChangedCallback(
+      [&](PhTypeInfo *type, const std::string &property) {
+        changedType = type;
+        changedProperty = property;
+      });
+
+  ASSERT_TRUE(_server.setValue(typeOf<TestSceneSettings>(), "fixedTimeStep",
+                               PhVariant(0.02f)));
+
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 0.02f);
+  EXPECT_EQ(changedType, typeOf<TestSceneSettings>());
+  EXPECT_EQ(changedProperty, "fixedTimeStep");
+  EXPECT_EQ(scene->appliedCount, before + 1);
+
+  _server.removeChangedCallback(id);
+  ASSERT_TRUE(_server.setValue(typeOf<TestSceneSettings>(), "autoStart",
+                               PhVariant(true)));
+  EXPECT_EQ(changedProperty, "fixedTimeStep") << "removed callback still fired";
+}
+
+TEST_F(PhSettingsTest, ResetsToDefaults) {
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  scene->fixedTimeStep = 0.5f;
+  scene->autoStart = true;
+
+  _server.resetToDefaults(typeOf<TestSceneSettings>());
+
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 1.0f / 60.0f);
+  EXPECT_FALSE(scene->autoStart);
+}

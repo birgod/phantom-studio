@@ -1,0 +1,399 @@
+#include "PhSettingsServer.hpp"
+#include "PhArchive.hpp"
+#include "PhBaseClassInfo.hpp"
+#include "PhFile.hpp"
+#include "PhFilePath.hpp"
+#include "PhLog.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
+#include "PhReflectionArchive.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhVariant.hpp"
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+// The active server, so section<T>() reads one line at a call site. Set by
+// initialize() rather than looked up through PhEngine, so a headless test can
+// stand a server up on its own.
+PhSettingsServer *g_activeServer = nullptr;
+
+// Pointer to a base subobject, following the inheritance chain (a section may
+// reach PhSettings through an intermediate base).
+void *castToBase(void *obj, PhTypeInfo *type, PhTypeInfo *target) {
+  if (!obj || !type)
+    return nullptr;
+  if (type == target)
+    return obj;
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *base = type->getBaseClassAt(i);
+    if (!base || !base->getType())
+      continue;
+    if (void *basePtr = base->cast(obj))
+      if (void *found = castToBase(basePtr, base->getType(), target))
+        return found;
+  }
+  return nullptr;
+}
+
+bool archiveEquals(const PhArchive &a, const PhArchive &b) {
+  if (a.type() != b.type())
+    return false;
+  switch (a.type()) {
+  case PhArchive::Type::Null:
+    return true;
+  case PhArchive::Type::Bool:
+    return a.asBool() == b.asBool();
+  case PhArchive::Type::Int:
+    return a.asInt() == b.asInt();
+  case PhArchive::Type::Double:
+    return a.asDouble() == b.asDouble();
+  case PhArchive::Type::String:
+    return a.asString() == b.asString();
+  case PhArchive::Type::Array: {
+    if (a.size() != b.size())
+      return false;
+    for (size_t i = 0; i < a.size(); ++i)
+      if (!archiveEquals(a.elements()[i], b.elements()[i]))
+        return false;
+    return true;
+  }
+  case PhArchive::Type::Object: {
+    if (a.members().size() != b.members().size())
+      return false;
+    for (const auto &[key, value] : a.members()) {
+      const PhArchive *other = b.find(key);
+      if (!other || !archiveEquals(value, *other))
+        return false;
+    }
+    return true;
+  }
+  }
+  return false;
+}
+
+std::string fileKeyOf(PhSettingsScope scope, PhSettingsDomain domain) {
+  return std::string(phSettingsScopeName(scope)) + "/" +
+         std::string(phSettingsDomainName(domain));
+}
+
+} // namespace
+
+struct PhSettingsServer::Impl {
+  struct Section {
+    PhTypeInfo *type = nullptr;
+    PhVariant instance; // owns the object
+    void *ptr = nullptr;
+    PhSettings *settings = nullptr;
+  };
+
+  std::vector<Section> sections;
+
+  // Entries read from a file that no registered section claims -- a plugin that
+  // is not loaded in this build. Kept so saving does not delete the settings of
+  // whoever opens the same project with that plugin present.
+  std::map<std::string, std::vector<PhArchive::Member>> preserved;
+
+  std::vector<std::pair<size_t, ChangedCallback>> callbacks;
+  size_t nextCallbackId = 1;
+
+  Section *find(PhTypeInfo *type) {
+    for (auto &section : sections)
+      if (section.type == type)
+        return &section;
+    return nullptr;
+  }
+
+  const Section *findByName(const std::string &name) const {
+    for (const auto &section : sections)
+      if (section.type->getName() == name)
+        return &section;
+    return nullptr;
+  }
+};
+
+PhSettingsServer::PhSettingsServer() : _impl(std::make_unique<Impl>()) {}
+
+PhSettingsServer::~PhSettingsServer() {
+  if (g_activeServer == this)
+    g_activeServer = nullptr;
+}
+
+bool PhSettingsServer::initialize() {
+  g_activeServer = this;
+  discoverSections();
+  return true;
+}
+
+void PhSettingsServer::finalize() {
+  if (g_activeServer == this)
+    g_activeServer = nullptr;
+  _impl->callbacks.clear();
+  _impl->preserved.clear();
+  _impl->sections.clear();
+}
+
+void PhSettingsServer::discoverSections() {
+  PhTypeInfo *base = PhTypeRegistry::getType<PhSettings>();
+  if (!base)
+    return;
+
+  for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
+    if (!type || _impl->find(type))
+      continue;
+
+    PhVariant instance = type->create();
+    void *ptr = instance.getObjectRef().get();
+    if (!ptr) {
+      PH_LOG_ERROR("settings section '{}' cannot be created -- it needs a "
+                   "default constructor",
+                   type->getName());
+      continue;
+    }
+
+    auto *settings = static_cast<PhSettings *>(castToBase(ptr, type, base));
+    if (!settings) {
+      PH_LOG_ERROR("settings section '{}' does not declare base_class "
+                   "<PhSettings>",
+                   type->getName());
+      continue;
+    }
+
+    if (!type->hasMetadata(PhMeta::SettingsScope) ||
+        !type->hasMetadata(PhMeta::SettingsDomain)) {
+      // Defaulting is deliberate: the safe reading is personal and editor-only,
+      // so a forgotten declaration cannot leak into a committed file or change
+      // what a build does.
+      PH_LOG_WARN("settings section '{}' declares no SettingsScope/Domain "
+                  "-- treating it as User/Editor",
+                  type->getName());
+    }
+
+    _impl->sections.push_back({type, std::move(instance), ptr, settings});
+  }
+}
+
+void *PhSettingsServer::sectionRaw(PhTypeInfo *type) {
+  return g_activeServer ? g_activeServer->getSection(type) : nullptr;
+}
+
+void *PhSettingsServer::getSection(PhTypeInfo *type) const {
+  const Impl::Section *section = _impl->find(type);
+  return section ? section->ptr : nullptr;
+}
+
+std::vector<PhTypeInfo *> PhSettingsServer::getSections() const {
+  std::vector<PhTypeInfo *> out;
+  out.reserve(_impl->sections.size());
+  for (const auto &section : _impl->sections)
+    out.push_back(section.type);
+  return out;
+}
+
+std::vector<PhTypeInfo *>
+PhSettingsServer::getSections(PhSettingsScope scope,
+                              PhSettingsDomain domain) const {
+  std::vector<PhTypeInfo *> out;
+  for (const auto &section : _impl->sections)
+    if (scopeOf(section.type) == scope && domainOf(section.type) == domain)
+      out.push_back(section.type);
+  return out;
+}
+
+PhSettingsScope PhSettingsServer::scopeOf(PhTypeInfo *type) {
+  return type ? phParseSettingsScope(type->metaString(PhMeta::SettingsScope))
+              : PhSettingsScope::User;
+}
+
+PhSettingsDomain PhSettingsServer::domainOf(PhTypeInfo *type) {
+  return type ? phParseSettingsDomain(type->metaString(PhMeta::SettingsDomain))
+              : PhSettingsDomain::Editor;
+}
+
+std::string PhSettingsServer::standardPath(PhSettingsScope scope,
+                                           PhSettingsDomain domain) {
+  const char *file =
+      domain == PhSettingsDomain::Runtime ? "settings.toml" : "editor.toml";
+  if (scope == PhSettingsScope::Project)
+    return std::string("project://") + file;
+  return PhFilePath::toUtf8(PhFilePath::userRoot() /
+                            PhFilePath::fromUtf8(file));
+}
+
+bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
+                                const std::string &path) {
+  const std::vector<PhTypeInfo *> owned = getSections(scope, domain);
+  if (owned.empty())
+    return false; // not our file to read
+
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false; // absent is normal: every section keeps its default
+
+  bool ok = false;
+  const PhArchive root =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
+  if (!ok || !root.isObject()) {
+    PH_LOG_ERROR("settings file '{}' could not be parsed", path);
+    return false;
+  }
+
+  const std::string key = fileKeyOf(scope, domain);
+  auto &preserved = _impl->preserved[key];
+  preserved.clear();
+
+  for (const auto &[name, node] : root.members()) {
+    const Impl::Section *section = _impl->findByName(name);
+    if (!section) {
+      preserved.emplace_back(name, node);
+      continue;
+    }
+    // A section that moved scope leaves a stale entry behind; drop it rather
+    // than apply it from the wrong file or preserve it forever.
+    if (scopeOf(section->type) != scope || domainOf(section->type) != domain) {
+      PH_LOG_WARN("settings section '{}' found in {} but belongs to {}/{}",
+                  name, path, phSettingsScopeName(scopeOf(section->type)),
+                  phSettingsDomainName(domainOf(section->type)));
+      continue;
+    }
+    PhReflectionArchive::load(section->ptr, section->type, node);
+    notifyChanged(section->type, {});
+  }
+
+  return true;
+}
+
+bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
+                                const std::string &path) const {
+  const std::vector<PhTypeInfo *> owned = getSections(scope, domain);
+  if (owned.empty())
+    return false; // not our file to write
+
+  PhArchive root = PhArchive::object();
+
+  for (PhTypeInfo *type : owned) {
+    const Impl::Section *section = _impl->find(type);
+    if (!section)
+      continue;
+
+    // A fresh instance is the definition of "default": comparing against it
+    // keeps the file to what someone actually changed, and lets a default move
+    // later without stale copies pinning the old value.
+    PhVariant defaults = type->create();
+    void *defaultPtr = defaults.getObjectRef().get();
+    if (!defaultPtr)
+      continue;
+
+    const PhArchive live = PhReflectionArchive::save(section->ptr, type);
+    const PhArchive base = PhReflectionArchive::save(defaultPtr, type);
+
+    PhArchive changed = PhArchive::object();
+    for (const auto &[name, value] : live.members()) {
+      if (name == "__type")
+        continue; // the table is named after the type already
+      const PhArchive *defaultValue = base.find(name);
+      if (defaultValue && archiveEquals(value, *defaultValue))
+        continue;
+
+      PhPropertyInfo *prop = type->getProperty(name);
+      if (scope == PhSettingsScope::Project && prop &&
+          prop->metaBool(PhMeta::Secret)) {
+        PH_LOG_ERROR("settings property '{}.{}' is a secret and cannot live in "
+                     "a committed file -- declare the section as User scope",
+                     type->getName(), name);
+        continue;
+      }
+      changed[name] = value;
+    }
+
+    if (!changed.members().empty())
+      root[type->getName()] = std::move(changed);
+  }
+
+  const auto preserved = _impl->preserved.find(fileKeyOf(scope, domain));
+  if (preserved != _impl->preserved.end())
+    for (const auto &[name, node] : preserved->second)
+      if (!root.has(name))
+        root[name] = node;
+
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(root.dump(PhArchive::Format::TOML));
+}
+
+void PhSettingsServer::loadAll() {
+  for (auto scope : {PhSettingsScope::Project, PhSettingsScope::User})
+    for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
+      loadFile(scope, domain, standardPath(scope, domain));
+}
+
+void PhSettingsServer::saveAll() const {
+  for (auto scope : {PhSettingsScope::Project, PhSettingsScope::User})
+    for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
+      saveFile(scope, domain, standardPath(scope, domain));
+}
+
+bool PhSettingsServer::setValue(PhTypeInfo *type, const std::string &property,
+                                const PhVariant &value) {
+  Impl::Section *section = _impl->find(type);
+  if (!section)
+    return false;
+
+  PhPropertyInfo *prop = type->getProperty(property);
+  if (!prop || prop->isReadOnly())
+    return false;
+
+  prop->setValue(section->ptr, value);
+  notifyChanged(type, property);
+  return true;
+}
+
+void PhSettingsServer::resetToDefaults(PhTypeInfo *type) {
+  Impl::Section *section = _impl->find(type);
+  if (!section)
+    return;
+
+  PhVariant defaults = type->create();
+  void *defaultPtr = defaults.getObjectRef().get();
+  if (!defaultPtr)
+    return;
+
+  PhReflectionArchive::load(section->ptr, type,
+                            PhReflectionArchive::save(defaultPtr, type));
+  notifyChanged(type, {});
+}
+
+void PhSettingsServer::notifyChanged(PhTypeInfo *type,
+                                     const std::string &property) {
+  Impl::Section *section = _impl->find(type);
+  if (!section)
+    return;
+
+  section->settings->applied();
+  for (const auto &entry : _impl->callbacks)
+    entry.second(type, property);
+}
+
+size_t PhSettingsServer::addChangedCallback(ChangedCallback callback) {
+  const size_t id = _impl->nextCallbackId++;
+  _impl->callbacks.emplace_back(id, std::move(callback));
+  return id;
+}
+
+void PhSettingsServer::removeChangedCallback(size_t id) {
+  std::erase_if(_impl->callbacks,
+                [id](const auto &entry) { return entry.first == id; });
+}
+
+PH_REGISTRATION {
+  PhType<PhSettingsServer>("PhSettingsServer")
+      .module("Settings")
+      .base_class<PhSubsystem>()
+      .method("discoverSections", &PhSettingsServer::discoverSections)
+      .method("loadAll", &PhSettingsServer::loadAll)
+      .method("saveAll", &PhSettingsServer::saveAll);
+}

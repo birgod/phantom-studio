@@ -23,9 +23,11 @@ add_executable(PhSourceLayoutTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSourceLayoutTest
 
 target_link_libraries(PhSourceLayoutTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-# Reads the source tree (folder == declared category), so it needs its path.
+# Reads the source tree (folder == declared category, settings domain == the
+# engine/editor split), so it needs both paths.
 target_compile_definitions(PhSourceLayoutTest PRIVATE
-    PH_ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}/engine/src")
+    PH_ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}/engine/src"
+    PH_EDITOR_SOURCE_DIR="${CMAKE_SOURCE_DIR}/editor/src")
 
 set_target_properties(PhSourceLayoutTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

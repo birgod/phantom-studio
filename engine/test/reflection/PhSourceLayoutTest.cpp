@@ -113,3 +113,55 @@ TEST(PhSourceLayoutTest, PhysicsComponentsStayTogether) {
            return s;
          }();
 }
+
+namespace {
+
+// Files under root declaring the given PhMeta::SettingsDomain.
+std::vector<std::string> filesDeclaringDomain(const fs::path &root,
+                                              const std::string &domain) {
+  std::vector<std::string> found;
+  if (!fs::is_directory(root))
+    return found;
+  const std::regex re(R"RX(PhMeta::SettingsDomain,\s*")RX" + domain + "\"");
+  for (const auto &entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
+      continue;
+    std::ifstream in(entry.path());
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    if (std::regex_search(text, re))
+      found.push_back(entry.path().filename().string());
+  }
+  return found;
+}
+
+std::string joined(const std::vector<std::string> &names) {
+  std::string s;
+  for (const auto &n : names)
+    s += n + "\n  ";
+  return s;
+}
+
+} // namespace
+
+// A settings section's domain says who honours it, and that is the same
+// Engine/Editor line the source tree already draws. Declaring it is therefore
+// not free-form: a Runtime section must be readable with no editor present, so
+// it cannot live in the editor, and an Editor section must never be something
+// a headless build reads, so it cannot live in the engine. Checking the two
+// against each other keeps the flag honest instead of decorative.
+TEST(PhSourceLayoutTest, SettingsDomainMatchesEngineEditorSplit) {
+  const auto editorInEngine =
+      filesDeclaringDomain(fs::path(PH_ENGINE_SOURCE_DIR), "Editor");
+  EXPECT_TRUE(editorInEngine.empty())
+      << "engine sources declaring an Editor-domain section (the engine must "
+         "not own settings only the GUI honours):\n  "
+      << joined(editorInEngine);
+
+  const auto runtimeInEditor =
+      filesDeclaringDomain(fs::path(PH_EDITOR_SOURCE_DIR), "Runtime");
+  EXPECT_TRUE(runtimeInEditor.empty())
+      << "editor sources declaring a Runtime-domain section (a headless build "
+         "would never see it):\n  "
+      << joined(runtimeInEditor);
+}
