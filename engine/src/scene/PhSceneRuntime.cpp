@@ -669,7 +669,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   }
 }
 
-void PhSceneRuntime::stepRuntime(double frameTime) {
+void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
@@ -697,7 +697,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   if (!running) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
-  } else {
+  } else if (advanceSimulation) {
     // Drive the physics once per rendered frame, sized to the frame's actual
     // elapsed wall time (not the target rate): a scene that renders at its
     // resolvedFps advances by ~1/fps either way, but a scene too heavy to hit
@@ -707,7 +707,8 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     // real speed -- regardless of how much time had actually elapsed). The
     // solve itself still runs off-thread (see tickSimulation): it consumes the
     // last finished step, then launches the next, so rendering never blocks on
-    // it even as fixedDt grows to keep pace.
+    // it even as fixedDt grows to keep pace. The first tick has no measured
+    // interval yet and takes a nominal step.
     const double fixedDt = frameTime > 0.0 ? frameTime : 1.0 / 60.0;
     tickSimulation(fixedDt);
 
@@ -939,7 +940,10 @@ void PhSceneRuntime::flush() {
     return;
   if (!_impl->scene)
     return;
-  stepRuntime(0.0);
+  // Drain and render only: no wall time has passed, so charging the scene a
+  // step here would make a property edit silently tick physics, and would make
+  // stepOnce() advance twice (once for its queued task, once for this flush).
+  stepRuntime(0.0, false);
 }
 
 void PhSceneRuntime::postEvent(PhEventEnvelope event) {

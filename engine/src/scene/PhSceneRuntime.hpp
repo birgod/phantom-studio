@@ -171,7 +171,9 @@ private:
   void applyControl(Control control);
 
   void loopThread(std::stop_token stopToken);
-  void stepRuntime(double frameTime);
+  // advanceSimulation=false drains queued work and renders without
+  // stepping the simulation (see flush()).
+  void stepRuntime(double frameTime, bool advanceSimulation = true);
   // async: run the physics solve off the runtime thread (the running loop, so a
   // heavy solve doesn't block rendering). false runs it inline and applies the
   // result immediately -- for a single manual step of a non-running scene.
