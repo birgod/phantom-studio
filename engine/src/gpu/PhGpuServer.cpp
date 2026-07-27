@@ -1,6 +1,8 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuSettings.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <cstdlib>
@@ -13,22 +15,44 @@ struct PhGpuServer::Impl {
 };
 
 namespace {
+
+bool deviceSupports(SDL_GPUDevice *native, SDL_GPUSampleCount count) {
+  return SDL_GPUTextureSupportsSampleCount(
+             native, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, count) &&
+         SDL_GPUTextureSupportsSampleCount(
+             native, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, count);
+}
+
 PhGpuSampleCount queryMsaaSampleCount(PhGpuDevice &device) {
   auto *native = static_cast<SDL_GPUDevice *>(device.nativeDevice());
-  // Debug/measurement override: PH_MSAA=1 disables MSAA, =2/=4 requests it.
-  if (const char *env = std::getenv("PH_MSAA")) {
-    if (env[0] == '1')
-      return PhGpuSampleCount::Count1;
+
+  PhMsaaMode mode = PhMsaaMode::Auto;
+  if (const auto *settings = PhSettingsServer::section<PhGpuSettings>())
+    mode = settings->msaa;
+  // Measurement override, deliberately above the setting: it exists to pin one
+  // run without editing anyone's settings.
+  if (const char *env = std::getenv("PH_MSAA"); env && env[0] == '1')
+    mode = PhMsaaMode::Off;
+
+  if (mode == PhMsaaMode::Off)
+    return PhGpuSampleCount::Count1;
+
+  if (mode != PhMsaaMode::Auto) {
+    const SDL_GPUSampleCount wanted =
+        mode == PhMsaaMode::X2   ? SDL_GPU_SAMPLECOUNT_2
+        : mode == PhMsaaMode::X4 ? SDL_GPU_SAMPLECOUNT_4
+                                 : SDL_GPU_SAMPLECOUNT_8;
+    if (deviceSupports(native, wanted))
+      return static_cast<PhGpuSampleCount>(wanted);
+    // Asking for more than the device has is not an error worth failing over.
   }
-  for (auto count : {SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2}) {
-    if (SDL_GPUTextureSupportsSampleCount(
-            native, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, count) &&
-        SDL_GPUTextureSupportsSampleCount(
-            native, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, count))
+
+  for (auto count : {SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2})
+    if (deviceSupports(native, count))
       return static_cast<PhGpuSampleCount>(count);
-  }
   return PhGpuSampleCount::Count1;
 }
+
 } // namespace
 
 PhGpuServer::PhGpuServer() : _impl(std::make_unique<Impl>()) {}

@@ -313,9 +313,10 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 
   PhFilePath::setAssetsRoot(assetsRoot);
 
-  // Before anything reads the project: settings may steer what follows.
+  // Project settings only become readable now; the User scope was already
+  // applied when the settings server initialized.
   if (auto *settings = getSubsystem<PhSettingsServer>())
-    settings->loadAll();
+    settings->loadScope(PhSettingsScope::Project);
 
   if (auto *as = getSubsystem<PhAssetServer>()) {
     as->scanDirectory(assetsRoot);

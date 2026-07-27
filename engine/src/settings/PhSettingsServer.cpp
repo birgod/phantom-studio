@@ -125,6 +125,9 @@ PhSettingsServer::~PhSettingsServer() {
 bool PhSettingsServer::initialize() {
   g_activeServer = this;
   discoverSections();
+  // User settings answer to no project, so they are in force before the
+  // subsystems that read them (GPU, AI) start up.
+  loadScope(PhSettingsScope::User);
   return true;
 }
 
@@ -325,16 +328,24 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
   return file.write(root.dump(PhArchive::Format::TOML));
 }
 
+void PhSettingsServer::loadScope(PhSettingsScope scope) {
+  for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
+    loadFile(scope, domain, standardPath(scope, domain));
+}
+
+void PhSettingsServer::saveScope(PhSettingsScope scope) const {
+  for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
+    saveFile(scope, domain, standardPath(scope, domain));
+}
+
 void PhSettingsServer::loadAll() {
-  for (auto scope : {PhSettingsScope::Project, PhSettingsScope::User})
-    for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
-      loadFile(scope, domain, standardPath(scope, domain));
+  loadScope(PhSettingsScope::User);
+  loadScope(PhSettingsScope::Project);
 }
 
 void PhSettingsServer::saveAll() const {
-  for (auto scope : {PhSettingsScope::Project, PhSettingsScope::User})
-    for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
-      saveFile(scope, domain, standardPath(scope, domain));
+  saveScope(PhSettingsScope::User);
+  saveScope(PhSettingsScope::Project);
 }
 
 bool PhSettingsServer::setValue(PhTypeInfo *type, const std::string &property,

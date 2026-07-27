@@ -5,7 +5,8 @@
 #include <vector>
 
 // Anthropic Claude API provider. Talks to https://api.anthropic.com/v1/messages
-// over HTTPS (no SDK). The API key is read from the ANTHROPIC_API_KEY env var.
+// over HTTPS (no SDK). The API key comes from PhClaudeSettings, falling back to
+// the ANTHROPIC_API_KEY env var (which is what CI has).
 class PhClaudeProvider : public PhAiProvider {
 public:
   std::string name() const override { return "claude"; }

@@ -1,13 +1,33 @@
 #include "PhClaudeProvider.hpp"
+#include "PhClaudeSettings.hpp"
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
+#include <PhSettingsServer.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <string>
 #include <vector>
 
 namespace {
 constexpr const char *kDefaultModel = "claude-sonnet-4-6";
 constexpr const char *kAnthropicVersion = "2023-06-01";
+
+// The setting first, the environment second. A key in the environment is how
+// CI and headless runs supply one without a settings file to write to.
+std::string resolveApiKey() {
+  if (const auto *settings = PhSettingsServer::section<PhClaudeSettings>();
+      settings && !settings->apiKey.empty())
+    return settings->apiKey;
+  const char *env = std::getenv("ANTHROPIC_API_KEY");
+  return env ? env : std::string{};
+}
+
+std::string configuredModel() {
+  if (const auto *settings = PhSettingsServer::section<PhClaudeSettings>();
+      settings && !settings->model.empty())
+    return settings->model;
+  return kDefaultModel;
+}
 
 using Json = nlohmann::json;
 
@@ -83,7 +103,7 @@ std::string lastUserText(const PhAiRequest &request) {
 
 } // namespace
 
-std::string PhClaudeProvider::defaultModel() const { return kDefaultModel; }
+std::string PhClaudeProvider::defaultModel() const { return configuredModel(); }
 
 std::vector<std::string> PhClaudeProvider::modelNames() const {
   return {kDefaultModel};
@@ -92,15 +112,16 @@ std::vector<std::string> PhClaudeProvider::modelNames() const {
 PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
 
-  const char *key = std::getenv("ANTHROPIC_API_KEY");
-  if (!key || !*key) {
-    out.errorMessage = "ANTHROPIC_API_KEY not set";
+  const std::string key = resolveApiKey();
+  if (key.empty()) {
+    out.errorMessage = "No Claude API key: set it in settings, or in the "
+                       "ANTHROPIC_API_KEY environment variable";
     return out;
   }
 
   std::string system;
   Json body;
-  body["model"] = request.model.empty() ? kDefaultModel : request.model;
+  body["model"] = request.model.empty() ? configuredModel() : request.model;
   body["max_tokens"] = request.maxTokens > 0 ? request.maxTokens : 1024;
   body["temperature"] = request.temperature;
   body["messages"] = buildMessages(request, system);

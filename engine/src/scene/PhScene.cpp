@@ -1,6 +1,8 @@
 #include "PhScene.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneSettings.hpp"
+#include "PhSettingsServer.hpp"
 
 struct PhScene::Impl {
   SceneType sceneType;
@@ -15,6 +17,10 @@ struct PhScene::Impl {
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
   _impl->sceneType = type;
+  // New scenes start at the project's rate; loading one overwrites this from
+  // its own serialized value.
+  if (const auto *settings = PhSettingsServer::section<PhSceneSettings>())
+    _impl->frameRate = settings->defaultFrameRate;
 }
 
 PhScene::~PhScene() {

@@ -1,0 +1,21 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSettings.hpp"
+
+// Requested multisampling. Auto takes the best the device supports; an explicit
+// count that the device cannot do falls back to Auto rather than failing.
+enum class PhMsaaMode {
+  Auto,
+  Off,
+  X2,
+  X4,
+  X8,
+};
+
+// Personal, not shared: how much multisampling costs depends on the GPU in
+// front of the person using it, not on a decision the project made.
+class PH_API PhGpuSettings : public PhSettings {
+public:
+  PhMsaaMode msaa = PhMsaaMode::Auto;
+};

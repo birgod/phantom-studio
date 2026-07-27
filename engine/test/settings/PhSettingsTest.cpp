@@ -2,7 +2,10 @@
 // diff against their defaults, and kept apart by scope and domain.
 
 #include <PhArchive.hpp>
+#include <PhGpuSettings.hpp>
 #include <PhReflection.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneSettings.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
@@ -280,4 +283,45 @@ TEST_F(PhSettingsTest, ResetsToDefaults) {
 
   EXPECT_FLOAT_EQ(scene->fixedTimeStep, 1.0f / 60.0f);
   EXPECT_FALSE(scene->autoStart);
+}
+
+// The sections the engine actually ships, checked through the same layer.
+
+TEST_F(PhSettingsTest, ShippedSectionsDeclareTheirScopeAndDomain) {
+  // Hardware-dependent, so personal; honoured by the renderer, so Runtime.
+  EXPECT_EQ(PhSettingsServer::scopeOf(typeOf<PhGpuSettings>()),
+            PhSettingsScope::User);
+  EXPECT_EQ(PhSettingsServer::domainOf(typeOf<PhGpuSettings>()),
+            PhSettingsDomain::Runtime);
+  EXPECT_EQ(PhSettingsServer::section<PhGpuSettings>()->msaa, PhMsaaMode::Auto);
+
+  // A property of the project, so committed.
+  EXPECT_EQ(PhSettingsServer::scopeOf(typeOf<PhSceneSettings>()),
+            PhSettingsScope::Project);
+  EXPECT_EQ(PhSettingsServer::domainOf(typeOf<PhSceneSettings>()),
+            PhSettingsDomain::Runtime);
+}
+
+TEST_F(PhSettingsTest, EnumsRoundTripByName) {
+  const std::string file = path("settings.toml");
+
+  PhSettingsServer::section<PhGpuSettings>()->msaa = PhMsaaMode::X2;
+  ASSERT_TRUE(
+      _server.saveFile(PhSettingsScope::User, PhSettingsDomain::Runtime, file));
+  EXPECT_NE(readFile(file).find("X2"), std::string::npos)
+      << "an enum belongs in the file by name, not as an opaque number";
+
+  PhSettingsServer::section<PhGpuSettings>()->msaa = PhMsaaMode::X8;
+  ASSERT_TRUE(
+      _server.loadFile(PhSettingsScope::User, PhSettingsDomain::Runtime, file));
+  EXPECT_EQ(PhSettingsServer::section<PhGpuSettings>()->msaa, PhMsaaMode::X2);
+}
+
+TEST_F(PhSettingsTest, NewScenesTakeTheProjectFrameRate) {
+  PhSettingsServer::section<PhSceneSettings>()->defaultFrameRate =
+      PhFrameRate::Fps_25;
+
+  PhScene3d scene;
+  EXPECT_EQ(scene.frameRate(), PhFrameRate::Fps_25);
+  EXPECT_FLOAT_EQ(scene.resolvedFps(), 25.0f);
 }

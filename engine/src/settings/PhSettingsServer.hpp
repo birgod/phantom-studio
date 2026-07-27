@@ -72,6 +72,14 @@ public:
                 const std::string &path);
   bool saveFile(PhSettingsScope scope, PhSettingsDomain domain,
                 const std::string &path) const;
+
+  // A scope's own files, both domains. The two scopes become readable at
+  // different moments: User settings depend on nothing and are loaded as the
+  // server initializes, so every subsystem can honour them while starting up.
+  // Project settings need a loaded project and arrive with PhEngine::load().
+  void loadScope(PhSettingsScope scope);
+  void saveScope(PhSettingsScope scope) const;
+
   void loadAll();
   void saveAll() const;
 
