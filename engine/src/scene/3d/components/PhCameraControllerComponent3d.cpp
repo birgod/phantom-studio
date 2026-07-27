@@ -8,13 +8,16 @@
 #include <cmath>
 #include <numbers>
 
+// Defaults for the corresponding Impl fields, which the editor may override
+// from a preference.
 static constexpr float kOrbitSensitivity = 0.005f;
 static constexpr float kScrollZoomSensitivity = 0.001f;
 static constexpr float kMinDistance = 0.1f;
 static constexpr float kMaxDistance = 1000.0f;
 // Touchpad 2-finger scroll / pinch. pixelDelta is in device pixels, so these
-// are tuned smaller than the wheel/mouse equivalents.
-static constexpr float kTouchpadOrbitSensitivity = 0.006f;
+// are tuned smaller than the wheel/mouse equivalents. Orbit follows the mouse
+// sensitivity by this ratio, so one preference moves both.
+static constexpr float kTouchpadOrbitRatio = 1.2f;
 static constexpr float kTouchpadPanSensitivity = 1.0f;
 static constexpr float kPinchZoomSensitivity = 1.0f;
 
@@ -37,6 +40,10 @@ struct PhCameraControllerComponent3d::Impl {
 
   int viewW = 1;
   int viewH = 1;
+
+  float orbitSensitivity = kOrbitSensitivity;
+  float zoomSensitivity = kScrollZoomSensitivity;
+  bool invertZoom = false;
 
   // Saved while the camera is orthographic (see setProjectionType).
   float perspectiveNear = 0.1f;
@@ -86,6 +93,20 @@ void PhCameraControllerComponent3d::orbitBy(float dxPixels, float dyPixels) {
   t.setRotation(_impl->savedRot);
   _impl->target = _impl->savedTarget;
   applyOrbit(dxPixels, dyPixels);
+}
+
+void PhCameraControllerComponent3d::setOrbitSensitivity(float radiansPerPixel) {
+  if (radiansPerPixel > 0.0f)
+    _impl->orbitSensitivity = radiansPerPixel;
+}
+
+void PhCameraControllerComponent3d::setZoomSensitivity(float perScrollUnit) {
+  if (perScrollUnit > 0.0f)
+    _impl->zoomSensitivity = perScrollUnit;
+}
+
+void PhCameraControllerComponent3d::setInvertZoom(bool invert) {
+  _impl->invertZoom = invert;
 }
 
 void PhCameraControllerComponent3d::setInputActive(bool active) {
@@ -146,11 +167,10 @@ void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
   setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
   _impl->autoOrtho = wasPerspective;
   _impl->axisView = true;
-  const int gridPlane = vertical ? 0                                  // XZ
-                        : (preset == ViewPreset::Front ||
-                           preset == ViewPreset::Back)
-                            ? 1                                        // XY
-                            : 2;                                       // YZ
+  const int gridPlane =
+      vertical                                                      ? 0  // XZ
+      : (preset == ViewPreset::Front || preset == ViewPreset::Back) ? 1  // XY
+                                                                    : 2; // YZ
   setGrid(gridPlane, true);
 
   syncOrthographicExtents();
@@ -251,7 +271,8 @@ bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     return false;
 
   // Only the middle (wheel) button drives the camera: orbit, or pan with Shift.
-  // The left button is reserved for selection / gizmo interaction (Blender-like).
+  // The left button is reserved for selection / gizmo interaction
+  // (Blender-like).
   if (e.button != PhMouseButtonEvent::Button::Middle)
     return false;
 
@@ -296,15 +317,17 @@ bool PhCameraControllerComponent3d::onMouseScroll(const PhMouseScrollEvent &e) {
   if (e.source == Source::Touchpad) {
     beginOrbit();
     if (e.modifiers & PhModShift)
-      applyPan(-e.dx * kTouchpadPanSensitivity, -e.dy * kTouchpadPanSensitivity);
-    else
-      orbitApply(e.dx * kTouchpadOrbitSensitivity,
-                 e.dy * kTouchpadOrbitSensitivity);
+      applyPan(-e.dx * kTouchpadPanSensitivity,
+               -e.dy * kTouchpadPanSensitivity);
+    else {
+      const float touchpad = _impl->orbitSensitivity * kTouchpadOrbitRatio;
+      orbitApply(e.dx * touchpad, e.dy * touchpad);
+    }
     return true;
   }
 
   // Mouse wheel → zoom (unchanged).
-  applyZoom(e.dy * kScrollZoomSensitivity);
+  applyZoom(e.dy * _impl->zoomSensitivity * (_impl->invertZoom ? -1.0f : 1.0f));
   return true;
 }
 
@@ -397,8 +420,7 @@ void PhCameraControllerComponent3d::orbitApply(float yawAngle,
   // pole singularity (and the degenerate lookAt at the poles), so the view can
   // be spun freely over the top and bottom just like Blender.
   const PhVector3f worldUp(0, 1, 0);
-  const PhVector3f right =
-      (_impl->savedRot * PhVector3f(1, 0, 0)).normalized();
+  const PhVector3f right = (_impl->savedRot * PhVector3f(1, 0, 0)).normalized();
 
   const PhQuaternionf rotation =
       (PhQuaternionf(worldUp, yawAngle) * PhQuaternionf(right, pitchAngle))
@@ -410,7 +432,7 @@ void PhCameraControllerComponent3d::orbitApply(float yawAngle,
 }
 
 void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
-  orbitApply(-dx * kOrbitSensitivity, -dy * kOrbitSensitivity);
+  orbitApply(-dx * _impl->orbitSensitivity, -dy * _impl->orbitSensitivity);
 }
 
 void PhCameraControllerComponent3d::orbitStep(float yawDegrees,

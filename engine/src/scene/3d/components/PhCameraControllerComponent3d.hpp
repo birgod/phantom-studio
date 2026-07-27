@@ -57,6 +57,14 @@ public:
   void setInputActive(bool active);
   bool isInputActive() const;
 
+  // How far the view moves per pixel of drag / notch of scroll. Exposed so the
+  // editor can drive them from a user preference; the defaults are what the
+  // viewport used before there was one.
+  void setOrbitSensitivity(float radiansPerPixel);
+  void setZoomSensitivity(float perScrollUnit);
+  // Natural scrolling: scroll down zooms in rather than out.
+  void setInvertZoom(bool invert);
+
   // Snap the camera to an axis-aligned vantage, keeping pivot and distance so
   // the framing is preserved across view changes.
   void setViewPreset(ViewPreset preset);

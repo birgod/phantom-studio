@@ -1,8 +1,11 @@
 #include "PhScene3dView.hpp"
+#include "PhViewportSettings.hpp"
 #include <PhCameraComponent3d.hpp>
+#include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSettingsServer.hpp>
 #include <QColor>
 #include <QCoreApplication>
 #include <QImage>
@@ -49,9 +52,21 @@ private:
 // ---------------------------------------------------------------------------
 // PhScene3dView
 // ---------------------------------------------------------------------------
-PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
+PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
+  // Navigation preferences take effect while the viewport is open, like every
+  // other setting.
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    _settingsCallback = settings->addChangedCallback(
+        [this](PhTypeInfo *type, const std::string &) {
+          if (type == PhTypeRegistry::getType<PhViewportSettings>())
+            applyViewportSettings();
+        });
+}
 
-PhScene3dView::~PhScene3dView() = default;
+PhScene3dView::~PhScene3dView() {
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->removeChangedCallback(_settingsCallback);
+}
 
 void PhScene3dView::setSceneId(std::string sceneId) {
   const bool hasScene3d = !sceneId.empty();
@@ -91,6 +106,7 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
   if (!_cameraNodeId.empty()) {
     if (!_cameraComponent)
       _cameraComponent = std::make_shared<PhCameraControllerComponent3d>();
+    applyViewportSettings();
     auto controller = _cameraComponent;
     const std::string sceneId = baseSceneId();
     QPointer<PhScene3dView> view(this);
@@ -560,6 +576,15 @@ QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
 }
 
 void PhScene3dView::doInvalidateSceneGraph() { _node = nullptr; }
+
+void PhScene3dView::applyViewportSettings() {
+  const auto *settings = PhSettingsServer::section<PhViewportSettings>();
+  if (!_cameraComponent || !settings)
+    return;
+  _cameraComponent->setOrbitSensitivity(settings->orbitSensitivity);
+  _cameraComponent->setZoomSensitivity(settings->zoomSensitivity);
+  _cameraComponent->setInvertZoom(settings->invertZoom);
+}
 
 void PhScene3dView::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;
