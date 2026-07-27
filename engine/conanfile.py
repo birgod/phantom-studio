@@ -34,8 +34,6 @@ class PhantomEngineConan(ConanFile):
         self.options["spdlog"].use_std_fmt = True
         self.options["cpp-httplib"].with_mbedtls = True
         if not self.options.use_system_sdl:
-            self.options["xkbcommon"].with_x11 = False
-            self.options["sdl"].x11 = False
             self.options["sdl"].pulseaudio = False
             self.options["sdl"].sndio = False
             self.options["sdl"].opengl = False
