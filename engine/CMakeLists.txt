@@ -200,56 +200,25 @@ target_compile_definitions(PhEngine
         PH_ENGINE_USE_DLL        # Using the DLL
 )
 
-# Include directories - all subdirectories
+# Include directories: every folder under src/ is on the include path, so a
+# header is reached as #include "PhFoo.hpp" wherever it sits in the tree and
+# reorganising a folder needs no edit here. Re-globbed on configure.
+# codec impl/ folders are the private half of a codec and stay PRIVATE below.
+file(GLOB_RECURSE PH_SRC_ENTRIES
+    LIST_DIRECTORIES true
+    CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*
+)
+set(PH_PUBLIC_INCLUDE_DIRS "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
+foreach(entry IN LISTS PH_SRC_ENTRIES)
+    if(IS_DIRECTORY "${entry}" AND NOT entry MATCHES "/impl(/|$)")
+        list(APPEND PH_PUBLIC_INCLUDE_DIRS "$<BUILD_INTERFACE:${entry}>")
+    endif()
+endforeach()
+
 target_include_directories(PhEngine
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/reflection>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/3d>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/pointcloud>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/gpu>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/texture>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/3d>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/font>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/audio>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/media>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/script>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/text>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/animation>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/ml>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/ai>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/media>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/sound>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/physics>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d/components>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/2d>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/2d/components>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/graph>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/graph/nodes>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/animation>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/ai>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/ml>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/serialization>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/config>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset/preview>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/os>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/serial>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/peripheral>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/network>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/output>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/command>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/operation>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/event>
+        ${PH_PUBLIC_INCLUDE_DIRS}
         $<INSTALL_INTERFACE:include>
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>

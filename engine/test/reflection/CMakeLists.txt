@@ -18,3 +18,19 @@ set_target_properties(PhModuleTest PROPERTIES
 
 ph_gtest_discover_tests(PhReflectionCoverageTest)
 ph_gtest_discover_tests(PhModuleTest)
+
+add_executable(PhSourceLayoutTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSourceLayoutTest.cpp)
+
+target_link_libraries(PhSourceLayoutTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+# Reads the source tree (folder == declared category), so it needs its path.
+target_compile_definitions(PhSourceLayoutTest PRIVATE
+    PH_ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}/engine/src")
+
+set_target_properties(PhSourceLayoutTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSourceLayoutTest)
