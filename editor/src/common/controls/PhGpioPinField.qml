@@ -29,13 +29,14 @@ RowLayout {
             if (pins[j].number === root.value) current = j
         editor.showChoiceMenu(labels, current, function(idx) {
             if (idx >= 0 && idx < pins.length) root.commit(pins[idx].number)
-        })
+        }, fieldRect)
     }
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
            font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Rectangle {
+        id: fieldRect
         Layout.fillWidth: true
         implicitHeight: 24; radius: theme.metric.radiusSmall
         color: theme.color.control.background

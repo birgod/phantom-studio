@@ -87,6 +87,10 @@ RowLayout {
             return pRefEditable ? refEditor : readonlyEditor
         if (pType === "list")
             return listEditor
+        // Before the readonly branch: a secret must stay masked even when it
+        // cannot be edited, and the readonly editor renders its value as text.
+        if (pMeta.secret)
+            return secretEditor
         if (pReadonly)
             return readonlyEditor
         switch (pType) {
@@ -188,6 +192,19 @@ RowLayout {
     Component { id: stringEditor
         PhTextField {
             text: prop.value ?? ""
+            font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
+            onEditingFinished: field.doCommit(text)
+        } }
+
+    // Credential (PhMeta::Secret). Masked, and the stored value is never put in
+    // a tooltip or a readonly label.
+    Component { id: secretEditor
+        PhTextField {
+            text: prop.value ?? ""
+            echoMode: TextInput.Password
+            readOnly: field.pReadonly
+            placeholderText: qsTr("not set")
             font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
             onEditingFinished: field.doCommit(text)

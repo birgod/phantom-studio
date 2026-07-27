@@ -16,6 +16,8 @@
 #include <vector>
 
 class PhMainWindow;
+class QQuickItem;
+class QQuickWidget;
 class QTimer;
 class QWidget;
 
@@ -125,8 +127,13 @@ public:
   // and `callback(index)` is invoked asynchronously with the chosen index (or
   // -1 if dismissed). Avoids the nested event loop of QMenu::exec(), which
   // could delete the invoking field mid-handler and abort.
+  // `anchor` is the field the menu drops out of. Pass it: a dropdown belongs to
+  // its field, so it opens flush under it and at its width, and it lands in the
+  // right window whichever window the field lives in. Without one the menu
+  // falls back to the cursor, which is what a context menu wants.
   Q_INVOKABLE void showChoiceMenu(const QStringList &options, int currentIndex,
-                                  const QJSValue &callback);
+                                  const QJSValue &callback,
+                                  QQuickItem *anchor = nullptr);
 
   // Available serial device paths (for the serialPort property widget). A
   // best-effort snapshot; the port may still be unplugged when set.
@@ -172,6 +179,13 @@ private:
   ~PhEditor() override;
 
   QWidget *hostWidget() const;
+  // Window a native popup should be anchored to when it has no anchor item (see
+  // the definition: a popup is positioned relative to its transient parent, not
+  // on the screen).
+  QWidget *popupParent() const;
+  // The QQuickWidget presenting a QML item. Its quick window is offscreen, so
+  // this is the only way from an item to screen coordinates.
+  static QQuickWidget *quickHostOf(QQuickItem *item);
 
   bool _initialized = false;
   std::unique_ptr<PhTheme> _theme;

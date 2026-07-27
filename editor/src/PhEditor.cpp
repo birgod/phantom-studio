@@ -14,6 +14,7 @@
 #include <QUrl>
 
 #include <QAction>
+#include <QApplication>
 #include <QColorDialog>
 #include <QCursor>
 #include <QDir>
@@ -26,7 +27,9 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickWidget>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
@@ -301,8 +304,30 @@ QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {
   return color.isValid() ? QVariant(color) : QVariant();
 }
 
+QWidget *PhEditor::popupParent() const {
+  // A popup is placed relative to its transient parent, not in absolute screen
+  // space -- Wayland resolves the position in the parent surface's coordinates.
+  // Parenting every menu to the main window therefore lands it at the wrong
+  // place as soon as the interaction happened in another window (the settings
+  // dialog, a floating dock). The active window is the one being interacted
+  // with, so anchor to that and fall back to the main window.
+  if (QWidget *active = QApplication::activeWindow())
+    return active;
+  return hostWidget();
+}
+
+QQuickWidget *PhEditor::quickHostOf(QQuickItem *item) {
+  if (!item || !item->window())
+    return nullptr;
+  for (QWidget *widget : QApplication::allWidgets())
+    if (auto *view = qobject_cast<QQuickWidget *>(widget))
+      if (view->quickWindow() == item->window())
+        return view;
+  return nullptr;
+}
+
 void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
-                              const QJSValue &callback) {
+                              const QJSValue &callback, QQuickItem *anchor) {
   auto invoke = [callback](int index) mutable {
     if (callback.isCallable())
       callback.call(QJSValueList{QJSValue(index)});
@@ -312,9 +337,12 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
     return;
   }
 
-  // Owned by hostWidget so it is cleaned up if the editor shuts down; deleted
+  // Where the menu belongs: to the anchor field's own window when there is one,
+  // so the compositor resolves its position against the surface the field is
+  // actually on. Owned by that window, so it is cleaned up on shutdown; deleted
   // on close otherwise.
-  auto *menu = new QMenu(hostWidget());
+  QQuickWidget *view = quickHostOf(anchor);
+  auto *menu = new QMenu(view ? view->window() : popupParent());
   for (int i = 0; i < options.size(); ++i) {
     QAction *act = menu->addAction(options.at(i));
     act->setData(i);
@@ -342,7 +370,16 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
                          Qt::QueuedConnection);
                      menu->deleteLater();
                    });
-  menu->popup(QCursor::pos());
+
+  // A dropdown drops out of its field: flush under it, at its width. Only a
+  // menu with no field to belong to follows the cursor.
+  if (view && anchor) {
+    const QPointF bottomLeft = anchor->mapToScene(QPointF(0, anchor->height()));
+    menu->setMinimumWidth(static_cast<int>(anchor->width()));
+    menu->popup(view->mapToGlobal(bottomLeft.toPoint()));
+  } else {
+    menu->popup(QCursor::pos());
+  }
 }
 
 QStringList PhEditor::listSerialPorts() const {
@@ -379,7 +416,7 @@ void PhEditor::showEditMenu(QObject *field) {
   // nested event loop here could rebuild and delete the invoking field mid-
   // handler. Action handlers use `field` as the connection context, so they are
   // dropped automatically if the field is gone by the time one fires.
-  auto *menu = new QMenu(hostWidget());
+  auto *menu = new QMenu(popupParent());
 
   QAction *cut = menu->addAction(tr("Cut"));
   cut->setEnabled(hasSelection && !readOnly);

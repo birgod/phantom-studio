@@ -1,6 +1,7 @@
 #include "PhPropertyModel.hpp"
 #include "PhEditor.hpp"
 #include "PhLiveImageProvider.hpp"
+#include "PhReflectedProperties.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -216,7 +217,6 @@ struct SceneSnapshot {
   QVariantList properties;
 };
 
-QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo);
 QVariantList phReflectedProperties(PhObject *object);
 QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry);
 Node3dSnapshot buildNode3dSnapshot(PhNode3d *node);
@@ -232,10 +232,10 @@ QVariantMap buildObjectPortValues(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
 QVariantList buildComponentSnapshot(PhNode3d *node);
 QVariantList buildComponent2dSnapshot(PhNode2d *node);
-bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
-                           PhVariant &outValue);
 PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out);
+
+} // namespace
 
 // QML hands scalar/object property values across as a QJSValue wrapped in a
 // QVariant. QJSValue belongs to the QML/V4 engine and is not thread-safe: any
@@ -281,6 +281,8 @@ QString phDisplayTypeName(const QString &typeName) {
   }
   return out.isEmpty() ? typeName : out;
 }
+
+namespace {
 
 // Strip the engine's "Ph" prefix for display, e.g. "PhNode2d" -> "Node2d".
 QString phStripTypePrefix(const QString &typeName) {
@@ -2957,7 +2959,7 @@ PhObject *objectFromRefVariant(const PhVariant &v) {
 
 // The id stored in this type's ("ref","object") property, if any — the target
 // whose properties a sibling ("ref","property") picker should list.
-std::string objectRefTargetId(PhObject *object, PhTypeInfo *typeInfo) {
+std::string objectRefTargetId(void *object, PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *p = typeInfo->getPropertyAt(i);
     if (p->hasMetadata("ref") && p->getMetadata("ref").toString() == "object") {
@@ -2993,10 +2995,15 @@ resourceReferenceFor(const PhSceneObjectDirectoryEntry &entry,
   return it == entry.resourceReferences.end() ? nullptr : &*it;
 }
 
+} // namespace
+
 // Single reflection-driven property builder shared by every inspectable object
-// (scene, resource, 2D/3D component). Produces a uniform descriptor list:
-// {name, readonly, meta, typeName, value, (enum*/ref*/options)}.
-QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
+// (scene, resource, 2D/3D component) and by the settings panel. Produces a
+// uniform descriptor list: {name, readonly, meta, typeName, value,
+// (enum*/ref*/options)}. Declared in PhReflectedProperties.hpp; it takes a raw
+// pointer because not everything reflected is a PhObject -- a settings section
+// deliberately is not.
+QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
   QVariantList props;
   if (!object || !typeInfo) {
     return props;
@@ -3135,6 +3142,8 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
 
   return props;
 }
+
+namespace {
 
 QVariantList phReflectedProperties(PhObject *object) {
   return object ? phReflectedPropertiesFor(
@@ -3285,6 +3294,8 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
   return props;
 }
 
+} // namespace
+
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue) {
   using VT = PhVariant::ValueType;
@@ -3390,6 +3401,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
     return false;
   }
 }
+
+namespace {
 
 PhComponent3d *getComp(PhNode3d *node, int idx) {
   if (!node)

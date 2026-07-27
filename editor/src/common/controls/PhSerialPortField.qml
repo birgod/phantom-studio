@@ -23,7 +23,7 @@ RowLayout {
         var current = ports.indexOf(field.text)
         editor.showChoiceMenu(ports, current, function(idx) {
             if (idx >= 0) { field.text = ports[idx]; root.commit(ports[idx]) }
-        })
+        }, field)
     }
 
     Layout.fillWidth: true; spacing: 2

@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVariant>
+#include <QVariantList>
+
+class PhTypeInfo;
+
+// QML-facing view of the engine's settings sections.
+//
+// It lists no section by name: everything comes from PhSettingsServer, which in
+// turn discovers sections through reflection. Adding a section -- in the engine
+// or in a plugin -- makes it appear here with no edit to this file or to the
+// QML, which is the whole point of the settings layer.
+class PhSettingsModel : public QObject {
+  Q_OBJECT
+
+  // [{name, title, category, scope, domain}] in declaration order.
+  Q_PROPERTY(QVariantList sections READ sections NOTIFY sectionsChanged)
+  Q_PROPERTY(QString currentSection READ currentSection WRITE setCurrentSection
+                 NOTIFY currentSectionChanged)
+  // PropertyField descriptors for the current section.
+  Q_PROPERTY(
+      QVariantList properties READ properties NOTIFY currentPropertiesChanged)
+  // Bumped whenever values change, so value rows re-sync.
+  Q_PROPERTY(qulonglong revision READ revision NOTIFY currentPropertiesChanged)
+
+public:
+  explicit PhSettingsModel(QObject *parent = nullptr);
+  ~PhSettingsModel() override;
+
+  QVariantList sections() const;
+  QString currentSection() const { return _currentSection; }
+  void setCurrentSection(const QString &typeName);
+  QVariantList properties() const;
+  qulonglong revision() const { return _revision; }
+
+  // Applies an edited value and persists the owning scope. Settings apply the
+  // moment they are edited: there is no OK button to press, and no undo stack
+  // to mix them into.
+  Q_INVOKABLE void commit(const QString &property, const QVariant &value);
+  Q_INVOKABLE void resetCurrentSection();
+
+  // Re-reads sections (after a plugin loads) and re-emits values.
+  Q_INVOKABLE void refresh();
+
+signals:
+  void sectionsChanged();
+  void currentSectionChanged();
+  void currentPropertiesChanged();
+
+private:
+  PhTypeInfo *currentType() const;
+
+  QString _currentSection;
+  qulonglong _revision = 0;
+};

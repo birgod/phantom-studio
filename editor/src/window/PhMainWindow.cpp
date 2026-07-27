@@ -20,6 +20,7 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include "PhSequencerModel.hpp"
+#include "PhSettingsDialog.hpp"
 #include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
 #include <PhAssetServer.hpp>
@@ -1580,6 +1581,15 @@ void PhMainWindow::setupMenuBar() {
   actSaveAs->setShortcut(QKeySequence::SaveAs);
   connect(actSaveAs, &QAction::triggered, this, &PhMainWindow::saveProjectAs);
   fileMenu->addAction(actSaveAs);
+
+  fileMenu->addSeparator();
+
+  auto *actSettings = new QAction(tr("Se&ttings..."), this);
+  actSettings->setShortcut(QKeySequence::Preferences);
+  actSettings->setMenuRole(QAction::PreferencesRole); // macOS app menu
+  connect(actSettings, &QAction::triggered, this,
+          [this] { phShowSettingsDialog(this); });
+  fileMenu->addAction(actSettings);
 
   fileMenu->addSeparator();
 

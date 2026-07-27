@@ -33,13 +33,14 @@ RowLayout {
         // let the field be destroyed mid-handler and crash).
         editor.showChoiceMenu(options, currentIndex, function(idx) {
             if (idx >= 0) { root.currentIndex = idx; root.activated(idx) }
-        })
+        }, fieldRect)
     }
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
            font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
     Rectangle {
+        id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
         color: clickArea.containsMouse ? theme.color.control.hover
                                        : theme.color.control.background
