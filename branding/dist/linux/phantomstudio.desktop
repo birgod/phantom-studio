@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phantom Studio
+GenericName=3D/2D/Node Graph Platform
+Comment=Plugin-extensible integrated 3D/2D/node-graph platform
+# Basename must match QGuiApplication::setDesktopFileName() in studio/src/main.cpp:
+# on Wayland the window icon is resolved through this file, not setWindowIcon().
+Icon=phantomstudio
+Exec=PhantomStudio %f
+Terminal=false
+Categories=Graphics;3DGraphics;
+StartupWMClass=PhantomStudio

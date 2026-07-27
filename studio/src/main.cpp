@@ -1,3 +1,4 @@
+#include <PhBranding.hpp>
 #include <PhEditor.hpp>
 #include <PhEngine.hpp>
 #include <QApplication>
@@ -11,6 +12,12 @@ int main(int argc, char *argv[]) {
   // No organization name: keeps user themes at ~/.config/Phantom Studio/themes
   // rather than nesting them one level deeper.
   app.setApplicationName("Phantom Studio");
+  app.setWindowIcon(PhBranding::appIcon());
+#ifdef Q_OS_LINUX
+  // Wayland ignores setWindowIcon and resolves the icon through the desktop
+  // entry instead, matched by this name (branding/dist/linux/*.desktop).
+  app.setDesktopFileName("phantomstudio");
+#endif
 
   PhEditor::configureQtQuickGraphicsApi();
   auto &engine = PhEngine::getInstance();

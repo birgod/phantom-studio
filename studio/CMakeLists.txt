@@ -5,6 +5,12 @@ file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 
 source_group("" FILES ${SOURCES} ${INCLUDES})
 
+# Executable icon (Explorer / shortcuts). The runtime window icon is separate,
+# see PhBranding::appIcon() in main.cpp.
+if(WIN32)
+    list(APPEND SOURCES ${CMAKE_SOURCE_DIR}/branding/dist/windows/PhantomStudio.rc)
+endif()
+
 qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES})
 
 target_compile_definitions(PhantomStudio PRIVATE PH_ENGINE_USE_DLL PH_EDITOR_USE_DLL)

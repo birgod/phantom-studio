@@ -1,0 +1,14 @@
+# Language stats: neither vendored nor generated files are ours to claim.
+3rdparty/** linguist-vendored
+editor/src/icons/*.svg linguist-vendored
+branding/icon.svg linguist-generated
+branding/icon-small.svg linguist-generated
+tools/icon/index.json linguist-generated
+
+# Normalize EOL for everything git considers text (Windows is a target).
+* text=auto eol=lf
+
+# Binaries: no EOL normalization, no line diffs.
+*.png binary
+*.ico binary
+*.icns binary

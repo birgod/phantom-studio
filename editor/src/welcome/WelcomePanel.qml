@@ -25,6 +25,11 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
+                Image {
+                    source: "qrc:/branding/icon.svg"
+                    sourceSize { width: 96; height: 96 }
+                    Layout.bottomMargin: 6
+                }
                 Text {
                     text: "Phantom Studio"
                     color: theme.color.welcome.title

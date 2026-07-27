@@ -76,6 +76,17 @@ qt_add_resources(PhEditor "styles"
     FILES ${STYLE_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/styles/PhantomStyle/qmldir
 )
 
+# Application identity: the logo and its rendered icon sizes (tools/branding).
+# Multiple PNG sizes rather than the SVG alone, so PhBranding::appIcon() can
+# hand the window manager art that is legible at 16px.
+file(GLOB BRANDING_FILES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/branding/icons/icon-*.png)
+qt_add_resources(PhEditor "branding"
+    PREFIX "/branding"
+    BASE "${CMAKE_SOURCE_DIR}/branding"
+    FILES ${BRANDING_FILES} ${CMAKE_SOURCE_DIR}/branding/icon.svg
+)
+
 # Tree-shaken Tabler icon set (added via tools/icon/add.py).
 file(GLOB ICON_FILES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/icons/*.svg)
