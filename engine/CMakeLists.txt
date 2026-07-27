@@ -200,6 +200,27 @@ target_compile_definitions(PhEngine
         PH_ENGINE_USE_DLL        # Using the DLL
 )
 
+# SDL brings its own xkbcommon, linked in here as a static archive. Its symbols
+# must stay internal.
+#
+# ELF symbol lookup is global: an exported symbol wins for every library loaded
+# afterwards, even one carrying its own copy. Qt's XCB platform plugin creates
+# an xkb_keymap through the system libxkbcommon and then frees it through
+# whichever xkb_keymap_unref won that lookup -- ours. Two implementations over
+# one allocation segfaults on the first keyboard event, so an X11 session cannot
+# run the editor at all. Hiding these lets each side reach the copy it allocated
+# with.
+#
+# Only xkbcommon: nothing else linked here collides with a system library, and
+# excluding every archive would also hide the symbols SDL reaches libdecor
+# through, which breaks linking against this library.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(PhEngine PRIVATE
+        "LINKER:--exclude-libs,libxkbcommon.a"
+        "LINKER:--exclude-libs,libxkbcommon-x11.a"
+        "LINKER:--exclude-libs,libxkbregistry.a")
+endif()
+
 # Include directories: every folder under src/ is on the include path, so a
 # header is reached as #include "PhFoo.hpp" wherever it sits in the tree and
 # reorganising a folder needs no edit here. Re-globbed on configure.
