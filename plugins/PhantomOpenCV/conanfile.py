@@ -6,7 +6,7 @@ class PhantomOpenCVConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
-        self.requires("opencv/4.13.0")
+        self.requires("opencv/4.14.0")
 
     def configure(self):
         # The nodes only use cv::Mat / cvtColor / GaussianBlur / Canny /
