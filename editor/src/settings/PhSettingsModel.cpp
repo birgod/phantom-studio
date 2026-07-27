@@ -37,6 +37,11 @@ QVariantList PhSettingsModel::sections() const {
     return out;
 
   for (PhTypeInfo *type : settings->getSections()) {
+    // A section can persist through this layer without being something anyone
+    // browses for (panel zoom, window geometry).
+    if (!type->metaBool(PhMeta::EditorVisible, true))
+      continue;
+
     QVariantMap section;
     section["name"] = QString::fromStdString(type->getName());
     section["title"] = sectionTitle(type);

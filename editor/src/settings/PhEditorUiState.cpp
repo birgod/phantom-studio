@@ -1,0 +1,65 @@
+#include "PhEditorUiState.hpp"
+
+#include <PhEngine.hpp>
+#include <PhReflection.hpp>
+#include <PhSettingsServer.hpp>
+#include <QCoreApplication>
+#include <QTimer>
+
+PhEditorUiState *phUiState() {
+  return PhSettingsServer::section<PhEditorUiState>();
+}
+
+namespace {
+
+QTimer *persistTimer() {
+  static QTimer *timer = nullptr;
+  if (!timer) {
+    timer = new QTimer(QCoreApplication::instance());
+    timer->setSingleShot(true);
+    timer->setInterval(500);
+    QObject::connect(timer, &QTimer::timeout, [] { phFlushUiState(); });
+  }
+  return timer;
+}
+
+} // namespace
+
+void phPersistUiState() {
+  // Restarting the countdown means a burst of changes writes once, at its end.
+  persistTimer()->start();
+}
+
+void phFlushUiState() {
+  persistTimer()->stop();
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->saveScope(PhSettingsScope::User);
+}
+
+PH_REGISTRATION {
+  // Hidden wholesale: this is state the panels own, not choices to browse.
+  PhType<PhEditorUiState>("PhEditorUiState")
+      .module("Editor")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .type_meta(PhMeta::EditorVisible, false)
+      .property("assetViewZoom", &PhEditorUiState::assetViewZoom)
+      .meta(PhMeta::EditorVisible, false)
+      .property("assetSortKey", &PhEditorUiState::assetSortKey)
+      .meta(PhMeta::EditorVisible, false)
+      .property("assetSortAscending", &PhEditorUiState::assetSortAscending)
+      .meta(PhMeta::EditorVisible, false)
+      .property("propertyPreviewExpanded",
+                &PhEditorUiState::propertyPreviewExpanded)
+      .meta(PhMeta::EditorVisible, false)
+      .property("windowGeometry", &PhEditorUiState::windowGeometry)
+      .meta(PhMeta::EditorVisible, false)
+      .property("lastProjectPath", &PhEditorUiState::lastProjectPath)
+      .meta(PhMeta::EditorVisible, false)
+      .property("lastBrowseDir", &PhEditorUiState::lastBrowseDir)
+      .meta(PhMeta::EditorVisible, false)
+      .property("recentProjects", &PhEditorUiState::recentProjects)
+      .meta(PhMeta::EditorVisible, false);
+}

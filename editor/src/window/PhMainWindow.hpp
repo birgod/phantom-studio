@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhEditor.hpp"
-#include "PhEditorConfig.hpp"
+#include "PhEditorSession.hpp"
 #include <PhScene.hpp>
 #include <QList>
 #include <QMainWindow>
@@ -47,14 +47,14 @@ public:
   explicit PhMainWindow(QWidget *parent = nullptr);
   ~PhMainWindow();
 
-  bool loadEditorConfig(const QString &path);
-  bool saveEditorConfig(const QString &path) const;
+  bool loadSession(const QString &path);
+  bool saveSession(const QString &path) const;
 
-  // Start/stop/rebind the editor-hosted MCP server to match _editorConfig.mcp.
+  // Start/stop/rebind the editor-hosted MCP server to match _session.mcp.
   // Tool execution is marshaled onto the GUI thread. Idempotent.
   void applyMcpConfig();
 
-  const PhEditorConfig &editorConfig() const { return _editorConfig; }
+  const PhEditorSession &session() const { return _session; }
   QString phantomTomlPath() const { return _phantomTomlPath; }
 
   // PhEditorHost: lets PhEditor realize plugin-contributed views.
@@ -108,7 +108,7 @@ private:
   // vertical margins), so it goes on the layout directly.
   void applyTabMetrics(ads::CDockWidget *dock) const;
 
-  // Session restore: open scenes are persisted to editor.toml as they are
+  // Session restore: open scenes are persisted to the session file as they are
   // opened/closed (independent of Save Project) and reopened on project load.
   void persistOpenScenes();
   // Coalesce frequent persists (e.g. tab switches) into one disk write so the
@@ -191,7 +191,7 @@ private:
   PhOutputModel *_outputModel = nullptr;
   PhEditorState *_editorState = nullptr;
 
-  PhEditorConfig _editorConfig;
+  PhEditorSession _session;
   QString _phantomTomlPath;
   uint16_t _mcpServedPort = 0; // 0 = MCP server not currently serving
   bool _suspendScenePersist = false;

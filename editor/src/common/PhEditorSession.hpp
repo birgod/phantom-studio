@@ -20,15 +20,6 @@ struct PhSceneViewState {
   bool orthographic = false;
 };
 
-// Local MCP server the editor hosts so external AI tools (Claude Code etc.)
-// operate the live project over HTTP. Bound to loopback.
-struct PhMcpConfig {
-  bool enabled = true;
-  uint16_t port = 8765;
-  std::string token;              // empty = no auth (localhost only)
-  std::vector<std::string> tools; // empty = expose all tools
-};
-
 struct PhScenesConfig {
   std::vector<std::string> open; // asset paths, in viewport tab order
   std::string active;
@@ -81,9 +72,14 @@ struct PhCanvasOutputState {
   float blendGammaB = 2.2f;
 };
 
-struct PhEditorConfig {
-  std::string theme = "dark";
-  PhMcpConfig mcp;
+// Where the editor was left, restored on reopen: which scenes were open, how
+// the docks were arranged, which outputs were running.
+//
+// Not settings. Nobody chooses these, they are simply what was happening, so
+// they belong to this user on this machine for this project -- never committed,
+// never shown in the settings window. Anything a person deliberately decides
+// belongs in a PhSettings section instead.
+struct PhEditorSession {
   PhScenesConfig scenes;
   PhLayoutConfig layout;
   std::vector<PhCanvasOutputState> outputs;

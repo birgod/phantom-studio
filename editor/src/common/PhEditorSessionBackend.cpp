@@ -1,35 +1,16 @@
-#include "PhEditorConfigBackend.hpp"
+#include "PhEditorSessionBackend.hpp"
 #include <PhFile.hpp>
 #include <sstream>
 #include <toml++/toml.hpp>
 
-bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
+bool PhEditorSessionBackend::load(PhEditorSession &cfg,
+                                  const std::string &path) {
   try {
     PhFile file(path);
     if (!file.open(PhFile::ReadOnly | PhFile::Text))
       return false;
 
     auto tbl = toml::parse(file.readAll());
-
-    if (auto *editor = tbl["editor"].as_table()) {
-      if (auto v = (*editor)["theme"].value<std::string>())
-        cfg.theme = *v;
-    }
-
-    if (auto *mcp = tbl["mcp"].as_table()) {
-      if (auto v = (*mcp)["enabled"].value<bool>())
-        cfg.mcp.enabled = *v;
-      if (auto v = (*mcp)["port"].value<int64_t>())
-        cfg.mcp.port = static_cast<uint16_t>(*v);
-      if (auto v = (*mcp)["token"].value<std::string>())
-        cfg.mcp.token = *v;
-      if (auto *arr = (*mcp)["tools"].as_array()) {
-        cfg.mcp.tools.clear();
-        for (auto &el : *arr)
-          if (auto v = el.value<std::string>())
-            cfg.mcp.tools.push_back(*v);
-      }
-    }
 
     if (auto *scenes = tbl["scenes"].as_table()) {
       if (auto *arr = (*scenes)["open"].as_array()) {
@@ -157,20 +138,9 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
   }
 }
 
-bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
-                                 const std::string &path) {
+bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
+                                  const std::string &path) {
   toml::table tbl;
-
-  tbl.insert_or_assign("editor", toml::table{{"theme", cfg.theme}});
-
-  toml::array mcpTools;
-  for (const auto &t : cfg.mcp.tools)
-    mcpTools.push_back(t);
-  tbl.insert_or_assign("mcp",
-                       toml::table{{"enabled", cfg.mcp.enabled},
-                                   {"port", static_cast<int64_t>(cfg.mcp.port)},
-                                   {"token", cfg.mcp.token},
-                                   {"tools", std::move(mcpTools)}});
 
   toml::array openScenes;
   for (const auto &s : cfg.scenes.open)

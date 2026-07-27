@@ -1,5 +1,6 @@
 #include "PhPropertyModel.hpp"
 #include "PhEditor.hpp"
+#include "PhEditorUiState.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhReflectedProperties.hpp"
 #include <PhAddComponentCommand.hpp>
@@ -61,7 +62,6 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
-#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -337,9 +337,8 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
   // The preview footer follows whatever the header shows.
   connect(this, &PhPropertyModel::headerChanged, this,
           &PhPropertyModel::updatePreview);
-  _previewExpanded = QSettings("PhantomStudio", "PhantomStudio")
-                         .value("propertyPreviewExpanded", true)
-                         .toBool();
+  if (const auto *ui = phUiState())
+    _previewExpanded = ui->propertyPreviewExpanded;
 
   // Live port-value repaint for a selected graph node: re-reads dataflow
   // values on a timer and emits objectPortValuesChanged only on change, so the
@@ -1644,8 +1643,10 @@ void PhPropertyModel::setPreviewExpanded(bool expanded) {
   if (_previewExpanded == expanded)
     return;
   _previewExpanded = expanded;
-  QSettings("PhantomStudio", "PhantomStudio")
-      .setValue("propertyPreviewExpanded", expanded);
+  if (auto *ui = phUiState()) {
+    ui->propertyPreviewExpanded = expanded;
+    phPersistUiState();
+  }
   emit previewExpandedChanged();
 }
 

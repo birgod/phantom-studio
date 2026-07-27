@@ -1,4 +1,5 @@
 #include "PhEditor.hpp"
+#include "PhEditorSettings.hpp"
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
@@ -11,6 +12,7 @@
 #include <PhPeripheralServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhSerialServer.hpp>
+#include <PhSettingsServer.hpp>
 #include <QUrl>
 
 #include <QAction>
@@ -89,7 +91,13 @@ bool PhEditor::initialize() {
   // Before the main window: the palette and style it is built against must be
   // in place, or the first paint shows platform defaults.
   _theme = std::make_unique<PhTheme>();
-  _theme->load(qEnvironmentVariable("PH_THEME", QStringLiteral("dark")));
+  // The user's chosen theme, already loaded by the settings server (User scope
+  // needs no project). $PH_THEME overrides it for one run.
+  QString themeId = QStringLiteral("dark");
+  if (const auto *settings = PhSettingsServer::section<PhEditorSettings>();
+      settings && !settings->theme.empty())
+    themeId = QString::fromStdString(settings->theme);
+  _theme->load(qEnvironmentVariable("PH_THEME", themeId));
   _theme->applyToApplication();
   // Also reachable as a singleton (`import Phantom; Theme.color.x`). The panels
   // use the `theme` context property, but Qt Quick Controls style files are

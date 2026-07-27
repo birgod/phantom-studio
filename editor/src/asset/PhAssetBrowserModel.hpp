@@ -21,7 +21,7 @@ class PhAssetBrowserModel : public QAbstractListModel {
   Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY
                  searchTextChanged)
   // Persisted asset-view slider position (0 = tree, 1 = large grid). Stored in
-  // QSettings so the chosen layout survives restarts.
+  // PhEditorUiState so the chosen layout survives restarts.
   Q_PROPERTY(
       double viewZoom READ viewZoom WRITE setViewZoom NOTIFY viewZoomChanged)
   // Persisted sort: criterion + direction. Folders are always grouped first,

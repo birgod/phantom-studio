@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhEditorConfig.hpp"
+#include "PhEditorSession.hpp"
 #include <QObject>
 #include <QVariantList>
 #include <cstdint>

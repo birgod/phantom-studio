@@ -1,0 +1,40 @@
+#pragma once
+
+#include <PhSettings.hpp>
+#include <string>
+#include <vector>
+
+// How the editor was left, for this user across every project: panel zoom and
+// sort, window geometry, which projects were opened recently.
+//
+// A settings section, but every property is hidden from the settings window.
+// Nobody goes looking for "asset browser zoom" in a settings list -- it is set
+// by using the panel. It lives here anyway so the editor persists user state
+// through one mechanism instead of keeping a second store alongside it.
+//
+// Per-project state belongs in PhEditorSession instead; this is what should
+// follow the person regardless of which project is open.
+class PhEditorUiState : public PhSettings {
+public:
+  double assetViewZoom = 1.0;
+  int assetSortKey = 0;
+  bool assetSortAscending = true;
+  bool propertyPreviewExpanded = true;
+
+  std::string windowGeometry; // base64 QWidget::saveGeometry()
+  std::string lastProjectPath;
+  std::string lastBrowseDir;
+  std::vector<std::string> recentProjects;
+};
+
+// The live instance, or nullptr before the settings server is up.
+PhEditorUiState *phUiState();
+
+// Persists the User scope shortly after the last call. Coalesced: panel state
+// changes in bursts (a zoom drag fires continuously) and each one must not cost
+// a file write.
+void phPersistUiState();
+
+// Writes it out now. Call on the way out: a pending coalesced save would never
+// fire once the event loop stops.
+void phFlushUiState();

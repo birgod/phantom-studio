@@ -5,12 +5,14 @@
 #include "PhCommandHistoryModel.hpp"
 #include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
-#include "PhEditorConfigBackend.hpp"
+#include "PhEditorSessionBackend.hpp"
 #include "PhEditorState.hpp"
+#include "PhEditorUiState.hpp"
 #include "PhGraphModel.hpp"
 #include "PhIconProvider.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
+#include "PhMcpSettings.hpp"
 #include "PhOutlinerModel.hpp"
 #include "PhOutputModel.hpp"
 #include "PhPropertyModel.hpp"
@@ -46,6 +48,7 @@
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
@@ -72,7 +75,6 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QResizeEvent>
-#include <QSettings>
 #include <QShortcut>
 #include <QShowEvent>
 #include <QSizePolicy>
@@ -496,8 +498,6 @@ bool saveSceneToFile(PhScene &scene, const std::string &path) {
   return false;
 }
 
-QSettings appSettings() { return QSettings("PhantomStudio", "PhantomStudio"); }
-
 // Render a bundled Tabler icon for native widgets (the QML side uses the
 // phicon image provider; the menu bar is native and needs a QIcon).
 QIcon menuBarIcon(const QString &name, const QColor &color) {
@@ -777,19 +777,27 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   // Dock layouts are saved relative to the window, so restore its geometry
   // before any layout state gets applied.
-  restoreGeometry(appSettings().value("windowGeometry").toByteArray());
+  if (const auto *ui = phUiState())
+    restoreGeometry(
+        QByteArray::fromBase64(QByteArray::fromStdString(ui->windowGeometry)));
 
-  const QString lastProject = QSettings("PhantomStudio", "PhantomStudio")
-                                  .value("lastProjectPath")
-                                  .toString();
+  const QString lastProject =
+      phUiState() ? QString::fromStdString(phUiState()->lastProjectPath)
+                  : QString();
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
     loadProject(lastProject);
 
   refreshEditorState();
 
-  // Host the MCP server so external AI tools can drive the editor. Uses the
-  // loaded project's config if a project auto-opened above, else defaults.
+  // Host the MCP server so external AI tools can drive the editor.
   applyMcpConfig();
+
+  // Editing the MCP settings takes effect at once, like every other setting.
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->addChangedCallback([this](PhTypeInfo *type, const std::string &) {
+      if (type == PhTypeRegistry::getType<PhMcpSettings>())
+        applyMcpConfig();
+    });
 
   // PhEditor attaches this window as host after construction, once the dock
   // manager exists and plugin-contributed panels can be realized.
@@ -850,7 +858,11 @@ void PhMainWindow::showEvent(QShowEvent *event) {
 void PhMainWindow::closeEvent(QCloseEvent *event) {
   // Final capture: splitter resizes don't pass through persistOpenScenes.
   persistOpenScenes();
-  appSettings().setValue("windowGeometry", saveGeometry());
+  if (auto *ui = phUiState()) {
+    ui->windowGeometry = saveGeometry().toBase64().toStdString();
+  }
+  // Now, not coalesced: the event loop is about to stop.
+  phFlushUiState();
   QMainWindow::closeEvent(event);
 }
 
@@ -1348,7 +1360,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   // Re-key the persisted editor view (keyed by asset path) so it follows the
   // rename.
   const std::string oldKey = oldPath.toStdString();
-  for (auto &v : _editorConfig.scenes.views)
+  for (auto &v : _session.scenes.views)
     if (v.scene == oldKey) {
       v.scene = newPath.toStdString();
       break;
@@ -1709,7 +1721,7 @@ void PhMainWindow::saveProject() {
     }
   }
 
-  saveEditorConfig(QStringLiteral("project://editor.toml"));
+  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 
   if (!ok)
     QMessageBox::warning(
@@ -1745,7 +1757,7 @@ void PhMainWindow::saveProjectAs() {
   auto &engine = PhEngine::getInstance();
   engine.load(_phantomTomlPath.toStdString());
 
-  saveEditorConfig(QStringLiteral("project://editor.toml"));
+  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
   saveLastProjectPath(_phantomTomlPath);
 
   setWindowTitle(
@@ -1786,14 +1798,14 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
 
   // Reset before loading: the backend merges into the existing config, which
   // would otherwise leak the previous project's session into this one.
-  _editorConfig = PhEditorConfig{};
-  loadEditorConfig(QStringLiteral("project://editor.toml"));
+  _session = PhEditorSession{};
+  loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
   applyMcpConfig();
 
   applyProjectToUi();
   restoreOpenScenes();
   applyLayoutState(QByteArray::fromBase64(
-      QByteArray::fromStdString(_editorConfig.layout.current)));
+      QByteArray::fromStdString(_session.layout.current)));
   // Persist only after both the scene docks and their saved ADS layout have
   // been restored. Saving from restoreOpenScenes() would capture the temporary
   // default arrangement and overwrite layout.current before it is applied.
@@ -1860,15 +1872,15 @@ void PhMainWindow::persistOpenScenes() {
   if (_suspendScenePersist || _restoringLayout || _phantomTomlPath.isEmpty())
     return;
 
-  _editorConfig.scenes.open = sceneTabOrder();
+  _session.scenes.open = sceneTabOrder();
 
-  _editorConfig.scenes.active = _outlinerModel->activeSceneName().toStdString();
+  _session.scenes.active = _outlinerModel->activeSceneName().toStdString();
 
-  _editorConfig.scenes.expanded.clear();
+  _session.scenes.expanded.clear();
   for (const QString &key : _outlinerModel->expandedKeys())
-    _editorConfig.scenes.expanded.push_back(key.toStdString());
+    _session.scenes.expanded.push_back(key.toStdString());
 
-  _editorConfig.outputs = _outputModel->states();
+  _session.outputs = _outputModel->states();
 
   // Refresh editor views (camera / pan-zoom) for currently-open scenes,
   // preserving saved views of scenes that aren't open right now so reopening
@@ -1880,16 +1892,16 @@ void PhMainWindow::persistOpenScenes() {
   // show the splitters still sit at sizeHint defaults, and persisting that
   // would bake a degenerate layout into the session.
   if (_dockManager && isVisible())
-    _editorConfig.layout.current =
+    _session.layout.current =
         _dockManager->saveState().toBase64().toStdString();
 
-  saveEditorConfig(QStringLiteral("project://editor.toml"));
+  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 }
 
 const PhSceneViewState *
 PhMainWindow::savedViewFor(const QString &assetPath) const {
   const std::string key = assetPath.toStdString();
-  for (const auto &v : _editorConfig.scenes.views)
+  for (const auto &v : _session.scenes.views)
     if (v.scene == key)
       return &v;
   return nullptr;
@@ -1957,19 +1969,19 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
   if (!valid)
     return;
 
-  auto found = std::find_if(
-      _editorConfig.scenes.views.begin(), _editorConfig.scenes.views.end(),
-      [&](const PhSceneViewState &v) { return v.scene == key; });
-  if (found != _editorConfig.scenes.views.end())
+  auto found =
+      std::find_if(_session.scenes.views.begin(), _session.scenes.views.end(),
+                   [&](const PhSceneViewState &v) { return v.scene == key; });
+  if (found != _session.scenes.views.end())
     *found = std::move(state);
   else
-    _editorConfig.scenes.views.push_back(std::move(state));
+    _session.scenes.views.push_back(std::move(state));
 }
 
 void PhMainWindow::restoreOpenScenes() {
-  // Copy: openSceneAsset() mutates _editorConfig.scenes via persistence.
-  const std::vector<std::string> open = _editorConfig.scenes.open;
-  const QString active = QString::fromStdString(_editorConfig.scenes.active);
+  // Copy: openSceneAsset() mutates _session.scenes via persistence.
+  const std::vector<std::string> open = _session.scenes.open;
+  const QString active = QString::fromStdString(_session.scenes.active);
 
   _suspendScenePersist = true;
   _sceneOpenOrder.clear(); // rebuilt in saved order via noteSceneOpened()
@@ -1981,7 +1993,7 @@ void PhMainWindow::restoreOpenScenes() {
   // Restore outliner expansion, dropping keys of scenes that didn't reopen.
   // Keys are "scene:<name>" or "<name>:<kind>:<id>" with name = asset path.
   QStringList expandedKeys;
-  for (const auto &raw : _editorConfig.scenes.expanded) {
+  for (const auto &raw : _session.scenes.expanded) {
     const QString key = QString::fromStdString(raw);
     for (const auto &[path, entry] : _sceneEntries)
       if (key == "scene:" + path || key.startsWith(path + ":")) {
@@ -1992,7 +2004,7 @@ void PhMainWindow::restoreOpenScenes() {
   _outlinerModel->setExpandedKeys(expandedKeys);
 
   // Recreate saved canvas outputs now that their scenes are registered.
-  _outputModel->restoreOutputs(_editorConfig.outputs);
+  _outputModel->restoreOutputs(_session.outputs);
 
   _suspendScenePersist = false;
 }
@@ -2017,7 +2029,7 @@ void PhMainWindow::setupLayoutButton() {
 void PhMainWindow::populateLayoutMenu(QMenu *menu) {
   menu->clear();
   const bool hasProject = !_phantomTomlPath.isEmpty();
-  const auto &templates = _editorConfig.layout.templates;
+  const auto &templates = _session.layout.templates;
 
   if (templates.empty()) {
     auto *none = menu->addAction(tr("No Saved Layouts"));
@@ -2044,9 +2056,10 @@ void PhMainWindow::populateLayoutMenu(QMenu *menu) {
     for (const auto &tpl : templates) {
       const std::string name = tpl.name;
       del->addAction(QString::fromStdString(name), this, [this, name]() {
-        std::erase_if(_editorConfig.layout.templates,
+        std::erase_if(_session.layout.templates,
                       [&name](const auto &t) { return t.name == name; });
-        saveEditorConfig(QStringLiteral("project://editor.toml"));
+        saveSession(
+            QString::fromLatin1(PhEditorSessionBackend::standardPath()));
       });
     }
   }
@@ -2073,7 +2086,7 @@ void PhMainWindow::saveLayoutTemplate() {
 
   PhLayoutTemplateConfig tpl{
       name.toStdString(), _dockManager->saveState().toBase64().toStdString()};
-  auto &templates = _editorConfig.layout.templates;
+  auto &templates = _session.layout.templates;
   auto it = std::find_if(templates.begin(), templates.end(),
                          [&tpl](const auto &t) { return t.name == tpl.name; });
   if (it != templates.end())
@@ -2081,7 +2094,7 @@ void PhMainWindow::saveLayoutTemplate() {
   else
     templates.push_back(std::move(tpl));
 
-  saveEditorConfig(QStringLiteral("project://editor.toml"));
+  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 }
 
 void PhMainWindow::applyLayoutState(const QByteArray &state) {
@@ -2156,43 +2169,45 @@ void PhMainWindow::rebindViewportArea() {
 }
 
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
-  auto s = appSettings();
-  s.setValue("lastProjectPath", tomlPath);
-  s.setValue("lastBrowseDir", QFileInfo(tomlPath).absolutePath());
+  if (auto *ui = phUiState()) {
+    ui->lastProjectPath = tomlPath.toStdString();
+    ui->lastBrowseDir = QFileInfo(tomlPath).absolutePath().toStdString();
+  }
   pushRecentProject(tomlPath);
 }
 
 void PhMainWindow::pushRecentProject(const QString &tomlPath) {
-  auto s = appSettings();
-  QStringList recent = s.value("recentProjects").toStringList();
-  recent.removeAll(tomlPath);
-  recent.prepend(tomlPath);
-  while (recent.size() > 8)
-    recent.removeLast();
-  s.setValue("recentProjects", recent);
+  auto *ui = phUiState();
+  if (!ui)
+    return;
+  const std::string path = tomlPath.toStdString();
+  std::erase(ui->recentProjects, path);
+  ui->recentProjects.insert(ui->recentProjects.begin(), path);
+  if (ui->recentProjects.size() > 8)
+    ui->recentProjects.resize(8);
+  phPersistUiState();
 }
 
 void PhMainWindow::refreshEditorState() {
-  auto s = appSettings();
+  auto *ui = phUiState();
 
   QVariantList recent;
-  QStringList stored = s.value("recentProjects").toStringList();
-  bool pruned = false;
-  for (const QString &path : stored) {
-    if (!QFileInfo::exists(path)) {
-      pruned = true;
-      continue;
+  std::vector<std::string> stillThere;
+  if (ui) {
+    for (const std::string &path : ui->recentProjects) {
+      const QString qpath = QString::fromStdString(path);
+      if (!QFileInfo::exists(qpath))
+        continue; // moved or deleted since it was last opened
+      stillThere.push_back(path);
+      QVariantMap entry;
+      entry["name"] = QFileInfo(qpath).absoluteDir().dirName();
+      entry["path"] = qpath;
+      recent.push_back(entry);
     }
-    QVariantMap entry;
-    entry["name"] = QFileInfo(path).absoluteDir().dirName();
-    entry["path"] = path;
-    recent.push_back(entry);
-  }
-  if (pruned) {
-    QStringList valid;
-    for (const QVariant &v : recent)
-      valid << v.toMap().value("path").toString();
-    s.setValue("recentProjects", valid);
+    if (stillThere.size() != ui->recentProjects.size()) {
+      ui->recentProjects = std::move(stillThere);
+      phPersistUiState();
+    }
   }
   _editorState->setRecentProjects(recent);
 
@@ -2203,27 +2218,22 @@ void PhMainWindow::refreshEditorState() {
 }
 
 QString PhMainWindow::lastBrowseDir() const {
-  const QString saved = appSettings().value("lastBrowseDir").toString();
+  const QString saved = phUiState()
+                            ? QString::fromStdString(phUiState()->lastBrowseDir)
+                            : QString();
   if (!saved.isEmpty() && QFileInfo::exists(saved))
     return saved;
   return QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
 }
 
-bool PhMainWindow::loadEditorConfig(const QString &path) {
-  const bool ok =
-      PhEditorConfigBackend::load(_editorConfig, path.toStdString());
-  // A project may pick a theme; applying it re-emits PhTheme::changed, which
-  // repaints the dock chrome and re-evaluates every QML binding. $PH_THEME
-  // still wins so a session can be forced to one theme regardless of project.
-  if (ok && !_editorConfig.theme.empty() &&
-      !qEnvironmentVariableIsSet("PH_THEME"))
-    PhEditor::getInstance().setTheme(
-        QString::fromStdString(_editorConfig.theme));
-  return ok;
+bool PhMainWindow::loadSession(const QString &path) {
+  // No theme here any more: it is a preference of this user, not of whichever
+  // project happens to be open, so it is already in force from startup.
+  return PhEditorSessionBackend::load(_session, path.toStdString());
 }
 
-bool PhMainWindow::saveEditorConfig(const QString &path) const {
-  return PhEditorConfigBackend::save(_editorConfig, path.toStdString());
+bool PhMainWindow::saveSession(const QString &path) const {
+  return PhEditorSessionBackend::save(_session, path.toStdString());
 }
 
 void PhMainWindow::resizeEvent(QResizeEvent *event) {
@@ -2235,7 +2245,11 @@ void PhMainWindow::applyMcpConfig() {
   if (!mcp)
     return;
 
-  const PhMcpConfig &cfg = _editorConfig.mcp;
+  const auto *settings = PhSettingsServer::section<PhMcpSettings>();
+  if (!settings)
+    return;
+  const PhMcpSettings &cfg = *settings;
+
   if (!cfg.enabled) {
     if (_mcpServedPort != 0) {
       mcp->stop();
@@ -2244,8 +2258,11 @@ void PhMainWindow::applyMcpConfig() {
     return;
   }
 
-  if (_mcpServedPort == cfg.port)
+  const auto port = static_cast<uint16_t>(cfg.port);
+  if (_mcpServedPort == port)
     return; // already serving on the requested port
+  if (_mcpServedPort != 0)
+    mcp->stop(); // moved to another port: release the old one first
 
   // Run tool handlers on the GUI thread (where the live scene is owned),
   // blocking the HTTP worker until the call completes.
@@ -2257,12 +2274,12 @@ void PhMainWindow::applyMcpConfig() {
   mcp->setAuthToken(cfg.token);
   mcp->setToolAllowlist(cfg.tools);
 
-  if (mcp->serveHttp(cfg.port)) {
+  if (mcp->serveHttp(port)) {
     _mcpServedPort = mcp->httpPort();
     PH_LOG_INFO("MCP server: http://127.0.0.1:{}/mcp", _mcpServedPort);
   } else {
     _mcpServedPort = 0;
-    PH_LOG_ERROR("MCP server: failed to bind port {}", cfg.port);
+    PH_LOG_ERROR("MCP server: failed to bind port {}", port);
   }
 }
 

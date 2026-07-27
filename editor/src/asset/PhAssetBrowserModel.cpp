@@ -1,5 +1,6 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
+#include "PhEditorUiState.hpp"
 #include <PhAsset.hpp>
 #include <PhAssetAction.hpp>
 #include <PhAssetServer.hpp>
@@ -23,7 +24,6 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QQmlEngine>
-#include <QSettings>
 #include <QUrl>
 #include <QWidget>
 #include <algorithm>
@@ -85,11 +85,11 @@ QString assetCategory(const QString &typeName) {
 
 PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {
-  QSettings s("PhantomStudio", "PhantomStudio");
-  _viewZoom = s.value("assetViewZoom", 1.0).toDouble();
-  _sortKey = std::clamp(s.value("assetSortKey", int{SortName}).toInt(),
-                        int{SortName}, int{SortDate});
-  _sortAscending = s.value("assetSortAscending", true).toBool();
+  if (const auto *ui = phUiState()) {
+    _viewZoom = ui->assetViewZoom;
+    _sortKey = std::clamp(ui->assetSortKey, int{SortName}, int{SortDate});
+    _sortAscending = ui->assetSortAscending;
+  }
 }
 
 void PhAssetBrowserModel::setViewZoom(double zoom) {
@@ -97,7 +97,10 @@ void PhAssetBrowserModel::setViewZoom(double zoom) {
   if (qFuzzyCompare(_viewZoom, zoom))
     return;
   _viewZoom = zoom;
-  QSettings("PhantomStudio", "PhantomStudio").setValue("assetViewZoom", zoom);
+  if (auto *ui = phUiState()) {
+    ui->assetViewZoom = zoom;
+    phPersistUiState();
+  }
   emit viewZoomChanged();
 }
 
@@ -106,7 +109,10 @@ void PhAssetBrowserModel::setSortKey(int key) {
   if (_sortKey == key)
     return;
   _sortKey = key;
-  QSettings("PhantomStudio", "PhantomStudio").setValue("assetSortKey", key);
+  if (auto *ui = phUiState()) {
+    ui->assetSortKey = key;
+    phPersistUiState();
+  }
   emit sortChanged();
   resort();
 }
@@ -115,8 +121,10 @@ void PhAssetBrowserModel::setSortAscending(bool ascending) {
   if (_sortAscending == ascending)
     return;
   _sortAscending = ascending;
-  QSettings("PhantomStudio", "PhantomStudio")
-      .setValue("assetSortAscending", ascending);
+  if (auto *ui = phUiState()) {
+    ui->assetSortAscending = ascending;
+    phPersistUiState();
+  }
   emit sortChanged();
   resort();
 }
