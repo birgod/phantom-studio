@@ -3,9 +3,34 @@
 #include <PhEngine.hpp>
 #include <QApplication>
 #include <QMessageBox>
+#include <QStringList>
 #include <QtGlobal>
 
+namespace {
+
+// The recovery flags, mapped onto the environment variables PhPluginServer
+// reads. Handled here rather than in the engine because argv is the editor's
+// to parse; a headless run sets the same variables directly.
+//
+//   --safe-mode              start with no plugins at all
+//   --disable-plugin <id>    start without this one (repeatable)
+void applyRecoveryFlags(int argc, char *argv[]) {
+  QStringList disabled;
+  for (int i = 1; i < argc; ++i) {
+    const QString argument = QString::fromLocal8Bit(argv[i]);
+    if (argument == QLatin1String("--safe-mode"))
+      qputenv("PH_SAFE_MODE", "1");
+    else if (argument == QLatin1String("--disable-plugin") && i + 1 < argc)
+      disabled.append(QString::fromLocal8Bit(argv[++i]));
+  }
+  if (!disabled.isEmpty())
+    qputenv("PH_DISABLE_PLUGINS", disabled.join(QLatin1Char(',')).toUtf8());
+}
+
+} // namespace
+
 int main(int argc, char *argv[]) {
+  applyRecoveryFlags(argc, argv);
   PhEditor::configureQtQuickControlsStyle();
 
   QApplication app(argc, argv);

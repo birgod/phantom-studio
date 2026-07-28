@@ -161,6 +161,15 @@ ColumnLayout {
 
                     Item { Layout.fillWidth: true }
 
+                    // Held back because the process died loading it. Offered
+                    // here rather than retried automatically: the same crash
+                    // twice in a row helps nobody.
+                    PhButton {
+                        visible: row.modelData.quarantined
+                        text: qsTr("Try again")
+                        onClicked: pluginModel.clearQuarantine(row.modelData.id)
+                    }
+
                     PhBoolField {
                         checked: row.modelData.enabled
                         enabled: pluginModel.projectOpen

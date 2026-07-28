@@ -1,3 +1,4 @@
+#include <PhFilePath.hpp>
 #include <PhPluginAbi.hpp>
 #include <PhPluginManifest.hpp>
 #include <PhPluginServer.hpp>
@@ -47,10 +48,15 @@ protected:
 
   void SetUp() override {
     // Per test, not per binary: ctest runs these as concurrent processes, and a
-    // shared path would have them reading each other's events.
-    _log = fs::temp_directory_path() /
-           ("phantom-plugin-" + uniqueName() + ".log");
+    // shared path would have them reading each other's events. The cache goes
+    // with it -- the crash markers live there, and one test's marker must not
+    // hold back another test's plugin.
+    _log =
+        fs::temp_directory_path() / ("phantom-plugin-" + uniqueName() + ".log");
+    _cache = fs::temp_directory_path() / ("phantom-cache-" + uniqueName());
     std::error_code error;
+    fs::remove_all(_cache, error);
+    PhFilePath::setCacheRoot(_cache);
     fs::remove(_log, error);
 #ifdef _WIN32
     _putenv_s("PH_TEST_PLUGIN_LOG", _log.string().c_str());
@@ -62,6 +68,7 @@ protected:
   void TearDown() override {
     std::error_code error;
     fs::remove(_log, error);
+    fs::remove_all(_cache, error);
 #ifdef _WIN32
     _putenv_s("PH_TEST_PLUGIN_LOG", "");
 #else
@@ -84,6 +91,7 @@ protected:
   }
 
   fs::path _log;
+  fs::path _cache;
 };
 
 // Dependency resolution needs manifests the built bundles do not have, so these
@@ -423,4 +431,73 @@ TEST_F(PluginDependencies, UnloadingForgetsThePluginsTypes) {
   EXPECT_TRUE(server.typesOf("Alpha").empty());
   for (const auto &type : provided)
     EXPECT_TRUE(server.pluginForType(type).empty());
+}
+
+// --- Recovery ---------------------------------------------------------------
+//
+// The switches that answer to nothing else. A build whose plugin crashes on
+// load has to remain startable, or the plugin system has taken the editor with
+// it.
+
+TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
+  setenv("PH_SAFE_MODE", "1", 1);
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+  unsetenv("PH_SAFE_MODE");
+
+  EXPECT_EQ(server.loadedPluginCount(), 0u);
+  ASSERT_FALSE(server.plugins().empty());
+  for (const auto &info : server.plugins()) {
+    EXPECT_EQ(info.state, PhPluginState::Disabled);
+    EXPECT_EQ(info.statusMessage, "safe mode");
+  }
+}
+
+TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
+  setenv("PH_DISABLE_PLUGINS", "TestA, TestC", 1);
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+  unsetenv("PH_DISABLE_PLUGINS");
+
+  EXPECT_FALSE(server.isLoaded("TestA"));
+  EXPECT_TRUE(server.isLoaded("TestB"));
+  EXPECT_EQ(server.pluginInfo("TestA")->state, PhPluginState::Disabled);
+  // Spaces around a name are the obvious way to type this.
+  EXPECT_EQ(server.pluginInfo("TestC")->state, PhPluginState::Disabled);
+}
+
+// A marker left behind means the process died mapping that plugin: the one
+// failure nothing of ours can report, because nothing of ours runs afterwards.
+TEST_F(PluginLifecycle, APluginThatCrashedLoadingIsHeldBack) {
+  const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
+  fs::create_directories(markers);
+  {
+    std::ofstream(markers / "TestA") << "TestA";
+  }
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+
+  EXPECT_FALSE(server.isLoaded("TestA"));
+  EXPECT_EQ(server.pluginInfo("TestA")->state, PhPluginState::Disabled);
+  EXPECT_NE(server.pluginInfo("TestA")->statusMessage.find("finish loading"),
+            std::string::npos);
+  // The others are unaffected, and the marker is consumed.
+  EXPECT_TRUE(server.isLoaded("TestB"));
+  EXPECT_FALSE(fs::exists(markers / "TestA"));
+}
+
+// A load that merely fails is not a crash: it must not poison the next run.
+TEST_F(PluginLifecycle, RefusedPluginsLeaveNoMarkerBehind) {
+  const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
+  std::error_code error;
+  fs::remove_all(markers, error);
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+  server.initializePlugins();
+
+  // TestC is refused for its ABI, TestB fails initialize(); neither is a crash.
+  for (const auto &info : server.plugins())
+    EXPECT_FALSE(fs::exists(markers / info.id)) << info.id;
 }

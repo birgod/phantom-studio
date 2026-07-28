@@ -32,7 +32,12 @@ public:
   std::vector<std::string> disabled;
   // Ids forced on regardless of the project's list.
   std::vector<std::string> enabled;
+  // Ids held back because the process died while loading them. Separate from
+  // `disabled` so the two read differently in the panel: one is a choice, the
+  // other is the editor protecting its own ability to start.
+  std::vector<std::string> quarantined;
 
   // -1 forced off, 1 forced on, 0 no local opinion.
   int overrideFor(const std::string &id) const;
+  bool isQuarantined(const std::string &id) const;
 };

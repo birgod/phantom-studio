@@ -9,8 +9,10 @@
 #include "PhSettingsServer.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -41,6 +43,49 @@ void addLibrarySearchPath([[maybe_unused]] const fs::path &directory) {
   if (safeSearchOrder)
     AddDllDirectory(directory.wstring().c_str());
 #endif
+}
+
+// Recovery switches, read from the environment so a build that will not start
+// can be rescued without rebuilding it, and so the editor and a headless run
+// answer to the same thing:
+//
+//   PH_SAFE_MODE=1              load no plugins at all
+//   PH_DISABLE_PLUGINS=A,B      load everything except these
+bool safeModeRequested() {
+  const char *value = std::getenv("PH_SAFE_MODE");
+  return value && *value && std::string(value) != "0";
+}
+
+std::unordered_set<std::string> disabledByEnvironment() {
+  std::unordered_set<std::string> ids;
+  const char *value = std::getenv("PH_DISABLE_PLUGINS");
+  if (!value)
+    return ids;
+
+  std::string_view list(value);
+  while (!list.empty()) {
+    const size_t comma = list.find(',');
+    auto piece = list.substr(0, comma);
+    while (!piece.empty() && piece.front() == ' ')
+      piece.remove_prefix(1);
+    while (!piece.empty() && piece.back() == ' ')
+      piece.remove_suffix(1);
+    if (!piece.empty())
+      ids.emplace(piece);
+    if (comma == std::string_view::npos)
+      break;
+    list.remove_prefix(comma + 1);
+  }
+  return ids;
+}
+
+// One file per plugin, written just before its library is mapped and removed
+// once that returned. A file still there on the next run means the process
+// died in between -- the one failure a plugin system cannot report on its own,
+// because nothing of ours runs afterwards.
+fs::path loadMarkerPath(const std::string &id) {
+  return PhFilePath::resolve("cache://plugins/loading") /
+         PhFilePath::fromUtf8(id);
 }
 
 std::string describeDependency(const PhPluginDependency &dependency) {
@@ -133,7 +178,11 @@ struct PhPluginServer::Impl {
       plugin.info.state = PhPluginState::Loaded;
   }
 
+  // Ids whose load marker survived the previous run.
+  std::unordered_set<std::string> crashed;
+
   bool isEnabled(const std::string &id, bool defaultEnabled) const;
+  void quarantineCrashedPlugins();
   void resolve();
   void order();
   bool map(Plugin &plugin);
@@ -155,14 +204,72 @@ bool PhPluginServer::Impl::isEnabled(const std::string &id,
   return enabled;
 }
 
+// A marker left behind means the previous run died while mapping that plugin.
+// Held back and recorded, so the next start is not the same crash again; the
+// panel offers to try it once more.
+void PhPluginServer::Impl::quarantineCrashedPlugins() {
+  std::error_code error;
+  const auto directory = PhFilePath::resolve("cache://plugins/loading");
+  fs::directory_iterator iterator(directory, error);
+  if (error)
+    return;
+
+  auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
+  bool recorded = false;
+
+  for (const auto &entry : fs::directory_iterator(directory, error)) {
+    const std::string id = PhFilePath::toUtf8(entry.path().filename());
+    crashed.insert(id);
+    PH_LOG_WARN("PhPluginServer: {} did not finish loading last run -- holding "
+                "it back",
+                id);
+
+    if (settings && !settings->isQuarantined(id)) {
+      settings->quarantined.push_back(id);
+      recorded = true;
+    }
+    fs::remove(entry.path(), error);
+  }
+
+  if (recorded)
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+      server->saveScope(PhSettingsScope::User);
+}
+
 // Settles every discovered plugin into a state. Anything that cannot run keeps
 // its entry with the reason, so nothing disappears without an explanation.
 void PhPluginServer::Impl::resolve() {
   const auto platform = PhPluginManifest::platformTag();
+  const bool safeMode = safeModeRequested();
+  const auto disabledIds = disabledByEnvironment();
+  const auto *localSettings =
+      PhSettingsServer::section<PhLocalPluginSettings>();
 
   for (auto &plugin : plugins) {
     if (plugin.info.state != PhPluginState::Discovered)
       continue;
+
+    // Recovery first: these answer to nothing else, because the whole point is
+    // to start when the ordinary rules have led somewhere unstartable.
+    if (safeMode) {
+      plugin.info.enabled = false;
+      plugin.info.state = PhPluginState::Disabled;
+      plugin.info.statusMessage = "safe mode";
+      continue;
+    }
+    if (disabledIds.contains(plugin.info.id)) {
+      plugin.info.enabled = false;
+      plugin.info.state = PhPluginState::Disabled;
+      plugin.info.statusMessage = "disabled by PH_DISABLE_PLUGINS";
+      continue;
+    }
+    if (crashed.contains(plugin.info.id) ||
+        (localSettings && localSettings->isQuarantined(plugin.info.id))) {
+      plugin.info.enabled = false;
+      plugin.info.state = PhPluginState::Disabled;
+      plugin.info.statusMessage = "held back after it failed to finish loading";
+      continue;
+    }
 
     plugin.info.enabled =
         isEnabled(plugin.info.id, plugin.manifest.defaultEnabled);
@@ -313,10 +420,20 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
     if (type)
       typesBefore.insert(type->getName());
 
+  // From here until the module is mapped, a crash is attributable: the marker
+  // is on disk and nothing of ours would run to remove it.
+  std::error_code markerError;
+  const auto marker = loadMarkerPath(plugin.info.id);
+  fs::create_directories(marker.parent_path(), markerError);
+  {
+    std::ofstream(marker) << plugin.info.id;
+  }
+
   const auto modulePath = PhFilePath::toUtf8(root / library->module);
   SDL_SharedObject *handle = SDL_LoadObject(modulePath.c_str());
   if (!handle) {
     fail(plugin, PhPluginState::Failed, SDL_GetError());
+    fs::remove(marker, markerError);
     release(plugin);
     return false;
   }
@@ -329,6 +446,7 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   if (!abi) {
     fail(plugin, PhPluginState::Incompatible,
          "exports no ABI descriptor; rebuild it against this engine");
+    fs::remove(marker, markerError);
     release(plugin);
     return false;
   }
@@ -340,6 +458,7 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
                      abi->epoch, abi->buildConfig, abi->compiler,
                      PH_PLUGIN_ABI_EPOCH, PH_BUILD_CONFIG_TAG,
                      PH_COMPILER_TAG));
+    fs::remove(marker, markerError);
     release(plugin);
     return false;
   }
@@ -349,6 +468,7 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
       (DestroyPluginFunc)SDL_LoadFunction(handle, "destroyPlugin");
   if (!createFunc || !destroyFunc) {
     fail(plugin, PhPluginState::Failed, "exports no plugin entry point");
+    fs::remove(marker, markerError);
     release(plugin);
     return false;
   }
@@ -356,6 +476,7 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   PhPlugin *raw = createFunc();
   if (!raw) {
     fail(plugin, PhPluginState::Failed, "created no plugin");
+    fs::remove(marker, markerError);
     release(plugin);
     return false;
   }
@@ -363,6 +484,7 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   plugin.instance = std::shared_ptr<PhPlugin>(
       raw, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
   plugin.info.state = PhPluginState::Loaded;
+  fs::remove(marker, markerError);
   plugin.info.statusMessage.clear();
 
   // The bundle becomes reachable as plugin://<id>/... only once the plugin is
@@ -478,6 +600,7 @@ void PhPluginServer::discoverPlugins(const std::string &rootPath) {
 }
 
 void PhPluginServer::loadDiscoveredPlugins() {
+  _impl->quarantineCrashedPlugins();
   _impl->resolve();
   _impl->order();
 

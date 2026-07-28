@@ -82,6 +82,7 @@ QVariantList PhPluginModel::plugins() const {
                          ? QString()
                          : QString::fromStdString("file://" + info.icon);
     plugin["locallyOverridden"] = localOverride(plugin["id"].toString()) != 0;
+    plugin["quarantined"] = isQuarantined(plugin["id"].toString());
 
     QStringList depends;
     for (const auto &dependency : info.depends)
@@ -152,6 +153,30 @@ void PhPluginModel::setLocalOverride(const QString &id, int override) {
   if (server && override < 0 && server->isLoaded(key))
     _restartRequired = true;
 
+  emit pluginsChanged();
+}
+
+bool PhPluginModel::isQuarantined(const QString &id) const {
+  const auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
+  return settings && settings->isQuarantined(id.toStdString());
+}
+
+void PhPluginModel::clearQuarantine(const QString &id) {
+  auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
+  if (!settings)
+    return;
+
+  const std::string key = id.toStdString();
+  auto it = std::ranges::find(settings->quarantined, key);
+  if (it == settings->quarantined.end())
+    return;
+  settings->quarantined.erase(it);
+
+  if (auto *sections = settingsServer())
+    sections->saveScope(PhSettingsScope::User);
+  // The plugin is not mapped in this process, so trying again means starting
+  // again -- the same asymmetry as disabling one.
+  _restartRequired = true;
   emit pluginsChanged();
 }
 

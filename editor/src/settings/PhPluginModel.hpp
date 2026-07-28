@@ -38,6 +38,10 @@ public:
   Q_INVOKABLE void setLocalOverride(const QString &id, int override);
   Q_INVOKABLE int localOverride(const QString &id) const;
 
+  // Lets a plugin held back after a crash be tried once more, next start.
+  Q_INVOKABLE bool isQuarantined(const QString &id) const;
+  Q_INVOKABLE void clearQuarantine(const QString &id);
+
   Q_INVOKABLE void refresh();
 
 signals:

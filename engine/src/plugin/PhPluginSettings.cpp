@@ -7,6 +7,10 @@ bool PhPluginSettings::isDisabled(const std::string &id) const {
   return std::ranges::find(disabled, id) != disabled.end();
 }
 
+bool PhLocalPluginSettings::isQuarantined(const std::string &id) const {
+  return std::ranges::find(quarantined, id) != quarantined.end();
+}
+
 int PhLocalPluginSettings::overrideFor(const std::string &id) const {
   if (std::ranges::find(disabled, id) != disabled.end())
     return -1;
@@ -38,5 +42,6 @@ PH_REGISTRATION {
       // Edited from the Plugins page, not from a row of its own.
       .type_meta(PhMeta::EditorVisible, false)
       .property("disabled", &PhLocalPluginSettings::disabled)
-      .property("enabled", &PhLocalPluginSettings::enabled);
+      .property("enabled", &PhLocalPluginSettings::enabled)
+      .property("quarantined", &PhLocalPluginSettings::quarantined);
 }
