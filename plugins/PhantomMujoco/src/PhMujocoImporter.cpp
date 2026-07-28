@@ -196,6 +196,19 @@ PhPhysicsDeformableSelfCollision selfCollisionFromMujoco(int mode) {
   }
 }
 
+PhPhysicsDeformableEquality equalityFromMujoco(int mode) {
+  switch (mode) {
+  case 1:
+    return PhPhysicsDeformableEquality::Edge;
+  case 2:
+    return PhPhysicsDeformableEquality::Vertex;
+  case 3:
+    return PhPhysicsDeformableEquality::Strain;
+  default:
+    return PhPhysicsDeformableEquality::None;
+  }
+}
+
 void collectAuthoredFlexSettings(
     const std::filesystem::path &path,
     std::unordered_map<std::string, AuthoredFlexSettings> &result,
@@ -1821,7 +1834,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setInternalCollision(model->flex_internal[f] != 0);
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));
-    deformable->setEdgeEquality(model->flex_edgeequality[f] != 0);
+    deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));
     deformable->setEdgeStiffness(
         static_cast<float>(model->flex_edgestiffness[f]));
     deformable->setEdgeDamping(static_cast<float>(model->flex_edgedamping[f]));

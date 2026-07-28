@@ -163,10 +163,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
            << static_cast<int>(deformable.selfCollision) << ':'
-           << deformable.edgeEquality << ':' << deformable.edgeStiffness << ':'
-           << deformable.edgeDamping << ':' << deformable.young << ':'
-           << deformable.poisson << ':' << deformable.thickness << ':'
-           << deformable.elasticDamping << ':'
+           << static_cast<int>(deformable.equality) << ':'
+           << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
+           << deformable.young << ':' << deformable.poisson << ':'
+           << deformable.thickness << ':' << deformable.elasticDamping << ':'
            << static_cast<int>(deformable.elastic2d) << ':'
            << deformable.worldTransform.position().transpose() << ':'
            << deformable.worldTransform.rotation().w() << ':'
@@ -261,6 +261,7 @@ struct PhBulletWorld::Impl {
     std::string nodeId;
     std::unique_ptr<btSoftBody> body;
     btScalar internalDampingRate = 0;
+    btScalar fluidDampingRate = 0;
     btScalar collisionRadius = 0;
     btScalar shapeMatching = 0;
     btScalar contactFriction = 0;
@@ -683,7 +684,7 @@ struct PhBulletWorld::Impl {
           : deformable.dimension == 3 ? btScalar(2'000'000)
                                       : btScalar(1'000);
       const btScalar stretch =
-          deformable.edgeEquality
+          deformable.equality != PhPhysicsDeformableEquality::None
               ? (deformable.edgeStiffness > 0.0f
                      ? std::clamp(btScalar(deformable.edgeStiffness) /
                                       (btScalar(deformable.edgeStiffness) +
@@ -783,6 +784,12 @@ struct PhBulletWorld::Impl {
       record.internalDampingRate =
           std::max(btScalar(0), btScalar(deformable.edgeDamping +
                                          deformable.elasticDamping));
+      if (desc.fluidViscosity > 0.0f && deformable.radius > 0.0f)
+        record.fluidDampingRate =
+            btScalar(3) * std::numbers::pi_v<btScalar> *
+            btScalar(desc.fluidViscosity) * btScalar(deformable.radius) *
+            btScalar(record.body->m_nodes.size()) /
+            btScalar(positive(deformable.mass, 0.000001f));
       record.collisionRadius = collisionRadius;
       if (deformable.dof != PhPhysicsDeformableDof::Vertex)
         record.shapeMatching =
@@ -829,6 +836,20 @@ struct PhBulletWorld::Impl {
             direction * (damping * relativeSpeed / inverseMass);
         a.m_v += impulse * a.m_im;
         b.m_v -= impulse * b.m_im;
+      }
+    }
+  }
+
+  void applyDeformableFluidDrag(btScalar timestep) {
+    const btVector3 fluidVelocity = toBullet(desc.fluidVelocity);
+    for (auto &[_, record] : deformablesById) {
+      if (record.fluidDampingRate <= btScalar(0))
+        continue;
+      const btScalar retained = btExp(-record.fluidDampingRate * timestep);
+      for (int i = 0; i < record.body->m_nodes.size(); ++i) {
+        auto &node = record.body->m_nodes[i];
+        if (node.m_im > btScalar(0))
+          node.m_v = fluidVelocity + (node.m_v - fluidVelocity) * retained;
       }
     }
   }
@@ -1208,17 +1229,20 @@ struct PhBulletWorld::Impl {
                   correctionFraction * (contactRadius - separation);
               if (rigidInverseMass > btScalar(0)) {
                 btTransform transform = rigid.body->getWorldTransform();
-                transform.getOrigin() += normal * correction;
+                transform.getOrigin() +=
+                    normal * (correction * rigidInverseMass / totalInverseMass);
                 rigid.body->setWorldTransform(transform);
                 rigid.body->setInterpolationWorldTransform(transform);
                 if (rigid.body->getMotionState())
                   rigid.body->getMotionState()->setWorldTransform(transform);
                 rigidPositionChanged = true;
-              } else {
-                for (int vertex = 0; vertex < 3; ++vertex)
+              }
+              if (faceInverseMass > btScalar(0)) {
+                for (int vertex = 0; vertex < 3; ++vertex) {
                   face.m_n[vertex]->m_x -=
                       normal * (correction * weights[vertex] *
-                                face.m_n[vertex]->m_im / faceInverseMass);
+                                face.m_n[vertex]->m_im / totalInverseMass);
+                }
                 softPositionChanged = true;
               }
 
@@ -2514,6 +2538,7 @@ void PhBulletWorld::step(double fixedDt) {
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
     _impl->applyDeformablePins();
+    _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableDamping(timestep);
     _impl->applyJointActuators(timestep);
     _impl->solveTendons(timestep);

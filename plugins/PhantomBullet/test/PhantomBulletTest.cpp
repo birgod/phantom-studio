@@ -123,7 +123,7 @@ PhPhysicsSceneSnapshot makeDeformableBasketSnapshot() {
   basket.mass = 0.25f;
   basket.radius = 0.02f;
   basket.friction = {0.8f, 0.0f, 0.0f};
-  basket.edgeEquality = true;
+  basket.equality = PhPhysicsDeformableEquality::Edge;
   basket.edgeDamping = 0.2f;
   basket.young = 2.0e5f;
   basket.poisson = 0.2f;
@@ -226,6 +226,71 @@ TEST(PhantomBulletWorldTest, DeformableBasketCatchesARigidBallAndWritesBack) {
                                        snapshot.deformables.front().vertices[i])
                                           .norm());
   EXPECT_GT(maximumDisplacement, 0.01f);
+}
+
+TEST(PhantomBulletWorldTest,
+     LightClothDoesNotPushAHeavySphereByTheFullPenetration) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "cloth-heavy-sphere";
+  snapshot.world.gravity.setZero();
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  material.friction = 0.5f;
+  snapshot.materials.push_back(material);
+
+  PhCollisionShapeDesc shape;
+  shape.shapeId = "sphere-shape";
+  shape.type = PhCollisionShapeType::Sphere;
+  shape.radius = 0.1f;
+  snapshot.shapes.push_back(shape);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "sphere-collider";
+  collider.nodeId = "sphere-node";
+  collider.bodyId = "sphere";
+  collider.shapeId = shape.shapeId;
+  collider.materialId = material.materialId;
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsBodyDesc sphere;
+  sphere.bodyId = "sphere";
+  sphere.nodeId = "sphere-node";
+  sphere.motion = PhPhysicsBodyMotion::Dynamic;
+  sphere.mass = 40.0f;
+  snapshot.bodies.push_back(sphere);
+
+  PhPhysicsDeformableDesc cloth;
+  cloth.deformableId = "cloth";
+  cloth.nodeId = "cloth-node";
+  cloth.dimension = 2;
+  cloth.mass = 1.0f;
+  cloth.radius = 0.01f;
+  cloth.equality = PhPhysicsDeformableEquality::Edge;
+  cloth.vertices = {
+      {-0.2f, 0.09f, -0.2f},
+      {0.2f, 0.09f, -0.2f},
+      {-0.2f, 0.09f, 0.2f},
+      {0.2f, 0.09f, 0.2f},
+  };
+  cloth.elements = {0, 2, 1, 1, 2, 3};
+  snapshot.deformables.push_back(cloth);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, sphere.bodyId);
+  ASSERT_NE(body, nullptr);
+  EXPECT_GT(body->worldTransform.position().y(), -0.002f)
+      << "the positional correction must follow inverse mass instead of "
+         "moving the heavy rigid body by the cloth's full penetration";
+  ASSERT_EQ(writeBack.deformables.size(), 1u);
+  EXPECT_GT(deformableCenter(writeBack.deformables[0]).y(), 0.09f);
 }
 
 TEST(PhantomBulletWorldTest,

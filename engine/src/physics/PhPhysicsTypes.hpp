@@ -368,6 +368,13 @@ enum class PhPhysicsDeformableDof {
   Quadratic,
 };
 
+enum class PhPhysicsDeformableEquality {
+  None,
+  Edge,
+  Vertex,
+  Strain,
+};
+
 // A deformable vertex attached to a rigid body. localAnchor is stated in the
 // rigid body's authored local frame, so the pin follows articulated motion.
 struct PH_API PhPhysicsDeformablePin {
@@ -418,7 +425,7 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableSelfCollision selfCollision =
       PhPhysicsDeformableSelfCollision::Automatic;
 
-  bool edgeEquality = false;
+  PhPhysicsDeformableEquality equality = PhPhysicsDeformableEquality::None;
   float edgeStiffness = 0.0f;
   float edgeDamping = 0.0f;
   float young = 0.0f;

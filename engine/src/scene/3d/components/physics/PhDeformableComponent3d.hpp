@@ -65,8 +65,8 @@ public:
   PhPhysicsDeformableSelfCollision getSelfCollision() const;
   void setSelfCollision(PhPhysicsDeformableSelfCollision mode);
 
-  bool getEdgeEquality() const;
-  void setEdgeEquality(bool enabled);
+  PhPhysicsDeformableEquality getEquality() const;
+  void setEquality(PhPhysicsDeformableEquality equality);
   float getEdgeStiffness() const;
   void setEdgeStiffness(float stiffness);
   float getEdgeDamping() const;

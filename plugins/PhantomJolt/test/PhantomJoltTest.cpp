@@ -119,7 +119,7 @@ PhPhysicsSceneSnapshot makeDeformableBasketSnapshot() {
   basket.mass = 0.25f;
   basket.radius = 0.02f;
   basket.friction = {0.8f, 0.0f, 0.0f};
-  basket.edgeEquality = true;
+  basket.equality = PhPhysicsDeformableEquality::Edge;
   basket.edgeDamping = 0.2f;
   basket.young = 2.0e5f;
   basket.poisson = 0.2f;

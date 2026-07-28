@@ -40,7 +40,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactGap, contactGap)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, InternalCollision, internalCollision)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSelfCollision, SelfCollision,
                               selfCollision)
-PH_DEFORMABLE_VALUE_ACCESSORS(bool, EdgeEquality, edgeEquality)
+PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableEquality, Equality, equality)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, EdgeStiffness, edgeStiffness)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, EdgeDamping, edgeDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, Young, young)
@@ -387,6 +387,12 @@ PH_REGISTRATION {
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
       .value("Trilinear", PhPhysicsDeformableDof::Trilinear)
       .value("Quadratic", PhPhysicsDeformableDof::Quadratic);
+  PhEnum<PhPhysicsDeformableEquality>("PhPhysicsDeformableEquality")
+      .module("Scene3d")
+      .value("None", PhPhysicsDeformableEquality::None)
+      .value("Edge", PhPhysicsDeformableEquality::Edge)
+      .value("Vertex", PhPhysicsDeformableEquality::Vertex)
+      .value("Strain", PhPhysicsDeformableEquality::Strain);
   PhType<PhDeformableComponent3d>("PhDeformableComponent3d")
       .module("Scene3d")
       .constructor<>()
@@ -460,8 +466,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setInternalCollision)
       .property("selfCollision", &PhDeformableComponent3d::getSelfCollision,
                 &PhDeformableComponent3d::setSelfCollision)
-      .property("edgeEquality", &PhDeformableComponent3d::getEdgeEquality,
-                &PhDeformableComponent3d::setEdgeEquality)
+      .property("equality", &PhDeformableComponent3d::getEquality,
+                &PhDeformableComponent3d::setEquality)
       .property("edgeStiffness", &PhDeformableComponent3d::getEdgeStiffness,
                 &PhDeformableComponent3d::setEdgeStiffness)
       .property("edgeDamping", &PhDeformableComponent3d::getEdgeDamping,

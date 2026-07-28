@@ -2590,7 +2590,7 @@ TEST(PhantomMujocoImportTest, ImportsFlexSkinAsRenderableMesh) {
   EXPECT_EQ(deformable->getDimension(), 2);
   EXPECT_EQ(deformable->getSelfCollision(),
             PhPhysicsDeformableSelfCollision::None);
-  EXPECT_TRUE(deformable->getEdgeEquality());
+  EXPECT_EQ(deformable->getEquality(), PhPhysicsDeformableEquality::Edge);
   EXPECT_NEAR(deformable->getYoung(), 6e6f, 1.0f);
   EXPECT_NEAR(deformable->getPoisson(), 0.2f, 1e-5f);
   EXPECT_NEAR(deformable->getThickness(), 0.008f, 1e-6f);
@@ -2848,7 +2848,7 @@ TEST(PhantomMujocoImportTest, ImportsPinnedFlagAndAmbientWind) {
   ASSERT_NE(deformable, nullptr);
   EXPECT_EQ(deformable->getVertices().size(), 171u);
   EXPECT_EQ(deformable->getFixedVertices(), std::vector<uint32_t>({0}));
-  EXPECT_TRUE(deformable->getEdgeEquality());
+  EXPECT_EQ(deformable->getEquality(), PhPhysicsDeformableEquality::Edge);
   EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::None);
 
   const auto snapshot = scene.buildPhysicsSnapshot();
@@ -3266,7 +3266,7 @@ TEST(PhantomMujocoImportTest, ImportsDiscFlexPancakeWithAuthoredMaterial) {
   EXPECT_EQ(plate.elements.size(), 384u);
   EXPECT_NEAR(plate.mass, 0.5f, 1.0e-6f);
   EXPECT_NEAR(plate.radius, 0.01f, 1.0e-6f);
-  EXPECT_TRUE(plate.edgeEquality);
+  EXPECT_EQ(plate.equality, PhPhysicsDeformableEquality::Edge);
   EXPECT_NEAR(plate.edgeDamping, 10.0f, 1.0e-6f);
   EXPECT_NEAR(plate.young, 3.0e5f, 1.0f);
   EXPECT_NEAR(plate.poisson, 0.0f, 1.0e-6f);
@@ -3434,7 +3434,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPlateAndMocapCapsule) {
   EXPECT_EQ(plate.elements.size(), 1350u);
   EXPECT_NEAR(plate.mass, 100.0f, 1.0e-5f);
   EXPECT_NEAR(plate.radius, 0.001f, 1.0e-7f);
-  EXPECT_TRUE(plate.edgeEquality);
+  EXPECT_EQ(plate.equality, PhPhysicsDeformableEquality::Edge);
   EXPECT_NEAR(plate.edgeDamping, 0.001f, 1.0e-7f);
   EXPECT_NEAR(plate.young, 3.0e7f, 1.0f);
   EXPECT_NEAR(plate.poisson, 0.0f, 1.0e-6f);
@@ -3600,7 +3600,8 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPinchGripperAndCloth) {
   EXPECT_EQ(snapshot.deformables[0].vertices.size(), 81u);
   EXPECT_EQ(snapshot.deformables[0].elements.size(), 384u);
   EXPECT_EQ(snapshot.deformables[0].dimension, 2);
-  EXPECT_TRUE(snapshot.deformables[0].edgeEquality);
+  EXPECT_EQ(snapshot.deformables[0].equality,
+            PhPhysicsDeformableEquality::Edge);
   EXPECT_EQ(snapshot.bodies.size(), 4u)
       << "generated Flex vertex bodies must not enter the portable scene";
   EXPECT_EQ(snapshot.joints.size(), 3u);
@@ -3840,6 +3841,143 @@ TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
                             return collider.bodyId == dynamic->bodyId;
                           }),
             20);
+}
+
+constexpr const char *kOfficialPonchoPath =
+    "/home/buresu/新しいフォルダ/NewProject/assets/flex/poncho.xml";
+
+TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEqualityAndViscosity) {
+  if (!std::filesystem::exists(kOfficialPonchoPath))
+    GTEST_SKIP() << "official poncho.xml not present";
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(kOfficialPonchoPath, nullptr, error, sizeof(error)),
+      &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 484);
+  EXPECT_EQ(native->flex_edgenum[0], 1376);
+  EXPECT_EQ(native->flex_elemnum[0], 892);
+  EXPECT_EQ(native->flex_edgeequality[0], 2);
+  EXPECT_NEAR(native->flex_edgedamping[0], 0.1, 1.0e-9);
+  EXPECT_NEAR(native->opt.viscosity, 0.3, 1.0e-9);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(kOfficialPonchoPath);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &poncho = snapshot.deformables[0];
+  EXPECT_EQ(poncho.dimension, 2);
+  EXPECT_EQ(poncho.dof, PhPhysicsDeformableDof::Vertex);
+  EXPECT_EQ(poncho.vertices.size(), 484u);
+  EXPECT_EQ(poncho.elements.size(), 2676u);
+  EXPECT_EQ(poncho.equality, PhPhysicsDeformableEquality::Vertex);
+  EXPECT_NEAR(poncho.mass, 1.0f, 1.0e-5f);
+  EXPECT_NEAR(poncho.radius, 0.01f, 1.0e-6f);
+  EXPECT_NEAR(poncho.edgeDamping, 0.1f, 1.0e-6f);
+  EXPECT_NEAR(poncho.young, 3.0e5f, 1.0f);
+  EXPECT_NEAR(poncho.poisson, 0.0f, 1.0e-6f);
+  EXPECT_NEAR(poncho.thickness, 0.008f, 1.0e-6f);
+  EXPECT_EQ(poncho.elastic2d, PhPhysicsDeformableElastic2d::Bend);
+  EXPECT_NEAR(snapshot.world.fluidViscosity, 0.3f, 1.0e-6f);
+
+  EXPECT_EQ(snapshot.bodies.size(), 2u);
+  const auto mannequin =
+      std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Dynamic;
+      });
+  ASSERT_NE(mannequin, snapshot.bodies.end());
+  EXPECT_EQ(std::count_if(snapshot.colliders.begin(), snapshot.colliders.end(),
+                          [&](const auto &collider) {
+                            return collider.bodyId == mannequin->bodyId;
+                          }),
+            20);
+}
+
+template <typename Provider>
+void expectOfficialPonchoDrapesOverMannequin(Provider &provider) {
+  SCOPED_TRACE(provider.name());
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(kOfficialPonchoPath));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto mannequin =
+      std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Dynamic;
+      });
+  ASSERT_NE(mannequin, snapshot.bodies.end());
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack falling;
+  physics->writeBack(falling);
+  const auto *fallingPoncho =
+      findDeformable(falling, snapshot.deformables[0].deformableId);
+  ASSERT_NE(fallingPoncho, nullptr);
+  ASSERT_EQ(fallingPoncho->worldVertices.size(), 484u);
+  const DeformableBounds fallingBounds = deformableBounds(*fallingPoncho);
+  EXPECT_NEAR(fallingBounds.center.y(), 1.6975f, 0.08f)
+      << "ambient viscosity must slow the poncho's center-of-mass fall";
+
+  for (int i = 30; i < 180; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack draped;
+  physics->writeBack(draped);
+  const auto *poncho =
+      findDeformable(draped, snapshot.deformables[0].deformableId);
+  ASSERT_NE(poncho, nullptr);
+  ASSERT_EQ(poncho->worldVertices.size(), 484u)
+      << "backends must retain the official direct-flex topology";
+  const DeformableBounds bounds = deformableBounds(*poncho);
+  const PhVector3f span = bounds.maximum - bounds.minimum;
+  for (const auto &vertex : poncho->worldVertices)
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(vertex[axis]));
+  EXPECT_GE(bounds.minimum.y(), -0.02f);
+  EXPECT_LT(bounds.minimum.y(), 0.55f);
+  EXPECT_GT(bounds.maximum.y(), 1.25f);
+  EXPECT_LT(bounds.maximum.y(), 1.65f);
+  EXPECT_GT(span.x(), 0.45f);
+  EXPECT_LT(span.x(), 1.55f);
+  EXPECT_GT(span.z(), 1.4f);
+  EXPECT_LT(span.z(), 2.3f);
+  EXPECT_LT(std::hypot(bounds.center.x(), bounds.center.z()), 0.3f);
+
+  const auto *body = findBody(draped, mannequin->bodyId);
+  ASSERT_NE(body, nullptr);
+  for (int axis = 0; axis < 3; ++axis)
+    EXPECT_TRUE(std::isfinite(body->worldTransform.position()[axis]));
+  EXPECT_NEAR(body->worldTransform.position().x(),
+              mannequin->worldTransform.position().x(), 0.01f);
+  EXPECT_NEAR(body->worldTransform.position().y(),
+              mannequin->worldTransform.position().y(), 0.01f);
+  EXPECT_NEAR(body->worldTransform.position().z(),
+              mannequin->worldTransform.position().z(), 0.01f);
+  EXPECT_LT(body->worldTransform.rotation().angularDistance(
+                mannequin->worldTransform.rotation()),
+            0.03f);
+}
+
+TEST(PhantomMujocoImportTest, OfficialPonchoSimulatesOnAllProviders) {
+  if (!std::filesystem::exists(kOfficialPonchoPath))
+    GTEST_SKIP() << "official poncho.xml not present";
+  PhMujocoProvider mujoco;
+  expectOfficialPonchoDrapesOverMannequin(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  expectOfficialPonchoDrapesOverMannequin(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  expectOfficialPonchoDrapesOverMannequin(bullet);
+#endif
 }
 
 template <typename Provider>

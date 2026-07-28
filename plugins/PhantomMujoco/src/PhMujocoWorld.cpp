@@ -129,10 +129,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
            << static_cast<int>(deformable.selfCollision) << ':'
-           << deformable.edgeEquality << ':' << deformable.edgeStiffness << ':'
-           << deformable.edgeDamping << ':' << deformable.young << ':'
-           << deformable.poisson << ':' << deformable.thickness << ':'
-           << deformable.elasticDamping << ':'
+           << static_cast<int>(deformable.equality) << ':'
+           << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
+           << deformable.young << ':' << deformable.poisson << ':'
+           << deformable.thickness << ':' << deformable.elasticDamping << ':'
            << static_cast<int>(deformable.elastic2d) << ':'
            << deformable.worldTransform.position().transpose() << ':'
            << deformable.worldTransform.rotation().w() << ':'
@@ -211,6 +211,28 @@ std::string quat(const PhQuaternionf &q) {
   return out.str();
 }
 
+constexpr float kSqrt1_2 = 0.70710678118654752440f;
+const PhQuaternionf kToMujocoRotation(kSqrt1_2, kSqrt1_2, 0.0f, 0.0f);
+
+// Phantom is Y-up while MuJoCo's flex vertex equality is defined in the
+// model's global XY plane. Keep the generated model in MuJoCo's native Z-up
+// frame and convert at the backend boundary.
+PhVector3f toMujoco(const PhVector3f &v) { return {v.x(), -v.z(), v.y()}; }
+
+PhVector3f toPhantom(const PhVector3f &v) { return {v.x(), v.z(), -v.y()}; }
+
+PhQuaternionf toMujoco(const PhQuaternionf &q) {
+  return kToMujocoRotation * q * kToMujocoRotation.conjugate();
+}
+
+PhQuaternionf toPhantom(const PhQuaternionf &q) {
+  return kToMujocoRotation.conjugate() * q * kToMujocoRotation;
+}
+
+PhVector3f toMujocoExtents(const PhVector3f &v) {
+  return {v.x(), v.z(), v.y()};
+}
+
 const char *selfCollisionName(PhPhysicsDeformableSelfCollision mode) {
   switch (mode) {
   case PhPhysicsDeformableSelfCollision::None:
@@ -250,6 +272,19 @@ const char *deformableDofName(PhPhysicsDeformableDof dof) {
   }
 }
 
+const char *deformableEqualityName(PhPhysicsDeformableEquality equality) {
+  switch (equality) {
+  case PhPhysicsDeformableEquality::Edge:
+    return "true";
+  case PhPhysicsDeformableEquality::Vertex:
+    return "vert";
+  case PhPhysicsDeformableEquality::Strain:
+    return "strain";
+  default:
+    return "false";
+  }
+}
+
 std::string controlBodyName(const std::string &deformableName,
                             PhPhysicsDeformableDof dof, uint32_t controlPoint) {
   int order = 0;
@@ -274,12 +309,9 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
   out << std::setprecision(9);
   switch (shape.type) {
   case PhCollisionShapeType::Box:
-    // This generated model is expressed entirely in Phantom coordinates.
-    // MuJoCo boxes use the geom's local X/Y/Z axes too, so the extents must not
-    // receive another Y/Z basis conversion here.
     out << std::max(shape.halfExtents.x(), 0.001f) << ' '
-        << std::max(shape.halfExtents.y(), 0.001f) << ' '
-        << std::max(shape.halfExtents.z(), 0.001f);
+        << std::max(shape.halfExtents.z(), 0.001f) << ' '
+        << std::max(shape.halfExtents.y(), 0.001f);
     break;
   case PhCollisionShapeType::Sphere:
     out << std::max(shape.radius, 0.001f);
@@ -294,8 +326,8 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
     break;
   case PhCollisionShapeType::Ellipsoid:
     out << std::max(shape.halfExtents.x(), 0.001f) << ' '
-        << std::max(shape.halfExtents.y(), 0.001f) << ' '
-        << std::max(shape.halfExtents.z(), 0.001f);
+        << std::max(shape.halfExtents.z(), 0.001f) << ' '
+        << std::max(shape.halfExtents.y(), 0.001f);
     break;
   case PhCollisionShapeType::Plane:
     // MuJoCo plane size = X/Y render half-extents + grid spacing. Phantom
@@ -351,25 +383,6 @@ bool usesMeshGeometry(PhCollisionShapeType type) {
          type == PhCollisionShapeType::TriangleMesh;
 }
 
-// The model is assembled in Phantom's frame (bodies come from world transforms
-// and gravity is given in it), but MuJoCo's own primitives are stated about
-// local Z where Phantom states them about local Y. Turn just those geoms back.
-bool statedAboutZ(PhCollisionShapeType type) {
-  return type == PhCollisionShapeType::Capsule ||
-         type == PhCollisionShapeType::Cylinder ||
-         type == PhCollisionShapeType::Plane;
-}
-
-PhQuaternionf toMujocoGeomRotation(const PhQuaternionf &rotation,
-                                   PhCollisionShapeType type) {
-  if (!statedAboutZ(type))
-    return rotation;
-  // Rx(-90), applied in the geom's own frame: it carries MuJoCo's local +Z onto
-  // the +Y the scene states the shape about.
-  constexpr float kSqrt1_2 = 0.70710678118654752440f;
-  return rotation * PhQuaternionf(kSqrt1_2, -kSqrt1_2, 0.0f, 0.0f);
-}
-
 const char *geomTypeForShape(PhCollisionShapeType type) {
   switch (type) {
   case PhCollisionShapeType::Box:
@@ -393,12 +406,12 @@ const char *geomTypeForShape(PhCollisionShapeType type) {
   return "box";
 }
 
-PhVector3f toVector3(const mjtNum *v) {
+PhVector3f toMujocoVector3(const mjtNum *v) {
   return {static_cast<float>(v[0]), static_cast<float>(v[1]),
           static_cast<float>(v[2])};
 }
 
-PhQuaternionf toQuaternion(const mjtNum *q) {
+PhQuaternionf toMujocoQuaternion(const mjtNum *q) {
   return {static_cast<float>(q[0]), static_cast<float>(q[1]),
           static_cast<float>(q[2]), static_cast<float>(q[3])};
 }
@@ -411,19 +424,24 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
   if (!model || !data || qposAdr < 0 || qvelAdr < 0 || bodyIndex < 0)
     return;
 
-  data->qpos[qposAdr + 0] = transform.position().x();
-  data->qpos[qposAdr + 1] = transform.position().y();
-  data->qpos[qposAdr + 2] = transform.position().z();
-  data->qpos[qposAdr + 3] = transform.rotation().w();
-  data->qpos[qposAdr + 4] = transform.rotation().x();
-  data->qpos[qposAdr + 5] = transform.rotation().y();
-  data->qpos[qposAdr + 6] = transform.rotation().z();
-  const PhVector3f localCenter = toVector3(&model->body_ipos[3 * bodyIndex]);
-  const PhVector3f centerOffset = transform.rotation() * localCenter;
+  const PhVector3f position = toMujoco(transform.position());
+  const PhQuaternionf rotation = toMujoco(transform.rotation());
+  const PhVector3f nativeLinearVelocity = toMujoco(linearVelocity);
+  const PhVector3f nativeAngularVelocity = toMujoco(angularVelocity);
+  data->qpos[qposAdr + 0] = position.x();
+  data->qpos[qposAdr + 1] = position.y();
+  data->qpos[qposAdr + 2] = position.z();
+  data->qpos[qposAdr + 3] = rotation.w();
+  data->qpos[qposAdr + 4] = rotation.x();
+  data->qpos[qposAdr + 5] = rotation.y();
+  data->qpos[qposAdr + 6] = rotation.z();
+  const PhVector3f localCenter =
+      toMujocoVector3(&model->body_ipos[3 * bodyIndex]);
+  const PhVector3f centerOffset = rotation * localCenter;
   const PhVector3f originVelocity =
-      linearVelocity - angularVelocity.cross(centerOffset);
+      nativeLinearVelocity - nativeAngularVelocity.cross(centerOffset);
   const PhVector3f localAngularVelocity =
-      transform.rotation().inverse() * angularVelocity;
+      rotation.inverse() * nativeAngularVelocity;
   data->qvel[qvelAdr + 0] = originVelocity.x();
   data->qvel[qvelAdr + 1] = originVelocity.y();
   data->qvel[qvelAdr + 2] = originVelocity.z();
@@ -438,13 +456,15 @@ void setMocapState(const mjModel *model, mjData *data, int mocapId,
   if (!model || !data || mocapId < 0)
     return;
 
-  data->mocap_pos[3 * mocapId + 0] = transform.position().x();
-  data->mocap_pos[3 * mocapId + 1] = transform.position().y();
-  data->mocap_pos[3 * mocapId + 2] = transform.position().z();
-  data->mocap_quat[4 * mocapId + 0] = transform.rotation().w();
-  data->mocap_quat[4 * mocapId + 1] = transform.rotation().x();
-  data->mocap_quat[4 * mocapId + 2] = transform.rotation().y();
-  data->mocap_quat[4 * mocapId + 3] = transform.rotation().z();
+  const PhVector3f position = toMujoco(transform.position());
+  const PhQuaternionf rotation = toMujoco(transform.rotation());
+  data->mocap_pos[3 * mocapId + 0] = position.x();
+  data->mocap_pos[3 * mocapId + 1] = position.y();
+  data->mocap_pos[3 * mocapId + 2] = position.z();
+  data->mocap_quat[4 * mocapId + 0] = rotation.w();
+  data->mocap_quat[4 * mocapId + 1] = rotation.x();
+  data->mocap_quat[4 * mocapId + 2] = rotation.y();
+  data->mocap_quat[4 * mocapId + 3] = rotation.z();
 }
 } // namespace
 
@@ -578,10 +598,8 @@ struct PhMujocoWorld::Impl {
         xml << "mesh=\"" << xmlEscape(meshNameIt->second) << "\"";
       else
         xml << "size=\"" << sizeForShape(shape) << "\"";
-      xml << " pos=\"" << vec3(collider.localTransform.position())
-          << "\" quat=\""
-          << quat(toMujocoGeomRotation(collider.localTransform.rotation(),
-                                       shape.type))
+      xml << " pos=\"" << vec3(toMujoco(collider.localTransform.position()))
+          << "\" quat=\"" << quat(toMujoco(collider.localTransform.rotation()))
           << "\" friction=\"" << std::setprecision(9) << contact.friction << ' '
           << contact.torsionalFriction << ' ' << contact.rollingFriction
           << "\"";
@@ -721,7 +739,7 @@ struct PhMujocoWorld::Impl {
     // The timestep is overridden per-step (see step()). Ambient fluid needs the
     // implicit integrator to stay stable at interactive rates.
     xml << "  <option timestep=\"0.002\" gravity=\""
-        << vec3(snapshot.world.gravity) << "\"";
+        << vec3(toMujoco(snapshot.world.gravity)) << "\"";
     // Density and viscosity are independent: a model may set viscosity alone
     // (active_adhesion damps the hanging sphere with viscosity="1" and no
     // density). Emit each when present, and use the implicit integrator when
@@ -733,7 +751,7 @@ struct PhMujocoWorld::Impl {
       xml << " viscosity=\"" << std::setprecision(9)
           << snapshot.world.fluidViscosity << "\"";
     if (snapshot.world.fluidVelocity.squaredNorm() > 0.0f)
-      xml << " wind=\"" << vec3(snapshot.world.fluidVelocity) << "\"";
+      xml << " wind=\"" << vec3(toMujoco(snapshot.world.fluidVelocity)) << "\"";
     if (snapshot.world.fluidDensity > 0.0f ||
         snapshot.world.fluidViscosity > 0.0f)
       xml << " integrator=\"implicit\"";
@@ -758,8 +776,7 @@ struct PhMujocoWorld::Impl {
       for (uint32_t i = 0; i < count; ++i) {
         if (i)
           assets << ' ';
-        assets << vertices[i].position.x() << ' ' << vertices[i].position.y()
-               << ' ' << vertices[i].position.z();
+        assets << vec3(toMujoco(vertices[i].position));
       }
       assets << "\"/>\n";
       meshNamesByShapeId[shapeId] = meshName;
@@ -782,19 +799,24 @@ struct PhMujocoWorld::Impl {
         continue;
       const std::string name = safeName("flex", deformableIndex++);
       deformableNamesById[deformable.deformableId] = name;
+      std::vector<PhVector3f> points;
+      points.reserve(deformable.vertices.size());
+      for (const auto &vertex : deformable.vertices) {
+        const PhVector4f world(
+            deformable.worldTransform.toMatrix() *
+            PhVector4f(vertex.x(), vertex.y(), vertex.z(), 1.0f));
+        points.push_back(toMujoco({world.x(), world.y(), world.z()}));
+      }
       xml << "    <flexcomp name=\"" << xmlEscape(name)
           << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
           << deformableDofName(deformable.dof) << "\" radius=\""
           << std::setprecision(9) << std::max(0.0f, deformable.radius)
-          << "\" mass=\"" << std::max(0.000001f, deformable.mass)
-          << "\" point=\"";
-      for (size_t i = 0; i < deformable.vertices.size(); ++i) {
-        const auto &v = deformable.vertices[i];
-        const PhVector4f world(deformable.worldTransform.toMatrix() *
-                               PhVector4f(v.x(), v.y(), v.z(), 1.0f));
+          << "\" mass=\"" << std::max(0.000001f, deformable.mass) << "\"";
+      xml << " point=\"";
+      for (size_t i = 0; i < points.size(); ++i) {
         if (i)
           xml << ' ';
-        xml << world.x() << ' ' << world.y() << ' ' << world.z();
+        xml << points[i].x() << ' ' << points[i].y() << ' ' << points[i].z();
       }
       xml << "\" element=\"";
       for (size_t i = 0; i < deformable.elements.size(); ++i)
@@ -814,7 +836,7 @@ struct PhMujocoWorld::Impl {
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n"
           << "      <edge equality=\""
-          << (deformable.edgeEquality ? "true" : "false") << "\" stiffness=\""
+          << deformableEqualityName(deformable.equality) << "\" stiffness=\""
           << deformable.edgeStiffness << "\" damping=\""
           << deformable.edgeDamping << "\"/>\n";
       if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
@@ -844,8 +866,8 @@ struct PhMujocoWorld::Impl {
           const auto bodyName = safeName("body", bodyIndex++);
           bodyNamesById[body.bodyId] = bodyName;
           xml << indent << "<body name=\"" << xmlEscape(bodyName) << "\" pos=\""
-              << vec3(local.position()) << "\" quat=\""
-              << quat(local.rotation()) << "\"";
+              << vec3(toMujoco(local.position())) << "\" quat=\""
+              << quat(toMujoco(local.rotation())) << "\"";
           if (body.motion == PhPhysicsBodyMotion::Kinematic)
             xml << " mocap=\"true\"";
           float gravcomp = 1.0f - body.gravityScale;
@@ -874,9 +896,9 @@ struct PhMujocoWorld::Impl {
               jointNamesById[j->jointId] = jointName;
               xml << indent << "  <joint name=\"" << xmlEscape(jointName)
                   << "\" type=\"" << jointTypeName(j->type) << "\" pos=\""
-                  << vec3(j->anchor) << "\"";
+                  << vec3(toMujoco(j->anchor)) << "\"";
               if (j->type != PhPhysicsJointType::Ball)
-                xml << " axis=\"" << vec3(j->axis) << "\"";
+                xml << " axis=\"" << vec3(toMujoco(j->axis)) << "\"";
               if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
                 xml << " range=\"" << std::setprecision(9) << j->lowerLimit
                     << ' ' << j->upperLimit << "\" limited=\"true\"";
@@ -907,11 +929,12 @@ struct PhMujocoWorld::Impl {
                                   body.inertiaDiagonal.y() > 0.0f ||
                                   body.inertiaDiagonal.z() > 0.0f;
           if (hasInertia)
-            xml << indent << "  <inertial pos=\"" << vec3(body.centerOfMass)
-                << "\" quat=\"" << quat(body.inertiaRotation) << "\" mass=\""
+            xml << indent << "  <inertial pos=\""
+                << vec3(toMujoco(body.centerOfMass)) << "\" quat=\""
+                << quat(toMujoco(body.inertiaRotation)) << "\" mass=\""
                 << std::setprecision(9) << std::max(body.mass, 0.000001f)
-                << "\" diaginertia=\"" << vec3(body.inertiaDiagonal)
-                << "\"/>\n";
+                << "\" diaginertia=\""
+                << vec3(toMujocoExtents(body.inertiaDiagonal)) << "\"/>\n";
 
           const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
           if (!hasGeom && !hasInertia &&
@@ -924,7 +947,8 @@ struct PhMujocoWorld::Impl {
               sit != sitesByBody.end())
             for (const auto &[siteName, pos] : sit->second)
               xml << indent << "  <site name=\"" << xmlEscape(siteName)
-                  << "\" pos=\"" << vec3(pos) << "\" size=\"0.005\"/>\n";
+                  << "\" pos=\"" << vec3(toMujoco(pos))
+                  << "\" size=\"0.005\"/>\n";
 
           if (auto childIt = childrenByParent.find(body.bodyId);
               childIt != childrenByParent.end())
@@ -1286,9 +1310,10 @@ struct PhMujocoWorld::Impl {
     if (!model)
       return;
 
-    model->opt.gravity[0] = desc.gravity.x();
-    model->opt.gravity[1] = desc.gravity.y();
-    model->opt.gravity[2] = desc.gravity.z();
+    const PhVector3f gravity = toMujoco(desc.gravity);
+    model->opt.gravity[0] = gravity.x();
+    model->opt.gravity[1] = gravity.y();
+    model->opt.gravity[2] = gravity.z();
     applySettings(*model, desc);
     authoredDofDamping.assign(model->dof_damping,
                               model->dof_damping + model->nv);
@@ -1359,8 +1384,8 @@ struct PhMujocoWorld::Impl {
       event.bodyB = bIt->second.bodyId;
       event.colliderA = aIt->second.colliderId;
       event.colliderB = bIt->second.colliderId;
-      event.point = toVector3(contact.pos);
-      event.normal = toVector3(contact.frame);
+      event.point = toPhantom(toMujocoVector3(contact.pos));
+      event.normal = toPhantom(toMujocoVector3(contact.frame));
       contactEvents.push_back(std::move(event));
     }
   }
@@ -1434,9 +1459,10 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->buildMaps(snapshot);
   if (!_impl->model || !_impl->data)
     return;
-  _impl->model->opt.gravity[0] = snapshot.world.gravity.x();
-  _impl->model->opt.gravity[1] = snapshot.world.gravity.y();
-  _impl->model->opt.gravity[2] = snapshot.world.gravity.z();
+  const PhVector3f gravity = toMujoco(snapshot.world.gravity);
+  _impl->model->opt.gravity[0] = gravity.x();
+  _impl->model->opt.gravity[1] = gravity.y();
+  _impl->model->opt.gravity[2] = gravity.z();
   applySettings(*_impl->model, snapshot.world);
   _impl->applyBodyDamping(snapshot);
 
@@ -1485,23 +1511,26 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     PhPhysicsBodyWriteBack body;
     body.bodyId = record.bodyId;
     body.nodeId = record.nodeId;
-    body.worldTransform.setPosition(
-        toVector3(&_impl->data->xpos[3 * record.bodyIndex]));
-    body.worldTransform.setRotation(
-        toQuaternion(&_impl->data->xquat[4 * record.bodyIndex]));
+    const PhVector3f nativePosition =
+        toMujocoVector3(&_impl->data->xpos[3 * record.bodyIndex]);
+    const PhQuaternionf nativeRotation =
+        toMujocoQuaternion(&_impl->data->xquat[4 * record.bodyIndex]);
+    body.worldTransform.setPosition(toPhantom(nativePosition));
+    body.worldTransform.setRotation(toPhantom(nativeRotation));
     body.transformIsWorld = true;
     body.hasTransform = true;
 
     mjtNum velocity[6] = {};
     mj_objectVelocity(_impl->model, _impl->data, mjOBJ_BODY, record.bodyIndex,
                       velocity, 0);
-    body.angularVelocity = toVector3(velocity);
-    const PhVector3f originVelocity = toVector3(velocity + 3);
+    const PhVector3f nativeAngularVelocity = toMujocoVector3(velocity);
+    const PhVector3f nativeOriginVelocity = toMujocoVector3(velocity + 3);
     const PhVector3f centerOffset =
-        toVector3(&_impl->data->xipos[3 * record.bodyIndex]) -
-        body.worldTransform.position();
-    body.linearVelocity =
-        originVelocity + body.angularVelocity.cross(centerOffset);
+        toMujocoVector3(&_impl->data->xipos[3 * record.bodyIndex]) -
+        nativePosition;
+    body.angularVelocity = toPhantom(nativeAngularVelocity);
+    body.linearVelocity = toPhantom(nativeOriginVelocity +
+                                    nativeAngularVelocity.cross(centerOffset));
     body.hasVelocity = true;
     out.bodies.push_back(std::move(body));
   }
@@ -1515,8 +1544,8 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     const int count = _impl->model->flex_vertnum[record.flexIndex];
     deformable.worldVertices.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; ++i)
-      deformable.worldVertices.push_back(
-          toVector3(_impl->data->flexvert_xpos + 3 * (address + i)));
+      deformable.worldVertices.push_back(toPhantom(
+          toMujocoVector3(_impl->data->flexvert_xpos + 3 * (address + i))));
     out.deformables.push_back(std::move(deformable));
   }
 }
@@ -1529,9 +1558,12 @@ PhMujocoWorld::raycast(const PhPhysicsRaycastQuery &query) {
     return result;
 
   const auto direction = query.direction.normalized();
-  const mjtNum origin[3] = {query.origin.x(), query.origin.y(),
-                            query.origin.z()};
-  const mjtNum ray[3] = {direction.x(), direction.y(), direction.z()};
+  const PhVector3f nativeOrigin = toMujoco(query.origin);
+  const PhVector3f nativeDirection = toMujoco(direction);
+  const mjtNum origin[3] = {nativeOrigin.x(), nativeOrigin.y(),
+                            nativeOrigin.z()};
+  const mjtNum ray[3] = {nativeDirection.x(), nativeDirection.y(),
+                         nativeDirection.z()};
   int geomId = -1;
   mjtNum normal[3] = {};
   const mjtNum distance = mj_ray(_impl->model, _impl->data, origin, ray,
@@ -1549,7 +1581,7 @@ PhMujocoWorld::raycast(const PhPhysicsRaycastQuery &query) {
   result.closest.colliderId = recordIt->second.colliderId;
   result.closest.distance = static_cast<float>(distance);
   result.closest.position = query.origin + direction * result.closest.distance;
-  result.closest.normal = toVector3(normal);
+  result.closest.normal = toPhantom(toMujocoVector3(normal));
   return result;
 }
 

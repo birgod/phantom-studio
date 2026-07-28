@@ -276,10 +276,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
            << static_cast<int>(deformable.selfCollision) << ':'
-           << deformable.edgeEquality << ':' << deformable.edgeStiffness << ':'
-           << deformable.edgeDamping << ':' << deformable.young << ':'
-           << deformable.poisson << ':' << deformable.thickness << ':'
-           << deformable.elasticDamping << ':'
+           << static_cast<int>(deformable.equality) << ':'
+           << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
+           << deformable.young << ':' << deformable.poisson << ':'
+           << deformable.thickness << ':' << deformable.elasticDamping << ':'
            << static_cast<int>(deformable.elastic2d) << ':'
            << deformable.worldTransform.position().transpose() << ':'
            << deformable.worldTransform.rotation().w() << ':'
@@ -337,6 +337,7 @@ struct PhJoltWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     JPH::BodyID joltId;
+    float fluidDampingRate = 0.0f;
     std::vector<uint32_t> elements;
     std::vector<Pin> pins;
   };
@@ -531,6 +532,13 @@ struct PhJoltWorld::Impl {
       const float inverseVertexMass =
           dynamicCount > 0 ? static_cast<float>(dynamicCount) / totalMass
                            : 0.0f;
+      const float fluidDampingRate =
+          dynamicCount > 0 && desc.fluidViscosity > 0.0f &&
+                  deformable.radius > 0.0f
+              ? 1.5f * std::numbers::pi_v<float> * desc.fluidViscosity *
+                    deformable.radius * static_cast<float>(dynamicCount) /
+                    totalMass
+              : 0.0f;
       const PhVector3f scale = deformable.worldTransform.scale();
       for (size_t i = 0; i < deformable.vertices.size(); ++i) {
         const auto &vertex = deformable.vertices[i];
@@ -563,7 +571,7 @@ struct PhJoltWorld::Impl {
                                     ? std::max(0.000001f, deformable.thickness)
                                     : 1.0f;
         float edgeCompliance = FLT_MAX;
-        if (deformable.edgeEquality) {
+        if (deformable.equality != PhPhysicsDeformableEquality::None) {
           edgeCompliance = deformable.edgeStiffness > 0.0f
                                ? 1.0f / deformable.edgeStiffness
                                : 0.0f;
@@ -571,7 +579,7 @@ struct PhJoltWorld::Impl {
           edgeCompliance = 1.0f / (young * thickness);
         }
         float shearCompliance = edgeCompliance;
-        if (!deformable.edgeEquality &&
+        if (deformable.equality == PhPhysicsDeformableEquality::None &&
             hasStretchElasticity(deformable.elastic2d) && young > 0.0f)
           shearCompliance = 2.0f * (1.0f + poisson) / (young * thickness);
 
@@ -596,7 +604,7 @@ struct PhJoltWorld::Impl {
             edgeCompliance, shearCompliance, bendCompliance);
         // Edge equality constrains only authored mesh edges, not Jolt's
         // additional quad shear diagonal.
-        if (deformable.edgeEquality)
+        if (deformable.equality != PhPhysicsDeformableEquality::None)
           shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
         else
           shared->CreateConstraints(&attributes, 1, bendType);
@@ -640,12 +648,12 @@ struct PhJoltWorld::Impl {
                                   .norm());
           for (const auto &[u, v] : tetraEdges)
             if (deformable.dof != PhPhysicsDeformableDof::Vertex ||
-                deformable.edgeEquality ||
+                deformable.equality != PhPhysicsDeformableEquality::None ||
                 (deformable.vertices[u] - deformable.vertices[v])
                         .cwiseProduct(scale)
                         .norm() <= 1.01f * shortestEdge) {
               const float edgeCompliance =
-                  deformable.edgeEquality
+                  deformable.equality != PhPhysicsDeformableEquality::None
                       ? (deformable.edgeStiffness > 0.0f
                              ? 1.0f / deformable.edgeStiffness
                              : 0.0f)
@@ -715,8 +723,33 @@ struct PhJoltWorld::Impl {
       if (bodyId.IsInvalid())
         continue;
       deformablesById[deformable.deformableId] = {
-          deformable.deformableId, deformable.nodeId, bodyId, surfaceElements,
-          std::move(pins)};
+          deformable.deformableId, deformable.nodeId, bodyId,
+          fluidDampingRate,        surfaceElements,   std::move(pins)};
+    }
+  }
+
+  void applyDeformableFluidDrag(float timestep) {
+    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (record.fluidDampingRate <= 0.0f)
+        continue;
+      bodyInterface.ActivateBody(record.joltId);
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+      const JPH::Vec3 localFluid =
+          lock.GetBody().GetRotation().Conjugated() *
+          (toJolt(desc.fluidVelocity) - lock.GetBody().GetLinearVelocity());
+      const float retained = std::exp(-record.fluidDampingRate * timestep);
+      for (auto &vertex : motion->GetVertices())
+        if (vertex.mInvMass > 0.0f)
+          vertex.mVelocity =
+              localFluid + (vertex.mVelocity - localFluid) * retained;
     }
   }
 
@@ -2055,6 +2088,7 @@ void PhJoltWorld::step(double fixedDt) {
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
     _impl->applyDeformablePins();
+    _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableWind(timestep);
     _impl->applyJointMotorForces();
     _impl->resetContactSupport();
