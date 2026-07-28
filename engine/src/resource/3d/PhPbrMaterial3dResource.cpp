@@ -20,7 +20,7 @@
 #include <tuple>
 #include <utility>
 
-// GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 128
+// GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 144
 // bytes)
 struct PbrMaterialBlock {
   float baseColor[4]; // vec4
@@ -31,9 +31,10 @@ struct PbrMaterialBlock {
   int32_t flags[4]; // ivec4: useAlbedo, useNormal, useMetallicRoughness, useAO
   float emissiveColor[4]; // vec4: rgb=emissive, a=unused
   int32_t flags2[4];      // ivec4: useEmissive, pad, pad, pad
+  float uvScaleOffset[4]; // vec4: xy=scale, zw=offset
 };
-static_assert(sizeof(PbrMaterialBlock) == 128,
-              "PbrMaterialBlock must be 128 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 144,
+              "PbrMaterialBlock must be 144 bytes");
 
 // GPU vertex uniform block — must match pbr.vert TransformBlock (128 bytes)
 struct PbrTransformBlock {
@@ -54,6 +55,7 @@ struct PhPbrMaterial3dResource::Impl {
   float metallic = 0.0f;
   float roughness = 0.5f;
   float ao = 1.0f;
+  PhVector2f uvScale = PhVector2f::Ones();
   PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissiveStrength = 0.0f;
   // Render both faces by default so existing content (and open meshes with no
@@ -103,6 +105,15 @@ void PhPbrMaterial3dResource::setAO(float v) {
     return;
   _impl->ao = v;
   notifyPropertyChanged("ao");
+}
+PhVector2f PhPbrMaterial3dResource::getUvScale() const {
+  return _impl->uvScale;
+}
+void PhPbrMaterial3dResource::setUvScale(const PhVector2f &scale) {
+  if (_impl->uvScale == scale)
+    return;
+  _impl->uvScale = scale;
+  notifyPropertyChanged("uvScale");
 }
 PhColor PhPbrMaterial3dResource::getEmissiveColor() const {
   return _impl->emissiveColor;
@@ -424,6 +435,10 @@ bool PhPbrMaterial3dResource::bind(PhGpuCommandBuffer &cb,
 
   mb.flags2[0] = _impl->emissiveMap ? 1 : 0;
   mb.flags2[1] = mb.flags2[2] = mb.flags2[3] = 0;
+  mb.uvScaleOffset[0] = _impl->uvScale.x();
+  mb.uvScaleOffset[1] = _impl->uvScale.y();
+  mb.uvScaleOffset[2] = 0.0f;
+  mb.uvScaleOffset[3] = 0.0f;
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
@@ -465,6 +480,8 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setRoughness)
       .property("ao", &PhPbrMaterial3dResource::getAO,
                 &PhPbrMaterial3dResource::setAO)
+      .property("uvScale", &PhPbrMaterial3dResource::getUvScale,
+                &PhPbrMaterial3dResource::setUvScale)
       .property("emissiveColor", &PhPbrMaterial3dResource::getEmissiveColor,
                 &PhPbrMaterial3dResource::setEmissiveColor)
       .property("emissiveStrength",

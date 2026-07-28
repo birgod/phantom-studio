@@ -580,6 +580,7 @@ struct PhJoltWorld::Impl {
         else
           shared->CreateConstraints(&attributes, 1, bendType);
       } else {
+        const bool denseVolume = deformable.vertices.size() >= 256;
         std::unordered_set<uint64_t> edges;
         const auto addEdge = [&](uint32_t a, uint32_t b, float compliance) {
           if (a > b)
@@ -629,7 +630,11 @@ struct PhJoltWorld::Impl {
                              : 0.0f)
                       : (young > 0.0f ? 1.0f / (young * shortestEdge)
                                       : FLT_MAX);
-              addEdge(u, v, edgeCompliance);
+              // Dense grids use fewer solver iterations below. Tighten their
+              // edge compliance so the optimization does not make the volume
+              // visibly softer.
+              addEdge(u, v,
+                      denseVolume ? 0.2f * edgeCompliance : edgeCompliance);
             }
           const PhVector3f ab =
               (deformable.vertices[b] - deformable.vertices[a])
@@ -667,7 +672,8 @@ struct PhJoltWorld::Impl {
           shared, toJoltPosition(deformable.worldTransform.position()),
           toJolt(deformable.worldTransform.rotation()), objectLayer);
       settings.mNumIterations =
-          deformable.dof != PhPhysicsDeformableDof::Vertex &&
+          deformable.dimension == 3 && deformable.vertices.size() >= 256 ? 6
+          : deformable.dof != PhPhysicsDeformableDof::Vertex &&
                   deformable.vertices.size() >= 1024
               ? 8
               : (deformable.dof == PhPhysicsDeformableDof::Vertex ? 10 : 20);
@@ -1144,6 +1150,10 @@ struct PhJoltWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    denseVolumetricDeformable =
+        std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
+          return deformable.dimension == 3 && deformable.vertices.size() >= 256;
+        });
     shapesById.clear();
     materialsById.clear();
     materialDescsByJolt.clear();
@@ -1946,6 +1956,7 @@ struct PhJoltWorld::Impl {
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<PlaneSurface> planeSurfaces;
   std::string topology;
+  bool denseVolumetricDeformable = false;
 
   // Adhesion actuators: target body -> maximum force (gain * clamped control).
   // Each step the body's live contacts pull it toward what it touches, so a
@@ -2017,7 +2028,8 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
 void PhJoltWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  const int steps = phPhysicsSubstepCount(_impl->desc, fixedDt);
+  const int steps = phPhysicsSubstepCount(
+      _impl->desc, fixedDt, _impl->denseVolumetricDeformable ? 0.004 : 0.002);
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();

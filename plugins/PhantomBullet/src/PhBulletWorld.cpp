@@ -197,6 +197,12 @@ struct PhBulletWorld::Impl {
     btVector3 previousWorldCenter{0, 0, 0};
   };
 
+  struct CapsuleColliderRecord {
+    btTransform localTransform = btTransform::getIdentity();
+    btScalar radius = 0;
+    btScalar halfSegment = 0;
+  };
+
   struct BoxColliderRecord {
     btTransform localTransform = btTransform::getIdentity();
     btTransform previousWorldTransform = btTransform::getIdentity();
@@ -223,6 +229,7 @@ struct PhBulletWorld::Impl {
     short collisionMask = -1;
     btTransform bodyToPhysics = btTransform::getIdentity();
     std::vector<SphereColliderRecord> sphereColliders;
+    std::vector<CapsuleColliderRecord> capsuleColliders;
     std::vector<BoxColliderRecord> boxColliders;
     std::vector<PlaneColliderRecord> planeColliders;
     std::unique_ptr<btDefaultMotionState> motionState;
@@ -521,6 +528,10 @@ struct PhBulletWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    denseVolumetricDeformable =
+        std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
+          return deformable.dimension == 3 && deformable.vertices.size() >= 256;
+        });
     collisionFilter.setMode(desc.collisionFilterMode);
     shapesById.clear();
     materialsById.clear();
@@ -569,9 +580,25 @@ struct PhBulletWorld::Impl {
       if (!valid)
         continue;
 
+      bool compactVolumetricBlock = false;
+      if (deformable.dimension == 3 && points.size() >= 256) {
+        btVector3 minimum = points.front();
+        btVector3 maximum = minimum;
+        for (const auto &point : points) {
+          minimum.setMin(point);
+          maximum.setMax(point);
+        }
+        const btVector3 span = maximum - minimum;
+        const btScalar minimumSpan = std::min({span.x(), span.y(), span.z()});
+        const btScalar maximumSpan = std::max({span.x(), span.y(), span.z()});
+        compactVolumetricBlock = minimumSpan > SIMD_EPSILON &&
+                                 maximumSpan <= minimumSpan * btScalar(2);
+      }
+
       std::unique_ptr<btSoftBody> body;
       std::vector<DeformableRecord::VolumeConstraint> volumeConstraints;
-      constexpr btScalar minimumVolumeRatio = btScalar(0.2);
+      const btScalar minimumVolumeRatio =
+          compactVolumetricBlock ? btScalar(0.5) : btScalar(0.2);
       if (deformable.dimension == 2) {
         std::vector<btScalar> vertices;
         vertices.reserve(points.size() * 3);
@@ -652,7 +679,9 @@ struct PhBulletWorld::Impl {
       // Parallel tetrahedral links otherwise saturate Bullet's normalized
       // stiffness long before a volumetric Young modulus becomes soft.
       const btScalar stiffnessReference =
-          deformable.dimension == 3 ? btScalar(2'000'000) : btScalar(1'000);
+          compactVolumetricBlock      ? btScalar(200'000)
+          : deformable.dimension == 3 ? btScalar(2'000'000)
+                                      : btScalar(1'000);
       const btScalar stretch =
           deformable.edgeEquality
               ? (deformable.edgeStiffness > 0.0f
@@ -688,8 +717,13 @@ struct PhBulletWorld::Impl {
       body->m_cfg.kCHR = btScalar(1);
       body->m_cfg.kKHR = btScalar(1);
       body->m_cfg.kSHR = btScalar(1);
-      body->m_cfg.piterations = 20;
-      body->m_cfg.viterations = 20;
+      // Dense tetrahedral grids already have thousands of linked constraints;
+      // fewer iterations keep them real-time without reducing their topology.
+      const int solverIterations =
+          deformable.dimension == 3 && deformable.vertices.size() >= 256 ? 8
+                                                                         : 20;
+      body->m_cfg.piterations = solverIterations;
+      body->m_cfg.viterations = solverIterations;
       if (desc.fluidDensity > 0.0f && desc.fluidVelocity.squaredNorm() > 0.0f) {
         body->m_cfg.aeromodel = btSoftBody::eAeroModel::F_TwoSidedLiftDrag;
         body->m_cfg.kDG = btScalar(1);
@@ -717,8 +751,28 @@ struct PhBulletWorld::Impl {
       auto *softBody = body.get();
       const short collisionGroup = filterBits(deformable.layer);
       const short collisionMask = filterBits(deformable.mask);
+      const bool customCollisionOnly =
+          std::ranges::all_of(snapshot.colliders, [&](const auto &collider) {
+            const auto shape = shapesById.find(collider.shapeId);
+            if (shape == shapesById.end())
+              return true;
+            switch (shape->second.type) {
+            case PhCollisionShapeType::Sphere:
+            case PhCollisionShapeType::Capsule:
+            case PhCollisionShapeType::Box:
+            case PhCollisionShapeType::Plane:
+              return true;
+            default:
+              return false;
+            }
+          });
+      // Bullet's sparse SDF only evaluates convex shapes; planes otherwise
+      // report zero distance everywhere. Prefer the explicit contact paths
+      // when every collider is one they cover, avoiding both that plane error
+      // and native/custom double response.
       const bool nativeCollision =
-          deformable.dof == PhPhysicsDeformableDof::Vertex;
+          deformable.dof == PhPhysicsDeformableDof::Vertex &&
+          !customCollisionOnly;
       world->addSoftBody(softBody, nativeCollision ? collisionGroup : 0,
                          nativeCollision ? collisionMask : 0);
 
@@ -1211,6 +1265,87 @@ struct PhBulletWorld::Impl {
     }
   }
 
+  void resolveCapsuleDeformableContacts() {
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.capsuleColliders.empty())
+        continue;
+      for (auto &[__, deformable] : deformablesById) {
+        if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask))
+          continue;
+
+        auto &softBody = *deformable.body;
+        bool positionChanged = false;
+        for (const auto &capsule : rigid.capsuleColliders) {
+          const btTransform capsuleWorld =
+              bodyOriginTransform(rigid) * capsule.localTransform;
+          const btVector3 axis =
+              (capsuleWorld.getBasis() * btVector3(0, 1, 0)).normalized();
+          const btVector3 segmentStart =
+              capsuleWorld.getOrigin() - axis * capsule.halfSegment;
+          const btVector3 segmentEnd =
+              capsuleWorld.getOrigin() + axis * capsule.halfSegment;
+          const btVector3 segment = segmentEnd - segmentStart;
+          const btScalar segmentLength2 = segment.length2();
+          const btScalar contactRadius =
+              capsule.radius + deformable.collisionRadius;
+
+          for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+            auto &node = softBody.m_nodes[i];
+            btScalar fraction = 0;
+            if (segmentLength2 > SIMD_EPSILON)
+              fraction = std::clamp((node.m_x - segmentStart).dot(segment) /
+                                        segmentLength2,
+                                    btScalar(0), btScalar(1));
+            const btVector3 closest = segmentStart + fraction * segment;
+            btVector3 delta = node.m_x - closest;
+            const btScalar distance2 = delta.length2();
+            if (distance2 >= contactRadius * contactRadius)
+              continue;
+
+            btScalar distance = btSqrt(distance2);
+            btVector3 normal;
+            if (distance > SIMD_EPSILON) {
+              normal = delta / distance;
+            } else {
+              normal =
+                  (capsuleWorld.getBasis() * btVector3(1, 0, 0)).normalized();
+              distance = 0;
+            }
+            node.m_x += normal * (contactRadius - distance);
+            positionChanged = true;
+
+            const btVector3 rigidVelocity = rigid.body->getVelocityInLocalPoint(
+                node.m_x - rigid.body->getWorldTransform().getOrigin());
+            const btScalar relativeNormalVelocity =
+                (node.m_v - rigidVelocity).dot(normal);
+            if (relativeNormalVelocity < btScalar(0)) {
+              const btScalar denominator =
+                  node.m_im +
+                  rigid.body->computeImpulseDenominator(node.m_x, normal);
+              if (denominator > SIMD_EPSILON) {
+                const btVector3 impulse =
+                    normal * (-relativeNormalVelocity / denominator);
+                node.m_v += impulse * node.m_im;
+                rigid.body->applyImpulse(
+                    -impulse,
+                    node.m_x - rigid.body->getWorldTransform().getOrigin());
+              }
+            }
+            rigid.body->activate(true);
+            softBody.activate(true);
+          }
+        }
+        if (positionChanged) {
+          softBody.updateNormals();
+          softBody.updateBounds();
+          world->updateSingleAabb(&softBody);
+        }
+      }
+    }
+  }
+
   // Bullet's native soft-rigid path can miss a thin moving box against a dense
   // surface mesh. Correct penetrated source vertices without changing topology.
   void resolveBoxDeformableContacts() {
@@ -1439,6 +1574,7 @@ struct PhBulletWorld::Impl {
           const auto shapeIt = shapesById.find(collider.shapeId);
           if (collider.trigger || shapeIt == shapesById.end() ||
               (shapeIt->second.type != PhCollisionShapeType::Sphere &&
+               shapeIt->second.type != PhCollisionShapeType::Capsule &&
                shapeIt->second.type != PhCollisionShapeType::Box &&
                shapeIt->second.type != PhCollisionShapeType::Plane))
             continue;
@@ -1447,6 +1583,13 @@ struct PhBulletWorld::Impl {
                 {toBullet(collider.localTransform.position()),
                  positive(shapeIt->second.radius),
                  {}});
+          } else if (shapeIt->second.type == PhCollisionShapeType::Capsule) {
+            const btScalar radius = positive(shapeIt->second.radius);
+            record.capsuleColliders.push_back(
+                {toBullet(collider.localTransform), radius,
+                 std::max(btScalar(0),
+                          btScalar(shapeIt->second.height) * btScalar(0.5) -
+                              radius)});
           } else if (shapeIt->second.type == PhCollisionShapeType::Box) {
             record.boxColliders.push_back(
                 {toBullet(collider.localTransform), btTransform::getIdentity(),
@@ -2240,6 +2383,7 @@ struct PhBulletWorld::Impl {
       collidersByBodyId;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::string topology;
+  bool denseVolumetricDeformable = false;
 };
 
 PhBulletWorld::PhBulletWorld(const PhPhysicsWorldDesc &desc)
@@ -2289,7 +2433,8 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
 void PhBulletWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  const int steps = phPhysicsSubstepCount(_impl->desc, fixedDt);
+  const int steps = phPhysicsSubstepCount(
+      _impl->desc, fixedDt, _impl->denseVolumetricDeformable ? 0.004 : 0.002);
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
@@ -2300,6 +2445,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);
     _impl->resolveSphereDeformableContacts();
+    _impl->resolveCapsuleDeformableContacts();
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching();
     _impl->enforceLocalDeformableVolumes(timestep);

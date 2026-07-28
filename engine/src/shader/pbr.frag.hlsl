@@ -19,6 +19,7 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 flags;               // x=useAlbedo, y=useNormal, z=useMetallicRoughness, w=useAO
     float4 emissiveColor;     // rgb=emissive color
     int4 flags2;              // x=useEmissive
+    float4 uvScaleOffset;     // xy=scale, zw=offset
 };
 
 struct Input
@@ -69,12 +70,13 @@ float3 getNormal(Input input)
 {
     if (flags.y == 0) return normalize(input.worldNormal);
 
-    float3 tangentNormal = normalMap.Sample(normalSmp, input.texCoord).xyz * 2.0 - 1.0;
+    float2 uv = input.texCoord * uvScaleOffset.xy + uvScaleOffset.zw;
+    float3 tangentNormal = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
 
     float3 Q1 = ddx(input.worldPos);
     float3 Q2 = ddy(input.worldPos);
-    float2 st1 = ddx(input.texCoord);
-    float2 st2 = ddy(input.texCoord);
+    float2 st1 = ddx(uv);
+    float2 st2 = ddy(uv);
 
     float3 N = normalize(input.worldNormal);
     float3 T = normalize(Q1 * st2.y - Q2 * st1.y);
@@ -89,8 +91,9 @@ float3 getNormal(Input input)
 
 float4 main(Input input) : SV_Target
 {
+    float2 uv = input.texCoord * uvScaleOffset.xy + uvScaleOffset.zw;
     float4 albedoSample = (flags.x != 0)
-        ? albedoMap.Sample(albedoSmp, input.texCoord)
+        ? albedoMap.Sample(albedoSmp, uv)
         : (float4)1.0;
     float3 albedo = pow(albedoSample.rgb, (float3)2.2) * baseColor.rgb * input.vertexColor.rgb;
 
@@ -98,7 +101,7 @@ float4 main(Input input) : SV_Target
     float roughness = pbrParams.y;
     if (flags.z != 0)
     {
-        float4 mr = metallicRoughnessMap.Sample(metallicRoughnessSmp, input.texCoord);
+        float4 mr = metallicRoughnessMap.Sample(metallicRoughnessSmp, uv);
         metallic = mr.b * metallic;
         roughness = mr.g * roughness;
     }
@@ -106,7 +109,7 @@ float4 main(Input input) : SV_Target
 
     float ao = pbrParams.z;
     if (flags.w != 0)
-        ao *= aoMap.Sample(aoSmp, input.texCoord).r;
+        ao *= aoMap.Sample(aoSmp, uv).r;
 
     float3 N = getNormal(input);
     float3 V = normalize(cameraPos.xyz - input.worldPos);
@@ -149,7 +152,7 @@ float4 main(Input input) : SV_Target
     // Emissive
     float3 emissive;
     if (flags2.x != 0)
-        emissive = emissiveMap.Sample(emissiveSmp, input.texCoord).rgb * emissiveColor.rgb
+        emissive = emissiveMap.Sample(emissiveSmp, uv).rgb * emissiveColor.rgb
                    * pbrParams.w;
     else
         emissive = emissiveColor.rgb * pbrParams.w;

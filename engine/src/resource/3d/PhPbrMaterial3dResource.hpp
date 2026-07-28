@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhRef.hpp"
+#include "PhVector.hpp"
 #include <memory>
 
 class PhTextureResource;
@@ -33,6 +34,8 @@ public:
   void setRoughness(float v);
   float getAO() const;
   void setAO(float v);
+  PhVector2f getUvScale() const;
+  void setUvScale(const PhVector2f &scale);
   PhColor getEmissiveColor() const;
   void setEmissiveColor(const PhColor &color);
   float getEmissiveStrength() const;
@@ -42,9 +45,10 @@ public:
   bool getDoubleSided() const;
   void setDoubleSided(bool v);
 
-  // When true the material blends with what is behind it (alpha compositing) and
-  // is drawn in the transparent pass with depth writes off. Importers set it for
-  // a base color whose alpha is below one (e.g. MJCF's translucent walls).
+  // When true the material blends with what is behind it (alpha compositing)
+  // and is drawn in the transparent pass with depth writes off. Importers set
+  // it for a base color whose alpha is below one (e.g. MJCF's translucent
+  // walls).
   bool getTransparent() const;
   void setTransparent(bool v);
   bool isTransparent() const override { return getTransparent(); }

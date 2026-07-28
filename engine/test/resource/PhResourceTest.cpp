@@ -571,6 +571,7 @@ TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
   pbr.setBaseColor(PhColor::Red);
   pbr.setMetallic(0.25f);
   pbr.setRoughness(0.75f);
+  pbr.setUvScale({10.0f, 5.0f});
   pbr.setEmissiveMap(PhSharedRef<PhTextureResource>(
       std::static_pointer_cast<PhTextureResource>(texture)));
 
@@ -579,6 +580,8 @@ TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
   EXPECT_NE(std::find(changed.begin(), changed.end(), "metallic"),
             changed.end());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "roughness"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "uvScale"),
             changed.end());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "emissiveMap"),
             changed.end());

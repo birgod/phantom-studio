@@ -411,6 +411,51 @@ std::string writeFloppyTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeJellyTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <asset>
+    <texture name="texplane" type="2d" builtin="checker"
+             rgb1=".2 .3 .4" rgb2=".1 .15 .2" width="64" height="64"/>
+    <material name="matplane" texture="texplane" texrepeat="10 10"
+              texuniform="true"/>
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" material="matplane"
+          condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("jelly.xml", R"MJCF(
+<mujoco model="Jelly">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <default>
+    <default class="wall">
+      <geom type="plane" size=".5 .5 .05"/>
+    </default>
+  </default>
+  <worldbody>
+    <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
+      <geom type="capsule" size=".1 .1" group="1" condim="1"/>
+    </body>
+    <geom name="+x" class="wall" zaxis="1 0 0" pos="-.5 0 -.25"/>
+    <geom name="-x" class="wall" zaxis="-1 0 0" pos=".5 0 -.25"/>
+    <geom name="+y" class="wall" zaxis="0 1 0" pos="0 -.5 -.25"/>
+    <geom name="-y" class="wall" zaxis="0 -1 0" pos="0 .5 -.25"/>
+    <flexcomp type="grid" count="8 8 8" spacing=".07 .07 .07"
+              pos="0 0 1" dim="3" radius=".005" mass="5"
+              name="softbody">
+      <edge damping="1"/>
+      <contact selfcollide="none"/>
+      <elasticity young="5e4"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeMovingPinnedFlexTestScene(const TempMjcfDirectory &source) {
   return source.write("moving_pin.xml", R"MJCF(
 <mujoco model="moving pin">
@@ -2859,6 +2904,161 @@ TEST(PhantomMujocoImportTest, JoltKeepsImportedFlagPinnedAndAppliesWind) {
 TEST(PhantomMujocoImportTest, BulletKeepsImportedFlagPinnedAndAppliesWind) {
   PhBulletProvider provider;
   expectImportedFlagFlaps(provider, 0.001f);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, ImportsMocapJellyInsideOrientedWalls) {
+  TempMjcfDirectory source;
+  const std::string path = writeJellyTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 3);
+  EXPECT_EQ(native->flex_vertnum[0], 512);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.deformables[0].vertices.size(), 512u);
+  EXPECT_EQ(snapshot.deformables[0].dimension, 3);
+  EXPECT_NEAR(snapshot.deformables[0].mass, 5.0f, 1.0e-5f);
+  EXPECT_NEAR(snapshot.deformables[0].young, 5.0e4f, 1.0f);
+  EXPECT_NEAR(snapshot.deformables[0].edgeDamping, 1.0f, 1.0e-6f);
+
+  const PhPhysicsBodyDesc *mocap = nullptr;
+  for (const auto &body : snapshot.bodies)
+    if (body.motion == PhPhysicsBodyMotion::Kinematic) {
+      ASSERT_EQ(mocap, nullptr);
+      mocap = &body;
+    }
+  ASSERT_NE(mocap, nullptr);
+
+  auto *ground = findDescendant(root, "ground");
+  ASSERT_NE(ground, nullptr);
+  auto *groundRenderer = ground->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(groundRenderer, nullptr);
+  ASSERT_EQ(groundRenderer->getMaterials().size(), 1u);
+  auto *groundMaterial = dynamic_cast<PhPbrMaterial3dResource *>(
+      groundRenderer->getMaterials()[0].get());
+  ASSERT_NE(groundMaterial, nullptr);
+  ASSERT_TRUE(groundMaterial->getAlbedoMap().isValid());
+  EXPECT_TRUE(groundMaterial->getUvScale().isApprox({10.0f, 10.0f}));
+
+  const std::array<std::pair<const char *, PhVector3f>, 4> wallNormals{{
+      {"+x", {1.0f, 0.0f, 0.0f}},
+      {"-x", {-1.0f, 0.0f, 0.0f}},
+      {"+y", {0.0f, 0.0f, -1.0f}},
+      {"-y", {0.0f, 0.0f, 1.0f}},
+  }};
+  for (const auto &[name, expected] : wallNormals) {
+    auto *wall = findDescendant(root, name);
+    ASSERT_NE(wall, nullptr);
+    const PhTransformf transform(wall->getWorldMatrix());
+    EXPECT_TRUE((transform.rotation() * PhVector3f(0.0f, 1.0f, 0.0f))
+                    .isApprox(expected, 1.0e-5f))
+        << name;
+  }
+
+  PhMujocoProvider provider;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *jelly =
+      findDeformable(writeBack, snapshot.deformables[0].deformableId);
+  ASSERT_NE(jelly, nullptr);
+  PhVector3f minimum{std::numeric_limits<float>::max(),
+                     std::numeric_limits<float>::max(),
+                     std::numeric_limits<float>::max()};
+  PhVector3f maximum{std::numeric_limits<float>::lowest(),
+                     std::numeric_limits<float>::lowest(),
+                     std::numeric_limits<float>::lowest()};
+  for (const auto &vertex : jelly->worldVertices)
+    for (int axis = 0; axis < 3; ++axis) {
+      ASSERT_TRUE(std::isfinite(vertex[axis]));
+      minimum[axis] = std::min(minimum[axis], vertex[axis]);
+      maximum[axis] = std::max(maximum[axis], vertex[axis]);
+    }
+  EXPECT_GT(minimum.x(), -0.51f);
+  EXPECT_LT(maximum.x(), 0.51f);
+  EXPECT_GT(minimum.z(), -0.51f);
+  EXPECT_LT(maximum.z(), 0.51f);
+  EXPECT_GT(minimum.y(), -0.05f);
+
+  auto moved = snapshot;
+  auto movedMocap = std::find_if(
+      moved.bodies.begin(), moved.bodies.end(),
+      [&](const auto &body) { return body.bodyId == mocap->bodyId; });
+  ASSERT_NE(movedMocap, moved.bodies.end());
+  const PhVector3f target =
+      movedMocap->worldTransform.position() + PhVector3f(0.1f, 0.0f, 0.0f);
+  movedMocap->worldTransform.setPosition(target);
+  physics->syncFromScene(moved);
+  physics->step(0.001);
+  writeBack = {};
+  physics->writeBack(writeBack);
+  const auto *movedBody = findBody(writeBack, mocap->bodyId);
+  ASSERT_NE(movedBody, nullptr);
+  EXPECT_TRUE(movedBody->worldTransform.position().isApprox(target, 1.0e-4f));
+}
+
+template <typename Provider>
+void expectImportedJellySettlesOnFloor(Provider &provider,
+                                       float maximumAllowedSpan) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(writeJellyTestScene(source)));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  ASSERT_EQ(writeBack.deformables.size(), 1u);
+  ASSERT_EQ(writeBack.deformables[0].worldVertices.size(), 512u);
+  PhVector3f minimum = writeBack.deformables[0].worldVertices.front();
+  PhVector3f maximum = minimum;
+  for (const auto &vertex : writeBack.deformables[0].worldVertices) {
+    for (int axis = 0; axis < 3; ++axis) {
+      ASSERT_TRUE(std::isfinite(vertex[axis]));
+      minimum[axis] = std::min(minimum[axis], vertex[axis]);
+      maximum[axis] = std::max(maximum[axis], vertex[axis]);
+    }
+  }
+  EXPECT_GE(minimum.x(), -0.501f);
+  EXPECT_LE(maximum.x(), 0.501f);
+  EXPECT_GE(minimum.z(), -0.501f);
+  EXPECT_LE(maximum.z(), 0.501f);
+  EXPECT_GE(minimum.y(), -0.001f);
+  EXPECT_LT(minimum.y(), 0.012f);
+  for (int axis = 0; axis < 3; ++axis)
+    EXPECT_LT(maximum[axis] - minimum[axis], maximumAllowedSpan);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltKeepsImportedJellyFirmAndInsideWalls) {
+  PhJoltProvider provider;
+  expectImportedJellySettlesOnFloor(provider, 0.75f);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletSettlesImportedJellyOnTheFloor) {
+  PhBulletProvider provider;
+  expectImportedJellySettlesOnFloor(provider, 0.68f);
 }
 #endif
 

@@ -519,6 +519,9 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  if (matId >= 0)
+    material->setUvScale(
+        {m->mat_texrepeat[2 * matId], m->mat_texrepeat[2 * matId + 1]});
   // A geom rgba with alpha below one (MJCF's translucent walls) blends: mark
   // the material transparent so it renders in the alpha pass rather than
   // opaque.
@@ -979,11 +982,13 @@ PhNode3d *importMujocoScene(const std::string &path,
     bodyNodes[static_cast<size_t>(i)] = node;
 
     auto body = std::make_shared<PhRigidBodyComponent3d>();
-    // A body with degrees of freedom is dynamic; welded/world bodies are
-    // static.
+    // Mocap bodies are authored kinematic targets. Other bodies with degrees
+    // of freedom are dynamic; welded/world bodies are static.
+    const bool kinematic = i != 0 && model->body_mocapid[i] >= 0;
     const bool dynamic = i != 0 && model->body_dofnum[i] > 0;
-    body->setMotionType(dynamic ? PhPhysicsBodyMotion::Dynamic
-                                : PhPhysicsBodyMotion::Static);
+    body->setMotionType(kinematic ? PhPhysicsBodyMotion::Kinematic
+                                  : (dynamic ? PhPhysicsBodyMotion::Dynamic
+                                             : PhPhysicsBodyMotion::Static));
     body->setMass(std::max(static_cast<float>(model->body_mass[i]), 0.0001f));
     // The compiled model always carries a mass frame, whether it was authored
     // as <inertial> or derived from the geoms. Carrying it keeps a model whose
