@@ -375,6 +375,14 @@ struct PhJoltWorld::Impl {
   public:
     explicit ContactSink(Impl &owner) : _owner(owner) {}
 
+    JPH::ValidateResult
+    OnContactValidate(const JPH::Body &bodyA, const JPH::Body &bodyB,
+                      JPH::RVec3Arg, const JPH::CollideShapeResult &) override {
+      return _owner.areJointConnected(bodyA.GetID(), bodyB.GetID())
+                 ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
+                 : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+    }
+
     void OnContactAdded(const JPH::Body &bodyA, const JPH::Body &bodyB,
                         const JPH::ContactManifold &manifold,
                         JPH::ContactSettings &settings) override {
@@ -456,7 +464,20 @@ struct PhJoltWorld::Impl {
     }
     bodiesById.clear();
     bodyIdsByJolt.clear();
+    jointConnectedBodyPairs.clear();
     contactEvents.clear();
+  }
+
+  static uint64_t bodyPairKey(JPH::BodyID bodyA, JPH::BodyID bodyB) {
+    uint32_t a = bodyA.GetIndexAndSequenceNumber();
+    uint32_t b = bodyB.GetIndexAndSequenceNumber();
+    if (a > b)
+      std::swap(a, b);
+    return (static_cast<uint64_t>(a) << 32) | b;
+  }
+
+  bool areJointConnected(JPH::BodyID bodyA, JPH::BodyID bodyB) const {
+    return jointConnectedBodyPairs.contains(bodyPairKey(bodyA, bodyB));
   }
 
   static bool hasStretchElasticity(PhPhysicsDeformableElastic2d elasticity) {
@@ -1450,6 +1471,8 @@ struct PhJoltWorld::Impl {
       auto parentIt = bodiesById.find(joint.connectedBodyId);
       if (childIt == bodiesById.end() || parentIt == bodiesById.end())
         continue;
+      jointConnectedBodyPairs.insert(
+          bodyPairKey(childIt->second.joltId, parentIt->second.joltId));
 
       JPH::BodyLockWrite childLock(bodyLock, childIt->second.joltId);
       JPH::BodyLockWrite parentLock(bodyLock, parentIt->second.joltId);
@@ -1930,6 +1953,7 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<std::string, DeformableRecord> deformablesById;
   std::unordered_map<JPH::BodyID, std::string> bodyIdsByJolt;
+  std::unordered_set<uint64_t> jointConnectedBodyPairs;
   std::vector<JPH::Ref<JPH::Constraint>> constraints;
   std::unordered_map<std::string, HingeRecord> hingesByJointId;
   // Hinge and slider constraints, keyed by joint id, for actuators that drive

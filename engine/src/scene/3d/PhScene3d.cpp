@@ -1060,14 +1060,42 @@ void PhScene3d::setBodyWorldPose(const std::string &nodeId,
   node->transform().setRotation(local.rotation());
 }
 
+void PhScene3d::setBodyWorldPoses(
+    std::vector<std::pair<std::string, PhTransformf>> worldPoses) {
+  struct PendingPose {
+    PhNode3d *node = nullptr;
+    PhTransformf worldPose;
+    size_t depth = 0;
+  };
+
+  std::vector<PendingPose> pending;
+  pending.reserve(worldPoses.size());
+  for (auto &[nodeId, worldPose] : worldPoses) {
+    auto *node = dynamic_cast<PhNode3d *>(findObjectById(nodeId));
+    if (!node)
+      continue;
+    size_t depth = 0;
+    for (auto *parent = node->getParent(); parent; parent = parent->getParent())
+      ++depth;
+    pending.push_back({node, std::move(worldPose), depth});
+  }
+  std::stable_sort(
+      pending.begin(), pending.end(),
+      [](const auto &a, const auto &b) { return a.depth < b.depth; });
+  for (const auto &pose : pending)
+    setBodyWorldPose(pose.node->getId(), pose.worldPose);
+}
+
 void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
+  std::vector<std::pair<std::string, PhTransformf>> worldPoses;
+  worldPoses.reserve(writeBack.bodies.size());
   for (const auto &body : writeBack.bodies) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
     if (!node)
       continue;
     if (body.hasTransform) {
       if (body.transformIsWorld) {
-        setBodyWorldPose(body.nodeId, body.worldTransform);
+        worldPoses.emplace_back(body.nodeId, body.worldTransform);
       } else {
         node->transform().setPosition(body.localTransform.position());
         node->transform().setRotation(body.localTransform.rotation());
@@ -1082,6 +1110,7 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
       }
     }
   }
+  setBodyWorldPoses(std::move(worldPoses));
   for (const auto &deformable : writeBack.deformables) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(deformable.nodeId));
     if (!node)

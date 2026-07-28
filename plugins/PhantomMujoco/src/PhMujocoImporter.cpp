@@ -1467,7 +1467,11 @@ PhNode3d *importMujocoScene(const std::string &path,
       // balloons).
       auto material = std::make_shared<PhPhysicsMaterialResource>();
       material->setId("mjphysmat_" + std::to_string(g));
-      material->setFriction(static_cast<float>(model->geom_friction[3 * g]));
+      const int contactDimensions = model->geom_condim[g];
+      material->setFriction(
+          contactDimensions >= 3
+              ? static_cast<float>(model->geom_friction[3 * g])
+              : 0.0f);
       material->setTorsionalFriction(
           static_cast<float>(model->geom_friction[3 * g + 1]));
       material->setRollingFriction(
@@ -1489,7 +1493,7 @@ PhNode3d *importMujocoScene(const std::string &path,
           static_cast<float>(model->geom_solimp[mjNIMP * g + 3]));
       contact->setImpedancePower(
           static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
-      contact->setContactDimensions(model->geom_condim[g]);
+      contact->setContactDimensions(contactDimensions);
       contact->setContactGap(static_cast<float>(model->geom_gap[g]));
       material->setSettings(
           PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));

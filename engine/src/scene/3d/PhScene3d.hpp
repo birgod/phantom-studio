@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class PhNode3d;
@@ -119,6 +120,10 @@ public:
   // by writeback and by the runtime's fixed-timestep interpolation.
   void setBodyWorldPose(const std::string &nodeId,
                         const PhTransformf &worldPose);
+  // Apply a hierarchy of world poses parent-first. A single unordered physics
+  // result can contain both an articulated parent and its children.
+  void setBodyWorldPoses(
+      std::vector<std::pair<std::string, PhTransformf>> worldPoses);
 
 protected:
   void onSceneLoad() override;

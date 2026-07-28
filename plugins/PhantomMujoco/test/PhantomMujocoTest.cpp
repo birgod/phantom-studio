@@ -456,6 +456,101 @@ std::string writeJellyTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writePancakeTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <asset>
+    <texture name="texplane" type="2d" builtin="checker"
+             rgb1=".2 .3 .4" rgb2=".1 .15 .2" width="64" height="64"/>
+    <material name="matplane" texture="texplane" texrepeat="10 10"
+              texuniform="true"/>
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" material="matplane"
+          condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("pancake.xml", R"MJCF(
+<mujoco model="Pancake">
+  <include file="scene.xml"/>
+  <option timestep=".001" solver="CG" tolerance="1e-6"
+          integrator="implicitfast"/>
+  <default>
+    <default class="wall">
+      <geom type="plane" size=".5 .5 .05"/>
+    </default>
+  </default>
+  <worldbody>
+    <flexcomp type="disc" count="9 9 1" spacing=".1 .1 .1"
+              pos="0 0 .5" radius=".01" mass=".5"
+              name="plate" dim="2">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"/>
+      <edge equality="true" damping="10"/>
+      <elasticity poisson="0" thickness=".008" young="3e5"
+                  elastic2d="bend"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
+std::string writePinchTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <asset>
+    <texture name="texplane" type="2d" builtin="checker"
+             rgb1=".2 .3 .4" rgb2=".1 .15 .2" width="64" height="64"/>
+    <material name="matplane" texture="texplane" texrepeat="10 10"
+              texuniform="true"/>
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" material="matplane"
+          condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("pinch.xml", R"MJCF(
+<mujoco>
+  <include file="scene.xml"/>
+  <option timestep=".002"/>
+  <worldbody>
+    <body name="gripper" pos="0 0 .5">
+      <joint name="lift" type="slide" axis="0 0 1" damping="50"/>
+      <geom type="box" size=".2 .05 .02" rgba=".5 .5 .5 1"/>
+      <body name="left_finger" pos="-.1 0 -.1">
+        <joint name="left_slide" type="slide" axis="1 0 0" damping="10"/>
+        <geom type="box" size=".02 .1 .1" rgba=".8 .2 .2 1"/>
+      </body>
+      <body name="right_finger" pos=".1 0 -.1">
+        <joint name="right_slide" type="slide" axis="-1 0 0" damping="10"/>
+        <geom type="box" size=".02 .1 .1" rgba=".8 .2 .2 1"/>
+      </body>
+    </body>
+    <flexcomp name="cloth" type="grid" dim="2" count="9 9 1"
+              spacing=".05 .05 .05" pos="0 0 .1" radius=".01">
+      <edge equality="true"/>
+    </flexcomp>
+  </worldbody>
+  <equality>
+    <joint joint1="right_slide" joint2="left_slide"/>
+  </equality>
+  <tendon>
+    <fixed name="grasp">
+      <joint joint="right_slide" coef="1"/>
+      <joint joint="left_slide" coef="1"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <position name="lift" joint="lift" kp="600" dampratio="1"
+              ctrlrange="-1 1"/>
+    <position name="grasp" tendon="grasp" kp="200" dampratio="1"
+              ctrlrange="0 1"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
 std::string writeWeldedMannequinTestScene(const TempMjcfDirectory &source) {
   return source.write("mannequin.xml", R"MJCF(
 <mujoco model="Welded Mannequin">
@@ -3104,6 +3199,349 @@ TEST(PhantomMujocoImportTest, JoltKeepsImportedJellyFirmAndInsideWalls) {
 TEST(PhantomMujocoImportTest, BulletSettlesImportedJellyOnTheFloor) {
   PhBulletProvider provider;
   expectImportedJellySettlesOnFloor(provider, 0.68f);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, ImportsDiscFlexPancakeWithAuthoredMaterial) {
+  TempMjcfDirectory source;
+  const std::string path = writePancakeTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 81);
+  EXPECT_EQ(native->flex_edgenum[0], 208);
+  EXPECT_EQ(native->flex_elemnum[0], 128);
+  EXPECT_EQ(native->flex_edgeequality[0], 1);
+  EXPECT_NEAR(native->flex_edgedamping[0], 10.0, 1.0e-8);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &plate = snapshot.deformables[0];
+  EXPECT_EQ(plate.dimension, 2);
+  EXPECT_EQ(plate.dof, PhPhysicsDeformableDof::Vertex);
+  EXPECT_EQ(plate.vertices.size(), 81u);
+  EXPECT_EQ(plate.elements.size(), 384u);
+  EXPECT_NEAR(plate.mass, 0.5f, 1.0e-6f);
+  EXPECT_NEAR(plate.radius, 0.01f, 1.0e-6f);
+  EXPECT_TRUE(plate.edgeEquality);
+  EXPECT_NEAR(plate.edgeDamping, 10.0f, 1.0e-6f);
+  EXPECT_NEAR(plate.young, 3.0e5f, 1.0f);
+  EXPECT_NEAR(plate.poisson, 0.0f, 1.0e-6f);
+  EXPECT_NEAR(plate.thickness, 0.008f, 1.0e-6f);
+  EXPECT_EQ(plate.elastic2d, PhPhysicsDeformableElastic2d::Bend);
+
+  auto *ground = findDescendant(root, "ground");
+  ASSERT_NE(ground, nullptr);
+  auto *renderer = ground->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(material, nullptr);
+  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+
+  auto *groundCollider = ground->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(groundCollider, nullptr);
+  const auto collider =
+      std::ranges::find_if(snapshot.colliders, [&](const auto &value) {
+        return value.colliderId == groundCollider->getId();
+      });
+  ASSERT_NE(collider, snapshot.colliders.end());
+  const auto physicsMaterial =
+      std::ranges::find_if(snapshot.materials, [&](const auto &value) {
+        return value.materialId == collider->materialId;
+      });
+  ASSERT_NE(physicsMaterial, snapshot.materials.end());
+  EXPECT_FLOAT_EQ(physicsMaterial->friction, 0.0f)
+      << "condim=1 exposes only the normal contact dimension";
+}
+
+struct DeformableBounds {
+  PhVector3f minimum;
+  PhVector3f maximum;
+  PhVector3f center;
+};
+
+DeformableBounds
+deformableBounds(const PhPhysicsDeformableWriteBack &deformable) {
+  DeformableBounds bounds{{std::numeric_limits<float>::max(),
+                           std::numeric_limits<float>::max(),
+                           std::numeric_limits<float>::max()},
+                          {std::numeric_limits<float>::lowest(),
+                           std::numeric_limits<float>::lowest(),
+                           std::numeric_limits<float>::lowest()},
+                          PhVector3f::Zero()};
+  for (const auto &vertex : deformable.worldVertices) {
+    for (int axis = 0; axis < 3; ++axis) {
+      bounds.minimum[axis] = std::min(bounds.minimum[axis], vertex[axis]);
+      bounds.maximum[axis] = std::max(bounds.maximum[axis], vertex[axis]);
+    }
+    bounds.center += vertex;
+  }
+  bounds.center /= static_cast<float>(deformable.worldVertices.size());
+  return bounds;
+}
+
+template <class Provider>
+void expectImportedPancakeFallsAndSettles(Provider &provider) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writePancakeTestScene(source)));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(), 81u);
+  const DeformableBounds initialBounds =
+      deformableBounds(initial.deformables[0]);
+
+  for (int i = 0; i < 12; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack falling;
+  physics->writeBack(falling);
+  ASSERT_EQ(falling.deformables.size(), 1u);
+  const DeformableBounds fallingBounds =
+      deformableBounds(falling.deformables[0]);
+  constexpr float elapsed = 0.2f;
+  const float expectedFallingY =
+      initialBounds.center.y() +
+      0.5f * snapshot.world.gravity.y() * elapsed * elapsed;
+  EXPECT_NEAR(fallingBounds.center.y(), expectedFallingY, 0.025f)
+      << "edge damping must not damp the plate's center-of-mass motion";
+  EXPECT_LT((fallingBounds.center - initialBounds.center)
+                .cwiseProduct({1.0f, 0.0f, 1.0f})
+                .norm(),
+            0.005f);
+
+  for (int i = 12; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack settled;
+  physics->writeBack(settled);
+  ASSERT_EQ(settled.deformables.size(), 1u);
+  ASSERT_EQ(settled.deformables[0].worldVertices.size(), 81u)
+      << "backends must retain the source MuJoCo topology";
+  const DeformableBounds bounds = deformableBounds(settled.deformables[0]);
+  const PhVector3f span = bounds.maximum - bounds.minimum;
+  for (const auto &vertex : settled.deformables[0].worldVertices)
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(vertex[axis]));
+  EXPECT_GE(bounds.minimum.y(), -0.005f);
+  EXPECT_LT(bounds.minimum.y(), 0.03f);
+  EXPECT_GT(span.x(), 0.27f);
+  EXPECT_LT(span.x(), 0.38f);
+  EXPECT_GT(span.z(), 0.27f);
+  EXPECT_LT(span.z(), 0.38f);
+  EXPECT_LT(span.y(), 0.08f);
+  EXPECT_LT(std::hypot(bounds.center.x(), bounds.center.z()), 0.03f);
+}
+
+TEST(PhantomMujocoImportTest, MujocoDropsImportedPancake) {
+  PhMujocoProvider provider;
+  expectImportedPancakeFallsAndSettles(provider);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltDropsImportedPancake) {
+  PhJoltProvider provider;
+  expectImportedPancakeFallsAndSettles(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletDropsImportedPancake) {
+  PhBulletProvider provider;
+  expectImportedPancakeFallsAndSettles(provider);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, ImportsOfficialPinchGripperAndCloth) {
+  TempMjcfDirectory source;
+  const std::string path = writePinchTestScene(source);
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 81);
+  EXPECT_EQ(native->flex_edgenum[0], 208);
+  EXPECT_EQ(native->flex_elemnum[0], 128);
+  EXPECT_EQ(native->flex_edgeequality[0], 1);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.deformables[0].vertices.size(), 81u);
+  EXPECT_EQ(snapshot.deformables[0].elements.size(), 384u);
+  EXPECT_EQ(snapshot.deformables[0].dimension, 2);
+  EXPECT_TRUE(snapshot.deformables[0].edgeEquality);
+  EXPECT_EQ(snapshot.bodies.size(), 4u)
+      << "generated Flex vertex bodies must not enter the portable scene";
+  EXPECT_EQ(snapshot.joints.size(), 3u);
+  EXPECT_EQ(snapshot.jointCouplings.size(), 1u);
+  ASSERT_EQ(snapshot.tendons.size(), 1u);
+  EXPECT_EQ(snapshot.tendons[0].jointTerms.size(), 2u);
+  ASSERT_EQ(snapshot.actuators.size(), 2u);
+  EXPECT_EQ(std::ranges::count_if(snapshot.actuators,
+                                  [](const auto &actuator) {
+                                    return actuator.target ==
+                                           PhPhysicsActuatorTarget::Joint;
+                                  }),
+            1);
+  EXPECT_EQ(std::ranges::count_if(snapshot.actuators,
+                                  [](const auto &actuator) {
+                                    return actuator.target ==
+                                           PhPhysicsActuatorTarget::Tendon;
+                                  }),
+            1);
+
+  auto *ground = findDescendant(root, "ground");
+  ASSERT_NE(ground, nullptr);
+  auto *renderer = ground->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(material, nullptr);
+  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+}
+
+template <class Provider>
+void expectImportedPinchSimulates(Provider &provider, bool expectLiftedStrip) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  auto *root = importMujocoScene(writePinchTestScene(source));
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *gripperNode = findDescendant(root, "gripper");
+  auto *leftNode = findDescendant(root, "left_finger");
+  auto *rightNode = findDescendant(root, "right_finger");
+  ASSERT_NE(gripperNode, nullptr);
+  ASSERT_NE(leftNode, nullptr);
+  ASSERT_NE(rightNode, nullptr);
+  auto *gripper = gripperNode->getComponent<PhRigidBodyComponent3d>();
+  auto *left = leftNode->getComponent<PhRigidBodyComponent3d>();
+  auto *right = rightNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(gripper, nullptr);
+  ASSERT_NE(left, nullptr);
+  ASSERT_NE(right, nullptr);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.actuators.size(), 2u);
+  const auto setControls = [](PhPhysicsSceneSnapshot &value, float lift,
+                              float grasp) {
+    for (auto &actuator : value.actuators)
+      actuator.control =
+          actuator.target == PhPhysicsActuatorTarget::Tendon ? grasp : lift;
+  };
+  setControls(snapshot, -0.25f, 0.0f);
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack lowered;
+  physics->writeBack(lowered);
+  const auto *loweredGripper = findBody(lowered, gripper->getId());
+  ASSERT_NE(loweredGripper, nullptr);
+  EXPECT_GT(loweredGripper->worldTransform.position().y(), 0.1f);
+  EXPECT_LT(loweredGripper->worldTransform.position().y(), 0.35f);
+
+  setControls(snapshot, -0.25f, 0.12f);
+  physics->syncFromScene(snapshot);
+  for (int i = 0; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack closed;
+  physics->writeBack(closed);
+  const auto *closedLeft = findBody(closed, left->getId());
+  const auto *closedRight = findBody(closed, right->getId());
+  ASSERT_NE(closedLeft, nullptr);
+  ASSERT_NE(closedRight, nullptr);
+  const float closedSeparation = closedRight->worldTransform.position().x() -
+                                 closedLeft->worldTransform.position().x();
+  EXPECT_GT(closedSeparation, 0.03f);
+  EXPECT_LT(closedSeparation, 0.16f);
+  EXPECT_NEAR(closedRight->worldTransform.position().x(),
+              -closedLeft->worldTransform.position().x(), 0.02f);
+  scene.applyPhysicsWriteBack(closed);
+  EXPECT_TRUE(PhTransformf(leftNode->getWorldMatrix())
+                  .position()
+                  .isApprox(closedLeft->worldTransform.position(), 1.0e-4f));
+  EXPECT_TRUE(PhTransformf(rightNode->getWorldMatrix())
+                  .position()
+                  .isApprox(closedRight->worldTransform.position(), 1.0e-4f));
+  const auto *closedCloth =
+      findDeformable(closed, snapshot.deformables[0].deformableId);
+  ASSERT_NE(closedCloth, nullptr);
+  ASSERT_EQ(closedCloth->worldVertices.size(), 81u);
+  const DeformableBounds closedBounds = deformableBounds(*closedCloth);
+  EXPECT_LT(closedBounds.maximum.y(), 0.15f)
+      << "the closing fingers must not launch the cloth";
+
+  setControls(snapshot, 0.15f, 0.12f);
+  physics->syncFromScene(snapshot);
+  for (int i = 0; i < 180; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack lifted;
+  physics->writeBack(lifted);
+  const auto *liftedGripper = findBody(lifted, gripper->getId());
+  const auto *liftedCloth =
+      findDeformable(lifted, snapshot.deformables[0].deformableId);
+  ASSERT_NE(liftedGripper, nullptr);
+  ASSERT_NE(liftedCloth, nullptr);
+  ASSERT_EQ(liftedCloth->worldVertices.size(), 81u);
+  EXPECT_GT(liftedGripper->worldTransform.position().y(),
+            loweredGripper->worldTransform.position().y() + 0.15f);
+  const DeformableBounds liftedBounds = deformableBounds(*liftedCloth);
+  for (const auto &vertex : liftedCloth->worldVertices)
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(vertex[axis]));
+  EXPECT_GE(liftedBounds.minimum.y(), -0.01f);
+  EXPECT_LT(liftedBounds.maximum.y(), 0.15f);
+  if (expectLiftedStrip)
+    EXPECT_GT(liftedBounds.maximum.y(), closedBounds.maximum.y() + 0.005f)
+        << "the native pinched strip should follow the lifting fingers";
+  EXPECT_LT(liftedBounds.center.y(), 0.1f)
+      << "the ungripped cloth should remain near the floor";
+}
+
+TEST(PhantomMujocoImportTest, MujocoPinchesImportedCloth) {
+  PhMujocoProvider provider;
+  expectImportedPinchSimulates(provider, true);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltPinchesImportedCloth) {
+  PhJoltProvider provider;
+  expectImportedPinchSimulates(provider, false);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletPinchesImportedCloth) {
+  PhBulletProvider provider;
+  expectImportedPinchSimulates(provider, false);
 }
 #endif
 

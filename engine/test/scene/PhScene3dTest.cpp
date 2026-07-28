@@ -1103,6 +1103,45 @@ TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
   }
 }
 
+TEST(PhScene3dTest, PhysicsWriteBackAppliesArticulatedBodiesParentFirst) {
+  PhScene3d scene;
+  auto *gripper = scene.createNode("Gripper");
+  gripper->setId("gripper");
+  gripper->transform().setPosition({0.0f, 0.5f, 0.0f});
+  auto *right = gripper->createChild("RightFinger");
+  right->setId("right");
+  right->transform().setPosition({0.1f, -0.1f, 0.0f});
+  auto *left = gripper->createChild("LeftFinger");
+  left->setId("left");
+  left->transform().setPosition({-0.1f, -0.1f, 0.0f});
+
+  const auto worldUpdate = [](const char *nodeId, const PhVector3f &position) {
+    PhPhysicsBodyWriteBack body;
+    body.nodeId = nodeId;
+    body.hasTransform = true;
+    body.transformIsWorld = true;
+    body.worldTransform.setPosition(position);
+    return body;
+  };
+
+  PhPhysicsWriteBack writeBack;
+  // Backends publish from hash maps, so a child can precede its parent.
+  writeBack.bodies.push_back(worldUpdate("right", {0.1f, 0.1f, 0.0f}));
+  writeBack.bodies.push_back(worldUpdate("gripper", {0.0f, 0.2f, 0.0f}));
+  writeBack.bodies.push_back(worldUpdate("left", {-0.1f, 0.1f, 0.0f}));
+  scene.applyPhysicsWriteBack(writeBack);
+
+  EXPECT_TRUE(PhTransformf(gripper->getWorldMatrix())
+                  .position()
+                  .isApprox({0.0f, 0.2f, 0.0f}, 1.0e-5f));
+  EXPECT_TRUE(PhTransformf(right->getWorldMatrix())
+                  .position()
+                  .isApprox({0.1f, 0.1f, 0.0f}, 1.0e-5f));
+  EXPECT_TRUE(PhTransformf(left->getWorldMatrix())
+                  .position()
+                  .isApprox({-0.1f, 0.1f, 0.0f}, 1.0e-5f));
+}
+
 TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
   auto node = std::make_unique<PhNode3d>("MeshNode");
   // A mesh component declares the renderer as a companion, so creating it

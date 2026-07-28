@@ -16,6 +16,7 @@
 #include <sstream>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -208,8 +209,6 @@ struct PhBulletWorld::Impl {
     btTransform previousWorldTransform = btTransform::getIdentity();
     btVector3 halfExtents{0, 0, 0};
     btScalar margin = 0;
-    int sweepAxis = -1;
-    btScalar sweepSign = 0;
   };
 
   struct PlaneColliderRecord {
@@ -598,7 +597,7 @@ struct PhBulletWorld::Impl {
       std::unique_ptr<btSoftBody> body;
       std::vector<DeformableRecord::VolumeConstraint> volumeConstraints;
       const btScalar minimumVolumeRatio =
-          compactVolumetricBlock ? btScalar(0.5) : btScalar(0.2);
+          compactVolumetricBlock ? btScalar(0.5) : btScalar(0.25);
       if (deformable.dimension == 2) {
         std::vector<btScalar> vertices;
         vertices.reserve(points.size() * 3);
@@ -1403,58 +1402,28 @@ struct PhBulletWorld::Impl {
             int axis = -1;
             btScalar sign = 0;
             btScalar entryTime = btScalar(-1);
-            const btVector3 boxMotion =
-                boxWorld.getBasis().transpose() *
-                (boxWorld.getOrigin() - box.previousWorldTransform.getOrigin());
-            if (boxMotion.length2() > btScalar(1e-16)) {
-              box.sweepAxis = 0;
-              for (int candidate = 1; candidate < 3; ++candidate)
-                if (btFabs(boxMotion[candidate]) >
-                    btFabs(boxMotion[box.sweepAxis]))
-                  box.sweepAxis = candidate;
-              box.sweepSign = boxMotion[box.sweepAxis] < btScalar(0)
-                                  ? btScalar(-1)
-                                  : btScalar(1);
-            }
-            if (box.sweepAxis >= 0) {
-              axis = box.sweepAxis;
-              sign = box.sweepSign;
-            } else {
-              for (int candidate = 0; candidate < 3; ++candidate) {
-                btScalar candidateTime = btScalar(-1);
-                btScalar candidateSign = 0;
-                if (previousLocal[candidate] < -expanded[candidate] &&
-                    relativeMotion[candidate] > SIMD_EPSILON) {
-                  candidateTime =
-                      (-expanded[candidate] - previousLocal[candidate]) /
-                      relativeMotion[candidate];
-                  candidateSign = btScalar(-1);
-                } else if (previousLocal[candidate] > expanded[candidate] &&
-                           relativeMotion[candidate] < -SIMD_EPSILON) {
-                  candidateTime =
-                      (expanded[candidate] - previousLocal[candidate]) /
-                      relativeMotion[candidate];
-                  candidateSign = btScalar(1);
-                }
-                if (candidateTime >= btScalar(0) &&
-                    candidateTime <= btScalar(1) && candidateTime > entryTime) {
-                  axis = candidate;
-                  sign = candidateSign;
-                  entryTime = candidateTime;
-                }
+            for (int candidate = 0; candidate < 3; ++candidate) {
+              btScalar candidateTime = btScalar(-1);
+              btScalar candidateSign = 0;
+              if (previousLocal[candidate] < -expanded[candidate] &&
+                  relativeMotion[candidate] > SIMD_EPSILON) {
+                candidateTime =
+                    (-expanded[candidate] - previousLocal[candidate]) /
+                    relativeMotion[candidate];
+                candidateSign = btScalar(-1);
+              } else if (previousLocal[candidate] > expanded[candidate] &&
+                         relativeMotion[candidate] < -SIMD_EPSILON) {
+                candidateTime =
+                    (expanded[candidate] - previousLocal[candidate]) /
+                    relativeMotion[candidate];
+                candidateSign = btScalar(1);
               }
-            }
-            if (axis < 0 && relativeMotion.length2() > SIMD_EPSILON) {
-              btScalar largestMotion = 0;
-              for (int candidate = 0; candidate < 3; ++candidate) {
-                const btScalar motion = btFabs(relativeMotion[candidate]);
-                if (motion > largestMotion) {
-                  largestMotion = motion;
-                  axis = candidate;
-                }
+              if (candidateTime >= btScalar(0) &&
+                  candidateTime <= btScalar(1) && candidateTime > entryTime) {
+                axis = candidate;
+                sign = candidateSign;
+                entryTime = candidateTime;
               }
-              sign = relativeMotion[axis] > btScalar(0) ? btScalar(-1)
-                                                        : btScalar(1);
             }
             if (axis < 0) {
               axis = 0;
@@ -1485,17 +1454,22 @@ struct PhBulletWorld::Impl {
             const btScalar relativeNormalVelocity =
                 (node.m_v - rigidVelocity).dot(normal);
             if (relativeNormalVelocity < btScalar(0)) {
+              const bool driven =
+                  deformableContactDrivenBodies.contains(&rigid);
               const btScalar rigidImpulseDenominator =
-                  rigid.body->computeImpulseDenominator(node.m_x, normal);
+                  driven
+                      ? btScalar(0)
+                      : rigid.body->computeImpulseDenominator(node.m_x, normal);
               const btScalar impulseDenominator =
                   rigidImpulseDenominator + node.m_im;
               if (impulseDenominator > SIMD_EPSILON) {
                 const btVector3 impulse =
                     normal * (-relativeNormalVelocity / impulseDenominator);
                 node.m_v += impulse * node.m_im;
-                rigid.body->applyImpulse(
-                    -impulse,
-                    node.m_x - rigid.body->getWorldTransform().getOrigin());
+                if (!driven)
+                  rigid.body->applyImpulse(
+                      -impulse,
+                      node.m_x - rigid.body->getWorldTransform().getOrigin());
               }
             }
             rigid.body->activate(true);
@@ -1974,6 +1948,7 @@ struct PhBulletWorld::Impl {
 
   void configureJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     jointActuators.clear();
+    deformableContactDrivenBodies.clear();
     for (const auto &actuator : snapshot.actuators) {
       float control = actuator.control;
       if (actuator.ctrlMin != actuator.ctrlMax)
@@ -2014,6 +1989,8 @@ struct PhBulletWorld::Impl {
           jointActuators.push_back({joint, actuator.type, jointTarget,
                                     btScalar(actuator.gain),
                                     btScalar(actuator.damping)});
+          if (joint->child)
+            deformableContactDrivenBodies.insert(joint->child);
         }
         continue;
       }
@@ -2025,6 +2002,8 @@ struct PhBulletWorld::Impl {
       jointActuators.push_back({&joint->second, actuator.type, target,
                                 btScalar(actuator.gain),
                                 btScalar(actuator.damping)});
+      if (joint->second.child)
+        deformableContactDrivenBodies.insert(joint->second.child);
     }
   }
 
@@ -2381,6 +2360,7 @@ struct PhBulletWorld::Impl {
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByBodyId;
+  std::unordered_set<const BodyRecord *> deformableContactDrivenBodies;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::string topology;
   bool denseVolumetricDeformable = false;

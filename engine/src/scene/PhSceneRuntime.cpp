@@ -721,6 +721,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       const uint64_t now = SDL_GetPerformanceCounter();
       const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());
+      std::vector<std::pair<std::string, PhTransformf>> presentationPoses;
+      presentationPoses.reserve(_impl->bodyInterp.size());
       for (auto &[nodeId, interp] : _impl->bodyInterp) {
         if (!interp.hasPrev)
           continue;
@@ -740,9 +742,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
                                  interval,
                              0.0, 1.0)
                 : 1.0;
-        scene3d->setBodyWorldPose(
+        presentationPoses.emplace_back(
             nodeId, interp.prev.lerp(interp.curr, static_cast<float>(alpha)));
       }
+      scene3d->setBodyWorldPoses(std::move(presentationPoses));
     }
   }
 
