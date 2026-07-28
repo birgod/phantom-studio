@@ -28,6 +28,7 @@
 #include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
 
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -52,6 +53,96 @@ struct AuthoredFlexSettings {
   float damping = 0.0f;
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
 };
+
+struct CompoundMassProperties {
+  int memberCount = 0;
+  float mass = 0.0f;
+  PhVector3f centerOfMass = PhVector3f::Zero();
+  PhVector3f inertiaDiagonal = PhVector3f::Zero();
+  PhQuaternionf inertiaRotation = PhQuaternionf::Identity();
+  float gravityScale = 1.0f;
+};
+
+Eigen::Matrix3d mujocoRotation(const mjtNum *matrix) {
+  return Eigen::Map<const Eigen::Matrix<mjtNum, 3, 3, Eigen::RowMajor>>(matrix)
+      .template cast<double>();
+}
+
+CompoundMassProperties
+aggregateMassProperties(const mjModel *model, const mjData *data, int owner,
+                        const std::vector<int> &physicalOwner,
+                        const std::vector<bool> &generatedFlexBody) {
+  CompoundMassProperties result;
+  const Eigen::Matrix3d toPhantom =
+      (Eigen::Matrix3d() << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0)
+          .finished();
+  const Eigen::Matrix3d ownerRotation = mujocoRotation(data->xmat + 9 * owner);
+  const Eigen::Vector3d ownerPosition(data->xpos[3 * owner],
+                                      data->xpos[3 * owner + 1],
+                                      data->xpos[3 * owner + 2]);
+
+  Eigen::Vector3d weightedCenter = Eigen::Vector3d::Zero();
+  double weightedGravityScale = 0.0;
+  std::vector<std::pair<int, Eigen::Vector3d>> members;
+  for (int body = 1; body < model->nbody; ++body) {
+    if (physicalOwner[static_cast<size_t>(body)] != owner ||
+        generatedFlexBody[static_cast<size_t>(body)] ||
+        model->body_mass[body] <= 0.0)
+      continue;
+    const Eigen::Vector3d inertialPosition(data->xipos[3 * body],
+                                           data->xipos[3 * body + 1],
+                                           data->xipos[3 * body + 2]);
+    const Eigen::Vector3d localCenter = toPhantom * ownerRotation.transpose() *
+                                        (inertialPosition - ownerPosition);
+    const double mass = model->body_mass[body];
+    ++result.memberCount;
+    result.mass += static_cast<float>(mass);
+    weightedCenter += mass * localCenter;
+    const double gravcomp =
+        model->body_gravcomp ? model->body_gravcomp[body] : 0.0;
+    weightedGravityScale += mass * (1.0 - gravcomp);
+    members.emplace_back(body, localCenter);
+  }
+  if (result.mass <= 0.0f)
+    return result;
+
+  const Eigen::Vector3d center = weightedCenter / result.mass;
+  result.centerOfMass = {static_cast<float>(center.x()),
+                         static_cast<float>(center.y()),
+                         static_cast<float>(center.z())};
+  result.gravityScale = static_cast<float>(weightedGravityScale / result.mass);
+
+  Eigen::Matrix3d inertia = Eigen::Matrix3d::Zero();
+  for (const auto &[body, localCenter] : members) {
+    const Eigen::Matrix3d inertialRotation =
+        mujocoRotation(data->ximat + 9 * body);
+    const Eigen::Matrix3d relativeRotation =
+        toPhantom * ownerRotation.transpose() * inertialRotation *
+        toPhantom.transpose();
+    const Eigen::Vector3d diagonal(model->body_inertia[3 * body],
+                                   model->body_inertia[3 * body + 2],
+                                   model->body_inertia[3 * body + 1]);
+    inertia +=
+        relativeRotation * diagonal.asDiagonal() * relativeRotation.transpose();
+    const Eigen::Vector3d offset = localCenter - center;
+    inertia += model->body_mass[body] *
+               (offset.squaredNorm() * Eigen::Matrix3d::Identity() -
+                offset * offset.transpose());
+  }
+
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(inertia);
+  if (solver.info() != Eigen::Success)
+    return result;
+  Eigen::Matrix3d axes = solver.eigenvectors();
+  if (axes.determinant() < 0.0)
+    axes.col(2) *= -1.0;
+  const Eigen::Vector3d eigenvalues = solver.eigenvalues().cwiseMax(1.0e-9);
+  result.inertiaDiagonal = {static_cast<float>(eigenvalues.x()),
+                            static_cast<float>(eigenvalues.y()),
+                            static_cast<float>(eigenvalues.z())};
+  result.inertiaRotation = PhQuaternionf(PhMatrix3f(axes.cast<float>()));
+  return result;
+}
 
 PhPhysicsDeformableElastic2d elastic2dFromName(const std::string &name) {
   if (name == "bend")
@@ -945,6 +1036,16 @@ PhNode3d *importMujocoScene(const std::string &path,
   std::vector<PhNode3d *> bodyNodes(static_cast<size_t>(model->nbody), nullptr);
   std::vector<PhRigidBodyComponent3d *> bodyRigid(
       static_cast<size_t>(model->nbody), nullptr);
+  std::vector<int> physicalOwner(static_cast<size_t>(model->nbody), 0);
+  for (int i = 1; i < model->nbody; ++i) {
+    const bool ownsBody =
+        !generatedFlexBody[static_cast<size_t>(i)] &&
+        (model->body_parentid[i] == 0 || model->body_mocapid[i] >= 0 ||
+         model->body_dofnum[i] > 0);
+    physicalOwner[static_cast<size_t>(i)] =
+        ownsBody ? i
+                 : physicalOwner[static_cast<size_t>(model->body_parentid[i])];
+  }
 
   for (int i = 0; i < model->nbody; ++i) {
     if (generatedFlexBody[static_cast<size_t>(i)]) {
@@ -981,6 +1082,12 @@ PhNode3d *importMujocoScene(const std::string &path,
     node->setId("mjbody_" + std::to_string(i));
     bodyNodes[static_cast<size_t>(i)] = node;
 
+    if (i != 0 && physicalOwner[static_cast<size_t>(i)] != i) {
+      bodyRigid[static_cast<size_t>(i)] =
+          bodyRigid[static_cast<size_t>(physicalOwner[static_cast<size_t>(i)])];
+      continue;
+    }
+
     auto body = std::make_shared<PhRigidBodyComponent3d>();
     // Mocap bodies are authored kinematic targets. Other bodies with degrees
     // of freedom are dynamic; welded/world bodies are static.
@@ -989,20 +1096,30 @@ PhNode3d *importMujocoScene(const std::string &path,
     body->setMotionType(kinematic ? PhPhysicsBodyMotion::Kinematic
                                   : (dynamic ? PhPhysicsBodyMotion::Dynamic
                                              : PhPhysicsBodyMotion::Static));
-    body->setMass(std::max(static_cast<float>(model->body_mass[i]), 0.0001f));
-    // The compiled model always carries a mass frame, whether it was authored
-    // as <inertial> or derived from the geoms. Carrying it keeps a model whose
-    // dynamics were tuned by hand behaving as tuned.
-    body->setCenterOfMass(toPhantom(model->body_ipos + 3 * i));
-    const auto *inertia = model->body_inertia + 3 * i;
-    body->setInertiaDiagonal(toPhantomExtents(static_cast<float>(inertia[0]),
-                                              static_cast<float>(inertia[1]),
-                                              static_cast<float>(inertia[2])));
-    body->setInertiaRotation(toPhantomRotation(model->body_iquat + 4 * i));
+    const CompoundMassProperties massProperties = aggregateMassProperties(
+        model, data, i, physicalOwner, generatedFlexBody);
+    if (massProperties.memberCount > 1) {
+      body->setMass(massProperties.mass);
+      body->setCenterOfMass(massProperties.centerOfMass);
+      body->setInertiaDiagonal(massProperties.inertiaDiagonal);
+      body->setInertiaRotation(massProperties.inertiaRotation);
+    } else {
+      body->setMass(std::max(static_cast<float>(model->body_mass[i]), 0.0001f));
+      // The compiled model always carries a mass frame, whether it was authored
+      // or derived from geoms.
+      body->setCenterOfMass(toPhantom(model->body_ipos + 3 * i));
+      const auto *inertia = model->body_inertia + 3 * i;
+      body->setInertiaDiagonal(toPhantomExtents(
+          static_cast<float>(inertia[0]), static_cast<float>(inertia[1]),
+          static_cast<float>(inertia[2])));
+      body->setInertiaRotation(toPhantomRotation(model->body_iquat + 4 * i));
+    }
     // MuJoCo gravcomp applies an upward force of gravcomp*m*g; the engine
     // models this as a gravity scale (net gravity factor = 1 - gravcomp).
     // gravcomp>1 (e.g. a helium balloon at 7.2) makes the body rise.
-    if (model->body_gravcomp)
+    if (massProperties.memberCount > 1)
+      body->setGravityScale(massProperties.gravityScale);
+    else if (model->body_gravcomp)
       body->setGravityScale(1.0f - static_cast<float>(model->body_gravcomp[i]));
     // Preserve the first authored geom's fluid coefficients on the owning body
     // together with the model's ambient medium.
@@ -1215,14 +1332,21 @@ PhNode3d *importMujocoScene(const std::string &path,
         break;
       }
       const int site = model->wrap_objid[wrapBase + w];
-      auto *body = bodyRigid[static_cast<size_t>(model->site_bodyid[site])];
+      const int siteBody = model->site_bodyid[site];
+      const int owner = physicalOwner[static_cast<size_t>(siteBody)];
+      auto *body = bodyRigid[static_cast<size_t>(owner)];
       if (!body) {
         importable = false;
         break;
       }
       PhPhysicsTendonAttachment attachment;
       attachment.bodyId = body->getId();
-      attachment.localAnchor = toPhantom(model->site_pos + 3 * site);
+      const PhVector3f worldAnchor = toPhantom(data->site_xpos + 3 * site);
+      const PhVector4f localAnchor(
+          bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
+          PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(), 1.0f));
+      attachment.localAnchor = {localAnchor.x(), localAnchor.y(),
+                                localAnchor.z()};
       attachment.pulleyDivisor = pendingDivisor;
       pendingDivisor = 0.0f;
       attachments.push_back(std::move(attachment));
@@ -1462,7 +1586,8 @@ PhNode3d *importMujocoScene(const std::string &path,
         return;
       }
       auto *targetBody = bodyRigid[static_cast<size_t>(targetBodyId)];
-      auto *targetNode = bodyNodes[static_cast<size_t>(targetBodyId)];
+      auto *targetNode = bodyNodes[static_cast<size_t>(
+          physicalOwner[static_cast<size_t>(targetBodyId)])];
       if (!targetBody || !targetNode) {
         fixedVertices.push_back(vertex);
         return;

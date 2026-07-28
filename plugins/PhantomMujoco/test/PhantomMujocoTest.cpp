@@ -456,6 +456,51 @@ std::string writeJellyTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeWeldedMannequinTestScene(const TempMjcfDirectory &source) {
+  return source.write("mannequin.xml", R"MJCF(
+<mujoco model="Welded Mannequin">
+  <option timestep=".005"/>
+  <asset>
+    <texture name="bodytex" type="cube" builtin="flat" width="32" height="32"
+             rgb1=".8 .6 .4" rgb2=".8 .6 .4"/>
+    <material name="bodymat" texture="bodytex" texuniform="true"
+              rgba=".8 .6 .4 1"/>
+  </asset>
+  <default>
+    <default class="body">
+      <geom type="capsule" size=".05" density="500" material="bodymat"/>
+    </default>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 .05"/>
+    <body name="torso" pos="0 0 1.25" childclass="body">
+      <freejoint name="root"/>
+      <geom name="torso_geom" fromto="0 -.08 0 0 .08 0" size=".08"/>
+      <body name="head" pos="0 0 .2">
+        <geom name="head_geom" type="sphere" size=".1"/>
+      </body>
+      <body name="pelvis" pos="0 0 -.25">
+        <geom name="pelvis_geom" fromto="0 -.1 0 0 .1 0" size=".08"/>
+        <body name="leg_left" pos="0 .08 -.05">
+          <geom name="leg_left_geom" fromto="0 0 0 0 0 -.55"/>
+        </body>
+        <body name="leg_right" pos="0 -.08 -.05">
+          <geom name="leg_right_geom" fromto="0 0 0 0 0 -.55"/>
+        </body>
+      </body>
+      <body name="arm_left" pos="0 .15 .05">
+        <geom name="arm_left_geom" fromto="0 0 0 0 .35 -.05" size=".04"/>
+      </body>
+      <body name="arm_right" pos="0 -.15 .05">
+        <geom name="arm_right_geom" fromto="0 0 0 0 -.35 -.05"
+              size=".04"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeMovingPinnedFlexTestScene(const TempMjcfDirectory &source) {
   return source.write("moving_pin.xml", R"MJCF(
 <mujoco model="moving pin">
@@ -3061,6 +3106,204 @@ TEST(PhantomMujocoImportTest, BulletSettlesImportedJellyOnTheFloor) {
   expectImportedJellySettlesOnFloor(provider, 0.68f);
 }
 #endif
+
+TEST(PhantomMujocoImportTest, WeldedMannequinImportsAsOneCompoundBody) {
+  TempMjcfDirectory source;
+  const std::string path = writeWeldedMannequinTestScene(source);
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+
+  float expectedMass = 0.0f;
+  for (int body = 1; body < native->nbody; ++body)
+    expectedMass += static_cast<float>(native->body_mass[body]);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.bodies.size(), 2u);
+
+  const auto dynamic = std::find_if(
+      snapshot.bodies.begin(), snapshot.bodies.end(), [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Dynamic;
+      });
+  ASSERT_NE(dynamic, snapshot.bodies.end());
+  EXPECT_NEAR(dynamic->mass, expectedMass, 1.0e-4f);
+  for (int axis = 0; axis < 3; ++axis)
+    EXPECT_GT(dynamic->inertiaDiagonal[axis], 0.0f);
+
+  size_t compoundColliderCount = 0;
+  for (const auto &collider : snapshot.colliders)
+    if (collider.bodyId == dynamic->bodyId)
+      ++compoundColliderCount;
+  EXPECT_EQ(compoundColliderCount, static_cast<size_t>(native->ngeom - 1));
+
+  auto *torso = findDescendant(root, "torso");
+  auto *head = findDescendant(root, "head");
+  auto *leg = findDescendant(root, "leg_left");
+  ASSERT_NE(torso, nullptr);
+  ASSERT_NE(head, nullptr);
+  ASSERT_NE(leg, nullptr);
+  EXPECT_NE(torso->getComponent<PhRigidBodyComponent3d>(), nullptr);
+  EXPECT_EQ(head->getComponent<PhRigidBodyComponent3d>(), nullptr);
+  EXPECT_EQ(leg->getComponent<PhRigidBodyComponent3d>(), nullptr);
+
+  auto *headGeom = findDescendant(root, "head_geom");
+  ASSERT_NE(headGeom, nullptr);
+  auto *renderer = headGeom->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(material, nullptr);
+  EXPECT_TRUE(material->getAlbedoMap().isValid());
+}
+
+TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
+  const char *path =
+      "/home/buresu/新しいフォルダ/NewProject/assets/flex/mannequin.xml";
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "official mannequin.xml not present";
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path, nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  float expectedMass = 0.0f;
+  for (int body = 1; body < native->nbody; ++body)
+    expectedMass += static_cast<float>(native->body_mass[body]);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.bodies.size(), 2u);
+
+  const auto dynamic = std::find_if(
+      snapshot.bodies.begin(), snapshot.bodies.end(), [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Dynamic;
+      });
+  ASSERT_NE(dynamic, snapshot.bodies.end());
+  EXPECT_NEAR(dynamic->mass, expectedMass, 1.0e-4f);
+  EXPECT_EQ(std::count_if(snapshot.colliders.begin(), snapshot.colliders.end(),
+                          [&](const auto &collider) {
+                            return collider.bodyId == dynamic->bodyId;
+                          }),
+            20);
+}
+
+template <typename Provider>
+void expectCompoundBodyFalls(Provider &provider,
+                             const PhPhysicsSceneSnapshot &snapshot) {
+  const auto dynamic = std::find_if(
+      snapshot.bodies.begin(), snapshot.bodies.end(), [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Dynamic;
+      });
+  ASSERT_NE(dynamic, snapshot.bodies.end());
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  const auto *initialBody = findBody(initial, dynamic->bodyId);
+  ASSERT_NE(initialBody, nullptr);
+  const PhVector3f initialPosition = initialBody->worldTransform.position();
+
+  for (int i = 0; i < 3; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack airborne;
+  physics->writeBack(airborne);
+  const auto *airborneBody = findBody(airborne, dynamic->bodyId);
+  ASSERT_NE(airborneBody, nullptr);
+  const PhVector3f airbornePosition = airborneBody->worldTransform.position();
+  EXPECT_NEAR(airbornePosition.y(), initialPosition.y() - 0.01226f, 0.008f);
+  EXPECT_LT((airbornePosition - initialPosition)
+                .cwiseProduct({1.0f, 0.0f, 1.0f})
+                .norm(),
+            0.02f);
+
+  for (int i = 0; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack settled;
+  physics->writeBack(settled);
+  const auto *settledBody = findBody(settled, dynamic->bodyId);
+  ASSERT_NE(settledBody, nullptr);
+  for (int axis = 0; axis < 3; ++axis)
+    EXPECT_TRUE(std::isfinite(settledBody->worldTransform.position()[axis]));
+  EXPECT_GT(settledBody->worldTransform.position().y(), 0.03f);
+}
+
+template <typename Provider>
+void expectWeldedMannequinFallsAsOneBody(Provider &provider) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeWeldedMannequinTestScene(source)));
+  expectCompoundBodyFalls(provider, scene.buildPhysicsSnapshot());
+}
+
+TEST(PhantomMujocoImportTest, MujocoDropsWeldedMannequinAsOneBody) {
+  PhMujocoProvider provider;
+  expectWeldedMannequinFallsAsOneBody(provider);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltDropsWeldedMannequinAsOneBody) {
+  PhJoltProvider provider;
+  expectWeldedMannequinFallsAsOneBody(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletDropsWeldedMannequinAsOneBody) {
+  PhBulletProvider provider;
+  expectWeldedMannequinFallsAsOneBody(provider);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, OfficialMannequinSimulatesOnAllProviders) {
+  const char *path =
+      "/home/buresu/新しいフォルダ/NewProject/assets/flex/mannequin.xml";
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "official mannequin.xml not present";
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  const auto simulate = [&](auto &provider) {
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    for (int i = 0; i < 120; ++i)
+      physics->step(1.0 / 60.0);
+    PhPhysicsWriteBack writeBack;
+    physics->writeBack(writeBack);
+    const auto dynamic = std::find_if(
+        snapshot.bodies.begin(), snapshot.bodies.end(), [](const auto &body) {
+          return body.motion == PhPhysicsBodyMotion::Dynamic;
+        });
+    ASSERT_NE(dynamic, snapshot.bodies.end());
+    const auto *body = findBody(writeBack, dynamic->bodyId);
+    ASSERT_NE(body, nullptr);
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(body->worldTransform.position()[axis]));
+    EXPECT_GT(body->worldTransform.position().y(), 0.03f);
+  };
+  PhMujocoProvider mujoco;
+  simulate(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  simulate(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  simulate(bullet);
+#endif
+}
 
 TEST(PhantomMujocoImportTest, ImportsAndSimulatesVolumetricFloppyGrid) {
   TempMjcfDirectory source;
