@@ -2034,9 +2034,6 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       bodyInterface.MoveKinematic(
           record.joltId, toJoltPosition(body.worldTransform.position()),
           toJolt(body.worldTransform.rotation()), 1.0f / 60.0f);
-      bodyInterface.SetLinearAndAngularVelocity(record.joltId,
-                                                toJolt(body.linearVelocity),
-                                                toJolt(body.angularVelocity));
     }
     bodyInterface.SetGravityFactor(record.joltId, body.gravityScale);
     JPH::BodyLockWrite lock(_impl->physics.GetBodyLockInterface(),

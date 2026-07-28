@@ -200,6 +200,7 @@ struct PhBulletWorld::Impl {
 
   struct CapsuleColliderRecord {
     btTransform localTransform = btTransform::getIdentity();
+    btTransform previousWorldTransform = btTransform::getIdentity();
     btScalar radius = 0;
     btScalar halfSegment = 0;
   };
@@ -1014,6 +1015,8 @@ struct PhBulletWorld::Impl {
       const btTransform transform = bodyOriginTransform(record);
       for (auto &sphere : record.sphereColliders)
         sphere.previousWorldCenter = transform * sphere.localCenter;
+      for (auto &capsule : record.capsuleColliders)
+        capsule.previousWorldTransform = transform * capsule.localTransform;
       for (auto &box : record.boxColliders)
         box.previousWorldTransform = transform * box.localTransform;
     }
@@ -1264,7 +1267,7 @@ struct PhBulletWorld::Impl {
     }
   }
 
-  void resolveCapsuleDeformableContacts() {
+  void resolveCapsuleDeformableContacts(btScalar timestep) {
     for (auto &[_, rigid] : bodiesById) {
       if (rigid.capsuleColliders.empty())
         continue;
@@ -1289,6 +1292,23 @@ struct PhBulletWorld::Impl {
           const btScalar segmentLength2 = segment.length2();
           const btScalar contactRadius =
               capsule.radius + deformable.collisionRadius;
+          // A few contact nodes may support the whole soft body.
+          int contactCount = 0;
+          for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+            const auto &node = softBody.m_nodes[i];
+            btScalar fraction = 0;
+            if (segmentLength2 > SIMD_EPSILON)
+              fraction = std::clamp((node.m_x - segmentStart).dot(segment) /
+                                        segmentLength2,
+                                    btScalar(0), btScalar(1));
+            const btVector3 closest = segmentStart + fraction * segment;
+            if ((node.m_x - closest).length2() < contactRadius * contactRadius)
+              ++contactCount;
+          }
+          const btScalar supportedMass =
+              contactCount > 0
+                  ? softBody.getTotalMass() / btScalar(contactCount)
+                  : btScalar(0);
 
           for (int i = 0; i < softBody.m_nodes.size(); ++i) {
             auto &node = softBody.m_nodes[i];
@@ -1304,6 +1324,7 @@ struct PhBulletWorld::Impl {
               continue;
 
             btScalar distance = btSqrt(distance2);
+            const btScalar penetration = contactRadius - distance;
             btVector3 normal;
             if (distance > SIMD_EPSILON) {
               normal = delta / distance;
@@ -1312,20 +1333,93 @@ struct PhBulletWorld::Impl {
                   (capsuleWorld.getBasis() * btVector3(1, 0, 0)).normalized();
               distance = 0;
             }
-            node.m_x += normal * (contactRadius - distance);
+            node.m_x += normal * penetration;
+            const btScalar friction = std::clamp(deformable.contactFriction *
+                                                     rigid.body->getFriction(),
+                                                 btScalar(0), btScalar(1));
+            // Prevent constraint corrections from creeping a stiff surface
+            // down a rounded obstacle.
+            if (friction > btScalar(0) &&
+                deformable.previousPositions.size() ==
+                    static_cast<size_t>(softBody.m_nodes.size())) {
+              const btVector3 previousAxis =
+                  (capsule.previousWorldTransform.getBasis() *
+                   btVector3(0, 1, 0))
+                      .normalized();
+              const btVector3 previousSegmentStart =
+                  capsule.previousWorldTransform.getOrigin() -
+                  previousAxis * capsule.halfSegment;
+              const btVector3 previousSegmentEnd =
+                  capsule.previousWorldTransform.getOrigin() +
+                  previousAxis * capsule.halfSegment;
+              const btVector3 previousSegment =
+                  previousSegmentEnd - previousSegmentStart;
+              const btScalar previousSegmentLength2 = previousSegment.length2();
+              const btVector3 previousPosition =
+                  deformable.previousPositions[static_cast<size_t>(i)];
+              btScalar previousFraction = 0;
+              if (previousSegmentLength2 > SIMD_EPSILON)
+                previousFraction =
+                    std::clamp((previousPosition - previousSegmentStart)
+                                       .dot(previousSegment) /
+                                   previousSegmentLength2,
+                               btScalar(0), btScalar(1));
+              const btVector3 previousClosest =
+                  previousSegmentStart + previousFraction * previousSegment;
+              const btVector3 relativeDisplacement =
+                  (node.m_x - closest) - (previousPosition - previousClosest);
+              const btVector3 tangentDisplacement =
+                  relativeDisplacement -
+                  normal * relativeDisplacement.dot(normal);
+              const btScalar tangentDistance = tangentDisplacement.length();
+              if (tangentDistance > SIMD_EPSILON) {
+                const btScalar correction =
+                    std::min(tangentDistance, friction * penetration);
+                node.m_x -=
+                    tangentDisplacement * (correction / tangentDistance);
+              }
+            }
             positionChanged = true;
 
             const btVector3 rigidVelocity = rigid.body->getVelocityInLocalPoint(
                 node.m_x - rigid.body->getWorldTransform().getOrigin());
+            const btVector3 relativeVelocity = node.m_v - rigidVelocity;
             const btScalar relativeNormalVelocity =
-                (node.m_v - rigidVelocity).dot(normal);
+                relativeVelocity.dot(normal);
+            btScalar normalImpulse = 0;
+            const btScalar normalDenominator =
+                node.m_im +
+                rigid.body->computeImpulseDenominator(node.m_x, normal);
             if (relativeNormalVelocity < btScalar(0)) {
-              const btScalar denominator =
-                  node.m_im +
-                  rigid.body->computeImpulseDenominator(node.m_x, normal);
-              if (denominator > SIMD_EPSILON) {
-                const btVector3 impulse =
-                    normal * (-relativeNormalVelocity / denominator);
+              if (normalDenominator > SIMD_EPSILON) {
+                normalImpulse = -relativeNormalVelocity / normalDenominator;
+                const btVector3 impulse = normal * normalImpulse;
+                node.m_v += impulse * node.m_im;
+                rigid.body->applyImpulse(
+                    -impulse,
+                    node.m_x - rigid.body->getWorldTransform().getOrigin());
+              }
+            }
+            const btVector3 tangent =
+                relativeVelocity - normal * relativeNormalVelocity;
+            const btScalar tangentSpeed = tangent.length();
+            if (tangentSpeed > SIMD_EPSILON) {
+              const btVector3 tangentDirection = tangent / tangentSpeed;
+              const btScalar tangentDenominator =
+                  node.m_im + rigid.body->computeImpulseDenominator(
+                                  node.m_x, tangentDirection);
+              if (tangentDenominator > SIMD_EPSILON) {
+                btScalar supportImpulse = 0;
+                if (supportedMass > btScalar(0)) {
+                  const btScalar normalAcceleration = std::max(
+                      btScalar(0), -toBullet(desc.gravity).dot(normal));
+                  supportImpulse =
+                      normalAcceleration * timestep * supportedMass;
+                }
+                const btScalar frictionImpulse =
+                    std::min(tangentSpeed / tangentDenominator,
+                             friction * (normalImpulse + supportImpulse));
+                const btVector3 impulse = -tangentDirection * frictionImpulse;
                 node.m_v += impulse * node.m_im;
                 rigid.body->applyImpulse(
                     -impulse,
@@ -1560,7 +1654,8 @@ struct PhBulletWorld::Impl {
           } else if (shapeIt->second.type == PhCollisionShapeType::Capsule) {
             const btScalar radius = positive(shapeIt->second.radius);
             record.capsuleColliders.push_back(
-                {toBullet(collider.localTransform), radius,
+                {toBullet(collider.localTransform), btTransform::getIdentity(),
+                 radius,
                  std::max(btScalar(0),
                           btScalar(shapeIt->second.height) * btScalar(0.5) -
                               radius)});
@@ -2425,7 +2520,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);
     _impl->resolveSphereDeformableContacts();
-    _impl->resolveCapsuleDeformableContacts();
+    _impl->resolveCapsuleDeformableContacts(timestep);
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching();
     _impl->enforceLocalDeformableVolumes(timestep);

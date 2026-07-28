@@ -232,6 +232,25 @@ TEST(PhantomJoltWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
 }
 
+TEST(PhantomJoltWorldTest, SyncsKinematicTransform) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].motion = PhPhysicsBodyMotion::Kinematic;
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+
+  snapshot.bodies[0].worldTransform.setPosition({3.0f, 4.0f, 5.0f});
+  world->syncFromScene(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_TRUE(
+      body->worldTransform.position().isApprox({3.0f, 4.0f, 5.0f}, 1.0e-4f));
+}
+
 TEST(PhantomJoltWorldTest, HonorsWorldAxisLocks) {
   PhJoltProvider provider;
   auto snapshot = makeFallingBoxSnapshot();

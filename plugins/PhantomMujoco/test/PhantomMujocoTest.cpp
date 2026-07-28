@@ -495,6 +495,41 @@ std::string writePancakeTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writePlateTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <asset>
+    <texture name="texplane" type="2d" builtin="checker"
+             rgb1=".2 .3 .4" rgb2=".1 .15 .2" width="64" height="64"/>
+    <material name="matplane" texture="texplane" texrepeat="10 10"
+              texuniform="true"/>
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" material="matplane"
+          condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("plate.xml", R"MJCF(
+<mujoco model="Plate">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" integrator="implicitfast"/>
+  <worldbody>
+    <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
+      <geom type="capsule" size=".1 .1" group="1"/>
+    </body>
+    <flexcomp type="grid" count="16 16 1" spacing=".05 .05 .05"
+              pos="0 0 1" radius=".001" mass="100" name="plate">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"/>
+      <edge equality="true" damping=".001"/>
+      <elasticity poisson="0" thickness=".01" young="3e7"
+                  elastic2d="bend"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writePinchTestScene(const TempMjcfDirectory &source) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
@@ -3366,6 +3401,179 @@ TEST(PhantomMujocoImportTest, JoltDropsImportedPancake) {
 TEST(PhantomMujocoImportTest, BulletDropsImportedPancake) {
   PhBulletProvider provider;
   expectImportedPancakeFallsAndSettles(provider);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, ImportsOfficialPlateAndMocapCapsule) {
+  TempMjcfDirectory source;
+  const std::string path = writePlateTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 256);
+  EXPECT_EQ(native->flex_edgenum[0], 705);
+  EXPECT_EQ(native->flex_elemnum[0], 450);
+  EXPECT_EQ(native->flex_edgeequality[0], 1);
+  EXPECT_NEAR(native->flex_edgedamping[0], 0.001, 1.0e-9);
+  EXPECT_EQ(native->nmocap, 1);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &plate = snapshot.deformables[0];
+  EXPECT_EQ(plate.dimension, 2);
+  EXPECT_EQ(plate.dof, PhPhysicsDeformableDof::Vertex);
+  EXPECT_EQ(plate.vertices.size(), 256u);
+  EXPECT_EQ(plate.elements.size(), 1350u);
+  EXPECT_NEAR(plate.mass, 100.0f, 1.0e-5f);
+  EXPECT_NEAR(plate.radius, 0.001f, 1.0e-7f);
+  EXPECT_TRUE(plate.edgeEquality);
+  EXPECT_NEAR(plate.edgeDamping, 0.001f, 1.0e-7f);
+  EXPECT_NEAR(plate.young, 3.0e7f, 1.0f);
+  EXPECT_NEAR(plate.poisson, 0.0f, 1.0e-6f);
+  EXPECT_NEAR(plate.thickness, 0.01f, 1.0e-6f);
+  EXPECT_EQ(plate.elastic2d, PhPhysicsDeformableElastic2d::Bend);
+
+  const auto mocap =
+      std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Kinematic;
+      });
+  ASSERT_NE(mocap, snapshot.bodies.end());
+  const auto capsuleCollider =
+      std::ranges::find_if(snapshot.colliders, [&](const auto &collider) {
+        return collider.bodyId == mocap->bodyId;
+      });
+  ASSERT_NE(capsuleCollider, snapshot.colliders.end());
+  const auto capsuleMaterial =
+      std::ranges::find_if(snapshot.materials, [&](const auto &material) {
+        return material.materialId == capsuleCollider->materialId;
+      });
+  ASSERT_NE(capsuleMaterial, snapshot.materials.end());
+  EXPECT_NEAR(plate.friction.x(), 1.0f, 1.0e-6f);
+  EXPECT_NEAR(capsuleMaterial->friction, 1.0f, 1.0e-6f);
+  const auto capsule =
+      std::ranges::find_if(snapshot.shapes, [&](const auto &shape) {
+        return shape.shapeId == capsuleCollider->shapeId;
+      });
+  ASSERT_NE(capsule, snapshot.shapes.end());
+  EXPECT_EQ(capsule->type, PhCollisionShapeType::Capsule);
+  EXPECT_NEAR(capsule->radius, 0.1f, 1.0e-6f);
+  EXPECT_NEAR(capsule->height, 0.4f, 1.0e-6f);
+
+  auto *ground = findDescendant(root, "ground");
+  ASSERT_NE(ground, nullptr);
+  auto *renderer = ground->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(material, nullptr);
+  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+}
+
+template <class Provider>
+void expectImportedPlateDrapesOverMocapCapsule(Provider &provider) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(writePlateTestScene(source)));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+
+  const auto mocap =
+      std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Kinematic;
+      });
+  ASSERT_NE(mocap, snapshot.bodies.end());
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(), 256u);
+  const DeformableBounds initialBounds =
+      deformableBounds(initial.deformables[0]);
+
+  for (int i = 0; i < 12; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack falling;
+  physics->writeBack(falling);
+  ASSERT_EQ(falling.deformables.size(), 1u);
+  const DeformableBounds fallingBounds =
+      deformableBounds(falling.deformables[0]);
+  constexpr float elapsed = 0.2f;
+  const float expectedFallingY =
+      initialBounds.center.y() +
+      0.5f * snapshot.world.gravity.y() * elapsed * elapsed;
+  EXPECT_NEAR(fallingBounds.center.y(), expectedFallingY, 0.025f)
+      << "internal damping must not slow the plate's center-of-mass fall";
+
+  for (int i = 12; i < 120; ++i)
+    physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack settled;
+  physics->writeBack(settled);
+  ASSERT_EQ(settled.deformables.size(), 1u);
+  ASSERT_EQ(settled.deformables[0].worldVertices.size(), 256u)
+      << "backends must retain the source MuJoCo topology";
+  const DeformableBounds bounds = deformableBounds(settled.deformables[0]);
+  const PhVector3f span = bounds.maximum - bounds.minimum;
+  for (const auto &vertex : settled.deformables[0].worldVertices)
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(vertex[axis]));
+  EXPECT_GE(bounds.minimum.y(), -0.01f);
+  EXPECT_LT(bounds.minimum.y(), 0.03f);
+  EXPECT_GT(bounds.maximum.y(), 0.12f)
+      << "the plate should remain draped over the capsule";
+  EXPECT_LT(bounds.maximum.y(), 0.3f);
+  EXPECT_GT(span.x(), 0.68f);
+  EXPECT_LT(span.x(), 0.85f);
+  EXPECT_GT(span.z(), 0.68f);
+  EXPECT_LT(span.z(), 0.85f);
+  EXPECT_LT(std::hypot(bounds.center.x(), bounds.center.z()), 0.12f);
+
+  auto moved = snapshot;
+  const auto movedMocap =
+      std::ranges::find_if(moved.bodies, [&](const auto &body) {
+        return body.bodyId == mocap->bodyId;
+      });
+  ASSERT_NE(movedMocap, moved.bodies.end());
+  const PhVector3f target =
+      movedMocap->worldTransform.position() + PhVector3f(0.1f, 0.0f, 0.0f);
+  movedMocap->worldTransform.setPosition(target);
+  physics->syncFromScene(moved);
+  physics->step(1.0 / 60.0);
+  PhPhysicsWriteBack movedWriteBack;
+  physics->writeBack(movedWriteBack);
+  const auto *movedBody = findBody(movedWriteBack, mocap->bodyId);
+  ASSERT_NE(movedBody, nullptr);
+  EXPECT_TRUE(movedBody->worldTransform.position().isApprox(target, 1.0e-4f));
+}
+
+TEST(PhantomMujocoImportTest, MujocoDrapesImportedPlateOverMocapCapsule) {
+  PhMujocoProvider provider;
+  expectImportedPlateDrapesOverMocapCapsule(provider);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltDrapesImportedPlateOverMocapCapsule) {
+  PhJoltProvider provider;
+  expectImportedPlateDrapesOverMocapCapsule(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletDrapesImportedPlateOverMocapCapsule) {
+  PhBulletProvider provider;
+  expectImportedPlateDrapesOverMocapCapsule(provider);
 }
 #endif
 
