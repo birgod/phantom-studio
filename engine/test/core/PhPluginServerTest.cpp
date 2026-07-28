@@ -1,3 +1,5 @@
+#include <PhPluginAbi.hpp>
+#include <PhPluginManifest.hpp>
 #include <PhPluginServer.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -6,6 +8,12 @@
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -23,8 +31,25 @@ fs::path testPath(const char *name) {
 // the only channel that survives the library boundary being exercised.
 class PluginLifecycle : public ::testing::Test {
 protected:
+  // Test name plus process id: enough to keep concurrent ctest processes, and
+  // repeated runs of the same binary, out of each other's temporary files.
+  static std::string uniqueName() {
+    const auto *info = ::testing::UnitTest::GetInstance()->current_test_info();
+    return std::string(info ? info->name() : "unknown") + "-" +
+           std::to_string(
+#ifdef _WIN32
+               _getpid()
+#else
+               getpid()
+#endif
+           );
+  }
+
   void SetUp() override {
-    _log = fs::temp_directory_path() / "phantom-plugin-lifecycle.log";
+    // Per test, not per binary: ctest runs these as concurrent processes, and a
+    // shared path would have them reading each other's events.
+    _log = fs::temp_directory_path() /
+           ("phantom-plugin-" + uniqueName() + ".log");
     std::error_code error;
     fs::remove(_log, error);
 #ifdef _WIN32
@@ -59,6 +84,53 @@ protected:
   }
 
   fs::path _log;
+};
+
+// Dependency resolution needs manifests the built bundles do not have, so these
+// tests write their own -- pointing [[library]].module at a real test module by
+// absolute path. Bundles are cheap; the code being exercised is the resolver,
+// not the loader.
+class PluginDependencies : public PluginLifecycle {
+protected:
+  void SetUp() override {
+    PluginLifecycle::SetUp();
+    _root = fs::temp_directory_path() / ("phantom-plugin-" + uniqueName());
+    std::error_code error;
+    fs::remove_all(_root, error);
+    fs::create_directories(_root);
+  }
+
+  void TearDown() override {
+    std::error_code error;
+    fs::remove_all(_root, error);
+    PluginLifecycle::TearDown();
+  }
+
+  // `module` is A, B or C: which built test plugin this bundle points at, and
+  // so what it does when it initializes.
+  void writeBundle(const std::string &id, const std::string &module,
+                   const std::vector<std::string> &extra) {
+    const fs::path bundle = _root / id;
+    fs::create_directories(bundle);
+
+    const fs::path real = fs::path(PH_TEST_PLUGIN_DIR) / ("Test" + module) /
+                          "bin" / PH_TEST_PLATFORM_TAG;
+    fs::path modulePath;
+    for (const auto &entry : fs::directory_iterator(real))
+      if (entry.path().filename().string().find("PhTestPlugin" + module) !=
+          std::string::npos)
+        modulePath = entry.path();
+
+    std::ofstream manifest(bundle / "plugin.toml");
+    manifest << "[plugin]\nid = \"" << id << "\"\nversion = \"1.0.0\"\napi = \""
+             << PH_PLUGIN_ABI_EPOCH << "\"\n";
+    for (const auto &piece : extra)
+      manifest << "\n" << piece;
+    manifest << "\n[[library]]\nplatform = \"" << PH_TEST_PLATFORM_TAG
+             << "\"\nmodule = \"" << modulePath.generic_string() << "\"\n";
+  }
+
+  fs::path _root;
 };
 
 } // namespace
@@ -114,6 +186,101 @@ TEST_F(PluginLifecycle, LoadingDoesNotInitialize) {
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
   EXPECT_EQ(server.loadedPluginCount(), 2u);
+  EXPECT_TRUE(events().empty());
+}
+
+// --- Dependency resolution -------------------------------------------------
+
+TEST(PhPluginVersionTest, RangesReadTheWayPeopleWriteThem) {
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.2.3", ""));
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.2.3", "1.0"));
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.2.3", ">=1.2, <2.0"));
+  EXPECT_FALSE(PhPluginManifest::satisfies("2.0.0", ">=1.2, <2.0"));
+  EXPECT_FALSE(PhPluginManifest::satisfies("0.9", ">=1.0"));
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.2", "==1.2.0"));
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.2.1", ">1.2"));
+  EXPECT_FALSE(PhPluginManifest::satisfies("1.2.0", ">1.2"));
+  // Components compare as numbers, not as text.
+  EXPECT_TRUE(PhPluginManifest::satisfies("1.10.0", ">1.9.0"));
+}
+
+TEST_F(PluginDependencies, MissingDependencyLeavesTheReason) {
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Nope\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+
+  const auto *info = server.pluginInfo("Alpha");
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->state, PhPluginState::Unresolved);
+  EXPECT_NE(info->statusMessage.find("Nope"), std::string::npos);
+  EXPECT_TRUE(events().empty());
+}
+
+TEST_F(PluginDependencies, OptionalDependencyDoesNotBlock) {
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Nope\"\noptional = true\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+  server.initializePlugins();
+
+  EXPECT_EQ(server.pluginInfo("Alpha")->state, PhPluginState::Active);
+}
+
+TEST_F(PluginDependencies, VersionRangeIsEnforced) {
+  writeBundle("Beta", "B", {});
+  writeBundle("Alpha", "A",
+              {"[[depends]]\nid = \"Beta\"\nversion = \">=2.0\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+
+  const auto *info = server.pluginInfo("Alpha");
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->state, PhPluginState::Unresolved);
+  EXPECT_NE(info->statusMessage.find("1.0.0"), std::string::npos);
+}
+
+// The order is observable: Alpha sorts first by name, but depends on Beta, so
+// Beta has to initialize first.
+TEST_F(PluginDependencies, DependenciesInitializeFirst) {
+  writeBundle("Beta", "B", {});
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+  server.initializePlugins();
+
+  // B's initialize() fails by design, so only the order it was tried in shows.
+  EXPECT_EQ(events(), (std::vector<std::string>{"B:init", "A:init"}));
+}
+
+// Teardown is the reverse: a plugin is never finalized while something that
+// depends on it is still running.
+TEST_F(PluginDependencies, DependentsFinalizeFirst) {
+  writeBundle("Beta", "A", {});
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+  server.initializePlugins();
+  server.finalizePlugins();
+
+  EXPECT_EQ(events(),
+            (std::vector<std::string>{"A:init", "A:init", "A:fini", "A:fini"}));
+}
+
+TEST_F(PluginDependencies, CycleIsReportedNotBrokenArbitrarily) {
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
+  writeBundle("Beta", "A", {"[[depends]]\nid = \"Alpha\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+
+  const auto *alpha = server.pluginInfo("Alpha");
+  ASSERT_NE(alpha, nullptr);
+  EXPECT_EQ(alpha->state, PhPluginState::Unresolved);
+  EXPECT_NE(alpha->statusMessage.find("cycle"), std::string::npos);
   EXPECT_TRUE(events().empty());
 }
 
@@ -179,15 +346,14 @@ TEST_F(PluginLifecycle, UnloadFinalizesAnInitializedPlugin) {
 }
 
 // Bundles are keyed by the id in their manifest, and a second bundle claiming a
-// loaded id is ignored rather than resolved by comparing versions.
+// discovered id is ignored rather than resolved by comparing versions.
 TEST_F(PluginLifecycle, PluginsAreIdentifiedByTheirManifest) {
   PhPluginServer server;
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
   EXPECT_TRUE(server.isLoaded("TestA"));
   EXPECT_TRUE(server.isLoaded("TestB"));
-  ASSERT_EQ(server.manifests().size(), 2u);
-  EXPECT_EQ(server.manifests()[0].id, "TestA");
+  ASSERT_EQ(server.plugins().size(), 3u);
 
   const auto *manifest = server.manifestOf("TestA");
   ASSERT_NE(manifest, nullptr);
@@ -196,6 +362,24 @@ TEST_F(PluginLifecycle, PluginsAreIdentifiedByTheirManifest) {
 
   server.loadBundle(server.bundleDir("TestA"));
   EXPECT_EQ(server.loadedPluginCount(), 2u);
+}
+
+// The plugin built against a different engine ABI. Refused with a reason, and
+// without disturbing the plugins around it.
+TEST_F(PluginLifecycle, IncompatiblePluginIsRefusedBeforeItRuns) {
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+  server.initializePlugins();
+
+  const auto *info = server.pluginInfo("TestC");
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->state, PhPluginState::Incompatible);
+  EXPECT_NE(info->statusMessage.find("API"), std::string::npos);
+  EXPECT_FALSE(server.isLoaded("TestC"));
+
+  // Nothing in it ran, and the others are unaffected.
+  EXPECT_EQ(count("C:init"), 0);
+  EXPECT_EQ(server.pluginInfo("TestA")->state, PhPluginState::Active);
 }
 
 // A directory that is not a bundle is not a plugin: discovery keys on

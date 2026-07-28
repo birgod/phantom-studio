@@ -125,7 +125,7 @@ ph_gtest_discover_tests(PhPluginServerTest)
 set(PH_TEST_PLUGIN_ROOT "${CMAKE_BINARY_DIR}/bin/test-plugins")
 ph_platform_tag(PH_TEST_PLATFORM_TAG)
 
-foreach(TEST_PLUGIN A B)
+foreach(TEST_PLUGIN A B C)
     set(TEST_TARGET PhTestPlugin${TEST_PLUGIN})
     set(TEST_BUNDLE "${PH_TEST_PLUGIN_ROOT}/Test${TEST_PLUGIN}")
 
@@ -154,9 +154,10 @@ module = \"bin/${PH_TEST_PLATFORM_TAG}/$<TARGET_FILE_NAME:${TEST_TARGET}>\"
 ")
 endforeach()
 
-add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB)
+add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB PhTestPluginC)
 target_compile_definitions(PhPluginServerTest PRIVATE
-    PH_TEST_PLUGIN_DIR="${PH_TEST_PLUGIN_ROOT}")
+    PH_TEST_PLUGIN_DIR="${PH_TEST_PLUGIN_ROOT}"
+    PH_TEST_PLATFORM_TAG="${PH_TEST_PLATFORM_TAG}")
 
 add_executable(PhProjectFileTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectFileTest.cpp)
 

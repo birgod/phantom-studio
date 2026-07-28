@@ -91,6 +91,10 @@ struct PhSettingsServer::Impl {
   };
 
   std::vector<Section> sections;
+  // PhEngine initializes this server by hand, before the plugins, because which
+  // plugins load is itself a setting. The regular subsystem pass then reaches
+  // it a second time; the guard makes that a no-op rather than a re-read.
+  bool initialized = false;
 
   // Entries read from a file that no registered section claims -- a plugin that
   // is not loaded in this build. Kept so saving does not delete the settings of
@@ -123,6 +127,10 @@ PhSettingsServer::~PhSettingsServer() {
 }
 
 bool PhSettingsServer::initialize() {
+  if (_impl->initialized)
+    return true;
+  _impl->initialized = true;
+
   g_activeServer = this;
   discoverSections();
   // User settings answer to no project, so they are in force before the
@@ -137,6 +145,7 @@ void PhSettingsServer::finalize() {
   _impl->callbacks.clear();
   _impl->preserved.clear();
   _impl->sections.clear();
+  _impl->initialized = false;
 }
 
 void PhSettingsServer::discoverSections() {

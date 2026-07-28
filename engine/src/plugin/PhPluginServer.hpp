@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhPluginManifest.hpp"
+#include "PhPluginTypes.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
@@ -10,26 +11,28 @@
 
 class PhPlugin;
 
-// Discovers plugin bundles and drives their lifecycle.
+// Discovers plugin bundles, resolves what can run, and drives their lifecycle.
 //
 // A plugin is a directory with a plugin.toml, not a bare shared object: the
 // manifest is readable without mapping anything, which is what lets platform
-// selection, dependencies and "why did this not load" be decided before any
-// plugin code runs. See PLUGIN_DESIGN.md.
+// selection, enablement, ABI and dependencies all be decided before a single
+// line of plugin code runs. See PLUGIN_DESIGN.md.
 //
-// Loading and initializing are two separate phases, and PhEngine runs them at
-// two different moments:
+//   discover  read every manifest under a search root. Nothing is mapped.
+//   resolve   settle each plugin's state and order the survivors by dependency
+//   load      map libraries in that order and construct the plugins
+//   init      call PhPlugin::initialize()
 //
-//   load    before any subsystem initializes. Only dlopen + createPlugin(),
-//           which is enough for the module's PH_REGISTRATION to run, so plugin
-//           types and settings sections exist while the servers start up.
-//   init    after every subsystem is initialized, so a plugin registering into
-//           one (a physics provider, a script language) always finds it ready.
+// PhEngine runs the first three before any subsystem initializes -- the
+// modules' PH_REGISTRATION has to have run so plugin types and settings
+// sections are in the registry while the servers start up -- and the fourth
+// after all of them are up, so a plugin registering into a server always finds
+// it ready. Teardown mirrors it: every plugin finalizes before the first
+// subsystem does, and the libraries stay mapped until the very end, because
+// plugin-owned objects must not outlive the code that defines them.
 //
-// Teardown mirrors it: every plugin finalizes before the first subsystem does,
-// and the libraries stay mapped until the very end -- plugin-owned objects must
-// not outlive the code that defines them. Both phases walk the plugins in load
-// order (finalize in reverse), which is where dependency ordering will plug in.
+// Nothing is ever dropped silently. A plugin that cannot run keeps its entry
+// with the reason, so the settings page can say why.
 class PH_API PhPluginServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
@@ -48,34 +51,50 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Phase A. Loads every bundle directly under `rootPath`, in id order. Called
-  // once per search root (shipped, user-installed, project-vendored).
+  // Reads the manifest of every bundle directly under `rootPath`. Call once per
+  // search root, in precedence order: the first root to claim an id keeps it,
+  // and the shadowed bundle is logged rather than resolved by comparing
+  // versions, which nobody could predict.
+  void discoverPlugins(const std::string &rootPath);
+
+  // Resolves states, orders by dependency, and maps every plugin that survives.
+  // Idempotent: a plugin already loaded is left alone.
+  void loadDiscoveredPlugins();
+
+  // discoverPlugins() + loadDiscoveredPlugins(), for a single-root caller.
   void loadPluginsFromDirectory(const std::string &rootPath);
 
-  // Phase A, one bundle: reads its manifest, maps the preloads named for this
-  // platform, then the plugin's own module. Does not initialize it.
+  // Discovers, resolves and loads one bundle by path. Used to install a plugin
+  // into a running editor.
   std::shared_ptr<PhPlugin> loadBundle(const std::string &bundleDir);
 
   // Finalizes the plugin (if it was initialized) and unmaps its libraries.
   void unloadPlugin(const std::string &id);
 
-  // Phase B. Initializes every loaded-but-uninitialized plugin, in load order.
-  // A plugin whose initialize() fails is left loaded but inert: its types are
-  // already in the registry and unmapping the library would dangle them.
+  // Initializes every loaded-but-uninitialized plugin, in dependency order. A
+  // plugin whose initialize() fails is left mapped but inert: its types are
+  // already in the registry and unmapping would leave them dangling.
   void initializePlugins();
 
-  // Finalizes every initialized plugin in reverse load order. Called before any
+  // Finalizes every initialized plugin in reverse order. Called before any
   // subsystem finalizes; safe to call more than once.
   void finalizePlugins();
 
   size_t loadedPluginCount() const;
   bool isLoaded(const std::string &id) const;
 
-  // Manifests of the loaded plugins, in load order. The read side every other
-  // consumer (settings page, licenses, [extensions.*]) goes through.
-  const std::vector<PhPluginManifest> &manifests() const;
+  // Every plugin discovered, whatever became of it, in load order. The read
+  // side the settings page, the licenses list and the MCP tools all go through.
+  const std::vector<PhPluginInfo> &plugins() const;
+  const PhPluginInfo *pluginInfo(const std::string &id) const;
+
+  // The manifest of a discovered plugin, or null.
   const PhPluginManifest *manifestOf(const std::string &id) const;
 
-  // Absolute path of a loaded plugin's bundle directory, or empty.
+  // Absolute path of a discovered plugin's bundle directory, or empty.
   std::string bundleDir(const std::string &id) const;
+
+  // Verbatim TOML of one [extensions.<name>] table of a plugin. The engine
+  // never reads these; PhantomPython reads "python", an ML plugin its own.
+  std::string extension(const std::string &id, const std::string &name) const;
 };

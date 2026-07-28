@@ -53,6 +53,10 @@ QVariantList PhSettingsModel::sections() const {
         std::string(phSettingsDomainName(PhSettingsServer::domainOf(type))));
     section["description"] =
         QString::fromStdString(type->metaString(PhMeta::Description));
+    // A section whose values a property grid cannot express names its own page
+    // (a plugin list, a live server status). Empty for almost all of them.
+    section["page"] =
+        QString::fromStdString(type->metaString(PhMeta::SettingsPage));
     out.append(section);
   }
   return out;

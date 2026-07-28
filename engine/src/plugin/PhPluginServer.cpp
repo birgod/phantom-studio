@@ -1,11 +1,15 @@
 #include "PhPluginServer.hpp"
+#include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhLog.hpp"
 #include "PhPlugin.hpp"
+#include "PhPluginSettings.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <vector>
 
 #ifdef PH_PLATFORM_WINDOWS
@@ -15,6 +19,7 @@
 namespace fs = std::filesystem;
 
 extern "C" {
+typedef const PhPluginAbi *(*PluginAbiFunc)();
 typedef PhPlugin *(*CreatePluginFunc)();
 typedef void (*DestroyPluginFunc)(PhPlugin *);
 }
@@ -35,51 +40,67 @@ void addLibrarySearchPath([[maybe_unused]] const fs::path &directory) {
 #endif
 }
 
+std::string describeDependency(const PhPluginDependency &dependency) {
+  std::string text = dependency.id;
+  if (!dependency.version.empty())
+    text += " " + dependency.version;
+  if (dependency.link)
+    text += " (linked)";
+  else if (dependency.optional)
+    text += " (optional)";
+  return text;
+}
+
 } // namespace
 
 struct PhPluginServer::Impl {
-  struct LoadedPlugin {
+  struct Plugin {
     PhPluginManifest manifest;
-    std::string bundleDir;
+    PhPluginInfo info;
     void *handle = nullptr;
     // Dependencies mapped before the module, in manifest order; released in
     // reverse.
     std::vector<void *> preloadHandles;
-    std::shared_ptr<PhPlugin> pluginInstance;
+    std::shared_ptr<PhPlugin> instance;
     bool initialized = false;
   };
 
-  // A vector, not a map: load order is the teardown order (reversed) and will
-  // become the dependency order, so it has to be stable and observable.
-  std::vector<LoadedPlugin> loadedPlugins;
-  // Kept in step with loadedPlugins so manifests() can hand back a reference.
-  std::vector<PhPluginManifest> manifestView;
+  // A vector, not a map: the order is the resolved dependency order, and the
+  // reverse of it is the teardown order, so it has to be stable and observable.
+  std::vector<Plugin> plugins;
+  // Kept in step with `plugins` so plugins() can hand back a reference.
+  std::vector<PhPluginInfo> infoView;
 
-  static std::string idOf(const LoadedPlugin &plugin) {
-    return plugin.manifest.id;
+  static std::string idOf(const Plugin &plugin) { return plugin.info.id; }
+
+  Plugin *find(const std::string &id) {
+    auto it = std::ranges::find(plugins, id, idOf);
+    return it != plugins.end() ? &*it : nullptr;
   }
 
-  LoadedPlugin *find(const std::string &id) {
-    auto it = std::ranges::find(loadedPlugins, id, idOf);
-    return it != loadedPlugins.end() ? &*it : nullptr;
+  const Plugin *find(const std::string &id) const {
+    auto it = std::ranges::find(plugins, id, idOf);
+    return it != plugins.end() ? &*it : nullptr;
   }
 
-  const LoadedPlugin *find(const std::string &id) const {
-    auto it = std::ranges::find(loadedPlugins, id, idOf);
-    return it != loadedPlugins.end() ? &*it : nullptr;
+  void refreshInfoView() {
+    infoView.clear();
+    infoView.reserve(plugins.size());
+    for (const auto &plugin : plugins)
+      infoView.push_back(plugin.info);
   }
 
-  void refreshManifestView() {
-    manifestView.clear();
-    manifestView.reserve(loadedPlugins.size());
-    for (const auto &plugin : loadedPlugins)
-      manifestView.push_back(plugin.manifest);
+  static void fail(Plugin &plugin, PhPluginState state, std::string message) {
+    plugin.info.state = state;
+    plugin.info.statusMessage = std::move(message);
+    PH_LOG_WARN("PhPluginServer: {} unavailable -- {}", plugin.info.id,
+                plugin.info.statusMessage);
   }
 
   // Drops the plugin instance before unmapping anything: the shared_ptr's
   // deleter calls destroyPlugin, which lives in the library being unmapped.
-  static void release(LoadedPlugin &plugin) {
-    plugin.pluginInstance.reset();
+  static void release(Plugin &plugin) {
+    plugin.instance.reset();
     if (plugin.handle) {
       SDL_UnloadObject(static_cast<SDL_SharedObject *>(plugin.handle));
       plugin.handle = nullptr;
@@ -90,14 +111,242 @@ struct PhPluginServer::Impl {
     plugin.preloadHandles.clear();
   }
 
-  static void finalizeOne(LoadedPlugin &plugin) {
+  static void finalizeOne(Plugin &plugin) {
     if (!plugin.initialized)
       return;
     plugin.initialized = false;
-    if (plugin.pluginInstance)
-      plugin.pluginInstance->finalize();
+    if (plugin.instance)
+      plugin.instance->finalize();
+    if (plugin.info.state == PhPluginState::Active)
+      plugin.info.state = PhPluginState::Loaded;
   }
+
+  bool isEnabled(const std::string &id, bool defaultEnabled) const;
+  void resolve();
+  void order();
+  bool map(Plugin &plugin);
 };
+
+// Project list first, then this machine's override. Two levels because the two
+// answer different questions: what the team's project needs, and what actually
+// works here (see PLUGIN_DESIGN.md).
+bool PhPluginServer::Impl::isEnabled(const std::string &id,
+                                     bool defaultEnabled) const {
+  bool enabled = defaultEnabled;
+  if (const auto *project = PhSettingsServer::section<PhPluginSettings>())
+    enabled = !project->isDisabled(id);
+  if (const auto *local = PhSettingsServer::section<PhLocalPluginSettings>()) {
+    const int override = local->overrideFor(id);
+    if (override != 0)
+      enabled = override > 0;
+  }
+  return enabled;
+}
+
+// Settles every discovered plugin into a state. Anything that cannot run keeps
+// its entry with the reason, so nothing disappears without an explanation.
+void PhPluginServer::Impl::resolve() {
+  const auto platform = PhPluginManifest::platformTag();
+
+  for (auto &plugin : plugins) {
+    if (plugin.info.state != PhPluginState::Discovered)
+      continue;
+
+    plugin.info.enabled =
+        isEnabled(plugin.info.id, plugin.manifest.defaultEnabled);
+    if (!plugin.info.enabled) {
+      plugin.info.state = PhPluginState::Disabled;
+      plugin.info.statusMessage = "turned off";
+      continue;
+    }
+
+    if (!plugin.manifest.libraryFor(platform)) {
+      fail(plugin, PhPluginState::Unsupported,
+           std::format("ships no binary for {}", platform));
+      continue;
+    }
+
+    // Cheap ABI check, straight from the manifest: refusing here means the
+    // module is never mapped at all.
+    if (!plugin.manifest.api.empty() &&
+        plugin.manifest.api != std::to_string(PH_PLUGIN_ABI_EPOCH)) {
+      fail(plugin, PhPluginState::Incompatible,
+           std::format("built for plugin API {}, this engine is {}",
+                       plugin.manifest.api, PH_PLUGIN_ABI_EPOCH));
+    }
+  }
+
+  // Dependencies, to a fixed point: a plugin whose dependency turned out to be
+  // unresolvable is unresolvable too.
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (auto &plugin : plugins) {
+      if (plugin.info.state != PhPluginState::Discovered)
+        continue;
+
+      for (const auto &dependency : plugin.manifest.depends) {
+        const Plugin *other = find(dependency.id);
+        const bool usable =
+            other && (other->info.state == PhPluginState::Discovered ||
+                      other->info.state == PhPluginState::Loaded ||
+                      other->info.state == PhPluginState::Active);
+
+        if (!usable) {
+          if (dependency.optional)
+            continue;
+          fail(plugin, PhPluginState::Unresolved,
+               other ? std::format("requires {}, which is {}", dependency.id,
+                                   other->info.statusMessage)
+                     : std::format("requires {}, which is not installed",
+                                   dependency.id));
+          changed = true;
+          break;
+        }
+
+        if (!PhPluginManifest::satisfies(other->manifest.version,
+                                         dependency.version)) {
+          if (dependency.optional)
+            continue;
+          fail(plugin, PhPluginState::Unresolved,
+               std::format("requires {} {}, found {}", dependency.id,
+                           dependency.version, other->manifest.version));
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+}
+
+// Dependencies before dependents. A cycle cannot be ordered, so everything in
+// it is reported rather than picked apart arbitrarily.
+void PhPluginServer::Impl::order() {
+  std::vector<Plugin> ordered;
+  ordered.reserve(plugins.size());
+  std::vector<std::string> placed;
+
+  auto isPlaced = [&placed](const std::string &id) {
+    return std::ranges::find(placed, id) != placed.end();
+  };
+
+  std::vector<Plugin> remaining = std::move(plugins);
+  plugins.clear();
+
+  while (!remaining.empty()) {
+    bool progressed = false;
+    for (auto it = remaining.begin(); it != remaining.end();) {
+      bool ready = true;
+      for (const auto &dependency : it->manifest.depends) {
+        const bool present =
+            std::ranges::any_of(remaining, [&](const Plugin &candidate) {
+              return candidate.info.id == dependency.id;
+            });
+        if (present && !isPlaced(dependency.id))
+          ready = false;
+      }
+
+      if (ready) {
+        placed.push_back(it->info.id);
+        ordered.push_back(std::move(*it));
+        it = remaining.erase(it);
+        progressed = true;
+      } else {
+        ++it;
+      }
+    }
+
+    if (!progressed) {
+      for (auto &plugin : remaining) {
+        if (plugin.info.state == PhPluginState::Discovered)
+          fail(plugin, PhPluginState::Unresolved,
+               "its dependencies form a cycle");
+        ordered.push_back(std::move(plugin));
+      }
+      break;
+    }
+  }
+
+  plugins = std::move(ordered);
+}
+
+// Maps one plugin's libraries and constructs it. Everything that can be decided
+// without mapping has already been decided by resolve().
+bool PhPluginServer::Impl::map(Plugin &plugin) {
+  const auto platform = PhPluginManifest::platformTag();
+  const PhPluginLibrary *library = plugin.manifest.libraryFor(platform);
+  if (!library)
+    return false;
+
+  const auto root = PhFilePath::resolve(plugin.info.bundleDir);
+  addLibrarySearchPath((root / library->module).parent_path());
+
+  // Preloads first, by absolute path and in the order the manifest gives: the
+  // deterministic answer where the platform's own search cannot reach.
+  for (const auto &name : library->preload) {
+    const auto path = PhFilePath::toUtf8(root / name);
+    if (SDL_SharedObject *handle = SDL_LoadObject(path.c_str()))
+      plugin.preloadHandles.push_back(handle);
+    else
+      PH_LOG_WARN("PhPluginServer: {} cannot preload '{}': {}", plugin.info.id,
+                  name, SDL_GetError());
+  }
+
+  const auto modulePath = PhFilePath::toUtf8(root / library->module);
+  SDL_SharedObject *handle = SDL_LoadObject(modulePath.c_str());
+  if (!handle) {
+    fail(plugin, PhPluginState::Failed, SDL_GetError());
+    release(plugin);
+    return false;
+  }
+  plugin.handle = handle;
+
+  // Before anything else in the module is touched: a mismatch here means the
+  // types we are about to share with it do not have the layout it expects.
+  auto abiFunc = (PluginAbiFunc)SDL_LoadFunction(handle, "phantomPluginAbi");
+  const PhPluginAbi *abi = abiFunc ? abiFunc() : nullptr;
+  if (!abi) {
+    fail(plugin, PhPluginState::Incompatible,
+         "exports no ABI descriptor; rebuild it against this engine");
+    release(plugin);
+    return false;
+  }
+  if (abi->epoch != PH_PLUGIN_ABI_EPOCH ||
+      std::string(abi->buildConfig) != PH_BUILD_CONFIG_TAG ||
+      std::string(abi->compiler) != PH_COMPILER_TAG) {
+    fail(plugin, PhPluginState::Incompatible,
+         std::format("built as API {} {}/{}, this engine is API {} {}/{}",
+                     abi->epoch, abi->buildConfig, abi->compiler,
+                     PH_PLUGIN_ABI_EPOCH, PH_BUILD_CONFIG_TAG,
+                     PH_COMPILER_TAG));
+    release(plugin);
+    return false;
+  }
+
+  auto createFunc = (CreatePluginFunc)SDL_LoadFunction(handle, "createPlugin");
+  auto destroyFunc =
+      (DestroyPluginFunc)SDL_LoadFunction(handle, "destroyPlugin");
+  if (!createFunc || !destroyFunc) {
+    fail(plugin, PhPluginState::Failed, "exports no plugin entry point");
+    release(plugin);
+    return false;
+  }
+
+  PhPlugin *raw = createFunc();
+  if (!raw) {
+    fail(plugin, PhPluginState::Failed, "created no plugin");
+    release(plugin);
+    return false;
+  }
+
+  plugin.instance = std::shared_ptr<PhPlugin>(
+      raw, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
+  plugin.info.state = PhPluginState::Loaded;
+  plugin.info.statusMessage.clear();
+  PH_LOG_INFO("PhPluginServer: loaded {} {}", plugin.info.id,
+              plugin.info.version);
+  return true;
+}
 
 PhPluginServer::PhPluginServer() : _impl(std::make_unique<Impl>()) {}
 
@@ -112,14 +361,13 @@ void PhPluginServer::finalize() {
   // any subsystem goes down); this catches a server driven standalone.
   finalizePlugins();
 
-  for (auto it = _impl->loadedPlugins.rbegin();
-       it != _impl->loadedPlugins.rend(); ++it)
+  for (auto it = _impl->plugins.rbegin(); it != _impl->plugins.rend(); ++it)
     Impl::release(*it);
-  _impl->loadedPlugins.clear();
-  _impl->manifestView.clear();
+  _impl->plugins.clear();
+  _impl->infoView.clear();
 }
 
-void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
+void PhPluginServer::discoverPlugins(const std::string &rootPath) {
   const auto resolvedPath = PhFilePath::resolve(rootPath);
   std::error_code error;
   fs::directory_iterator iterator(resolvedPath, error);
@@ -131,7 +379,7 @@ void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
     return;
   }
 
-  // Collected and sorted, so load order does not depend on the order the
+  // Collected and sorted, so discovery does not depend on the order the
   // filesystem happens to hand back directory entries.
   std::vector<fs::path> bundles;
   const fs::directory_iterator end;
@@ -152,134 +400,134 @@ void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
   }
 
   std::ranges::sort(bundles);
-  for (const auto &bundle : bundles)
-    loadBundle(PhFilePath::toUtf8(bundle));
+  for (const auto &bundle : bundles) {
+    const auto dir = PhFilePath::toUtf8(bundle);
+    std::string error;
+    auto manifest = PhPluginManifest::load(dir, &error);
+    if (!manifest.isValid()) {
+      PH_LOG_WARN("PhPluginServer: '{}' has no usable manifest: {}", dir,
+                  error);
+      continue;
+    }
+
+    if (const auto *existing = _impl->find(manifest.id)) {
+      PH_LOG_INFO("PhPluginServer: {} already found in '{}', ignoring '{}'",
+                  manifest.id, existing->info.bundleDir, dir);
+      continue;
+    }
+
+    Impl::Plugin plugin;
+    plugin.info.id = manifest.id;
+    plugin.info.name = manifest.name;
+    plugin.info.version = manifest.version;
+    plugin.info.author = manifest.author;
+    plugin.info.description = manifest.description;
+    plugin.info.category = manifest.category;
+    plugin.info.bundleDir = dir;
+    plugin.info.defaultEnabled = manifest.defaultEnabled;
+    plugin.info.licenses = manifest.licenses;
+    if (!manifest.icon.empty())
+      plugin.info.icon = PhFilePath::toUtf8(bundle / manifest.icon);
+    for (const auto &dependency : manifest.depends)
+      plugin.info.depends.push_back(describeDependency(dependency));
+    plugin.manifest = std::move(manifest);
+
+    _impl->plugins.push_back(std::move(plugin));
+  }
+
+  _impl->refreshInfoView();
+}
+
+void PhPluginServer::loadDiscoveredPlugins() {
+  _impl->resolve();
+  _impl->order();
+
+  for (auto &plugin : _impl->plugins) {
+    if (plugin.info.state != PhPluginState::Discovered)
+      continue;
+    _impl->map(plugin);
+  }
+
+  _impl->refreshInfoView();
+}
+
+void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
+  discoverPlugins(rootPath);
+  loadDiscoveredPlugins();
 }
 
 std::shared_ptr<PhPlugin>
 PhPluginServer::loadBundle(const std::string &bundleDir) {
-  std::string error;
-  const auto manifest = PhPluginManifest::load(bundleDir, &error);
-  if (!manifest.isValid()) {
-    PH_LOG_WARN("PhPluginServer: '{}' has no usable manifest: {}", bundleDir,
-                error);
+  const auto manifest = PhPluginManifest::load(bundleDir);
+  if (!manifest.isValid())
     return nullptr;
-  }
 
-  if (auto *existing = _impl->find(manifest.id)) {
-    // A later search root shadowing an earlier one. Explicit and logged rather
-    // than resolved by comparing versions, which nobody can predict.
-    PH_LOG_INFO("PhPluginServer: '{}' already loaded from '{}', ignoring '{}'",
-                manifest.id, existing->bundleDir, bundleDir);
-    return existing->pluginInstance;
-  }
+  if (auto *existing = _impl->find(manifest.id))
+    return existing->instance;
 
-  const auto platform = PhPluginManifest::platformTag();
-  const PhPluginLibrary *library = manifest.libraryFor(platform);
-  if (!library) {
-    PH_LOG_INFO("PhPluginServer: '{}' ships no binary for {}", manifest.id,
-                platform);
-    return nullptr;
-  }
+  // Discovering the parent directory would pull in its siblings; this is the
+  // one-bundle path, so hand it the bundle's own parent and let the id filter
+  // do the rest.
+  const auto parent = PhFilePath::resolve(bundleDir).parent_path();
+  discoverPlugins(PhFilePath::toUtf8(parent));
+  loadDiscoveredPlugins();
 
-  const auto root = PhFilePath::resolve(bundleDir);
-  addLibrarySearchPath((root / library->module).parent_path());
-
-  Impl::LoadedPlugin loaded;
-  loaded.manifest = manifest;
-  loaded.bundleDir = PhFilePath::toUtf8(root);
-
-  // Preloads first, by absolute path and in the order the manifest gives: the
-  // deterministic answer where the platform's own search cannot reach.
-  for (const auto &name : library->preload) {
-    const auto path = PhFilePath::toUtf8(root / name);
-    if (SDL_SharedObject *handle = SDL_LoadObject(path.c_str())) {
-      loaded.preloadHandles.push_back(handle);
-    } else {
-      PH_LOG_WARN("PhPluginServer: '{}' cannot preload '{}': {}", manifest.id,
-                  name, SDL_GetError());
-    }
-  }
-
-  const auto modulePath = PhFilePath::toUtf8(root / library->module);
-  SDL_SharedObject *handle = SDL_LoadObject(modulePath.c_str());
-  if (!handle) {
-    PH_LOG_WARN("PhPluginServer: '{}' cannot load '{}': {}", manifest.id,
-                library->module, SDL_GetError());
-    Impl::release(loaded);
-    return nullptr;
-  }
-  loaded.handle = handle;
-
-  auto createFunc = (CreatePluginFunc)SDL_LoadFunction(handle, "createPlugin");
-  auto destroyFunc =
-      (DestroyPluginFunc)SDL_LoadFunction(handle, "destroyPlugin");
-  if (!createFunc || !destroyFunc) {
-    PH_LOG_WARN("PhPluginServer: '{}' exports no plugin entry point",
-                manifest.id);
-    Impl::release(loaded);
-    return nullptr;
-  }
-
-  PhPlugin *rawPlugin = createFunc();
-  if (!rawPlugin) {
-    PH_LOG_WARN("PhPluginServer: '{}' created no plugin", manifest.id);
-    Impl::release(loaded);
-    return nullptr;
-  }
-
-  loaded.pluginInstance = std::shared_ptr<PhPlugin>(
-      rawPlugin, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
-
-  auto instance = loaded.pluginInstance;
-  _impl->loadedPlugins.push_back(std::move(loaded));
-  _impl->refreshManifestView();
-  PH_LOG_INFO("PhPluginServer: loaded {} {}", manifest.id, manifest.version);
-  return instance;
+  auto *plugin = _impl->find(manifest.id);
+  return plugin ? plugin->instance : nullptr;
 }
 
 void PhPluginServer::unloadPlugin(const std::string &id) {
-  auto it = std::ranges::find(_impl->loadedPlugins, id, Impl::idOf);
-  if (it == _impl->loadedPlugins.end())
+  auto it = std::ranges::find(_impl->plugins, id, Impl::idOf);
+  if (it == _impl->plugins.end())
     return;
 
   Impl::finalizeOne(*it);
   Impl::release(*it);
-  _impl->loadedPlugins.erase(it);
-  _impl->refreshManifestView();
+  _impl->plugins.erase(it);
+  _impl->refreshInfoView();
 }
 
 void PhPluginServer::initializePlugins() {
-  for (auto &plugin : _impl->loadedPlugins) {
-    if (plugin.initialized || !plugin.pluginInstance)
+  for (auto &plugin : _impl->plugins) {
+    if (plugin.initialized || plugin.info.state != PhPluginState::Loaded)
       continue;
-    if (plugin.pluginInstance->initialize()) {
+    if (plugin.instance && plugin.instance->initialize()) {
       plugin.initialized = true;
+      plugin.info.state = PhPluginState::Active;
     } else {
-      // Left loaded on purpose: its types are already in the registry, and
+      // Left mapped on purpose: its types are already in the registry, and
       // unmapping the library would leave them pointing at freed code.
-      PH_LOG_WARN("PhPluginServer: '{}' failed to initialize",
-                  plugin.manifest.id);
+      Impl::fail(plugin, PhPluginState::Failed, "initialize() failed");
     }
   }
+  _impl->refreshInfoView();
 }
 
 void PhPluginServer::finalizePlugins() {
-  for (auto it = _impl->loadedPlugins.rbegin();
-       it != _impl->loadedPlugins.rend(); ++it)
+  for (auto it = _impl->plugins.rbegin(); it != _impl->plugins.rend(); ++it)
     Impl::finalizeOne(*it);
+  _impl->refreshInfoView();
 }
 
 size_t PhPluginServer::loadedPluginCount() const {
-  return _impl->loadedPlugins.size();
+  return static_cast<size_t>(
+      std::ranges::count_if(_impl->plugins, [](const Impl::Plugin &plugin) {
+        return plugin.handle != nullptr;
+      }));
 }
 
 bool PhPluginServer::isLoaded(const std::string &id) const {
-  return _impl->find(id) != nullptr;
+  const auto *plugin = _impl->find(id);
+  return plugin && plugin->handle != nullptr;
 }
 
-const std::vector<PhPluginManifest> &PhPluginServer::manifests() const {
-  return _impl->manifestView;
+const std::vector<PhPluginInfo> &PhPluginServer::plugins() const {
+  return _impl->infoView;
+}
+
+const PhPluginInfo *PhPluginServer::pluginInfo(const std::string &id) const {
+  const auto *plugin = _impl->find(id);
+  return plugin ? &plugin->info : nullptr;
 }
 
 const PhPluginManifest *
@@ -290,7 +538,13 @@ PhPluginServer::manifestOf(const std::string &id) const {
 
 std::string PhPluginServer::bundleDir(const std::string &id) const {
   const auto *plugin = _impl->find(id);
-  return plugin ? plugin->bundleDir : std::string{};
+  return plugin ? plugin->info.bundleDir : std::string{};
+}
+
+std::string PhPluginServer::extension(const std::string &id,
+                                      const std::string &name) const {
+  const auto *plugin = _impl->find(id);
+  return plugin ? plugin->manifest.extension(name) : std::string{};
 }
 
 PH_REGISTRATION {
@@ -301,6 +555,8 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
+      .method("discoverPlugins", &PhPluginServer::discoverPlugins)
+      .method("loadDiscoveredPlugins", &PhPluginServer::loadDiscoveredPlugins)
       .method("loadPluginsFromDirectory",
               &PhPluginServer::loadPluginsFromDirectory)
       .method("loadBundle", &PhPluginServer::loadBundle)
@@ -309,5 +565,6 @@ PH_REGISTRATION {
       .method("finalizePlugins", &PhPluginServer::finalizePlugins)
       .method("loadedPluginCount", &PhPluginServer::loadedPluginCount)
       .method("isLoaded", &PhPluginServer::isLoaded)
-      .method("bundleDir", &PhPluginServer::bundleDir);
+      .method("bundleDir", &PhPluginServer::bundleDir)
+      .method("extension", &PhPluginServer::extension);
 }

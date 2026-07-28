@@ -1,0 +1,54 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhPluginManifest.hpp"
+#include <string>
+#include <vector>
+
+// Why a plugin is, or is not, doing anything.
+//
+// Every value is a distinct answer to the question a person actually asks --
+// "why is this plugin not working" -- so nothing is ever dropped from the list
+// silently. The settings page and the MCP tools show these verbatim.
+enum class PhPluginState {
+  Discovered,   // manifest read, nothing decided yet
+  Disabled,     // turned off, by settings or by this machine
+  Unsupported,  // ships no binary for this platform
+  Incompatible, // built against a different engine ABI
+  Unresolved,   // a dependency is missing, disabled or the wrong version
+  Failed,       // the library, its entry points or initialize() would not
+  Loaded,       // library mapped and plugin constructed, not initialized yet
+  Active,       // initialize() succeeded; the plugin is running
+};
+
+// The readonly view of a plugin. Everything outside PhPluginServer -- the
+// settings page, the About dialog's licenses, the MCP tools -- reads this
+// rather than the server's internals, the way panels read
+// PhSceneObjectDirectory rather than the scene.
+struct PH_API PhPluginInfo {
+  std::string id;
+  std::string name;
+  std::string version;
+  std::string author;
+  std::string description;
+  std::string category;
+  // Absolute path of the bundle, and of its icon when it ships one.
+  std::string bundleDir;
+  std::string icon;
+
+  PhPluginState state = PhPluginState::Discovered;
+  // Why, when state is not Active. Written for a person to read.
+  std::string statusMessage;
+
+  // "Python >=0.2, <0.4", "OpenCV (optional)" -- rendered as given.
+  std::vector<std::string> depends;
+  std::vector<PhPluginLicense> licenses;
+
+  bool defaultEnabled = true;
+  // What the plugin would be if nothing had gone wrong: lets the settings page
+  // show a toggle in the position the user chose, next to the reason it did
+  // not take effect.
+  bool enabled = true;
+
+  bool isActive() const { return state == PhPluginState::Active; }
+};

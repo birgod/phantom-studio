@@ -86,6 +86,11 @@ inline constexpr std::string_view EditorOnly = "editorOnly";
 inline constexpr std::string_view SettingsScope = "settingsScope";
 // "Runtime" | "Editor" -- honoured by the headless engine, or by the GUI only.
 inline constexpr std::string_view SettingsDomain = "settingsDomain";
+// Type-level. Names a QML file that replaces the generated property grid for
+// this section. For the sections a grid cannot express -- a list of plugins
+// with versions and states, a server's live status, a palette of swatches.
+// Sections without it are rendered from reflection as usual.
+inline constexpr std::string_view SettingsPage = "settingsPage";
 // Property-level. A credential: masked in the panel, withheld from the generic
 // tools, and never written into a committed (Project scope) file.
 inline constexpr std::string_view Secret = "secret";

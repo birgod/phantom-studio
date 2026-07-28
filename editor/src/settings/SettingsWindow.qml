@@ -166,77 +166,119 @@ Rectangle {
         }
 
         // ── The selected section ────────────────────────────────────────────
+        //
+        // Header, scrolling body, footer. Only the body scrolls, so the title
+        // stays put and the footer button sits at the bottom of the pane
+        // instead of drifting with the content.
         Rectangle {
+            id: detail
+
+            // "" for the usual reflected sections; a QML file for the ones a
+            // property grid cannot express (PhMeta::SettingsPage).
+            readonly property string pageSource:
+                root.currentRow ? (root.currentRow.page ?? "") : ""
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: theme.color.surface
             radius: theme.metric.radiusSmall
 
-            PhScrollView {
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 10
-                clip: true
+                spacing: 6
 
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 6
+                PhLabel {
+                    Layout.fillWidth: true
+                    text: root.currentRow ? root.currentRow.title : ""
+                    color: theme.color.textStrong
+                    font.pixelSize: theme.font.size.medium
+                    font.bold: true
+                }
 
-                    RowLayout {
-                        Layout.fillWidth: true
+                PhLabel {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    text: root.currentRow ? (root.currentRow.description ?? "") : ""
+                }
 
-                        PhLabel {
-                            text: root.currentRow ? root.currentRow.title : ""
-                            color: theme.color.textStrong
-                            font.pixelSize: theme.font.size.medium
-                            font.bold: true
-                        }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: theme.color.divider
+                }
 
-                        Item { Layout.fillWidth: true }
+                PhScrollView {
+                    id: body
 
-                        PhButton {
-                            text: qsTr("Reset to Defaults")
-                            enabled: settingsModel.currentSection !== ""
-                            onClicked: settingsModel.resetCurrentSection()
-                        }
-                    }
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    // Without this the view sizes itself to the content and the
+                    // content sizes itself to the view, and the whole column
+                    // collapses to its implicit width against the left edge.
+                    contentWidth: availableWidth
 
-                    PhLabel {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        wrapMode: Text.WordWrap
-                        color: theme.color.textMuted
-                        font.pixelSize: theme.font.size.small
-                        text: root.currentRow ? (root.currentRow.description ?? "") : ""
-                    }
+                    ColumnLayout {
+                        width: body.availableWidth
+                        spacing: 6
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: theme.color.divider
-                    }
-
-                    Repeater {
-                        model: settingsModel.properties
-
-                        delegate: PropertyField {
+                        // A section that names its own page gets it here; every
+                        // other one is generated from reflection, as always.
+                        Loader {
                             Layout.fillWidth: true
-                            prop: modelData
-                            revisionKey: settingsModel.revision
-                            objectKey: settingsModel.currentSection
-                            commit: function (name, value) {
-                                settingsModel.commit(name, value)
+                            // An inactive Loader keeps whatever height it last
+                            // had, which would leave the page's worth of empty
+                            // space above a reflected section's first row.
+                            Layout.preferredHeight: active ? implicitHeight : 0
+                            visible: active
+                            active: detail.pageSource !== ""
+                            source: detail.pageSource
+                        }
+
+                        Repeater {
+                            model: detail.pageSource !== ""
+                                   ? [] : settingsModel.properties
+
+                            delegate: PropertyField {
+                                Layout.fillWidth: true
+                                prop: modelData
+                                revisionKey: settingsModel.revision
+                                objectKey: settingsModel.currentSection
+                                commit: function (name, value) {
+                                    settingsModel.commit(name, value)
+                                }
                             }
                         }
+
+                        PhLabel {
+                            Layout.fillWidth: true
+                            visible: detail.pageSource === ""
+                                     && settingsModel.properties.length === 0
+                            color: theme.color.textFaint
+                            text: qsTr("This section has no editable settings.")
+                        }
+
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    // A custom page owns its own actions; there is no generated
+                    // grid to reset.
+                    visible: detail.pageSource === ""
+
+                    PhButton {
+                        text: qsTr("Reset to Defaults")
+                        enabled: settingsModel.currentSection !== ""
+                        onClicked: settingsModel.resetCurrentSection()
                     }
 
-                    PhLabel {
-                        Layout.fillWidth: true
-                        visible: settingsModel.properties.length === 0
-                        color: theme.color.textFaint
-                        text: qsTr("This section has no editable settings.")
-                    }
-
-                    Item { Layout.fillHeight: true }
+                    Item { Layout.fillWidth: true }
                 }
             }
         }

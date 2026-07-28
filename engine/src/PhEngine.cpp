@@ -189,17 +189,33 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhPluginServer>());
 
   auto pluginServer = getSubsystem<PhPluginServer>();
-  if (!pluginServer)
+  auto settingsServer = getSubsystem<PhSettingsServer>();
+  if (!pluginServer || !settingsServer)
+    return false;
+
+  // Settings before plugins, out of the ordered pass below: which plugins load
+  // is itself a setting, and the sections that answer it are engine-owned, so
+  // they are readable without any plugin. Its initialize() is idempotent, so
+  // the pass reaching it again costs nothing.
+  if (!settingsServer->initialize())
     return false;
   // Phase A: map the plugin libraries only. Their PH_REGISTRATION runs here, so
   // plugin types and settings sections are in the registry while the servers
   // below initialize and read them.
   //
-  // Shipped plugins first, then the user's own; an id already loaded wins, so
-  // the precedence is the order of these calls and not a version comparison
-  // nobody could predict. Project-vendored plugins arrive with the project.
-  pluginServer->loadPluginsFromDirectory("exe://plugins");
-  pluginServer->loadPluginsFromDirectory("user://plugins");
+  // Shipped plugins first, then the user's own; an id already found wins, so
+  // precedence is the order of these calls and not a version comparison nobody
+  // could predict. Project-vendored plugins arrive with the project.
+  //
+  // Discovery is separate from loading because dependencies cannot be resolved
+  // one root at a time: a user-installed plugin may depend on a shipped one.
+  pluginServer->discoverPlugins("exe://plugins");
+  pluginServer->discoverPlugins("user://plugins");
+  pluginServer->loadDiscoveredPlugins();
+
+  // The sections those plugins just registered, and their stored values.
+  settingsServer->discoverSections();
+  settingsServer->loadScope(PhSettingsScope::User);
 
   _impl->setupInitializationOrder();
 

@@ -1,0 +1,38 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSettings.hpp"
+#include <string>
+#include <vector>
+
+// Which plugins this project loads. Project scope, Runtime domain: a headless
+// run has to end up with the same set as the editor, or a scene that opens in
+// one will not open in the other.
+//
+// An opt-out list, not an opt-in one. Shipping a new plugin would otherwise
+// arrive disabled in every project that already exists, and the manifest's
+// default_enabled would never be read again.
+class PH_API PhPluginSettings : public PhSettings {
+public:
+  std::vector<std::string> disabled;
+
+  bool isDisabled(const std::string &id) const;
+};
+
+// The same question, answered for this machine only. Two things need it that
+// the project-wide list cannot express: a plugin whose hardware or toolchain is
+// missing here (Jetson on a laptop), and a plugin quarantined after it crashed
+// the last run.
+//
+// Not shown as its own row in the settings sidebar -- the Plugins page edits
+// both lists, and two near-identical entries would only confuse.
+class PH_API PhLocalPluginSettings : public PhSettings {
+public:
+  // Ids forced off regardless of the project's list.
+  std::vector<std::string> disabled;
+  // Ids forced on regardless of the project's list.
+  std::vector<std::string> enabled;
+
+  // -1 forced off, 1 forced on, 0 no local opinion.
+  int overrideFor(const std::string &id) const;
+};

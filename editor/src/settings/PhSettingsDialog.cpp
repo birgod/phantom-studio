@@ -1,5 +1,6 @@
 #include "PhSettingsDialog.hpp"
 #include "PhEditor.hpp"
+#include "PhPluginModel.hpp"
 #include "PhSettingsModel.hpp"
 
 #include <QDialog>
@@ -39,11 +40,15 @@ void phShowSettingsDialog(QWidget *parent) {
   // first) would be deleted first and every `settingsModel.x` binding would
   // re-evaluate against null on the way out.
   auto *model = new PhSettingsModel(view);
+  // Parented alongside the settings model, for the same reason: a section page
+  // (PhMeta::SettingsPage) binds to it and must not outlive its bindings.
+  auto *plugins = new PhPluginModel(view);
 
   auto *ctx = view->rootContext();
   ctx->setContextProperty("editor", &PhEditor::getInstance());
   ctx->setContextProperty("theme", PhEditor::getInstance().theme());
   ctx->setContextProperty("settingsModel", model);
+  ctx->setContextProperty("pluginModel", plugins);
   view->setSource(QUrl("qrc:/src/settings/SettingsWindow.qml"));
 
   auto *layout = new QVBoxLayout(dialog);

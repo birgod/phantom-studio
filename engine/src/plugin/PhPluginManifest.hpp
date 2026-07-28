@@ -76,4 +76,12 @@ struct PH_API PhPluginManifest {
 
   // The tag this build matches against [[library]].platform.
   static std::string platformTag();
+
+  // Does `version` satisfy `range`?
+  //
+  // A range is a comma-separated list of comparators, all of which must hold:
+  // ">=0.2, <0.4". A bare version means ">=" of it, so "0.2" reads the way
+  // people write it. An empty range accepts anything. Versions compare
+  // component-wise as numbers, missing components as 0, so "1.2" < "1.2.1".
+  static bool satisfies(const std::string &version, const std::string &range);
 };

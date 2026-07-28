@@ -2,7 +2,10 @@
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cstdlib>
 #include <sstream>
+#include <string_view>
 #include <toml++/toml.hpp>
 
 namespace {
@@ -20,6 +23,42 @@ std::string tableToString(const toml::table &table) {
   std::ostringstream text;
   text << table;
   return text.str();
+}
+
+std::vector<long> versionParts(std::string_view version) {
+  std::vector<long> parts;
+  size_t start = 0;
+  while (start <= version.size()) {
+    const size_t end = version.find('.', start);
+    const auto piece = version.substr(
+        start, end == std::string_view::npos ? end : end - start);
+    parts.push_back(std::strtol(std::string(piece).c_str(), nullptr, 10));
+    if (end == std::string_view::npos)
+      break;
+    start = end + 1;
+  }
+  return parts;
+}
+
+// -1, 0, 1. Missing components count as 0, so "1.2" and "1.2.0" are equal.
+int compareVersions(const std::string &left, const std::string &right) {
+  const auto a = versionParts(left);
+  const auto b = versionParts(right);
+  for (size_t i = 0; i < std::max(a.size(), b.size()); ++i) {
+    const long x = i < a.size() ? a[i] : 0;
+    const long y = i < b.size() ? b[i] : 0;
+    if (x != y)
+      return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+std::string trim(std::string_view text) {
+  const auto first = text.find_first_not_of(" \t");
+  if (first == std::string_view::npos)
+    return {};
+  const auto last = text.find_last_not_of(" \t");
+  return std::string(text.substr(first, last - first + 1));
 }
 
 } // namespace
@@ -59,6 +98,49 @@ std::string PhPluginManifest::platformTag() {
 #endif
 
   return os + "-" + arch;
+}
+
+bool PhPluginManifest::satisfies(const std::string &version,
+                                 const std::string &range) {
+  if (range.empty())
+    return true;
+
+  size_t start = 0;
+  while (start <= range.size()) {
+    const size_t end = range.find(',', start);
+    const auto piece =
+        trim(range.substr(start, end == std::string::npos ? end : end - start));
+    if (end == std::string::npos)
+      start = range.size() + 1;
+    else
+      start = end + 1;
+    if (piece.empty())
+      continue;
+
+    // Longest operators first, or ">=" reads as ">".
+    std::string op = ">=";
+    std::string bound = piece;
+    for (const auto *candidate : {">=", "<=", "==", "!=", ">", "<", "="}) {
+      if (piece.starts_with(candidate)) {
+        op = candidate;
+        bound = trim(piece.substr(std::string_view(candidate).size()));
+        break;
+      }
+    }
+    if (bound.empty())
+      return false;
+
+    const int order = compareVersions(version, bound);
+    const bool ok = (op == ">=")   ? order >= 0
+                    : (op == "<=") ? order <= 0
+                    : (op == ">")  ? order > 0
+                    : (op == "<")  ? order < 0
+                    : (op == "!=") ? order != 0
+                                   : order == 0;
+    if (!ok)
+      return false;
+  }
+  return true;
 }
 
 PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
