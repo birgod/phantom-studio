@@ -1,0 +1,10 @@
+[plugin]
+id = "Bullet"
+name = "Bullet Physics"
+version = "0.1.0"
+module = "Bullet"
+api = "1"
+author = "Naoto Kondo"
+description = "Bullet physics backend for 3D scenes."
+category = "Physics"
+default_enabled = false

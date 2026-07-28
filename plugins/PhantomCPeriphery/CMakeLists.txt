@@ -2,14 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomCPeriphery C CXX)
 
-# Support plugin for the Linux SBC board plugins. It builds only when a consumer
-# (Raspberry Pi / Jetson) is enabled — those options are set on the cache before
-# this directory is configured (it sorts first alphabetically), so the check is
-# reliable when they are passed with -D.
-if(NOT (PH_ENABLE_RASPBERRYPI OR PH_ENABLE_JETSON))
-    message(STATUS "PhantomCPeriphery disabled (no consumer plugin enabled)")
-    return()
-endif()
+# Support plugin for the Linux SBC board plugins. Its manifest defaults it off;
+# enabling Raspberry Pi or Jetson turns it on, because they declare it with
+# link = true (see cmake/PhPlugin.cmake).
+ph_plugin_begin(CPeriphery)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(STATUS "PhantomCPeriphery requires Linux; skipping")
@@ -52,20 +48,8 @@ target_compile_definitions(cperiphery PRIVATE
     PERIPHERY_GPIO_CDEV_SUPPORT=${PH_GPIO_CDEV_SUPPORT}
     PERIPHERY_VERSION_COMMIT="vendored")
 
-file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
-file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-source_group("" FILES ${SOURCES} ${INCLUDES})
-
-add_library(PhantomCPeriphery SHARED ${SOURCES} ${INCLUDES})
-
-# PUBLIC: board plugins subclass PhCPeripheryProvider, so they inherit this
-# include path by linking the target. The c-periphery headers stay PRIVATE.
-target_include_directories(PhantomCPeriphery PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_include_directories(PhantomCPeriphery PRIVATE ${CPERIPHERY_DIR}/src)
-
-target_link_libraries(PhantomCPeriphery PRIVATE PhEngine cperiphery)
-
-set_target_properties(PhantomCPeriphery PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
-)
+# The c-periphery headers stay PRIVATE; ph_add_plugin makes src/ PUBLIC, which
+# is what board plugins need to subclass PhCPeripheryProvider.
+ph_add_plugin(CPeriphery
+    LINK    cperiphery
+    INCLUDE ${CPERIPHERY_DIR}/src)

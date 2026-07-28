@@ -1,0 +1,10 @@
+[plugin]
+id = "Claude"
+name = "Claude"
+version = "0.1.0"
+module = "Claude"
+api = "1"
+author = "Naoto Kondo"
+description = "Claude API provider for the AI server."
+category = "AI"
+default_enabled = false

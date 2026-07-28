@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <string>
+#include <utility>
+#include <vector>
+
+// plugin.toml, parsed.
+//
+// The manifest is the one thing readable without mapping the plugin, which is
+// what makes dependency resolution, platform selection and "why is this plugin
+// not loading" answerable before any plugin code runs. Both the engine and the
+// build read it: cmake/PhPlugin.cmake turns the same file into CMake variables
+// (via tools/plugin/manifest.py), so a dependency is declared once.
+struct PH_API PhPluginDependency {
+  std::string id;
+  std::string version; // semver range, empty for "any"
+  bool optional = false;
+  // The dependency's library is linked into this plugin (a shared base class,
+  // not a registered implementation). Implies a hard dependency.
+  bool link = false;
+};
+
+// One platform's binaries. `preload` names libraries to map, in order, before
+// the plugin's own module -- the deterministic answer where RPATH cannot reach
+// (Windows above all).
+struct PH_API PhPluginLibrary {
+  std::string platform; // "linux-x64", "windows-x64", ...
+  std::string module;   // bundle-relative path to the plugin's shared object
+  std::vector<std::string> preload;
+};
+
+struct PH_API PhPluginLicense {
+  std::string name;
+  std::string spdx;
+  std::string file; // bundle-relative
+};
+
+struct PH_API PhPluginManifest {
+  std::string id;
+  std::string name;
+  std::string version;
+  std::string module; // reflection module name
+  std::string api;    // engine ABI epoch this plugin was built against
+  std::string author;
+  std::string description;
+  std::string icon;     // bundle-relative
+  std::string category; // groups the plugin in the settings list
+  bool defaultEnabled = true;
+
+  std::vector<PhPluginDependency> depends;
+  std::vector<PhPluginLibrary> libraries;
+  std::vector<PhPluginLicense> licenses;
+
+  std::string assetRoot; // bundle-relative; empty when the plugin ships none
+
+  // [extensions.*] verbatim, keyed by sub-table name. The engine never
+  // interprets these: PhantomPython reads "python", an ML plugin reads its own.
+  // Keeping them opaque is what stops this schema from growing a field per
+  // consumer.
+  std::vector<std::pair<std::string, std::string>> extensions;
+
+  bool isValid() const { return !id.empty(); }
+
+  // The library entry for `platform`, or null when the plugin does not ship
+  // one -- which is a normal, quiet outcome for a plugin built elsewhere.
+  const PhPluginLibrary *libraryFor(const std::string &platform) const;
+
+  // The verbatim TOML of one [extensions.<name>] table, or empty.
+  std::string extension(const std::string &name) const;
+
+  // Parses <bundleDir>/plugin.toml. Returns an invalid manifest when the file
+  // is missing or malformed; `error` receives the reason when non-null.
+  static PhPluginManifest load(const std::string &bundleDir,
+                               std::string *error = nullptr);
+
+  // The tag this build matches against [[library]].platform.
+  static std::string platformTag();
+};

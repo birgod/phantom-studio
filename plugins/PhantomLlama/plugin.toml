@@ -1,0 +1,10 @@
+[plugin]
+id = "Llama"
+name = "Llama"
+version = "0.1.0"
+module = "Llama"
+api = "1"
+author = "Naoto Kondo"
+description = "Local GGUF inference provider built on llama.cpp."
+category = "AI"
+default_enabled = false

@@ -1,0 +1,14 @@
+[plugin]
+id = "RaspberryPi"
+name = "Raspberry Pi"
+version = "0.1.0"
+module = "RaspberryPi"
+api = "1"
+author = "Naoto Kondo"
+description = "Raspberry Pi peripheral provider."
+category = "Hardware"
+default_enabled = false
+
+[[depends]]
+id = "CPeriphery"
+link = true

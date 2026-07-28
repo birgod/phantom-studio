@@ -191,7 +191,15 @@ bool PhEngine::initialize() {
   auto pluginServer = getSubsystem<PhPluginServer>();
   if (!pluginServer)
     return false;
-  pluginServer->loadPluginsFromDirectory("./plugins");
+  // Phase A: map the plugin libraries only. Their PH_REGISTRATION runs here, so
+  // plugin types and settings sections are in the registry while the servers
+  // below initialize and read them.
+  //
+  // Shipped plugins first, then the user's own; an id already loaded wins, so
+  // the precedence is the order of these calls and not a version comparison
+  // nobody could predict. Project-vendored plugins arrive with the project.
+  pluginServer->loadPluginsFromDirectory("exe://plugins");
+  pluginServer->loadPluginsFromDirectory("user://plugins");
 
   _impl->setupInitializationOrder();
 
@@ -201,6 +209,10 @@ bool PhEngine::initialize() {
       return false;
     }
   }
+
+  // Phase B: plugins go last, so one registering into a server (a physics
+  // provider, a script language) always finds that server initialized.
+  pluginServer->initializePlugins();
 
   _impl->initialized = true;
   PH_LOG_INFO("PhEngine initialized");
@@ -222,6 +234,12 @@ void PhEngine::finalize() {
 
   if (wasInitialized)
     stop();
+
+  // Mirror of Phase B: plugins hand back what they registered before the
+  // servers holding it are torn down. The libraries stay mapped until
+  // PhPluginServer itself finalizes, which the order below puts last.
+  if (auto *ps = getSubsystem<PhPluginServer>())
+    ps->finalizePlugins();
 
   if (_impl->initializationOrder.empty())
     _impl->setupInitializationOrder();

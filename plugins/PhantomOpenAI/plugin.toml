@@ -1,0 +1,10 @@
+[plugin]
+id = "OpenAI"
+name = "OpenAI"
+version = "0.1.0"
+module = "OpenAI"
+api = "1"
+author = "Naoto Kondo"
+description = "OpenAI API provider for the AI server."
+category = "AI"
+default_enabled = false

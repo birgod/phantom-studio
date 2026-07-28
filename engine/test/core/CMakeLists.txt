@@ -118,6 +118,46 @@ ph_gtest_discover_tests(PhScriptingServerTest)
 ph_gtest_discover_tests(PhConsoleServerTest)
 ph_gtest_discover_tests(PhPluginServerTest)
 
+# Two real plugin bundles for PhPluginServerTest to discover and load: TestA
+# initializes, TestB fails. Built by hand rather than through ph_add_plugin so
+# the test exercises the manifest and bundle layout on their own terms -- and so
+# a broken ph_add_plugin cannot take the test with it.
+set(PH_TEST_PLUGIN_ROOT "${CMAKE_BINARY_DIR}/bin/test-plugins")
+ph_platform_tag(PH_TEST_PLATFORM_TAG)
+
+foreach(TEST_PLUGIN A B)
+    set(TEST_TARGET PhTestPlugin${TEST_PLUGIN})
+    set(TEST_BUNDLE "${PH_TEST_PLUGIN_ROOT}/Test${TEST_PLUGIN}")
+
+    add_library(${TEST_TARGET} SHARED
+        ${CMAKE_CURRENT_SOURCE_DIR}/plugins/${TEST_TARGET}.cpp)
+    target_include_directories(${TEST_TARGET} PRIVATE
+        ${CMAKE_SOURCE_DIR}/engine/src/reflection
+        ${CMAKE_SOURCE_DIR}/engine/src/plugin)
+    set_target_properties(${TEST_TARGET} PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${TEST_BUNDLE}/bin/${PH_TEST_PLATFORM_TAG}/$<0:>"
+        RUNTIME_OUTPUT_DIRECTORY "${TEST_BUNDLE}/bin/${PH_TEST_PLATFORM_TAG}/$<0:>"
+        PDB_OUTPUT_DIRECTORY "${TEST_BUNDLE}/bin/${PH_TEST_PLATFORM_TAG}/$<0:>"
+    )
+
+    # file(GENERATE) rather than a POST_BUILD step: it is the one write that
+    # can resolve $<TARGET_FILE_NAME> without the module having to exist yet.
+    file(GENERATE OUTPUT "${TEST_BUNDLE}/plugin.toml" CONTENT
+"[plugin]
+id = \"Test${TEST_PLUGIN}\"
+version = \"1.0.0\"
+api = \"1\"
+
+[[library]]
+platform = \"${PH_TEST_PLATFORM_TAG}\"
+module = \"bin/${PH_TEST_PLATFORM_TAG}/$<TARGET_FILE_NAME:${TEST_TARGET}>\"
+")
+endforeach()
+
+add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB)
+target_compile_definitions(PhPluginServerTest PRIVATE
+    PH_TEST_PLUGIN_DIR="${PH_TEST_PLUGIN_ROOT}")
+
 add_executable(PhProjectFileTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectFileTest.cpp)
 
 target_link_libraries(PhProjectFileTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

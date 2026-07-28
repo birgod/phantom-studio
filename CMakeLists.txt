@@ -47,6 +47,7 @@ set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")
 
 include(ConanInstall)
 include(WindowsQt)
+include(PhPlugin)
 
 if(USE_SYSTEM_QT)
     ph_detect_windows_qt(MIN_VERSION 6.8)

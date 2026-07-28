@@ -1,0 +1,10 @@
+[plugin]
+id = "Jolt"
+name = "Jolt Physics"
+version = "0.1.0"
+module = "Jolt"
+api = "1"
+author = "Naoto Kondo"
+description = "Jolt physics backend for 3D scenes."
+category = "Physics"
+default_enabled = false

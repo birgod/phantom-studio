@@ -1,0 +1,14 @@
+[plugin]
+id = "CPeriphery"
+name = "c-periphery"
+version = "0.1.0"
+module = "CPeriphery"
+api = "1"
+author = "Naoto Kondo"
+description = "Shared Linux GPIO/I2C/SPI/PWM backend for board plugins."
+category = "Hardware"
+default_enabled = false
+
+[[license]]
+name = "c-periphery"
+spdx = "MIT"

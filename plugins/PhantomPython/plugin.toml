@@ -1,0 +1,16 @@
+[plugin]
+id = "Python"
+name = "Python"
+version = "0.1.0"
+module = "Python"
+api = "1"
+author = "Naoto Kondo"
+description = "Python scripting language, bound from reflection."
+category = "Scripting"
+default_enabled = false
+
+[extensions.python]
+# Consumed by the plugin itself, never by the engine: the
+# interpreter's search path additions live here once the
+# bundle carries a payload.
+site_packages = "python"

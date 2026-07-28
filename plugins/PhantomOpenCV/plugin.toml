@@ -1,0 +1,10 @@
+[plugin]
+id = "OpenCV"
+name = "OpenCV"
+version = "0.1.0"
+module = "OpenCV"
+api = "1"
+author = "Naoto Kondo"
+description = "OpenCV image processing nodes for the node graph."
+category = "Vision"
+default_enabled = false

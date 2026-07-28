@@ -1,0 +1,14 @@
+[plugin]
+id = "Jetson"
+name = "NVIDIA Jetson"
+version = "0.1.0"
+module = "Jetson"
+api = "1"
+author = "Naoto Kondo"
+description = "NVIDIA Jetson peripheral provider."
+category = "Hardware"
+default_enabled = false
+
+[[depends]]
+id = "CPeriphery"
+link = true

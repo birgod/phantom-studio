@@ -1,0 +1,10 @@
+[plugin]
+id = "Torch"
+name = "LibTorch"
+version = "0.1.0"
+module = "Torch"
+api = "1"
+author = "Naoto Kondo"
+description = "LibTorch inference and training backend for the ML server."
+category = "Machine Learning"
+default_enabled = false

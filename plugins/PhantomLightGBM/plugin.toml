@@ -1,0 +1,10 @@
+[plugin]
+id = "LightGBM"
+name = "LightGBM"
+version = "0.1.0"
+module = "LightGBM"
+api = "1"
+author = "Naoto Kondo"
+description = "LightGBM gradient boosting backend for the ML server."
+category = "Machine Learning"
+default_enabled = false

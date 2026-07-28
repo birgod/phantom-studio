@@ -1,0 +1,10 @@
+[plugin]
+id = "PCL"
+name = "Point Cloud Library"
+version = "0.1.0"
+module = "PCL"
+api = "1"
+author = "Naoto Kondo"
+description = "PCL point cloud import and processing."
+category = "Data"
+default_enabled = false
