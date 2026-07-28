@@ -226,6 +226,19 @@ ColumnLayout {
                         }
                     }
 
+                    // Derived from the type registry as the plugin loaded, so
+                    // this is what it really contributes -- and what a scene
+                    // using one of these types depends on.
+                    PhLabel {
+                        Layout.fillWidth: true
+                        visible: row.modelData.providedTypes.length > 0
+                        text: qsTr("Provides: ")
+                              + row.modelData.providedTypes.join(", ")
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
+                        wrapMode: Text.WordWrap
+                    }
+
                     PhLabel {
                         Layout.fillWidth: true
                         text: row.modelData.bundleDir

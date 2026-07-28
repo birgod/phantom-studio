@@ -97,4 +97,14 @@ public:
   // Verbatim TOML of one [extensions.<name>] table of a plugin. The engine
   // never reads these; PhantomPython reads "python", an ML plugin its own.
   std::string extension(const std::string &id, const std::string &name) const;
+
+  // Which plugin registered a reflected type, or empty for the engine's own.
+  //
+  // Derived, not declared: the registry is compared before and after each
+  // module is mapped, so the answer cannot drift from what the plugin actually
+  // registers. This is what lets a scene say which plugin it needs rather than
+  // making someone maintain that list by hand.
+  std::string pluginForType(const std::string &typeName) const;
+  // Reflected type names a plugin registered, in registration order.
+  std::vector<std::string> typesOf(const std::string &pluginId) const;
 };

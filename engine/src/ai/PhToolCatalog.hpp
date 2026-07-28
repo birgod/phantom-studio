@@ -58,6 +58,14 @@ public:
   // are the only way in, and they withhold any property marked PhMeta::Secret.
   void installSettingsTools();
 
+  // Register the plugin tools (plugin_list, plugin_describe).
+  //
+  // Read-only on purpose: enabling a plugin loads code, and disabling one
+  // cannot take effect until a restart, so neither belongs behind a tool call.
+  // What an AI needs here is the answer to "why is this not working" and "what
+  // does this build actually have" -- both of which are reads.
+  void installPluginTools();
+
   // Register the asset tools: asset_list (enumerate project assets) and
   // asset_thumbnail (render an asset preview and return it as an MCP image
   // content block, so an AI can *see* the asset). GPU-backed thumbnails run on

@@ -28,6 +28,7 @@ PH_REGISTRATION {
       .property("statusMessage", &PhPluginInfo::statusMessage)
       .property("depends", &PhPluginInfo::depends)
       .property("licenses", &PhPluginInfo::licenses)
+      .property("providedTypes", &PhPluginInfo::providedTypes)
       .property("defaultEnabled", &PhPluginInfo::defaultEnabled)
       .property("enabled", &PhPluginInfo::enabled)
       .method("isActive", &PhPluginInfo::isActive);

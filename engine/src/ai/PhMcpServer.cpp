@@ -137,6 +137,7 @@ bool PhMcpServer::initialize() {
   _impl->catalog.installReflectionTools();
   _impl->catalog.installSceneTools();
   _impl->catalog.installSettingsTools();
+  _impl->catalog.installPluginTools();
   _impl->catalog.installAssetTools();
   _impl->initialized = true;
   return true;

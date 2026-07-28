@@ -13,6 +13,7 @@
 #include "PhJsonRpcPeer.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPhysicsServer.hpp"
+#include "PhPluginServer.hpp"
 #include "PhPreviewServer.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
@@ -966,5 +967,96 @@ void PhToolCatalog::installAssetTools() {
          return Json{{"content", Json::array({{{"type", "image"},
                                                {"data", base64},
                                                {"mimeType", "image/png"}}})}};
+       }});
+}
+
+namespace {
+
+const char *pluginStateName(PhPluginState state) {
+  switch (state) {
+  case PhPluginState::Discovered:
+    return "discovered";
+  case PhPluginState::Disabled:
+    return "disabled";
+  case PhPluginState::Unsupported:
+    return "unsupported";
+  case PhPluginState::Incompatible:
+    return "incompatible";
+  case PhPluginState::Unresolved:
+    return "unresolved";
+  case PhPluginState::Failed:
+    return "failed";
+  case PhPluginState::Loaded:
+    return "loaded";
+  case PhPluginState::Active:
+    return "active";
+  }
+  return "unknown";
+}
+
+PhPluginServer *pluginServer() {
+  auto *server = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  if (!server)
+    throw std::runtime_error("no plugin server");
+  return server;
+}
+
+} // namespace
+
+void PhToolCatalog::installPluginTools() {
+  add({"plugin_list",
+       "List every plugin this build discovered, whatever became of it. A "
+       "plugin that is not running keeps its entry with the reason in "
+       "'status', so this answers \"why is X not available\" as well as \"what "
+       "does this build have\".",
+       Json{{"type", "object"}, {"properties", Json::object()}},
+       [](const Json &) -> Json {
+         Json plugins = Json::array();
+         for (const PhPluginInfo &info : pluginServer()->plugins())
+           plugins.push_back({{"id", info.id},
+                              {"name", info.name},
+                              {"version", info.version},
+                              {"category", info.category},
+                              {"state", pluginStateName(info.state)},
+                              {"status", info.statusMessage},
+                              {"description", info.description}});
+         return plugins;
+       }});
+
+  add({"plugin_describe",
+       "Everything known about one plugin: its dependencies, its licences, "
+       "where its bundle is, and the reflected types it registered. The type "
+       "list is derived from the registry as the plugin loaded, so it is what "
+       "the plugin really provides -- use it to work out which plugin a scene "
+       "needs.",
+       [] {
+         return Json{{"type", "object"},
+                     {"properties", {{"id", {{"type", "string"}}}}},
+                     {"required", Json::array({"id"})}};
+       }(),
+       [](const Json &args) -> Json {
+         const auto id = args.value("id", std::string{});
+         const PhPluginInfo *info = pluginServer()->pluginInfo(id);
+         if (!info)
+           throw std::runtime_error("no such plugin: " + id);
+
+         Json licenses = Json::array();
+         for (const auto &license : info->licenses)
+           licenses.push_back({{"name", license.name},
+                               {"spdx", license.spdx},
+                               {"file", license.file}});
+
+         return Json{{"id", info->id},
+                     {"name", info->name},
+                     {"version", info->version},
+                     {"author", info->author},
+                     {"description", info->description},
+                     {"category", info->category},
+                     {"state", pluginStateName(info->state)},
+                     {"status", info->statusMessage},
+                     {"bundleDir", info->bundleDir},
+                     {"depends", info->depends},
+                     {"licenses", licenses},
+                     {"providedTypes", info->providedTypes}};
        }});
 }

@@ -88,6 +88,11 @@ QVariantList PhPluginModel::plugins() const {
       depends.append(QString::fromStdString(dependency));
     plugin["depends"] = depends;
 
+    QStringList provided;
+    for (const auto &type : info.providedTypes)
+      provided.append(QString::fromStdString(type));
+    plugin["providedTypes"] = provided;
+
     QVariantList licenses;
     for (const auto &license : info.licenses) {
       QVariantMap entry;

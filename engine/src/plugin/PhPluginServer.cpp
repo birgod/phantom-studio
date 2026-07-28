@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifdef PH_PLATFORM_WINDOWS
@@ -71,6 +73,9 @@ struct PhPluginServer::Impl {
   std::vector<Plugin> plugins;
   // Kept in step with `plugins` so plugins() can hand back a reference.
   std::vector<PhPluginInfo> infoView;
+  // Reflected type name -> the plugin that registered it. Filled by comparing
+  // the registry across each dlopen.
+  std::unordered_map<std::string, std::string> typeOwners;
 
   static std::string idOf(const Plugin &plugin) { return plugin.info.id; }
 
@@ -299,6 +304,15 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
                   name, SDL_GetError());
   }
 
+  // Mapping the module runs its PH_REGISTRATION, so whatever appears in the
+  // registry between here and there is this plugin's. Compared as a set of
+  // names: the registry is keyed by type_index and does not enumerate in
+  // registration order.
+  std::unordered_set<std::string> typesBefore;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+    if (type)
+      typesBefore.insert(type->getName());
+
   const auto modulePath = PhFilePath::toUtf8(root / library->module);
   SDL_SharedObject *handle = SDL_LoadObject(modulePath.c_str());
   if (!handle) {
@@ -354,6 +368,19 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   // The bundle becomes reachable as plugin://<id>/... only once the plugin is
   // really there, so a path cannot resolve into a plugin that failed to load.
   PhFilePath::setPluginRoot(plugin.info.id, root);
+
+  // Types registered while this module was mapping belong to it. Recorded
+  // rather than declared, so it stays true as the plugin changes.
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!type)
+      continue;
+    const std::string &name = type->getName();
+    if (!typesBefore.contains(name)) {
+      typeOwners[name] = plugin.info.id;
+      plugin.info.providedTypes.push_back(name);
+    }
+  }
+  std::ranges::sort(plugin.info.providedTypes);
 
   PH_LOG_INFO("PhPluginServer: loaded {} {}", plugin.info.id,
               plugin.info.version);
@@ -495,6 +522,8 @@ void PhPluginServer::unloadPlugin(const std::string &id) {
 
   Impl::finalizeOne(*it);
   Impl::release(*it);
+  for (const auto &type : it->info.providedTypes)
+    _impl->typeOwners.erase(type);
   _impl->plugins.erase(it);
   _impl->refreshInfoView();
 }
@@ -568,6 +597,17 @@ std::string PhPluginServer::extension(const std::string &id,
                                       const std::string &name) const {
   const auto *plugin = _impl->find(id);
   return plugin ? plugin->manifest.extension(name) : std::string{};
+}
+
+std::string PhPluginServer::pluginForType(const std::string &typeName) const {
+  auto it = _impl->typeOwners.find(typeName);
+  return it != _impl->typeOwners.end() ? it->second : std::string{};
+}
+
+std::vector<std::string>
+PhPluginServer::typesOf(const std::string &pluginId) const {
+  const auto *plugin = _impl->find(pluginId);
+  return plugin ? plugin->info.providedTypes : std::vector<std::string>{};
 }
 
 PH_REGISTRATION {

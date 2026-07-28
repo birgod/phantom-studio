@@ -43,6 +43,10 @@ struct PH_API PhPluginInfo {
   // "Python >=0.2, <0.4", "OpenCV (optional)" -- rendered as given.
   std::vector<std::string> depends;
   std::vector<PhPluginLicense> licenses;
+  // Reflected types this plugin registered, discovered by comparing the type
+  // registry across its load rather than declared anywhere. What lets a scene
+  // report which plugin it needs.
+  std::vector<std::string> providedTypes;
 
   bool defaultEnabled = true;
   // What the plugin would be if nothing had gone wrong: lets the settings page
