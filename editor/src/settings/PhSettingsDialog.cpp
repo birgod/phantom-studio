@@ -1,5 +1,6 @@
 #include "PhSettingsDialog.hpp"
 #include "PhEditor.hpp"
+#include "PhIconProvider.hpp"
 #include "PhPluginModel.hpp"
 #include "PhSettingsModel.hpp"
 
@@ -43,6 +44,10 @@ void phShowSettingsDialog(QWidget *parent) {
   // Parented alongside the settings model, for the same reason: a section page
   // (PhMeta::SettingsPage) binds to it and must not outlive its bindings.
   auto *plugins = new PhPluginModel(view);
+
+  // Its own QQmlEngine, so it needs its own image provider: a property row can
+  // hold a PhComboField, and those draw phicon glyphs.
+  PhIconProvider::install(view->engine());
 
   auto *ctx = view->rootContext();
   ctx->setContextProperty("editor", &PhEditor::getInstance());

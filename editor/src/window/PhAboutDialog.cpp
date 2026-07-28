@@ -1,5 +1,6 @@
 #include "PhAboutDialog.hpp"
 #include "PhEditor.hpp"
+#include "PhIconProvider.hpp"
 
 #include <PhEngine.hpp>
 #include <PhPluginServer.hpp>
@@ -94,14 +95,21 @@ void phShowAboutDialog(QWidget *parent) {
   dialog.setModal(true);
 
   auto *view = new QQuickWidget(&dialog);
-  view->setResizeMode(QQuickWidget::SizeViewToRootObject);
+  // The view follows the window, not the other way round. Sizing the window to
+  // the item cannot work here: the licence page appears while the dialog is
+  // already on screen, and a QDialog does not re-lay-out for an item that grew.
+  view->setResizeMode(QQuickWidget::SizeRootObjectToView);
   view->setClearColor(dialog.palette().color(QPalette::Window));
+  // Room for the licence list; the card centres in it.
+  dialog.resize(520, 420);
 
   // Parented to the view: the model has to outlive the QML that reads it (see
   // PhSettingsDialog for what happens when it does not).
   auto *model = new PhAboutModel(view);
   QObject::connect(model, &PhAboutModel::closeRequested, &dialog,
                    &QDialog::accept);
+
+  PhIconProvider::install(view->engine());
 
   auto *ctx = view->rootContext();
   ctx->setContextProperty("editor", &PhEditor::getInstance());

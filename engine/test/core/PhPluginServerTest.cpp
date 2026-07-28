@@ -466,11 +466,37 @@ TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
   EXPECT_EQ(server.pluginInfo("TestC")->state, PhPluginState::Disabled);
 }
 
-// A marker left behind means the process died mapping that plugin: the one
-// failure nothing of ours can report, because nothing of ours runs afterwards.
-TEST_F(PluginLifecycle, APluginThatCrashedLoadingIsHeldBack) {
+// One marker is not evidence about the plugin: a process killed during startup
+// leaves one for whatever happened to be loading. The plugin gets another go.
+TEST_F(PluginLifecycle, OneInterruptedLoadIsForgiven) {
   const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
   fs::create_directories(markers);
+  {
+    std::ofstream(markers / "TestA") << "TestA";
+  }
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+
+  EXPECT_TRUE(server.isLoaded("TestA"));
+  EXPECT_FALSE(fs::exists(markers / "TestA"));
+  // Loading cleanly clears the suspicion, so the next interruption starts over.
+  EXPECT_FALSE(fs::exists(
+      fs::path(PhFilePath::resolve("cache://plugins/suspect")) / "TestA"));
+}
+
+// Twice running is evidence about the plugin, and it is held back with the
+// reason -- the one failure nothing of ours can report on its own, because
+// nothing of ours runs after the process dies.
+TEST_F(PluginLifecycle, APluginThatFailsToLoadTwiceIsHeldBack) {
+  const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
+  const auto suspects =
+      fs::path(PhFilePath::resolve("cache://plugins/suspect"));
+  fs::create_directories(markers);
+  fs::create_directories(suspects);
+  {
+    std::ofstream(suspects / "TestA") << "TestA";
+  }
   {
     std::ofstream(markers / "TestA") << "TestA";
   }
@@ -482,9 +508,10 @@ TEST_F(PluginLifecycle, APluginThatCrashedLoadingIsHeldBack) {
   EXPECT_EQ(server.pluginInfo("TestA")->state, PhPluginState::Disabled);
   EXPECT_NE(server.pluginInfo("TestA")->statusMessage.find("finish loading"),
             std::string::npos);
-  // The others are unaffected, and the marker is consumed.
+  // The others are unaffected, and both records are consumed.
   EXPECT_TRUE(server.isLoaded("TestB"));
   EXPECT_FALSE(fs::exists(markers / "TestA"));
+  EXPECT_FALSE(fs::exists(suspects / "TestA"));
 }
 
 // A load that merely fails is not a crash: it must not poison the next run.
@@ -545,4 +572,23 @@ TEST_F(PluginDependencies, WhatEarlierRunsSawIsKept) {
                          std::istreambuf_iterator<char>());
   EXPECT_NE(text.find("PhOldType"), std::string::npos);
   EXPECT_NE(text.find("Gone"), std::string::npos);
+}
+
+// Licences reach PhPluginInfo, which is what the About dialog reads. Worth a
+// test because the path is long: a conan package -> the bundle script -> the
+// staged manifest -> the parser -> the DTO.
+TEST_F(PluginDependencies, DeclaredLicensesReachThePluginInfo) {
+  writeBundle("Alpha", "A",
+              {"[[license]]\nname = \"zlib\"\nspdx = \"Zlib\"\n"
+               "file = \"licenses/third_party/zlib/LICENSE\"\n"});
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+
+  const auto *info = server.pluginInfo("Alpha");
+  ASSERT_NE(info, nullptr);
+  ASSERT_EQ(info->licenses.size(), 1u);
+  EXPECT_EQ(info->licenses[0].name, "zlib");
+  EXPECT_EQ(info->licenses[0].spdx, "Zlib");
+  EXPECT_EQ(info->licenses[0].file, "licenses/third_party/zlib/LICENSE");
 }

@@ -9,17 +9,19 @@ Rectangle {
 
     // The card and the licence list are the same window, one at a time: a
     // second dialog for a list nobody opens twice would not earn its place.
+    //
+    // One size for both, rather than a size per page: the dialog is already on
+    // screen when the page changes, and a QDialog does not re-lay-out because
+    // the item inside it grew -- which left the licence list clipped until the
+    // window was dragged. The card simply centres in the space.
     property bool showingLicenses: false
 
     color: theme.color.background
-    implicitWidth: root.showingLicenses ? 520 : 380
-    implicitHeight: root.showingLicenses ? 420 : 260
 
     ColumnLayout {
         visible: !root.showingLicenses
         anchors.centerIn: parent
-        anchors.margins: 24
-        width: parent.width - 48
+        width: Math.min(parent.width - 48, 360)
         spacing: 10
 
         Image {

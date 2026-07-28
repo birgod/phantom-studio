@@ -1,5 +1,6 @@
 #include "PhUserDialog.hpp"
 #include "PhEditor.hpp"
+#include "PhIconProvider.hpp"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -24,6 +25,8 @@ QVariantMap open(QWidget *parent, const QString &qmlUrl, const QString &title,
   // Match the dialog's background so the QML form blends in instead of
   // rendering on the QQuickWidget's default opaque white.
   qw->setClearColor(dialog.palette().color(QPalette::Window));
+
+  PhIconProvider::install(qw->engine());
 
   auto *ctx = qw->rootContext();
   ctx->setContextProperty("dialog", &dialog);

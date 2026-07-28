@@ -91,6 +91,17 @@ fs::path loadMarkerPath(const std::string &id) {
          PhFilePath::fromUtf8(id);
 }
 
+// A plugin that left a marker once, but has not been held back yet.
+//
+// One marker is not proof of a bad plugin: the process being killed during
+// startup -- a task manager, an OOM, a power cut -- leaves one for whichever
+// plugin happened to be loading. Only a second consecutive failure is evidence
+// about the plugin rather than about the machine.
+fs::path suspectPath(const std::string &id) {
+  return PhFilePath::resolve("cache://plugins/suspect") /
+         PhFilePath::fromUtf8(id);
+}
+
 std::string describeDependency(const PhPluginDependency &dependency) {
   std::string text = dependency.id;
   if (!dependency.version.empty())
@@ -277,16 +288,32 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
 
   for (const auto &entry : fs::directory_iterator(directory, error)) {
     const std::string id = PhFilePath::toUtf8(entry.path().filename());
-    crashed.insert(id);
-    PH_LOG_WARN("PhPluginServer: {} did not finish loading last run -- holding "
-                "it back",
-                id);
+    const auto suspect = suspectPath(id);
+    fs::remove(entry.path(), error);
 
+    // First strike: remembered, but the plugin still gets to run. A single
+    // interrupted startup is far more often the machine than the plugin.
+    if (!fs::exists(suspect, error)) {
+      fs::create_directories(suspect.parent_path(), error);
+      {
+        std::ofstream(suspect) << id;
+      }
+      PH_LOG_WARN("PhPluginServer: {} did not finish loading last run -- "
+                  "trying it once more",
+                  id);
+      continue;
+    }
+
+    // Second strike in a row: it is the plugin.
+    fs::remove(suspect, error);
+    crashed.insert(id);
+    PH_LOG_WARN("PhPluginServer: {} failed to load twice running -- holding it "
+                "back",
+                id);
     if (settings && !settings->isQuarantined(id)) {
       settings->quarantined.push_back(id);
       recorded = true;
     }
-    fs::remove(entry.path(), error);
   }
 
   if (recorded)
@@ -543,6 +570,8 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
       raw, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
   plugin.info.state = PhPluginState::Loaded;
   fs::remove(marker, markerError);
+  // It loaded: whatever happened before was not this plugin.
+  fs::remove(suspectPath(plugin.info.id), markerError);
   plugin.info.statusMessage.clear();
 
   // The bundle becomes reachable as plugin://<id>/... only once the plugin is
