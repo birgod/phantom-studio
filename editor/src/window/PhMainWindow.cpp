@@ -1,4 +1,5 @@
 #include "PhMainWindow.hpp"
+#include "PhAboutDialog.hpp"
 #include "PhAgentModel.hpp"
 #include "PhAssetBrowserModel.hpp"
 #include "PhAssetTreeModel.hpp"
@@ -756,6 +757,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();
+  setupHelpMenu();
 
   connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
           &PhMainWindow::onViewportAreaCurrentChanged);
@@ -1607,6 +1609,18 @@ void PhMainWindow::setupMenuBar() {
   actQuit->setShortcut(QKeySequence::Quit);
   connect(actQuit, &QAction::triggered, this, &QWidget::close);
   fileMenu->addAction(actQuit);
+}
+
+// Built last, so Help sits where it belongs: at the right end of the menu bar,
+// after every menu any other setup adds.
+void PhMainWindow::setupHelpMenu() {
+  auto *helpMenu = menuBar()->addMenu(tr("&Help"));
+
+  auto *actAbout = new QAction(tr("&About"), this);
+  actAbout->setMenuRole(QAction::AboutRole); // macOS app menu
+  connect(actAbout, &QAction::triggered, this,
+          [this] { phShowAboutDialog(this); });
+  helpMenu->addAction(actAbout);
 }
 
 void PhMainWindow::setupWindowMenu() {

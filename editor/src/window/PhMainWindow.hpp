@@ -84,6 +84,7 @@ private slots:
 private:
   void setupMenuBar();
   void setupWindowMenu();
+  void setupHelpMenu();
   // Raise the viewport dock of the scene owning an outliner selection (which
   // also makes it the active scene via onViewportAreaCurrentChanged).
   void activateSceneForId(const std::string &sceneId);

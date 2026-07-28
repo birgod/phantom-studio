@@ -17,6 +17,30 @@ list(APPEND CMAKE_MODULE_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules"
 )
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
+# Build stamp: the commit the binaries were built from, for the About dialog and
+# for anything reporting a build (logs, bug reports, an AI asked what it is
+# driving). Re-read whenever HEAD moves, so committing restamps on the next
+# build instead of leaving a stale hash behind.
+set(PH_GIT_COMMIT "unknown")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            OUTPUT_VARIABLE PH_GIT_COMMIT
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if(NOT PH_GIT_COMMIT)
+            set(PH_GIT_COMMIT "unknown")
+        endif()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+    endif()
+endif()
+message(STATUS "Build stamp: ${PROJECT_NAME} ${PROJECT_VERSION} (${PH_GIT_COMMIT})")
+
 set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")
 set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")

@@ -200,6 +200,13 @@ target_compile_definitions(PhEngine
         PH_ENGINE_USE_DLL        # Using the DLL
 )
 
+# Build stamp, read back through PhVersion.
+target_compile_definitions(PhEngine PRIVATE
+    PH_APP_NAME="Phantom Studio"
+    PH_APP_VERSION="${PROJECT_VERSION}"
+    PH_GIT_COMMIT="${PH_GIT_COMMIT}"
+)
+
 # SDL brings its own xkbcommon, linked in here as a static archive. Its symbols
 # must stay internal.
 #
