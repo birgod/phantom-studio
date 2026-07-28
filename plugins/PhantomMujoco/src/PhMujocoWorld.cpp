@@ -153,6 +153,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     for (const auto &pin : deformable.pins)
       stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
              << pin.localAnchor.transpose() << ',';
+    for (const auto &pin : deformable.controlPins)
+      stream << 'c' << pin.controlPoint << ':' << pin.bodyId << ',';
     stream << ';';
   }
   return stream.str();
@@ -246,6 +248,25 @@ const char *deformableDofName(PhPhysicsDeformableDof dof) {
   default:
     return "full";
   }
+}
+
+std::string controlBodyName(const std::string &deformableName,
+                            PhPhysicsDeformableDof dof, uint32_t controlPoint) {
+  int order = 0;
+  if (dof == PhPhysicsDeformableDof::Trilinear)
+    order = 1;
+  else if (dof == PhPhysicsDeformableDof::Quadratic)
+    order = 2;
+  else
+    return {};
+  const uint32_t side = static_cast<uint32_t>(order + 1);
+  if (controlPoint >= side * side * side)
+    return {};
+  const uint32_t x = controlPoint / (side * side);
+  const uint32_t y = (controlPoint / side) % side;
+  const uint32_t z = controlPoint % side;
+  return deformableName + '_' + std::to_string(x) + '_' + std::to_string(y) +
+         '_' + std::to_string(z);
 }
 
 std::string sizeForShape(const PhCollisionShapeDesc &shape) {
@@ -939,29 +960,52 @@ struct PhMujocoWorld::Impl {
       const auto name = deformableNamesById.find(deformable.deformableId);
       if (name == deformableNamesById.end())
         continue;
-      for (uint32_t vertex : deformable.fixedVertices) {
-        if (vertex >= deformable.vertices.size())
+      for (const auto &pin : deformable.controlPins) {
+        const std::string control =
+            controlBodyName(name->second, deformable.dof, pin.controlPoint);
+        if (control.empty())
           continue;
+        std::string target;
+        if (!pin.bodyId.empty()) {
+          auto body = bodyNamesById.find(pin.bodyId);
+          if (body == bodyNamesById.end())
+            continue;
+          target = body->second;
+        }
         if (!wroteEqualityHeader) {
           xml << "  <equality>\n";
           wroteEqualityHeader = true;
         }
-        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-            << vertex << "\" anchor=\"0 0 0\"/>\n";
+        xml << "    <connect body1=\"" << xmlEscape(control) << "\"";
+        if (!target.empty())
+          xml << " body2=\"" << xmlEscape(target) << "\"";
+        xml << " anchor=\"0 0 0\"/>\n";
       }
-      for (const auto &pin : deformable.pins) {
-        if (pin.vertex >= deformable.vertices.size())
-          continue;
-        auto body = bodyNamesById.find(pin.bodyId);
-        if (body == bodyNamesById.end())
-          continue;
-        if (!wroteEqualityHeader) {
-          xml << "  <equality>\n";
-          wroteEqualityHeader = true;
+      if (deformable.controlPins.empty()) {
+        for (uint32_t vertex : deformable.fixedVertices) {
+          if (vertex >= deformable.vertices.size())
+            continue;
+          if (!wroteEqualityHeader) {
+            xml << "  <equality>\n";
+            wroteEqualityHeader = true;
+          }
+          xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
+              << vertex << "\" anchor=\"0 0 0\"/>\n";
         }
-        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-            << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
-            << "\" anchor=\"0 0 0\"/>\n";
+        for (const auto &pin : deformable.pins) {
+          if (pin.vertex >= deformable.vertices.size())
+            continue;
+          auto body = bodyNamesById.find(pin.bodyId);
+          if (body == bodyNamesById.end())
+            continue;
+          if (!wroteEqualityHeader) {
+            xml << "  <equality>\n";
+            wroteEqualityHeader = true;
+          }
+          xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
+              << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
+              << "\" anchor=\"0 0 0\"/>\n";
+        }
       }
     }
     for (const auto &coupling : snapshot.jointCouplings) {

@@ -116,6 +116,17 @@ void PhDeformableComponent3d::setPins(
   notifyPropertyChanged("pins");
 }
 
+const std::vector<PhPhysicsDeformableControlPin> &
+PhDeformableComponent3d::getControlPins() const {
+  return _impl->desc.controlPins;
+}
+
+void PhDeformableComponent3d::setControlPins(
+    std::vector<PhPhysicsDeformableControlPin> pins) {
+  _impl->desc.controlPins = std::move(pins);
+  notifyPropertyChanged("controlPins");
+}
+
 const std::vector<PhVector2f> &
 PhDeformableComponent3d::getTextureCoordinates() const {
   return _impl->textureCoordinates;
@@ -395,6 +406,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setFixedVertices)
       .property("pins", &PhDeformableComponent3d::getPins,
                 &PhDeformableComponent3d::setPins)
+      .property("controlPins", &PhDeformableComponent3d::getControlPins,
+                &PhDeformableComponent3d::setControlPins)
       .property("textureCoordinates",
                 &PhDeformableComponent3d::getTextureCoordinates,
                 &PhDeformableComponent3d::setTextureCoordinates)

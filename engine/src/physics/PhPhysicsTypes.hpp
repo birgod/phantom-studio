@@ -376,6 +376,15 @@ struct PH_API PhPhysicsDeformablePin {
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
 };
 
+// An interpolation control point attached to a rigid body. Interpolated
+// deformables do not have a one-to-one mapping between control points and
+// rendered vertices, so native providers preserve these separately.
+struct PH_API PhPhysicsDeformableControlPin {
+  uint32_t controlPoint = 0;
+  // An empty body id attaches the control point to the static world.
+  std::string bodyId;
+};
+
 // Backend-independent surface/volume deformable data. Vertices and elements
 // are local to the component node; providers transform them through
 // worldTransform when their native representation is world-based.
@@ -393,6 +402,7 @@ struct PH_API PhPhysicsDeformableDesc {
   // Vertices constrained to moving rigid bodies. This is distinct from
   // fixedVertices because a gripper pad must follow its articulated finger.
   std::vector<PhPhysicsDeformablePin> pins;
+  std::vector<PhPhysicsDeformableControlPin> controlPins;
   float mass = 1.0f;
   float radius = 0.0f;
 

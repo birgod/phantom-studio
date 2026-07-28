@@ -296,6 +296,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     for (const auto &pin : deformable.pins)
       stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
              << pin.localAnchor.transpose() << ',';
+    for (const auto &pin : deformable.controlPins)
+      stream << 'c' << pin.controlPoint << ':' << pin.bodyId << ',';
     stream << ';';
   }
   return stream.str();
@@ -615,7 +617,8 @@ struct PhJoltWorld::Impl {
                                   .cwiseProduct(scale)
                                   .norm());
           for (const auto &[u, v] : tetraEdges)
-            if (deformable.edgeEquality ||
+            if (deformable.dof != PhPhysicsDeformableDof::Vertex ||
+                deformable.edgeEquality ||
                 (deformable.vertices[u] - deformable.vertices[v])
                         .cwiseProduct(scale)
                         .norm() <= 1.01f * shortestEdge) {

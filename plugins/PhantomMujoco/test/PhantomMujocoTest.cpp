@@ -490,15 +490,52 @@ writeOneWayCollisionFilterTestScene(const TempMjcfDirectory &source) {
 }
 
 std::string writePinnedVolumePadTestScene(const TempMjcfDirectory &source) {
+  constexpr int segments = 24;
+  constexpr int rings = 8;
+  std::ostringstream mesh;
+  mesh << "v 0 0 .074\n";
+  for (int ring = 0; ring < rings; ++ring) {
+    const double latitude = (ring + 1) * std::numbers::pi / (2.0 * rings);
+    const double radial = 0.096 * std::sin(latitude);
+    const double height = 0.074 * std::cos(latitude);
+    for (int segment = 0; segment < segments; ++segment) {
+      const double angle = 2.0 * std::numbers::pi * segment / segments;
+      mesh << "v " << radial * std::cos(angle) << ' '
+           << radial * std::sin(angle) << ' ' << height << '\n';
+    }
+  }
+  const int baseCenter = 2 + rings * segments;
+  mesh << "v 0 0 0\n";
+  for (int segment = 0; segment < segments; ++segment)
+    mesh << "f 1 " << 2 + segment << ' ' << 2 + (segment + 1) % segments
+         << '\n';
+  for (int ring = 0; ring + 1 < rings; ++ring) {
+    const int current = 2 + ring * segments;
+    const int next = current + segments;
+    for (int segment = 0; segment < segments; ++segment) {
+      const int adjacent = (segment + 1) % segments;
+      mesh << "f " << current + segment << ' ' << next + segment << ' '
+           << next + adjacent << '\n';
+      mesh << "f " << current + segment << ' ' << next + adjacent << ' '
+           << current + adjacent << '\n';
+    }
+  }
+  const int base = 2 + (rings - 1) * segments;
+  for (int segment = 0; segment < segments; ++segment)
+    mesh << "f " << baseCenter << ' ' << base + (segment + 1) % segments << ' '
+         << base + segment << '\n';
+  source.write("pad.obj", mesh.str());
   return source.write("pinned_volume_pad.xml", R"MJCF(
 <mujoco model="pinned volume pad">
   <option timestep=".001"/>
   <worldbody>
     <body name="finger" pos="0 0 .5">
       <geom type="box" size=".05 .05 .05"/>
-      <flexcomp name="pad" type="grid" count="2 2 2"
-                spacing=".1 .1 .1" pos="0 0 -.15" dim="3" mass=".5">
-        <edge equality="true"/>
+      <flexcomp name="pad" type="mesh" file="pad.obj" euler="0 -90 0"
+                pos="0 0 -.15" origin="0 0 0" dim="3" mass=".5"
+                dof="trilinear">
+        <elasticity young="1e4" poisson=".1" damping=".05"/>
+        <contact selfcollide="none" internal="false"/>
         <pin id="0 1 2 3"/>
       </flexcomp>
     </body>
@@ -627,17 +664,26 @@ template <class Provider>
 void expectPinnedVolumePadKeepsShape(Provider &provider) {
   TempMjcfDirectory source;
   PhScene3d scene;
-  scene.getRootNode()->addChild(
-      importMujocoScene(writePinnedVolumePadTestScene(source)));
+  const auto path = writePinnedVolumePadTestScene(source);
+  char error[1024] = {};
+  auto *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(model, nullptr) << error;
+  mj_deleteModel(model);
+  scene.getRootNode()->addChild(importMujocoScene(path));
   const auto snapshot = scene.buildPhysicsSnapshot();
   ASSERT_EQ(snapshot.deformables.size(), 1u);
   ASSERT_EQ(snapshot.deformables[0].dimension, 3);
-  ASSERT_TRUE(snapshot.deformables[0].edgeEquality);
-  ASSERT_EQ(snapshot.deformables[0].pins.size(), 4u);
+  ASSERT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Trilinear);
+  EXPECT_FLOAT_EQ(snapshot.deformables[0].young, 1.0e4f);
+  ASSERT_EQ(snapshot.deformables[0].controlPins.size(), 4u);
+  ASSERT_GE(snapshot.deformables[0].pins.size(), 4u);
 
   auto physics = provider.createWorld(snapshot.world);
   ASSERT_NE(physics, nullptr);
   physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
   for (int i = 0; i < 1000; ++i)
     physics->step(0.001);
 
@@ -647,14 +693,32 @@ void expectPinnedVolumePadKeepsShape(Provider &provider) {
       findDeformable(writeBack, snapshot.deformables[0].deformableId);
   ASSERT_NE(pad, nullptr);
   ASSERT_EQ(pad->worldVertices.size(), snapshot.deformables[0].vertices.size());
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(),
+            pad->worldVertices.size());
+  PhVector3f initialCenter = PhVector3f::Zero();
+  PhVector3f finalCenter = PhVector3f::Zero();
+  for (size_t i = 0; i < pad->worldVertices.size(); ++i) {
+    initialCenter += initial.deformables[0].worldVertices[i];
+    finalCenter += pad->worldVertices[i];
+  }
+  initialCenter /= static_cast<float>(pad->worldVertices.size());
+  finalCenter /= static_cast<float>(pad->worldVertices.size());
+  float initialSquaredRadius = 0.0f;
+  float finalSquaredRadius = 0.0f;
   float minimumY = std::numeric_limits<float>::max();
   float maximumY = std::numeric_limits<float>::lowest();
-  for (const auto &vertex : pad->worldVertices) {
+  for (size_t i = 0; i < pad->worldVertices.size(); ++i) {
+    const auto &vertex = pad->worldVertices[i];
+    initialSquaredRadius +=
+        (initial.deformables[0].worldVertices[i] - initialCenter).squaredNorm();
+    finalSquaredRadius += (vertex - finalCenter).squaredNorm();
     minimumY = std::min(minimumY, vertex.y());
     maximumY = std::max(maximumY, vertex.y());
   }
+  EXPECT_GT(finalSquaredRadius, 0.64f * initialSquaredRadius);
+  EXPECT_LT(finalSquaredRadius, 1.44f * initialSquaredRadius);
   EXPECT_GT(minimumY, 0.15f);
-  EXPECT_LT(maximumY - minimumY, 0.2f);
+  EXPECT_LT(maximumY - minimumY, 0.3f);
 }
 
 PhPhysicsSceneSnapshot makeImportedFlagSnapshot() {
@@ -2726,6 +2790,45 @@ TEST(PhantomMujocoImportTest, BulletUsesMujocoEitherCollisionFilter) {
   expectMujocoEitherCollisionFilter(provider);
 }
 #endif
+
+TEST(PhantomMujocoImportTest, PreservesTrilinearControlPins) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  auto *root = importMujocoScene(writePinnedVolumePadTestScene(source));
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *finger = findDescendant(root, "finger");
+  auto *pad = findDescendant(root, "pad");
+  ASSERT_NE(finger, nullptr);
+  ASSERT_NE(pad, nullptr);
+  auto *fingerBody = finger->getComponent<PhRigidBodyComponent3d>();
+  auto *deformable = pad->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(fingerBody, nullptr);
+  ASSERT_NE(deformable, nullptr);
+  ASSERT_EQ(deformable->getControlPins().size(), 4u);
+  for (uint32_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(deformable->getControlPins()[i].controlPoint, i);
+    EXPECT_EQ(deformable->getControlPins()[i].bodyId, fingerBody->getId());
+  }
+  ASSERT_GE(deformable->getPins().size(), 4u);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  ASSERT_EQ(reloadedSnapshot.deformables[0].controlPins.size(), 4u);
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(reloadedSnapshot.deformables[0].controlPins[i].controlPoint, i);
+    EXPECT_EQ(reloadedSnapshot.deformables[0].controlPins[i].bodyId,
+              deformable->getControlPins()[i].bodyId);
+  }
+}
+
+TEST(PhantomMujocoImportTest, MujocoKeepsPinnedVolumePadShape) {
+  PhMujocoProvider provider;
+  expectPinnedVolumePadKeepsShape(provider);
+}
 
 #if defined(PH_TEST_JOLT)
 TEST(PhantomMujocoImportTest, JoltKeepsPinnedVolumePadShape) {

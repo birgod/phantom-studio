@@ -34,6 +34,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <pugixml.hpp>
@@ -68,6 +69,25 @@ PhPhysicsDeformableDof deformableDofFromMujoco(int interpolation) {
   if (interpolation == 2)
     return PhPhysicsDeformableDof::Quadratic;
   return PhPhysicsDeformableDof::Vertex;
+}
+
+double interpolationBasis(const mjtNum *coordinate, int controlPoint,
+                          int order) {
+  const auto basis1d = [order](double value, int index) {
+    double result = 1.0;
+    for (int other = 0; other <= order; ++other) {
+      if (other == index)
+        continue;
+      result *= (order * value - other) / static_cast<double>(index - other);
+    }
+    return result;
+  };
+  const int side = order + 1;
+  const int x = controlPoint / (side * side);
+  const int y = (controlPoint / side) % side;
+  const int z = controlPoint % side;
+  return basis1d(coordinate[0], x) * basis1d(coordinate[1], y) *
+         basis1d(coordinate[2], z);
 }
 
 PhPhysicsDeformableSelfCollision selfCollisionFromMujoco(int mode) {
@@ -883,7 +903,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       for (int j = 0; j < 3; ++j)
         sliders = sliders && model->jnt_type[jointAddress + j] == mjJNT_SLIDE;
       generatedFlexBody[static_cast<size_t>(bodyId)] = sliders;
-      if (sliders && !interpolated) {
+      if (sliders) {
         generatedFlexOwner[static_cast<size_t>(bodyId)] = f;
         generatedFlexVertex[static_cast<size_t>(bodyId)] = i;
       }
@@ -1429,6 +1449,7 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     std::vector<uint32_t> fixedVertices;
     std::vector<PhPhysicsDeformablePin> pins;
+    std::vector<PhPhysicsDeformableControlPin> controlPins;
     const auto appendPin = [&](uint32_t vertex, int targetBodyId) {
       if (vertex >= static_cast<uint32_t>(vertexCount) || targetBodyId <= 0 ||
           targetBodyId >= model->nbody) {
@@ -1461,6 +1482,98 @@ PhNode3d *importMujocoScene(const std::string &path,
           continue;
         appendPin(static_cast<uint32_t>(i), bodyId);
       }
+    } else {
+      const int nodeAddress = model->flex_nodeadr[f];
+      const int nodeCount = model->flex_nodenum[f];
+      std::vector<int> controlTargets(static_cast<size_t>(nodeCount), -1);
+      for (int i = 0; i < nodeCount; ++i) {
+        const int bodyId = model->flex_nodebodyid[nodeAddress + i];
+        if (bodyId < 0 || bodyId >= model->nbody ||
+            (bodyId > 0 &&
+             generatedFlexOwner[static_cast<size_t>(bodyId)] == f))
+          continue;
+        controlTargets[static_cast<size_t>(i)] = bodyId;
+        std::string targetId;
+        if (bodyId > 0) {
+          auto *targetBody = bodyRigid[static_cast<size_t>(bodyId)];
+          if (targetBody)
+            targetId = targetBody->getId();
+        }
+        controlPins.push_back({static_cast<uint32_t>(i), std::move(targetId)});
+      }
+
+      // Jolt and Bullet operate on the rendered mesh rather than MuJoCo's
+      // interpolation nodes. Preserve every vertex whose complete
+      // interpolation support is attached to the same body.
+      std::unordered_set<uint32_t> constrainedVertices;
+      std::unordered_map<int, size_t> constraintCounts;
+      for (int vertex = 0; vertex < vertexCount; ++vertex) {
+        int targetBodyId = -1;
+        bool fullyPinned = true;
+        const auto *coordinate =
+            model->flex_vert0 + 3 * (vertexAddress + vertex);
+        for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
+          if (std::abs(interpolationBasis(coordinate, controlPoint,
+                                          model->flex_interp[f])) <= 1.0e-6)
+            continue;
+          const int candidate =
+              controlTargets[static_cast<size_t>(controlPoint)];
+          if (candidate < 0 ||
+              (targetBodyId >= 0 && candidate != targetBodyId)) {
+            fullyPinned = false;
+            break;
+          }
+          targetBodyId = candidate;
+        }
+        if (fullyPinned && targetBodyId >= 0) {
+          appendPin(static_cast<uint32_t>(vertex), targetBodyId);
+          constrainedVertices.insert(static_cast<uint32_t>(vertex));
+          ++constraintCounts[targetBodyId];
+        }
+      }
+
+      // Curved meshes can touch a controlled grid face at fewer vertices than
+      // there are pinned control points. Add only enough nearest existing
+      // vertices to represent the missing attachments; no topology is added.
+      std::unordered_map<int, size_t> requiredCounts;
+      for (int target : controlTargets)
+        if (target >= 0)
+          ++requiredCounts[target];
+      const int order = model->flex_interp[f];
+      const int side = order + 1;
+      for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
+        const int targetBodyId =
+            controlTargets[static_cast<size_t>(controlPoint)];
+        if (targetBodyId < 0 ||
+            constraintCounts[targetBodyId] >= requiredCounts[targetBodyId])
+          continue;
+        const PhVector3f control(
+            static_cast<float>(controlPoint / (side * side)) / order,
+            static_cast<float>((controlPoint / side) % side) / order,
+            static_cast<float>(controlPoint % side) / order);
+        uint32_t nearest = static_cast<uint32_t>(vertexCount);
+        float nearestDistance = std::numeric_limits<float>::max();
+        for (int vertex = 0; vertex < vertexCount; ++vertex) {
+          const uint32_t index = static_cast<uint32_t>(vertex);
+          if (constrainedVertices.count(index))
+            continue;
+          const auto *coordinate =
+              model->flex_vert0 + 3 * (vertexAddress + vertex);
+          const PhVector3f point(static_cast<float>(coordinate[0]),
+                                 static_cast<float>(coordinate[1]),
+                                 static_cast<float>(coordinate[2]));
+          const float distance = (point - control).squaredNorm();
+          if (distance < nearestDistance) {
+            nearest = index;
+            nearestDistance = distance;
+          }
+        }
+        if (nearest < static_cast<uint32_t>(vertexCount)) {
+          constrainedVertices.insert(nearest);
+          ++constraintCounts[targetBodyId];
+          appendPin(nearest, targetBodyId);
+        }
+      }
     }
 
     for (int e = 0; e < model->neq; ++e) {
@@ -1470,7 +1583,8 @@ PhNode3d *importMujocoScene(const std::string &path,
       const int bodyA = model->eq_obj1id[e];
       const int bodyB = model->eq_obj2id[e];
       const auto appendEqualityPin = [&](int generatedBody, int otherBody) {
-        if (generatedBody < 0 || generatedBody >= model->nbody ||
+        if (model->flex_interp[f] != 0 || generatedBody < 0 ||
+            generatedBody >= model->nbody ||
             generatedFlexOwner[static_cast<size_t>(generatedBody)] != f ||
             otherBody < 0 || otherBody >= model->nbody)
           return;
@@ -1494,6 +1608,17 @@ PhNode3d *importMujocoScene(const std::string &path,
                            }),
                pins.end());
     deformable->setPins(std::move(pins));
+    std::sort(controlPins.begin(), controlPins.end(),
+              [](const auto &a, const auto &b) {
+                return a.controlPoint < b.controlPoint;
+              });
+    controlPins.erase(std::unique(controlPins.begin(), controlPins.end(),
+                                  [](const auto &a, const auto &b) {
+                                    return a.controlPoint == b.controlPoint &&
+                                           a.bodyId == b.bodyId;
+                                  }),
+                      controlPins.end());
+    deformable->setControlPins(std::move(controlPins));
 
     const int textureAddress = model->flex_texcoordadr[f];
     if (textureAddress >= 0) {

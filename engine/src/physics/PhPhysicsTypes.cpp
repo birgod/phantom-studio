@@ -334,3 +334,21 @@ PH_REGISTRATION {
             p.localAnchor = v;
           });
 }
+
+PH_REGISTRATION {
+  PhType<PhPhysicsDeformableControlPin>("PhPhysicsDeformableControlPin")
+      .module("Physics")
+      .constructor<>()
+      .property(
+          "controlPoint",
+          [](const PhPhysicsDeformableControlPin &p) { return p.controlPoint; },
+          [](PhPhysicsDeformableControlPin &p, uint32_t v) {
+            p.controlPoint = v;
+          })
+      .property(
+          "bodyId",
+          [](const PhPhysicsDeformableControlPin &p) { return p.bodyId; },
+          [](PhPhysicsDeformableControlPin &p, const std::string &v) {
+            p.bodyId = v;
+          });
+}
