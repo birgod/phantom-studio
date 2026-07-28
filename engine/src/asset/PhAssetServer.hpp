@@ -13,6 +13,17 @@ class PhResource;
 class PhResourceServer;
 class PhTypeInfo;
 
+// A read-only asset root contributed by a plugin.
+//
+// Plugin assets are never editable. A plugin update replaces its bundle, so
+// anything a user changed there would vanish with it; the project's own
+// /assets is the only place edits belong.
+struct PH_API PhAssetMount {
+  std::string pluginId;
+  std::string prefix; // "plugin://Mujoco/"
+  std::string root;   // absolute path of the mounted directory
+};
+
 class PH_API PhAssetServer : public PhSubsystem {
 public:
   bool initialize() override;
@@ -35,6 +46,18 @@ public:
 
   // Recursively scan a directory and load all .asset files found.
   int scanDirectory(const std::string &rootPath);
+
+  // Mount a plugin's asset directory read-only and register what is in it.
+  // Called by PhPluginServer for a plugin whose manifest declares [assets].
+  int mountPluginAssets(const std::string &pluginId, const std::string &root);
+  // Unregister the plugin's assets and drop the mount.
+  void unmountPluginAssets(const std::string &pluginId);
+  const std::vector<PhAssetMount> &mounts() const { return _mounts; }
+
+  // The plugin mount a path lives under, or null. Everything else -- the
+  // project's own assets, a scratch directory in a test -- is writable.
+  const PhAssetMount *mountFor(const std::string &path) const;
+  bool isWritable(const std::string &path) const { return !mountFor(path); }
 
   void unloadAsset(const std::string &assetPath);
 
@@ -136,9 +159,14 @@ public:
 
 private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
+  // The one place a write into a plugin's assets is refused. Every mutating
+  // entry point above goes through it, the way every gated property edit goes
+  // through postPropertyEdit.
+  bool refuseReadOnly(const std::string &path, const char *action) const;
 
   std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
   std::unordered_map<std::string, std::string> _idToPath; // id → canonical path
   std::vector<std::shared_ptr<PhAssetImporter>> _importers;
+  std::vector<PhAssetMount> _mounts;
   PhResourceServer *_resourceServer = nullptr;
 };

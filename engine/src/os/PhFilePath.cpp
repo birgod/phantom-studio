@@ -3,6 +3,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 
 #if defined(PH_PLATFORM_WINDOWS)
@@ -20,6 +21,8 @@ struct PathState {
   std::filesystem::path userRoot;
   std::filesystem::path cacheRoot;
   std::filesystem::path exeRoot;
+  // One per loaded plugin, keyed by manifest id.
+  std::map<std::string, std::filesystem::path, std::less<>> pluginRoots;
 };
 
 PathState &state() {
@@ -109,6 +112,23 @@ void PhFilePath::setAssetsRoot(std::filesystem::path rootPath) {
   state().assetsRoot = std::move(rootPath);
 }
 
+void PhFilePath::setPluginRoot(const std::string &id,
+                               std::filesystem::path rootPath) {
+  std::lock_guard lock(stateMutex());
+  state().pluginRoots[id] = std::move(rootPath);
+}
+
+void PhFilePath::clearPluginRoot(const std::string &id) {
+  std::lock_guard lock(stateMutex());
+  state().pluginRoots.erase(id);
+}
+
+std::filesystem::path PhFilePath::pluginRoot(const std::string &id) {
+  std::lock_guard lock(stateMutex());
+  auto it = state().pluginRoots.find(id);
+  return it != state().pluginRoots.end() ? it->second : std::filesystem::path{};
+}
+
 void PhFilePath::setProjectRoot(std::filesystem::path rootPath) {
   std::lock_guard lock(stateMutex());
   state().projectRoot = std::move(rootPath);
@@ -180,6 +200,20 @@ std::filesystem::path PhFilePath::resolve(std::string_view path) {
     return joinRoot(cacheRoot(), CachePrefix, path);
   if (path.starts_with(ExePrefix))
     return joinRoot(exeRoot(), ExePrefix, path);
+  if (path.starts_with(PluginPrefix)) {
+    // The id is the first segment after the prefix; the rest is relative to
+    // that plugin's bundle.
+    std::string_view rest = path.substr(PluginPrefix.size());
+    const size_t slash = rest.find('/');
+    const std::string id(
+        slash == std::string_view::npos ? rest : rest.substr(0, slash));
+    const auto root = pluginRoot(id);
+    if (root.empty())
+      return fromUtf8(path);
+    return slash == std::string_view::npos
+               ? root
+               : joinRoot(root, "", rest.substr(slash + 1));
+  }
   return fromUtf8(path);
 }
 
@@ -209,7 +243,8 @@ std::string PhFilePath::shorten(std::string_view path) {
     if (root.empty())
       continue;
     std::error_code rec;
-    std::filesystem::path rootAbs = std::filesystem::weakly_canonical(root, rec);
+    std::filesystem::path rootAbs =
+        std::filesystem::weakly_canonical(root, rec);
     if (rec)
       rootAbs = root;
 
@@ -253,7 +288,7 @@ std::string PhFilePath::toUtf8(const std::filesystem::path &path) {
 bool PhFilePath::hasVirtualPrefix(std::string_view path) {
   return path.starts_with(AssetsPrefix) || path.starts_with(ProjectPrefix) ||
          path.starts_with(UserPrefix) || path.starts_with(CachePrefix) ||
-         path.starts_with(ExePrefix);
+         path.starts_with(ExePrefix) || path.starts_with(PluginPrefix);
 }
 
 std::filesystem::path PhFilePath::defaultAssetsRoot() {

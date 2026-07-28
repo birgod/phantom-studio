@@ -1,4 +1,5 @@
 #include "PhPluginServer.hpp"
+#include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhLog.hpp"
@@ -100,6 +101,12 @@ struct PhPluginServer::Impl {
   // Drops the plugin instance before unmapping anything: the shared_ptr's
   // deleter calls destroyPlugin, which lives in the library being unmapped.
   static void release(Plugin &plugin) {
+    // Its assets and its paths go first: nothing may keep resolving into a
+    // bundle whose code is about to be unmapped.
+    if (auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+      assets->unmountPluginAssets(plugin.info.id);
+    PhFilePath::clearPluginRoot(plugin.info.id);
+
     plugin.instance.reset();
     if (plugin.handle) {
       SDL_UnloadObject(static_cast<SDL_SharedObject *>(plugin.handle));
@@ -343,6 +350,11 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
       raw, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
   plugin.info.state = PhPluginState::Loaded;
   plugin.info.statusMessage.clear();
+
+  // The bundle becomes reachable as plugin://<id>/... only once the plugin is
+  // really there, so a path cannot resolve into a plugin that failed to load.
+  PhFilePath::setPluginRoot(plugin.info.id, root);
+
   PH_LOG_INFO("PhPluginServer: loaded {} {}", plugin.info.id,
               plugin.info.version);
   return true;
@@ -488,9 +500,20 @@ void PhPluginServer::unloadPlugin(const std::string &id) {
 }
 
 void PhPluginServer::initializePlugins() {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+
   for (auto &plugin : _impl->plugins) {
     if (plugin.initialized || plugin.info.state != PhPluginState::Loaded)
       continue;
+
+    // Before initialize(), so a plugin can reference its own assets from it.
+    // Not at load time: the AssetServer does not exist yet back then.
+    if (assets && !plugin.manifest.assetRoot.empty()) {
+      const auto root = PhFilePath::resolve(plugin.info.bundleDir) /
+                        PhFilePath::fromUtf8(plugin.manifest.assetRoot);
+      assets->mountPluginAssets(plugin.info.id, PhFilePath::toUtf8(root));
+    }
+
     if (plugin.instance && plugin.instance->initialize()) {
       plugin.initialized = true;
       plugin.info.state = PhPluginState::Active;

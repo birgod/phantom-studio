@@ -361,3 +361,118 @@ TEST(PhAssetImporterTest, CatchAllImportsAreReimportable) {
   EXPECT_TRUE(as.reimport(assetFile.string()));
   EXPECT_EQ(as.getByPath(assetFile.string())->id, originalId);
 }
+
+// --- Plugin assets are read-only ------------------------------------------
+//
+// A plugin update replaces its bundle, so anything edited there would vanish
+// with it. Every mutating entry point goes through one gate; these check the
+// gate rather than each caller's own path.
+
+namespace {
+
+// A bundle-shaped directory with one asset already in it, mounted read-only.
+struct MountedPlugin {
+  TempProject project;
+  fs::path bundle;
+  fs::path assets;
+  fs::path assetFile;
+
+  explicit MountedPlugin(PhAssetServer &server) {
+    bundle = project.root / "plugins" / "Sample";
+    assets = bundle / "assets";
+    fs::create_directories(assets);
+
+    // Written by hand: a plugin's assets are authored in its own repository,
+    // not imported through the project.
+    PhAsset asset;
+    asset.id = "sample-asset-id";
+    asset.typeName = "PhResource";
+    asset.mode = PhAssetMode::Copy;
+    asset.source = "shape.xml";
+    assetFile = assets / "shape.asset";
+    asset.save(assetFile.string());
+
+    std::FILE *f = std::fopen((assets / "shape.xml").string().c_str(), "w");
+    std::fputs("<mujoco/>", f);
+    std::fclose(f);
+
+    server.mountPluginAssets("Sample", assets.string());
+  }
+};
+
+} // namespace
+
+TEST(PhPluginAssetTest, MountingRegistersTheAssetsAndMarksThemReadOnly) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+
+  EXPECT_NE(as.getById("sample-asset-id"), nullptr);
+  ASSERT_EQ(as.mounts().size(), 1u);
+  EXPECT_EQ(as.mounts()[0].pluginId, "Sample");
+  EXPECT_EQ(as.mounts()[0].prefix, "plugin://Sample/");
+
+  EXPECT_FALSE(as.isWritable(plugin.assetFile.string()));
+  // The project's own assets stay writable, and so does anywhere else.
+  EXPECT_TRUE(as.isWritable(plugin.project.assets.string()));
+}
+
+TEST(PhPluginAssetTest, EveryMutatingCallIsRefused) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+
+  const std::string assetFile = plugin.assetFile.string();
+  const std::string dir = plugin.assets.string();
+
+  EXPECT_FALSE(as.deleteAsset(assetFile));
+  EXPECT_FALSE(as.renameAsset(assetFile, "renamed"));
+  EXPECT_FALSE(as.reimport(assetFile));
+  EXPECT_FALSE(
+      as.createAsset("PhResource", (plugin.assets / "new.asset").string()));
+  EXPECT_FALSE(as.createFolder(dir, "new-folder"));
+  EXPECT_FALSE(as.deleteFolder(dir));
+  EXPECT_FALSE(as.renameFolder(dir, "renamed"));
+  EXPECT_FALSE(
+      as.importAsset(plugin.project.externalXml.string(), dir).succeeded);
+
+  // Nothing moved on disk, and the asset is still registered.
+  EXPECT_TRUE(fs::exists(plugin.assetFile));
+  EXPECT_FALSE(fs::exists(plugin.assets / "new-folder"));
+  EXPECT_NE(as.getById("sample-asset-id"), nullptr);
+}
+
+TEST(PhPluginAssetTest, UnmountingDropsOnlyThatPluginsAssets) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+  ASSERT_TRUE(as.importAsset(plugin.project.externalXml.string(),
+                             plugin.project.assets.string())
+                  .succeeded);
+
+  as.unmountPluginAssets("Sample");
+
+  EXPECT_EQ(as.getById("sample-asset-id"), nullptr);
+  EXPECT_TRUE(as.mounts().empty());
+  // The project's own import survives, and its path is writable again.
+  EXPECT_NE(as.getByPath((plugin.project.assets / "balloons.asset").string()),
+            nullptr);
+  EXPECT_TRUE(as.isWritable(plugin.assetFile.string()));
+}
+
+TEST(PhPluginAssetTest, PluginPrefixResolvesToTheBundle) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+  PhFilePath::setPluginRoot("Sample", plugin.bundle);
+
+  EXPECT_EQ(PhFilePath::resolve("plugin://Sample/assets/shape.xml"),
+            plugin.assets / "shape.xml");
+  EXPECT_TRUE(PhFilePath::hasVirtualPrefix("plugin://Sample/x"));
+
+  // An id nobody loaded stays as written rather than resolving somewhere
+  // arbitrary.
+  PhFilePath::clearPluginRoot("Sample");
+  EXPECT_EQ(PhFilePath::toUtf8(PhFilePath::resolve("plugin://Sample/x")),
+            "plugin://Sample/x");
+}

@@ -5,6 +5,7 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhLog.hpp>
 #include <PhObject.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -177,6 +178,7 @@ void PhAssetServer::finalize() {
   _idToPath.clear();
   _byPath.clear();
   _importers.clear();
+  _mounts.clear();
 }
 
 bool PhAssetServer::registerAsset(PhAsset asset,
@@ -211,6 +213,59 @@ int PhAssetServer::scanDirectory(const std::string &rootPath) {
         ++count;
   }
   return count;
+}
+
+int PhAssetServer::mountPluginAssets(const std::string &pluginId,
+                                     const std::string &root) {
+  const std::string canonical = canonicalPath(root);
+  if (!fs::is_directory(pathFromString(canonical)))
+    return 0;
+
+  unmountPluginAssets(pluginId);
+  _mounts.push_back({pluginId,
+                     std::string(PhFilePath::PluginPrefix) + pluginId + "/",
+                     canonical});
+  return scanDirectory(canonical);
+}
+
+void PhAssetServer::unmountPluginAssets(const std::string &pluginId) {
+  auto it = std::ranges::find(_mounts, pluginId, &PhAssetMount::pluginId);
+  if (it == _mounts.end())
+    return;
+
+  const fs::path root = pathFromString(it->root);
+  std::vector<std::string> owned;
+  for (const auto &[path, asset] : _byPath) {
+    fs::path relative;
+    if (isPathInside(pathFromString(path), root, relative))
+      owned.push_back(path);
+  }
+  for (const auto &path : owned)
+    unloadAsset(path);
+
+  _mounts.erase(it);
+}
+
+const PhAssetMount *PhAssetServer::mountFor(const std::string &path) const {
+  const fs::path resolved = PhFilePath::resolve(path);
+  for (const auto &mount : _mounts) {
+    fs::path relative;
+    if (resolved == pathFromString(mount.root) ||
+        isPathInside(resolved, pathFromString(mount.root), relative))
+      return &mount;
+  }
+  return nullptr;
+}
+
+bool PhAssetServer::refuseReadOnly(const std::string &path,
+                                   const char *action) const {
+  const PhAssetMount *mount = mountFor(path);
+  if (!mount)
+    return false;
+  PH_LOG_WARN("PhAssetServer: cannot {} '{}' -- it belongs to the {} plugin "
+              "and plugin assets are read-only",
+              action, path, mount->pluginId);
+  return true;
 }
 
 void PhAssetServer::unloadAsset(const std::string &assetPath) {
@@ -328,6 +383,9 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
                                           const std::string &assetDir,
                                           PhAssetMode mode,
                                           const std::string &options) {
+  if (refuseReadOnly(assetDir, "import into"))
+    return PhImportResult::failure();
+
   PhAssetImporter *importer = importerFor(sourcePath);
   if (!importer || !PhFile::exists(sourcePath))
     return PhImportResult::failure();
@@ -354,6 +412,8 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
 }
 
 bool PhAssetServer::reimport(const std::string &assetPath) {
+  if (refuseReadOnly(assetPath, "reimport"))
+    return false;
   const PhAsset *existing = getByPath(assetPath);
   if (!existing)
     return false;
@@ -397,6 +457,8 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
 
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath) {
+  if (refuseReadOnly(assetPath, "create an asset in"))
+    return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
   PhAsset asset;
   asset.id = PhAsset::generateId();
@@ -560,6 +622,10 @@ void PhAssetServer::saveInstanceAssets() const {
   for (const auto &[path, asset] : _byPath) {
     if (asset.mode != PhAssetMode::Internal)
       continue;
+    // A plugin's own instance assets are part of its bundle, not of the
+    // project being saved.
+    if (mountFor(path))
+      continue;
     const std::string src = resolveSource(asset);
     if (!src.ends_with(".res"))
       continue;
@@ -596,6 +662,8 @@ bool PhAssetServer::loadInstanceData(void *obj, PhTypeInfo *typeInfo,
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
+  if (refuseReadOnly(assetPath, "delete"))
+    return false;
   // Resolve the backing source from the in-memory asset, falling back to the
   // .asset on disk. The registry can be out of sync with what the browser shows
   // (a scan/path mismatch leaves getByPath empty); without the fallback the
@@ -622,6 +690,8 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
 
 bool PhAssetServer::renameAsset(const std::string &assetPath,
                                 const std::string &newBaseName) {
+  if (refuseReadOnly(assetPath, "rename"))
+    return false;
   const fs::path resolved = PhFile::resolvePath(assetPath);
   const fs::path dir = resolved.parent_path();
 
@@ -677,12 +747,16 @@ PhAssetServer::uniqueAssetBaseName(const std::string &dir,
 
 bool PhAssetServer::createFolder(const std::string &parentDir,
                                  const std::string &name) {
+  if (refuseReadOnly(parentDir, "create a folder in"))
+    return false;
   const fs::path target =
       PhFilePath::resolve(parentDir) / PhFilePath::fromUtf8(name);
   return PhFile::makeDir(pathString(target));
 }
 
 bool PhAssetServer::deleteFolder(const std::string &dirPath) {
+  if (refuseReadOnly(dirPath, "delete the folder"))
+    return false;
   const fs::path root = canonicalPath(dirPath);
   std::vector<std::string> contained;
   for (const auto &[path, asset] : _byPath) {
@@ -697,6 +771,8 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
 
 bool PhAssetServer::renameFolder(const std::string &dirPath,
                                  const std::string &newName) {
+  if (refuseReadOnly(dirPath, "rename the folder"))
+    return false;
   const fs::path resolved = PhFile::resolvePath(dirPath);
   const fs::path root = canonicalPath(dirPath);
 

@@ -12,6 +12,9 @@ public:
   static constexpr std::string_view UserPrefix = "user://";
   static constexpr std::string_view CachePrefix = "cache://";
   static constexpr std::string_view ExePrefix = "exe://";
+  // "plugin://<id>/..." -- the only prefix with a name in it, because a plugin
+  // root is one per loaded plugin rather than one per process.
+  static constexpr std::string_view PluginPrefix = "plugin://";
 
   static void setApplicationInfo(std::string organizationName,
                                  std::string applicationName);
@@ -21,6 +24,15 @@ public:
   static void setUserRoot(std::filesystem::path rootPath);
   static void setCacheRoot(std::filesystem::path rootPath);
   static void setExeRoot(std::filesystem::path rootPath);
+
+  // Bundle directory of a loaded plugin, so "plugin://<id>/..." resolves.
+  // PhPluginServer registers one as it maps each plugin and drops it on
+  // unload; nothing else should be writing here.
+  static void setPluginRoot(const std::string &id,
+                            std::filesystem::path rootPath);
+  static void clearPluginRoot(const std::string &id);
+  // Empty when no plugin of that id is loaded.
+  static std::filesystem::path pluginRoot(const std::string &id);
 
   static std::filesystem::path assetsRoot();
   static std::filesystem::path projectRoot();
