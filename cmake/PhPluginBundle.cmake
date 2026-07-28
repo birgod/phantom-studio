@@ -17,7 +17,6 @@ set(BIN_DIR "${BUNDLE_DIR}/bin/${PLATFORM_TAG}")
 file(MAKE_DIRECTORY "${BIN_DIR}")
 
 set(PRELOAD_ENTRIES "")
-set(LICENSE_ENTRIES "")
 
 if(VENDOR_DEPS)
     # Last build's vendored copies go first. The module's rpath starts with
@@ -60,10 +59,10 @@ if(VENDOR_DEPS)
         file(COPY "${DEPENDENCY}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
         list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
 
-        # Ship the library's licence with the library. A conan package keeps it
-        # in <package>/licenses, a few levels above the .so, so walk up looking
-        # for one. Copying the binary without its licence is the kind of thing
-        # that is nobody's job until it is a problem.
+        # Ship the library's licence with the library, so a .phplugin handed to
+        # someone else is complete on its own. It is not added to the manifest:
+        # tools/licenses/collect.py already credits this plugin's dependencies
+        # from its conanfile, and two sources would list each one twice.
         get_filename_component(SEARCH_DIR "${DEPENDENCY}" DIRECTORY)
         set(LICENSE_DIR "")
         foreach(LEVEL RANGE 3)
@@ -90,10 +89,6 @@ if(VENDOR_DEPS)
             get_filename_component(LICENSE_NAME "${LICENSE_FILE}" NAME)
             file(COPY "${LICENSE_FILE}"
                  DESTINATION "${BUNDLE_DIR}/licenses/third_party/${LIBRARY_NAME}")
-            # No spdx: the file is here to be read, and guessing an identifier
-            # from it would be worse than leaving it out.
-            list(APPEND LICENSE_ENTRIES
-                "\n[[license]]\nname = \"${LIBRARY_NAME}\"\nfile = \"licenses/third_party/${LIBRARY_NAME}/${LICENSE_NAME}\"\n")
         endforeach()
     endforeach()
 
@@ -124,9 +119,4 @@ if(PRELOAD_ENTRIES)
     string(APPEND LIBRARY_TABLE "preload = [\n${PRELOAD_TEXT}\n]\n")
 endif()
 
-# The licences of what got vendored, appended after the hand-written ones so
-# the manifest lists everything the bundle actually ships.
-string(JOIN "" LICENSE_TEXT ${LICENSE_ENTRIES})
-
-file(WRITE "${BUNDLE_DIR}/plugin.toml"
-     "${MANIFEST_TEXT}${LIBRARY_TABLE}${LICENSE_TEXT}")
+file(WRITE "${BUNDLE_DIR}/plugin.toml" "${MANIFEST_TEXT}${LIBRARY_TABLE}")

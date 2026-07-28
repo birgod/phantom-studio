@@ -3,6 +3,8 @@
 #include "PhIconProvider.hpp"
 
 #include <PhEngine.hpp>
+#include <PhFile.hpp>
+#include <PhFilePath.hpp>
 #include <PhPluginServer.hpp>
 #include <PhVersion.hpp>
 #include <QDialog>
@@ -12,6 +14,7 @@
 #include <QQuickWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <toml++/toml.hpp>
 
 QString PhAboutModel::name() const {
   return QString::fromStdString(PhVersion::name());
@@ -31,15 +34,56 @@ QString PhAboutModel::buildStamp() const {
 
 namespace {
 
-// Flattened once, in load order, so the QML index and licenseText() agree.
+// Flattened once, in a stable order, so the QML index and licenseText() agree.
 struct LicenseEntry {
-  QString plugin;
+  QString component; // who ships it: "Phantom Studio" or a plugin's name
   QString name;
   QString spdx;
   QString file; // absolute, empty when the entry names none
 };
 
-QList<LicenseEntry> collectLicenses() {
+// What the engine and editor link against. Gathered at build time into
+// licenses/index.toml (tools/licenses/collect.py) from the conan packages this
+// build resolved and the vendored submodules, so it cannot drift from what was
+// actually linked.
+QList<LicenseEntry> collectEngineLicenses() {
+  QList<LicenseEntry> entries;
+  const QString root =
+      QString::fromStdString(PhFilePath::toUtf8(PhFilePath::resolve("exe://")));
+
+  PhFile file(
+      PhFilePath::toUtf8(PhFilePath::resolve("exe://licenses/index.toml")));
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return entries;
+
+  try {
+    const auto table = toml::parse(file.readAll());
+    const auto *licenses = table["license"].as_array();
+    if (!licenses)
+      return entries;
+    for (const auto &node : *licenses) {
+      const auto *item = node.as_table();
+      if (!item)
+        continue;
+      LicenseEntry entry;
+      entry.component = QString::fromStdString(
+          (*item)["component"].value_or(std::string{"Engine"}));
+      entry.name =
+          QString::fromStdString((*item)["name"].value_or(std::string{}));
+      entry.spdx =
+          QString::fromStdString((*item)["spdx"].value_or(std::string{}));
+      const auto path = (*item)["file"].value_or(std::string{});
+      if (!path.empty())
+        entry.file = root + "/" + QString::fromStdString(path);
+      entries.append(entry);
+    }
+  } catch (const std::exception &) {
+    // A damaged index costs the list, not the dialog.
+  }
+  return entries;
+}
+
+QList<LicenseEntry> collectPluginLicenses() {
   QList<LicenseEntry> entries;
   auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
   if (!plugins)
@@ -48,7 +92,7 @@ QList<LicenseEntry> collectLicenses() {
   for (const PhPluginInfo &plugin : plugins->plugins()) {
     for (const PhPluginLicense &license : plugin.licenses) {
       LicenseEntry entry;
-      entry.plugin = QString::fromStdString(plugin.name);
+      entry.component = QString::fromStdString(plugin.name);
       entry.name = QString::fromStdString(license.name);
       entry.spdx = QString::fromStdString(license.spdx);
       if (!license.file.empty())
@@ -60,13 +104,17 @@ QList<LicenseEntry> collectLicenses() {
   return entries;
 }
 
+QList<LicenseEntry> collectLicenses() {
+  return collectEngineLicenses() + collectPluginLicenses();
+}
+
 } // namespace
 
 QVariantList PhAboutModel::licenses() const {
   QVariantList out;
   for (const LicenseEntry &entry : collectLicenses()) {
     QVariantMap row;
-    row["plugin"] = entry.plugin;
+    row["component"] = entry.component;
     row["name"] = entry.name;
     row["spdx"] = entry.spdx;
     row["hasText"] = !entry.file.isEmpty() && QFile::exists(entry.file);

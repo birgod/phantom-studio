@@ -113,7 +113,7 @@ Rectangle {
         spacing: 8
 
         PhLabel {
-            text: qsTr("Plugin Licenses")
+            text: qsTr("Third-Party Licenses")
             color: theme.color.textBright
             font.pixelSize: theme.font.size.medium
             font.bold: true
@@ -132,45 +132,67 @@ Rectangle {
                 spacing: 4
 
                 Repeater {
-                    model: about.licenses
+                    // Flattened with a heading row before each component, so
+                    // one Repeater still draws it and the index the model
+                    // needs for licenseText() survives the grouping.
+                    model: {
+                        var rows = []
+                        var all = about.licenses
+                        var seen = ""
+                        for (var i = 0; i < all.length; ++i) {
+                            if (all[i].component !== seen) {
+                                seen = all[i].component
+                                rows.push({ heading: seen })
+                            }
+                            rows.push({ entry: all[i], index: i })
+                        }
+                        return rows
+                    }
 
                     delegate: ColumnLayout {
                         id: entry
 
                         required property var modelData
-                        required property int index
+                        readonly property var license: modelData.entry ?? null
+                        readonly property int index: modelData.index ?? -1
 
                         property bool expanded: false
 
                         Layout.fillWidth: true
                         spacing: 2
 
+                        PhLabel {
+                            visible: modelData.heading !== undefined
+                            Layout.topMargin: 8
+                            text: modelData.heading ?? ""
+                            color: theme.color.textStrong
+                            font.bold: true
+                        }
+
+                        // Every binding reads through `?.`: half the rows in
+                        // this model are headings with no licence, and an
+                        // invisible item's bindings are still evaluated.
                         RowLayout {
+                            visible: entry.license !== null
                             Layout.fillWidth: true
                             spacing: 6
 
                             PhLabel {
-                                text: entry.modelData.name
+                                text: entry.license?.name ?? ""
                                 color: theme.color.text
                             }
 
                             PhLabel {
                                 visible: text !== ""
-                                text: entry.modelData.spdx
+                                text: entry.license?.spdx ?? ""
                                 color: theme.color.textFaint
                                 font.pixelSize: theme.font.size.small
                             }
 
                             Item { Layout.fillWidth: true }
 
-                            PhLabel {
-                                text: entry.modelData.plugin
-                                color: theme.color.textMuted
-                                font.pixelSize: theme.font.size.small
-                            }
-
                             PhToolButton {
-                                visible: entry.modelData.hasText
+                                visible: entry.license?.hasText ?? false
                                 text: entry.expanded ? qsTr("Hide") : qsTr("Show")
                                 onClicked: entry.expanded = !entry.expanded
                             }
@@ -184,10 +206,12 @@ Rectangle {
                             wrapMode: Text.WordWrap
                             font.family: theme.font.mono
                             font.pixelSize: theme.font.size.small
-                            text: entry.expanded ? about.licenseText(entry.index) : ""
+                            text: entry.expanded && entry.index >= 0
+                                  ? about.licenseText(entry.index) : ""
                         }
 
                         Rectangle {
+                            visible: entry.license !== null
                             Layout.fillWidth: true
                             implicitHeight: 1
                             color: theme.color.divider

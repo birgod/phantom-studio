@@ -297,6 +297,10 @@ function(ph_add_plugin PLUGIN_ID)
         VERBATIM
     )
 
+    # Recorded for the licence collector: only an enabled plugin's dependencies
+    # are shipped, so only those are credited.
+    set_property(GLOBAL APPEND PROPERTY PH_ENABLED_PLUGINS "${PLUGIN_ID}")
+
     if(ENABLE_TESTING AND NOT ARG_NO_TESTS
        AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/CMakeLists.txt)
         add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)

@@ -86,3 +86,23 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/editor)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/studio)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
+
+# The licences of everything this build links against, per component: the
+# engine, the editor and each enabled plugin, each resolved from its own
+# conanfile. Derived, never hand-kept -- a list maintained by hand is wrong the
+# moment a dependency changes and nobody notices. Runs after the plugins so the
+# enabled set is known.
+if(Python3_Interpreter_FOUND)
+    get_property(PH_ENABLED_PLUGINS GLOBAL PROPERTY PH_ENABLED_PLUGINS)
+    list(JOIN PH_ENABLED_PLUGINS "," PH_ENABLED_PLUGIN_LIST)
+    add_custom_target(PhLicenses ALL
+        COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/licenses/collect.py"
+                "${CMAKE_BINARY_DIR}"
+                -s "${CMAKE_CURRENT_SOURCE_DIR}"
+                -o "${CMAKE_BINARY_DIR}/bin"
+                --plugins "${PH_ENABLED_PLUGIN_LIST}"
+        COMMENT "Collecting third-party licences"
+        VERBATIM
+    )
+endif()
