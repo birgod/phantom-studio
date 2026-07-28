@@ -9,6 +9,7 @@
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhPluginServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
@@ -221,6 +222,7 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
       return QString("FILE");
     case IsSceneRole:
     case IsContainerRole:
+    case IsReadOnlyRole:
       return false;
     default:
       return {};
@@ -257,6 +259,8 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     return n.isScene;
   case IsContainerRole:
     return n.isContainer;
+  case IsReadOnlyRole:
+    return n.readOnly;
   default:
     return {};
   }
@@ -276,6 +280,7 @@ QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
       {BadgeRole, "badge"},
       {IsSceneRole, "isScene"},
       {IsContainerRole, "isContainer"},
+      {IsReadOnlyRole, "isReadOnly"},
   };
 }
 
@@ -501,19 +506,53 @@ void PhAssetBrowserModel::refresh() {
   beginResetModel();
   _currentNode = nullptr;
 
+  // A holder above the real roots, not a directory of its own: the tree panel
+  // shows its children as the top-level rows, so the project's assets and each
+  // plugin's read-only bundle sit side by side (Unity's Assets / Packages).
   _rootNode = std::make_unique<AssetNode>();
-  _rootNode->name = QFileInfo(_rootPath).fileName();
-  _rootNode->absolutePath = QDir(_rootPath).absolutePath();
   _rootNode->isDirectory = true;
+  _rootNode->isVirtual = true;
   _rootNode->assetType = "directory";
-  styleNode(*_rootNode);
-  buildTree(_rootNode.get());
+
+  auto addRoot = [this](const QString &path, const QString &name,
+                        bool readOnly) -> AssetNode * {
+    auto node = std::make_unique<AssetNode>();
+    node->name = name;
+    node->absolutePath = QDir(path).absolutePath();
+    node->isDirectory = true;
+    node->assetType = "directory";
+    node->readOnly = readOnly;
+    node->parent = _rootNode.get();
+    styleNode(*node);
+    AssetNode *raw = node.get();
+    _rootNode->children.push_back(std::move(node));
+    buildTree(raw);
+    return raw;
+  };
+
+  AssetNode *projectRoot =
+      addRoot(_rootPath, QFileInfo(_rootPath).fileName(), false);
+
+  // Plugin bundles the AssetServer has mounted. Named after the plugin rather
+  // than after its directory, which is always called "assets".
+  if (_as) {
+    auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+    for (const PhAssetMount &mount : _as->mounts()) {
+      const PhPluginInfo *info =
+          plugins ? plugins->pluginInfo(mount.pluginId) : nullptr;
+      addRoot(QString::fromStdString(mount.root),
+              QString::fromStdString(info ? info->name : mount.pluginId), true);
+    }
+  }
+
   if (!_searchText.isEmpty())
     pruneForSearch(_rootNode.get());
 
   _currentNode = savedPath.isEmpty() ? nullptr : findNode(savedPath);
+  // The project's own assets, not the holder: the browser opens where it
+  // always did, and the plugin sections are one step up.
   if (!_currentNode)
-    _currentNode = _rootNode.get();
+    _currentNode = projectRoot;
 
   endResetModel();
   emit treeRebuilt();
@@ -564,6 +603,9 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
     child->isDirectory = fi.isDir();
     child->modifiedMs = fi.lastModified().toMSecsSinceEpoch();
     child->parent = node;
+    // Inherited down the whole subtree: read-only is a property of the root
+    // a node sits under, not of the node.
+    child->readOnly = node->readOnly;
 
     if (fi.isDir()) {
       child->name = fi.fileName();
@@ -1176,8 +1218,39 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
   }
 }
 
+// The node a context menu is about: a tree path when the tree panel raised it,
+// otherwise the grid row (with the ".." row standing for the current folder).
+QString PhAssetBrowserModel::pathForMenu(int row,
+                                         const QString &treePath) const {
+  if (!treePath.isEmpty())
+    return treePath;
+  const int childRow = row - parentOffset();
+  if (_currentNode && childRow >= 0 &&
+      childRow < static_cast<int>(_currentNode->children.size()))
+    return _currentNode->children[childRow]->absolutePath;
+  return _currentNode ? _currentNode->absolutePath : QString{};
+}
+
+bool PhAssetBrowserModel::isReadOnlyTarget(int row,
+                                           const QString &treePath) const {
+  const AssetNode *node = const_cast<PhAssetBrowserModel *>(this)->findNode(
+      pathForMenu(row, treePath));
+  return node && node->readOnly;
+}
+
 void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
                                               const QString &treePath) {
+  // A plugin's bundle is replaced wholesale by the next update, so nothing in
+  // it is editable. PhAssetServer refuses these anyway; offering actions that
+  // always fail is worse than offering none. Only what reads stays.
+  if (isReadOnlyTarget(row, treePath)) {
+    if (auto *reveal = menu.addAction(tr("Show in File Manager")))
+      connect(reveal, &QAction::triggered, this, [this, row, treePath] {
+        revealPath(pathForMenu(row, treePath));
+      });
+    return;
+  }
+
   // Create into the targeted folder (or the folder containing the targeted
   // asset). Empty for the grid/empty-area menu -> the current folder.
   const QString createDir = createDirForPath(treePath);

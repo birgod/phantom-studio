@@ -501,3 +501,48 @@ TEST_F(PluginLifecycle, RefusedPluginsLeaveNoMarkerBehind) {
   for (const auto &info : server.plugins())
     EXPECT_FALSE(fs::exists(markers / info.id)) << info.id;
 }
+
+// The map has to answer for plugins that are *not* loaded: a scene referring to
+// a type nobody registered is exactly when someone needs to be told which
+// plugin is missing.
+TEST_F(PluginDependencies, TypeOwnershipSurvivesThePluginBeingGone) {
+  const auto memory = fs::path(PhFilePath::resolve("cache://plugins"));
+  fs::create_directories(memory);
+  {
+    std::ofstream file(memory / "types.toml");
+    file << "[types]\nPhMadeUpType = \"Alpha\"\n";
+  }
+
+  writeBundle("Alpha", "A", {});
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(_root.string());
+
+  // Alpha registers no reflected types of its own, so this can only come from
+  // what an earlier run remembered.
+  EXPECT_EQ(server.pluginForType("PhMadeUpType"), "Alpha");
+  EXPECT_TRUE(server.pluginForType("PhStillUnknown").empty());
+}
+
+TEST_F(PluginDependencies, WhatEarlierRunsSawIsKept) {
+  const auto memory =
+      fs::path(PhFilePath::resolve("cache://plugins")) / "types.toml";
+  fs::create_directories(memory.parent_path());
+  {
+    std::ofstream file(memory);
+    file << "[types]\nPhOldType = \"Gone\"\n";
+  }
+
+  writeBundle("Alpha", "A", {});
+  {
+    PhPluginServer server;
+    server.loadPluginsFromDirectory(_root.string());
+  }
+
+  // A plugin absent today keeps its entry -- dropping it would lose the only
+  // record of what it provided.
+  std::ifstream file(memory);
+  const std::string text((std::istreambuf_iterator<char>(file)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("PhOldType"), std::string::npos);
+  EXPECT_NE(text.find("Gone"), std::string::npos);
+}

@@ -1,6 +1,7 @@
 #include "PhPluginServer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
+#include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhLog.hpp"
 #include "PhPlugin.hpp"
@@ -13,6 +14,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <sstream>
+#include <toml++/toml.hpp>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -180,6 +183,12 @@ struct PhPluginServer::Impl {
 
   // Ids whose load marker survived the previous run.
   std::unordered_set<std::string> crashed;
+  // Type -> plugin as remembered from earlier runs. Consulted only for types
+  // no loaded plugin claims, so a live answer always wins over a stale one.
+  std::unordered_map<std::string, std::string> rememberedTypeOwners;
+
+  void loadTypeMemory();
+  void saveTypeMemory() const;
 
   bool isEnabled(const std::string &id, bool defaultEnabled) const;
   void quarantineCrashedPlugins();
@@ -202,6 +211,55 @@ bool PhPluginServer::Impl::isEnabled(const std::string &id,
       enabled = override > 0;
   }
   return enabled;
+}
+
+// The type -> plugin map as earlier runs recorded it.
+//
+// Only ever written from a live registry diff, so an entry cannot claim a type
+// the engine itself provides. Entries for plugins that have since been removed
+// simply linger; they are hints, and a plugin registering the type again
+// overwrites them.
+void PhPluginServer::Impl::loadTypeMemory() {
+  PhFile file(
+      PhFilePath::toUtf8(PhFilePath::resolve("cache://plugins/types.toml")));
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return;
+
+  try {
+    const auto table = toml::parse(file.readAll());
+    if (const auto *types = table["types"].as_table())
+      for (const auto &[type, owner] : *types)
+        if (auto id = owner.value<std::string>())
+          rememberedTypeOwners[std::string(type.str())] = *id;
+  } catch (const std::exception &) {
+    // A damaged cache costs a diagnosis, not a start.
+  }
+}
+
+void PhPluginServer::Impl::saveTypeMemory() const {
+  // What this run saw, laid over what earlier runs did: a plugin absent today
+  // keeps its entry, which is the whole point.
+  toml::table types;
+  for (const auto &[type, owner] : rememberedTypeOwners)
+    types.insert_or_assign(type, owner);
+  for (const auto &[type, owner] : typeOwners)
+    types.insert_or_assign(type, owner);
+  if (types.empty())
+    return;
+
+  toml::table root;
+  root.insert_or_assign("types", std::move(types));
+
+  std::ostringstream text;
+  text << root;
+
+  const auto path = PhFilePath::resolve("cache://plugins/types.toml");
+  std::error_code error;
+  fs::create_directories(path.parent_path(), error);
+
+  PhFile file(PhFilePath::toUtf8(path));
+  if (file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    file.write(text.str());
 }
 
 // A marker left behind means the previous run died while mapping that plugin.
@@ -600,6 +658,7 @@ void PhPluginServer::discoverPlugins(const std::string &rootPath) {
 }
 
 void PhPluginServer::loadDiscoveredPlugins() {
+  _impl->loadTypeMemory();
   _impl->quarantineCrashedPlugins();
   _impl->resolve();
   _impl->order();
@@ -610,6 +669,7 @@ void PhPluginServer::loadDiscoveredPlugins() {
     _impl->map(plugin);
   }
 
+  _impl->saveTypeMemory();
   _impl->refreshInfoView();
 }
 
@@ -724,7 +784,13 @@ std::string PhPluginServer::extension(const std::string &id,
 
 std::string PhPluginServer::pluginForType(const std::string &typeName) const {
   auto it = _impl->typeOwners.find(typeName);
-  return it != _impl->typeOwners.end() ? it->second : std::string{};
+  if (it != _impl->typeOwners.end())
+    return it->second;
+  // Nothing loaded claims it: fall back to what earlier runs saw. This is the
+  // answer to "which plugin is this scene missing".
+  auto remembered = _impl->rememberedTypeOwners.find(typeName);
+  return remembered != _impl->rememberedTypeOwners.end() ? remembered->second
+                                                         : std::string{};
 }
 
 std::vector<std::string>

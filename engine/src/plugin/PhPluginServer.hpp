@@ -104,6 +104,10 @@ public:
   // module is mapped, so the answer cannot drift from what the plugin actually
   // registers. This is what lets a scene say which plugin it needs rather than
   // making someone maintain that list by hand.
+  // Answers for plugins that are not loaded too, from a map remembered across
+  // runs (cache://plugins/types.toml). That is the case worth answering: a
+  // scene referring to a type nobody registered is exactly when someone needs
+  // to be told which plugin is missing.
   std::string pluginForType(const std::string &typeName) const;
   // Reflected type names a plugin registered, in registration order.
   std::vector<std::string> typesOf(const std::string &pluginId) const;

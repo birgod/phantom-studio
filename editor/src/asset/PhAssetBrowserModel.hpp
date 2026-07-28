@@ -46,6 +46,8 @@ public:
     BadgeRole,
     IsSceneRole,
     IsContainerRole,
+    // Plugin-owned rows: shown, openable, never editable.
+    IsReadOnlyRole,
   };
 
   enum SortKey { SortName = 0, SortType, SortDate };
@@ -65,6 +67,11 @@ public:
     QString badge;
     bool isScene = false;
     bool isContainer = false;
+    // Set on a plugin's whole subtree. Plugin assets belong to a bundle that a
+    // plugin update replaces, so the browser offers no way to change them --
+    // PhAssetServer refuses anyway, and an action that always fails is worse
+    // than no action.
+    bool readOnly = false;
     bool isLoaded = false;
     qint64 modifiedMs = 0; // file mtime, for date sorting (0 for virtual nodes)
     AssetNode *parent = nullptr;
@@ -218,6 +225,8 @@ private:
   // action through renameRequestedPath (tree view); empty uses renameRequested
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
+  QString pathForMenu(int row, const QString &treePath) const;
+  bool isReadOnlyTarget(int row, const QString &treePath) const;
   // Append the verbs the asset's reflected type declares through
   // method_meta("assetAction"). No per-type editor code.
   void addAssetActions(class QMenu &menu, const QString &path);

@@ -67,8 +67,15 @@ if(${ENABLE_TESTING})
     enable_testing()
 
     function(ph_gtest_discover_tests target)
+        # PRE_TEST, not the default POST_BUILD: enumerating at build time runs
+        # the freshly linked binary while a parallel build may still be
+        # relinking libPhEngine under it. That fails quietly -- the target's
+        # test list is written from whatever ran, so tests go missing and, worse,
+        # another target's names get registered against this binary and pass
+        # vacuously. Enumerating at `ctest` time cannot race the build at all.
         gtest_discover_tests(${target}
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
+            DISCOVERY_MODE PRE_TEST
             ${ARGN}
         )
     endfunction()
