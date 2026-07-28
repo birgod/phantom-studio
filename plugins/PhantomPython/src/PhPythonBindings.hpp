@@ -4,6 +4,7 @@
 #include <pybind11/pybind11.h>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 struct PhScriptCompletionResult;
 struct PhScriptContext;
@@ -16,6 +17,9 @@ class PhPythonBindings {
 public:
   static void initialize();
   static void finalize();
+  // Appends directories to sys.path after the interpreter is up. Used for the
+  // Python payloads plugins ship in their bundles.
+  static void addSitePackages(const std::vector<std::string> &paths);
   static PhScriptResult runString(const std::string &code);
   static PhScriptResult runStringWithContext(const std::string &code,
                                              const PhScriptContext &context);

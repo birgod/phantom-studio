@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 
 class QWidget;
 
@@ -14,6 +15,11 @@ class PhAboutModel : public QObject {
   Q_PROPERTY(QString commit READ commit CONSTANT)
   // "0.0.1#a1b2c3d"
   Q_PROPERTY(QString buildStamp READ buildStamp CONSTANT)
+  // [{plugin, name, spdx, hasText}] -- every [[license]] the loaded plugins
+  // declare, theirs and their bundled libraries'. Collected here rather than
+  // maintained by hand, so a plugin that ships a licence is credited by
+  // declaring it and nothing else.
+  Q_PROPERTY(QVariantList licenses READ licenses CONSTANT)
 
 public:
   using QObject::QObject;
@@ -22,6 +28,11 @@ public:
   QString version() const;
   QString commit() const;
   QString buildStamp() const;
+  QVariantList licenses() const;
+
+  // The declared licence file's text, read from the plugin's bundle. Empty
+  // when the entry names no file or the file is unreadable.
+  Q_INVOKABLE QString licenseText(int index) const;
 
   Q_INVOKABLE void close();
 

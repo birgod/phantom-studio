@@ -7,11 +7,16 @@ import "../common/controls"
 Rectangle {
     id: root
 
+    // The card and the licence list are the same window, one at a time: a
+    // second dialog for a list nobody opens twice would not earn its place.
+    property bool showingLicenses: false
+
     color: theme.color.background
-    implicitWidth: 380
-    implicitHeight: 260
+    implicitWidth: root.showingLicenses ? 520 : 380
+    implicitHeight: root.showingLicenses ? 420 : 260
 
     ColumnLayout {
+        visible: !root.showingLicenses
         anchors.centerIn: parent
         anchors.margins: 24
         width: parent.width - 48
@@ -75,10 +80,125 @@ Rectangle {
 
         Item { Layout.preferredHeight: 4 }
 
-        PhButton {
+        RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            text: qsTr("Close")
-            onClicked: about.close()
+            spacing: 8
+
+            PhButton {
+                // Hidden rather than disabled: with no plugin declaring one,
+                // an empty list is not worth offering.
+                visible: about.licenses.length > 0
+                text: qsTr("Licenses")
+                onClicked: root.showingLicenses = true
+            }
+
+            PhButton {
+                text: qsTr("Close")
+                onClicked: about.close()
+            }
+        }
+    }
+
+    // ── Licenses ────────────────────────────────────────────────────────────
+    //
+    // What the loaded plugins declare, theirs and their bundled libraries'.
+    // Nothing is listed here by hand: a plugin is credited by declaring
+    // [[license]] in its manifest.
+    ColumnLayout {
+        visible: root.showingLicenses
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 8
+
+        PhLabel {
+            text: qsTr("Plugin Licenses")
+            color: theme.color.textBright
+            font.pixelSize: theme.font.size.medium
+            font.bold: true
+        }
+
+        PhScrollView {
+            id: licenseView
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                width: licenseView.availableWidth
+                spacing: 4
+
+                Repeater {
+                    model: about.licenses
+
+                    delegate: ColumnLayout {
+                        id: entry
+
+                        required property var modelData
+                        required property int index
+
+                        property bool expanded: false
+
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            PhLabel {
+                                text: entry.modelData.name
+                                color: theme.color.text
+                            }
+
+                            PhLabel {
+                                visible: text !== ""
+                                text: entry.modelData.spdx
+                                color: theme.color.textFaint
+                                font.pixelSize: theme.font.size.small
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            PhLabel {
+                                text: entry.modelData.plugin
+                                color: theme.color.textMuted
+                                font.pixelSize: theme.font.size.small
+                            }
+
+                            PhToolButton {
+                                visible: entry.modelData.hasText
+                                text: entry.expanded ? qsTr("Hide") : qsTr("Show")
+                                onClicked: entry.expanded = !entry.expanded
+                            }
+                        }
+
+                        PhTextArea {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 200
+                            visible: entry.expanded
+                            readOnly: true
+                            wrapMode: Text.WordWrap
+                            font.family: theme.font.mono
+                            font.pixelSize: theme.font.size.small
+                            text: entry.expanded ? about.licenseText(entry.index) : ""
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: theme.color.divider
+                        }
+                    }
+                }
+            }
+        }
+
+        PhButton {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("Back")
+            onClicked: root.showingLicenses = false
         }
     }
 }

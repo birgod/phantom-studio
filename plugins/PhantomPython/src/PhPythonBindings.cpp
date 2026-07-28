@@ -1835,6 +1835,20 @@ void PhPythonBindings::initialize() {
   g_mainThreadState = PyEval_SaveThread();
 }
 
+void PhPythonBindings::addSitePackages(const std::vector<std::string> &paths) {
+  if (!Py_IsInitialized() || paths.empty())
+    return;
+
+  // initialize() released the GIL on its way out, so take it back.
+  py::gil_scoped_acquire gil;
+  try {
+    py::list path = py::module_::import("sys").attr("path");
+    for (const auto &entry : paths)
+      path.append(entry);
+  } catch (const std::exception &) {
+  }
+}
+
 void PhPythonBindings::finalize() {
   if (!Py_IsInitialized())
     return;
@@ -2560,8 +2574,8 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
 // Projects reflected modules onto Python submodules, so a constant declared as
 // Math.PI is reachable as PhEngine.Math.PI and a free function as
 // PhEngine.Math.deg2rad(x). Module names carry no vendor prefix, so the
-// PhEngine module is the only namespace this layer adds. Free functions are static PhMethodInfo, so the
-// existing method-call path handles them unchanged.
+// PhEngine module is the only namespace this layer adds. Free functions are
+// static PhMethodInfo, so the existing method-call path handles them unchanged.
 void PhPythonBindings::bindAllModules(py::module_ &m) {
   std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
   // Parents before children, so a submodule always has somewhere to attach.

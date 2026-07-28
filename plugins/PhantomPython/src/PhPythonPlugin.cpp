@@ -3,8 +3,12 @@
 #include "PhPythonLanguage.hpp"
 #include "PhReflection.hpp"
 #include <PhEngine.hpp>
+#include <PhPluginServer.hpp>
 #include <PhScriptingServer.hpp>
+#include <filesystem>
 #include <memory>
+#include <toml++/toml.hpp>
+#include <vector>
 
 struct PhPythonPlugin::Impl {
   std::shared_ptr<PhPythonLanguage> language;
@@ -15,12 +19,55 @@ PhPythonPlugin::PhPythonPlugin() : _impl(std::make_unique<Impl>()) {}
 
 PhPythonPlugin::~PhPythonPlugin() = default;
 
+namespace {
+
+// Every plugin may ship a Python payload, not only this one: PhantomOpenCV can
+// bundle helper modules and they become importable here. The engine keeps
+// [extensions.*] opaque on purpose (see PLUGIN_DESIGN.md) -- this is the code
+// that gives "python" its meaning, and it lives with the interpreter.
+std::vector<std::string> collectSitePackages() {
+  std::vector<std::string> paths;
+  auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  if (!plugins)
+    return paths;
+
+  for (const PhPluginInfo &info : plugins->plugins()) {
+    // Only bundles that really loaded: a disabled or unresolved plugin's
+    // payload has no business on sys.path.
+    if (info.state != PhPluginState::Loaded &&
+        info.state != PhPluginState::Active)
+      continue;
+
+    const std::string extension = plugins->extension(info.id, "python");
+    if (extension.empty())
+      continue;
+
+    try {
+      const auto table = toml::parse(extension);
+      const auto relative = table["site_packages"].value_or(std::string{});
+      if (relative.empty())
+        continue;
+
+      const auto directory = std::filesystem::path(info.bundleDir) / relative;
+      if (std::filesystem::is_directory(directory))
+        paths.push_back(directory.string());
+    } catch (const std::exception &) {
+      // A malformed extension table is that plugin's problem, not a reason to
+      // leave the interpreter without the payloads that did parse.
+    }
+  }
+  return paths;
+}
+
+} // namespace
+
 bool PhPythonPlugin::initialize() {
   if (_impl->initialized)
     return false;
 
   try {
     PhPythonBindings::initialize();
+    PhPythonBindings::addSitePackages(collectSitePackages());
 
     _impl->language = std::make_shared<PhPythonLanguage>();
 
@@ -60,7 +107,8 @@ void PhPythonPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPythonPlugin>("PhPythonPlugin").module("Python")
+  PhType<PhPythonPlugin>("PhPythonPlugin")
+      .module("Python")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()
