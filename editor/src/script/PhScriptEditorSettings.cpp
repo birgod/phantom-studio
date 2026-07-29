@@ -1,0 +1,22 @@
+#include "PhScriptEditorSettings.hpp"
+#include <PhReflection.hpp>
+
+PH_REGISTRATION {
+  PhType<PhScriptEditorSettings>("PhScriptEditorSettings")
+      .module("Editor")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .type_meta(PhMeta::Category, "Scripting")
+      .property("externalEditorCommand",
+                &PhScriptEditorSettings::externalEditorCommand)
+      .meta(PhMeta::Description,
+            "Command that opens a script, e.g. \"code -g {file}:{line}\". "
+            "Empty uses the built-in editor.")
+      .property("generateTypeStubs",
+                &PhScriptEditorSettings::generateTypeStubs)
+      .meta(PhMeta::Description,
+            "Keep .phantom/stubs/PhEngine.pyi up to date so editors and type "
+            "checkers know the engine API.");
+}

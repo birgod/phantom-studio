@@ -667,7 +667,7 @@ asset = asset_server.assetByPath(assetPath)
 assert asset.isValid()
 assert asset.id == assetId
 assert asset.type == "PhScriptResource"
-assert asset.mode == PhEngine.PhAssetMode.Internal
+assert asset.mode == PhEngine.PhAssetMode.Copy
 assert asset.originalName == "python_snapshot"
 
 asset_from_id = asset_server.assetById(assetId)
@@ -741,7 +741,7 @@ run_result = resource.run()
 assert run_result.success, run_result.diagnostic
 assert "persisted from python asset server" in run_result.output
 
-asset_server.saveInstanceAssets()
+assert resource.saveSource()
 resource_server.destroy(assetId)
 assert not resource_server.isCreated(assetId)
 

@@ -52,6 +52,11 @@ inline constexpr std::string_view Extensions = "extensions";
 inline constexpr std::string_view PathFilter = "pathFilter";
 inline constexpr std::string_view PathMode = "pathMode";
 inline constexpr std::string_view Creatable = "creatable";
+// A newly created asset of this type is a real file of its own format (a .py
+// for a script), not the usual sibling .res holding serialized properties.
+// That is what lets an external editor open it, a file watcher see it change,
+// and another script import it by name.
+inline constexpr std::string_view CreatesSourceFile = "createsSourceFile";
 inline constexpr std::string_view Preload = "preload";
 
 // --- Scene and presets ------------------------------------------------------

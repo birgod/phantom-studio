@@ -1,4 +1,5 @@
 #include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
 #include "PhFileAssetImporter.hpp"
 #include <PhArchive.hpp>
 #include <PhEngine.hpp>
@@ -14,6 +15,7 @@
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhTextureResource.hpp>
+#include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
@@ -64,6 +66,14 @@ bool isPathInside(const fs::path &path, const fs::path &root,
     if (part == "..")
       return false;
   return true;
+}
+
+// Types whose "New" writes a file of their own format. Declared on the type,
+// so a plugin's text-ish resource behaves the same with no changes here.
+bool createsSourceFile(const std::string &typeName) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  return type && PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile,
+                                           false);
 }
 
 bool isSceneType(const std::string &typeName) {
@@ -476,6 +486,24 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
     if (!file.write("{}"))
+      return false;
+  } else if (createsSourceFile(canonicalType)) {
+    // A format the user edits directly: the asset gets a real file of that
+    // kind. Anything else could not be opened in another editor, watched for
+    // changes, or imported by name.
+    const auto &extensions = PhAssetTypes::describe(canonicalType).extensions;
+    const std::string extension =
+        extensions.empty() ? std::string("txt") : extensions.front();
+    const auto dataPath =
+        fs::path(resolvedAssetPath).replace_extension("." + extension);
+    // Copy, not Internal: the file belongs to the project and dies with the
+    // asset, exactly like an imported one.
+    asset.mode = PhAssetMode::Copy;
+    asset.source = makeAssetSourcePath(pathString(dataPath));
+    PhFile file(pathString(dataPath));
+    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      return false;
+    if (!file.write(""))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten

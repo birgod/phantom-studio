@@ -2024,3 +2024,22 @@ TEST(PhTypeInfoSignalTest, ConnectViaTypeInfo) {
 
   sig->disconnect(&emitter, id);
 }
+
+// Files written by an older build can spell an enum value differently. Reading
+// that as the first enumerator is silent corruption -- an asset whose mode is
+// misread as Copy stops being saved at all -- so the lookup falls back to a
+// case-insensitive match before giving up.
+TEST(PhEnumInfoTest, ParsesAValueWrittenWithDifferentCase) {
+  PhEnumInfo *mode = PhTypeRegistry::getEnumInfoByName("PhAssetMode");
+  ASSERT_NE(mode, nullptr);
+
+  const int64_t internalValue = mode->fromString("Internal");
+  EXPECT_NE(internalValue, mode->fromString("Copy"));
+
+  // The spelling an older project file uses.
+  EXPECT_EQ(mode->fromString("internal"), internalValue);
+  EXPECT_EQ(mode->fromString("reference"), mode->fromString("Reference"));
+
+  // An exact match still wins, and nonsense still falls through.
+  EXPECT_EQ(mode->fromString("Copy"), mode->fromString("copy"));
+}

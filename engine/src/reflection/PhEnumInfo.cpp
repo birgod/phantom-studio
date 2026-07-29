@@ -1,6 +1,7 @@
 #include "PhEnumInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include <algorithm>
+#include <cctype>
 #include <bit>
 #include <ranges>
 #include <unordered_map>
@@ -67,6 +68,24 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
   auto it = _impl->nameToValue.find(str);
   if (it != _impl->nameToValue.end()) {
     return it->second;
+  }
+
+  // Case-insensitive second pass. Files written by an older build can spell a
+  // value differently ("internal" for Internal), and silently reading that as
+  // the first enumerator is worse than any ambiguity a case clash could cause
+  // -- an asset whose mode is misread stops being saved at all. Exact matches
+  // still win, so a deliberate pair of same-spelling-different-case values is
+  // unaffected.
+  const auto equalsIgnoringCase = [](std::string_view a, std::string_view b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+             return std::tolower(static_cast<unsigned char>(x)) ==
+                    std::tolower(static_cast<unsigned char>(y));
+           });
+  };
+  for (const auto &[name, value] : _impl->nameToValue) {
+    if (equalsIgnoringCase(name, str))
+      return value;
   }
 
   try {

@@ -1171,7 +1171,7 @@ TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
   EXPECT_EQ(PhAssetServer::resolveSource(referenced), external.string());
 }
 
-TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
+TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAndPersisted) {
   const auto root =
       std::filesystem::temp_directory_path() / "PhAssetServerTest_script";
   const auto assets = root / "assets";
@@ -1202,10 +1202,11 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
       resourceServer.getById(asset->id));
   ASSERT_TRUE(resource);
   EXPECT_TRUE(resource->text().empty());
-  EXPECT_TRUE(resource->sourcePath().empty());
+  // File-backed: the script is a real .py an external editor can open.
+  EXPECT_FALSE(resource->sourcePath().empty());
 
   resource->setText("print('persisted')\n");
-  assetServer.saveInstanceAssets();
+  ASSERT_TRUE(resource->saveSource());
 
   const std::string assetId = asset->id;
   resourceServer.destroy(assetId);
@@ -1215,14 +1216,14 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
       resourceServer.getById(assetId));
   ASSERT_TRUE(reloaded);
   EXPECT_EQ(reloaded->text(), "print('persisted')\n");
-  EXPECT_TRUE(reloaded->sourcePath().empty());
+  EXPECT_FALSE(reloaded->sourcePath().empty());
 
   resourceServer.finalize();
   assetServer.finalize();
   std::filesystem::remove_all(root);
 }
 
-TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
+TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
   const auto root =
       std::filesystem::temp_directory_path() / "PhAssetServerTest_text";
   const auto assets = root / "assets";
@@ -1253,10 +1254,10 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
       resourceServer.getById(asset->id));
   ASSERT_TRUE(resource);
   EXPECT_TRUE(resource->text().empty());
-  EXPECT_TRUE(resource->sourcePath().empty());
+  EXPECT_FALSE(resource->sourcePath().empty());
 
   resource->setText("persisted note\n");
-  assetServer.saveInstanceAssets();
+  ASSERT_TRUE(resource->saveSource());
 
   const std::string assetId = asset->id;
   resourceServer.destroy(assetId);
@@ -1266,9 +1267,59 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
       resourceServer.getById(assetId));
   ASSERT_TRUE(reloaded);
   EXPECT_EQ(reloaded->text(), "persisted note\n");
-  EXPECT_TRUE(reloaded->sourcePath().empty());
+  EXPECT_FALSE(reloaded->sourcePath().empty());
 
   resourceServer.finalize();
   assetServer.finalize();
+  std::filesystem::remove_all(root);
+}
+
+// A script or text asset created from the editor has to be a real file of its
+// own format. Anything else could not be opened in another editor, watched for
+// changes, or imported by name from another script.
+TEST(PhAssetServerTest, NewScriptAssetIsBackedByARealFile) {
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomScriptFileAsset";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Spinner.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  PhFilePath::setAssetsRoot(assets);
+
+  PhAssetServer assetServer;
+  PhResourceServer resourceServer;
+  assetServer.setResourceServer(&resourceServer);
+  ASSERT_TRUE(assetServer.initialize());
+  ASSERT_TRUE(resourceServer.initialize());
+
+  ASSERT_TRUE(assetServer.createAsset("PhScriptResource",
+                                      PhFilePath::toUtf8(assetPath)));
+
+  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(asset, nullptr);
+  // A .py on disk, not a .res of serialized properties.
+  EXPECT_TRUE(asset->source.ends_with(".py")) << asset->source;
+  EXPECT_TRUE(std::filesystem::exists(assets / "Spinner.py"));
+  EXPECT_EQ(asset->mode, PhAssetMode::Copy);
+
+  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(resource);
+  // The resource points at that file, which is what an external editor opens
+  // and what the file watcher watches.
+  EXPECT_FALSE(resource->sourcePath().empty());
+
+  // Editing and saving goes back to the .py.
+  resource->setText("print('hello')\n");
+  ASSERT_TRUE(resource->saveSource());
+  PhFile written(PhFilePath::toUtf8(assets / "Spinner.py"));
+  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(written.readAll(), "print('hello')\n");
+
+  resourceServer.finalize();
+  assetServer.finalize();
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
 }

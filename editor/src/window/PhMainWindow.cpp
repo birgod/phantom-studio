@@ -47,7 +47,13 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhFilePath.hpp>
+#include <PhScriptEditorSettings.hpp>
 #include <PhScriptHost.hpp>
+#include <PhScriptStubGenerator.hpp>
+#include <PhSettingsServer.hpp>
+#include <PhTextResource.hpp>
+#include <QProcess>
 #include <PhScriptingServer.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSettingsServer.hpp>
@@ -972,6 +978,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   // Text and script share one surface: a script is a text document that also
   // knows a language.
   if (surface != QLatin1String("text") && surface != QLatin1String("script"))
+    return;
+
+  // A configured external editor wins: someone who set one wants it for every
+  // script, not only when they remember to ask.
+  if (openInExternalEditor(assetPath))
     return;
 
   // Already open → just raise it.
@@ -1909,6 +1920,17 @@ void PhMainWindow::applyProjectToUi() {
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
+
+    // Refresh the API stubs for this project. Done on load rather than on
+    // demand because whichever editor the author uses reads the file directly,
+    // and the loaded plugins -- which decide what the API even is -- are known
+    // exactly now.
+    auto *scriptSettings = PhSettingsServer::section<PhScriptEditorSettings>();
+    if (!scriptSettings || scriptSettings->generateTypeStubs) {
+      if (!PhScriptStubGenerator::writePython(projectRoot.toStdString()))
+        PH_LOG_WARN("Could not write the script type stubs for {}",
+                    projectRoot.toStdString());
+    }
   }
 }
 
@@ -1929,6 +1951,58 @@ std::vector<std::string> PhMainWindow::sceneTabOrder() const {
 void PhMainWindow::noteSceneOpened(const QString &assetPath) {
   if (!_sceneOpenOrder.contains(assetPath))
     _sceneOpenOrder.push_back(assetPath);
+}
+
+// Hand a file to the editor the user configured. False when none is set, which
+// is what falls back to the built-in one.
+bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
+  auto *settings = PhSettingsServer::section<PhScriptEditorSettings>();
+  if (!settings || settings->externalEditorCommand.empty())
+    return false;
+
+  // The asset points at the file; opening the .asset itself would show the
+  // metadata rather than the script.
+  QString file = assetPath;
+  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+    if (auto resource = std::dynamic_pointer_cast<PhTextResource>(
+            as->openAsset(assetPath.toStdString()))) {
+      if (!resource->sourcePath().empty())
+        file = QString::fromStdString(
+            PhFilePath::toUtf8(PhFilePath::resolve(resource->sourcePath())));
+      else
+        return false; // nothing on disk to open
+    }
+  }
+
+  const QString command = QString::fromStdString(settings->externalEditorCommand);
+
+  // Split BEFORE substituting. The other way round, a path containing a space
+  // ("New Script.py") is torn into two arguments and the editor opens a file
+  // called "New".
+  QStringList parts = QProcess::splitCommand(command);
+  if (parts.isEmpty())
+    return false;
+
+  bool namesFile = false;
+  for (QString &part : parts) {
+    if (part.contains(QLatin1String("{file}")))
+      namesFile = true;
+    part.replace(QLatin1String("{file}"), file);
+    part.replace(QLatin1String("{line}"), QLatin1String("1"));
+  }
+  // A command that never says where the file goes still gets it, as the last
+  // argument -- which is what every editor does with a bare path.
+  if (!namesFile)
+    parts.append(file);
+
+  // Detached on purpose: the editor is someone else's process and outlives
+  // this call. (PhProcess is for children we talk to; this one we do not.)
+  if (!QProcess::startDetached(parts.first(), parts.mid(1))) {
+    PH_LOG_ERROR("Could not start the external editor: {}",
+                 command.toStdString());
+    return false;
+  }
+  return true;
 }
 
 // Externally edited scripts, applied on a clean stack. Compiling happens here

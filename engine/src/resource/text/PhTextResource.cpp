@@ -133,6 +133,9 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
       .type_meta(PhMeta::Creatable, true)
+      // New Text Asset writes a real .txt, not a .res: text is meant to be
+      // edited, and inherited by PhScriptResource so scripts get a real .py.
+      .type_meta(PhMeta::CreatesSourceFile, true)
       .type_meta("editor", "text")
       .type_meta(PhMeta::AssetKind, "text")
       .type_meta(PhMeta::AssetIcon, "file-text")
