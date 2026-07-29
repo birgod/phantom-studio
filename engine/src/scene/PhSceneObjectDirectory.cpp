@@ -26,7 +26,7 @@
 namespace {
 std::vector<std::string> editablePropertyNames(const PhObject &object) {
   std::vector<std::string> out;
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   if (!type)
     return out;
 
@@ -43,7 +43,7 @@ std::vector<std::string> editablePropertyNames(const PhObject &object) {
 std::unordered_map<std::string, PhVariant>
 mirroredPropertyValues(const PhObject &object) {
   std::unordered_map<std::string, PhVariant> out;
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   if (!type)
     return out;
 
@@ -65,7 +65,7 @@ mirroredPropertyValues(const PhObject &object) {
 std::unordered_map<std::string, std::string>
 mirroredPropertyOptions(const PhObject &object) {
   std::unordered_map<std::string, std::string> out;
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   if (!type)
     return out;
 
@@ -123,7 +123,7 @@ physicsCapabilitiesFor(const PhObject &object) {
 }
 
 std::string unsupportedPhysicsFeature(const PhObject &object) {
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   if (!type)
     return {};
   const PhVariant required = type->getMetadata("requiresFeature");
@@ -141,7 +141,7 @@ std::string unsupportedPhysicsFeature(const PhObject &object) {
 std::unordered_map<std::string, std::string>
 unsupportedPhysicsProperties(const PhObject &object) {
   std::unordered_map<std::string, std::string> out;
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   const auto capabilities = physicsCapabilitiesFor(object);
   if (!type || !capabilities)
     return out;
@@ -182,7 +182,7 @@ void appendResourceReference(std::vector<PhSceneResourceReference> &out,
 std::vector<PhSceneResourceReference>
 resourceReferences(const PhObject &object) {
   std::vector<PhSceneResourceReference> out;
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   if (!type)
     return out;
 
@@ -276,7 +276,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   PhSceneObjectDirectoryEntry entry;
   entry.id = object.getId();
 
-  auto *type = PhTypeRegistry::getType(&typeid(object));
+  auto *type = object.getTypeInfo();
   entry.typeName = type ? type->getName() : "Object";
   entry.name = object.getName().empty() ? entry.typeName : object.getName();
   entry.objectKind = PhSceneObjectKind::Object;

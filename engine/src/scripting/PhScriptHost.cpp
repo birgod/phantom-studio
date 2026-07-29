@@ -26,6 +26,46 @@ void PhScriptHost::setScriptSource(PhScriptSource source) {
   _impl->source = std::move(source);
 }
 
+PhSharedRef<PhScriptResource> PhScriptHost::scriptAsset() const {
+  return _impl->source.asset.shared();
+}
+
+void PhScriptHost::setScriptAsset(PhSharedRef<PhScriptResource> asset) {
+  _impl->source.asset.set(asset.shared());
+}
+
+PhScriptSourceMode PhScriptHost::scriptMode() const {
+  return _impl->source.mode;
+}
+
+void PhScriptHost::setScriptMode(PhScriptSourceMode mode) {
+  _impl->source.mode = mode;
+}
+
+const std::string &PhScriptHost::scriptCode() const {
+  return _impl->source.code;
+}
+
+void PhScriptHost::setScriptCode(const std::string &code) {
+  _impl->source.code = code;
+}
+
+const std::string &PhScriptHost::scriptLanguage() const {
+  return _impl->source.language;
+}
+
+void PhScriptHost::setScriptLanguage(const std::string &language) {
+  _impl->source.language = language;
+}
+
+const std::string &PhScriptHost::scriptClass() const {
+  return _impl->source.className;
+}
+
+void PhScriptHost::setScriptClass(const std::string &className) {
+  _impl->source.className = className;
+}
+
 PhScriptInstance *PhScriptHost::scriptInstance() const {
   return _impl->instance.get();
 }

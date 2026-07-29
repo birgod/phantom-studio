@@ -23,6 +23,7 @@ public:
   // PhScriptingLanguage interface
   const std::string &getName() override;
   const std::string &getExtension() override;
+  std::vector<std::string> getExtensions() override;
   PhScriptResult runString(const std::string &code) override;
   PhScriptResult runStringWithContext(const std::string &code,
                                       const PhScriptContext &context) override;
@@ -32,4 +33,7 @@ public:
   PhScriptCompletionResult
   completeWithContext(const std::string &code, int64_t cursor,
                       const PhScriptContext &context) override;
+
+  PhScriptLanguageCaps caps() const override;
+  std::shared_ptr<PhScriptDomain> createDomain() override;
 };

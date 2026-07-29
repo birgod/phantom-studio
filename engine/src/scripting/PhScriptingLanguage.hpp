@@ -3,6 +3,7 @@
 #include "PhScriptTypes.hpp"
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhScriptDomain;
 
@@ -22,7 +23,12 @@ class PH_API PhScriptingLanguage {
 public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &getName() = 0;
+  // The primary extension, used when one has to be named (a New Script file,
+  // the language list in the console).
   virtual const std::string &getExtension() = 0;
+  // Every extension this language claims. Defaults to just the primary one, so
+  // a backend only overrides it when it has alternates (.py / .pyw).
+  virtual std::vector<std::string> getExtensions();
 
   // Defaults describe the interpreter this interface used to assume, so an
   // existing evaluate-only backend keeps working without saying anything.

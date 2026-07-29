@@ -96,7 +96,7 @@ protected:
 };
 
 TEST_F(PhantomPythonTest, ImportModule) {
-  scriptingServer->executeString(R"(
+  scriptingServer->runString(R"(
 import PhEngine
 print("SUCCESS: PhEngine module imported")
 )",
@@ -144,7 +144,7 @@ TEST_F(PhantomPythonTest, ListsModules) {
 }
 
 TEST_F(PhantomPythonTest, ListRegisteredTypes) {
-  scriptingServer->executeString(R"(
+  scriptingServer->runString(R"(
 import PhEngine
 types = [name for name in dir(PhEngine) if not name.startswith('_')]
 print(f"Found {len(types)} registered types")
@@ -330,7 +330,7 @@ assert "read/write" in property_doc
 }
 
 TEST_F(PhantomPythonTest, SingletonBehavior) {
-  scriptingServer->executeString(R"(
+  scriptingServer->runString(R"(
 import PhEngine
 engine1 = PhEngine.PhEngine()
 engine2 = PhEngine.PhEngine()
@@ -424,7 +424,7 @@ except RuntimeError as e:
 }
 
 TEST_F(PhantomPythonTest, CallMethods) {
-  scriptingServer->executeString(R"(
+  scriptingServer->runString(R"(
 import PhEngine
 engine = PhEngine.PhEngine()
 methods = [m for m in dir(engine) if not m.startswith('_') and callable(getattr(engine, m))]
@@ -526,7 +526,7 @@ server.closeSession(id="python-keyword-args-test")
 }
 
 TEST_F(PhantomPythonTest, CheckRegisteredServers) {
-  scriptingServer->executeString(R"(
+  scriptingServer->runString(R"(
 import PhEngine
 servers = ['PhEngine', 'PhScriptingServer', 'PhGpuServer',
            'PhResourceServer', 'PhPluginServer']
@@ -574,7 +574,8 @@ TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
   resourceServer->destroy(resourceId);
   auto resource = resourceServer->create<PhScriptResource>(resourceId);
   ASSERT_TRUE(resource);
-  resource->setCode("print('from resource server')");
+  resource->setLanguage("python");
+  resource->setText("print('from resource server')");
 
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
@@ -600,8 +601,8 @@ resource = resource_server.getById("python-subsystem-script-resource")
 assert resource is not None
 assert resource.typeName == "PhScriptResource"
 assert resource.isA("PhScriptResource")
-assert resource.code == "print('from resource server')"
-resource.code = "print('updated through subsystem lookup')"
+assert resource.text == "print('from resource server')"
+resource.text = "print('updated through subsystem lookup')"
 run_result = resource.run()
 assert run_result.success, run_result.diagnostic
 assert "updated through subsystem lookup" in run_result.output
@@ -729,7 +730,7 @@ assert asset_server.openAsset(assetPath)
 resource = resource_server.getById(assetId)
 assert resource is not None
 assert resource.typeName == "PhScriptResource"
-resource.code = "print('persisted from python asset server')"
+resource.text = "print('persisted from python asset server')"
 resource.language = "python"
 
 run_result = resource.run()
@@ -744,7 +745,7 @@ assert asset_server.openAssetById(assetId)
 reloaded = resource_server.getById(assetId)
 assert reloaded is not None
 assert reloaded.typeName == "PhScriptResource"
-assert reloaded.code == "print('persisted from python asset server')"
+assert reloaded.text == "print('persisted from python asset server')"
 
 def _phantom_cleanup(*names):
     for name in names:
@@ -1134,17 +1135,18 @@ assert infer_method["static"] is True
 assert infer_method["parameters"][0]["name"] == "path"
 
 script = PhEngine.PhScriptResource()
-assert script.language == "python"
+assert script.language == ""
+script.language = "python"
 assert script.empty
-script.code = "print('resource run')"
+script.text = "print('resource run')"
 assert not script.empty
-assert script.size == len(script.code)
+assert script.size == len(script.text)
 
 run_result = script.run()
 assert run_result.success, run_result.diagnostic
 assert "resource run" in run_result.output
 
-script.code = "PhEngine.has_type('PhScriptResource')"
+script.text = "PhEngine.has_type('PhScriptResource')"
 auto_import_result = script.run()
 assert auto_import_result.success, auto_import_result.diagnostic
 assert auto_import_result.value is True
@@ -1153,14 +1155,14 @@ context = PhEngine.PhScriptContext()
 context.setValue("value", 7)
 assert context.size == 1
 assert context.names() == ["value"]
-script.code = "print(value + 5)"
+script.text = "print(value + 5)"
 context_result = script.runWithContext(context)
 assert context_result.success, context_result.diagnostic
 assert "12" in context_result.output
 assert context.removeValue("value")
 assert context.empty
 
-script.code = "result = value + 8"
+script.text = "result = value + 8"
 dict_context_result = script.runWithContext({"value": 9})
 assert dict_context_result.success, dict_context_result.diagnostic
 assert dict_context_result.value == 17, dict_context_result.value
@@ -1172,7 +1174,7 @@ loaded_script = PhEngine.PhScriptResource()
 try:
     assert loaded_script.loadSource(script_path)
     assert loaded_script.language == "python"
-    assert "loaded script resource" in loaded_script.code
+    assert "loaded script resource" in loaded_script.text
     loaded_result = loaded_script.run()
     assert loaded_result.success, loaded_result.diagnostic
     assert loaded_result.value == "loaded script resource"
@@ -1180,20 +1182,20 @@ finally:
     os.remove(script_path)
 
 completion_code = "script."
-script.code = completion_code
+script.text = completion_code
 completion = script.complete(len(completion_code))
 assert completion.success, completion.diagnostic
 run_item = next(item for item in completion.items if item.display == "run()")
 assert run_item.kind == "method"
 assert "run(" in run_item.detail
-code_item = next(item for item in completion.items if item.display == "code")
+code_item = next(item for item in completion.items if item.display == "text")
 assert code_item.kind == "property"
-assert "code:" in code_item.detail
+assert "text:" in code_item.detail
 
 desc = PhEngine.describe_object(script)
 properties = {item["name"] for item in desc["allProperties"]}
 methods = {item["name"] for item in desc["allMethods"]}
-assert "code" in properties
+assert "text" in properties
 assert "language" in properties
 assert "loadSource" in methods
 assert "runWithContext" in methods
@@ -1437,6 +1439,14 @@ assert context_result.success, context_result.diagnostic
 assert context_result.value == "Script-ctx", context_result.value
 assert node.lastResult.value == "Script-ctx"
 assert node.execute()
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "node", "run_result", "inline_result", "context", "context_result",
+    "_phantom_cleanup")
 )PY",
                                                      "python");
 
@@ -1602,29 +1612,25 @@ assert node2d.typeName == "PhNode2d", node2d.typeName
 assert node2d.parent.id == scene2d.rootNode.id
 child2d = node2d.createChild("Child 2D")
 assert child2d.parent.id == node2d.id
-component2d = node2d.createComponent("PhScriptComponent2d")
+component2d = node2d.createComponent("PhSpriteComponent2d")
 assert component2d is not None
-assert component2d.typeName == "PhScriptComponent2d", component2d.typeName
-component2d.runOnStart = False
-component2d.script = "result = node.name + '-component'"
-assert component2d.execute(), component2d.lastDiagnostic
-assert component2d.lastValue == "Python 2D-component", component2d.lastValue
-assert node2d.findComponent("PhScriptComponent2d").id == component2d.id
+assert component2d.typeName == "PhSpriteComponent2d", component2d.typeName
+component2d.flipHorizontal = True
+assert component2d.flipHorizontal is True
+assert node2d.findComponent("PhSpriteComponent2d").id == component2d.id
 assert scene2d.findObjectById(node2d.id).id == node2d.id
 assert scene2d.findObjectById(component2d.id).id == component2d.id
-preset2d = scene2d.createNodeWithComponent("PhScriptComponent2d")
-assert preset2d.name == "Script", preset2d.name
-assert preset2d.findComponent("PhScriptComponent2d") is not None
+preset2d = scene2d.createNodeWithComponent("PhSpriteComponent2d")
+assert preset2d.name == "Sprite", preset2d.name
+assert preset2d.findComponent("PhSpriteComponent2d") is not None
 configured2d = scene2d.createNodeWithComponentProperties(
-    "PhScriptComponent2d",
-    {"runOnStart": False, "script": "result = node.name + '-configured'"},
+    "PhSpriteComponent2d",
+    {"flipHorizontal": True},
     "Configured 2D",
 )
 assert configured2d is not None
-configured_component2d = configured2d.findComponent("PhScriptComponent2d")
-assert configured_component2d.runOnStart is False
-assert configured_component2d.execute(), configured_component2d.lastDiagnostic
-assert configured_component2d.lastValue == "Configured 2D-configured"
+configured_component2d = configured2d.findComponent("PhSpriteComponent2d")
+assert configured_component2d.flipHorizontal is True
 
 scene3d = PhEngine.PhScene3d()
 node3d = scene3d.createNode("Python 3D")
@@ -1635,10 +1641,8 @@ assert child3d.parent.id == node3d.id
 component3d = node3d.createComponent("PhScriptComponent3d")
 assert component3d is not None
 assert component3d.typeName == "PhScriptComponent3d", component3d.typeName
-component3d.runOnStart = False
-component3d.script = "result = node.name + '-component'"
-assert component3d.execute(), component3d.lastDiagnostic
-assert component3d.lastValue == "Python 3D-component", component3d.lastValue
+component3d.scriptLanguage = "python"
+assert component3d.scriptLanguage == "python"
 assert node3d.findComponent("PhScriptComponent3d").id == component3d.id
 assert scene3d.findObjectById(node3d.id).id == node3d.id
 assert scene3d.findObjectById(component3d.id).id == component3d.id
@@ -1647,21 +1651,20 @@ assert preset3d.name == "Runner", preset3d.name
 assert preset3d.findComponent("PhScriptComponent3d") is not None
 configured3d = scene3d.createNodeWithComponentProperties(
     "PhScriptComponent3d",
-    {"runOnStart": False, "script": "result = node.name + '-configured'"},
+    {"scriptLanguage": "python", "scriptClass": "Configured"},
     "Configured 3D",
 )
 assert configured3d is not None
 configured_component3d = configured3d.findComponent("PhScriptComponent3d")
-assert configured_component3d.runOnStart is False
-assert configured_component3d.execute(), configured_component3d.lastDiagnostic
-assert configured_component3d.lastValue == "Configured 3D-configured"
+assert configured_component3d.scriptLanguage == "python"
+assert configured_component3d.scriptClass == "Configured"
 
 assert node2d.createComponent("__missing_component__") is None
 assert node3d.createComponent("__missing_component__") is None
 assert scene2d.createNodeWithComponent("__missing_component__") is None
 assert scene3d.createNodeWithComponent("__missing_component__") is None
 assert scene2d.createNodeWithComponentProperties(
-    "PhScriptComponent2d", {"__missing_property__": True}, "Bad 2D"
+    "PhSpriteComponent2d", {"__missing_property__": True}, "Bad 2D"
 ) is None
 assert scene3d.createNodeWithComponentProperties(
     "PhScriptComponent3d", {"__missing_property__": True}, "Bad 3D"
@@ -1688,16 +1691,16 @@ import PhEngine
 
 scene2d = PhEngine.PhScene2d()
 names2d = scene2d.componentTypeNames
-assert "PhScriptComponent2d" in names2d, names2d
+assert "PhSpriteComponent2d" in names2d, names2d
 assert names2d == sorted(names2d), names2d
-script2d = scene2d.describeComponentType("PhScriptComponent2d")
-assert script2d["typeName"] == "PhScriptComponent2d", script2d
-assert script2d["displayName"] == "Script", script2d
+script2d = scene2d.describeComponentType("PhSpriteComponent2d")
+assert script2d["typeName"] == "PhSpriteComponent2d", script2d
+assert script2d["displayName"] == "Sprite", script2d
 assert script2d["category"] == "2D", script2d
 assert script2d["constructible"] is True, script2d
-assert any(prop["name"] == "script" for prop in script2d["properties"]), script2d
+assert any(prop["name"] == "flipHorizontal" for prop in script2d["properties"]), script2d
 catalog2d = scene2d.componentTypeCatalog
-assert any(item["typeName"] == "PhScriptComponent2d" for item in catalog2d), catalog2d
+assert any(item["typeName"] == "PhSpriteComponent2d" for item in catalog2d), catalog2d
 assert scene2d.describeComponentType("__missing_component__") == {}
 
 scene3d = PhEngine.PhScene3d()
@@ -1709,7 +1712,7 @@ assert script3d["typeName"] == "PhScriptComponent3d", script3d
 assert script3d["displayName"] == "Script", script3d
 assert script3d["category"] == "3D", script3d
 assert script3d["constructible"] is True, script3d
-assert any(prop["name"] == "script" for prop in script3d["properties"]), script3d
+assert any(prop["name"] == "scriptCode" for prop in script3d["properties"]), script3d
 catalog3d = scene3d.getComponentTypeCatalog()
 assert any(item["typeName"] == "PhScriptComponent3d" for item in catalog3d), catalog3d
 assert scene3d.describeComponentType("__missing_component__") == {}
@@ -1961,63 +1964,136 @@ result = [1, "two", 3.5, None, {"nested": ("x", 2)}]
   EXPECT_EQ((*nestedTuple)[1].toInteger(), 2);
 }
 
-TEST_F(PhantomPythonTest, ScriptComponentReceivesBorrowedSelf) {
+TEST_F(PhantomPythonTest, ScriptClassBecomesTheComponentType) {
   PhScriptComponent2d component;
   component.setName("Before Python");
-  component.setRunOnStart(false);
-  component.setLanguage("python");
-  component.setScript(R"PY(
-assert self.name == "Before Python"
-assert context["self"] is self
-self.name = "Updated By Python"
-result = {"name": self.name, "kind": componentType}
-print(self.name)
+  component.setScriptMode(PhScriptSourceMode::Embedded);
+  component.setScriptLanguage("python");
+  component.setScriptCode(R"PY(
+from PhEngine import PhComponent2d
+
+class Probe(PhComponent2d):
+    speed = 2.5
+    label = "idle"
+
+    def rename(self):
+        assert self.name == "Before Python", self.name
+        self.name = "Updated By Python"
+        return self.name
 )PY");
 
-  ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
-  EXPECT_EQ(component.getName(), "Updated By Python");
-  auto value = component.lastValue().getAs<std::map<std::string, PhVariant>>();
-  ASSERT_TRUE(value);
-  EXPECT_EQ(value->at("name").toString(), "Updated By Python");
-  EXPECT_EQ(value->at("kind").toString(), "PhScriptComponent2d");
-  EXPECT_NE(component.lastOutput().find("Updated By Python"),
-            std::string::npos);
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
 
-  PhScriptResult cleanup =
-      scriptingServer->runString("assert 'self' not in globals()\n"
-                                 "assert 'context' not in globals()\n",
-                                 "python");
-  ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
+  // The user's class *is* the component type, all the way through the generic
+  // object API.
+  EXPECT_EQ(component.getTypeName(), "Probe");
+  EXPECT_TRUE(component.isA("Probe"));
+  EXPECT_TRUE(component.isA("PhComponent2d"));
+
+  // Exported members are reflected properties, per instance.
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 2.5);
+  EXPECT_EQ(component.getProperty("label").toString(), "idle");
+  EXPECT_TRUE(component.setProperty("speed", 9.0));
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 9.0);
+
+  // ...and its methods are reflected methods, with `self` bound to this very
+  // component rather than a copy of it.
+  const PhVariant renamed = component.invoke("rename");
+  EXPECT_EQ(renamed.toString(), "Updated By Python");
+  EXPECT_EQ(component.getName(), "Updated By Python");
 }
 
-TEST_F(PhantomPythonTest, ScriptComponentCanAccessOwningNode) {
+TEST_F(PhantomPythonTest, ScriptClassCanReachItsOwningNode) {
   PhNode2d node;
   node.setName("Node Before Python");
 
   auto component = std::make_shared<PhScriptComponent2d>();
-  component->setRunOnStart(false);
-  component->setLanguage("python");
-  component->setScript(R"PY(
-assert node.id == self.node.id
-assert nodeId == node.id
-assert nodeName == node.name
-if node is None:
-    raise RuntimeError("expected owning node")
-if node.name != "Node Before Python":
-    raise RuntimeError("unexpected node name")
-node.name = "Node Updated By Python"
-print(node.name)
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("python");
+  component->setScriptCode(R"PY(
+from PhEngine import PhComponent2d
+
+class NodeToucher(PhComponent2d):
+    def touch(self):
+        node = self.node
+        assert node is not None
+        assert node.name == "Node Before Python", node.name
+        node.name = "Node Updated By Python"
+        return node.name
 )PY");
+
   node.addComponent(component);
   ASSERT_EQ(component->getNode(), &node);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
 
-  ASSERT_TRUE(component->execute()) << component->lastDiagnostic();
+  EXPECT_EQ(component->invoke("touch").toString(), "Node Updated By Python");
   EXPECT_EQ(node.getName(), "Node Updated By Python");
-  EXPECT_NE(component->lastOutput().find("Node Updated By Python"),
-            std::string::npos);
 }
 
-TEST_F(PhantomPythonTest, ScriptComponentCanTraverseNodeHierarchy) {
+TEST_F(PhantomPythonTest, ScriptClassLifecycleHooksRun) {
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Embedded);
+  component.setScriptLanguage("python");
+  component.setScriptCode(R"PY(
+from PhEngine import PhComponent2d
+
+class Ticker(PhComponent2d):
+    started = 0
+    elapsed = 0.0
+
+    def on_start(self):
+        self.started = self.started + 1
+
+    def on_update(self, delta):
+        self.elapsed = self.elapsed + delta
+)PY");
+
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  component.start();
+  component.update(0.25);
+  component.update(0.25);
+
+  EXPECT_EQ(component.getProperty("started").toInteger(), 1);
+  EXPECT_DOUBLE_EQ(component.getProperty("elapsed").toDouble(), 0.5);
+
+  component.stop();
+}
+
+TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Embedded);
+  component.setScriptLanguage("python");
+  component.setScriptCode(R"PY(
+from PhEngine import PhComponent2d
+
+class Keeper(PhComponent2d):
+    value = 1.0
+)PY");
+
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  ASSERT_TRUE(component.setProperty("value", 42.0));
+
+  ASSERT_TRUE(component.reattachScript()) << component.scriptDiagnostic();
+  EXPECT_DOUBLE_EQ(component.getProperty("value").toDouble(), 42.0);
+}
+
+TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Embedded);
+  component.setScriptLanguage("python");
+  component.setScriptCode("this is not python\n");
+
+  EXPECT_FALSE(component.reloadScript());
+  EXPECT_FALSE(component.scriptDiagnostic().empty());
+  // Still a component, still in the scene, just unscripted.
+  EXPECT_EQ(component.getTypeName(), "PhScriptComponent2d");
+  component.start();
+  component.update(0.1);
+  component.stop();
+}
+
+TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
   PhNode2d root;
   root.setName("Root");
   PhNode2d child;
@@ -2029,183 +2105,185 @@ TEST_F(PhantomPythonTest, ScriptComponentCanTraverseNodeHierarchy) {
 
   auto component = std::make_shared<PhScriptComponent2d>();
   component->setName("Hierarchy Script");
-  component->setRunOnStart(false);
-  component->setLanguage("python");
-  component->setScript(R"PY(
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("python");
+  component->setScriptCode(R"PY(
 import PhEngine
+from PhEngine import PhComponent2d
 
-def check(value, label):
-    assert value, label
+class Walker(PhComponent2d):
+    def walk(self):
 
-node = self.node
-check(self.getNode().name == node.name, "self.getNode")
-parent = node.parent
-children = parent.children
-components = node.components
-check(node.typeName == "PhNode2d", "node.typeName")
-check("PhNode2d" in repr(node), "node repr type")
-check("borrowed" in repr(node), "node repr borrowed")
-check(str(node) == repr(node), "node str repr")
-node_dir = dir(node)
-check("parent" in node_dir, "node dir parent")
-check("findComponent" in node_dir, "node dir findComponent")
-check("isA" in node_dir, "node dir isA")
-check("get_property" in node_dir, "node dir get_property")
-check("set_property" in node_dir, "node dir set_property")
-check("call" in node_dir, "node dir call")
-check("property_names" in node_dir, "node dir property_names")
-check("method_names" in node_dir, "node dir method_names")
-check(node.isA("PhNode2d"), "node.isA PhNode2d")
-check(node.isA("PhSceneObject"), "node.isA PhSceneObject")
-check(node.isA("PhObject"), "node.isA PhObject")
-check(not node.isA("PhComponent2d"), "node.isA not PhComponent2d")
-check(not node.isA("MissingType"), "node.isA not MissingType")
-check(node.hasProperty("name"), "node.hasProperty name")
-check(node.hasProperty("typeName"), "node.hasProperty typeName")
-check(node.hasProperty("parent"), "node.hasProperty parent")
-check(not node.hasProperty("missingProperty"), "node.hasProperty missing")
-check("name" in node, "node __contains__ name")
-check("parent" in node, "node __contains__ parent")
-check("missingProperty" not in node, "node __contains__ missing")
-check("name" in node.propertyNames, "node.propertyNames name")
-check("typeName" in node.propertyNames, "node.propertyNames typeName")
-check("parent" in node.propertyNames, "node.propertyNames parent")
-check("name" in node.property_names(), "node property_names name")
-check("parent" in node.property_names(), "node property_names parent")
-check("id" in node.property_names(), "node property_names inherited id")
-check(node.hasMethod("isA"), "node.hasMethod isA")
-check(node.hasMethod("findComponent"), "node.hasMethod findComponent")
-check(not node.hasMethod("missingMethod"), "node.hasMethod missing")
-check(node.has_property("name"), "node.has_property name")
-check(not node.has_property("missingProperty"), "node.has_property missing")
-check(node.has_method("findChild"), "node.has_method findChild")
-check(not node.has_method("missingMethod"), "node.has_method missing")
-check(PhEngine.has_property(node, "name"), "module has_property name")
-check(not PhEngine.has_property(node, "missingProperty"), "module has_property missing")
-check(PhEngine.has_method(node, "findChild"), "module has_method findChild")
-check(not PhEngine.has_method(node, "missingMethod"), "module has_method missing")
-check("isA" in node.methodNames, "node.methodNames isA")
-check("findComponent" in node.methodNames, "node.methodNames findComponent")
-check("isA" in node.method_names(), "node method_names inherited isA")
-check("findComponent" in node.method_names(), "node method_names findComponent")
-check("parent" in PhEngine.property_names(node), "module property_names node parent")
-check("findChild" in PhEngine.method_names("PhNode2d"), "module method_names type findChild")
-check(node.getPropertyTypeName("parent") == "PhNode2d", "node.propertyType parent")
-check(parent.getMethodParameterNames("findChild") == ["name", "recursive"], "method parameters findChild")
-find_child_parameter_types = parent.getMethodParameterTypeNames("findChild")
-check(len(find_child_parameter_types) == 2, "method parameter type count findChild")
-check(all(len(t) > 0 for t in find_child_parameter_types), "method parameter type names findChild")
-check(len(parent.getMethodReturnTypeName("findChild")) > 0, "method return findChild")
-check(node.getProperty("name") == "Child", "node.getProperty name=" + repr(node.getProperty("name")))
-check(node["name"] == "Child", "node __getitem__ name")
-check(node.get_property("name") == "Child", "node get_property name")
-check(PhEngine.get_property(node, "name") == "Child", "module get_property name")
-node.setProperty("tag", "dynamic-tag")
-check(node.tag == "dynamic-tag", "node.tag setProperty")
-check(node.getProperty("tag") == "dynamic-tag", "node.getProperty tag")
-node["tag"] = "getitem-tag"
-check(node.tag == "getitem-tag", "node __setitem__ tag")
-node.set_property("tag", "snake-tag")
-check(node.tag == "snake-tag", "node set_property tag")
-PhEngine.set_property(node, "tag", "module-tag")
-check(node.tag == "module-tag", "module set_property tag")
-check(parent.invoke("getChildCount") == 1, "invoke getChildCount")
-check(parent.invoke("findChild", ["Grandchild", True]).name == "Grandchild", "invoke findChild")
-check(parent.call("getChildCount") == 1, "call getChildCount")
-check(parent.call("findChild", "Grandchild", recursive=True).name == "Grandchild", "call findChild")
-check(PhEngine.call_method(parent, "findChild", "Grandchild", recursive=True).name == "Grandchild", "module call_method findChild")
-check(node.invoke("setProperty", ["tag", "invoke-tag"]) == True, "invoke setProperty")
-check(node.tag == "invoke-tag", "node.tag invoke setProperty")
-check(node.invoke("getProperty", ["tag"]) == "invoke-tag", "invoke getProperty")
-try:
-    node.getProperty("missingProperty")
-    raise AssertionError("expected missing property failure")
-except RuntimeError as e:
-    assert "missingProperty" in str(e)
-try:
-    node["missingProperty"]
-    raise AssertionError("expected missing __getitem__ failure")
-except RuntimeError as e:
-    assert "missingProperty" in str(e)
-try:
-    node.call("missingMethod")
-    raise AssertionError("expected missing call failure")
-except RuntimeError as e:
-    assert "missingMethod" in str(e)
-assert parent.name == "Root"
-assert parent.typeName == "PhNode2d"
-assert parent.getChildCount() == 1
-assert parent.childCount == 1
-assert parent.getChildren()[0].name == "Child"
-assert parent.getChild(0).name == "Child"
-assert parent.findChild("Child").name == "Child"
-assert parent.findChild("Grandchild") is None
-grandchild_node = parent.findChild("Grandchild", True)
-assert grandchild_node.name == "Grandchild"
-assert len(children) == 1
-assert children[0].name == "Child"
-assert len(components) == 1
-assert node.getComponentCount() == 1
-assert node.componentCount == 1
-assert node.getAllComponents()[0].name == "Hierarchy Script"
-assert components[0].name == "Hierarchy Script"
-assert node.getComponentShared(0).name == "Hierarchy Script"
-assert node.getComponentShared(1) is None
-script_component = node.findComponent("PhScriptComponent2d")
-assert script_component.name == "Hierarchy Script"
-assert script_component.typeName == "PhScriptComponent2d"
-assert script_component.isA("PhScriptComponent2d")
-assert script_component.isA("PhComponent2d")
-assert script_component.isA("PhSceneObject")
-assert script_component.isA("PhObject")
-assert not script_component.isA("PhNode2d")
-assert script_component.hasProperty("runOnStart")
-assert script_component.hasProperty("node")
-assert "runOnStart" in script_component.propertyNames
-assert "node" in script_component.propertyNames
-assert script_component.hasMethod("execute")
-assert script_component.hasMethod("isA")
-assert "execute" in dir(script_component)
-assert "node" in dir(script_component)
-assert "isA" in dir(script_component)
-assert "execute" in script_component.methodNames
-assert script_component.getPropertyTypeName("node") == "PhNode2d"
-assert script_component.getMethodParameterNames("setProperty") == ["name", "value"]
-node_description = PhEngine.describe_object(node)
-assert node_description["name"] == "PhNode2d"
-node_description_properties = {p["name"] for p in node_description["properties"]}
-assert "parent" in node_description_properties
-node_all_properties = {p["name"]: p for p in node_description["allProperties"]}
-assert "parent" in node_all_properties
-assert "id" in node_all_properties
-assert node_all_properties["id"]["declaringType"] == "PhObject"
-node_all_methods = {m["name"]: m for m in node_description["allMethods"]}
-assert "findComponent" in node_all_methods
-assert "isA" in node_all_methods
-assert node_all_methods["isA"]["declaringType"] == "PhObject"
-assert PhEngine.describe_property(node, "parent")["type"] == "PhNode2d"
-assert PhEngine.describe_method(script_component, "execute")["name"] == "execute"
-assert script_component.getProperty("runOnStart") == False
-assert script_component["runOnStart"] == False
-script_component.setProperty("runOnUpdate", True)
-assert script_component.runOnUpdate == True
-script_component["runOnUpdate"] = False
-assert script_component.runOnUpdate == False
-script_component["runOnUpdate"] = True
-assert script_component.runOnStart == False
-assert node.findComponent("PhComponent2d").name == "Hierarchy Script"
-assert node.findComponent("MissingComponent") is None
-matches = node.findComponents("PhComponent2d")
-assert len(matches) == 1
-assert matches[0].name == "Hierarchy Script"
-assert parent.findComponentInChildren("PhScriptComponent2d").name == "Hierarchy Script"
-assert grandchild_node.findComponentInParent("PhScriptComponent2d").name == "Hierarchy Script"
-assert parent.findComponentInParent("PhScriptComponent2d") is None
-print(parent.name + "/" + children[0].name + "/" + components[0].name)
+        def check(value, label):
+            assert value, label
+
+        node = self.node
+        check(self.getNode().name == node.name, "self.getNode")
+        parent = node.parent
+        children = parent.children
+        components = node.components
+        check(node.typeName == "PhNode2d", "node.typeName")
+        check("PhNode2d" in repr(node), "node repr type")
+        check("borrowed" in repr(node), "node repr borrowed")
+        check(str(node) == repr(node), "node str repr")
+        node_dir = dir(node)
+        check("parent" in node_dir, "node dir parent")
+        check("findComponent" in node_dir, "node dir findComponent")
+        check("isA" in node_dir, "node dir isA")
+        check("get_property" in node_dir, "node dir get_property")
+        check("set_property" in node_dir, "node dir set_property")
+        check("call" in node_dir, "node dir call")
+        check("property_names" in node_dir, "node dir property_names")
+        check("method_names" in node_dir, "node dir method_names")
+        check(node.isA("PhNode2d"), "node.isA PhNode2d")
+        check(node.isA("PhSceneObject"), "node.isA PhSceneObject")
+        check(node.isA("PhObject"), "node.isA PhObject")
+        check(not node.isA("PhComponent2d"), "node.isA not PhComponent2d")
+        check(not node.isA("MissingType"), "node.isA not MissingType")
+        check(node.hasProperty("name"), "node.hasProperty name")
+        check(node.hasProperty("typeName"), "node.hasProperty typeName")
+        check(node.hasProperty("parent"), "node.hasProperty parent")
+        check(not node.hasProperty("missingProperty"), "node.hasProperty missing")
+        check("name" in node, "node __contains__ name")
+        check("parent" in node, "node __contains__ parent")
+        check("missingProperty" not in node, "node __contains__ missing")
+        check("name" in node.propertyNames, "node.propertyNames name")
+        check("typeName" in node.propertyNames, "node.propertyNames typeName")
+        check("parent" in node.propertyNames, "node.propertyNames parent")
+        check("name" in node.property_names(), "node property_names name")
+        check("parent" in node.property_names(), "node property_names parent")
+        check("id" in node.property_names(), "node property_names inherited id")
+        check(node.hasMethod("isA"), "node.hasMethod isA")
+        check(node.hasMethod("findComponent"), "node.hasMethod findComponent")
+        check(not node.hasMethod("missingMethod"), "node.hasMethod missing")
+        check(node.has_property("name"), "node.has_property name")
+        check(not node.has_property("missingProperty"), "node.has_property missing")
+        check(node.has_method("findChild"), "node.has_method findChild")
+        check(not node.has_method("missingMethod"), "node.has_method missing")
+        check(PhEngine.has_property(node, "name"), "module has_property name")
+        check(not PhEngine.has_property(node, "missingProperty"), "module has_property missing")
+        check(PhEngine.has_method(node, "findChild"), "module has_method findChild")
+        check(not PhEngine.has_method(node, "missingMethod"), "module has_method missing")
+        check("isA" in node.methodNames, "node.methodNames isA")
+        check("findComponent" in node.methodNames, "node.methodNames findComponent")
+        check("isA" in node.method_names(), "node method_names inherited isA")
+        check("findComponent" in node.method_names(), "node method_names findComponent")
+        check("parent" in PhEngine.property_names(node), "module property_names node parent")
+        check("findChild" in PhEngine.method_names("PhNode2d"), "module method_names type findChild")
+        check(node.getPropertyTypeName("parent") == "PhNode2d", "node.propertyType parent")
+        check(parent.getMethodParameterNames("findChild") == ["name", "recursive"], "method parameters findChild")
+        find_child_parameter_types = parent.getMethodParameterTypeNames("findChild")
+        check(len(find_child_parameter_types) == 2, "method parameter type count findChild")
+        check(all(len(t) > 0 for t in find_child_parameter_types), "method parameter type names findChild")
+        check(len(parent.getMethodReturnTypeName("findChild")) > 0, "method return findChild")
+        check(node.getProperty("name") == "Child", "node.getProperty name=" + repr(node.getProperty("name")))
+        check(node["name"] == "Child", "node __getitem__ name")
+        check(node.get_property("name") == "Child", "node get_property name")
+        check(PhEngine.get_property(node, "name") == "Child", "module get_property name")
+        node.setProperty("tag", "dynamic-tag")
+        check(node.tag == "dynamic-tag", "node.tag setProperty")
+        check(node.getProperty("tag") == "dynamic-tag", "node.getProperty tag")
+        node["tag"] = "getitem-tag"
+        check(node.tag == "getitem-tag", "node __setitem__ tag")
+        node.set_property("tag", "snake-tag")
+        check(node.tag == "snake-tag", "node set_property tag")
+        PhEngine.set_property(node, "tag", "module-tag")
+        check(node.tag == "module-tag", "module set_property tag")
+        check(parent.invoke("getChildCount") == 1, "invoke getChildCount")
+        check(parent.invoke("findChild", ["Grandchild", True]).name == "Grandchild", "invoke findChild")
+        check(parent.call("getChildCount") == 1, "call getChildCount")
+        check(parent.call("findChild", "Grandchild", recursive=True).name == "Grandchild", "call findChild")
+        check(PhEngine.call_method(parent, "findChild", "Grandchild", recursive=True).name == "Grandchild", "module call_method findChild")
+        check(node.invoke("setProperty", ["tag", "invoke-tag"]) == True, "invoke setProperty")
+        check(node.tag == "invoke-tag", "node.tag invoke setProperty")
+        check(node.invoke("getProperty", ["tag"]) == "invoke-tag", "invoke getProperty")
+        try:
+            node.getProperty("missingProperty")
+            raise AssertionError("expected missing property failure")
+        except RuntimeError as e:
+            assert "missingProperty" in str(e)
+        try:
+            node["missingProperty"]
+            raise AssertionError("expected missing __getitem__ failure")
+        except RuntimeError as e:
+            assert "missingProperty" in str(e)
+        try:
+            node.call("missingMethod")
+            raise AssertionError("expected missing call failure")
+        except RuntimeError as e:
+            assert "missingMethod" in str(e)
+        assert parent.name == "Root"
+        assert parent.typeName == "PhNode2d"
+        assert parent.getChildCount() == 1
+        assert parent.childCount == 1
+        assert parent.getChildren()[0].name == "Child"
+        assert parent.getChild(0).name == "Child"
+        assert parent.findChild("Child").name == "Child"
+        assert parent.findChild("Grandchild") is None
+        grandchild_node = parent.findChild("Grandchild", True)
+        assert grandchild_node.name == "Grandchild"
+        assert len(children) == 1
+        assert children[0].name == "Child"
+        assert len(components) == 1
+        assert node.getComponentCount() == 1
+        assert node.componentCount == 1
+        assert node.getAllComponents()[0].name == "Hierarchy Script"
+        assert components[0].name == "Hierarchy Script"
+        assert node.getComponentShared(0).name == "Hierarchy Script"
+        assert node.getComponentShared(1) is None
+        script_component = node.findComponent("Walker")
+        assert script_component.name == "Hierarchy Script"
+        assert script_component.typeName == "Walker"
+        assert script_component.isA("Walker")
+        assert script_component.isA("PhScriptComponent2d")
+        assert script_component.isA("PhComponent2d")
+        assert script_component.isA("PhSceneObject")
+        assert script_component.isA("PhObject")
+        assert not script_component.isA("PhNode2d")
+        assert script_component.hasProperty("scriptLanguage")
+        assert script_component.hasProperty("node")
+        assert "scriptLanguage" in script_component.propertyNames
+        assert "node" in script_component.propertyNames
+        assert script_component.hasMethod("reloadScript")
+        assert script_component.hasMethod("isA")
+        assert "reloadScript" in dir(script_component)
+        assert "node" in dir(script_component)
+        assert "isA" in dir(script_component)
+        assert "reloadScript" in script_component.methodNames
+        assert script_component.getPropertyTypeName("node") == "PhNode2d"
+        assert script_component.getMethodParameterNames("setProperty") == ["name", "value"]
+        node_description = PhEngine.describe_object(node)
+        assert node_description["name"] == "PhNode2d"
+        node_description_properties = {p["name"] for p in node_description["properties"]}
+        assert "parent" in node_description_properties
+        node_all_properties = {p["name"]: p for p in node_description["allProperties"]}
+        assert "parent" in node_all_properties
+        assert "id" in node_all_properties
+        assert node_all_properties["id"]["declaringType"] == "PhObject"
+        node_all_methods = {m["name"]: m for m in node_description["allMethods"]}
+        assert "findComponent" in node_all_methods
+        assert "isA" in node_all_methods
+        assert node_all_methods["isA"]["declaringType"] == "PhObject"
+        assert PhEngine.describe_property(node, "parent")["type"] == "PhNode2d"
+        assert PhEngine.describe_method(script_component, "reloadScript")["name"] == "reloadScript"
+        assert script_component.getProperty("scriptLanguage") == "python"
+        assert script_component["scriptLanguage"] == "python"
+        script_component.setProperty("scriptClass", "Walker")
+        assert script_component.scriptClass == "Walker"
+        script_component["scriptClass"] = ""
+        assert script_component.scriptClass == ""
+        assert node.findComponent("PhComponent2d").name == "Hierarchy Script"
+        assert node.findComponent("MissingComponent") is None
+        matches = node.findComponents("PhComponent2d")
+        assert len(matches) == 1
+        assert matches[0].name == "Hierarchy Script"
+        assert parent.findComponentInChildren("Walker").name == "Hierarchy Script"
+        assert grandchild_node.findComponentInParent("Walker").name == "Hierarchy Script"
+        assert parent.findComponentInParent("Walker") is None
+        return parent.name + "/" + children[0].name + "/" + components[0].name
 )PY");
-  child.addComponent(component);
 
-  ASSERT_TRUE(component->execute()) << component->lastDiagnostic();
-  EXPECT_NE(component->lastOutput().find("Root/Child/Hierarchy Script"),
-            std::string::npos);
+  child.addComponent(component);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  EXPECT_EQ(component->invoke("walk").toString(), "Root/Child/Hierarchy Script");
 }

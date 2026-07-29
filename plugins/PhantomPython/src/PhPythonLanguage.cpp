@@ -1,5 +1,6 @@
 #include "PhPythonLanguage.hpp"
 #include "PhPythonBindings.hpp"
+#include "PhPythonDomain.hpp"
 #include "PhReflection.hpp"
 #include <filesystem>
 #include <fstream>
@@ -60,6 +61,24 @@ PhScriptCompletionResult
 PhPythonLanguage::completeWithContext(const std::string &code, int64_t cursor,
                                       const PhScriptContext &context) {
   return PhPythonBindings::completeWithContext(code, cursor, context);
+}
+
+std::vector<std::string> PhPythonLanguage::getExtensions() {
+  return {".py", ".pyw"};
+}
+
+PhScriptLanguageCaps PhPythonLanguage::caps() const {
+  PhScriptLanguageCaps caps;
+  caps.evaluate = true;
+  caps.classes = true;
+  caps.imports = true;
+  caps.hotReload = true;
+  caps.completion = true;
+  return caps;
+}
+
+std::shared_ptr<PhScriptDomain> PhPythonLanguage::createDomain() {
+  return std::make_shared<PhPythonDomain>();
 }
 
 PH_REGISTRATION {

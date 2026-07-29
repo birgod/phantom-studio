@@ -45,7 +45,7 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
 }
 
 PhArchive saveNodeImpl(const PhNode2d &node, const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  PhTypeInfo *nodeType = node.getTypeInfo();
   if (!nodeType)
     nodeType = PhTypeRegistry::getType<PhNode2d>();
 

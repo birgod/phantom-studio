@@ -128,7 +128,7 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
 }
 
 PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  PhTypeInfo *nodeType = node.getTypeInfo();
   if (!nodeType)
     nodeType = PhTypeRegistry::getType<PhNode3d>();
 
@@ -245,7 +245,7 @@ void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
 
 void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
                      const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  PhTypeInfo *nodeType = node.getTypeInfo();
   if (!nodeType)
     nodeType = PhTypeRegistry::getType<PhNode3d>();
   PhReflectionArchive::load(&node, nodeType, archive, &refs);

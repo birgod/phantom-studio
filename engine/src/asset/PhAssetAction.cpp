@@ -61,7 +61,7 @@ std::vector<PhAssetAction> PhAssetActions::forAsset(const PhAsset &asset) {
 }
 
 bool PhAssetActions::invoke(const PhAssetAction &action, PhResource &target) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&typeid(target));
+  PhTypeInfo *type = target.getTypeInfo();
   if (!type)
     return false;
 

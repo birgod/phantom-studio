@@ -315,10 +315,12 @@ std::string PhScriptingServer::Impl::getLanguageForExtension(
   // cannot run has no business claiming an extension.
   const std::string normalizedExtension = normalizeExtension(extension);
   for (const auto &[name, backend] : languageBackends) {
-    if (auto locked = backend.lock()) {
-      if (normalizeExtension(locked->getExtension()) == normalizedExtension)
+    auto locked = backend.lock();
+    if (!locked)
+      continue;
+    for (const std::string &claimed : locked->getExtensions())
+      if (normalizeExtension(claimed) == normalizedExtension)
         return name;
-    }
   }
   return {};
 }

@@ -18,7 +18,7 @@ bool componentTypeMatches(const PhComponent2d &component,
   PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
   if (!targetType)
     return false;
-  PhTypeInfo *componentType = PhTypeRegistry::getType(&typeid(component));
+  PhTypeInfo *componentType = component.getTypeInfo();
   return componentType && componentType->isDerivedFrom(targetType);
 }
 
@@ -297,7 +297,7 @@ std::string PhNode2d::componentConflict(const std::string &typeName) const {
 
 std::string PhNode2d::componentConflict(const PhComponent2d &component) const {
   return phComponentConflictOn(*this,
-                               PhTypeRegistry::getType(&typeid(component)));
+                               component.getTypeInfo());
 }
 
 void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {

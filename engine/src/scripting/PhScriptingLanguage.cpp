@@ -3,6 +3,10 @@
 #include <fstream>
 #include <sstream>
 
+std::vector<std::string> PhScriptingLanguage::getExtensions() {
+  return {getExtension()};
+}
+
 PhScriptLanguageCaps PhScriptingLanguage::caps() const {
   PhScriptLanguageCaps caps;
   caps.evaluate = true;

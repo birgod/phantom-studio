@@ -4049,7 +4049,7 @@ static bool resourceMatchesRefType(PhPropertyInfo *prop, const char *meta,
     return true;
   auto *target =
       PhTypeRegistry::getTypeByName(prop->getMetadata(meta).toString());
-  auto *actual = PhTypeRegistry::getType(&typeid(resource));
+  auto *actual = resource.getTypeInfo();
   return target && actual &&
          (actual == target || actual->isDerivedFrom(target));
 }

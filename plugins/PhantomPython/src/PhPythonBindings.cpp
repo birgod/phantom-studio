@@ -550,13 +550,28 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
                                : firstError);
 }
 
+// The Python class that stands in for a reflected type. Script classes have no
+// class in PhEngine -- theirs lives in the script's own module -- so the wrapper
+// is the nearest bound ancestor. The reported `_cpp_type` still names the real
+// type, which is what typeName / isA / property lookup go by.
+py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
+  for (PhTypeInfo *type = typeInfo; type != nullptr;) {
+    if (py::hasattr(module, type->getName().c_str()))
+      return module.attr(type->getName().c_str());
+    const PhBaseClassInfo *base =
+        type->getBaseClassCount() > 0 ? type->getBaseClassAt(0) : nullptr;
+    type = base ? base->getType() : nullptr;
+  }
+  return module.attr("PhObject");
+}
+
 py::object wrapReflectedObject(PhTypeInfo *typeInfo,
                                const std::shared_ptr<void> &object) {
   if (!typeInfo || !object)
     return py::none();
 
   py::module_ module = py::module_::import("PhEngine");
-  py::object pyClass = module.attr(typeInfo->getName().c_str());
+  py::object pyClass = boundClassFor(module, typeInfo);
   py::object instance = py::reinterpret_steal<py::object>(
       PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
                         py::tuple().ptr(), py::dict().ptr()));
@@ -591,7 +606,7 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   }
 
   py::module_ module = py::module_::import("PhEngine");
-  py::object pyClass = module.attr(typeInfo->getName().c_str());
+  py::object pyClass = boundClassFor(module, typeInfo);
   py::object instance = py::reinterpret_steal<py::object>(
       PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
                         py::tuple().ptr(), py::dict().ptr()));

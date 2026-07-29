@@ -35,6 +35,20 @@ public:
   const PhScriptSource &scriptSource() const;
   void setScriptSource(PhScriptSource source);
 
+  // The source's fields, so every host publishes the same five properties
+  // without repeating the storage. Changing one leaves the instance alone:
+  // attachScript decides when to rebuild.
+  PhSharedRef<PhScriptResource> scriptAsset() const;
+  void setScriptAsset(PhSharedRef<PhScriptResource> asset);
+  PhScriptSourceMode scriptMode() const;
+  void setScriptMode(PhScriptSourceMode mode);
+  const std::string &scriptCode() const;
+  void setScriptCode(const std::string &code);
+  const std::string &scriptLanguage() const;
+  void setScriptLanguage(const std::string &language);
+  const std::string &scriptClass() const;
+  void setScriptClass(const std::string &className);
+
   // Null until a class is attached.
   PhScriptInstance *scriptInstance() const;
   PhTypeInfo *scriptType() const;
