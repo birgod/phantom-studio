@@ -615,32 +615,41 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   return result;
 }
 
-void PhAssetServer::saveInstanceAssets() const {
+bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
   PhResourceServer *rs = resourceServer();
   if (!rs)
-    return;
-  for (const auto &[path, asset] : _byPath) {
-    if (asset.mode != PhAssetMode::Internal)
-      continue;
-    // A plugin's own instance assets are part of its bundle, not of the
-    // project being saved.
-    if (mountFor(path))
-      continue;
-    const std::string src = resolveSource(asset);
-    if (!src.ends_with(".res"))
-      continue;
-    auto res = rs->getById(asset.id);
-    if (!res)
-      continue;
-    auto *ti = PhTypeRegistry::getType(&typeid(*res));
-    if (!ti)
-      continue;
-    PhArchiveRefResolver resolver = engineRefResolver();
-    PhArchive node = PhReflectionArchive::save(res.get(), ti, &resolver);
-    PhFile file(src);
-    if (file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-      file.write(node.dump(PhArchive::Format::TOML));
-  }
+    return false;
+  auto it = _byPath.find(assetPath);
+  if (it == _byPath.end())
+    return false;
+  const PhAsset &asset = it->second;
+  if (asset.mode != PhAssetMode::Internal)
+    return false;
+  // A plugin's own instance assets are part of its bundle, not of the project
+  // being saved.
+  if (mountFor(assetPath))
+    return false;
+  const std::string src = resolveSource(asset);
+  if (!src.ends_with(".res"))
+    return false;
+  auto res = rs->getById(asset.id);
+  if (!res)
+    return false;
+  auto *ti = PhTypeRegistry::getType(&typeid(*res));
+  if (!ti)
+    return false;
+
+  PhArchiveRefResolver resolver = engineRefResolver();
+  PhArchive node = PhReflectionArchive::save(res.get(), ti, &resolver);
+  PhFile file(src);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(node.dump(PhArchive::Format::TOML));
+}
+
+void PhAssetServer::saveInstanceAssets() const {
+  for (const auto &[path, asset] : _byPath)
+    saveInstanceAsset(path);
 }
 
 bool PhAssetServer::loadInstanceData(void *obj, PhTypeInfo *typeInfo,

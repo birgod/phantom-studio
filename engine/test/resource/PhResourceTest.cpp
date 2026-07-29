@@ -14,8 +14,11 @@
 #include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
+#include <PhEngine.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptingLanguage.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTextResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
@@ -44,6 +47,49 @@ void writeText(const std::filesystem::path &path, const std::string &text) {
   ASSERT_TRUE(file.is_open());
   file << text;
 }
+
+// A script resource only knows a language once a backend claims its extension,
+// so the language tests need a registered one.
+class TestScriptLanguage : public PhScriptingLanguage {
+public:
+  const std::string &getName() override {
+    static const std::string name = "resource-test-lang";
+    return name;
+  }
+  const std::string &getExtension() override {
+    static const std::string extension = ".tscript";
+    return extension;
+  }
+  PhScriptResult runString(const std::string &) override {
+    return PhScriptResult::ok();
+  }
+};
+
+class PhScriptResourceLanguageTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    if (!PhEngine::getInstance().initialize())
+      FAIL() << "Failed to initialize PhEngine";
+  }
+
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    ASSERT_NE(server, nullptr);
+    language = std::make_shared<TestScriptLanguage>();
+    server->registerLanguage(language);
+  }
+
+  void TearDown() override {
+    if (server)
+      server->unregisterLanguage(language->getName());
+    language.reset();
+  }
+
+  PhScriptingServer *server = nullptr;
+  std::shared_ptr<TestScriptLanguage> language;
+};
 
 } // namespace
 
@@ -327,60 +373,85 @@ TEST(PhScriptResourceTest, InlineCodeUpdatesSizeAndDirtyState) {
   PhScriptResource script;
 
   EXPECT_TRUE(script.empty());
-  script.setCode("print('hello')");
+  script.setText("print('hello')");
 
   EXPECT_FALSE(script.empty());
-  EXPECT_EQ(script.code(), "print('hello')");
+  EXPECT_EQ(script.text(), "print('hello')");
   EXPECT_EQ(script.getSize(), std::string("print('hello')").size());
   EXPECT_TRUE(script.isDirty());
 }
 
-TEST(PhScriptResourceTest, LoadSourceReadsTextAndInfersLanguage) {
-  const auto path = uniqueTempPath(".py");
+TEST_F(PhScriptResourceLanguageTest, LoadSourceReadsTextAndInfersLanguage) {
+  const auto path = uniqueTempPath(".tscript");
   writeText(path, "print('from file')\n");
 
   PhScriptResource script;
   EXPECT_TRUE(script.loadSource(PhFilePath::toUtf8(path)));
-  EXPECT_EQ(script.language(), "python");
+  EXPECT_EQ(script.language(), language->getName());
 
   script.load();
 
-  EXPECT_EQ(script.code(), "print('from file')\n");
-  EXPECT_EQ(script.getSize(), script.code().size());
+  EXPECT_EQ(script.text(), "print('from file')\n");
+  EXPECT_EQ(script.getSize(), script.text().size());
 
   std::filesystem::remove(path);
 }
 
-TEST(PhScriptResourceTest, ReloadRereadsSourceFile) {
-  const auto path = uniqueTempPath(".js");
+// The mapping belongs to the registered backends: an extension nothing claims
+// leaves the resource without a language rather than guessing one.
+TEST_F(PhScriptResourceLanguageTest, UnclaimedExtensionLeavesLanguageEmpty) {
+  const auto path = uniqueTempPath(".unclaimed");
+  writeText(path, "whatever");
+
+  PhScriptResource script;
+  EXPECT_TRUE(script.loadSource(PhFilePath::toUtf8(path)));
+  EXPECT_TRUE(script.language().empty());
+
+  std::filesystem::remove(path);
+}
+
+// Inference never clears: deserializing sets properties in archive order, so a
+// sourcePath applied after the language must not undo it.
+TEST_F(PhScriptResourceLanguageTest, UnclaimedPathKeepsAnAlreadySetLanguage) {
+  PhScriptResource script;
+  script.setLanguage("hand-picked");
+  script.setSourcePath("/tmp/phantom-script.unclaimed");
+  EXPECT_EQ(script.language(), "hand-picked");
+
+  script.setSourcePath("");
+  EXPECT_EQ(script.language(), "hand-picked");
+}
+
+TEST_F(PhScriptResourceLanguageTest, ReloadRereadsSourceFile) {
+  const auto path = uniqueTempPath(".tscript");
   writeText(path, "first");
 
   PhScriptResource script;
   script.loadSource(PhFilePath::toUtf8(path));
   script.load();
-  EXPECT_EQ(script.language(), "javascript");
-  EXPECT_EQ(script.code(), "first");
+  EXPECT_EQ(script.language(), language->getName());
+  EXPECT_EQ(script.text(), "first");
 
   writeText(path, "second");
   const uint64_t version = script.getVersion();
   script.reload();
 
-  EXPECT_EQ(script.code(), "second");
+  EXPECT_EQ(script.text(), "second");
   EXPECT_EQ(script.getVersion(), version + 1);
   EXPECT_TRUE(script.isDirty());
 
   std::filesystem::remove(path);
 }
 
-TEST(PhScriptResourceTest, SaveSourceWritesCodeAndClearsDirty) {
-  const auto path = uniqueTempPath(".py");
+TEST_F(PhScriptResourceLanguageTest, SaveSourceWritesTextAndClearsDirty) {
+  const auto path = uniqueTempPath(".tscript");
 
   PhScriptResource script;
-  script.setCode("print('saved')\n");
+  script.setText("print('saved')\n");
 
   ASSERT_TRUE(script.saveSource(PhFilePath::toUtf8(path)));
   EXPECT_EQ(script.sourcePath(), PhFilePath::toUtf8(path));
-  EXPECT_EQ(script.language(), "python");
+  EXPECT_EQ(script.language(), language->getName());
   EXPECT_FALSE(script.isDirty());
 
   PhFile file(PhFilePath::toUtf8(path));
@@ -395,7 +466,7 @@ TEST(PhScriptResourceTest, LoadSourceReadsInstanceDataFromRes) {
 
   PhScriptResource saved;
   saved.setLanguage("python");
-  saved.setCode("print('from instance')\n");
+  saved.setText("print('from instance')\n");
   auto *type = PhTypeRegistry::getType<PhScriptResource>();
   ASSERT_NE(type, nullptr);
   writeText(
@@ -407,7 +478,7 @@ TEST(PhScriptResourceTest, LoadSourceReadsInstanceDataFromRes) {
   loaded.load();
 
   EXPECT_EQ(loaded.language(), "python");
-  EXPECT_EQ(loaded.code(), "print('from instance')\n");
+  EXPECT_EQ(loaded.text(), "print('from instance')\n");
   EXPECT_TRUE(loaded.sourcePath().empty());
 
   std::filesystem::remove(path);
@@ -1130,10 +1201,10 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
   auto resource = std::dynamic_pointer_cast<PhScriptResource>(
       resourceServer.getById(asset->id));
   ASSERT_TRUE(resource);
-  EXPECT_TRUE(resource->code().empty());
+  EXPECT_TRUE(resource->text().empty());
   EXPECT_TRUE(resource->sourcePath().empty());
 
-  resource->setCode("print('persisted')\n");
+  resource->setText("print('persisted')\n");
   assetServer.saveInstanceAssets();
 
   const std::string assetId = asset->id;
@@ -1143,7 +1214,7 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
   auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
       resourceServer.getById(assetId));
   ASSERT_TRUE(reloaded);
-  EXPECT_EQ(reloaded->code(), "print('persisted')\n");
+  EXPECT_EQ(reloaded->text(), "print('persisted')\n");
   EXPECT_TRUE(reloaded->sourcePath().empty());
 
   resourceServer.finalize();

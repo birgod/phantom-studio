@@ -188,6 +188,9 @@ signals:
   void assetSelected(const QString &path);
   void importFailed(const QString &message);
   void sceneAssetActivated(const QString &assetPath);
+  // The opened asset's type declares an editor surface ("text", "script", ...).
+  // The main window decides whether it has one and what to do with it.
+  void assetEditorRequested(const QString &assetPath, const QString &surface);
   void renameRequested(int row);
   // Tree-view rename trigger: the inline editor there is addressed by path, not
   // by the grid's current-folder row.

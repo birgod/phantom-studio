@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
+#include <typeinfo>
 
 namespace {
 
@@ -77,8 +78,10 @@ size_t PhTextResource::lineCount() const {
 
 bool PhTextResource::loadSource(const std::string &path) {
   if (isInstanceDataPath(path)) {
+    // The concrete type, not this one: a subclass's own properties (a script's
+    // language) have to come back out of the .res too.
     return PhAssetServer::loadInstanceData(
-        this, PhTypeRegistry::getType<PhTextResource>(), path);
+        this, PhTypeRegistry::getType(&typeid(*this)), path);
   }
   setSourcePath(path);
   try {
@@ -130,6 +133,10 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
       .type_meta(PhMeta::Creatable, true)
+      .type_meta("editor", "text")
+      .type_meta(PhMeta::AssetKind, "text")
+      .type_meta(PhMeta::AssetIcon, "file-text")
+      .type_meta(PhMeta::AssetColor, "#cccccc")
       .property("sourcePath", &PhTextResource::sourcePath,
                 &PhTextResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

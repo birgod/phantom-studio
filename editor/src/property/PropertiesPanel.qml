@@ -381,7 +381,7 @@ Rectangle {
                 commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id)
                 commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p)
                 codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor)
-                codeRun: (n, code) => n === "code" ? propertyModel.runScriptResourceWithCode(code)
+                codeRun: (n, code) => n === "text" ? propertyModel.runScriptResourceWithCode(code)
                                                     : propertyModel.runScriptResource()
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()

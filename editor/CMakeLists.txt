@@ -119,6 +119,7 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/agent>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/theme>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/settings>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/script>
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::QuickWidgets Qt6::Svg)

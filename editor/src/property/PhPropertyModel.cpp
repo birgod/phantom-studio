@@ -2350,8 +2350,8 @@ void PhPropertyModel::runScriptResourceWithCode(const QString &code) {
   auto script = std::dynamic_pointer_cast<PhScriptResource>(_resource);
   if (!script)
     return;
-  if (script->code() != code.toStdString()) {
-    script->setCode(code.toStdString());
+  if (script->text() != code.toStdString()) {
+    script->setText(code.toStdString());
     refreshFromResourceLocalEdit(false);
   }
   runScriptResource();

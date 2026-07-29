@@ -1,0 +1,258 @@
+import QtQuick
+import QtQuick.Layouts
+import "../common/controls"
+
+// Editing surface for text and script assets. One panel per open document; the
+// document itself is `textEditorModel`, set per instance from PhMainWindow.
+Rectangle {
+    id: root
+    color: theme.color.background
+
+    property var completionItems: []
+    property int completionIndex: -1
+
+    readonly property int indentWidth: 4
+
+    function applyCompletion(item) {
+        const start = Math.max(0, item.replacementStart)
+        const end = Math.max(start, item.replacementEnd)
+        editor.text = editor.text.slice(0, start) + item.text + editor.text.slice(end)
+        editor.cursorPosition = start + item.text.length
+        completionItems = []
+        completionIndex = -1
+        editor.forceActiveFocus()
+    }
+
+    function applySelectedCompletion() {
+        if (completionItems.length === 0)
+            return false
+        const index = Math.max(0, Math.min(completionIndex, completionItems.length - 1))
+        applyCompletion(completionItems[index])
+        return true
+    }
+
+    function moveCompletion(delta) {
+        if (completionItems.length === 0)
+            return false
+        completionIndex = (completionIndex + delta + completionItems.length) % completionItems.length
+        completionPopup.positionCurrent()
+        return true
+    }
+
+    function requestCompletion() {
+        if (!textEditorModel.runnable)
+            return
+        const items = textEditorModel.complete(editor.text, editor.cursorPosition)
+        if (items.length === 1) {
+            applyCompletion(items[0])
+            return
+        }
+        completionItems = items.slice(0, 12)
+        completionIndex = completionItems.length > 0 ? 0 : -1
+    }
+
+    function commit() {
+        textEditorModel.text = editor.text
+    }
+
+    function save() {
+        commit()
+        textEditorModel.save()
+    }
+
+    function run() {
+        commit()
+        textEditorModel.run()
+    }
+
+    function insertIndent() {
+        editor.insert(editor.cursorPosition, " ".repeat(indentWidth))
+    }
+
+    // The model is the document: adopt its text unless the user is typing into
+    // this view, which is also what makes an external reload show up.
+    function syncFromModel() {
+        if (!editor.activeFocus)
+            editor.text = textEditorModel.text
+    }
+
+    Connections {
+        target: textEditorModel
+        function onTextChanged() { root.syncFromModel() }
+        function onDocumentChanged() { editor.text = textEditorModel.text }
+    }
+
+    Component.onCompleted: editor.text = textEditorModel.text
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // ── Toolbar ──────────────────────────────────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 28
+            color: theme.color.surfaceRaised
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 4
+                spacing: 6
+
+                PhLabel {
+                    text: textEditorModel.title + (textEditorModel.dirty ? " *" : "")
+                    color: theme.color.textStrong
+                }
+
+                PhLabel {
+                    visible: textEditorModel.language.length > 0
+                    text: textEditorModel.language
+                    color: theme.color.textMuted
+                }
+
+                Item { Layout.fillWidth: true }
+
+                PhToolButton {
+                    text: qsTr("Run")
+                    visible: textEditorModel.runnable
+                    enabled: textEditorModel.language.length > 0
+                    onClicked: root.run()
+                }
+
+                PhToolButton {
+                    text: qsTr("Reload")
+                    onClicked: textEditorModel.reloadFromDisk()
+                }
+
+                PhToolButton {
+                    text: qsTr("Save")
+                    enabled: textEditorModel.dirty
+                    onClicked: root.save()
+                }
+            }
+        }
+
+        // ── Editor ───────────────────────────────────────────────────────
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            PhCompletionPopup {
+                id: completionPopup
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                z: 1
+                items: root.completionItems
+                currentIndex: root.completionIndex
+                maximumHeight: 200
+                applyCompletion: item => root.applyCompletion(item)
+                moveCurrentIndex: index => root.completionIndex = index
+            }
+
+            PhScrollView {
+                anchors.fill: parent
+                clip: true
+
+                Row {
+                    spacing: 0
+
+                    // Gutter. NoWrap means one text line is one visual line, so
+                    // dividing the content height gives the exact row height
+                    // without guessing at font metrics.
+                    Column {
+                        id: gutter
+                        width: gutterMetrics.width + 16
+                        topPadding: editor.topPadding
+
+                        TextMetrics {
+                            id: gutterMetrics
+                            font: editor.font
+                            text: String(Math.max(99, editor.lineCount))
+                        }
+
+                        Repeater {
+                            model: editor.lineCount
+
+                            PhLabel {
+                                width: gutter.width - 8
+                                height: editor.lineCount > 0
+                                        ? editor.contentHeight / editor.lineCount : 0
+                                horizontalAlignment: Text.AlignRight
+                                verticalAlignment: Text.AlignVCenter
+                                text: String(index + 1)
+                                font: editor.font
+                                color: theme.color.textMuted
+                            }
+                        }
+                    }
+
+                    PhTextArea {
+                        id: editor
+                        // Content width normally, but never narrower than the
+                        // panel: an empty document must still be clickable.
+                        width: Math.max(implicitWidth, root.width - gutter.width)
+                        selectByMouse: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.NoWrap
+                        color: theme.color.textStrong
+                        selectionColor: theme.color.selection
+                        selectedTextColor: theme.color.selectionText
+                        font.pixelSize: theme.font.size.normal
+                        font.family: theme.font.mono
+
+                        onTextChanged: if (activeFocus) root.commit()
+
+                        Keys.onPressed: (event) => {
+                            if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
+                                root.save()
+                                event.accepted = true
+                            } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                       && (event.modifiers & Qt.ControlModifier)) {
+                                root.run()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) {
+                                root.requestCompletion()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Tab && root.completionItems.length === 0) {
+                                root.insertIndent()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Escape) {
+                                root.completionItems = []
+                                root.completionIndex = -1
+                                event.accepted = true
+                            } else if (root.completionItems.length > 0) {
+                                if (event.key === Qt.Key_Down)
+                                    event.accepted = root.moveCompletion(1)
+                                else if (event.key === Qt.Key_Up)
+                                    event.accepted = root.moveCompletion(-1)
+                                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                         || event.key === Qt.Key_Tab)
+                                    event.accepted = root.applySelectedCompletion()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Status ───────────────────────────────────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            visible: textEditorModel.status.length > 0
+            implicitHeight: statusLabel.implicitHeight + 8
+            color: theme.color.surfaceRaised
+
+            PhLabel {
+                id: statusLabel
+                anchors.fill: parent
+                anchors.margins: 4
+                text: textEditorModel.status
+                wrapMode: Text.Wrap
+                font.family: theme.font.mono
+                color: textEditorModel.statusIsError ? theme.color.error : theme.color.textMuted
+            }
+        }
+    }
+}

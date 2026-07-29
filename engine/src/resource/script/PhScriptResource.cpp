@@ -1,50 +1,10 @@
 #include "PhScriptResource.hpp"
-#include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhTypeRegistry.hpp"
-#include <algorithm>
-#include <cctype>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-
-namespace fs = std::filesystem;
-
-namespace {
-
-std::string lowerExtension(const std::string &path) {
-  std::string ext = PhFilePath::toUtf8(PhFilePath::resolve(path).extension());
-  if (!ext.empty() && ext.front() == '.')
-    ext.erase(ext.begin());
-  std::ranges::transform(ext, ext.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
-  return ext;
-}
-
-std::string readTextFile(const std::string &path) {
-  std::ifstream file(PhFilePath::resolve(path), std::ios::binary);
-  if (!file.is_open())
-    throw std::runtime_error("Failed to open script file: " + path);
-
-  std::ostringstream buffer;
-  buffer << file.rdbuf();
-  return buffer.str();
-}
-
-bool isInstanceDataPath(const std::string &path) {
-  return lowerExtension(path) == "res";
-}
-
-} // namespace
 
 struct PhScriptResource::Impl {
-  std::string language = "python";
-  std::string sourcePath;
-  std::string code;
+  std::string language;
 };
 
 PhScriptResource::PhScriptResource() : _impl(std::make_unique<Impl>()) {}
@@ -59,69 +19,18 @@ void PhScriptResource::setLanguage(const std::string &language) {
   if (_impl->language == language)
     return;
   _impl->language = language;
+  markDirty();
   notifyPropertyChanged("language");
 }
 
-const std::string &PhScriptResource::sourcePath() const {
-  return _impl->sourcePath;
-}
-
+// Only ever an upgrade: a path nothing claims leaves the language alone. It
+// would otherwise wipe a restored or hand-picked language, since deserializing
+// sets the properties in whatever order the archive lists them.
 void PhScriptResource::setSourcePath(const std::string &path) {
-  const std::string shortened = PhFilePath::shorten(path);
-  if (_impl->sourcePath == shortened)
-    return;
-  _impl->sourcePath = shortened;
-  const std::string inferred = inferLanguageForPath(_impl->sourcePath);
+  PhTextResource::setSourcePath(path);
+  const std::string inferred = inferLanguageForPath(sourcePath());
   if (!inferred.empty())
-    _impl->language = inferred;
-  markDirty();
-  notifyPropertyChanged("sourcePath");
-  notifyPropertyChanged("language");
-}
-
-const std::string &PhScriptResource::code() const { return _impl->code; }
-
-void PhScriptResource::setCode(const std::string &code) {
-  if (_impl->code == code)
-    return;
-  _impl->code = code;
-  setSize(_impl->code.size());
-  markDirty();
-  notifyPropertyChanged("code");
-  notifyPropertyChanged("empty");
-}
-
-bool PhScriptResource::empty() const { return _impl->code.empty(); }
-
-bool PhScriptResource::loadSource(const std::string &path) {
-  if (isInstanceDataPath(path)) {
-    return PhAssetServer::loadInstanceData(
-        this, PhTypeRegistry::getType<PhScriptResource>(), path);
-  }
-  setSourcePath(path);
-  try {
-    onLoad();
-  } catch (...) {
-    return false;
-  }
-  return true;
-}
-
-bool PhScriptResource::saveSource(const std::string &path) {
-  const std::string target = path.empty() ? _impl->sourcePath : path;
-  if (target.empty())
-    return false;
-
-  PhFile file(target);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  if (!file.write(_impl->code))
-    return false;
-
-  if (_impl->sourcePath != target)
-    setSourcePath(target);
-  clearDirty();
-  return true;
+    setLanguage(inferred);
 }
 
 PhScriptResult PhScriptResource::run() const { return runWithContext({}); }
@@ -133,9 +42,9 @@ PhScriptResource::runWithContext(const PhScriptContext &context) const {
     return PhScriptResult::fail("PhScriptingServer is not available");
   if (_impl->language.empty())
     return PhScriptResult::fail("No scripting language set");
-  if (_impl->code.empty())
+  if (text().empty())
     return PhScriptResult::fail("No script set");
-  return server->runStringWithContext(_impl->code, _impl->language, context);
+  return server->runStringWithContext(text(), _impl->language, context);
 }
 
 PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
@@ -144,7 +53,7 @@ PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
     return PhScriptCompletionResult::fail("PhScriptingServer is not available");
   if (_impl->language.empty())
     return PhScriptCompletionResult::fail("No scripting language set");
-  return server->complete(_impl->code, _impl->language, cursor);
+  return server->complete(text(), _impl->language, cursor);
 }
 
 // The registered languages own the extension mapping; this resource must not
@@ -155,46 +64,32 @@ std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
   return {};
 }
 
-void PhScriptResource::onLoad() {
-  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
-    return;
-  _impl->code = readTextFile(_impl->sourcePath);
-  setSize(_impl->code.size());
-  notifyPropertyChanged("code");
-  notifyPropertyChanged("empty");
-}
-
-void PhScriptResource::onReload() {
-  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
-    return;
-  onLoad();
-}
-
 PH_REGISTRATION {
   PhType<PhScriptResource>("PhScriptResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Script")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "py pyw js mjs lua rb pl sh ps1 r jl")
+      .base_class<PhTextResource>()
+      // Only what a shipped language can actually run. A language plugin adds
+      // its own extensions here when it registers, so this never claims a
+      // format the engine cannot execute.
+      .type_meta(PhMeta::Extensions, "py pyw")
       .type_meta(PhMeta::Creatable, true)
+      .type_meta("editor", "script")
       .type_meta(PhMeta::AssetKind, "script")
       .type_meta(PhMeta::AssetIcon, "terminal-2")
       .type_meta(PhMeta::AssetColor, "#9cdcfe")
+      // Redeclared so the file picker offers scripts rather than the base
+      // text formats; own properties win the lookup, so this is the one the
+      // editor sees.
+      .property(
+          "sourcePath",
+          [](const PhScriptResource &r) { return r.sourcePath(); },
+          [](PhScriptResource &r, const std::string &v) { r.setSourcePath(v); })
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter, "Scripts (*.py *.pyw)")
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
-      .property("sourcePath", &PhScriptResource::sourcePath,
-                &PhScriptResource::setSourcePath)
-      .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter,
-                     "Scripts (*.py *.pyw *.js *.mjs *.lua *.rb *.pl *.sh "
-                     "*.ps1 *.r *.jl)")
-      .property("code", &PhScriptResource::code, &PhScriptResource::setCode)
-      .meta(PhMeta::Widget, "code")
-      .readonly_property("empty", &PhScriptResource::empty)
-      .method("saveSource", &PhScriptResource::saveSource)
-      .params({"path"})
-      .defaults({std::string()})
       .method("run", &PhScriptResource::run)
       .method("runWithContext", &PhScriptResource::runWithContext)
       .params({"context"})

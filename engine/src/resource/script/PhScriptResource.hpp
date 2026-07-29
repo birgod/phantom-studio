@@ -1,12 +1,15 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhResource.hpp"
 #include "PhScriptTypes.hpp"
+#include "PhTextResource.hpp"
 #include <cstdint>
 #include <string>
 
-class PH_API PhScriptResource : public PhResource {
+// A text resource the engine can run. Everything about holding and persisting
+// the source lives in PhTextResource; what a script adds is the language it is
+// written in.
+class PH_API PhScriptResource : public PhTextResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -23,22 +26,12 @@ public:
   const std::string &language() const;
   void setLanguage(const std::string &language);
 
-  const std::string &sourcePath() const;
-  void setSourcePath(const std::string &path);
+  void setSourcePath(const std::string &path) override;
 
-  const std::string &code() const;
-  void setCode(const std::string &code);
-  bool empty() const;
-
-  bool loadSource(const std::string &path) override;
-  bool saveSource(const std::string &path = std::string());
   PhScriptResult run() const;
   PhScriptResult runWithContext(const PhScriptContext &context) const;
   PhScriptCompletionResult complete(int64_t cursor = -1) const;
 
+  // Empty when no registered backend claims the path's extension.
   static std::string inferLanguageForPath(const std::string &path);
-
-protected:
-  void onLoad() override;
-  void onReload() override;
 };

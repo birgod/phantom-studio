@@ -881,6 +881,14 @@ bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
   if (!_as)
     return false;
   _as->openAsset(assetPath.toStdString());
+
+  // A type that names an editor surface wants a document opened for it. Which
+  // surface exists is the window's business, so this only reports the request.
+  if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
+    const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
+    if (!surface.empty())
+      emit assetEditorRequested(assetPath, QString::fromStdString(surface));
+  }
   return true;
 }
 

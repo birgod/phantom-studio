@@ -24,6 +24,7 @@
 #include "PhSelectionModel.hpp"
 #include "PhSequencerModel.hpp"
 #include "PhSettingsDialog.hpp"
+#include "PhTextEditorModel.hpp"
 #include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
 #include <PhAssetServer.hpp>
@@ -561,6 +562,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
+  connect(_assetModel, &PhAssetBrowserModel::assetEditorRequested, this,
+          &PhMainWindow::openAssetEditor);
   connect(_assetModel, &PhAssetBrowserModel::assetRenamed, this,
           &PhMainWindow::onAssetRenamed);
   connect(_assetModel, &PhAssetBrowserModel::assetSelected, this,
@@ -952,6 +955,49 @@ PhMainWindow::runtimeForPath(const QString &assetPath) const {
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
     return ss->getRuntimeForSceneId(sceneIdForPath(assetPath));
   return nullptr;
+}
+
+void PhMainWindow::openAssetEditor(const QString &assetPath,
+                                   const QString &surface) {
+  // Text and script share one surface: a script is a text document that also
+  // knows a language.
+  if (surface != QLatin1String("text") && surface != QLatin1String("script"))
+    return;
+
+  // Already open → just raise it.
+  if (auto it = _textEntries.find(assetPath); it != _textEntries.end()) {
+    if (it->second.dock)
+      it->second.dock->setAsCurrentTab();
+    return;
+  }
+
+  auto *model = new PhTextEditorModel(this);
+  if (!model->open(assetPath)) {
+    delete model;
+    return;
+  }
+
+  auto *dock = _dockManager->createDockWidget(model->title());
+  auto *qw = createQuickWidget();
+  qw->rootContext()->setContextProperty("textEditorModel", model);
+  qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
+  if (qw->status() == QQuickWidget::Error)
+    for (const auto &e : qw->errors())
+      fprintf(stderr, "[QML:TextEditor] %s\n", qPrintable(e.toString()));
+  dock->setWidget(qw);
+
+  connect(dock, &ads::CDockWidget::closed, this, [this, assetPath]() {
+    if (_restoringLayout)
+      return;
+    if (auto it = _textEntries.find(assetPath); it != _textEntries.end()) {
+      it->second.model->deleteLater();
+      _textEntries.erase(it);
+    }
+  });
+
+  _textEntries.emplace(assetPath, TextEntry{model, dock});
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
+  dock->setAsCurrentTab();
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
@@ -1563,6 +1609,17 @@ void PhMainWindow::clearAllScenes() {
     if (entry.dock)
       entry.dock->deleteDockWidget();
   }
+  // Text documents are tabs in the same area and hold resources of the project
+  // being closed, so they go with the scenes rather than outliving them.
+  auto textEntries = std::move(_textEntries);
+  _textEntries.clear();
+  for (auto &[path, entry] : textEntries) {
+    if (entry.model)
+      entry.model->deleteLater();
+    if (entry.dock)
+      entry.dock->deleteDockWidget();
+  }
+
   _outlinerModel->setActiveSceneName({});
   _outlinerModel->rebuild();
 

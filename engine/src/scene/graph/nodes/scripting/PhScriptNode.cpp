@@ -182,8 +182,8 @@ void applyScriptNodeSources(PhResourceRef<PhScriptResource> &scriptResource,
   if (auto *resource = scriptResource.get()) {
     if (!resource->isLoaded())
       resource->load();
-    if (!resource->code().empty()) {
-      script = resource->code();
+    if (!resource->text().empty()) {
+      script = resource->text();
       language = resource->language();
       context.setValue("resourceId", resource->getId());
     }

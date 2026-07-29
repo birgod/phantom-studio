@@ -25,6 +25,7 @@ class PhSceneView;
 class PhSelectionModel;
 class PhOutlinerModel;
 class PhPropertyModel;
+class PhTextEditorModel;
 class PhTimelineModel;
 class PhSequencerModel;
 class PhAssetBrowserModel;
@@ -72,6 +73,10 @@ private slots:
   void saveProject();
   void saveProjectAs();
   void openSceneAsset(const QString &assetPath);
+  // Route an asset that declares an editor surface to the document view that
+  // provides it. Unknown surfaces are ignored, so a type can name one before
+  // the editor grows it.
+  void openAssetEditor(const QString &assetPath, const QString &surface);
   void onAssetRenamed(const QString &oldPath, const QString &newPath);
   void onSceneDockClosed(const QString &assetPath);
   void onViewportAreaCurrentChanged(int index);
@@ -211,4 +216,12 @@ private:
   };
   std::map<QString, SceneEntry> _sceneEntries;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
+
+  // Open text/script documents, keyed by asset path exactly as scenes are:
+  // both are documents living as tabs in the centre area.
+  struct TextEntry {
+    PhTextEditorModel *model = nullptr;
+    ads::CDockWidget *dock = nullptr;
+  };
+  std::map<QString, TextEntry> _textEntries;
 };

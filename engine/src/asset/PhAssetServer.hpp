@@ -125,9 +125,13 @@ public:
   // server to use is this one, so nothing has to thread it through.
   std::shared_ptr<PhResource> openAsset(const std::string &assetPath);
 
-  // Write every opened instance-backed resource (internal assets whose source
-  // is a .res TOML) back to its data file. Called on project save, mirroring
-  // how scenes persist.
+  // Write one opened instance-backed resource (an internal asset whose source
+  // is a .res TOML) back to its data file. False when the asset is not one, or
+  // when writing failed. Lets an editor save the single document it has open
+  // instead of the whole project.
+  bool saveInstanceAsset(const std::string &assetPath) const;
+
+  // Same for every asset. Called on project save, mirroring how scenes persist.
   void saveInstanceAssets() const;
 
   // Open an asset by its id (resolves the path internally).

@@ -21,7 +21,9 @@ public:
   PhTextResource &operator=(PhTextResource &&) = delete;
 
   const std::string &sourcePath() const;
-  void setSourcePath(const std::string &path);
+  // Virtual so a subclass can react to the file it is now backed by
+  // (PhScriptResource infers its language from the extension).
+  virtual void setSourcePath(const std::string &path);
 
   const std::string &text() const;
   void setText(const std::string &text);

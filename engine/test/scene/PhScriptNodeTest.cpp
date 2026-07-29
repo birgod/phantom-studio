@@ -215,7 +215,7 @@ TEST_F(PhScriptNodeTest, InputCodeOverridesScriptProperty) {
 TEST_F(PhScriptNodeTest, ScriptResourceProvidesCodeAndLanguage) {
   auto resource = std::make_shared<PhScriptResource>();
   resource->setLanguage(language->getName());
-  resource->setCode("resource");
+  resource->setText("resource");
 
   PhScriptNode node;
   node.setScript("property");
@@ -233,7 +233,7 @@ TEST_F(PhScriptNodeTest, ScriptResourceProvidesCodeAndLanguage) {
 TEST_F(PhScriptNodeTest, InputCodeOverridesScriptResource) {
   auto resource = std::make_shared<PhScriptResource>();
   resource->setLanguage(language->getName());
-  resource->setCode("resource");
+  resource->setText("resource");
 
   PhScriptNode node;
   node.setScriptResource(PhSharedRef<PhScriptResource>(resource));
@@ -253,7 +253,7 @@ TEST_F(PhScriptNodeTest, InputCodeOverridesScriptResource) {
 TEST_F(PhScriptNodeTest, ScriptResourceRunsAndCompletesThroughScriptingServer) {
   PhScriptResource resource;
   resource.setLanguage(language->getName());
-  resource.setCode("resource");
+  resource.setText("resource");
 
   PhScriptResult result = resource.run();
   ASSERT_TRUE(result.success) << result.diagnostic;
@@ -702,7 +702,7 @@ TEST_F(PhScriptNodeTest, ScriptResourceRoundTripsThroughGraphArchive) {
   auto resource = resources->create<PhScriptResource>("script-node-resource");
   ASSERT_NE(resource, nullptr);
   resource->setLanguage(language->getName());
-  resource->setCode("archive");
+  resource->setText("archive");
 
   PhGraphScene scene;
   auto script = std::make_shared<PhScriptNode>();
