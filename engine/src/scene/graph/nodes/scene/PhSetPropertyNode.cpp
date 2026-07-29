@@ -35,7 +35,7 @@ std::optional<PhScenePropertyEdit>
 makePropertyEdit(PhObject *target, std::string propertyName, PhVariant value) {
   if (!target)
     return std::nullopt;
-  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  auto *type = target->getTypeInfo();
   if (!type)
     return std::nullopt;
   auto *prop = type->getProperty(propertyName);

@@ -1,8 +1,10 @@
 #include "PhTypeRegistry.hpp"
+#include "PhBaseClassInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhModuleInfo.hpp"
 #include "PhTypeInfo.hpp"
 
+#include <algorithm>
 #include <mutex>
 #include <queue>
 #include <shared_mutex>
@@ -10,6 +12,9 @@
 
 struct PhTypeRegistry::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhTypeInfo>> typesByIndex;
+  // Types with no C++ class of their own. Owned separately because they cannot
+  // be keyed by type_index -- they all share one typeid.
+  std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> dynamicTypes;
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
@@ -72,8 +77,14 @@ std::vector<PhTypeInfo *> PhTypeRegistry::getAllTypes() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> result;
-  result.reserve(registry._impl->typesByIndex.size());
+  result.reserve(registry._impl->typesByIndex.size() +
+                 registry._impl->dynamicTypes.size());
   for (const auto &[index, type] : registry._impl->typesByIndex) {
+    result.push_back(type.get());
+  }
+  // Script classes are types like any other; anything enumerating the registry
+  // (bindings, catalogs, documentation) has to see them.
+  for (const auto &[name, type] : registry._impl->dynamicTypes) {
     result.push_back(type.get());
   }
   return result;
@@ -95,7 +106,8 @@ bool PhTypeRegistry::isRegistered(std::string_view name) {
 size_t PhTypeRegistry::getTypeCount() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->typesByIndex.size();
+  return registry._impl->typesByIndex.size() +
+         registry._impl->dynamicTypes.size();
 }
 
 namespace {
@@ -285,9 +297,70 @@ std::vector<PhModuleInfo *> PhTypeRegistry::getAllModules() {
   return result;
 }
 
+PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
+                                                PhTypeInfo *base) {
+  if (name.empty() || !base)
+    return nullptr;
+
+  auto &registry = getInstance();
+  PhTypeInfo *created = nullptr;
+  {
+    std::unique_lock lock(registry._impl->mutex);
+    if (registry._impl->typesByName.contains(std::string(name)))
+      return nullptr;
+
+    auto type = std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
+    type->setKind(PhTypeKind::Class);
+
+    // The instance is an object of the base type carrying a script, so it is
+    // already a base pointer: no adjustment to make.
+    PhBaseClassInfo baseInfo;
+    baseInfo.setType(base);
+    baseInfo.setCastFunction([](void *derived) { return derived; });
+    type->addBaseClass(std::move(baseInfo));
+
+    created = type.get();
+    registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
+    registry._impl->typesByName.emplace(std::string(name), created);
+  }
+
+  // Takes the lock itself, so it stays outside the block above.
+  registerInheritance(created, base);
+  return created;
+}
+
+bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
+  auto &registry = getInstance();
+  std::unique_lock lock(registry._impl->mutex);
+
+  auto it = registry._impl->dynamicTypes.find(std::string(name));
+  if (it == registry._impl->dynamicTypes.end())
+    return false;
+
+  PhTypeInfo *type = it->second.get();
+  registry._impl->typesByName.erase(std::string(name));
+
+  // Drop the inheritance links in both directions, or a later
+  // getAllDerivedTypes would hand out a freed type.
+  for (PhTypeInfo *base : registry._impl->baseTypes[type]) {
+    auto &derived = registry._impl->derivedTypes[base];
+    std::erase(derived, type);
+  }
+  registry._impl->baseTypes.erase(type);
+  registry._impl->derivedTypes.erase(type);
+
+  registry._impl->dynamicTypes.erase(it);
+  return true;
+}
+
+bool PhTypeRegistry::isDynamicType(const PhTypeInfo *type) {
+  return type && type->getTypeInfo() == typeid(PhDynamicType);
+}
+
 void PhTypeRegistry::clear() {
   auto &registry = getInstance();
   std::unique_lock lock(registry._impl->mutex);
+  registry._impl->dynamicTypes.clear();
   registry._impl->typesByIndex.clear();
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();

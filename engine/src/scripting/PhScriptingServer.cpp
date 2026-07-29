@@ -1,7 +1,11 @@
 #include "PhScriptingServer.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptDomain.hpp"
+#include "PhScriptInstance.hpp"
+#include "PhScriptType.hpp"
 #include "PhScriptingLanguage.hpp"
+#include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -23,6 +27,10 @@ std::string normalizeExtension(std::string extension) {
 struct PhScriptingServer::Impl {
   std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
       languageBackends;
+  // One domain per language, created on first use and kept for the session.
+  std::unordered_map<std::string, std::shared_ptr<PhScriptDomain>> domains;
+  // Which language owns a module, so unloading needs only the module id.
+  std::unordered_map<std::string, std::string> moduleLanguages;
   bool initialized = false;
 
   std::string getLanguageForExtension(const std::string &extension) const;
@@ -60,6 +68,21 @@ void PhScriptingServer::registerLanguage(
 }
 
 void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
+  // The domain and the types its modules defined belong to the language: left
+  // behind, they would outlive the backend that can run them, and a later
+  // registration of the same language would find a stale world already there.
+  for (auto it = _impl->moduleLanguages.begin();
+       it != _impl->moduleLanguages.end();) {
+    if (it->second != languageName) {
+      ++it;
+      continue;
+    }
+    for (const std::string &className : PhScriptType::classesOfModule(it->first))
+      PhScriptType::undefine(className);
+    it = _impl->moduleLanguages.erase(it);
+  }
+
+  _impl->domains.erase(languageName);
   _impl->languageBackends.erase(languageName);
 }
 
@@ -139,6 +162,123 @@ PhScriptResult PhScriptingServer::runFile(const std::string &path) {
   }
   _impl->languageBackends.erase(it);
   return PhScriptResult::fail("Scripting language expired: " + languageName);
+}
+
+std::shared_ptr<PhScriptDomain>
+PhScriptingServer::domain(const std::string &languageName) {
+  if (auto it = _impl->domains.find(languageName); it != _impl->domains.end())
+    return it->second;
+
+  auto backendIt = _impl->languageBackends.find(languageName);
+  if (backendIt == _impl->languageBackends.end())
+    return nullptr;
+  auto backend = backendIt->second.lock();
+  if (!backend || !backend->caps().classes)
+    return nullptr;
+
+  auto created = backend->createDomain();
+  if (!created)
+    return nullptr;
+  _impl->domains.emplace(languageName, created);
+  return created;
+}
+
+PhScriptModuleResult
+PhScriptingServer::loadModule(const std::string &languageName,
+                              const PhScriptModuleSource &source) {
+  auto scriptDomain = domain(languageName);
+  if (!scriptDomain)
+    return PhScriptModuleResult::fail(
+        "No class-capable scripting language: " + languageName);
+
+  PhScriptModuleResult result = scriptDomain->loadModule(source);
+  if (!result.success)
+    return result;
+
+  // Classes that disappeared from the module go with it; the ones that remain
+  // are redefined in place so live objects keep their type.
+  const auto previous = PhScriptType::classesOfModule(result.moduleId);
+  for (const std::string &name : previous) {
+    const bool stillDefined =
+        std::ranges::any_of(result.classes, [&name](const PhScriptClass &c) {
+          return c.name == name;
+        });
+    if (!stillDefined)
+      PhScriptType::undefine(name);
+  }
+
+  for (const PhScriptClass &cls : result.classes)
+    PhScriptType::define(cls);
+
+  _impl->moduleLanguages[result.moduleId] = languageName;
+  return result;
+}
+
+bool PhScriptingServer::unloadModule(const std::string &languageName,
+                                     const std::string &moduleId) {
+  auto scriptDomain = domain(languageName);
+  if (!scriptDomain)
+    return false;
+  for (const std::string &name : PhScriptType::classesOfModule(moduleId))
+    PhScriptType::undefine(name);
+  _impl->moduleLanguages.erase(moduleId);
+  return scriptDomain->unloadModule(moduleId);
+}
+
+PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
+                                               PhObject *host) {
+  PhScriptAttachResult result;
+  if (!host) {
+    result.diagnostic = "No host object";
+    return result;
+  }
+
+  const std::string languageName = source.sourceLanguage();
+  if (languageName.empty()) {
+    result.diagnostic = "No scripting language set";
+    return result;
+  }
+
+  const std::string moduleId = source.moduleId(host->getId());
+  if (moduleId.empty()) {
+    result.diagnostic = "Script source has no module";
+    return result;
+  }
+
+  PhScriptModuleSource moduleSource;
+  moduleSource.id = moduleId;
+  moduleSource.code = source.sourceCode();
+
+  const PhScriptModuleResult loaded = loadModule(languageName, moduleSource);
+  if (!loaded.success) {
+    result.diagnostic = loaded.diagnostic;
+    return result;
+  }
+
+  // An unnamed class is unambiguous only when the module defines exactly one.
+  std::string className = source.className;
+  if (className.empty()) {
+    if (loaded.classes.size() == 1) {
+      className = loaded.classes.front().name;
+    } else {
+      result.diagnostic =
+          loaded.classes.empty()
+              ? "Script defines no class"
+              : "Script defines several classes; name the one to use";
+      return result;
+    }
+  }
+
+  auto scriptDomain = domain(languageName);
+  result.instance = scriptDomain->instantiate(className, host);
+  if (!result.instance) {
+    result.diagnostic = "Could not instantiate script class: " + className;
+    return result;
+  }
+
+  result.className = className;
+  result.type = PhTypeRegistry::getTypeByName(className);
+  return result;
 }
 
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {

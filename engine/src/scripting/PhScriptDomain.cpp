@@ -1,0 +1,42 @@
+#include "PhScriptDomain.hpp"
+#include "PhReflection.hpp"
+
+PhScriptModuleResult
+PhScriptModuleResult::ok(std::string moduleId,
+                         std::vector<PhScriptClass> classes) {
+  PhScriptModuleResult result;
+  result.success = true;
+  result.moduleId = std::move(moduleId);
+  result.classes = std::move(classes);
+  return result;
+}
+
+PhScriptModuleResult PhScriptModuleResult::fail(std::string diagnostic) {
+  PhScriptModuleResult result;
+  result.success = false;
+  result.diagnostic = std::move(diagnostic);
+  return result;
+}
+
+PhScriptResult PhScriptDomain::evaluate(const std::string &code,
+                                        const PhScriptContext &context) {
+  (void)code;
+  (void)context;
+  return PhScriptResult::fail("Language does not support evaluation");
+}
+
+PH_REGISTRATION {
+  PhType<PhScriptModuleSource>("PhScriptModuleSource")
+      .module("Scripting")
+      .constructor<>()
+      .property("id", &PhScriptModuleSource::id)
+      .property("code", &PhScriptModuleSource::code)
+      .property("path", &PhScriptModuleSource::path);
+
+  PhType<PhScriptModuleResult>("PhScriptModuleResult")
+      .module("Scripting")
+      .constructor<>()
+      .property("success", &PhScriptModuleResult::success)
+      .property("moduleId", &PhScriptModuleResult::moduleId)
+      .property("diagnostic", &PhScriptModuleResult::diagnostic);
+}

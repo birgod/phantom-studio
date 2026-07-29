@@ -1256,7 +1256,7 @@ void PhPropertyModel::updatePreview() {
     if (const PhAsset *owner = as->getByPath(PhSubAsset::ownerOf(assetRef))) {
       subAsset.id =
           PhSubAsset::makeId(owner->id, PhSubAsset::localOf(assetRef));
-      auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
+      auto *typeInfo = _resource->getTypeInfo();
       subAsset.typeName = typeInfo ? typeInfo->getName() : std::string{};
       subAsset.mode = owner->mode;
       subAsset.source = owner->source;
@@ -2283,7 +2283,7 @@ QString PhPropertyModel::resourceTypeName() const {
   if (!_resource) {
     return {};
   }
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
+  auto *typeInfo = _resource->getTypeInfo();
   return typeInfo ? QString::fromStdString(typeInfo->getName())
                   : QString("Unknown");
 }
@@ -3148,7 +3148,7 @@ namespace {
 
 QVariantList phReflectedProperties(PhObject *object) {
   return object ? phReflectedPropertiesFor(
-                      object, PhTypeRegistry::getType(&typeid(*object)))
+                      object, object->getTypeInfo())
                 : QVariantList{};
 }
 
@@ -3421,7 +3421,7 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out) {
   if (!target)
     return nullptr;
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*target));
+  auto *typeInfo = target->getTypeInfo();
   if (!typeInfo)
     return nullptr;
   // findProperty walks base classes (e.g. frameRate on the PhScene base of a
@@ -3449,7 +3449,7 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
     auto *comp = comps[i];
     if (comp->hasFlag(PhComponentFlag::EditorOnly))
       continue;
-    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+    auto *typeInfo = comp->getTypeInfo();
 
     QVariantMap m;
     m["index"] = i;
@@ -3478,7 +3478,7 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
     auto *comp = comps[i];
     if (comp->hasFlag(PhComponentFlag::EditorOnly))
       continue;
-    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+    auto *typeInfo = comp->getTypeInfo();
     QVariantMap m;
     m["index"] = i;
     // Raw reflected name alongside the display label: the Add Component menu
@@ -3713,7 +3713,7 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
     return snapshot;
 
   snapshot.name = QString::fromStdString(object->getName());
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*object));
+  auto *typeInfo = object->getTypeInfo();
   snapshot.typeName = typeInfo ? QString::fromStdString(typeInfo->getName())
                                : QString("Object");
   if (auto *so = dynamic_cast<PhSceneObject *>(object)) {
@@ -3733,7 +3733,7 @@ SceneSnapshot buildSceneSnapshot(PhScene *scene) {
   if (!scene)
     return snapshot;
 
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*scene));
+  auto *typeInfo = scene->getTypeInfo();
   snapshot.name =
       typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Scene");
   snapshot.running = scene->isRunning();
@@ -3945,7 +3945,7 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
     auto resource = rs->getById(id);
     if (!resource)
       continue;
-    auto *resType = PhTypeRegistry::getType(&typeid(*resource));
+    auto *resType = resource->getTypeInfo();
     if (!resType)
       continue;
     if (targetType &&
@@ -4060,7 +4060,7 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
   if (!comp)
     return std::nullopt;
 
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  auto *typeInfo = comp->getTypeInfo();
   if (!typeInfo)
     return std::nullopt;
 
@@ -4120,7 +4120,7 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
                        std::shared_ptr<PhResource> resource) {
   if (!comp)
     return std::nullopt;
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  auto *typeInfo = comp->getTypeInfo();
   if (!typeInfo)
     return std::nullopt;
   auto *prop = typeInfo->getProperty(propName);
@@ -4158,7 +4158,7 @@ static PhContainerInfo *resolveListProperty(PhObject *comp,
                                             PhVariant &cur, void *&ptr) {
   if (!comp)
     return nullptr;
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  auto *typeInfo = comp->getTypeInfo();
   if (!typeInfo)
     return nullptr;
   auto *prop = typeInfo->getProperty(propName);
@@ -4187,7 +4187,7 @@ makeListResizeEdit(PhObject *comp, std::string propName, bool append,
   if (!ci)
     return std::nullopt;
   if (append) {
-    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+    auto *typeInfo = comp->getTypeInfo();
     auto *prop = typeInfo->getProperty(propName);
     const QString kind = prop && prop->hasMetadata("refElement")
                              ? QString("ref")

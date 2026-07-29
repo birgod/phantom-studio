@@ -1,13 +1,37 @@
 #pragma once
 
 #include "PhScriptTypes.hpp"
+#include <memory>
 #include <string>
+
+class PhScriptDomain;
+
+// What a language can actually do. An interpreter evaluates strings; a compiled
+// language does not, but defines classes. Capabilities let both live behind one
+// interface instead of pretending every language is a REPL.
+struct PH_API PhScriptLanguageCaps {
+  bool evaluate = false;   // run a string (console, expression node)
+  bool classes = false;    // define classes the engine can instantiate
+  bool imports = false;    // modules may reference each other
+  bool hotReload = false;  // a module can be replaced while running
+  bool completion = false; // supplies its own completions
+  bool compile = false;    // needs a build step (dotnet)
+};
 
 class PH_API PhScriptingLanguage {
 public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &getName() = 0;
   virtual const std::string &getExtension() = 0;
+
+  // Defaults describe the interpreter this interface used to assume, so an
+  // existing evaluate-only backend keeps working without saying anything.
+  virtual PhScriptLanguageCaps caps() const;
+
+  // The execution world for this language in this project. Null when the
+  // language does not support classes; the server calls it once and keeps the
+  // domain.
+  virtual std::shared_ptr<PhScriptDomain> createDomain();
   virtual PhScriptResult runString(const std::string &code) = 0;
   virtual PhScriptResult runStringWithContext(const std::string &code,
                                               const PhScriptContext &context);

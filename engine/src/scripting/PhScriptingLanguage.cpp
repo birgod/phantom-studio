@@ -3,6 +3,16 @@
 #include <fstream>
 #include <sstream>
 
+PhScriptLanguageCaps PhScriptingLanguage::caps() const {
+  PhScriptLanguageCaps caps;
+  caps.evaluate = true;
+  return caps;
+}
+
+std::shared_ptr<PhScriptDomain> PhScriptingLanguage::createDomain() {
+  return nullptr;
+}
+
 PhScriptResult
 PhScriptingLanguage::runStringWithContext(const std::string &code,
                                           const PhScriptContext &context) {

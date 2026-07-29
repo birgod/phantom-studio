@@ -950,7 +950,7 @@ QVariantList resourceCandidates(const std::string &typeName) {
     auto resource = rs->getById(id);
     if (!resource)
       continue;
-    auto *rt = PhTypeRegistry::getType(&typeid(*resource));
+    auto *rt = resource->getTypeInfo();
     if (targetType && rt &&
         (rt == targetType || rt->isDerivedFrom(targetType))) {
       QVariantMap entry;
@@ -1006,7 +1006,7 @@ void collectNodeParamProperties(PhTypeInfo *type, void *object,
 QVariantList nodeParams(PhGraphNode *node,
                         const GraphTargetOptions &targetOptions) {
   QVariantList out;
-  auto *ti = PhTypeRegistry::getType(&typeid(*node));
+  auto *ti = node->getTypeInfo();
   if (!ti)
     return out;
 
@@ -1159,7 +1159,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container,
     QVariantMap m;
     m["id"] = QString::fromStdString(n->getId());
     m["name"] = QString::fromStdString(n->getName());
-    if (auto *ti = PhTypeRegistry::getType(&typeid(*n))) {
+    if (auto *ti = n->getTypeInfo()) {
       const QString type = QString::fromStdString(ti->getName());
       m["type"] = type;
       m["typeLabel"] = nodeTypeLabel(type);
@@ -1541,7 +1541,7 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
                           value](PhGraphScene &scene) mutable
                              -> std::optional<PhScenePropertyEdit> {
     auto *node = scene.findNodeRecursive(nodeId);
-    auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+    auto *ti = node ? node->getTypeInfo() : nullptr;
     void *resolved = node;
     auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
     PhVariant pv;
@@ -1571,7 +1571,7 @@ void PhGraphModel::setNodeResourceProperty(const QString &id,
   applyGraphPropertyEdit([nodeId, propertyName, resource](PhGraphScene &scene)
                              -> std::optional<PhScenePropertyEdit> {
     auto *node = scene.findNodeRecursive(nodeId);
-    auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+    auto *ti = node ? node->getTypeInfo() : nullptr;
     void *resolved = node;
     auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
     if (!prop || prop->isReadOnly())

@@ -353,6 +353,16 @@ void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
       _impl->properties.size() - 1;
 }
 
+void PhTypeInfo::clearProperties() {
+  _impl->properties.clear();
+  _impl->propertyMap.clear();
+}
+
+void PhTypeInfo::clearMethods() {
+  _impl->methods.clear();
+  _impl->methodMap.clear();
+}
+
 PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
   return Impl::lookup(_impl->properties, _impl->propertyMap, name);
 }

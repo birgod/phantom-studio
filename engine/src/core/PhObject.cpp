@@ -167,15 +167,21 @@ void PhObject::setId(std::string id) {
 
 int64_t PhObject::getRuntimeId() const { return _impl->runtimeId; }
 
+// The C++ type is the answer for every ordinary object. Instances whose type is
+// defined outside C++ (a script class) override this to name that type instead.
+PhTypeInfo *PhObject::getTypeInfo() const {
+  return PhTypeRegistry::getType(&typeid(*this));
+}
+
 std::string PhObject::getTypeName() const {
-  if (auto *type = PhTypeRegistry::getType(&typeid(*this))) {
+  if (auto *type = getTypeInfo()) {
     return type->getName();
   }
   return "PhObject";
 }
 
 bool PhObject::isA(const std::string &typeName) const {
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *targetType = PhTypeRegistry::getTypeByName(typeName);
   return type && targetType && type->isDerivedFrom(targetType);
 }
@@ -183,31 +189,31 @@ bool PhObject::isA(const std::string &typeName) const {
 std::vector<std::string> PhObject::getPropertyNames() const {
   std::vector<std::string> names;
   std::unordered_set<std::string> seen;
-  collectPropertyNames(PhTypeRegistry::getType(&typeid(*this)), seen, names);
+  collectPropertyNames(getTypeInfo(), seen, names);
   return names;
 }
 
 std::vector<std::string> PhObject::getMethodNames() const {
   std::vector<std::string> names;
   std::unordered_set<std::string> seen;
-  collectMethodNames(PhTypeRegistry::getType(&typeid(*this)), seen, names);
+  collectMethodNames(getTypeInfo(), seen, names);
   return names;
 }
 
 bool PhObject::hasProperty(const std::string &name) const {
   void *adjustedObj = nullptr;
-  if (auto *type = PhTypeRegistry::getType(&typeid(*this)))
+  if (auto *type = getTypeInfo())
     return type->findProperty(name, const_cast<PhObject *>(this), &adjustedObj);
   return false;
 }
 
 bool PhObject::hasMethod(const std::string &name) const {
-  return typeHasMethod(PhTypeRegistry::getType(&typeid(*this)), name);
+  return typeHasMethod(getTypeInfo(), name);
 }
 
 std::string PhObject::getPropertyTypeName(const std::string &name) const {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *property = type ? type->findProperty(name, const_cast<PhObject *>(this),
                                              &adjustedObj)
                         : nullptr;
@@ -219,7 +225,7 @@ std::string PhObject::getPropertyTypeName(const std::string &name) const {
 
 std::string PhObject::getMethodReturnTypeName(const std::string &name) const {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *method =
       findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
   if (!method)
@@ -231,7 +237,7 @@ std::string PhObject::getMethodReturnTypeName(const std::string &name) const {
 std::vector<std::string>
 PhObject::getMethodParameterNames(const std::string &name) const {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *method =
       findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
   if (!method)
@@ -248,7 +254,7 @@ PhObject::getMethodParameterNames(const std::string &name) const {
 std::vector<std::string>
 PhObject::getMethodParameterTypeNames(const std::string &name) const {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *method =
       findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
   if (!method)
@@ -268,7 +274,7 @@ PhObject::getMethodParameterTypeNames(const std::string &name) const {
 
 PhVariant PhObject::getProperty(const std::string &name) const {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *property = type ? type->findProperty(name, const_cast<PhObject *>(this),
                                              &adjustedObj)
                         : nullptr;
@@ -284,7 +290,7 @@ PhVariant PhObject::getProperty(const std::string &name) const {
 
 bool PhObject::setProperty(const std::string &name, const PhVariant &value) {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *property =
       type ? type->findProperty(name, this, &adjustedObj) : nullptr;
   if (!property)
@@ -300,7 +306,7 @@ bool PhObject::setProperty(const std::string &name, const PhVariant &value) {
 PhVariant PhObject::invoke(const std::string &name,
                            const std::vector<PhVariant> &args) {
   void *adjustedObj = nullptr;
-  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *type = getTypeInfo();
   auto *method = findMethod(type, name, this, &adjustedObj);
   if (!method)
     throw std::runtime_error(

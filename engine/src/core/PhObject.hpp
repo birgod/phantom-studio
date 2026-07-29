@@ -12,6 +12,7 @@
 #include <vector>
 
 class PhObject;
+class PhTypeInfo;
 
 struct PH_API PhPropertyChangeEvent {
   PhObject *object = nullptr;
@@ -43,6 +44,14 @@ public:
   void setId(std::string id);
 
   int64_t getRuntimeId() const;
+
+  // The reflected type of this instance. Every reflection-driven path --
+  // serialization, the property panel, the AI tools, the bindings -- resolves a
+  // type through here, which is what lets an object report a type that has no
+  // C++ class behind it: a script class registered at runtime overrides this
+  // and the whole stack follows without knowing that scripts exist.
+  virtual PhTypeInfo *getTypeInfo() const;
+
   std::string getTypeName() const;
   bool isA(const std::string &typeName) const;
   std::vector<std::string> getPropertyNames() const;

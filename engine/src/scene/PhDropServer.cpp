@@ -184,7 +184,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     // The slot's declared type is enforced here so a drop and a picker choice
     // can never disagree about what fits.
     if (!slot.acceptedTypeName.empty()) {
-      PhTypeInfo *type = PhTypeRegistry::getType(&typeid(*resource));
+      PhTypeInfo *type = resource->getTypeInfo();
       if (!type ||
           !PhTypeChain::derivesFrom(type->getName(), slot.acceptedTypeName))
         return outcome;

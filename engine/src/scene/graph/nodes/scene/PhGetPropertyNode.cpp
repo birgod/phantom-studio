@@ -22,7 +22,7 @@ std::optional<PhVariant> readObjectProperty(PhObject *target,
                                             const std::string &propertyName) {
   if (!target)
     return std::nullopt;
-  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  auto *type = target->getTypeInfo();
   if (!type)
     return std::nullopt;
   auto *prop = type->getProperty(propertyName);

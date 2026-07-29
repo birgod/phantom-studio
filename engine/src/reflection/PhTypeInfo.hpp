@@ -144,6 +144,13 @@ public:
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
 
+  // Drop every member declared directly on this type. Only a type whose
+  // definition can change at runtime has any use for these: redefining a script
+  // class replaces its members while keeping the PhTypeInfo itself, because
+  // live scenes hold pointers to it.
+  void clearProperties();
+  void clearMethods();
+
   // Find a property by name in this type or any base class. On success the
   // object pointer is adjusted to the property's declaring type via base casts.
   PhPropertyInfo *findProperty(std::string_view name, void *obj,

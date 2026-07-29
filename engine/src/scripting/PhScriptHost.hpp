@@ -1,0 +1,68 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhScriptSource.hpp"
+#include "PhVariant.hpp"
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+class PhObject;
+class PhScriptInstance;
+class PhTypeInfo;
+
+// The native side of a scripted object: it owns the script instance, reports
+// the script's type as its own, and forwards lifecycle calls.
+//
+// Hosts derive from it alongside their engine base
+// (`class PhScriptComponent3d : public PhComponent3d, public PhScriptHost`),
+// and must list the engine base FIRST: the reflection layer passes objects
+// around as void*, and the dynamic type's accessors recover the object through
+// its PhObject subobject.
+class PH_API PhScriptHost {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhScriptHost();
+  virtual ~PhScriptHost();
+
+  PhScriptHost(const PhScriptHost &) = delete;
+  PhScriptHost &operator=(const PhScriptHost &) = delete;
+
+  const PhScriptSource &scriptSource() const;
+  void setScriptSource(PhScriptSource source);
+
+  // Null until a class is attached.
+  PhScriptInstance *scriptInstance() const;
+  PhTypeInfo *scriptType() const;
+  const std::string &scriptClassName() const;
+  const std::string &scriptDiagnostic() const;
+
+  // Build the instance described by the current source. Safe to call again:
+  // it detaches first. False (with a diagnostic) when the class is unknown or
+  // construction failed -- the host stays alive and unscripted, so a broken
+  // script never removes an object from the scene.
+  bool attachScript();
+  void detachScript();
+
+  // Swap in a freshly built instance, carrying exported state across. This is
+  // the hot-reload path; it keeps the host and its place in the scene.
+  bool reattachScript();
+
+protected:
+  // Forward a lifecycle hook. Absent methods are not an error.
+  PhVariant callScript(std::string_view method,
+                       std::span<const PhVariant> args = {});
+
+  // The object this host is a part of. Implemented by the concrete host as
+  // `return this;` so the mixin can reach the PhObject side of a class it
+  // knows nothing about.
+  virtual PhObject *scriptOwner() = 0;
+};
+
+// Recover the host from an object pointer handed around by the reflection
+// layer. Null for anything that is not scripted.
+PH_API PhScriptHost *phScriptHostOf(void *object);

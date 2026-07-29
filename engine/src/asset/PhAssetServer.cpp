@@ -635,7 +635,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
   auto res = rs->getById(asset.id);
   if (!res)
     return false;
-  auto *ti = PhTypeRegistry::getType(&typeid(*res));
+  auto *ti = res->getTypeInfo();
   if (!ti)
     return false;
 

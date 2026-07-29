@@ -13,6 +13,11 @@ class PhTypeInfo;
 class PhEnumInfo;
 class PhModuleInfo;
 
+// The typeid every dynamic type reports. It identifies the family, not the
+// individual type -- dynamic types are told apart by name, which is why they
+// live outside the typeid index.
+struct PH_API PhDynamicType {};
+
 class PH_API PhTypeRegistry {
 private:
   struct Impl;
@@ -81,6 +86,25 @@ public:
   static PhModuleInfo *getModule(std::string_view name);
   static PhModuleInfo *getRootModule();
   static std::vector<PhModuleInfo *> getAllModules();
+
+  // Types whose identity is a name rather than a C++ class. A scripting
+  // language registers its classes this way, so a script class is a reflected
+  // type like any other: serialization writes its name, the property panel
+  // lists its properties, the AI tools reach it. What makes it work at the
+  // instance level is PhObject::getTypeInfo(), which a scripted instance
+  // overrides to return one of these.
+  //
+  // `base` is the native type the script class derives from and must already be
+  // registered; the cast to it is the identity, because the instance really is
+  // an object of the base type carrying a script. Fails (nullptr) when the name
+  // is taken -- a script class may not shadow a C++ type or another script
+  // class.
+  static PhTypeInfo *registerDynamicType(std::string_view name,
+                                         PhTypeInfo *base);
+  // The caller is responsible for there being no live instances left: their
+  // getTypeInfo() would dangle.
+  static bool unregisterDynamicType(std::string_view name);
+  static bool isDynamicType(const PhTypeInfo *type);
 
   static void clear();
 

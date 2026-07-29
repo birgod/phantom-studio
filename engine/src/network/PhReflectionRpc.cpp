@@ -250,7 +250,7 @@ Json callOnObject(const Json &params) {
   if (!object) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
   }
-  PhTypeInfo *type = PhTypeRegistry::getType(&typeid(*object));
+  PhTypeInfo *type = object->getTypeInfo();
   if (!type) {
     throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
   }
@@ -296,7 +296,7 @@ PhPropertyInfo *resolveProperty(const Json &params, void *&adjusted) {
   if (!object) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
   }
-  PhTypeInfo *type = PhTypeRegistry::getType(&typeid(*object));
+  PhTypeInfo *type = object->getTypeInfo();
   if (!type) {
     throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
   }
@@ -315,7 +315,7 @@ PhObject *resolveObject(const Json &params) {
   if (!object) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
   }
-  if (!PhTypeRegistry::getType(&typeid(*object))) {
+  if (!object->getTypeInfo()) {
     throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
   }
   return object;
@@ -715,7 +715,7 @@ Json PhReflectionRpc::setProperties(const Json &params) {
 
 Json PhReflectionRpc::describeObject(const Json &params) {
   PhObject *object = resolveObject(params);
-  PhTypeInfo *type = PhTypeRegistry::getType(&typeid(*object));
+  PhTypeInfo *type = object->getTypeInfo();
 
   Json properties = Json::array();
   for (const auto &name : object->getPropertyNames())

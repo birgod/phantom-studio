@@ -26,7 +26,7 @@ template <typename NodeT> class PhMoveNodeCommand : public PhCommand {
   PhVariant _oldScale;
 
   static PhVariant getProp(NodeT *n, std::string_view name) {
-    if (auto *t = PhTypeRegistry::getType(&typeid(*n))) {
+    if (auto *t = n->getTypeInfo()) {
       void *o = n;
       if (auto *p = t->findProperty(name, o, &o))
         return p->getValue(o);
@@ -36,7 +36,7 @@ template <typename NodeT> class PhMoveNodeCommand : public PhCommand {
   static void setProp(NodeT *n, std::string_view name, const PhVariant &v) {
     if (!v.isValid())
       return;
-    if (auto *t = PhTypeRegistry::getType(&typeid(*n))) {
+    if (auto *t = n->getTypeInfo()) {
       void *o = n;
       if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
         p->setValue(o, v);

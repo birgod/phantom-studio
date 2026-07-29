@@ -14,7 +14,7 @@ PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
       _mergeKey(mergeKey) {
   if (!target)
     return;
-  if (auto *type = PhTypeRegistry::getType(&typeid(*target))) {
+  if (auto *type = target->getTypeInfo()) {
     void *obj = target;
     if (auto *prop = type->findProperty(_propertyName, obj, &obj))
       _oldValue = prop->getValue(obj);
@@ -32,7 +32,7 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   auto *target = _targetRef.get();
   if (!target)
     return;
-  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  auto *type = target->getTypeInfo();
   if (!type)
     return;
   void *obj = target;

@@ -1,0 +1,173 @@
+#include <PhArchive.hpp>
+#include <PhObject.hpp>
+#include <PhReflection.hpp>
+#include <PhReflectionArchive.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <map>
+#include <string>
+
+// A dynamic type stands in for a script class: it has a name, a native base and
+// properties, but no C++ class of its own. These tests use a hand-built one so
+// the foundation can be proven without a scripting language in the picture.
+namespace {
+
+// The native base a script class would derive from.
+class DynamicTestBase : public PhObject {
+public:
+  int baseValue = 1;
+};
+
+// The host: a C++ object that reports a type it was told about at runtime,
+// exactly as a scripted component will. Its "script state" is a plain map.
+class DynamicTestHost : public DynamicTestBase {
+public:
+  PhTypeInfo *scriptType = nullptr;
+  std::map<std::string, PhVariant> members;
+
+  PhTypeInfo *getTypeInfo() const override {
+    return scriptType ? scriptType : PhObject::getTypeInfo();
+  }
+};
+
+// Property accessors that read and write the host's member map -- the stand-in
+// for calling into a script instance.
+void addScriptProperty(PhTypeInfo *type, const std::string &name,
+                       PhTypeInfo *valueType) {
+  PhPropertyInfo prop;
+  prop.setName(name);
+  prop.setType(valueType);
+  prop.setGetter([name](void *obj) -> PhVariant {
+    auto *host = static_cast<DynamicTestHost *>(obj);
+    auto it = host->members.find(name);
+    return it == host->members.end() ? PhVariant() : it->second;
+  });
+  prop.setSetter([name](void *obj, const PhVariant &value) {
+    static_cast<DynamicTestHost *>(obj)->members[name] = value;
+  });
+  type->addProperty(std::move(prop));
+}
+
+class PhDynamicTypeTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    base = PhTypeRegistry::getTypeByName("DynamicTestBase");
+    ASSERT_NE(base, nullptr);
+    type = PhTypeRegistry::registerDynamicType(typeName, base);
+    ASSERT_NE(type, nullptr);
+    addScriptProperty(type, "speed", PhTypeRegistry::getType<double>());
+    addScriptProperty(type, "label", PhTypeRegistry::getType<std::string>());
+  }
+
+  void TearDown() override {
+    EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType(typeName));
+  }
+
+  const std::string typeName = "DynamicSpinner";
+  PhTypeInfo *base = nullptr;
+  PhTypeInfo *type = nullptr;
+};
+
+} // namespace
+
+PH_REGISTRATION {
+  PhType<DynamicTestBase>("DynamicTestBase")
+      .module("Test")
+      .constructor<>()
+      .base_class<PhObject>()
+      .property("baseValue", &DynamicTestBase::baseValue);
+}
+
+TEST_F(PhDynamicTypeTest, RegistersUnderItsNameAndReportsItsBase) {
+  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), type);
+  EXPECT_TRUE(PhTypeRegistry::isDynamicType(type));
+  EXPECT_FALSE(PhTypeRegistry::isDynamicType(base));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
+
+  const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
+  EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());
+
+  const auto all = PhTypeRegistry::getAllTypes();
+  EXPECT_NE(std::find(all.begin(), all.end(), type), all.end());
+}
+
+TEST_F(PhDynamicTypeTest, NameMayNotShadowAnExistingType) {
+  EXPECT_EQ(PhTypeRegistry::registerDynamicType(typeName, base), nullptr);
+  EXPECT_EQ(PhTypeRegistry::registerDynamicType("DynamicTestBase", base),
+            nullptr);
+  // Still the one registered by SetUp.
+  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), type);
+}
+
+// The point of the whole exercise: an instance answers the generic PhObject
+// surface with its script type, so every reflection-driven feature follows.
+TEST_F(PhDynamicTypeTest, InstanceReportsTheDynamicTypeThroughPhObject) {
+  DynamicTestHost host;
+  host.scriptType = type;
+
+  EXPECT_EQ(host.getTypeInfo(), type);
+  EXPECT_EQ(host.getTypeName(), typeName);
+  EXPECT_TRUE(host.isA(typeName));
+  EXPECT_TRUE(host.isA("DynamicTestBase"));
+  EXPECT_TRUE(host.hasProperty("speed"));
+
+  const auto names = host.getPropertyNames();
+  EXPECT_NE(std::find(names.begin(), names.end(), "speed"), names.end());
+  // Base-class properties stay reachable through the dynamic type.
+  EXPECT_NE(std::find(names.begin(), names.end(), "baseValue"), names.end());
+}
+
+TEST_F(PhDynamicTypeTest, PropertiesReadAndWriteThroughTheGenericApi) {
+  DynamicTestHost host;
+  host.scriptType = type;
+
+  EXPECT_TRUE(host.setProperty("speed", 90.0));
+  EXPECT_TRUE(host.setProperty("label", std::string("spin")));
+  EXPECT_DOUBLE_EQ(host.getProperty("speed").toDouble(), 90.0);
+  EXPECT_EQ(host.getProperty("label").toString(), "spin");
+
+  // The native base's property is still the base's, not the map's.
+  EXPECT_TRUE(host.setProperty("baseValue", 7));
+  EXPECT_EQ(host.baseValue, 7);
+  EXPECT_TRUE(host.members.find("baseValue") == host.members.end());
+}
+
+TEST_F(PhDynamicTypeTest, SerializesAndRestoresByName) {
+  DynamicTestHost saved;
+  saved.scriptType = type;
+  saved.setProperty("speed", 12.5);
+  saved.setProperty("label", std::string("saved"));
+  saved.baseValue = 3;
+
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive *typeNode = node.find("__type");
+  ASSERT_NE(typeNode, nullptr);
+  EXPECT_EQ(typeNode->asString(), typeName);
+
+  // Restoring goes the way a scene load does: resolve the written name back to
+  // a type, then apply the node.
+  PhTypeInfo *resolved = PhTypeRegistry::getTypeByName(typeNode->asString());
+  ASSERT_EQ(resolved, type);
+
+  DynamicTestHost loaded;
+  loaded.scriptType = resolved;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, resolved, node));
+
+  EXPECT_DOUBLE_EQ(loaded.getProperty("speed").toDouble(), 12.5);
+  EXPECT_EQ(loaded.getProperty("label").toString(), "saved");
+  EXPECT_EQ(loaded.baseValue, 3);
+}
+
+TEST_F(PhDynamicTypeTest, UnregisterRemovesItFromEveryIndex) {
+  ASSERT_TRUE(PhTypeRegistry::unregisterDynamicType(typeName));
+
+  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), nullptr);
+  const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
+  EXPECT_EQ(std::find(derived.begin(), derived.end(), type), derived.end());
+
+  // Re-register so TearDown's expectation still describes the normal path.
+  type = PhTypeRegistry::registerDynamicType(typeName, base);
+  ASSERT_NE(type, nullptr);
+}

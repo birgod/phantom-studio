@@ -50,7 +50,7 @@ std::vector<const PhTypeInfo *> phPresentComponentTypes(const NodeT &node) {
   std::vector<const PhTypeInfo *> present;
   for (auto *component : node.getAllComponents())
     if (component)
-      present.push_back(PhTypeRegistry::getType(&typeid(*component)));
+      present.push_back(component->getTypeInfo());
   return present;
 }
 

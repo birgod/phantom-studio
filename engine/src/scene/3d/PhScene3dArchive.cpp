@@ -139,7 +139,7 @@ PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
   for (auto *c : node.getAllComponents()) {
     if (c->hasFlag(PhComponentFlag::EditorOnly))
       continue;
-    if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+    if (PhTypeInfo *ct = c->getTypeInfo())
       comps.push(PhReflectionArchive::save(c, ct, &refs));
   }
   n["components"] = std::move(comps);
@@ -256,7 +256,7 @@ void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
   std::map<std::string, PhComponent3d *> existing;
   for (auto *c : node.getAllComponents())
     if (c && !c->hasFlag(PhComponentFlag::EditorOnly) &&
-        PhTypeRegistry::getType(&typeid(*c)))
+        c->getTypeInfo())
       existing[c->getId()] = c;
 
   if (const PhArchive *comps = archive.find("components");
@@ -264,7 +264,7 @@ void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
     for (const auto &elem : comps->elements()) {
       PhComponent3d *reused = nullptr;
       if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
-        PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*it->second));
+        PhTypeInfo *ct = it->second->getTypeInfo();
         const PhArchive *type = elem.find("__type");
         // An id can outlive its type when a component is swapped out; reuse the
         // live instance only while the type still agrees.

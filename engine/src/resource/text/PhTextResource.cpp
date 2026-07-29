@@ -81,7 +81,7 @@ bool PhTextResource::loadSource(const std::string &path) {
     // The concrete type, not this one: a subclass's own properties (a script's
     // language) have to come back out of the .res too.
     return PhAssetServer::loadInstanceData(
-        this, PhTypeRegistry::getType(&typeid(*this)), path);
+        this, getTypeInfo(), path);
   }
   setSourcePath(path);
   try {

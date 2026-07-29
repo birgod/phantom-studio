@@ -307,7 +307,7 @@ PhComponent3d *PhNode3d::createComponent(const std::string &typeName) {
         continue;
       bool present = false;
       for (const auto &c : _impl->components) {
-        if (PhTypeRegistry::getType(&typeid(*c)) == companionType) {
+        if (c->getTypeInfo() == companionType) {
           present = true;
           break;
         }

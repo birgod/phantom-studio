@@ -164,7 +164,7 @@ std::string PhScene2dView::editComponentTypeFor(PhScene2d &scene,
     if (!dynamic_cast<PhShapeProvider2d *>(component))
       continue;
     auto editType =
-        phEditComponentFor(PhTypeRegistry::getType(&typeid(*component)));
+        phEditComponentFor(component->getTypeInfo());
     if (!editType.empty())
       return editType;
   }

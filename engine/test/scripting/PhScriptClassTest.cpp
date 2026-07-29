@@ -1,0 +1,395 @@
+#include <PhComponent3d.hpp>
+#include <PhEngine.hpp>
+#include <PhNode3d.hpp>
+#include <PhReflection.hpp>
+#include <PhReflectionArchive.hpp>
+#include <PhScene3d.hpp>
+#include <PhScriptClass.hpp>
+#include <PhScriptComponent3d.hpp>
+#include <PhScriptDomain.hpp>
+#include <PhScriptInstance.hpp>
+#include <PhScriptType.hpp>
+#include <PhScriptingLanguage.hpp>
+#include <PhScriptingServer.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <map>
+#include <memory>
+#include <string>
+
+// A stand-in language. It "compiles" a source of the form
+//
+//   class <Name> : <Base>
+//   prop <name> <default>
+//   method <name>
+//
+// which is enough to exercise every engine-side path without depending on a
+// language plugin -- the same reason Phase 2 tested dynamic types by hand.
+namespace {
+
+class FakeInstance : public PhScriptInstance {
+public:
+  std::map<std::string, PhVariant> members;
+  std::map<std::string, int> callCounts;
+  double lastDelta = 0.0;
+
+  bool hasMember(std::string_view name) const override {
+    const std::string key(name);
+    return members.contains(key) || methods.contains(key);
+  }
+
+  PhVariant get(std::string_view name) const override {
+    auto it = members.find(std::string(name));
+    return it == members.end() ? PhVariant() : it->second;
+  }
+
+  bool set(std::string_view name, const PhVariant &value) override {
+    members[std::string(name)] = value;
+    return true;
+  }
+
+  PhVariant call(std::string_view name,
+                 std::span<const PhVariant> args) override {
+    const std::string key(name);
+    ++callCounts[key];
+    if (key == "on_update" && !args.empty())
+      lastDelta = args.front().toDouble();
+    return {};
+  }
+
+  std::vector<StateEntry> captureState() const override {
+    return {members.begin(), members.end()};
+  }
+
+  void restoreState(std::span<const StateEntry> state) override {
+    for (const auto &[name, value] : state)
+      members[name] = value;
+  }
+
+  std::set<std::string> methods;
+};
+
+class FakeDomain : public PhScriptDomain {
+public:
+  std::map<std::string, std::vector<PhScriptClass>> modules;
+  std::vector<FakeInstance *> instances;
+
+  const std::string &languageName() const override {
+    static const std::string name = "fake";
+    return name;
+  }
+
+  PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override {
+    std::vector<PhScriptClass> classes;
+    PhScriptClass current;
+
+    std::istringstream stream(source.code);
+    for (std::string line; std::getline(stream, line);) {
+      std::istringstream parts(line);
+      std::string keyword;
+      parts >> keyword;
+      if (keyword == "class") {
+        if (current.isValid())
+          classes.push_back(current);
+        current = PhScriptClass{};
+        std::string colon;
+        parts >> current.name >> colon >> current.baseTypeName;
+        current.moduleId = source.id;
+      } else if (keyword == "prop") {
+        PhScriptProperty property;
+        double value = 0.0;
+        parts >> property.name >> value;
+        property.type = PhTypeRegistry::getType<double>();
+        property.defaultValue = value;
+        current.properties.push_back(property);
+      } else if (keyword == "method") {
+        PhScriptMethod method;
+        parts >> method.name;
+        current.methods.push_back(method);
+      } else if (keyword == "error") {
+        return PhScriptModuleResult::fail("deliberate failure");
+      }
+    }
+    if (current.isValid())
+      classes.push_back(current);
+
+    modules[source.id] = classes;
+    return PhScriptModuleResult::ok(source.id, classes);
+  }
+
+  bool unloadModule(const std::string &moduleId) override {
+    return modules.erase(moduleId) > 0;
+  }
+
+  std::vector<std::string> moduleIds() const override {
+    std::vector<std::string> ids;
+    for (const auto &[id, classes] : modules)
+      ids.push_back(id);
+    return ids;
+  }
+
+  std::vector<PhScriptClass>
+  classesOf(const std::string &moduleId) const override {
+    auto it = modules.find(moduleId);
+    return it == modules.end() ? std::vector<PhScriptClass>{} : it->second;
+  }
+
+  std::unique_ptr<PhScriptInstance> instantiate(const std::string &className,
+                                                PhObject *host) override {
+    (void)host;
+    for (const auto &[id, classes] : modules)
+      for (const PhScriptClass &cls : classes)
+        if (cls.name == className) {
+          auto instance = std::make_unique<FakeInstance>();
+          for (const PhScriptProperty &property : cls.properties)
+            instance->members[property.name] = property.defaultValue;
+          for (const PhScriptMethod &method : cls.methods)
+            instance->methods.insert(method.name);
+          instances.push_back(instance.get());
+          return instance;
+        }
+    return nullptr;
+  }
+};
+
+class FakeLanguage : public PhScriptingLanguage {
+public:
+  std::shared_ptr<FakeDomain> lastDomain;
+
+  const std::string &getName() override {
+    static const std::string name = "fake";
+    return name;
+  }
+  const std::string &getExtension() override {
+    static const std::string extension = ".fake";
+    return extension;
+  }
+  PhScriptResult runString(const std::string &) override {
+    return PhScriptResult::ok();
+  }
+  PhScriptLanguageCaps caps() const override {
+    PhScriptLanguageCaps caps;
+    caps.classes = true;
+    caps.imports = true;
+    caps.hotReload = true;
+    return caps;
+  }
+  std::shared_ptr<PhScriptDomain> createDomain() override {
+    lastDomain = std::make_shared<FakeDomain>();
+    return lastDomain;
+  }
+};
+
+const char *kSpinner = "class Spinner : PhComponent3d\n"
+                       "prop speed 90\n"
+                       "method on_start\n"
+                       "method on_update\n";
+
+class PhScriptClassTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    if (!PhEngine::getInstance().initialize())
+      FAIL() << "Failed to initialize PhEngine";
+  }
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    ASSERT_NE(server, nullptr);
+    language = std::make_shared<FakeLanguage>();
+    server->registerLanguage(language);
+  }
+
+  void TearDown() override {
+    // By name, not by module: a component loads its embedded code as a module
+    // of its own, so the classes a test leaves behind can come from either.
+    for (const char *name : {"Spinner", "Follower"})
+      PhScriptType::undefine(name);
+    if (server)
+      server->unregisterLanguage(language->getName());
+    language.reset();
+  }
+
+  // Set up a component whose embedded code defines the class. Nothing is
+  // pre-loaded: attaching is what compiles the module, which is the path a
+  // real scene takes.
+  void configureEmbedded(PhScriptComponent3d &component, const char *code) {
+    component.setScriptMode(PhScriptSourceMode::Embedded);
+    component.setScriptLanguage("fake");
+    component.setScriptCode(code);
+  }
+
+  PhScriptModuleSource sourceOf(const char *code) {
+    PhScriptModuleSource source;
+    source.id = moduleId;
+    source.code = code;
+    return source;
+  }
+
+  const std::string moduleId = "test/spinner";
+  PhScriptingServer *server = nullptr;
+  std::shared_ptr<FakeLanguage> language;
+};
+
+} // namespace
+
+TEST_F(PhScriptClassTest, LoadingAModuleRegistersItsClassesAsTypes) {
+  const PhScriptModuleResult result =
+      server->loadModule("fake", sourceOf(kSpinner));
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(type, nullptr);
+  EXPECT_TRUE(PhTypeRegistry::isDynamicType(type));
+  EXPECT_NE(type->getProperty("speed"), nullptr);
+  EXPECT_NE(type->getMethod("on_update"), nullptr);
+  EXPECT_EQ(PhScriptType::moduleOf("Spinner"), moduleId);
+
+  // It shows up wherever components are offered, with no code that knows about
+  // scripts.
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhComponent3d");
+  const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
+  EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());
+}
+
+TEST_F(PhScriptClassTest, ScriptsMayOnlyExtendHostedBases) {
+  PhScriptClass cls;
+  cls.name = "Rogue";
+  cls.moduleId = moduleId;
+  cls.baseTypeName = "PhResource"; // no host drives a scripted resource
+  EXPECT_EQ(PhScriptType::define(cls), nullptr);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Rogue"), nullptr);
+}
+
+TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, kSpinner);
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  EXPECT_EQ(component.getTypeName(), "Spinner");
+  EXPECT_TRUE(component.isA("Spinner"));
+  EXPECT_TRUE(component.isA("PhComponent3d"));
+
+  // The exported member is reachable through the generic object API, which is
+  // what the property panel, the AI tools and undo all use.
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 90.0);
+  EXPECT_TRUE(component.setProperty("speed", 45.0));
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 45.0);
+}
+
+TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Spinner Node");
+  ASSERT_NE(node, nullptr);
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("PhScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  configureEmbedded(*component, kSpinner);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  auto *instance = static_cast<FakeInstance *>(component->scriptInstance());
+  ASSERT_NE(instance, nullptr);
+
+  component->start();
+  component->update(0.25);
+
+  EXPECT_EQ(instance->callCounts["on_start"], 1);
+  EXPECT_EQ(instance->callCounts["on_update"], 1);
+  EXPECT_DOUBLE_EQ(instance->lastDelta, 0.25);
+
+  component->stop();
+}
+
+TEST_F(PhScriptClassTest, SerializesUnderTheScriptClassName) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, kSpinner);
+  ASSERT_TRUE(component.reloadScript());
+  component.setProperty("speed", 12.5);
+
+  const PhArchive node =
+      PhReflectionArchive::save(&component, component.getTypeInfo());
+  const PhArchive *typeNode = node.find("__type");
+  ASSERT_NE(typeNode, nullptr);
+  EXPECT_EQ(typeNode->asString(), "Spinner");
+
+  // The host's own properties are written too, so a restore can rebuild the
+  // instance before the script values are applied.
+  EXPECT_NE(node.find("scriptCode"), nullptr);
+}
+
+TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  PhTypeInfo *before = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(before, nullptr);
+
+  const char *changed = "class Spinner : PhComponent3d\n"
+                        "prop speed 90\n"
+                        "prop radius 3\n";
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
+
+  PhTypeInfo *after = PhTypeRegistry::getTypeByName("Spinner");
+  // Same object: a live scene holds this pointer.
+  EXPECT_EQ(after, before);
+  EXPECT_NE(after->getProperty("radius"), nullptr);
+  // The method that is gone from the source is gone from the type.
+  EXPECT_EQ(after->getMethod("on_update"), nullptr);
+}
+
+TEST_F(PhScriptClassTest, ClassesDroppedFromAModuleAreUnregistered) {
+  const char *two = "class Spinner : PhComponent3d\n"
+                    "prop speed 90\n"
+                    "class Follower : PhComponent3d\n"
+                    "prop distance 2\n";
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(two)).success);
+  ASSERT_NE(PhTypeRegistry::getTypeByName("Follower"), nullptr);
+
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Follower"), nullptr);
+  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+}
+
+TEST_F(PhScriptClassTest, AFailedReloadLeavesTheLiveTypeAlone) {
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  PhTypeInfo *before = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(before, nullptr);
+
+  const PhScriptModuleResult failed =
+      server->loadModule("fake", sourceOf("error\n"));
+  EXPECT_FALSE(failed.success);
+  EXPECT_FALSE(failed.diagnostic.empty());
+
+  // A typo must not take the scene down with it.
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), before);
+  EXPECT_NE(before->getProperty("speed"), nullptr);
+}
+
+TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, kSpinner);
+  ASSERT_TRUE(component.reloadScript());
+  component.setProperty("speed", 33.0);
+
+  ASSERT_NE(language->lastDomain, nullptr);
+  const size_t built = language->lastDomain->instances.size();
+
+  ASSERT_TRUE(component.reattachScript());
+
+  // A second instance really was constructed -- comparing pointers would not
+  // prove it, since freeing the first frees its address for reuse.
+  EXPECT_EQ(language->lastDomain->instances.size(), built + 1);
+  // ...and the exported value survived the swap.
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 33.0);
+}
+
+TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
+  PhScriptComponent3d component;
+  EXPECT_EQ(component.getTypeName(), "PhScriptComponent3d");
+  EXPECT_EQ(component.scriptInstance(), nullptr);
+  // Nothing to run, and nothing breaks.
+  component.start();
+  component.update(0.1);
+  component.stop();
+}

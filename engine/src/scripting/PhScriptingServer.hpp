@@ -2,13 +2,26 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhScriptDomain.hpp"
+#include "PhScriptSource.hpp"
 #include "PhScriptTypes.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
 #include <vector>
 
+class PhScriptDomain;
+class PhScriptInstance;
 class PhScriptingLanguage;
+class PhTypeInfo;
+
+// What attaching a script to a host produced.
+struct PH_API PhScriptAttachResult {
+  std::unique_ptr<PhScriptInstance> instance;
+  std::string className;
+  PhTypeInfo *type = nullptr;
+  std::string diagnostic;
+};
 
 class PH_API PhScriptingServer : public PhSubsystem, public PhObject {
 private:
@@ -43,6 +56,23 @@ public:
                                                const std::string &languageName,
                                                int64_t cursor,
                                                const PhScriptContext &context);
+  // --- Script classes -----------------------------------------------------
+  // The domain a language runs its modules in, created on first use. Null when
+  // the language is not registered or does not support classes.
+  std::shared_ptr<PhScriptDomain> domain(const std::string &languageName);
+
+  // Compile a module and register the classes it defines as reflected types.
+  // Reloading is the same call: on failure the previously loaded module and its
+  // types stay in place, so a syntax error never takes a live scene down.
+  PhScriptModuleResult loadModule(const std::string &languageName,
+                                  const PhScriptModuleSource &source);
+  bool unloadModule(const std::string &languageName,
+                    const std::string &moduleId);
+
+  // Load the source's module if needed, then build an instance of the class it
+  // names, bound to `host`.
+  PhScriptAttachResult attach(const PhScriptSource &source, PhObject *host);
+
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
   std::string getLanguageForPath(const std::string &path) const;

@@ -23,7 +23,7 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
                               const PhVariant &value) {
   if (!target || !value.isString())
     return value;
-  if (auto *type = PhTypeRegistry::getType(&typeid(*target))) {
+  if (auto *type = target->getTypeInfo()) {
     void *object = target;
     if (auto *property = type->findProperty(name, object, &object)) {
       if (auto *enumInfo = enumInfoForProperty(property))
@@ -39,7 +39,7 @@ void PhPropertyEditSession::applyDirect(PhObject *target,
                                         const PhVariant &value) {
   if (!target)
     return;
-  if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
+  if (auto *t = target->getTypeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, coercePropertyValue(target, name, value));
@@ -50,7 +50,7 @@ PhVariant PhPropertyEditSession::read(PhObject *target,
                                       const std::string &name) {
   if (!target)
     return {};
-  if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
+  if (auto *t = target->getTypeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o))
       return p->getValue(o);

@@ -69,7 +69,7 @@ void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
                                                        std::move(value)));
     return;
   }
-  if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
+  if (auto *t = target->getTypeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, value);
@@ -105,7 +105,7 @@ QString sceneStateName(PhScene::SceneState state, bool loaded) {
 QString objectTypeName(PhObject *object) {
   if (!object)
     return {};
-  if (auto *type = PhTypeRegistry::getType(&typeid(*object)))
+  if (auto *type = object->getTypeInfo())
     return QString::fromStdString(type->getName());
   return "Object";
 }

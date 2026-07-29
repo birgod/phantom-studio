@@ -59,7 +59,7 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
 
   PhArchive ports = PhArchive::array();
   for (auto *p : node.getAllPorts()) {
-    if (PhTypeInfo *pt = PhTypeRegistry::getType(&typeid(*p)))
+    if (PhTypeInfo *pt = p->getTypeInfo())
       ports.push(PhReflectionArchive::save(p, pt, &refs));
   }
   n["ports"] = std::move(ports);
@@ -74,7 +74,7 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
 
     PhArchive conns = PhArchive::array();
     for (auto *c : group->container().getConnections())
-      if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+      if (PhTypeInfo *ct = c->getTypeInfo())
         conns.push(PhReflectionArchive::save(c, ct, &refs));
     n["connections"] = std::move(conns);
 
@@ -209,7 +209,7 @@ PhArchive PhGraphArchive::saveScene(const PhGraphScene &scene) {
 
   PhArchive conns = PhArchive::array();
   for (auto *c : scene.getConnections()) {
-    if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+    if (PhTypeInfo *ct = c->getTypeInfo())
       conns.push(PhReflectionArchive::save(c, ct, &refs));
   }
   root["connections"] = std::move(conns);
