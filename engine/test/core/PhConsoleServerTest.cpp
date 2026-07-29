@@ -14,9 +14,6 @@ public:
   const std::string &getName() override { return _name; }
   const std::string &getExtension() override { return _extension; }
 
-  void executeString(const std::string &code) override { lastCode = code; }
-  void executeFile(const std::string &path) override { lastPath = path; }
-
   PhScriptResult runString(const std::string &code) override {
     lastCode = code;
     runCodes.push_back(code);
@@ -57,7 +54,6 @@ public:
   }
 
   std::string lastCode;
-  std::string lastPath;
   std::string lastCompletionCode;
   PhScriptContext lastContext;
   std::vector<std::string> runCodes;

@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -148,25 +147,12 @@ PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
   return server->complete(_impl->code, _impl->language, cursor);
 }
 
+// The registered languages own the extension mapping; this resource must not
+// keep a second table that drifts from what the engine can actually run.
 std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
-  if (auto *server =
-          PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
-    const std::string language = server->getLanguageForPath(path);
-    if (!language.empty())
-      return language;
-  }
-
-  static const std::unordered_map<std::string, std::string> languages = {
-      {"py", "python"},      {"pyw", "python"},
-      {"js", "javascript"},  {"mjs", "javascript"},
-      {"lua", "lua"},        {"rb", "ruby"},
-      {"pl", "perl"},        {"sh", "bash"},
-      {"ps1", "powershell"}, {"r", "r"},
-      {"jl", "julia"},       {"phantomscript", "phantomscript"},
-  };
-
-  auto it = languages.find(lowerExtension(path));
-  return it != languages.end() ? it->second : std::string();
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+    return server->getLanguageForPath(path);
+  return {};
 }
 
 void PhScriptResource::onLoad() {

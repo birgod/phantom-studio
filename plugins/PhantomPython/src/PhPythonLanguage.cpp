@@ -62,18 +62,6 @@ PhPythonLanguage::completeWithContext(const std::string &code, int64_t cursor,
   return PhPythonBindings::completeWithContext(code, cursor, context);
 }
 
-void PhPythonLanguage::executeString(const std::string &code) {
-  PhScriptResult result = runString(code);
-  if (!result.success)
-    throw std::runtime_error(result.diagnostic);
-}
-
-void PhPythonLanguage::executeFile(const std::string &path) {
-  PhScriptResult result = runFile(path);
-  if (!result.success)
-    throw std::runtime_error(result.diagnostic);
-}
-
 PH_REGISTRATION {
   PhType<PhPythonLanguage>("PhPythonLanguage").module("Python")
       .constructor<>()
@@ -91,9 +79,5 @@ PH_REGISTRATION {
       .params({"code", "cursor"})
       .defaults({-1})
       .method("completeWithContext", &PhPythonLanguage::completeWithContext)
-      .params({"code", "cursor", "context"})
-      .method("executeString", &PhPythonLanguage::executeString)
-      .params({"code"})
-      .method("executeFile", &PhPythonLanguage::executeFile)
-      .params({"path"});
+      .params({"code", "cursor", "context"});
 }

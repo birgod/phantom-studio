@@ -14,10 +14,11 @@ public:
   const std::string &getName() override { return _name; }
   const std::string &getExtension() override { return _extension; }
 
-  void executeString(const std::string &code) override {
+  PhScriptResult runString(const std::string &code) override {
     lastCode = code;
     if (code == "fail")
-      throw std::runtime_error("requested failure");
+      return PhScriptResult::fail("requested failure");
+    return PhScriptResult::ok();
   }
 
   PhScriptResult runStringWithContext(const std::string &code,
@@ -26,10 +27,11 @@ public:
     return PhScriptingLanguage::runStringWithContext(code, context);
   }
 
-  void executeFile(const std::string &path) override {
+  PhScriptResult runFile(const std::string &path) override {
     lastPath = path;
     if (path.ends_with("fail.test"))
-      throw std::runtime_error("file failure");
+      return PhScriptResult::fail("file failure");
+    return PhScriptingLanguage::runFile(path);
   }
 
   std::string lastCode;
@@ -106,7 +108,9 @@ TEST(PhScriptingServerTest, LanguageForExtensionUsesRegisteredBackend) {
   EXPECT_EQ(server.getLanguageForExtension(".test"), "test");
   EXPECT_EQ(server.getLanguageForExtension("TEST"), "test");
   EXPECT_EQ(server.getLanguageForPath("/tmp/script.test"), "test");
-  EXPECT_EQ(server.getLanguageForExtension(".py"), "python");
+  // An extension no registered backend claims resolves to nothing, even for a
+  // language the engine could plausibly host.
+  EXPECT_TRUE(server.getLanguageForExtension(".py").empty());
   EXPECT_TRUE(server.getLanguageForExtension(".missing").empty());
 }
 

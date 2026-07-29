@@ -8,9 +8,7 @@ public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &getName() = 0;
   virtual const std::string &getExtension() = 0;
-  virtual void executeString(const std::string &code) = 0;
-  virtual void executeFile(const std::string &path) = 0;
-  virtual PhScriptResult runString(const std::string &code);
+  virtual PhScriptResult runString(const std::string &code) = 0;
   virtual PhScriptResult runStringWithContext(const std::string &code,
                                               const PhScriptContext &context);
   virtual PhScriptResult runFile(const std::string &path);

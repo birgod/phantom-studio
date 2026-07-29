@@ -1,17 +1,7 @@
 #include "PhReflection.hpp"
 #include <PhScriptingLanguage.hpp>
-#include <exception>
-
-PhScriptResult PhScriptingLanguage::runString(const std::string &code) {
-  try {
-    executeString(code);
-    return PhScriptResult::ok();
-  } catch (const std::exception &e) {
-    return PhScriptResult::fail(e.what());
-  } catch (...) {
-    return PhScriptResult::fail("Script execution failed");
-  }
-}
+#include <fstream>
+#include <sstream>
 
 PhScriptResult
 PhScriptingLanguage::runStringWithContext(const std::string &code,
@@ -20,15 +10,17 @@ PhScriptingLanguage::runStringWithContext(const std::string &code,
   return runString(code);
 }
 
+// Read-then-run is the only file semantics the engine needs; a backend whose
+// language gives the file its own identity (__file__, an assembly path)
+// overrides this.
 PhScriptResult PhScriptingLanguage::runFile(const std::string &path) {
-  try {
-    executeFile(path);
-    return PhScriptResult::ok();
-  } catch (const std::exception &e) {
-    return PhScriptResult::fail(e.what());
-  } catch (...) {
-    return PhScriptResult::fail("Script execution failed");
-  }
+  std::ifstream file(path, std::ios::binary);
+  if (!file.is_open())
+    return PhScriptResult::fail("Failed to open script file: " + path);
+
+  std::ostringstream buffer;
+  buffer << file.rdbuf();
+  return runString(buffer.str());
 }
 
 PhScriptCompletionResult PhScriptingLanguage::complete(const std::string &code,
@@ -49,10 +41,6 @@ PH_REGISTRATION {
       .module("Scripting")
       .method("getName", &PhScriptingLanguage::getName)
       .method("getExtension", &PhScriptingLanguage::getExtension)
-      .method("executeString", &PhScriptingLanguage::executeString)
-      .params({"code"})
-      .method("executeFile", &PhScriptingLanguage::executeFile)
-      .params({"path"})
       .method("runString", &PhScriptingLanguage::runString)
       .params({"code"})
       .method("runStringWithContext",

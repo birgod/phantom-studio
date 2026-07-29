@@ -12,6 +12,8 @@
 #include <PhTextComponent2d.hpp>
 #include <PhTextLayout.hpp>
 #include <PhTransformGizmoComponent2d.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -400,4 +402,83 @@ TEST(PhScene2dArchiveTest, LoadSceneDeletesExistingRootChildren) {
 
   EXPECT_EQ(CountingNode2d::destroyed, 1);
   EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+}
+
+// ============================================================================
+// Node / component factories and the component-type catalog. These are the
+// reflection surface the editor and the AI tools build "add a node with this
+// component" on, so they are asserted through a plain component rather than any
+// one feature's type.
+// ============================================================================
+
+TEST(PhScene2dFactoryTest, CreatesNodesAndComponentsByTypeName) {
+  PhScene2d scene;
+  auto *node = scene.createNode("Sprite Node");
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(node->getParent(), scene.getRootNode());
+
+  auto *component = dynamic_cast<PhSpriteComponent2d *>(
+      node->createComponent("PhSpriteComponent2d"));
+  ASSERT_NE(component, nullptr);
+  EXPECT_EQ(node->findComponent("PhSpriteComponent2d"), component);
+  EXPECT_EQ(scene.findObjectById(node->getId()), node);
+  EXPECT_EQ(scene.findObjectById(component->getId()), component);
+
+  auto *preset = scene.createNodeWithComponent("PhSpriteComponent2d");
+  ASSERT_NE(preset, nullptr);
+  EXPECT_EQ(preset->getName(), "Sprite");
+  EXPECT_NE(preset->findComponent("PhSpriteComponent2d"), nullptr);
+
+  auto *configured = scene.createNodeWithComponentProperties(
+      "PhSpriteComponent2d", {{"flipHorizontal", true}}, "Configured");
+  ASSERT_NE(configured, nullptr);
+  EXPECT_EQ(configured->getName(), "Configured");
+  auto *configuredComponent = dynamic_cast<PhSpriteComponent2d *>(
+      configured->findComponent("PhSpriteComponent2d"));
+  ASSERT_NE(configuredComponent, nullptr);
+  EXPECT_TRUE(configuredComponent->flipHorizontal());
+
+  // An unknown property fails the whole creation rather than leaving a
+  // half-configured node behind.
+  EXPECT_EQ(scene.createNodeWithComponentProperties(
+                "PhSpriteComponent2d", {{"__missing_property__", true}}, "Bad"),
+            nullptr);
+
+  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene2d");
+  ASSERT_NE(sceneType, nullptr);
+  EXPECT_NE(sceneType->getMethod("createNode"), nullptr);
+  EXPECT_NE(sceneType->getMethod("createNodeWithComponent"), nullptr);
+  EXPECT_NE(sceneType->getMethod("createNodeWithComponentProperties"), nullptr);
+
+  auto *nodeType = PhTypeRegistry::getTypeByName("PhNode2d");
+  ASSERT_NE(nodeType, nullptr);
+  EXPECT_NE(nodeType->getMethod("createChild"), nullptr);
+  EXPECT_NE(nodeType->getMethod("createComponent"), nullptr);
+  EXPECT_NE(nodeType->getMethod("createComponentWithProperties"), nullptr);
+}
+
+TEST(PhScene2dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
+  PhScene2d scene;
+  const auto names = scene.getComponentTypeNames();
+  EXPECT_NE(std::find(names.begin(), names.end(), "PhSpriteComponent2d"),
+            names.end());
+  EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
+
+  const auto described = scene.describeComponentType("PhSpriteComponent2d");
+  EXPECT_EQ(described.at("typeName").toString(), "PhSpriteComponent2d");
+  EXPECT_EQ(described.at("displayName").toString(), "Sprite");
+  EXPECT_EQ(described.at("category").toString(), "2D");
+  EXPECT_TRUE(described.at("constructible").toBool());
+  auto properties = described.at("properties").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(properties);
+  EXPECT_FALSE(properties->empty());
+
+  EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
+  EXPECT_FALSE(scene.getComponentTypeCatalog().empty());
+
+  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene2d");
+  ASSERT_NE(sceneType, nullptr);
+  EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
+  EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);
+  EXPECT_NE(sceneType->getMethod("describeComponentType"), nullptr);
 }

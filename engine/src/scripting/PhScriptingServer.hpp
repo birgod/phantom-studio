@@ -43,8 +43,6 @@ public:
                                                const std::string &languageName,
                                                int64_t cursor,
                                                const PhScriptContext &context);
-  void executeString(const std::string &code, const std::string &languageName);
-  void executeFile(const std::string &path);
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
   std::string getLanguageForPath(const std::string &path) const;

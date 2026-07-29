@@ -27,7 +27,6 @@ struct PhScriptingServer::Impl {
 
   std::string getLanguageForExtension(const std::string &extension) const;
   std::vector<PhScriptLanguageInfo> getRegisteredLanguageInfos() const;
-  void cleanExpiredBackends();
 };
 
 PhScriptingServer::PhScriptingServer() : _impl(std::make_unique<Impl>()) {}
@@ -116,11 +115,6 @@ PhScriptCompletionResult PhScriptingServer::completeWithContext(
                                         languageName);
 }
 
-void PhScriptingServer::executeString(const std::string &code,
-                                      const std::string &languageName) {
-  (void)runString(code, languageName);
-}
-
 PhScriptResult PhScriptingServer::runFile(const std::string &path) {
   namespace fs = std::filesystem;
 
@@ -145,10 +139,6 @@ PhScriptResult PhScriptingServer::runFile(const std::string &path) {
   }
   _impl->languageBackends.erase(it);
   return PhScriptResult::fail("Scripting language expired: " + languageName);
-}
-
-void PhScriptingServer::executeFile(const std::string &path) {
-  (void)runFile(path);
 }
 
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {
@@ -181,6 +171,8 @@ PhScriptingServer::getRegisteredLanguageInfos() const {
 
 std::string PhScriptingServer::Impl::getLanguageForExtension(
     const std::string &extension) const {
+  // Registered backends are the only source of truth: a language the engine
+  // cannot run has no business claiming an extension.
   const std::string normalizedExtension = normalizeExtension(extension);
   for (const auto &[name, backend] : languageBackends) {
     if (auto locked = backend.lock()) {
@@ -188,18 +180,7 @@ std::string PhScriptingServer::Impl::getLanguageForExtension(
         return name;
     }
   }
-
-  static const std::unordered_map<std::string, std::string> extensionMap = {
-      {".py", "python"},      {".pyw", "python"},
-      {".js", "javascript"},  {".mjs", "javascript"},
-      {".lua", "lua"},        {".rb", "ruby"},
-      {".pl", "perl"},        {".sh", "bash"},
-      {".ps1", "powershell"}, {".r", "r"},
-      {".jl", "julia"},
-  };
-
-  auto it = extensionMap.find(normalizedExtension);
-  return (it != extensionMap.end()) ? it->second : "";
+  return {};
 }
 
 std::vector<PhScriptLanguageInfo>
@@ -215,16 +196,6 @@ PhScriptingServer::Impl::getRegisteredLanguageInfos() const {
               return a.name < b.name;
             });
   return languages;
-}
-
-void PhScriptingServer::Impl::cleanExpiredBackends() {
-  for (auto it = languageBackends.begin(); it != languageBackends.end();) {
-    if (it->second.expired()) {
-      it = languageBackends.erase(it);
-    } else {
-      ++it;
-    }
-  }
 }
 
 PH_REGISTRATION {
@@ -250,10 +221,6 @@ PH_REGISTRATION {
       .defaults({-1})
       .method("completeWithContext", &PhScriptingServer::completeWithContext)
       .params({"code", "languageName", "cursor", "context"})
-      .method("executeString", &PhScriptingServer::executeString)
-      .params({"code", "languageName"})
-      .method("executeFile", &PhScriptingServer::executeFile)
-      .params({"path"})
       .method("hasLanguage", &PhScriptingServer::hasLanguage)
       .params({"languageName"})
       .method("getLanguageForExtension",

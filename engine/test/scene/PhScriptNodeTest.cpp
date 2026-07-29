@@ -4,13 +4,7 @@
 #include "PhGraphConnection.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
-#include "PhNode2d.hpp"
-#include "PhNode3d.hpp"
 #include "PhResourceServer.hpp"
-#include "PhScene2d.hpp"
-#include "PhScene3d.hpp"
-#include "PhScriptComponent2d.hpp"
-#include "PhScriptComponent3d.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingLanguage.hpp"
 #include "PhScriptingServer.hpp"
@@ -85,14 +79,6 @@ public:
     item.replacementEnd = cursor;
     return PhScriptCompletionResult::ok({item});
   }
-
-  void executeString(const std::string &code) override {
-    PhScriptResult result = runString(code);
-    if (!result.success)
-      throw std::runtime_error(result.diagnostic);
-  }
-
-  void executeFile(const std::string &path) override { (void)runString(path); }
 
   PhScriptContext lastContext;
 };
@@ -350,18 +336,6 @@ TEST_F(PhScriptNodeTest, PublishesScriptValueResult) {
   EXPECT_TRUE(node.lastDiagnostic().empty());
 
   node.stop();
-}
-
-TEST_F(PhScriptNodeTest, ScriptComponentPublishesLastValue) {
-  PhScriptComponent2d component;
-  component.setRunOnStart(false);
-  component.setLanguage(language->getName());
-  component.setScript("value");
-
-  ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
-  EXPECT_TRUE(component.lastSuccess());
-  EXPECT_EQ(component.lastValue().toInteger(), 123);
-  EXPECT_EQ(component.lastOutput(), "value");
 }
 
 TEST_F(PhScriptNodeTest, ScriptNodePassesInputContext) {
@@ -685,161 +659,6 @@ TEST_F(PhScriptNodeTest, SceneLifecycleReflectionSurfaceIsAvailable) {
   EXPECT_FALSE(scene.isLoaded());
 }
 
-TEST_F(PhScriptNodeTest, SceneNodeFactoriesCreateScriptComponents) {
-  PhScene2d scene2d;
-  auto *node2d = scene2d.createNode("Script 2D");
-  ASSERT_NE(node2d, nullptr);
-  EXPECT_EQ(node2d->getParent(), scene2d.getRootNode());
-  auto *component2d = dynamic_cast<PhScriptComponent2d *>(
-      node2d->createComponent("PhScriptComponent2d"));
-  ASSERT_NE(component2d, nullptr);
-  component2d->setRunOnStart(false);
-  component2d->setLanguage(language->getName());
-  component2d->setScript("value");
-  ASSERT_TRUE(component2d->execute()) << component2d->lastDiagnostic();
-  EXPECT_EQ(component2d->lastValue().toInteger(), 123);
-  EXPECT_EQ(node2d->findComponent("PhScriptComponent2d"), component2d);
-  EXPECT_EQ(scene2d.findObjectById(node2d->getId()), node2d);
-  EXPECT_EQ(scene2d.findObjectById(component2d->getId()), component2d);
-  auto *preset2d = scene2d.createNodeWithComponent("PhScriptComponent2d");
-  ASSERT_NE(preset2d, nullptr);
-  EXPECT_EQ(preset2d->getName(), "Script");
-  EXPECT_NE(preset2d->findComponent("PhScriptComponent2d"), nullptr);
-  auto *configured2d = scene2d.createNodeWithComponentProperties(
-      "PhScriptComponent2d",
-      {{"runOnStart", false},
-       {"language", language->getName()},
-       {"script", "value"}},
-      "Configured 2D");
-  ASSERT_NE(configured2d, nullptr);
-  EXPECT_EQ(configured2d->getName(), "Configured 2D");
-  auto *configuredComponent2d = dynamic_cast<PhScriptComponent2d *>(
-      configured2d->findComponent("PhScriptComponent2d"));
-  ASSERT_NE(configuredComponent2d, nullptr);
-  EXPECT_FALSE(configuredComponent2d->runOnStart());
-  EXPECT_EQ(configuredComponent2d->language(), language->getName());
-  EXPECT_EQ(configuredComponent2d->script(), "value");
-  ASSERT_TRUE(configuredComponent2d->execute())
-      << configuredComponent2d->lastDiagnostic();
-  EXPECT_EQ(configuredComponent2d->lastValue().toInteger(), 123);
-  EXPECT_EQ(
-      scene2d.createNodeWithComponentProperties(
-          "PhScriptComponent2d", {{"__missing_property__", true}}, "Bad 2D"),
-      nullptr);
-
-  PhScene3d scene3d;
-  auto *node3d = scene3d.createNode("Script 3D");
-  ASSERT_NE(node3d, nullptr);
-  EXPECT_EQ(node3d->getParent(), scene3d.getRootNode());
-  auto *component3d = dynamic_cast<PhScriptComponent3d *>(
-      node3d->createComponent("PhScriptComponent3d"));
-  ASSERT_NE(component3d, nullptr);
-  component3d->setRunOnStart(false);
-  component3d->setLanguage(language->getName());
-  component3d->setScript("value");
-  ASSERT_TRUE(component3d->execute()) << component3d->lastDiagnostic();
-  EXPECT_EQ(component3d->lastValue().toInteger(), 123);
-  EXPECT_EQ(node3d->findComponent("PhScriptComponent3d"), component3d);
-  EXPECT_EQ(scene3d.findObjectById(node3d->getId()), node3d);
-  EXPECT_EQ(scene3d.findObjectById(component3d->getId()), component3d);
-  auto *preset3d =
-      scene3d.createNodeWithComponent("PhScriptComponent3d", "Runner");
-  ASSERT_NE(preset3d, nullptr);
-  EXPECT_EQ(preset3d->getName(), "Runner");
-  EXPECT_NE(preset3d->findComponent("PhScriptComponent3d"), nullptr);
-  auto *configured3d = scene3d.createNodeWithComponentProperties(
-      "PhScriptComponent3d",
-      {{"runOnStart", false},
-       {"language", language->getName()},
-       {"script", "value"}},
-      "Configured 3D");
-  ASSERT_NE(configured3d, nullptr);
-  EXPECT_EQ(configured3d->getName(), "Configured 3D");
-  auto *configuredComponent3d = dynamic_cast<PhScriptComponent3d *>(
-      configured3d->findComponent("PhScriptComponent3d"));
-  ASSERT_NE(configuredComponent3d, nullptr);
-  EXPECT_FALSE(configuredComponent3d->runOnStart());
-  EXPECT_EQ(configuredComponent3d->language(), language->getName());
-  EXPECT_EQ(configuredComponent3d->script(), "value");
-  ASSERT_TRUE(configuredComponent3d->execute())
-      << configuredComponent3d->lastDiagnostic();
-  EXPECT_EQ(configuredComponent3d->lastValue().toInteger(), 123);
-  EXPECT_EQ(
-      scene3d.createNodeWithComponentProperties(
-          "PhScriptComponent3d", {{"__missing_property__", true}}, "Bad 3D"),
-      nullptr);
-
-  auto *scene2dType = PhTypeRegistry::getTypeByName("PhScene2d");
-  ASSERT_NE(scene2dType, nullptr);
-  EXPECT_NE(scene2dType->getMethod("createNode"), nullptr);
-  EXPECT_NE(scene2dType->getMethod("createNodeWithComponent"), nullptr);
-  EXPECT_NE(scene2dType->getMethod("createNodeWithComponentProperties"),
-            nullptr);
-  auto *node2dType = PhTypeRegistry::getTypeByName("PhNode2d");
-  ASSERT_NE(node2dType, nullptr);
-  EXPECT_NE(node2dType->getMethod("createChild"), nullptr);
-  EXPECT_NE(node2dType->getMethod("createComponent"), nullptr);
-  EXPECT_NE(node2dType->getMethod("createComponentWithProperties"), nullptr);
-
-  auto *scene3dType = PhTypeRegistry::getTypeByName("PhScene3d");
-  ASSERT_NE(scene3dType, nullptr);
-  EXPECT_NE(scene3dType->getMethod("createNode"), nullptr);
-  EXPECT_NE(scene3dType->getMethod("createNodeWithComponent"), nullptr);
-  EXPECT_NE(scene3dType->getMethod("createNodeWithComponentProperties"),
-            nullptr);
-  auto *node3dType = PhTypeRegistry::getTypeByName("PhNode3d");
-  ASSERT_NE(node3dType, nullptr);
-  EXPECT_NE(node3dType->getMethod("createChild"), nullptr);
-  EXPECT_NE(node3dType->getMethod("createComponent"), nullptr);
-  EXPECT_NE(node3dType->getMethod("createComponentWithProperties"), nullptr);
-}
-
-TEST_F(PhScriptNodeTest, SceneComponentCatalogsDescribeConstructibleTypes) {
-  PhScene2d scene2d;
-  auto names2d = scene2d.getComponentTypeNames();
-  EXPECT_NE(std::find(names2d.begin(), names2d.end(), "PhScriptComponent2d"),
-            names2d.end());
-  EXPECT_TRUE(std::is_sorted(names2d.begin(), names2d.end()));
-  auto script2d = scene2d.describeComponentType("PhScriptComponent2d");
-  EXPECT_EQ(script2d.at("typeName").toString(), "PhScriptComponent2d");
-  EXPECT_EQ(script2d.at("displayName").toString(), "Script");
-  EXPECT_EQ(script2d.at("category").toString(), "2D");
-  EXPECT_TRUE(script2d.at("constructible").toBool());
-  auto properties2d = script2d.at("properties").getAs<std::vector<PhVariant>>();
-  ASSERT_TRUE(properties2d);
-  EXPECT_FALSE(properties2d->empty());
-  EXPECT_TRUE(scene2d.describeComponentType("__missing_component__").empty());
-  EXPECT_FALSE(scene2d.getComponentTypeCatalog().empty());
-
-  PhScene3d scene3d;
-  auto names3d = scene3d.getComponentTypeNames();
-  EXPECT_NE(std::find(names3d.begin(), names3d.end(), "PhScriptComponent3d"),
-            names3d.end());
-  EXPECT_TRUE(std::is_sorted(names3d.begin(), names3d.end()));
-  auto script3d = scene3d.describeComponentType("PhScriptComponent3d");
-  EXPECT_EQ(script3d.at("typeName").toString(), "PhScriptComponent3d");
-  EXPECT_EQ(script3d.at("displayName").toString(), "Script");
-  EXPECT_EQ(script3d.at("category").toString(), "3D");
-  EXPECT_TRUE(script3d.at("constructible").toBool());
-  auto properties3d = script3d.at("properties").getAs<std::vector<PhVariant>>();
-  ASSERT_TRUE(properties3d);
-  EXPECT_FALSE(properties3d->empty());
-  EXPECT_TRUE(scene3d.describeComponentType("__missing_component__").empty());
-  EXPECT_FALSE(scene3d.getComponentTypeCatalog().empty());
-
-  auto *scene2dType = PhTypeRegistry::getTypeByName("PhScene2d");
-  ASSERT_NE(scene2dType, nullptr);
-  EXPECT_NE(scene2dType->getProperty("componentTypeNames"), nullptr);
-  EXPECT_NE(scene2dType->getProperty("componentTypeCatalog"), nullptr);
-  EXPECT_NE(scene2dType->getMethod("describeComponentType"), nullptr);
-
-  auto *scene3dType = PhTypeRegistry::getTypeByName("PhScene3d");
-  ASSERT_NE(scene3dType, nullptr);
-  EXPECT_NE(scene3dType->getProperty("componentTypeNames"), nullptr);
-  EXPECT_NE(scene3dType->getProperty("componentTypeCatalog"), nullptr);
-  EXPECT_NE(scene3dType->getMethod("describeComponentType"), nullptr);
-}
-
 TEST_F(PhScriptNodeTest, GraphSceneArchiveHelpersRoundTripDynamicGraph) {
   PhGraphScene scene;
   auto *source = scene.createNode("PhGraphNode");
@@ -902,71 +721,6 @@ TEST_F(PhScriptNodeTest, ScriptResourceRoundTripsThroughGraphArchive) {
             "script-node-resource");
 }
 
-TEST_F(PhScriptNodeTest, ScriptComponent3dRunsOnStart) {
-  PhScriptComponent3d component;
-  component.setLanguage(language->getName());
-  component.setScript("component-start");
-
-  component.start();
-
-  EXPECT_TRUE(component.lastSuccess());
-  EXPECT_EQ(component.lastOutput(), "ran: component-start");
-
-  component.stop();
-}
-
-TEST_F(PhScriptNodeTest, ScriptComponent2dCanRunOnUpdateFromResource) {
-  auto resource = std::make_shared<PhScriptResource>();
-  resource->setLanguage(language->getName());
-  resource->setCode("component-update");
-
-  PhScriptComponent2d component;
-  component.setRunOnStart(false);
-  component.setRunOnUpdate(true);
-  component.setScriptResource(PhSharedRef<PhScriptResource>(resource));
-
-  component.start();
-  EXPECT_FALSE(component.lastSuccess());
-
-  component.update(0.016);
-
-  EXPECT_TRUE(component.lastSuccess());
-  EXPECT_EQ(component.lastOutput(), "ran: component-update");
-
-  component.stop();
-}
-
-TEST_F(PhScriptNodeTest, ScriptComponent2dPassesDeltaTimeContext) {
-  PhScriptComponent2d component;
-  component.setRunOnStart(false);
-  component.setRunOnUpdate(true);
-  component.setLanguage(language->getName());
-  component.setScript("delta");
-
-  component.start();
-  component.update(0.25);
-
-  EXPECT_TRUE(component.lastSuccess());
-  EXPECT_EQ(component.lastOutput(), "delta: 0.250000");
-  EXPECT_EQ(language->lastContext.value("componentType").toString(),
-            "PhScriptComponent2d");
-
-  component.stop();
-}
-
-TEST_F(PhScriptNodeTest, ScriptComponentManualExecuteReportsFailure) {
-  PhScriptComponent3d component;
-  component.setRunOnStart(false);
-  component.setLanguage(language->getName());
-  component.setScript("fail");
-
-  EXPECT_FALSE(component.execute());
-  EXPECT_FALSE(component.lastSuccess());
-  EXPECT_EQ(component.lastOutput(), "before failure");
-  EXPECT_EQ(component.lastError(), "error stream");
-  EXPECT_EQ(component.lastDiagnostic(), "requested failure");
-}
-
 TEST(PhScriptNode, RegistersForGraphCatalog) {
   auto *type = PhTypeRegistry::getTypeByName("PhScriptNode");
   ASSERT_NE(type, nullptr);
@@ -1009,14 +763,4 @@ TEST(PhScriptNode, RegistersForGraphCatalog) {
   EXPECT_NE(portType->getProperty("revision"), nullptr);
   EXPECT_NE(portType->getMethod("isInput"), nullptr);
   EXPECT_NE(portType->getMethod("isOutput"), nullptr);
-
-  auto *component3dType = PhTypeRegistry::getTypeByName("PhScriptComponent3d");
-  ASSERT_NE(component3dType, nullptr);
-  EXPECT_NE(component3dType->getProperty("scriptResource"), nullptr);
-  EXPECT_NE(component3dType->getProperty("lastValue"), nullptr);
-
-  auto *component2dType = PhTypeRegistry::getTypeByName("PhScriptComponent2d");
-  ASSERT_NE(component2dType, nullptr);
-  EXPECT_NE(component2dType->getProperty("runOnUpdate"), nullptr);
-  EXPECT_NE(component2dType->getProperty("lastValue"), nullptr);
 }

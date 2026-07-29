@@ -32,6 +32,4 @@ public:
   PhScriptCompletionResult
   completeWithContext(const std::string &code, int64_t cursor,
                       const PhScriptContext &context) override;
-  void executeString(const std::string &code) override;
-  void executeFile(const std::string &path) override;
 };
