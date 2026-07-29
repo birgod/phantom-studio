@@ -9,11 +9,14 @@
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
 #include <PhScriptType.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
 #include <PhTextResource.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
@@ -2352,4 +2355,70 @@ class Importer(PhComponent2d):
   PhScriptType::undefine("Importer");
   PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
+}
+
+// Hot reload with the real interpreter: the file changes, the class is
+// recompiled, and the object keeps the value the user had set on it.
+TEST_F(PhantomPythonTest, EditingAScriptFileReloadsItsObjects) {
+  auto *resourceServer =
+      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resourceServer, nullptr);
+
+  const auto path =
+      std::filesystem::temp_directory_path() / "phantom-python-reload.py";
+  const auto write = [&path](const char *code) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file << code;
+  };
+
+  write(R"PY(
+from PhEngine import PhComponent2d
+
+class Reloadable(PhComponent2d):
+    speed = 1.0
+)PY");
+
+  auto script = resourceServer->create<PhScriptResource>("python-reload");
+  ASSERT_TRUE(script);
+  // loadSource is the reading path; setSourcePath alone only records where the
+  // text will come from.
+  ASSERT_TRUE(script->loadSource(PhFilePath::toUtf8(path)));
+  ASSERT_EQ(script->language(), "python");
+  ASSERT_FALSE(script->text().empty());
+
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  EXPECT_EQ(component.getTypeName(), "Reloadable");
+  ASSERT_TRUE(component.setProperty("speed", 12.0));
+
+  write(R"PY(
+from PhEngine import PhComponent2d
+
+class Reloadable(PhComponent2d):
+    speed = 1.0
+    radius = 3.0
+)PY");
+  std::filesystem::last_write_time(
+      path, std::filesystem::file_time_type::clock::now() +
+                std::chrono::seconds(2));
+
+  size_t reloaded = 0;
+  for (int i = 0; i < 50 && reloaded == 0; ++i) {
+    scriptingServer->pollWatchedFiles();
+    reloaded = scriptingServer->processReloads();
+    if (reloaded == 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  ASSERT_EQ(reloaded, 1u);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Reloadable");
+  ASSERT_NE(type, nullptr);
+  EXPECT_NE(type->getProperty("radius"), nullptr);
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.0);
+
+  PhScriptType::undefine("Reloadable");
+  resourceServer->destroy("python-reload");
+  std::filesystem::remove(path);
 }

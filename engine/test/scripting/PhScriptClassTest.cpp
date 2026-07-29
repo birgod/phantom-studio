@@ -1,6 +1,8 @@
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhDropServer.hpp>
+#include <PhFilePath.hpp>
+#include <PhFileWatcher.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
 #include <PhEngine.hpp>
@@ -18,7 +20,11 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <thread>
 #include <map>
 #include <memory>
 #include <string>
@@ -489,4 +495,156 @@ TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
 
   PhScriptType::undefine("Mover");
   resources->destroy("drop-2d-class");
+}
+
+// ============================================================================
+// Hot reload: editing a script's file rebuilds its objects in place, keeping
+// their exported values, and a broken edit changes nothing but the diagnostic.
+// ============================================================================
+
+namespace {
+
+std::filesystem::path writeScriptFile(const std::string &name,
+                                      const std::string &code) {
+  const auto path = std::filesystem::temp_directory_path() / name;
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file << code;
+  return path;
+}
+
+} // namespace
+
+// An asset-backed component is the real hot-reload path: the module is the
+// asset's, and loading it puts the file under the watcher.
+TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
+  const auto path = writeScriptFile("phantom-reload-spinner.fake", kSpinner);
+
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("reload-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setSourcePath(PhFilePath::toUtf8(path));
+  script->setText(kSpinner);
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  ASSERT_TRUE(component.setProperty("speed", 55.0));
+
+  const std::string assetModule = "asset:" + script->getId();
+
+  // A different definition lands on disk.
+  writeScriptFile("phantom-reload-spinner.fake",
+                  "class Spinner : PhComponent3d\n"
+                  "prop speed 90\n"
+                  "prop radius 4\n");
+  server->queueReload(assetModule);
+
+  EXPECT_EQ(server->processReloads(), 1u);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(type, nullptr);
+  EXPECT_NE(type->getProperty("radius"), nullptr);
+  // The value the user had set survives the class being recompiled.
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 55.0);
+
+  resources->destroy("reload-spinner");
+  std::filesystem::remove(path);
+}
+
+TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
+  const auto path = writeScriptFile("phantom-watched-spinner.fake", kSpinner);
+
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("watched-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setSourcePath(PhFilePath::toUtf8(path));
+  script->setText(kSpinner);
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  // Editing the file is enough: nothing had to ask for the watch.
+  writeScriptFile("phantom-watched-spinner.fake",
+                  "class Spinner : PhComponent3d\nprop speed 1\n");
+  std::filesystem::last_write_time(
+      path, std::filesystem::file_time_type::clock::now() +
+                std::chrono::seconds(2));
+
+  size_t reloaded = 0;
+  for (int i = 0; i < 50 && reloaded == 0; ++i) {
+    server->pollWatchedFiles();
+    reloaded = server->processReloads();
+    if (reloaded == 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  EXPECT_EQ(reloaded, 1u);
+
+  resources->destroy("watched-spinner");
+  std::filesystem::remove(path);
+}
+
+TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
+  const auto path = writeScriptFile("phantom-reload-broken.fake", kSpinner);
+
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("reload-broken");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setSourcePath(PhFilePath::toUtf8(path));
+  script->setText(kSpinner);
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript());
+  ASSERT_TRUE(component.setProperty("speed", 77.0));
+
+  writeScriptFile("phantom-reload-broken.fake", "error\n");
+  server->queueReload("asset:" + script->getId());
+
+  // Nothing was reloaded, and nothing was lost.
+  EXPECT_EQ(server->processReloads(), 0u);
+  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_EQ(component.getTypeName(), "Spinner");
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 77.0);
+
+  resources->destroy("reload-broken");
+  std::filesystem::remove(path);
+}
+
+TEST_F(PhScriptClassTest, TheWatcherReportsAnEditedFile) {
+  const auto path = writeScriptFile("phantom-watch-target.fake", "first");
+
+  PhFileWatcher watcher;
+  ASSERT_TRUE(watcher.watch(PhFilePath::toUtf8(path)));
+  EXPECT_EQ(watcher.watchCount(), 1u);
+  // Starting to watch is not a change.
+  EXPECT_TRUE(watcher.poll().empty());
+
+  // The timestamp is what the watcher compares, and its resolution is coarse
+  // enough that a rewrite in the same instant would look identical.
+  std::filesystem::last_write_time(
+      path, std::filesystem::file_time_type::clock::now() +
+                std::chrono::seconds(2));
+
+  std::vector<PhFileEvent> events;
+  for (int i = 0; i < 50 && events.empty(); ++i) {
+    events = watcher.poll();
+    if (events.empty())
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events.front().path, PhFilePath::toUtf8(path));
+  EXPECT_EQ(events.front().change, PhFileChange::Modified);
+
+  std::filesystem::remove(path);
 }

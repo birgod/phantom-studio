@@ -5,6 +5,9 @@
 #include "PhReflection.hpp"
 #include "PhScriptDomain.hpp"
 #include "PhScriptInstance.hpp"
+#include "PhFile.hpp"
+#include "PhLog.hpp"
+#include "PhScriptHost.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptType.hpp"
 #include "PhScriptingLanguage.hpp"
@@ -13,7 +16,9 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 std::string normalizeExtension(std::string extension) {
@@ -35,6 +40,12 @@ struct PhScriptingServer::Impl {
   std::unordered_map<std::string, std::shared_ptr<PhScriptDomain>> domains;
   // Which language owns a module, so unloading needs only the module id.
   std::unordered_map<std::string, std::string> moduleLanguages;
+  // Where each module came from, to map a file event back to a module.
+  std::unordered_map<std::string, std::string> modulePaths;
+  PhFileWatcher watcher;
+  std::mutex reloadMutex;
+  std::unordered_set<std::string> pendingReloads;
+  size_t reloadedModuleCount = 0;
   bool initialized = false;
 
   std::string getLanguageForExtension(const std::string &extension) const;
@@ -268,6 +279,10 @@ PhScriptingServer::loadModule(const std::string &languageName,
     PhScriptType::define(cls);
 
   _impl->moduleLanguages[result.moduleId] = languageName;
+  if (!source.path.empty()) {
+    _impl->modulePaths[result.moduleId] = source.path;
+    watchScriptFile(source.path);
+  }
   return result;
 }
 
@@ -300,6 +315,117 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
   return result.success ? result.classes : std::vector<PhScriptClass>{};
 }
 
+void PhScriptingServer::watchScriptFile(const std::string &path) {
+  if (!path.empty())
+    _impl->watcher.watch(path);
+}
+
+void PhScriptingServer::queueReload(const std::string &moduleId) {
+  if (moduleId.empty())
+    return;
+  std::lock_guard lock(_impl->reloadMutex);
+  _impl->pendingReloads.insert(moduleId);
+}
+
+void PhScriptingServer::pollWatchedFiles() {
+  for (const PhFileEvent &event : _impl->watcher.poll()) {
+    if (event.change == PhFileChange::Removed)
+      continue; // a save that replaces the file reports Created right after
+    for (const auto &[moduleId, path] : _impl->modulePaths)
+      if (path == event.path)
+        queueReload(moduleId);
+  }
+}
+
+std::vector<std::string> PhScriptingServer::reloadQueuedModules() {
+  std::unordered_set<std::string> queued;
+  {
+    std::lock_guard lock(_impl->reloadMutex);
+    queued.swap(_impl->pendingReloads);
+  }
+
+  std::unordered_set<std::string> changed;
+  for (const std::string &moduleId : queued) {
+    auto languageIt = _impl->moduleLanguages.find(moduleId);
+    auto pathIt = _impl->modulePaths.find(moduleId);
+    if (languageIt == _impl->moduleLanguages.end() ||
+        pathIt == _impl->modulePaths.end())
+      continue;
+
+    // An asset-backed module has a resource in front of it holding the text.
+    // Refreshing that first matters: attaching a host re-reads the resource,
+    // so a stale copy there would undo the reload the moment anything
+    // re-attached.
+    std::shared_ptr<PhScriptResource> script;
+    if (moduleId.starts_with("asset:")) {
+      if (auto *resources =
+              PhEngine::getInstance().getSubsystem<PhResourceServer>()) {
+        script = std::dynamic_pointer_cast<PhScriptResource>(
+            resources->getById(moduleId.substr(6)));
+        if (script)
+          script->reload();
+      }
+    }
+
+    PhScriptModuleSource source;
+    source.id = moduleId;
+    source.path = pathIt->second;
+    if (script) {
+      source.code = script->text();
+    } else {
+      PhFile file(pathIt->second);
+      if (!file.open(PhFile::ReadOnly | PhFile::Text))
+        continue;
+      source.code = file.readAll();
+    }
+
+    // The classes this module owned before recompiling: their objects have to
+    // be rebuilt too, even for a class the new source dropped.
+    const auto previous = PhScriptType::classesOfModule(moduleId);
+
+    const PhScriptModuleResult result = loadModule(languageIt->second, source);
+    if (!result.success) {
+      PH_LOG_ERROR("Script reload failed for {}: {}", moduleId,
+                   result.diagnostic);
+      continue;
+    }
+
+    changed.insert(previous.begin(), previous.end());
+    for (const PhScriptClass &cls : result.classes)
+      changed.insert(cls.name);
+    ++_impl->reloadedModuleCount;
+  }
+
+  return {changed.begin(), changed.end()};
+}
+
+size_t PhScriptingServer::rebuildHosts(
+    const std::vector<std::string> &classNames,
+    const std::function<bool(PhScriptHost *)> &accept) {
+  if (classNames.empty())
+    return 0;
+  const std::unordered_set<std::string> names(classNames.begin(),
+                                              classNames.end());
+
+  size_t rebuilt = 0;
+  for (PhScriptHost *host : PhScriptHost::liveHosts()) {
+    if (!host || !names.contains(host->scriptClassName()))
+      continue;
+    if (accept && !accept(host))
+      continue;
+    if (host->reattachScript())
+      ++rebuilt;
+  }
+  return rebuilt;
+}
+
+size_t PhScriptingServer::processReloads() {
+  _impl->reloadedModuleCount = 0;
+  const std::vector<std::string> changed = reloadQueuedModules();
+  rebuildHosts(changed, {});
+  return _impl->reloadedModuleCount;
+}
+
 PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
                                                PhObject *host) {
   PhScriptAttachResult result;
@@ -323,6 +449,11 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
   PhScriptModuleSource moduleSource;
   moduleSource.id = moduleId;
   moduleSource.code = source.sourceCode();
+  // An asset-backed script has a file behind it: passing the path is what puts
+  // it under the file watcher, so editing it outside the editor reloads.
+  if (source.mode == PhScriptSourceMode::Asset)
+    if (const auto *asset = source.asset.get())
+      moduleSource.path = asset->sourcePath();
 
   const PhScriptModuleResult loaded = loadModule(languageName, moduleSource);
   if (!loaded.success) {

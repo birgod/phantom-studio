@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class PhObject;
 class PhScriptInstance;
@@ -65,6 +66,15 @@ public:
   // Swap in a freshly built instance, carrying exported state across. This is
   // the hot-reload path; it keeps the host and its place in the scene.
   bool reattachScript();
+
+  // The object this host is part of. Public so a caller can place it -- which
+  // scene owns it, and therefore which thread may rebuild it.
+  PhObject *scriptOwnerObject() { return scriptOwner(); }
+
+  // Every live host, so a reload can find the objects it has to rebuild.
+  // Registration happens in the constructor: a host is discoverable from the
+  // moment it exists, whether or not it ever gets a script.
+  static std::vector<PhScriptHost *> liveHosts();
 
 protected:
   // Forward a lifecycle hook. Absent methods are not an error.

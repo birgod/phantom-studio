@@ -47,6 +47,8 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhScriptHost.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhVector.hpp>
@@ -727,6 +729,14 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *sequencerDock =
       createPanelDock("Sequencer", "qrc:/src/timeline/SequencerPanel.qml",
                       {{"sequencerModel", _sequencerModel}});
+
+  // Script files edited outside the editor. A second is well under the
+  // "did it take?" threshold and costs a stat per watched file.
+  auto *scriptReloadTimer = new QTimer(this);
+  scriptReloadTimer->setInterval(1000);
+  connect(scriptReloadTimer, &QTimer::timeout, this,
+          &PhMainWindow::pollScriptReloads);
+  scriptReloadTimer->start();
 
   _agentModel = new PhAgentModel(this);
   auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
@@ -1919,6 +1929,42 @@ std::vector<std::string> PhMainWindow::sceneTabOrder() const {
 void PhMainWindow::noteSceneOpened(const QString &assetPath) {
   if (!_sceneOpenOrder.contains(assetPath))
     _sceneOpenOrder.push_back(assetPath);
+}
+
+// Externally edited scripts, applied on a clean stack. Compiling happens here
+// on the GUI thread (the language domain guards itself); rebuilding the objects
+// is marshalled into each scene's runtime, because a script instance may only
+// be touched on the thread that owns its object.
+void PhMainWindow::pollScriptReloads() {
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scripting)
+    return;
+
+  scripting->pollWatchedFiles();
+  const std::vector<std::string> changed = scripting->reloadQueuedModules();
+  if (changed.empty())
+    return;
+
+  for (const auto &[assetPath, entry] : _sceneEntries) {
+    auto runtime = ss ? ss->getRuntimeForSceneId(entry.sceneId) : nullptr;
+    if (!runtime)
+      continue;
+    runtime->runTaskSync([scripting, &changed](PhScene &scene) {
+      scripting->rebuildHosts(changed, [&scene](PhScriptHost *host) {
+        // Only the objects this scene owns: everyone else's belong to another
+        // runtime thread.
+        PhObject *owner = host ? host->scriptOwnerObject() : nullptr;
+        return owner && scene.findObjectByIdString(owner->getId()) == owner;
+      });
+    });
+  }
+
+  // The type behind the selection may have gained or lost properties.
+  if (_propertyModel)
+    _propertyModel->refreshSelection();
+  if (_outlinerModel)
+    _outlinerModel->refresh();
 }
 
 void PhMainWindow::schedulePersist() {

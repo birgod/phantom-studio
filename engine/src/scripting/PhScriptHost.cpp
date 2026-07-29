@@ -5,6 +5,18 @@
 #include "PhScriptType.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhTypeInfo.hpp"
+#include <mutex>
+#include <unordered_set>
+
+namespace {
+
+// Live hosts, for the reload path. A set rather than a scan of the scenes: a
+// host can also live outside a scene (a preview, a test), and the reload has to
+// reach those too.
+std::mutex g_hostsMutex;
+std::unordered_set<PhScriptHost *> g_hosts;
+
+} // namespace
 
 struct PhScriptHost::Impl {
   PhScriptSource source;
@@ -14,9 +26,20 @@ struct PhScriptHost::Impl {
   std::string diagnostic;
 };
 
-PhScriptHost::PhScriptHost() : _impl(std::make_unique<Impl>()) {}
+PhScriptHost::PhScriptHost() : _impl(std::make_unique<Impl>()) {
+  std::lock_guard lock(g_hostsMutex);
+  g_hosts.insert(this);
+}
 
-PhScriptHost::~PhScriptHost() = default;
+PhScriptHost::~PhScriptHost() {
+  std::lock_guard lock(g_hostsMutex);
+  g_hosts.erase(this);
+}
+
+std::vector<PhScriptHost *> PhScriptHost::liveHosts() {
+  std::lock_guard lock(g_hostsMutex);
+  return {g_hosts.begin(), g_hosts.end()};
+}
 
 const PhScriptSource &PhScriptHost::scriptSource() const {
   return _impl->source;

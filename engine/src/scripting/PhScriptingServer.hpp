@@ -2,15 +2,18 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhFileWatcher.hpp"
 #include "PhScriptDomain.hpp"
 #include "PhScriptSource.hpp"
 #include "PhScriptTypes.hpp"
 #include "PhSubsystem.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 class PhScriptDomain;
+class PhScriptHost;
 class PhScriptInstance;
 class PhScriptingLanguage;
 class PhTypeInfo;
@@ -84,6 +87,36 @@ public:
   // which is what the editor shows instead of offering a broken drop.
   std::vector<PhScriptClass>
   classesOfScript(const std::shared_ptr<PhScriptResource> &script);
+
+  // --- Hot reload ---------------------------------------------------------
+  // Watch a script's file so an external edit is noticed. Called for every
+  // module loaded from a file; harmless to repeat.
+  void watchScriptFile(const std::string &path);
+  // Queue a module for recompilation. Thread-safe, because file events arrive
+  // off the main thread; the work happens in processReloads().
+  void queueReload(const std::string &moduleId);
+
+  // Recompile queued modules and return the class names whose definition
+  // changed (including ones that disappeared with it). Live instances are NOT
+  // rebuilt here: an object may only be touched on its owning runtime thread,
+  // so that half is rebuildHosts(), called from inside each runtime.
+  //
+  // Failures are kept out of the way: a module that no longer compiles keeps
+  // its previous definition, and its objects keep running.
+  std::vector<std::string> reloadQueuedModules();
+
+  // Rebuild the instances of `classNames` among the hosts `accept` says are
+  // this caller's to touch. Exported values carry across.
+  size_t rebuildHosts(const std::vector<std::string> &classNames,
+                      const std::function<bool(PhScriptHost *)> &accept);
+
+  // Both halves at once, for a single-threaded caller (headless, tests).
+  // Returns how many modules were reloaded.
+  size_t processReloads();
+
+  // Drain the file watcher and queue whatever changed. Separate from
+  // processReloads() so a caller can poll often and reload rarely.
+  void pollWatchedFiles();
 
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
