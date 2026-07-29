@@ -13,6 +13,10 @@
 #include <PhPreviewServer.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhScriptClass.hpp>
+#include <PhScriptResource.hpp>
+#include <PhScriptingServer.hpp>
+#include <PhTypeChain.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -625,6 +629,9 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
+        if (PhTypeChain::derivesFrom(asset->typeName, "PhScriptResource"))
+          buildScriptClassChildren(child.get(),
+                                   fi.absoluteFilePath().toStdString());
         // A container browses as a folder of its published subresources.
         if (PhAssetTypes::describe(asset->typeName).isContainer) {
           child->isDirectory = true;
@@ -660,6 +667,39 @@ bool PhAssetBrowserModel::pruneForSearch(AssetNode *node) {
       it = ch.erase(it);
   }
   return selfMatch || !ch.empty();
+}
+
+void PhAssetBrowserModel::buildScriptClassChildren(
+    AssetNode *assetNode, const std::string &assetPath) {
+  if (!assetNode || !_as)
+    return;
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting)
+    return;
+
+  auto script =
+      std::dynamic_pointer_cast<PhScriptResource>(_as->openAsset(assetPath));
+  if (!script)
+    return;
+
+  for (const PhScriptClass &cls : scripting->classesOfScript(script)) {
+    auto item = std::make_unique<AssetNode>();
+    item->name = QString::fromStdString(cls.name);
+    // Same "<asset>#<fragment>" shape the container subresources use, so drag
+    // and drop needs nothing new to carry a class.
+    item->absolutePath = QString::fromStdString(
+        PhSubAsset::makeId(assetNode->absolutePath.toStdString(),
+                           "class:" + cls.name));
+    item->isVirtual = true;
+    item->typeName = assetNode->typeName;
+    item->assetType = displayCategory(item->typeName);
+    item->isLoaded = true;
+    item->parent = assetNode;
+    styleNode(*item);
+    // The class, not the file: a distinct icon keeps the two apart in the tree.
+    item->icon = QStringLiteral("code");
+    assetNode->children.push_back(std::move(item));
+  }
 }
 
 void PhAssetBrowserModel::buildSceneContainerChildren(

@@ -10,7 +10,11 @@
 #include <PhComponent3d.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhDisplay.hpp>
+#include <PhAddComponentCommand.hpp>
 #include <PhDropServer.hpp>
+#include <PhScriptClass.hpp>
+#include <PhScriptResource.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
@@ -729,6 +733,82 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
   return indexFromObjectId(insertedId);
 }
 
+// Attach a script class to an existing node. Which class is the engine's
+// decision (PhDropServer); an ambiguous script comes back empty and is asked
+// about here rather than guessed at.
+bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
+                                         const std::string &nodeId,
+                                         PhScene::SceneType sceneType,
+                                         const PhDropPayload &payload,
+                                         const PhDragItem &item) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!drops || !scripting)
+    return false;
+
+  const bool is2d = sceneType == PhScene::SceneType::Scene2D;
+  const PhDropTarget target =
+      is2d ? PhDropTarget::Component2d : PhDropTarget::Component3d;
+
+  PhDropSlot slot;
+  // A dragged class row already names one ("class:Spinner").
+  const std::string fragment = item.fragment.toStdString();
+  if (fragment.starts_with("class:"))
+    slot.scriptClassName = fragment.substr(6);
+
+  PhDropOutcome outcome = drops->resolve(target, payload, slot);
+  if (!outcome.component3d && !outcome.component2d) {
+    // Ambiguous: the script defines several classes and none was named. Ask,
+    // then resolve again with the answer.
+    auto script = std::dynamic_pointer_cast<PhScriptResource>(
+        drops->resolveResource(payload));
+    const auto classes = scripting->classesOfScript(script);
+    if (classes.size() < 2)
+      return false;
+
+    auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
+    QMenu menu(parentWidget);
+    for (const PhScriptClass &cls : classes)
+      menu.addAction(QString::fromStdString(cls.name));
+    QAction *chosen = menu.exec(QCursor::pos());
+    if (!chosen)
+      return false;
+
+    slot.scriptClassName = chosen->text().toStdString();
+    outcome = drops->resolve(target, payload, slot);
+    if (!outcome.component3d && !outcome.component2d)
+      return false;
+  }
+
+  const bool synchronized = runSceneTaskSync(
+      sceneId, [this, nodeId, is2d, &outcome](PhScene &taskScene) {
+        if (is2d) {
+          auto *node = findSceneNodeById<PhNode2d>(taskScene, nodeId);
+          if (!node || !outcome.component2d)
+            return;
+          if (_cs)
+            _cs->execute(std::make_unique<PhAddComponentCommand<PhNode2d>>(
+                node, outcome.component2d));
+          else
+            node->addComponent(outcome.component2d);
+        } else {
+          auto *node = findSceneNodeById<PhNode3d>(taskScene, nodeId);
+          if (!node || !outcome.component3d)
+            return;
+          if (_cs)
+            _cs->execute(std::make_unique<PhAddComponentCommand<PhNode3d>>(
+                node, outcome.component3d));
+          else
+            node->addComponent(outcome.component3d);
+        }
+      });
+
+  if (!synchronized)
+    return false;
+  refresh();
+  return true;
+}
+
 // Drop an asset (or object) onto the active scene's root. PhDropServer decides
 // what the payload becomes (container/mesh/prefab → 3D node, texture → 2D
 // sprite, …); this just picks the target by scene kind and commits the node.
@@ -762,6 +842,18 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
     // Nothing generic becomes a graph node yet; a plugin registers a factory
     // through PhDropServer::registerGraph. Rejected explicitly instead of
     // silently falling through to the 3D path.
+    return {};
+  }
+
+  // Dropped ON a node (rather than on the scene row) and the payload is a
+  // script: the class becomes a component of that node instead of a new node.
+  if (!parentId.empty() &&
+      drops->canAccept(*sceneType == PhScene::SceneType::Scene2D
+                           ? PhDropTarget::Component2d
+                           : PhDropTarget::Component3d,
+                       payload)) {
+    if (addScriptComponent(sceneId, parentId, *sceneType, payload, item))
+      return indexFromObjectId(QString::fromStdString(parentId));
     return {};
   }
 

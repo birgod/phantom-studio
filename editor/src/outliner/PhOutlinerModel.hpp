@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhSelectionModel.hpp"
+#include <PhScene.hpp>
 #include <QAbstractItemModel>
 #include <QObject>
 #include <QSet>
@@ -26,6 +27,9 @@ struct PhSceneObjectDirectory;
 struct PhSceneObjectDirectoryEntry;
 class PhSceneRuntime;
 class PhSceneServer;
+
+struct PhDropPayload;
+struct PhDragItem;
 
 class PhOutlinerModel : public QAbstractItemModel {
   Q_OBJECT
@@ -116,6 +120,12 @@ public:
   // onto `parentIndex`; PhDropServer decides what it becomes. A node row
   // parents the result under that node, a scene row under that scene's root.
   // The target is required: dropping "onto the outliner" is not a thing.
+  // Attach a script class to an existing node (the component drop path).
+  // Asks which class when the script defines several.
+  bool addScriptComponent(const std::string &sceneId, const std::string &nodeId,
+                          PhScene::SceneType sceneType,
+                          const PhDropPayload &payload, const PhDragItem &item);
+
   Q_INVOKABLE QModelIndex dropItem(const QString &descriptor,
                                    const QModelIndex &parentIndex);
   // Whether such a drop would produce anything, for drop-target feedback.

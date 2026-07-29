@@ -79,6 +79,12 @@ public:
   resolveScriptModule(const std::string &languageName,
                       const std::string &importName);
 
+  // The classes a script asset defines, loading its module if needed. Empty
+  // when the script does not compile or defines nothing the engine can host --
+  // which is what the editor shows instead of offering a broken drop.
+  std::vector<PhScriptClass>
+  classesOfScript(const std::shared_ptr<PhScriptResource> &script);
+
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
   std::string getLanguageForPath(const std::string &path) const;

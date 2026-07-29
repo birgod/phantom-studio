@@ -20,6 +20,10 @@
 #include "PhResourceServer.hpp"
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhScriptComponent2d.hpp"
+#include "PhScriptComponent3d.hpp"
+#include "PhScriptResource.hpp"
+#include "PhScriptingServer.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSpriteComponent2d.hpp"
 #include "PhTextureResource.hpp"
@@ -170,6 +174,26 @@ loadContainer(PhDropServer &self, const std::string &assetPath) {
   return container;
 }
 
+// Which class of a dropped script to attach: the slot's choice, or the only
+// one the script defines. Several classes with no choice made is a rejection --
+// the editor is expected to ask first.
+std::string scriptClassToAttach(const std::shared_ptr<PhScriptResource> &script,
+                                const PhDropSlot &slot) {
+  if (!slot.scriptClassName.empty())
+    return slot.scriptClassName;
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting)
+    return {};
+  const auto classes = scripting->classesOfScript(script);
+  return classes.size() == 1 ? classes.front().name : std::string();
+}
+
+std::shared_ptr<PhScriptResource>
+scriptFromPayload(PhDropServer &server, const PhDropPayload &payload) {
+  return std::dynamic_pointer_cast<PhScriptResource>(
+      server.resolveResource(payload));
+}
+
 } // namespace
 
 PhDropOutcome PhDropServer::resolve(PhDropTarget target,
@@ -196,6 +220,31 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   case PhDropTarget::SceneGraph: {
     if (const auto *factory = _impl->factoriesGraph.find(payload.typeName))
       outcome.graphNode = (*factory)(payload, *this);
+    return outcome;
+  }
+
+  case PhDropTarget::Component3d:
+  case PhDropTarget::Component2d: {
+    auto script = scriptFromPayload(*this, payload);
+    if (!script)
+      return outcome;
+    const std::string className = scriptClassToAttach(script, slot);
+    if (className.empty())
+      return outcome;
+
+    if (target == PhDropTarget::Component3d) {
+      auto component = std::make_shared<PhScriptComponent3d>();
+      component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
+      component->setScriptClass(className);
+      component->setName(className);
+      outcome.component3d = std::move(component);
+    } else {
+      auto component = std::make_shared<PhScriptComponent2d>();
+      component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
+      component->setScriptClass(className);
+      component->setName(className);
+      outcome.component2d = std::move(component);
+    }
     return outcome;
   }
 
@@ -320,6 +369,12 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
 
   case PhDropTarget::SceneGraph:
     return _impl->factoriesGraph.find(payload.typeName) != nullptr;
+
+  case PhDropTarget::Component3d:
+  case PhDropTarget::Component2d:
+    // Answered from the declared type alone: compiling the script to count its
+    // classes is resolve()'s job, not the hover feedback's.
+    return PhTypeChain::derivesFrom(payload.typeName, "PhScriptResource");
 
   case PhDropTarget::Scene2d:
     return endsWith(payload.path, ".prefab") ||

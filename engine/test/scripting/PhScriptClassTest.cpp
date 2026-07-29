@@ -1,4 +1,8 @@
+#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhDropServer.hpp>
+#include <PhResourceServer.hpp>
+#include <PhScriptResource.hpp>
 #include <PhEngine.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
@@ -392,4 +396,97 @@ TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
   component.start();
   component.update(0.1);
   component.stop();
+}
+
+// ============================================================================
+// Dropping a script asset onto a node. The class becomes the component; a
+// script with several classes is rejected until one is named, which is what
+// makes the editor ask instead of guessing.
+// ============================================================================
+
+TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(drops, nullptr);
+  ASSERT_NE(resources, nullptr);
+
+  auto script = resources->create<PhScriptResource>("drop-single-class");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText(kSpinner);
+
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Object;
+  payload.typeName = "PhScriptResource";
+  payload.objectId = script->getId();
+
+  EXPECT_TRUE(drops->canAccept(PhDropTarget::Component3d, payload));
+
+  PhDropOutcome outcome = drops->resolve(PhDropTarget::Component3d, payload);
+  ASSERT_TRUE(outcome.component3d);
+  EXPECT_EQ(outcome.component3d->getName(), "Spinner");
+
+  auto *host = dynamic_cast<PhScriptComponent3d *>(outcome.component3d.get());
+  ASSERT_NE(host, nullptr);
+  EXPECT_EQ(host->scriptClass(), "Spinner");
+  EXPECT_EQ(host->scriptAsset().get(), script.get());
+
+  resources->destroy("drop-single-class");
+}
+
+TEST_F(PhScriptClassTest, DroppingAMultiClassScriptNeedsAChoice) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(drops, nullptr);
+  ASSERT_NE(resources, nullptr);
+
+  auto script = resources->create<PhScriptResource>("drop-multi-class");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText("class Spinner : PhComponent3d\n"
+                  "prop speed 90\n"
+                  "class Follower : PhComponent3d\n"
+                  "prop distance 2\n");
+
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Object;
+  payload.typeName = "PhScriptResource";
+  payload.objectId = script->getId();
+
+  // Ambiguous: nothing is produced rather than an arbitrary class.
+  PhDropOutcome ambiguous = drops->resolve(PhDropTarget::Component3d, payload);
+  EXPECT_FALSE(ambiguous.component3d);
+
+  PhDropSlot slot;
+  slot.scriptClassName = "Follower";
+  PhDropOutcome chosen =
+      drops->resolve(PhDropTarget::Component3d, payload, slot);
+  ASSERT_TRUE(chosen.component3d);
+  EXPECT_EQ(chosen.component3d->getName(), "Follower");
+
+  resources->destroy("drop-multi-class");
+}
+
+TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(drops, nullptr);
+  ASSERT_NE(resources, nullptr);
+
+  auto script = resources->create<PhScriptResource>("drop-2d-class");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText("class Mover : PhComponent2d\nprop speed 1\n");
+
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Object;
+  payload.typeName = "PhScriptResource";
+  payload.objectId = script->getId();
+
+  PhDropOutcome outcome = drops->resolve(PhDropTarget::Component2d, payload);
+  ASSERT_TRUE(outcome.component2d);
+  EXPECT_EQ(outcome.component2d->getName(), "Mover");
+
+  PhScriptType::undefine("Mover");
+  resources->destroy("drop-2d-class");
 }

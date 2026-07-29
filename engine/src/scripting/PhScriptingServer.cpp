@@ -282,6 +282,24 @@ bool PhScriptingServer::unloadModule(const std::string &languageName,
   return scriptDomain->unloadModule(moduleId);
 }
 
+std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
+    const std::shared_ptr<PhScriptResource> &script) {
+  if (!script)
+    return {};
+  if (!script->isLoaded())
+    script->load();
+  if (script->language().empty() || script->text().empty())
+    return {};
+
+  PhScriptModuleSource source;
+  source.id = "asset:" + script->getId();
+  source.code = script->text();
+  source.path = script->sourcePath();
+
+  const PhScriptModuleResult result = loadModule(script->language(), source);
+  return result.success ? result.classes : std::vector<PhScriptClass>{};
+}
+
 PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
                                                PhObject *host) {
   PhScriptAttachResult result;

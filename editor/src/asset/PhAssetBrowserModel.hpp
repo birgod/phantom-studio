@@ -255,6 +255,11 @@ private:
   void sortChildren(AssetNode *node);
   // Re-sort the whole tree in place and reset the views (no disk rescan).
   void resort();
+  // Script assets list the classes they define as children. Unlike a container
+  // asset this is NOT a directory: the script itself still opens in the editor
+  // on double-click, and the classes are there to be expanded and dragged.
+  void buildScriptClassChildren(AssetNode *assetNode,
+                                const std::string &assetPath);
   void buildSceneContainerChildren(AssetNode *assetNode,
                                    const std::string &assetId);
   // Cached-thumbnail URL when fresh; otherwise queues async generation and

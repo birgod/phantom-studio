@@ -10,6 +10,8 @@
 
 class PhNode3d;
 class PhNode2d;
+class PhComponent3d;
+class PhComponent2d;
 class PhGraphNode;
 class PhResource;
 class PhAssetServer;
@@ -37,13 +39,26 @@ struct PhDropPayload {
 // Where a payload is being dropped. Adding a destination is adding an enum
 // value plus a handler -- no new public method, which is why the graph scene
 // fits without growing the API.
-enum class PhDropTarget { Scene3d, Scene2d, SceneGraph, PropertySlot };
+// Component3d / Component2d land *on an existing node* rather than making a new
+// one: dropping a script onto a node is how a script class becomes a component.
+enum class PhDropTarget {
+  Scene3d,
+  Scene2d,
+  SceneGraph,
+  PropertySlot,
+  Component3d,
+  Component2d
+};
 
 // Destination detail. Only the fields its target uses are read.
 struct PhDropSlot {
   // PropertySlot: reflected type the slot accepts. A payload resolving to
   // something else is rejected.
   std::string acceptedTypeName;
+  // Component3d / Component2d: which class in a multi-class script to attach.
+  // Empty means the script's only class, and a drop of a script with several
+  // is rejected rather than guessed at -- the editor asks first.
+  std::string scriptClassName;
   // Scene2d: where the drop landed, in world space.
   bool hasPosition = false;
   PhVector2f position{};
@@ -57,6 +72,9 @@ struct PH_API PhDropOutcome {
   std::unique_ptr<PhNode2d> node2d;
   std::shared_ptr<PhGraphNode> graphNode;
   std::shared_ptr<PhResource> resource;
+  // Components come out shared: that is how nodes take ownership of them.
+  std::shared_ptr<PhComponent3d> component3d;
+  std::shared_ptr<PhComponent2d> component2d;
 
   PhDropOutcome() = default;
   PhDropOutcome(PhDropOutcome &&) noexcept;
@@ -64,7 +82,8 @@ struct PH_API PhDropOutcome {
   ~PhDropOutcome();
 
   explicit operator bool() const {
-    return node3d || node2d || graphNode || resource;
+    return node3d || node2d || graphNode || resource || component3d ||
+           component2d;
   }
 };
 
