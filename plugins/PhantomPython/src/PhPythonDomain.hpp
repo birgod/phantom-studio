@@ -35,4 +35,8 @@ public:
 
   PhScriptResult evaluate(const std::string &code,
                           const PhScriptContext &context) override;
+
+private:
+  // Puts the script-asset finder on sys.meta_path, once per domain.
+  void installFinder();
 };

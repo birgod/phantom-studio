@@ -1,10 +1,14 @@
 #include "PhScriptingServer.hpp"
+#include "PhAssetServer.hpp"
+#include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptDomain.hpp"
 #include "PhScriptInstance.hpp"
+#include "PhScriptResource.hpp"
 #include "PhScriptType.hpp"
 #include "PhScriptingLanguage.hpp"
+#include "PhResourceServer.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
@@ -179,8 +183,61 @@ PhScriptingServer::domain(const std::string &languageName) {
   auto created = backend->createDomain();
   if (!created)
     return nullptr;
+
+  // Imports between script assets resolve through the asset layer, which the
+  // language knows nothing about.
+  created->setModuleResolver(
+      [this, languageName](
+          const std::string &name) -> std::optional<PhScriptModuleSource> {
+        return resolveScriptModule(languageName, name);
+      });
+
   _impl->domains.emplace(languageName, created);
   return created;
+}
+
+std::optional<PhScriptModuleSource>
+PhScriptingServer::resolveScriptModule(const std::string &languageName,
+                                       const std::string &importName) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!assets || !resources || importName.empty())
+    return std::nullopt;
+
+  // "util.Shared" addresses assets/util/Shared.*, so an import path reads like
+  // the folder tree the user already sees.
+  std::string relative = importName;
+  std::ranges::replace(relative, '.', '/');
+
+  for (const auto &assetPath : assets->assetPathsOfType("PhScriptResource")) {
+    const PhAsset *asset = assets->getByPath(assetPath);
+    if (!asset)
+      continue;
+
+    const std::filesystem::path path(assetPath);
+    std::string stem = PhFilePath::toUtf8(path.stem());
+    // The asset path carries the .asset suffix; the script's own name is what
+    // an import spells.
+    if (stem.ends_with(".asset"))
+      stem.erase(stem.size() - 6);
+    if (stem != relative && !assetPath.ends_with(relative + ".asset") &&
+        !assetPath.ends_with(relative + ".py.asset"))
+      continue;
+
+    auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+        assets->openAsset(assetPath));
+    if (!resource || resource->language() != languageName)
+      continue;
+    if (!resource->isLoaded())
+      resource->load();
+
+    PhScriptModuleSource source;
+    source.id = "asset:" + resource->getId();
+    source.code = resource->text();
+    source.path = resource->sourcePath();
+    return source;
+  }
+  return std::nullopt;
 }
 
 PhScriptModuleResult

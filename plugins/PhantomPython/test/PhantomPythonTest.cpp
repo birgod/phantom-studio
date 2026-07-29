@@ -8,6 +8,7 @@
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
+#include <PhScriptType.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
 #include <PhTextResource.hpp>
@@ -2286,4 +2287,69 @@ class Walker(PhComponent2d):
   child.addComponent(component);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
   EXPECT_EQ(component->invoke("walk").toString(), "Root/Child/Hierarchy Script");
+}
+
+// A script asset importing another script asset. Neither is on sys.path: the
+// import goes through the domain's resolver, which reaches the asset server.
+TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *resourceServer =
+      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(assetServer, nullptr);
+  ASSERT_NE(resourceServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomPythonImportTest";
+  const auto assets = root / "assets";
+  const auto sharedPath = assets / "Shared.py.asset";
+  const auto userPath = assets / "Spinner.py.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+                                       PhFilePath::toUtf8(sharedPath)));
+  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+                                       PhFilePath::toUtf8(userPath)));
+
+  auto shared = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer->openAsset(PhFilePath::toUtf8(sharedPath)));
+  auto user = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer->openAsset(PhFilePath::toUtf8(userPath)));
+  ASSERT_TRUE(shared);
+  ASSERT_TRUE(user);
+
+  shared->setLanguage("python");
+  shared->setSourcePath(PhFilePath::toUtf8(assets / "Shared.py"));
+  shared->setText("def bonus(value):\n    return value + 5\n");
+
+  user->setLanguage("python");
+  user->setSourcePath(PhFilePath::toUtf8(assets / "Spinner.py"));
+  user->setText(R"PY(
+from PhEngine import PhComponent2d
+from Shared import bonus
+
+class Importer(PhComponent2d):
+    total = 0.0
+
+    def add(self, value):
+        self.total = bonus(value)
+        return self.total
+)PY");
+
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(user));
+
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  EXPECT_EQ(component.getTypeName(), "Importer");
+
+  EXPECT_DOUBLE_EQ(
+      component.invoke("add", {PhVariant(int64_t(10))}).toDouble(), 15.0);
+
+  PhScriptType::undefine("Importer");
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
 }

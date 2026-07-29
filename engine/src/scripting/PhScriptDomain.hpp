@@ -3,7 +3,9 @@
 #include "PhApi.hpp"
 #include "PhScriptClass.hpp"
 #include "PhScriptTypes.hpp"
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,9 +40,25 @@ struct PH_API PhScriptModuleResult {
 // each other; nothing crosses between domains.
 class PH_API PhScriptDomain {
 public:
+  // Resolves an import name to the script that provides it. The domain calls
+  // it when a module asks for something it has not loaded; the server supplies
+  // it, because knowing which assets exist is the asset layer's business and
+  // not a language's.
+  using ModuleResolver =
+      std::function<std::optional<PhScriptModuleSource>(const std::string &)>;
+
   virtual ~PhScriptDomain() = default;
 
   virtual const std::string &languageName() const = 0;
+
+  void setModuleResolver(ModuleResolver resolver) {
+    _moduleResolver = std::move(resolver);
+  }
+  // Null-safe: returns nothing when no resolver is installed or nothing
+  // matches, which simply means the import fails as it normally would.
+  std::optional<PhScriptModuleSource> resolveModule(const std::string &name) {
+    return _moduleResolver ? _moduleResolver(name) : std::nullopt;
+  }
 
   // Compile (or recompile) a module. Reloading is the same call with the same
   // id: a failure must leave the previously loaded module in place, so a typo
@@ -59,4 +77,7 @@ public:
   // Only meaningful when the language declares `evaluate`.
   virtual PhScriptResult evaluate(const std::string &code,
                                   const PhScriptContext &context);
+
+private:
+  ModuleResolver _moduleResolver;
 };

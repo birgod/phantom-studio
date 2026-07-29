@@ -9,6 +9,7 @@
 #include <pybind11/embed.h>
 #include <pybind11/pybind11.h>
 
+#include <filesystem>
 #include <map>
 #include <vector>
 
@@ -183,6 +184,9 @@ struct PhPythonDomain::Impl {
   std::map<std::string, Module> modules;
   // className -> the Python class object, for instantiate().
   std::map<std::string, py::object> classes;
+  // moduleId -> the name it is importable as, so unloading can retract it.
+  std::map<std::string, std::string> moduleImportNames;
+  bool finderInstalled = false;
   std::string name = "python";
 };
 
@@ -196,6 +200,16 @@ PhPythonDomain::~PhPythonDomain() {
 
 const std::string &PhPythonDomain::languageName() const { return _impl->name; }
 
+// Import name for a module, derived from where its asset lives: the folder
+// tree the user sees is the package path they type.
+static std::string importNameFor(const PhScriptModuleSource &source) {
+  if (source.path.empty())
+    return {};
+  std::filesystem::path path(source.path);
+  std::string name = path.stem().string();
+  return name;
+}
+
 PhScriptModuleResult
 PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   py::gil_scoped_acquire gil;
@@ -205,12 +219,31 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   globals["__file__"] = source.path;
   globals["__builtins__"] = py::module_::import("builtins");
 
+  // Published before executing, so a module that imports a sibling which
+  // imports it back finds a partially built module instead of looping.
+  const std::string importName = importNameFor(source);
+  installFinder();
+  py::object moduleObject;
+  if (!importName.empty()) {
+    moduleObject = py::module_::import("types").attr("ModuleType")(importName);
+    moduleObject.attr("__dict__").attr("update")(globals);
+    py::module_::import("sys").attr("modules")[py::str(importName)] =
+        moduleObject;
+  }
+
   try {
     py::exec(source.code, globals);
   } catch (const std::exception &e) {
+    if (!importName.empty())
+      py::module_::import("sys").attr("modules").attr("pop")(
+          py::str(importName), py::none());
     // The previously loaded module stays; a typo must not take a scene down.
     return PhScriptModuleResult::fail(e.what());
   }
+
+  // The executed namespace is what importers see.
+  if (moduleObject)
+    moduleObject.attr("__dict__").attr("update")(globals);
 
   std::vector<PhScriptClass> classes;
   std::map<std::string, py::object> classObjects;
@@ -239,6 +272,8 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
     _impl->classes[name] = object;
 
   _impl->modules[source.id] = Module{globals, classes};
+  if (!importName.empty())
+    _impl->moduleImportNames[source.id] = importName;
   return PhScriptModuleResult::ok(source.id, classes);
 }
 
@@ -249,8 +284,67 @@ bool PhPythonDomain::unloadModule(const std::string &moduleId) {
     return false;
   for (const PhScriptClass &cls : it->second.classes)
     _impl->classes.erase(cls.name);
+  if (auto name = _impl->moduleImportNames.find(moduleId);
+      name != _impl->moduleImportNames.end()) {
+    py::module_::import("sys").attr("modules").attr("pop")(
+        py::str(name->second), py::none());
+    _impl->moduleImportNames.erase(name);
+  }
   _impl->modules.erase(it);
   return true;
+}
+
+// An import Python cannot satisfy is offered to the resolver, which reaches the
+// project's script assets. That is what lets one script asset import another
+// without either of them being on sys.path.
+void PhPythonDomain::installFinder() {
+  if (_impl->finderInstalled)
+    return;
+  _impl->finderInstalled = true;
+
+  py::dict globals;
+  globals["phantom_load_script_module"] = py::cpp_function(
+      [this](const std::string &name) -> py::object {
+        auto source = resolveModule(name);
+        if (!source)
+          return py::none();
+        // Loading registers it in sys.modules; hand that back to the import.
+        const PhScriptModuleResult result = loadModule(*source);
+        if (!result.success) {
+          PH_LOG_ERROR("Script import '{}' failed: {}", name,
+                       result.diagnostic);
+          return py::none();
+        }
+        return py::module_::import("sys").attr("modules").attr("get")(
+            py::str(name), py::none());
+      });
+
+  py::exec(R"PY(
+import sys
+import importlib.util
+
+class _PhantomScriptLoader:
+    # The module is already built and registered by the time the loader runs;
+    # importlib just needs to be handed it.
+    def create_module(self, spec):
+        return sys.modules.get(spec.name)
+
+    def exec_module(self, module):
+        pass
+
+class _PhantomScriptFinder:
+    def find_spec(self, name, path=None, target=None):
+        if name in sys.modules:
+            return None
+        module = phantom_load_script_module(name)
+        if module is None:
+            return None
+        return importlib.util.spec_from_loader(name, _PhantomScriptLoader())
+
+if not any(type(f).__name__ == "_PhantomScriptFinder" for f in sys.meta_path):
+    sys.meta_path.insert(0, _PhantomScriptFinder())
+)PY",
+           globals);
 }
 
 std::vector<std::string> PhPythonDomain::moduleIds() const {

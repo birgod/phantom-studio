@@ -73,6 +73,12 @@ public:
   // names, bound to `host`.
   PhScriptAttachResult attach(const PhScriptSource &source, PhObject *host);
 
+  // Find the script asset an import name refers to. Installed on every domain
+  // as its module resolver; public so it can be tested on its own.
+  std::optional<PhScriptModuleSource>
+  resolveScriptModule(const std::string &languageName,
+                      const std::string &importName);
+
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
   std::string getLanguageForPath(const std::string &path) const;
