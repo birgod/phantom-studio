@@ -337,6 +337,9 @@ struct PhJoltWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     JPH::BodyID joltId;
+    int dimension = 0;
+    float collisionRadius = 0.0f;
+    float contactFriction = 0.0f;
     float fluidDampingRate = 0.0f;
     std::vector<uint32_t> elements;
     std::vector<Pin> pins;
@@ -638,33 +641,41 @@ struct PhJoltWorld::Impl {
               {b, d},
               {c, d},
           }};
-          // Tetrahedralization adds diagonals; only lattice edges are
-          // structural.
+          // Lattice edges carry stretch. Coarse grids additionally use the
+          // tetrahedralization diagonals as compliant shear constraints below.
           float shortestEdge = std::numeric_limits<float>::max();
           for (const auto &[u, v] : tetraEdges)
             shortestEdge = std::min(
                 shortestEdge, (deformable.vertices[u] - deformable.vertices[v])
                                   .cwiseProduct(scale)
                                   .norm());
-          for (const auto &[u, v] : tetraEdges)
-            if (deformable.dof != PhPhysicsDeformableDof::Vertex ||
-                deformable.equality != PhPhysicsDeformableEquality::None ||
+          for (const auto &[u, v] : tetraEdges) {
+            const float edgeLength =
                 (deformable.vertices[u] - deformable.vertices[v])
-                        .cwiseProduct(scale)
-                        .norm() <= 1.01f * shortestEdge) {
-              const float edgeCompliance =
-                  deformable.equality != PhPhysicsDeformableEquality::None
-                      ? (deformable.edgeStiffness > 0.0f
-                             ? 1.0f / deformable.edgeStiffness
-                             : 0.0f)
-                      : (young > 0.0f ? 1.0f / (young * shortestEdge)
-                                      : FLT_MAX);
-              // Dense grids use fewer solver iterations below. Tighten their
-              // edge compliance so the optimization does not make the volume
-              // visibly softer.
-              addEdge(u, v,
-                      denseVolume ? 0.2f * edgeCompliance : edgeCompliance);
+                    .cwiseProduct(scale)
+                    .norm();
+            const bool structural = edgeLength <= 1.01f * shortestEdge;
+            if (denseVolume &&
+                deformable.dof == PhPhysicsDeformableDof::Vertex &&
+                deformable.equality == PhPhysicsDeformableEquality::None &&
+                !structural)
+              continue;
+            float edgeCompliance = FLT_MAX;
+            if (deformable.equality != PhPhysicsDeformableEquality::None) {
+              edgeCompliance = deformable.edgeStiffness > 0.0f
+                                   ? 1.0f / deformable.edgeStiffness
+                                   : 0.0f;
+            } else if (young > 0.0f) {
+              edgeCompliance = 1.0f / (young * shortestEdge);
+              if (deformable.dof == PhPhysicsDeformableDof::Vertex &&
+                  !structural)
+                edgeCompliance *= 6.0f * (1.0f + poisson);
             }
+            // Tetrahedron diagonals provide the continuum shear term. Keep
+            // them more compliant than lattice stretch so a soft volume
+            // compresses instead of behaving like a rigid tetrahedral frame.
+            addEdge(u, v, denseVolume ? 0.2f * edgeCompliance : edgeCompliance);
+          }
           const PhVector3f ab =
               (deformable.vertices[b] - deformable.vertices[a])
                   .cwiseProduct(scale);
@@ -690,9 +701,10 @@ struct PhJoltWorld::Impl {
         shared->CalculateEdgeLengths();
         shared->CalculateVolumeConstraintVolumes();
       }
-      shared->mVertexRadius = std::max(
+      const float collisionRadius = std::max(
           deformable.dimension == 3 ? 0.005f : 0.0f,
           deformable.radius + deformable.contactMargin - deformable.contactGap);
+      shared->mVertexRadius = collisionRadius;
       shared->Optimize();
 
       const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
@@ -702,16 +714,22 @@ struct PhJoltWorld::Impl {
           toJolt(deformable.worldTransform.rotation()), objectLayer);
       settings.mNumIterations =
           deformable.dimension == 3 && deformable.vertices.size() >= 256 ? 6
+          : deformable.dimension == 3                                    ? 20
           : deformable.dof != PhPhysicsDeformableDof::Vertex &&
                   deformable.vertices.size() >= 1024
               ? 8
               : (deformable.dof == PhPhysicsDeformableDof::Vertex ? 10 : 20);
-      const float authoredDamping =
-          1.0f - std::exp(-std::max(0.0f, deformable.edgeDamping +
-                                              deformable.elasticDamping));
+      const float dampingRate =
+          std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping);
+      const float authoredDamping = 1.0f - std::exp(-dampingRate);
       settings.mLinearDamping = deformable.dof == PhPhysicsDeformableDof::Vertex
                                     ? authoredDamping
                                     : std::max(authoredDamping, 0.5f);
+      if (deformable.dimension == 3 &&
+          deformable.dof == PhPhysicsDeformableDof::Vertex &&
+          deformable.vertices.size() < 256)
+        settings.mLinearDamping =
+            std::max(settings.mLinearDamping, std::min(dampingRate, 2.0f));
       settings.mFriction = std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
       if (deformable.dimension == 3)
@@ -723,8 +741,77 @@ struct PhJoltWorld::Impl {
       if (bodyId.IsInvalid())
         continue;
       deformablesById[deformable.deformableId] = {
-          deformable.deformableId, deformable.nodeId, bodyId,
-          fluidDampingRate,        surfaceElements,   std::move(pins)};
+          deformable.deformableId,
+          deformable.nodeId,
+          bodyId,
+          deformable.dimension,
+          collisionRadius,
+          std::max(0.0f, deformable.friction.x()),
+          fluidDampingRate,
+          surfaceElements,
+          std::move(pins)};
+    }
+  }
+
+  void stabilizeVolumetricDeformablesOnPlane(float timestep) {
+    constexpr float groundedFrictionRate = 100.0f;
+    if (planeSurfaces.empty() || timestep <= 0.0f)
+      return;
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (record.dimension != 3 || record.contactFriction <= 0.0f)
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion || motion->GetVertices().size() >= 256)
+        continue;
+
+      const JPH::RMat44 transform = lock.GetBody().GetCenterOfMassTransform();
+      const JPH::RMat44 inverse = transform.Inversed();
+      const JPH::Quat inverseRotation =
+          lock.GetBody().GetRotation().Conjugated();
+      JPH::Vec3 supportNormal = JPH::Vec3::sAxisY();
+      size_t supportContacts = 0;
+      for (const auto &plane : planeSurfaces) {
+        const JPH::Vec3 localPoint = JPH::Vec3(inverse * plane.point);
+        const JPH::Vec3 localNormal = inverseRotation * plane.normal;
+        size_t contacts = 0;
+        for (const auto &vertex : motion->GetVertices())
+          if ((vertex.mPosition - localPoint).Dot(localNormal) <=
+              record.collisionRadius + 0.01f)
+            ++contacts;
+        if (contacts > supportContacts) {
+          supportContacts = contacts;
+          supportNormal = localNormal;
+        }
+      }
+      if (supportContacts == 0)
+        continue;
+
+      JPH::Vec3 centerVelocity = JPH::Vec3::sZero();
+      float totalMass = 0.0f;
+      for (const auto &vertex : motion->GetVertices()) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const float mass = 1.0f / vertex.mInvMass;
+        centerVelocity += mass * vertex.mVelocity;
+        totalMass += mass;
+      }
+      if (totalMass <= 0.0f)
+        continue;
+      centerVelocity /= totalMass;
+      const JPH::Vec3 tangentVelocity =
+          centerVelocity - supportNormal * centerVelocity.Dot(supportNormal);
+      const JPH::Vec3 velocityDelta =
+          (std::exp(-groundedFrictionRate * record.contactFriction * timestep) -
+           1.0f) *
+          tangentVelocity;
+      for (auto &vertex : motion->GetVertices())
+        if (vertex.mInvMass > 0.0f)
+          vertex.mVelocity += velocityDelta;
     }
   }
 
@@ -2095,6 +2182,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->clearAdhesionContacts();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->stabilizeVolumetricDeformablesOnPlane(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
     _impl->allowSleepingNearPlane();

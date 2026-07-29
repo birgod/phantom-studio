@@ -4173,6 +4173,239 @@ TEST(PhantomMujocoImportTest, BulletSimulatesImportedVolumetricFloppyGrid) {
 }
 #endif
 
+constexpr const char *kOfficialPressPath =
+    "/home/buresu/新しいフォルダ/NewProject/assets/flex/press.xml";
+
+TEST(PhantomMujocoImportTest, ImportsOfficialVolumetricPressComparison) {
+  if (!std::filesystem::exists(kOfficialPressPath))
+    GTEST_SKIP() << "official press.xml not present";
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(kOfficialPressPath, nullptr, error, sizeof(error)),
+      &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 2);
+  for (int flex = 0; flex < native->nflex; ++flex) {
+    EXPECT_EQ(native->flex_dim[flex], 3);
+    EXPECT_EQ(native->flex_vertnum[flex], 64);
+    EXPECT_EQ(native->flex_elemnum[flex], 162);
+  }
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(kOfficialPressPath);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 2u);
+  EXPECT_EQ(snapshot.deformables[0].vertices.size(), 64u);
+  EXPECT_EQ(snapshot.deformables[1].vertices.size(), 64u);
+  EXPECT_EQ(snapshot.deformables[0].elements.size(), 648u);
+  EXPECT_EQ(snapshot.deformables[1].elements.size(), 648u);
+  EXPECT_NEAR(snapshot.deformables[0].young, 1.0e4f, 1.0f);
+  EXPECT_NEAR(snapshot.deformables[0].poisson, 0.4f, 1.0e-6f);
+  EXPECT_NEAR(snapshot.deformables[1].young, 5.0e4f, 1.0f);
+  EXPECT_NEAR(snapshot.deformables[1].poisson, 0.0f, 1.0e-6f);
+
+  ASSERT_EQ(snapshot.joints.size(), 2u);
+  ASSERT_EQ(snapshot.actuators.size(), 2u);
+  for (const auto &joint : snapshot.joints) {
+    EXPECT_EQ(joint.type, PhPhysicsJointType::Slider);
+    EXPECT_NEAR(joint.axis.y(), 1.0f, 1.0e-6f);
+    EXPECT_NEAR(joint.damping, 500.0f, 1.0e-5f);
+  }
+  for (const auto &actuator : snapshot.actuators) {
+    EXPECT_EQ(actuator.type, PhPhysicsActuatorType::Motor);
+    EXPECT_NEAR(actuator.gear, -1.0f, 1.0e-6f);
+  }
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMin, -150.0f, 1.0e-5f);
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMax, 300.0f, 1.0e-5f);
+  EXPECT_NEAR(snapshot.actuators[1].ctrlMin, -150.0f, 1.0e-5f);
+  EXPECT_NEAR(snapshot.actuators[1].ctrlMax, 1600.0f, 1.0e-5f);
+}
+
+template <typename Provider>
+void expectOfficialVolumetricPressComparison(Provider &provider,
+                                             int simulationFrames = 120) {
+  SCOPED_TRACE(provider.name());
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(kOfficialPressPath));
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 2u);
+  ASSERT_EQ(snapshot.joints.size(), 2u);
+  ASSERT_EQ(snapshot.actuators.size(), 2u);
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+
+  PhPhysicsWriteBack initialWriteBack;
+  physics->writeBack(initialWriteBack);
+  const auto *initialSoft =
+      findDeformable(initialWriteBack, snapshot.deformables[0].deformableId);
+  const auto *initialStiff =
+      findDeformable(initialWriteBack, snapshot.deformables[1].deformableId);
+  ASSERT_NE(initialSoft, nullptr);
+  ASSERT_NE(initialStiff, nullptr);
+  EXPECT_NEAR(deformableBounds(*initialSoft).center.x(), 0.0f, 1.0e-4f);
+  EXPECT_NEAR(deformableBounds(*initialStiff).center.x(), 1.0f, 1.0e-4f);
+
+  PhPhysicsWriteBack writeBack;
+  const auto simulateFrames = [&](int frames) {
+    for (int frame = 0; frame < frames; ++frame) {
+      physics->syncFromScene(scene.buildPhysicsSnapshot());
+      physics->step(1.0 / 60.0);
+      writeBack = {};
+      physics->writeBack(writeBack);
+      scene.applyPhysicsWriteBack(writeBack);
+    }
+  };
+  const int comparisonFrames = std::min(simulationFrames, 120);
+  simulateFrames(comparisonFrames);
+
+  ASSERT_EQ(writeBack.deformables.size(), 2u);
+  const auto *soft =
+      findDeformable(writeBack, snapshot.deformables[0].deformableId);
+  const auto *stiff =
+      findDeformable(writeBack, snapshot.deformables[1].deformableId);
+  ASSERT_NE(soft, nullptr);
+  ASSERT_NE(stiff, nullptr);
+  ASSERT_EQ(soft->worldVertices.size(), 64u);
+  ASSERT_EQ(stiff->worldVertices.size(), 64u);
+  const DeformableBounds softBounds = deformableBounds(*soft);
+  const DeformableBounds stiffBounds = deformableBounds(*stiff);
+  const float softHeight = softBounds.maximum.y() - softBounds.minimum.y();
+  const float stiffHeight = stiffBounds.maximum.y() - stiffBounds.minimum.y();
+  std::ostringstream diagnostics;
+  diagnostics << "soft min=" << softBounds.minimum.transpose()
+              << " max=" << softBounds.maximum.transpose()
+              << ", stiff min=" << stiffBounds.minimum.transpose()
+              << " max=" << stiffBounds.maximum.transpose();
+  std::vector<float> pressPositions;
+  for (const auto &joint : snapshot.joints) {
+    const auto *press = findBody(writeBack, joint.bodyId);
+    if (press) {
+      pressPositions.push_back(press->worldTransform.position().y());
+      diagnostics << ", press=" << press->worldTransform.position().transpose();
+    }
+  }
+  EXPECT_GE(softBounds.minimum.y(), -0.02f);
+  EXPECT_GE(stiffBounds.minimum.y(), -0.02f);
+  EXPECT_GT(softHeight, 0.3f) << diagnostics.str();
+  EXPECT_GT(stiffHeight, 0.3f) << diagnostics.str();
+  EXPECT_LT(softHeight, 1.0f) << diagnostics.str();
+  EXPECT_LT(stiffHeight, 1.0f) << diagnostics.str();
+  EXPECT_NEAR(softBounds.center.x(), 0.0f, 0.2f) << diagnostics.str();
+  EXPECT_NEAR(stiffBounds.center.x(), 1.0f, 0.2f) << diagnostics.str();
+  EXPECT_NEAR(softBounds.center.z(), 0.0f, 0.25f) << diagnostics.str();
+  EXPECT_NEAR(stiffBounds.center.z(), 0.0f, 0.25f) << diagnostics.str();
+
+  for (const auto &joint : snapshot.joints) {
+    const auto *press = findBody(writeBack, joint.bodyId);
+    ASSERT_NE(press, nullptr);
+    EXPECT_LT(press->worldTransform.position().y(), -0.2f)
+        << "the motor did not drive its slide press downward";
+    EXPECT_GT(press->worldTransform.position().y(), -0.8f)
+        << "the press passed through its deformable block; "
+        << diagnostics.str();
+  }
+  ASSERT_EQ(pressPositions.size(), 2u);
+  EXPECT_TRUE(softHeight < stiffHeight - 0.01f ||
+              pressPositions[0] < pressPositions[1] - 0.005f)
+      << "the lower Young modulus must produce visibly more compression; "
+      << diagnostics.str();
+
+  if (simulationFrames <= comparisonFrames)
+    return;
+  simulateFrames(simulationFrames - comparisonFrames);
+
+  const PhPhysicsWriteBack &settledWriteBack = writeBack;
+  const auto *settledSoft =
+      findDeformable(settledWriteBack, snapshot.deformables[0].deformableId);
+  const auto *settledStiff =
+      findDeformable(settledWriteBack, snapshot.deformables[1].deformableId);
+  ASSERT_NE(settledSoft, nullptr);
+  ASSERT_NE(settledStiff, nullptr);
+  const DeformableBounds settledSoftBounds = deformableBounds(*settledSoft);
+  const DeformableBounds settledStiffBounds = deformableBounds(*settledStiff);
+  const PhVector3f settledSoftSize =
+      settledSoftBounds.maximum - settledSoftBounds.minimum;
+  const PhVector3f settledStiffSize =
+      settledStiffBounds.maximum - settledStiffBounds.minimum;
+  const auto volumeRatio = [](const PhPhysicsDeformableWriteBack &reference,
+                              const PhPhysicsDeformableWriteBack &current,
+                              const PhPhysicsDeformableDesc &deformable) {
+    double referenceVolume = 0.0;
+    double currentVolume = 0.0;
+    for (size_t i = 0; i + 3 < deformable.elements.size(); i += 4) {
+      const std::array<uint32_t, 4> tetra = {
+          deformable.elements[i], deformable.elements[i + 1],
+          deformable.elements[i + 2], deformable.elements[i + 3]};
+      referenceVolume += std::abs((reference.worldVertices[tetra[1]] -
+                                   reference.worldVertices[tetra[0]])
+                                      .cross(reference.worldVertices[tetra[2]] -
+                                             reference.worldVertices[tetra[0]])
+                                      .dot(reference.worldVertices[tetra[3]] -
+                                           reference.worldVertices[tetra[0]]));
+      currentVolume += std::abs(
+          (current.worldVertices[tetra[1]] - current.worldVertices[tetra[0]])
+              .cross(current.worldVertices[tetra[2]] -
+                     current.worldVertices[tetra[0]])
+              .dot(current.worldVertices[tetra[3]] -
+                   current.worldVertices[tetra[0]]));
+    }
+    return referenceVolume > 1.0e-12 ? currentVolume / referenceVolume : 0.0;
+  };
+  const double settledSoftVolumeRatio =
+      volumeRatio(*initialSoft, *settledSoft, snapshot.deformables[0]);
+  const double settledStiffVolumeRatio =
+      volumeRatio(*initialStiff, *settledStiff, snapshot.deformables[1]);
+  std::ostringstream settledDiagnostics;
+  settledDiagnostics << "soft center=" << settledSoftBounds.center.transpose()
+                     << " size=" << settledSoftSize.transpose()
+                     << " volume=" << settledSoftVolumeRatio
+                     << ", stiff center="
+                     << settledStiffBounds.center.transpose()
+                     << " size=" << settledStiffSize.transpose()
+                     << " volume=" << settledStiffVolumeRatio;
+  EXPECT_NEAR(settledSoftBounds.center.x(), 0.0f, 0.1f)
+      << settledDiagnostics.str();
+  EXPECT_NEAR(settledSoftBounds.center.z(), 0.0f, 0.1f)
+      << settledDiagnostics.str();
+  EXPECT_NEAR(settledStiffBounds.center.x(), 1.0f, 0.1f)
+      << settledDiagnostics.str();
+  EXPECT_NEAR(settledStiffBounds.center.z(), 0.0f, 0.1f)
+      << settledDiagnostics.str();
+  EXPECT_GT(settledSoftSize.y(), 0.8f * softHeight)
+      << "the soft block kept collapsing; " << settledDiagnostics.str();
+  EXPECT_GT(settledStiffSize.y(), 0.8f * stiffHeight)
+      << "the stiff block kept collapsing; " << settledDiagnostics.str();
+  EXPECT_GT(settledSoftVolumeRatio, 0.5) << settledDiagnostics.str();
+  EXPECT_GT(settledStiffVolumeRatio, 0.5) << settledDiagnostics.str();
+  for (const auto &joint : snapshot.joints) {
+    const auto *press = findBody(settledWriteBack, joint.bodyId);
+    ASSERT_NE(press, nullptr);
+    EXPECT_GT(press->worldTransform.position().y(), -0.8f)
+        << "the press slid off its deformable block; "
+        << settledDiagnostics.str();
+  }
+}
+
+TEST(PhantomMujocoImportTest,
+     OfficialVolumetricPressComparisonSimulatesOnAllProviders) {
+  if (!std::filesystem::exists(kOfficialPressPath))
+    GTEST_SKIP() << "official press.xml not present";
+  PhMujocoProvider mujoco;
+  expectOfficialVolumetricPressComparison(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  expectOfficialVolumetricPressComparison(jolt, 1800);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  expectOfficialVolumetricPressComparison(bullet, 1800);
+#endif
+}
+
 TEST(PhantomMujocoImportTest,
      ImportsQuadraticMeshFlexWithoutGeneratedNodeBodies) {
   TempMjcfDirectory source;
