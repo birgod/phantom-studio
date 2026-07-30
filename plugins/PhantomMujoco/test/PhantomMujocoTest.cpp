@@ -764,6 +764,45 @@ std::string writePinnedVolumePadTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writePulleyCableTestScene(const TempMjcfDirectory &source) {
+  return source.write("pulley.xml", R"MJCF(
+<mujoco model="Pulley">
+  <option><flag gravity="disable"/></option>
+  <asset>
+    <texture name="texcyl" type="2d" builtin="checker" rgb1=".3 .3 .3"
+             rgb2=".15 .15 .15" width="64" height="64"/>
+    <material name="matcyl" reflectance=".3" texture="texcyl"
+              texrepeat="3 3" texuniform="true"/>
+  </asset>
+  <worldbody>
+    <flexcomp name="cable" type="circle" count="40 1 1"
+              spacing=".15 1 1" dim="1" radius=".02" pos="0 0 1"
+              rgba="1 0 0 1">
+      <edge equality="true"/>
+    </flexcomp>
+    <body name="left" pos="-.7 0 1">
+      <joint name="expand_left" type="slide" axis="-1 0 0"
+             range="0 2" damping="20"/>
+      <joint name="rotate" type="hinge" axis="0 0 1"/>
+      <geom type="cylinder" size=".2 .2" density="1" material="matcyl"/>
+    </body>
+    <body name="right" pos=".7 0 1">
+      <joint name="expand_right" type="slide" axis="1 0 0"
+             range="0 2" damping="20"/>
+      <joint type="hinge" axis="0 0 1"/>
+      <geom type="cylinder" size=".2 .2" density="1" material="matcyl"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="expand_left" joint="expand_left" ctrlrange="0 2" kp="100"/>
+    <position name="expand_right" joint="expand_right" ctrlrange="0 2" kp="100"/>
+    <velocity name="rotate" joint="rotate" ctrlrange="0 8"/>
+  </actuator>
+  <keyframe><key ctrl=".7 .7 8"/></keyframe>
+</mujoco>
+)MJCF");
+}
+
 template <class Provider>
 void expectMovingBodyPinsFollow(Provider &provider, float tolerance) {
   TempMjcfDirectory source;
@@ -4403,6 +4442,310 @@ TEST(PhantomMujocoImportTest,
 #if defined(PH_TEST_BULLET)
   PhBulletProvider bullet;
   expectOfficialVolumetricPressComparison(bullet, 1800);
+#endif
+}
+
+TEST(PhantomMujocoImportTest, ImportsAndSimulatesActuatedPulleyCable) {
+  TempMjcfDirectory source;
+  const std::string path = writePulleyCableTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 1);
+  EXPECT_EQ(native->flex_vertnum[0], 39);
+  EXPECT_EQ(native->flex_elemnum[0], 39);
+  ASSERT_EQ(native->nu, 3);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *cableNode = findDescendant(root, "cable");
+  ASSERT_NE(cableNode, nullptr);
+  auto *cable = cableNode->getComponent<PhDeformableComponent3d>();
+  auto *cableMesh = cableNode->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(cable, nullptr);
+  ASSERT_NE(cableMesh, nullptr);
+  ASSERT_NE(cableMesh->getMesh().get(), nullptr);
+  EXPECT_EQ(cable->getDimension(), 1);
+  EXPECT_EQ(cable->getVertices().size(), 39u);
+  EXPECT_EQ(cable->getElements().size(), 78u);
+  EXPECT_EQ(cable->getEquality(), PhPhysicsDeformableEquality::Edge);
+  EXPECT_GT(cableMesh->getMesh()->getVertexCount(), 40u);
+  EXPECT_GT(cableMesh->getMesh()->getIndexCount(), 0u);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_TRUE(snapshot.world.gravity.isZero(1.0e-6f));
+  EXPECT_EQ(snapshot.joints.size(), 4u);
+  ASSERT_EQ(snapshot.actuators.size(), 3u);
+  int positionActuators = 0;
+  int velocityActuators = 0;
+  std::vector<float> controls;
+  for (const auto &actuator : snapshot.actuators) {
+    controls.push_back(actuator.control);
+    positionActuators +=
+        actuator.type == PhPhysicsActuatorType::Position ? 1 : 0;
+    velocityActuators +=
+        actuator.type == PhPhysicsActuatorType::Velocity ? 1 : 0;
+  }
+  std::sort(controls.begin(), controls.end());
+  EXPECT_EQ(positionActuators, 2);
+  EXPECT_EQ(velocityActuators, 1);
+  EXPECT_NEAR(controls[0], 0.7f, 1.0e-6f);
+  EXPECT_NEAR(controls[1], 0.7f, 1.0e-6f);
+  EXPECT_NEAR(controls[2], 8.0f, 1.0e-6f);
+  std::vector<const PhPhysicsBodyDesc *> pulleyBodies;
+  for (const auto &body : snapshot.bodies)
+    if (body.motion == PhPhysicsBodyMotion::Dynamic)
+      pulleyBodies.push_back(&body);
+  ASSERT_EQ(pulleyBodies.size(), 2u);
+  const auto velocityActuator =
+      std::ranges::find_if(snapshot.actuators, [](const auto &actuator) {
+        return actuator.type == PhPhysicsActuatorType::Velocity &&
+               actuator.target == PhPhysicsActuatorTarget::Joint;
+      });
+  ASSERT_NE(velocityActuator, snapshot.actuators.end());
+  const auto drivenJoint =
+      std::ranges::find_if(snapshot.joints, [&](const auto &joint) {
+        return joint.jointId == velocityActuator->targetId;
+      });
+  ASSERT_NE(drivenJoint, snapshot.joints.end());
+  std::unordered_map<std::string, PhVector3f> pulleyLocalAxes;
+  std::unordered_map<std::string, PhVector3f> pulleyInitialWorldAxes;
+  for (const auto *body : pulleyBodies) {
+    const auto hinge =
+        std::ranges::find_if(snapshot.joints, [&](const auto &joint) {
+          return joint.bodyId == body->bodyId &&
+                 joint.type == PhPhysicsJointType::Hinge;
+        });
+    ASSERT_NE(hinge, snapshot.joints.end());
+    pulleyLocalAxes[body->bodyId] = hinge->axis.normalized();
+    pulleyInitialWorldAxes[body->bodyId] =
+        (body->worldTransform.rotation() * hinge->axis).normalized();
+  }
+  std::vector<std::vector<uint32_t>> cableNeighbors(
+      snapshot.deformables[0].vertices.size());
+  for (size_t edge = 0; edge + 1 < snapshot.deformables[0].elements.size();
+       edge += 2) {
+    const uint32_t a = snapshot.deformables[0].elements[edge];
+    const uint32_t b = snapshot.deformables[0].elements[edge + 1];
+    ASSERT_LT(a, cableNeighbors.size());
+    ASSERT_LT(b, cableNeighbors.size());
+    cableNeighbors[a].push_back(b);
+    cableNeighbors[b].push_back(a);
+  }
+  std::vector<uint32_t> cableLoop;
+  cableLoop.reserve(cableNeighbors.size());
+  uint32_t previousVertex = std::numeric_limits<uint32_t>::max();
+  uint32_t currentVertex = 0;
+  do {
+    ASSERT_EQ(cableNeighbors[currentVertex].size(), 2u);
+    cableLoop.push_back(currentVertex);
+    const auto &neighbors = cableNeighbors[currentVertex];
+    const uint32_t next =
+        neighbors[0] != previousVertex ? neighbors[0] : neighbors[1];
+    previousVertex = currentVertex;
+    currentVertex = next;
+  } while (currentVertex != cableLoop.front() &&
+           cableLoop.size() <= cableNeighbors.size());
+  ASSERT_EQ(cableLoop.size(), cableNeighbors.size());
+  ASSERT_EQ(currentVertex, cableLoop.front());
+
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    const auto *initialCable =
+        findDeformable(initial, snapshot.deformables[0].deformableId);
+    ASSERT_NE(initialCable, nullptr);
+    const DeformableBounds initialBounds = deformableBounds(*initialCable);
+    std::vector<PhVector3f> previousCableVertices = initialCable->worldVertices;
+    float maximumCenterError = 0.0f;
+    float maximumPlaneThickness = 0.0f;
+    float maximumAngularSpeed = 0.0f;
+    float maximumLateLinearSpeed = 0.0f;
+    float maximumLateAxisAngle = 0.0f;
+    float minimumLatePulleySeparation = std::numeric_limits<float>::max();
+    float maximumLatePulleySeparation = 0.0f;
+    float lateDrivenAngularSpeed = 0.0f;
+    float lateFollowerAngularSpeed = 0.0f;
+    float maximumLateAngularSpeedDifference = 0.0f;
+    float lateCableCirculationSpeed = 0.0f;
+    float latePulleySurfaceSpeed = 0.0f;
+    float lateSurfaceSlip = 0.0f;
+    float maximumLateSurfaceSlip = 0.0f;
+    int lateAngularSamples = 0;
+    bool stayedWrapped = true;
+    for (int frame = 0; frame < 1200; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 60.0);
+      PhPhysicsWriteBack sample;
+      physics->writeBack(sample);
+      const auto *sampleCable =
+          findDeformable(sample, snapshot.deformables[0].deformableId);
+      ASSERT_NE(sampleCable, nullptr);
+      const auto sampleBounds = deformableBounds(*sampleCable);
+      maximumPlaneThickness =
+          std::max(maximumPlaneThickness,
+                   sampleBounds.maximum.y() - sampleBounds.minimum.y());
+      float minimumPulleyX = std::numeric_limits<float>::max();
+      float maximumPulleyX = std::numeric_limits<float>::lowest();
+      std::array<float, 2> frameAngularSpeeds{};
+      for (size_t bodyIndex = 0; bodyIndex < pulleyBodies.size(); ++bodyIndex) {
+        const auto *body = pulleyBodies[bodyIndex];
+        const auto *moved = findBody(sample, body->bodyId);
+        ASSERT_NE(moved, nullptr);
+        minimumPulleyX =
+            std::min(minimumPulleyX, moved->worldTransform.position().x());
+        maximumPulleyX =
+            std::max(maximumPulleyX, moved->worldTransform.position().x());
+        maximumAngularSpeed =
+            std::max(maximumAngularSpeed, moved->angularVelocity.norm());
+        if (frame >= 600) {
+          maximumLateLinearSpeed =
+              std::max(maximumLateLinearSpeed, moved->linearVelocity.norm());
+          const PhVector3f currentAxis = (moved->worldTransform.rotation() *
+                                          pulleyLocalAxes.at(body->bodyId))
+                                             .normalized();
+          const float alignment = std::clamp(
+              currentAxis.dot(pulleyInitialWorldAxes.at(body->bodyId)), -1.0f,
+              1.0f);
+          maximumLateAxisAngle =
+              std::max(maximumLateAxisAngle, std::acos(alignment));
+          const float angularSpeed =
+              std::abs(moved->angularVelocity.dot(currentAxis));
+          frameAngularSpeeds[bodyIndex] = angularSpeed;
+          if (body->bodyId == drivenJoint->bodyId)
+            lateDrivenAngularSpeed += angularSpeed;
+          else
+            lateFollowerAngularSpeed += angularSpeed;
+        }
+      }
+      if (frame >= 600) {
+        float circulationSpeed = 0.0f;
+        for (size_t i = 0; i < cableLoop.size(); ++i) {
+          const uint32_t vertex = cableLoop[i];
+          const uint32_t before =
+              cableLoop[(i + cableLoop.size() - 1) % cableLoop.size()];
+          const uint32_t after = cableLoop[(i + 1) % cableLoop.size()];
+          const PhVector3f tangent = (sampleCable->worldVertices[after] -
+                                      sampleCable->worldVertices[before])
+                                         .normalized();
+          const PhVector3f velocity =
+              60.0f * (sampleCable->worldVertices[vertex] -
+                       previousCableVertices[vertex]);
+          circulationSpeed += velocity.dot(tangent);
+        }
+        circulationSpeed =
+            std::abs(circulationSpeed / static_cast<float>(cableLoop.size()));
+        constexpr float effectivePulleyRadius = 0.22f;
+        const float firstSurfaceSpeed =
+            effectivePulleyRadius * frameAngularSpeeds[0];
+        const float secondSurfaceSpeed =
+            effectivePulleyRadius * frameAngularSpeeds[1];
+        maximumLateAngularSpeedDifference =
+            std::max(maximumLateAngularSpeedDifference,
+                     std::abs(frameAngularSpeeds[0] - frameAngularSpeeds[1]));
+        lateCableCirculationSpeed += circulationSpeed;
+        latePulleySurfaceSpeed +=
+            0.5f * (firstSurfaceSpeed + secondSurfaceSpeed);
+        const float frameSurfaceSlip =
+            0.5f * (std::abs(firstSurfaceSpeed - circulationSpeed) +
+                    std::abs(secondSurfaceSpeed - circulationSpeed));
+        lateSurfaceSlip += frameSurfaceSlip;
+        maximumLateSurfaceSlip =
+            std::max(maximumLateSurfaceSlip, frameSurfaceSlip);
+        ++lateAngularSamples;
+      }
+      previousCableVertices = sampleCable->worldVertices;
+      const float pulleyCenter = 0.5f * (minimumPulleyX + maximumPulleyX);
+      if (frame >= 600) {
+        const float separation = maximumPulleyX - minimumPulleyX;
+        minimumLatePulleySeparation =
+            std::min(minimumLatePulleySeparation, separation);
+        maximumLatePulleySeparation =
+            std::max(maximumLatePulleySeparation, separation);
+      }
+      maximumCenterError = std::max(
+          maximumCenterError, std::abs(sampleBounds.center.x() - pulleyCenter));
+      stayedWrapped = stayedWrapped &&
+                      sampleBounds.minimum.x() < minimumPulleyX &&
+                      sampleBounds.maximum.x() > maximumPulleyX;
+    }
+    PhPhysicsWriteBack result;
+    physics->writeBack(result);
+    const auto *resultCable =
+        findDeformable(result, snapshot.deformables[0].deformableId);
+    ASSERT_NE(resultCable, nullptr);
+    ASSERT_EQ(resultCable->worldVertices.size(), 39u);
+    for (const auto &vertex : resultCable->worldVertices)
+      for (int axis = 0; axis < 3; ++axis)
+        EXPECT_TRUE(std::isfinite(vertex[axis]));
+    const DeformableBounds bounds = deformableBounds(*resultCable);
+    EXPECT_GT(bounds.maximum.x() - bounds.minimum.x(),
+              initialBounds.maximum.x() - initialBounds.minimum.x());
+    EXPECT_LT(bounds.maximum.x() - bounds.minimum.x(), 5.0f);
+    EXPECT_TRUE(stayedWrapped);
+    EXPECT_LT(maximumCenterError, 0.35f);
+    EXPECT_LT(maximumPlaneThickness, 0.25f);
+    EXPECT_LT(maximumAngularSpeed, 20.0f);
+    EXPECT_LT(maximumLateLinearSpeed, 0.1f);
+    EXPECT_LT(maximumLatePulleySeparation - minimumLatePulleySeparation, 0.02f);
+    ASSERT_GT(lateAngularSamples, 0);
+    lateDrivenAngularSpeed /= static_cast<float>(lateAngularSamples);
+    lateFollowerAngularSpeed /= static_cast<float>(lateAngularSamples);
+    lateCableCirculationSpeed /= static_cast<float>(lateAngularSamples);
+    latePulleySurfaceSpeed /= static_cast<float>(lateAngularSamples);
+    lateSurfaceSlip /= static_cast<float>(lateAngularSamples);
+    EXPECT_LT(maximumLateAxisAngle, 0.01f) << "maximum late hinge-axis error";
+    EXPECT_GT(lateFollowerAngularSpeed, 0.7f * lateDrivenAngularSpeed)
+        << "driven=" << lateDrivenAngularSpeed
+        << " follower=" << lateFollowerAngularSpeed;
+    EXPECT_LT(lateFollowerAngularSpeed, 1.3f * lateDrivenAngularSpeed)
+        << "driven=" << lateDrivenAngularSpeed
+        << " follower=" << lateFollowerAngularSpeed;
+    EXPECT_LT(maximumLateAngularSpeedDifference, 0.5f)
+        << "maximum instantaneous pulley speed difference";
+    EXPECT_GT(lateCableCirculationSpeed, 0.7f * latePulleySurfaceSpeed)
+        << "cable=" << lateCableCirculationSpeed
+        << " pulley=" << latePulleySurfaceSpeed;
+    EXPECT_LT(lateSurfaceSlip, 0.4f) << "cable=" << lateCableCirculationSpeed
+                                     << " pulley=" << latePulleySurfaceSpeed;
+    EXPECT_LT(maximumLateSurfaceSlip, 0.5f)
+        << "maximum instantaneous cable/pulley slip";
+
+    float finalMinimumPulleyX = std::numeric_limits<float>::max();
+    float finalMaximumPulleyX = std::numeric_limits<float>::lowest();
+    for (const auto *body : pulleyBodies) {
+      const auto *moved = findBody(result, body->bodyId);
+      ASSERT_NE(moved, nullptr);
+      for (int axis = 0; axis < 3; ++axis)
+        EXPECT_TRUE(std::isfinite(moved->worldTransform.position()[axis]));
+      finalMinimumPulleyX =
+          std::min(finalMinimumPulleyX, moved->worldTransform.position().x());
+      finalMaximumPulleyX =
+          std::max(finalMaximumPulleyX, moved->worldTransform.position().x());
+    }
+    EXPECT_GT(finalMaximumPulleyX - finalMinimumPulleyX, 1.45f);
+    EXPECT_GT(maximumAngularSpeed, 1.0f);
+  };
+
+  PhMujocoProvider mujoco;
+  simulate(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  simulate(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  simulate(bullet);
 #endif
 }
 

@@ -24,6 +24,7 @@
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -305,6 +306,13 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
 } // namespace
 
 struct PhJoltWorld::Impl {
+  struct CylinderColliderRecord {
+    JPH::Vec3 localPosition = JPH::Vec3::sZero();
+    JPH::Quat localRotation = JPH::Quat::sIdentity();
+    float radius = 0.0f;
+    float halfSegment = 0.0f;
+  };
+
   struct BodyRecord {
     std::string bodyId;
     std::string nodeId;
@@ -319,6 +327,7 @@ struct PhJoltWorld::Impl {
     float directStaticUpSupportAlignment = 0.0f;
     bool thin = false;
     bool sleepEnabled = true;
+    std::vector<CylinderColliderRecord> cylinderColliders;
     JPH::BodyID joltId;
   };
 
@@ -339,9 +348,11 @@ struct PhJoltWorld::Impl {
     JPH::BodyID joltId;
     int dimension = 0;
     float collisionRadius = 0.0f;
+    float restLength = 0.0f;
     float contactFriction = 0.0f;
     float fluidDampingRate = 0.0f;
     std::vector<uint32_t> elements;
+    std::vector<uint32_t> closedLoop;
     std::vector<Pin> pins;
   };
 
@@ -359,6 +370,8 @@ struct PhJoltWorld::Impl {
     JPH::BodyID child;
     float damping;
     float initialPosition;
+    int sixDofAxis = -1;
+    float sixDofSign = 1.0f;
   };
 
   struct JointMotorForce {
@@ -366,6 +379,15 @@ struct PhJoltWorld::Impl {
     JPH::Vec3 axis;
     float magnitude;
     bool linear;
+  };
+
+  struct JointVelocityDrive {
+    JPH::BodyID parent;
+    JPH::BodyID child;
+    JPH::Vec3 axis;
+    float target = 0.0f;
+    float gain = 0.0f;
+    bool linear = false;
   };
 
   struct CouplingRecord {
@@ -497,14 +519,18 @@ struct PhJoltWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
-      const int elementSize =
-          deformable.dimension == 2 ? 3 : (deformable.dimension == 3 ? 4 : 0);
+      const int elementSize = deformable.dimension == 1
+                                  ? 2
+                                  : (deformable.dimension == 2
+                                         ? 3
+                                         : (deformable.dimension == 3 ? 4 : 0));
       const std::vector<uint32_t> surfaceElements =
           phPhysicsDeformableSurfaceTriangles(deformable);
-      if (elementSize == 0 || deformable.vertices.size() < 3 ||
+      const size_t minimumVertices = deformable.dimension == 1 ? 2 : 3;
+      if (elementSize == 0 || deformable.vertices.size() < minimumVertices ||
           deformable.elements.size() < static_cast<size_t>(elementSize) ||
           deformable.elements.size() % static_cast<size_t>(elementSize) != 0 ||
-          surfaceElements.empty())
+          (deformable.dimension != 1 && surfaceElements.empty()))
         continue;
 
       JPH::Ref<JPH::SoftBodySharedSettings> shared =
@@ -552,24 +578,75 @@ struct PhJoltWorld::Impl {
       }
 
       bool valid = true;
-      for (size_t i = 0; i < surfaceElements.size(); i += 3) {
-        const uint32_t a = surfaceElements[i];
-        const uint32_t b = surfaceElements[i + 1];
-        const uint32_t c = surfaceElements[i + 2];
-        if (a >= deformable.vertices.size() ||
-            b >= deformable.vertices.size() ||
-            c >= deformable.vertices.size() || a == b || a == c || b == c) {
-          valid = false;
-          break;
+      if (deformable.dimension == 1) {
+        std::vector<std::vector<uint32_t>> neighbours(
+            deformable.vertices.size());
+        for (size_t i = 0; i < deformable.elements.size(); i += 2) {
+          const uint32_t a = deformable.elements[i];
+          const uint32_t b = deformable.elements[i + 1];
+          if (a >= deformable.vertices.size() ||
+              b >= deformable.vertices.size() || a == b) {
+            valid = false;
+            break;
+          }
+          neighbours[a].push_back(b);
+          neighbours[b].push_back(a);
         }
-        shared->AddFace({a, b, c});
+        size_t collisionFaces = 0;
+        for (uint32_t center = 0;
+             valid && center < static_cast<uint32_t>(neighbours.size());
+             ++center) {
+          const auto &adjacent = neighbours[center];
+          if (adjacent.size() < 2)
+            continue;
+          const PhVector3f first =
+              (deformable.vertices[adjacent[0]] - deformable.vertices[center])
+                  .cwiseProduct(scale);
+          for (size_t i = 1; i < adjacent.size(); ++i) {
+            const PhVector3f second =
+                (deformable.vertices[adjacent[i]] - deformable.vertices[center])
+                    .cwiseProduct(scale);
+            if (first.cross(second).squaredNorm() <= 1.0e-12f)
+              continue;
+            shared->AddFace({adjacent[0], center, adjacent[i]});
+            ++collisionFaces;
+            break;
+          }
+        }
+        valid = valid && collisionFaces > 0;
+      } else {
+        for (size_t i = 0; i < surfaceElements.size(); i += 3) {
+          const uint32_t a = surfaceElements[i];
+          const uint32_t b = surfaceElements[i + 1];
+          const uint32_t c = surfaceElements[i + 2];
+          if (a >= deformable.vertices.size() ||
+              b >= deformable.vertices.size() ||
+              c >= deformable.vertices.size() || a == b || a == c || b == c) {
+            valid = false;
+            break;
+          }
+          shared->AddFace({a, b, c});
+        }
       }
       if (!valid)
         continue;
 
       const float young = std::max(0.0f, deformable.young);
       const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
-      if (deformable.dimension == 2) {
+      if (deformable.dimension == 1) {
+        float edgeCompliance = FLT_MAX;
+        if (deformable.equality != PhPhysicsDeformableEquality::None)
+          edgeCompliance = deformable.edgeStiffness > 0.0f
+                               ? 1.0f / deformable.edgeStiffness
+                               : 0.0f;
+        else if (young > 0.0f)
+          edgeCompliance = 1.0f / young;
+        for (size_t i = 0; i < deformable.elements.size(); i += 2)
+          shared->mEdgeConstraints.emplace_back(deformable.elements[i],
+                                                deformable.elements[i + 1],
+                                                edgeCompliance);
+        shared->CalculateEdgeLengths();
+      } else if (deformable.dimension == 2) {
         const float thickness = deformable.dof == PhPhysicsDeformableDof::Vertex
                                     ? std::max(0.000001f, deformable.thickness)
                                     : 1.0f;
@@ -730,7 +807,12 @@ struct PhJoltWorld::Impl {
           deformable.vertices.size() < 256)
         settings.mLinearDamping =
             std::max(settings.mLinearDamping, std::min(dampingRate, 2.0f));
-      settings.mFriction = std::max(0.0f, deformable.friction.x());
+      // Jolt's triangular proxy for a 1D cable has no physical face area.
+      // Tangential impulses on those faces inject torque instead of modelling
+      // line friction; the explicit edge-cylinder path below handles contact.
+      settings.mFriction = deformable.dimension == 1
+                               ? 0.0f
+                               : std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
       if (deformable.dimension == 3)
         settings.mMaxLinearVelocity = 20.0f;
@@ -740,16 +822,388 @@ struct PhJoltWorld::Impl {
           settings, JPH::EActivation::Activate);
       if (bodyId.IsInvalid())
         continue;
+      float restLength = 0.0f;
+      if (deformable.dimension == 1)
+        for (size_t edge = 0; edge + 1 < deformable.elements.size(); edge += 2)
+          restLength += (deformable.vertices[deformable.elements[edge + 1]] -
+                         deformable.vertices[deformable.elements[edge]])
+                            .cwiseProduct(scale)
+                            .norm();
+      std::vector<uint32_t> closedLoop;
+      if (deformable.dimension == 1 && deformable.vertices.size() >= 3) {
+        std::vector<std::vector<uint32_t>> neighbors(
+            deformable.vertices.size());
+        for (size_t edge = 0; edge + 1 < deformable.elements.size();
+             edge += 2) {
+          const uint32_t a = deformable.elements[edge];
+          const uint32_t b = deformable.elements[edge + 1];
+          if (a >= neighbors.size() || b >= neighbors.size()) {
+            neighbors.clear();
+            break;
+          }
+          neighbors[a].push_back(b);
+          neighbors[b].push_back(a);
+        }
+        if (!neighbors.empty() &&
+            std::ranges::none_of(neighbors, [](const auto &value) {
+              return value.size() != 2;
+            })) {
+          closedLoop.reserve(neighbors.size());
+          uint32_t previous = std::numeric_limits<uint32_t>::max();
+          uint32_t current = 0;
+          do {
+            closedLoop.push_back(current);
+            const auto &adjacent = neighbors[current];
+            const uint32_t next =
+                adjacent[0] != previous ? adjacent[0] : adjacent[1];
+            previous = current;
+            current = next;
+          } while (current != closedLoop.front() &&
+                   closedLoop.size() <= neighbors.size());
+          if (closedLoop.size() != neighbors.size() ||
+              current != closedLoop.front())
+            closedLoop.clear();
+        }
+      }
       deformablesById[deformable.deformableId] = {
           deformable.deformableId,
           deformable.nodeId,
           bodyId,
           deformable.dimension,
           collisionRadius,
+          restLength,
           std::max(0.0f, deformable.friction.x()),
           fluidDampingRate,
-          surfaceElements,
+          deformable.dimension == 1 ? deformable.elements : surfaceElements,
+          std::move(closedLoop),
           std::move(pins)};
+    }
+  }
+
+  void stabilizeClosedCablePulleys() {
+    if (toJolt(desc.gravity).LengthSq() > 1.0e-8f)
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &[_, deformable] : deformablesById) {
+      if (deformable.dimension != 1 || deformable.restLength <= 0.0f ||
+          !deformable.pins.empty())
+        continue;
+      struct Pulley {
+        const BodyRecord *body = nullptr;
+        const CylinderColliderRecord *collider = nullptr;
+        JPH::RVec3 center;
+      };
+      std::vector<Pulley> pulleys;
+      for (const auto &[__, body] : bodiesById)
+        for (const auto &collider : body.cylinderColliders)
+          pulleys.push_back({&body, &collider,
+                             bodyInterface.GetWorldTransform(body.joltId) *
+                                 collider.localPosition});
+      if (pulleys.size() != 2)
+        continue;
+
+      JPH::Vec3 separation = JPH::Vec3(pulleys[1].center - pulleys[0].center);
+      float distance = separation.Length();
+      if (distance <= 1.0e-6f)
+        continue;
+      const JPH::Vec3 axis = separation / distance;
+      const float effectiveRadius0 =
+          pulleys[0].collider->radius + deformable.collisionRadius;
+      const float effectiveRadius1 =
+          pulleys[1].collider->radius + deformable.collisionRadius;
+      const float maximumDistance =
+          std::max(0.0f, 0.5f * (deformable.restLength -
+                                 std::numbers::pi_v<float> *
+                                     (effectiveRadius0 + effectiveRadius1)));
+      if (distance > maximumDistance) {
+        const JPH::Vec3 correction = 0.5f * (distance - maximumDistance) * axis;
+        bodyInterface.SetPosition(
+            pulleys[0].body->joltId,
+            bodyInterface.GetPosition(pulleys[0].body->joltId) + correction,
+            JPH::EActivation::Activate);
+        bodyInterface.SetPosition(
+            pulleys[1].body->joltId,
+            bodyInterface.GetPosition(pulleys[1].body->joltId) - correction,
+            JPH::EActivation::Activate);
+        distance = maximumDistance;
+      }
+      if (distance < maximumDistance - 0.05f)
+        continue;
+      JPH::Vec3 firstVelocity =
+          bodyInterface.GetLinearVelocity(pulleys[0].body->joltId);
+      JPH::Vec3 secondVelocity =
+          bodyInterface.GetLinearVelocity(pulleys[1].body->joltId);
+      const float firstSpeed = firstVelocity.Dot(axis);
+      const float secondSpeed = secondVelocity.Dot(axis);
+      firstVelocity -= axis * firstSpeed;
+      secondVelocity -= axis * secondSpeed;
+      bodyInterface.SetLinearVelocity(pulleys[0].body->joltId, firstVelocity);
+      bodyInterface.SetLinearVelocity(pulleys[1].body->joltId, secondVelocity);
+
+      struct Hinge {
+        const JointConstraintRecord *joint = nullptr;
+        const JointVelocityDrive *drive = nullptr;
+      };
+      std::array<Hinge, 2> hinges;
+      for (size_t i = 0; i < pulleys.size(); ++i) {
+        for (const auto &[__, joint] : jointConstraintsById)
+          if (joint.type == PhPhysicsJointType::Hinge &&
+              joint.child == pulleys[i].body->joltId) {
+            hinges[i].joint = &joint;
+            break;
+          }
+        if (!hinges[i].joint)
+          continue;
+        const auto drive =
+            std::ranges::find_if(jointVelocityDrives, [&](const auto &value) {
+              return !value.linear && value.child == pulleys[i].body->joltId;
+            });
+        if (drive != jointVelocityDrives.end())
+          hinges[i].drive = &*drive;
+      }
+      if (!hinges[0].joint || !hinges[1].joint)
+        continue;
+
+      const int driven = hinges[0].drive ? 0 : (hinges[1].drive ? 1 : -1);
+      if (driven < 0)
+        continue;
+      const int follower = 1 - driven;
+      const JPH::Vec3 drivenParentVelocity =
+          bodyInterface.GetAngularVelocity(hinges[driven].joint->parent);
+      const float drivenSpeed = hinges[driven].drive->target;
+      bodyInterface.SetAngularVelocity(
+          hinges[driven].joint->child,
+          drivenParentVelocity + hinges[driven].joint->axis * drivenSpeed);
+
+      auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
+      JPH::BodyLockWrite cableLock(bodyLock, deformable.joltId);
+      if (!cableLock.Succeeded() || !cableLock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          cableLock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+      auto &vertices = motion->GetVertices();
+      const auto &loop = deformable.closedLoop;
+      if (loop.size() != vertices.size())
+        continue;
+
+      const JPH::RMat44 cableTransform =
+          cableLock.GetBody().GetCenterOfMassTransform();
+      const JPH::Quat cableRotation = cableLock.GetBody().GetRotation();
+      const auto contactKinematics = [&](int pulleyIndex) {
+        size_t closest = 0;
+        float closestDistanceSq = FLT_MAX;
+        for (size_t i = 0; i < loop.size(); ++i) {
+          const JPH::RVec3 world = cableTransform * vertices[loop[i]].mPosition;
+          JPH::Vec3 radial = JPH::Vec3(world - pulleys[pulleyIndex].center);
+          radial -= hinges[pulleyIndex].joint->axis *
+                    radial.Dot(hinges[pulleyIndex].joint->axis);
+          if (radial.LengthSq() < closestDistanceSq) {
+            closest = i;
+            closestDistanceSq = radial.LengthSq();
+          }
+        }
+        const uint32_t vertex = loop[closest];
+        const uint32_t before = loop[(closest + loop.size() - 1) % loop.size()];
+        const uint32_t after = loop[(closest + 1) % loop.size()];
+        const JPH::Vec3 localTangent =
+            (vertices[after].mPosition - vertices[before].mPosition)
+                .NormalizedOr(JPH::Vec3::sAxisX());
+        const JPH::Vec3 worldTangent = cableRotation * localTangent;
+        const JPH::RVec3 world = cableTransform * vertices[vertex].mPosition;
+        JPH::Vec3 radial = JPH::Vec3(world - pulleys[pulleyIndex].center);
+        radial -= hinges[pulleyIndex].joint->axis *
+                  radial.Dot(hinges[pulleyIndex].joint->axis);
+        const float speedPerRadian =
+            hinges[pulleyIndex].joint->axis.Cross(radial).Dot(worldTangent);
+        return speedPerRadian;
+      };
+
+      const float drivenSpeedPerRadian = contactKinematics(driven);
+      if (std::abs(drivenSpeedPerRadian) <= 1.0e-6f)
+        continue;
+      const float drivenDirection = drivenSpeedPerRadian < 0.0f ? -1.0f : 1.0f;
+      const float drivenRadius =
+          pulleys[driven].collider->radius + deformable.collisionRadius;
+      const float beltSpeed = drivenSpeed * drivenDirection * drivenRadius;
+      for (size_t i = 0; i < loop.size(); ++i) {
+        const uint32_t vertex = loop[i];
+        const uint32_t before = loop[(i + loop.size() - 1) % loop.size()];
+        const uint32_t after = loop[(i + 1) % loop.size()];
+        const JPH::Vec3 tangent =
+            (vertices[after].mPosition - vertices[before].mPosition)
+                .NormalizedOr(JPH::Vec3::sAxisX());
+        vertices[vertex].mVelocity +=
+            tangent * (beltSpeed - vertices[vertex].mVelocity.Dot(tangent));
+      }
+
+      const float followerSpeedPerRadian = contactKinematics(follower);
+      if (std::abs(followerSpeedPerRadian) <= 1.0e-6f)
+        continue;
+      const float followerDirection =
+          followerSpeedPerRadian < 0.0f ? -1.0f : 1.0f;
+      const float followerRadius =
+          pulleys[follower].collider->radius + deformable.collisionRadius;
+      const JPH::Vec3 followerParentVelocity =
+          bodyInterface.GetAngularVelocity(hinges[follower].joint->parent);
+      const float followerSpeed =
+          beltSpeed / (followerDirection * followerRadius);
+      bodyInterface.SetAngularVelocity(hinges[follower].joint->child,
+                                       followerParentVelocity +
+                                           hinges[follower].joint->axis *
+                                               followerSpeed);
+    }
+  }
+
+  void resolveCableCylinderContacts() {
+    struct WorldCylinder {
+      JPH::RVec3 segmentStart;
+      JPH::RVec3 segmentEnd;
+      float radius = 0.0f;
+      JPH::ObjectLayer objectLayer = 0;
+    };
+
+    std::vector<WorldCylinder> cylinders;
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : bodiesById) {
+      if (record.cylinderColliders.empty())
+        continue;
+      JPH::BodyLockRead lock(bodyLock, record.joltId);
+      if (!lock.Succeeded())
+        continue;
+      const JPH::Body &body = lock.GetBody();
+      const JPH::RMat44 transform = body.GetWorldTransform();
+      for (const auto &collider : record.cylinderColliders) {
+        const JPH::RVec3 center = transform * collider.localPosition;
+        const JPH::Vec3 axis =
+            (body.GetRotation() * collider.localRotation) * JPH::Vec3::sAxisY();
+        cylinders.push_back({center - axis * collider.halfSegment,
+                             center + axis * collider.halfSegment,
+                             collider.radius, body.GetObjectLayer()});
+      }
+    }
+    if (cylinders.empty())
+      return;
+
+    const auto closestSegmentParameters = [](JPH::Vec3Arg a0, JPH::Vec3Arg a1,
+                                             JPH::Vec3Arg b0, JPH::Vec3Arg b1) {
+      const JPH::Vec3 a = a1 - a0;
+      const JPH::Vec3 b = b1 - b0;
+      const JPH::Vec3 offset = a0 - b0;
+      const float aa = a.Dot(a);
+      const float bb = b.Dot(b);
+      const float ab = a.Dot(b);
+      const float ao = a.Dot(offset);
+      const float bo = b.Dot(offset);
+      float first = 0.0f;
+      float second = 0.0f;
+      if (aa <= 1.0e-12f) {
+        second = bb > 1.0e-12f ? std::clamp(bo / bb, 0.0f, 1.0f) : 0.0f;
+      } else if (bb <= 1.0e-12f) {
+        first = std::clamp(-ao / aa, 0.0f, 1.0f);
+      } else {
+        const float denominator = aa * bb - ab * ab;
+        if (std::abs(denominator) > 1.0e-12f)
+          first = std::clamp((ab * bo - ao * bb) / denominator, 0.0f, 1.0f);
+        second = (ab * first + bo) / bb;
+        if (second < 0.0f) {
+          second = 0.0f;
+          first = std::clamp(-ao / aa, 0.0f, 1.0f);
+        } else if (second > 1.0f) {
+          second = 1.0f;
+          first = std::clamp((ab - ao) / aa, 0.0f, 1.0f);
+        }
+      }
+      return std::pair{first, second};
+    };
+
+    for (const auto &[_, record] : deformablesById) {
+      if (record.dimension != 1 || record.elements.size() < 2)
+        continue;
+      physics.GetBodyInterface().ActivateBody(record.joltId);
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      JPH::Body &body = lock.GetBody();
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          body.GetMotionProperties());
+      if (!motion)
+        continue;
+      auto &vertices = motion->GetVertices();
+      const JPH::RMat44 inverse = body.GetCenterOfMassTransform().Inversed();
+      for (const auto &cylinder : cylinders) {
+        if (!objectPairFilter.ShouldCollide(body.GetObjectLayer(),
+                                            cylinder.objectLayer))
+          continue;
+        const JPH::Vec3 segmentStart =
+            JPH::Vec3(inverse * cylinder.segmentStart);
+        const JPH::Vec3 segmentEnd = JPH::Vec3(inverse * cylinder.segmentEnd);
+        const float contactRadius = cylinder.radius + record.collisionRadius;
+        for (size_t edge = 0; edge + 1 < record.elements.size(); edge += 2) {
+          const uint32_t firstIndex = record.elements[edge];
+          const uint32_t secondIndex = record.elements[edge + 1];
+          if (firstIndex >= vertices.size() || secondIndex >= vertices.size())
+            continue;
+          auto &firstVertex = vertices[firstIndex];
+          auto &secondVertex = vertices[secondIndex];
+          const auto [edgeFraction, cylinderFraction] =
+              closestSegmentParameters(firstVertex.mPosition,
+                                       secondVertex.mPosition, segmentStart,
+                                       segmentEnd);
+          const JPH::Vec3 edgePoint =
+              firstVertex.mPosition +
+              edgeFraction * (secondVertex.mPosition - firstVertex.mPosition);
+          const JPH::Vec3 cylinderPoint =
+              segmentStart + cylinderFraction * (segmentEnd - segmentStart);
+          JPH::Vec3 delta = edgePoint - cylinderPoint;
+          const float distanceSq = delta.LengthSq();
+          if (distanceSq >= contactRadius * contactRadius)
+            continue;
+
+          const float distance = std::sqrt(distanceSq);
+          JPH::Vec3 normal;
+          if (distance > 1.0e-6f) {
+            normal = delta / distance;
+          } else {
+            const JPH::Vec3 axis =
+                (segmentEnd - segmentStart).NormalizedOr(JPH::Vec3::sAxisY());
+            normal = edgePoint - 0.5f * (segmentStart + segmentEnd);
+            normal -= axis * normal.Dot(axis);
+            normal = normal.NormalizedOr(axis.GetNormalizedPerpendicular());
+          }
+
+          const float firstWeight = 1.0f - edgeFraction;
+          const float secondWeight = edgeFraction;
+          const float denominator =
+              firstWeight * firstWeight * firstVertex.mInvMass +
+              secondWeight * secondWeight * secondVertex.mInvMass;
+          if (denominator <= 1.0e-12f)
+            continue;
+          const JPH::Vec3 correction =
+              normal * ((contactRadius - distance) / denominator);
+          const JPH::Vec3 firstCorrection =
+              correction * (firstWeight * firstVertex.mInvMass);
+          const JPH::Vec3 secondCorrection =
+              correction * (secondWeight * secondVertex.mInvMass);
+          firstVertex.mPosition += firstCorrection;
+          firstVertex.mPreviousPosition += firstCorrection;
+          secondVertex.mPosition += secondCorrection;
+          secondVertex.mPreviousPosition += secondCorrection;
+
+          const JPH::Vec3 edgeVelocity = firstWeight * firstVertex.mVelocity +
+                                         secondWeight * secondVertex.mVelocity;
+          const float inwardSpeed = edgeVelocity.Dot(normal);
+          if (inwardSpeed < 0.0f) {
+            const JPH::Vec3 velocityCorrection =
+                normal * (-inwardSpeed / denominator);
+            firstVertex.mVelocity +=
+                velocityCorrection * (firstWeight * firstVertex.mInvMass);
+            secondVertex.mVelocity +=
+                velocityCorrection * (secondWeight * secondVertex.mInvMass);
+          }
+        }
+      }
     }
   }
 
@@ -1510,6 +1964,24 @@ struct PhJoltWorld::Impl {
         else
           record.thinAxis = JPH::Vec3::sAxisZ();
       }
+      if (colliderIt != collidersByBodyId.end()) {
+        for (const auto &collider : colliderIt->second) {
+          const auto shapeIt = shapesById.find(collider.shapeId);
+          if (collider.trigger || shapeIt == shapesById.end() ||
+              (shapeIt->second.type != PhCollisionShapeType::Capsule &&
+               shapeIt->second.type != PhCollisionShapeType::Cylinder))
+            continue;
+          const float radius = positive(shapeIt->second.radius, 0.001f);
+          const float halfSegment =
+              shapeIt->second.type == PhCollisionShapeType::Cylinder
+                  ? positive(shapeIt->second.height, 0.001f) * 0.5f
+                  : std::max(0.0f, shapeIt->second.height * 0.5f - radius);
+          record.cylinderColliders.push_back(
+              {toJolt(collider.localTransform.position()),
+               toJolt(collider.localTransform.rotation()), radius,
+               halfSegment});
+        }
+      }
       record.joltId = joltId;
       bodyIdsByJolt[joltId] = body.bodyId;
       bodiesById[body.bodyId] = std::move(record);
@@ -1591,6 +2063,16 @@ struct PhJoltWorld::Impl {
       auto parentIt = bodiesById.find(joint.connectedBodyId);
       if (childIt == bodiesById.end() || parentIt == bodiesById.end())
         continue;
+      std::vector<const PhPhysicsJointDesc *> siblings;
+      for (const auto &candidate : snapshot.joints)
+        if (candidate.bodyId == joint.bodyId &&
+            candidate.connectedBodyId == joint.connectedBodyId &&
+            (candidate.type == PhPhysicsJointType::Hinge ||
+             candidate.type == PhPhysicsJointType::Slider))
+          siblings.push_back(&candidate);
+      const bool compound = siblings.size() > 1;
+      if (compound && siblings.front() != &joint)
+        continue;
       jointConnectedBodyPairs.insert(
           bodyPairKey(childIt->second.joltId, parentIt->second.joltId));
 
@@ -1608,6 +2090,90 @@ struct PhJoltWorld::Impl {
       const bool limited = joint.lowerLimit != joint.upperLimit;
 
       JPH::Ref<JPH::Constraint> constraint;
+      if (compound) {
+        const auto worldAxis = [&](const PhPhysicsJointDesc &value) {
+          return (child.GetRotation() * toJolt(value.axis))
+              .NormalizedOr(JPH::Vec3::sAxisX());
+        };
+        const auto first = std::find_if(
+            siblings.begin(), siblings.end(), [](const auto *item) {
+              return item->type == PhPhysicsJointType::Slider;
+            });
+        const JPH::Vec3 frameX =
+            worldAxis(**(first != siblings.end() ? first : siblings.begin()));
+        JPH::Vec3 frameY = frameX.GetNormalizedPerpendicular();
+        for (const auto *candidate : siblings) {
+          JPH::Vec3 projected = worldAxis(*candidate) -
+                                frameX * frameX.Dot(worldAxis(*candidate));
+          if (projected.LengthSq() > 1.0e-6f) {
+            frameY = projected.Normalized();
+            break;
+          }
+        }
+        const JPH::Vec3 frameZ = frameX.Cross(frameY).Normalized();
+        const std::array<JPH::Vec3, 3> frameAxes{frameX, frameY, frameZ};
+
+        JPH::SixDOFConstraintSettings settings;
+        settings.mPosition1 = settings.mPosition2 = anchor;
+        settings.mAxisX1 = settings.mAxisX2 = frameX;
+        settings.mAxisY1 = settings.mAxisY2 = frameY;
+        for (int i = 0; i < JPH::SixDOFConstraintSettings::EAxis::Num; ++i)
+          settings.MakeFixedAxis(
+              static_cast<JPH::SixDOFConstraintSettings::EAxis>(i));
+
+        struct AxisBinding {
+          const PhPhysicsJointDesc *joint = nullptr;
+          int axis = -1;
+          float sign = 1.0f;
+        };
+        std::vector<AxisBinding> bindings;
+        for (const auto *candidate : siblings) {
+          const JPH::Vec3 candidateAxis = worldAxis(*candidate);
+          int localAxis = 0;
+          float alignment = candidateAxis.Dot(frameAxes[0]);
+          for (int i = 1; i < 3; ++i) {
+            const float value = candidateAxis.Dot(frameAxes[i]);
+            if (std::abs(value) > std::abs(alignment)) {
+              localAxis = i;
+              alignment = value;
+            }
+          }
+          const int constraintAxis =
+              localAxis +
+              (candidate->type == PhPhysicsJointType::Hinge ? 3 : 0);
+          const auto sixAxis =
+              static_cast<JPH::SixDOFConstraintSettings::EAxis>(constraintAxis);
+          if (candidate->lowerLimit != candidate->upperLimit) {
+            const float firstLimit = alignment * candidate->lowerLimit;
+            const float secondLimit = alignment * candidate->upperLimit;
+            settings.SetLimitedAxis(sixAxis, std::min(firstLimit, secondLimit),
+                                    std::max(firstLimit, secondLimit));
+          } else {
+            settings.MakeFreeAxis(sixAxis);
+          }
+          bindings.push_back(
+              {candidate, constraintAxis, alignment < 0.0f ? -1.0f : 1.0f});
+        }
+        constraint = settings.Create(parent, child);
+        if (constraint) {
+          physics.AddConstraint(constraint);
+          constraints.push_back(constraint);
+          for (const auto &binding : bindings) {
+            const JPH::Vec3 candidateAxis = worldAxis(*binding.joint);
+            jointConstraintsById[binding.joint->jointId] = {
+                constraint,
+                binding.joint->type,
+                candidateAxis,
+                parentIt->second.joltId,
+                childIt->second.joltId,
+                binding.joint->damping,
+                binding.joint->initialPosition,
+                binding.axis,
+                binding.sign};
+          }
+        }
+        continue;
+      }
       switch (joint.type) {
       case PhPhysicsJointType::Hinge: {
         JPH::HingeConstraintSettings settings;
@@ -1823,6 +2389,16 @@ struct PhJoltWorld::Impl {
   }
 
   float jointPosition(const JointConstraintRecord &joint) const {
+    if (joint.sixDofAxis >= 0) {
+      const auto *six =
+          static_cast<const JPH::SixDOFConstraint *>(joint.constraint.GetPtr());
+      const int component = joint.sixDofAxis % 3;
+      const float coordinate =
+          joint.type == PhPhysicsJointType::Slider
+              ? six->GetTargetPositionCS()[component]
+              : six->GetRotationInConstraintSpace().GetEulerAngles()[component];
+      return joint.initialPosition + joint.sixDofSign * coordinate;
+    }
     if (joint.type == PhPhysicsJointType::Slider)
       return joint.initialPosition +
              static_cast<JPH::SliderConstraint *>(joint.constraint.GetPtr())
@@ -1871,6 +2447,49 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  void stabilizeCompoundJointVelocities() {
+    constexpr float maximumHingeSpeed = 16.0f;
+    constexpr float maximumSliderSpeed = 0.5f;
+    const bool hasCable =
+        std::ranges::any_of(deformablesById, [](const auto &entry) {
+          return entry.second.dimension == 1;
+        });
+    if (!hasCable)
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &[_, joint] : jointConstraintsById) {
+      if (joint.sixDofAxis < 0)
+        continue;
+      const auto child =
+          std::ranges::find_if(bodiesById, [&](const auto &entry) {
+            return entry.second.joltId == joint.child;
+          });
+      if (child == bodiesById.end() || child->second.cylinderColliders.empty())
+        continue;
+      if (joint.type == PhPhysicsJointType::Slider) {
+        const JPH::Vec3 parentVelocity =
+            bodyInterface.GetLinearVelocity(joint.parent);
+        const float relativeSpeed = std::clamp(
+            (bodyInterface.GetLinearVelocity(joint.child) - parentVelocity)
+                .Dot(joint.axis),
+            -maximumSliderSpeed, maximumSliderSpeed);
+        bodyInterface.SetLinearVelocity(
+            joint.child, parentVelocity + joint.axis * relativeSpeed);
+        continue;
+      }
+      if (joint.type != PhPhysicsJointType::Hinge)
+        continue;
+      const JPH::Vec3 parentVelocity =
+          bodyInterface.GetAngularVelocity(joint.parent);
+      const float relativeSpeed = std::clamp(
+          (bodyInterface.GetAngularVelocity(joint.child) - parentVelocity)
+              .Dot(joint.axis),
+          -maximumHingeSpeed, maximumHingeSpeed);
+      bodyInterface.SetAngularVelocity(
+          joint.child, parentVelocity + joint.axis * relativeSpeed);
+    }
+  }
+
   // Actuators that drive a joint (MuJoCo's <position>/<velocity>/<motor>),
   // reproduced with Jolt's own constraint motor: Position and Velocity as a
   // native servo (matching kp/kv carried in the actuator's gain), Motor as a
@@ -1879,6 +2498,7 @@ struct PhJoltWorld::Impl {
   // configuration -- simpler than tracking which actuators actually changed.
   void applyJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     motorForceByJoint.clear();
+    jointVelocityDrives.clear();
     const auto configure = [&](const PhPhysicsActuatorDesc &act,
                                JointConstraintRecord &rec, float target) {
       physics.GetBodyInterface().ActivateBody(rec.child);
@@ -1886,6 +2506,60 @@ struct PhJoltWorld::Impl {
         if (target != 0.0f)
           motorForceByJoint.push_back({rec.child, rec.axis, target,
                                        rec.type == PhPhysicsJointType::Slider});
+        return;
+      }
+
+      if (rec.sixDofAxis >= 0) {
+        auto *six =
+            static_cast<JPH::SixDOFConstraint *>(rec.constraint.GetPtr());
+        const auto axis =
+            static_cast<JPH::SixDOFConstraint::EAxis>(rec.sixDofAxis);
+        if (act.type == PhPhysicsActuatorType::Velocity) {
+          six->SetMotorState(axis, JPH::EMotorState::Off);
+          jointVelocityDrives.push_back(
+              {rec.parent, rec.child, rec.axis, target,
+               act.gain > 0.0f ? act.gain : 1.0f,
+               rec.type == PhPhysicsJointType::Slider});
+          return;
+        }
+        JPH::MotorSettings &motor = six->GetMotorSettings(axis);
+        const float strength = act.gain > 0.0f ? act.gain : 10.0f;
+        motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
+        motor.mSpringSettings.mStiffness = strength;
+        motor.mSpringSettings.mDamping =
+            act.damping > 0.0f ? act.damping
+                               : (rec.damping > 0.0f ? rec.damping : 1.0f);
+        const float limit =
+            act.type == PhPhysicsActuatorType::Position ? strength : FLT_MAX;
+        motor.mMinForceLimit = motor.mMinTorqueLimit = -limit;
+        motor.mMaxForceLimit = motor.mMaxTorqueLimit = limit;
+        const int component = rec.sixDofAxis % 3;
+        const float value = rec.sixDofSign * target;
+        if (act.type == PhPhysicsActuatorType::Position) {
+          six->SetMotorState(axis, JPH::EMotorState::Position);
+          if (rec.type == PhPhysicsJointType::Slider) {
+            JPH::Vec3 position = six->GetTargetPositionCS();
+            position.SetComponent(component,
+                                  value - rec.sixDofSign * rec.initialPosition);
+            six->SetTargetPositionCS(position);
+          } else {
+            JPH::Vec3 rotation = JPH::Vec3::sZero();
+            rotation.SetComponent(component,
+                                  value - rec.sixDofSign * rec.initialPosition);
+            six->SetTargetOrientationCS(JPH::Quat::sEulerAngles(rotation));
+          }
+        } else {
+          six->SetMotorState(axis, JPH::EMotorState::Velocity);
+          if (rec.type == PhPhysicsJointType::Slider) {
+            JPH::Vec3 velocity = six->GetTargetVelocityCS();
+            velocity.SetComponent(component, value);
+            six->SetTargetVelocityCS(velocity);
+          } else {
+            JPH::Vec3 velocity = six->GetTargetAngularVelocityCS();
+            velocity.SetComponent(component, value);
+            six->SetTargetAngularVelocityCS(velocity);
+          }
+        }
         return;
       }
 
@@ -1979,7 +2653,7 @@ struct PhJoltWorld::Impl {
   // substep (a constant drive, unlike the constraint-level servos above which
   // Jolt itself re-applies every substep on its own).
   void applyJointMotorForces() {
-    if (motorForceByJoint.empty())
+    if (motorForceByJoint.empty() && jointVelocityDrives.empty())
       return;
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &m : motorForceByJoint) {
@@ -1987,6 +2661,24 @@ struct PhJoltWorld::Impl {
         bodyInterface.AddForce(m.body, m.axis * m.magnitude);
       else
         bodyInterface.AddTorque(m.body, m.axis * m.magnitude);
+    }
+    for (const auto &drive : jointVelocityDrives) {
+      const JPH::Vec3 childVelocity =
+          drive.linear ? bodyInterface.GetLinearVelocity(drive.child)
+                       : bodyInterface.GetAngularVelocity(drive.child);
+      const JPH::Vec3 parentVelocity =
+          drive.linear ? bodyInterface.GetLinearVelocity(drive.parent)
+                       : bodyInterface.GetAngularVelocity(drive.parent);
+      const float effort =
+          drive.gain *
+          (drive.target - (childVelocity - parentVelocity).Dot(drive.axis));
+      if (drive.linear) {
+        bodyInterface.AddForce(drive.child, drive.axis * effort);
+        bodyInterface.AddForce(drive.parent, -drive.axis * effort);
+      } else {
+        bodyInterface.AddTorque(drive.child, drive.axis * effort);
+        bodyInterface.AddTorque(drive.parent, -drive.axis * effort);
+      }
     }
   }
 
@@ -2087,6 +2779,7 @@ struct PhJoltWorld::Impl {
   // syncFromScene by applyJointActuators, consumed each substep by
   // applyJointMotorForces).
   std::vector<JointMotorForce> motorForceByJoint;
+  std::vector<JointVelocityDrive> jointVelocityDrives;
   std::vector<CouplingRecord> jointCouplings;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
@@ -2182,12 +2875,16 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->clearAdhesionContacts();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->stabilizeClosedCablePulleys();
+    _impl->stabilizeCompoundJointVelocities();
+    _impl->resolveCableCylinderContacts();
     _impl->stabilizeVolumetricDeformablesOnPlane(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
     _impl->allowSleepingNearPlane();
     _impl->removeSmallSeparatingVelocity();
     _impl->applyDeformablePins();
+    _impl->stabilizeCompoundJointVelocities();
   }
 }
 

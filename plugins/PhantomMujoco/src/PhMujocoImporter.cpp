@@ -817,7 +817,7 @@ std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
 // position servo hold its target instead of applying zero force at control 0 --
 // without it a servo-held joint (an arm, a winch) swings free under gravity.
 void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
-                           int actuatorIndex) {
+                           const mjData *data, int actuatorIndex) {
   actuator.setGear(static_cast<float>(m->actuator_gear[6 * actuatorIndex]));
   if (m->actuator_ctrllimited[actuatorIndex]) {
     actuator.setControlMin(
@@ -837,6 +837,8 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
       actuator.setGain(static_cast<float>(kv));
     }
   }
+  if (data && actuatorIndex >= 0 && actuatorIndex < m->nu)
+    actuator.setControl(static_cast<float>(data->ctrl[actuatorIndex]));
 }
 
 } // namespace
@@ -1032,7 +1034,9 @@ PhNode3d *importMujocoScene(const std::string &path,
   // default, which is the way to try the model elsewhere.
   world->setProviderName("mujoco");
   world->setCollisionFilterMode(PhPhysicsCollisionFilterMode::Either);
-  world->setGravity(toPhantom(model->opt.gravity));
+  world->setGravity((model->opt.disableflags & mjDSBL_GRAVITY)
+                        ? PhVector3f::Zero()
+                        : toPhantom(model->opt.gravity));
   world->setFluidDensity(static_cast<float>(model->opt.density));
   world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
   world->setFluidVelocity(toPhantom(model->opt.wind));
@@ -1387,7 +1391,7 @@ PhNode3d *importMujocoScene(const std::string &path,
           !tendonComponents[static_cast<size_t>(tendonId)])
         continue; // its tendon was not importable
       auto actuator = std::make_shared<PhActuatorComponent3d>();
-      applyActuatorSettings(*actuator, model, a);
+      applyActuatorSettings(*actuator, model, data, a);
       actuator->setTargetTendon(PhRef<PhTendonComponent3d>(
           tendonComponents[static_cast<size_t>(tendonId)]));
       root->addComponent(std::move(actuator));
@@ -1404,7 +1408,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       if (!body)
         continue;
       auto actuator = std::make_shared<PhActuatorComponent3d>();
-      applyActuatorSettings(*actuator, model, a);
+      applyActuatorSettings(*actuator, model, data, a);
       actuator->setGain(
           static_cast<float>(model->actuator_gainprm[a * mjNGAIN]));
       actuator->setTargetBody(PhRef<PhRigidBodyComponent3d>(body));
@@ -1422,7 +1426,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue; // e.g. actuator on a free joint
 
     auto actuator = std::make_shared<PhActuatorComponent3d>();
-    applyActuatorSettings(*actuator, model, a);
+    applyActuatorSettings(*actuator, model, data, a);
     actuator->setTargetJoint(PhRef<PhJointComponent3d>(jointComp));
     const int childBody = model->jnt_bodyid[jointId];
     bodyNodes[static_cast<size_t>(childBody)]->addComponent(
@@ -1559,8 +1563,13 @@ PhNode3d *importMujocoScene(const std::string &path,
         inlineFlexMeshes = buildFlexMeshes(model, data);
       mesh = inlineFlexMeshes[static_cast<size_t>(f)];
     }
-    if (!mesh)
-      continue;
+    // A one-dimensional flex has edges but no render triangles, so MuJoCo's
+    // visual scene does not publish a mesh for it. Keep the deformable and let
+    // PhDeformableComponent3d build its dynamic cable tube from those edges.
+    if (!mesh) {
+      mesh = std::make_shared<PhMesh3dResource>();
+      mesh->setMesh(std::make_shared<PhMesh3d>());
+    }
 
     const char *flexName = mj_id2name(model, mjOBJ_FLEX, f);
     auto *flexNode = bodyNodes[0]->createChild(

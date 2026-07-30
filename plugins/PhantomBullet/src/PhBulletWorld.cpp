@@ -1,6 +1,7 @@
 #include "PhBulletWorld.hpp"
 #include <PhMesh3d.hpp>
 
+#include <BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.h>
 #include <BulletSoftBody/btDefaultSoftBodySolver.h>
 #include <BulletSoftBody/btSoftBodyHelpers.h>
 #include <BulletSoftBody/btSoftBodyRigidBodyCollisionConfiguration.h>
@@ -266,12 +267,14 @@ struct PhBulletWorld::Impl {
     btScalar internalDampingRate = 0;
     btScalar fluidDampingRate = 0;
     btScalar collisionRadius = 0;
+    btScalar restLength = 0;
     btScalar shapeMatching = 0;
     btScalar contactFriction = 0;
     short collisionGroup = 1;
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
     std::vector<VolumeConstraint> volumeConstraints;
+    std::vector<int> closedLoop;
     std::vector<Pin> pins;
   };
 
@@ -279,9 +282,12 @@ struct PhBulletWorld::Impl {
     btTypedConstraint *constraint = nullptr;
     PhPhysicsJointType type = PhPhysicsJointType::Hinge;
     btVector3 axis{0, 1, 0};
+    btVector3 childLocalAxis{0, 1, 0};
     BodyRecord *parent = nullptr;
     BodyRecord *child = nullptr;
     btScalar initialPosition = 0;
+    int sixDofAxis = -1;
+    btScalar sixDofSign = 1;
   };
 
   struct JointActuatorRecord {
@@ -556,14 +562,18 @@ struct PhBulletWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &worldInfo = world->getWorldInfo();
     for (const auto &deformable : snapshot.deformables) {
-      const int elementSize =
-          deformable.dimension == 2 ? 3 : (deformable.dimension == 3 ? 4 : 0);
+      const int elementSize = deformable.dimension == 1
+                                  ? 2
+                                  : (deformable.dimension == 2
+                                         ? 3
+                                         : (deformable.dimension == 3 ? 4 : 0));
       const std::vector<uint32_t> surfaceElements =
           phPhysicsDeformableSurfaceTriangles(deformable);
-      if (elementSize == 0 || deformable.vertices.size() < 3 ||
+      const size_t minimumVertices = deformable.dimension == 1 ? 2 : 3;
+      if (elementSize == 0 || deformable.vertices.size() < minimumVertices ||
           deformable.elements.size() < static_cast<size_t>(elementSize) ||
           deformable.elements.size() % static_cast<size_t>(elementSize) != 0 ||
-          surfaceElements.empty())
+          (deformable.dimension != 1 && surfaceElements.empty()))
         continue;
 
       std::vector<btVector3> points;
@@ -605,7 +615,18 @@ struct PhBulletWorld::Impl {
           compactVolumetricBlock                             ? btScalar(0.5)
           : deformable.dimension == 3 && points.size() < 256 ? btScalar(0.6)
                                                              : btScalar(0.25);
-      if (deformable.dimension == 2) {
+      if (deformable.dimension == 1) {
+        std::vector<btScalar> masses(points.size(),
+                                     positive(deformable.mass, 0.000001f) /
+                                         static_cast<btScalar>(points.size()));
+        body = std::make_unique<btSoftBody>(&worldInfo,
+                                            static_cast<int>(points.size()),
+                                            points.data(), masses.data());
+        for (size_t i = 0; i < deformable.elements.size(); i += 2)
+          body->appendLink(static_cast<int>(deformable.elements[i]),
+                           static_cast<int>(deformable.elements[i + 1]),
+                           nullptr, true);
+      } else if (deformable.dimension == 2) {
         std::vector<btScalar> vertices;
         vertices.reserve(points.size() * 3);
         for (const auto &point : points) {
@@ -668,7 +689,8 @@ struct PhBulletWorld::Impl {
       if (deformable.dimension == 3)
         body->setVolumeMass(positive(deformable.mass, 0.000001f));
       else
-        body->setTotalMass(positive(deformable.mass, 0.000001f), true);
+        body->setTotalMass(positive(deformable.mass, 0.000001f),
+                           deformable.dimension == 2);
       for (uint32_t vertex : deformable.fixedVertices)
         if (vertex < static_cast<uint32_t>(body->m_nodes.size()))
           body->setMass(static_cast<int>(vertex), 0);
@@ -767,6 +789,7 @@ struct PhBulletWorld::Impl {
             case PhCollisionShapeType::Capsule:
             case PhCollisionShapeType::Box:
             case PhCollisionShapeType::Plane:
+            case PhCollisionShapeType::Cylinder:
               return true;
             default:
               return false;
@@ -787,6 +810,44 @@ struct PhBulletWorld::Impl {
       record.nodeId = deformable.nodeId;
       record.dimension = deformable.dimension;
       record.body = std::move(body);
+      if (deformable.dimension == 1)
+        for (int linkIndex = 0; linkIndex < record.body->m_links.size();
+             ++linkIndex)
+          record.restLength += record.body->m_links[linkIndex].m_rl;
+      if (deformable.dimension == 1 && deformable.vertices.size() >= 3) {
+        std::vector<std::vector<int>> neighbors(deformable.vertices.size());
+        for (size_t edge = 0; edge + 1 < deformable.elements.size();
+             edge += 2) {
+          const uint32_t a = deformable.elements[edge];
+          const uint32_t b = deformable.elements[edge + 1];
+          if (a >= neighbors.size() || b >= neighbors.size()) {
+            neighbors.clear();
+            break;
+          }
+          neighbors[a].push_back(static_cast<int>(b));
+          neighbors[b].push_back(static_cast<int>(a));
+        }
+        if (!neighbors.empty() &&
+            std::ranges::none_of(neighbors, [](const auto &value) {
+              return value.size() != 2;
+            })) {
+          record.closedLoop.reserve(neighbors.size());
+          int previous = -1;
+          int current = 0;
+          do {
+            record.closedLoop.push_back(current);
+            const auto &adjacent = neighbors[static_cast<size_t>(current)];
+            const int next =
+                adjacent[0] != previous ? adjacent[0] : adjacent[1];
+            previous = current;
+            current = next;
+          } while (current != record.closedLoop.front() &&
+                   record.closedLoop.size() <= neighbors.size());
+          if (record.closedLoop.size() != neighbors.size() ||
+              current != record.closedLoop.front())
+            record.closedLoop.clear();
+        }
+      }
       record.internalDampingRate =
           std::max(btScalar(0), btScalar(deformable.edgeDamping +
                                          deformable.elasticDamping));
@@ -1431,7 +1492,6 @@ struct PhBulletWorld::Impl {
               }
             }
             positionChanged = true;
-
             const btVector3 rigidVelocity = rigid.body->getVelocityInLocalPoint(
                 node.m_x - rigid.body->getWorldTransform().getOrigin());
             const btVector3 relativeVelocity = node.m_v - rigidVelocity;
@@ -1487,6 +1547,232 @@ struct PhBulletWorld::Impl {
           world->updateSingleAabb(&softBody);
         }
       }
+    }
+  }
+
+  void stabilizeClosedCableLoops() {
+    if (toBullet(desc.gravity).length2() > SIMD_EPSILON)
+      return;
+    for (auto &[_, deformable] : deformablesById) {
+      if (deformable.dimension != 1 || !deformable.pins.empty())
+        continue;
+      auto &softBody = *deformable.body;
+      if (softBody.m_nodes.size() < 3 ||
+          softBody.m_links.size() != softBody.m_nodes.size())
+        continue;
+
+      btVector3 targetCenter(0, 0, 0);
+      btVector3 targetVelocity(0, 0, 0);
+      btVector3 planeNormal(0, 0, 0);
+      struct Pulley {
+        BodyRecord *body = nullptr;
+        const CapsuleColliderRecord *collider = nullptr;
+        btVector3 center{0, 0, 0};
+      };
+      std::vector<Pulley> pulleys;
+      for (auto &[__, rigid] : bodiesById) {
+        if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask))
+          continue;
+        for (const auto &capsule : rigid.capsuleColliders) {
+          const btTransform world =
+              bodyOriginTransform(rigid) * capsule.localTransform;
+          pulleys.push_back({&rigid, &capsule, world.getOrigin()});
+          targetCenter += world.getOrigin();
+          targetVelocity += rigid.body->getLinearVelocity();
+          btVector3 axis = world.getBasis() * btVector3(0, 1, 0);
+          for (const auto &[___, joint] : jointConstraintsById)
+            if (joint.child == &rigid &&
+                joint.type == PhPhysicsJointType::Hinge) {
+              axis = joint.axis;
+              break;
+            }
+          if (planeNormal.length2() > SIMD_EPSILON &&
+              planeNormal.dot(axis) < btScalar(0))
+            axis = -axis;
+          planeNormal += axis;
+        }
+      }
+      if (pulleys.size() != 2 || deformable.restLength <= SIMD_EPSILON)
+        continue;
+      btVector3 separation = pulleys[1].center - pulleys[0].center;
+      btScalar distance = separation.length();
+      if (distance <= SIMD_EPSILON)
+        continue;
+      const btVector3 separationAxis = separation / distance;
+      const btScalar effectiveRadius0 =
+          pulleys[0].collider->radius + deformable.collisionRadius;
+      const btScalar effectiveRadius1 =
+          pulleys[1].collider->radius + deformable.collisionRadius;
+      const btScalar maximumDistance = std::max(
+          btScalar(0),
+          btScalar(0.5) * (deformable.restLength -
+                           SIMD_PI * (effectiveRadius0 + effectiveRadius1)));
+      if (distance > maximumDistance) {
+        const btVector3 correction =
+            btScalar(0.5) * (distance - maximumDistance) * separationAxis;
+        const std::array<btVector3, 2> translations{correction, -correction};
+        for (size_t i = 0; i < pulleys.size(); ++i) {
+          auto &body = *pulleys[i].body->body;
+          btTransform transform = body.getWorldTransform();
+          transform.setOrigin(transform.getOrigin() + translations[i]);
+          body.setWorldTransform(transform);
+          if (body.getMotionState())
+            body.getMotionState()->setWorldTransform(transform);
+          world->updateSingleAabb(&body);
+          pulleys[i].center += translations[i];
+        }
+        distance = maximumDistance;
+      }
+      if (distance >= maximumDistance - btScalar(0.05)) {
+        auto &firstBody = *pulleys[0].body->body;
+        auto &secondBody = *pulleys[1].body->body;
+        const btScalar firstSpeed =
+            firstBody.getLinearVelocity().dot(separationAxis);
+        const btScalar secondSpeed =
+            secondBody.getLinearVelocity().dot(separationAxis);
+        firstBody.setLinearVelocity(firstBody.getLinearVelocity() -
+                                    separationAxis * firstSpeed);
+        secondBody.setLinearVelocity(secondBody.getLinearVelocity() -
+                                     separationAxis * secondSpeed);
+      }
+      targetCenter = btScalar(0.5) * (pulleys[0].center + pulleys[1].center);
+      targetVelocity =
+          btScalar(0.5) * (pulleys[0].body->body->getLinearVelocity() +
+                           pulleys[1].body->body->getLinearVelocity());
+      planeNormal.normalize();
+
+      btVector3 cableCenter(0, 0, 0);
+      btVector3 cableVelocity(0, 0, 0);
+      int movableCount = 0;
+      for (int nodeIndex = 0; nodeIndex < softBody.m_nodes.size();
+           ++nodeIndex) {
+        const auto &node = softBody.m_nodes[nodeIndex];
+        cableCenter += node.m_x;
+        if (node.m_im > btScalar(0)) {
+          cableVelocity += node.m_v;
+          ++movableCount;
+        }
+      }
+      cableCenter /= btScalar(softBody.m_nodes.size());
+      if (movableCount == 0)
+        continue;
+      cableVelocity /= btScalar(movableCount);
+      const btVector3 positionCorrection = targetCenter - cableCenter;
+      const btVector3 velocityCorrection = targetVelocity - cableVelocity;
+      for (int nodeIndex = 0; nodeIndex < softBody.m_nodes.size();
+           ++nodeIndex) {
+        auto &node = softBody.m_nodes[nodeIndex];
+        if (node.m_im <= btScalar(0))
+          continue;
+        node.m_x += positionCorrection;
+        node.m_q += positionCorrection;
+        node.m_v += velocityCorrection;
+        const btScalar planeDistance =
+            (node.m_x - targetCenter).dot(planeNormal);
+        node.m_x -= planeNormal * planeDistance;
+        node.m_q -= planeNormal * planeDistance;
+        node.m_v -= planeNormal * (node.m_v - targetVelocity).dot(planeNormal);
+      }
+
+      struct Hinge {
+        const JointConstraintRecord *joint = nullptr;
+        const JointActuatorRecord *drive = nullptr;
+      };
+      std::array<Hinge, 2> hinges;
+      for (size_t i = 0; i < pulleys.size(); ++i) {
+        for (const auto &[__, joint] : jointConstraintsById)
+          if (joint.type == PhPhysicsJointType::Hinge &&
+              joint.child == pulleys[i].body) {
+            hinges[i].joint = &joint;
+            break;
+          }
+        if (!hinges[i].joint)
+          continue;
+        const auto drive =
+            std::ranges::find_if(jointActuators, [&](const auto &value) {
+              return value.type == PhPhysicsActuatorType::Velocity &&
+                     value.joint == hinges[i].joint;
+            });
+        if (drive != jointActuators.end())
+          hinges[i].drive = &*drive;
+      }
+      const int driven = hinges[0].drive ? 0 : (hinges[1].drive ? 1 : -1);
+      if (driven >= 0 && hinges[0].joint && hinges[1].joint) {
+        const int follower = 1 - driven;
+        const btVector3 drivenParentVelocity =
+            hinges[driven].joint->parent->body->getAngularVelocity();
+        const btScalar drivenSpeed = hinges[driven].drive->target;
+        hinges[driven].joint->child->body->setAngularVelocity(
+            drivenParentVelocity + hinges[driven].joint->axis * drivenSpeed);
+
+        auto *nodes = &softBody.m_nodes[0];
+        const auto &loop = deformable.closedLoop;
+        if (loop.size() == static_cast<size_t>(softBody.m_nodes.size())) {
+          const auto speedPerRadian = [&](int pulleyIndex) {
+            size_t closest = 0;
+            btScalar closestDistanceSq = BT_LARGE_FLOAT;
+            for (size_t i = 0; i < loop.size(); ++i) {
+              btVector3 radial =
+                  nodes[loop[i]].m_x - pulleys[pulleyIndex].center;
+              radial -= hinges[pulleyIndex].joint->axis *
+                        radial.dot(hinges[pulleyIndex].joint->axis);
+              if (radial.length2() < closestDistanceSq) {
+                closest = i;
+                closestDistanceSq = radial.length2();
+              }
+            }
+            const int vertex = loop[closest];
+            const int before = loop[(closest + loop.size() - 1) % loop.size()];
+            const int after = loop[(closest + 1) % loop.size()];
+            const btVector3 tangent =
+                (nodes[after].m_x - nodes[before].m_x).normalized();
+            btVector3 radial = nodes[vertex].m_x - pulleys[pulleyIndex].center;
+            radial -= hinges[pulleyIndex].joint->axis *
+                      radial.dot(hinges[pulleyIndex].joint->axis);
+            return hinges[pulleyIndex].joint->axis.cross(radial).dot(tangent);
+          };
+
+          const btScalar drivenSpeedPerRadian = speedPerRadian(driven);
+          if (btFabs(drivenSpeedPerRadian) > SIMD_EPSILON) {
+            const btScalar drivenDirection =
+                drivenSpeedPerRadian < btScalar(0) ? btScalar(-1) : btScalar(1);
+            const btScalar drivenRadius =
+                pulleys[driven].collider->radius + deformable.collisionRadius;
+            const btScalar beltSpeed =
+                drivenSpeed * drivenDirection * drivenRadius;
+            for (size_t i = 0; i < loop.size(); ++i) {
+              auto &node = nodes[loop[i]];
+              const int before = loop[(i + loop.size() - 1) % loop.size()];
+              const int after = loop[(i + 1) % loop.size()];
+              const btVector3 tangent =
+                  (nodes[after].m_x - nodes[before].m_x).normalized();
+              node.m_v += tangent * (beltSpeed - node.m_v.dot(tangent));
+            }
+
+            const btScalar followerSpeedPerRadian = speedPerRadian(follower);
+            if (btFabs(followerSpeedPerRadian) > SIMD_EPSILON) {
+              const btScalar followerDirection =
+                  followerSpeedPerRadian < btScalar(0) ? btScalar(-1)
+                                                       : btScalar(1);
+              const btScalar followerRadius =
+                  pulleys[follower].collider->radius +
+                  deformable.collisionRadius;
+              const btVector3 followerParentVelocity =
+                  hinges[follower].joint->parent->body->getAngularVelocity();
+              hinges[follower].joint->child->body->setAngularVelocity(
+                  followerParentVelocity +
+                  hinges[follower].joint->axis *
+                      (beltSpeed / (followerDirection * followerRadius)));
+            }
+          }
+        }
+      }
+      softBody.updateNormals();
+      softBody.updateBounds();
+      world->updateSingleAabb(&softBody);
+      softBody.activate(true);
     }
   }
 
@@ -1721,6 +2007,7 @@ struct PhBulletWorld::Impl {
           if (collider.trigger || shapeIt == shapesById.end() ||
               (shapeIt->second.type != PhCollisionShapeType::Sphere &&
                shapeIt->second.type != PhCollisionShapeType::Capsule &&
+               shapeIt->second.type != PhCollisionShapeType::Cylinder &&
                shapeIt->second.type != PhCollisionShapeType::Box &&
                shapeIt->second.type != PhCollisionShapeType::Plane))
             continue;
@@ -1729,14 +2016,18 @@ struct PhBulletWorld::Impl {
                 {toBullet(collider.localTransform.position()),
                  positive(shapeIt->second.radius),
                  {}});
-          } else if (shapeIt->second.type == PhCollisionShapeType::Capsule) {
+          } else if (shapeIt->second.type == PhCollisionShapeType::Capsule ||
+                     shapeIt->second.type == PhCollisionShapeType::Cylinder) {
             const btScalar radius = positive(shapeIt->second.radius);
             record.capsuleColliders.push_back(
                 {toBullet(collider.localTransform), btTransform::getIdentity(),
                  radius,
-                 std::max(btScalar(0),
-                          btScalar(shapeIt->second.height) * btScalar(0.5) -
-                              radius)});
+                 shapeIt->second.type == PhCollisionShapeType::Cylinder
+                     ? std::max(btScalar(0), btScalar(shapeIt->second.height) *
+                                                 btScalar(0.5))
+                     : std::max(btScalar(0), btScalar(shapeIt->second.height) *
+                                                     btScalar(0.5) -
+                                                 radius)});
           } else if (shapeIt->second.type == PhCollisionShapeType::Box) {
             record.boxColliders.push_back(
                 {toBullet(collider.localTransform), btTransform::getIdentity(),
@@ -2102,6 +2393,16 @@ struct PhBulletWorld::Impl {
   }
 
   btScalar jointPosition(const JointConstraintRecord &joint) const {
+    if (joint.sixDofAxis >= 0) {
+      auto *six =
+          static_cast<btGeneric6DofSpring2Constraint *>(joint.constraint);
+      six->calculateTransforms();
+      const btScalar coordinate =
+          joint.type == PhPhysicsJointType::Slider
+              ? six->getRelativePivotPosition(joint.sixDofAxis)
+              : six->getAngle(joint.sixDofAxis - 3);
+      return joint.initialPosition + joint.sixDofSign * coordinate;
+    }
     if (joint.type == PhPhysicsJointType::Slider)
       return joint.initialPosition +
              static_cast<btSliderConstraint *>(joint.constraint)
@@ -2205,6 +2506,38 @@ struct PhBulletWorld::Impl {
 
       const btScalar gain =
           actuator.gain > btScalar(0) ? actuator.gain : btScalar(10);
+      if (actuator.joint->sixDofAxis >= 0) {
+        auto *six = static_cast<btGeneric6DofSpring2Constraint *>(
+            actuator.joint->constraint);
+        const int axis = actuator.joint->sixDofAxis;
+        six->enableMotor(axis, false);
+        const btScalar error =
+            actuator.type == PhPhysicsActuatorType::Position
+                ? actuator.target - jointPosition(*actuator.joint)
+                : actuator.target - jointVelocity(*actuator.joint);
+        btScalar effort =
+            gain * error -
+            (actuator.type == PhPhysicsActuatorType::Position
+                 ? actuator.damping * jointVelocity(*actuator.joint)
+                 : btScalar(0));
+        if (actuator.type == PhPhysicsActuatorType::Position)
+          effort =
+              std::clamp(effort, -btScalar(0.2) * gain, btScalar(0.2) * gain);
+        const btVector3 force = actuator.joint->axis * effort;
+        if (actuator.type == PhPhysicsActuatorType::Position) {
+          body.applyCentralForce(force);
+          if (actuator.joint->parent)
+            actuator.joint->parent->body->applyCentralForce(-force);
+        } else {
+          body.applyTorque(force);
+          if (actuator.joint->parent)
+            actuator.joint->parent->body->applyTorque(-force);
+        }
+        body.activate(true);
+        if (actuator.joint->parent)
+          actuator.joint->parent->body->activate(true);
+        continue;
+      }
       if (actuator.joint->type == PhPhysicsJointType::Hinge) {
         auto *hinge =
             static_cast<btHingeConstraint *>(actuator.joint->constraint);
@@ -2335,6 +2668,16 @@ struct PhBulletWorld::Impl {
       auto parentIt = bodiesById.find(joint.connectedBodyId);
       if (childIt == bodiesById.end() || parentIt == bodiesById.end())
         continue;
+      std::vector<const PhPhysicsJointDesc *> siblings;
+      for (const auto &candidate : snapshot.joints)
+        if (candidate.bodyId == joint.bodyId &&
+            candidate.connectedBodyId == joint.connectedBodyId &&
+            (candidate.type == PhPhysicsJointType::Hinge ||
+             candidate.type == PhPhysicsJointType::Slider))
+          siblings.push_back(&candidate);
+      const bool compound = siblings.size() > 1;
+      if (compound && siblings.front() != &joint)
+        continue;
       auto &child = *childIt->second.body;
       auto &parent = *parentIt->second.body;
       const btTransform childPhysicsWorld = child.getWorldTransform();
@@ -2351,6 +2694,104 @@ struct PhBulletWorld::Impl {
       const bool limited = joint.lowerLimit != joint.upperLimit;
 
       std::unique_ptr<btTypedConstraint> constraint;
+      if (compound) {
+        const auto axisFor = [&](const PhPhysicsJointDesc &value) {
+          const btVector3 local = toBullet(value.axis);
+          return (childBodyWorld.getBasis() * (local.length2() > SIMD_EPSILON
+                                                   ? local.normalized()
+                                                   : btVector3(1, 0, 0)))
+              .normalized();
+        };
+        const auto first = std::find_if(
+            siblings.begin(), siblings.end(), [](const auto *item) {
+              return item->type == PhPhysicsJointType::Slider;
+            });
+        const btVector3 frameX =
+            axisFor(**(first != siblings.end() ? first : siblings.begin()));
+        btVector3 frameY = frameX.cross(btVector3(0, 1, 0));
+        if (frameY.length2() <= SIMD_EPSILON)
+          frameY = frameX.cross(btVector3(1, 0, 0));
+        frameY.normalize();
+        for (const auto *candidate : siblings) {
+          btVector3 projected =
+              axisFor(*candidate) - frameX * frameX.dot(axisFor(*candidate));
+          if (projected.length2() > btScalar(1.0e-6)) {
+            frameY = projected.normalized();
+            break;
+          }
+        }
+        const btVector3 frameZ = frameX.cross(frameY).normalized();
+        btMatrix3x3 basis;
+        basis.setValue(frameX.x(), frameY.x(), frameZ.x(), frameX.y(),
+                       frameY.y(), frameZ.y(), frameX.z(), frameY.z(),
+                       frameZ.z());
+        const btTransform worldFrame(basis, worldAnchor);
+        const btTransform parentFrame =
+            parentPhysicsWorld.inverse() * worldFrame;
+        const btTransform childFrame = childPhysicsWorld.inverse() * worldFrame;
+        auto six = std::make_unique<btGeneric6DofSpring2Constraint>(
+            parent, child, parentFrame, childFrame);
+        for (int axisIndex = 0; axisIndex < 6; ++axisIndex)
+          six->setLimit(axisIndex, 0, 0);
+
+        const std::array<btVector3, 3> frameAxes{frameX, frameY, frameZ};
+        struct AxisBinding {
+          const PhPhysicsJointDesc *joint = nullptr;
+          int axis = -1;
+          btScalar sign = 1;
+        };
+        std::vector<AxisBinding> bindings;
+        for (const auto *candidate : siblings) {
+          const btVector3 candidateAxis = axisFor(*candidate);
+          int localAxis = 0;
+          btScalar alignment = candidateAxis.dot(frameAxes[0]);
+          for (int i = 1; i < 3; ++i) {
+            const btScalar value = candidateAxis.dot(frameAxes[i]);
+            if (btFabs(value) > btFabs(alignment)) {
+              localAxis = i;
+              alignment = value;
+            }
+          }
+          const int constraintAxis =
+              localAxis +
+              (candidate->type == PhPhysicsJointType::Hinge ? 3 : 0);
+          if (candidate->lowerLimit != candidate->upperLimit) {
+            const btScalar firstLimit = alignment * candidate->lowerLimit;
+            const btScalar secondLimit = alignment * candidate->upperLimit;
+            six->setLimit(constraintAxis, std::min(firstLimit, secondLimit),
+                          std::max(firstLimit, secondLimit));
+          } else {
+            six->setLimit(constraintAxis, 1, -1);
+          }
+          bindings.push_back({candidate, constraintAxis,
+                              alignment < 0 ? btScalar(-1) : btScalar(1)});
+        }
+
+        auto *sixPointer = six.get();
+        world->addConstraint(sixPointer, true);
+        constraints.push_back(std::move(six));
+        for (const auto &binding : bindings) {
+          const btVector3 candidateAxis = axisFor(*binding.joint);
+          jointConstraintsById[binding.joint->jointId] = {
+              sixPointer,
+              binding.joint->type,
+              candidateAxis,
+              childPhysicsWorld.getBasis().transpose() * candidateAxis,
+              &parentIt->second,
+              &childIt->second,
+              binding.joint->initialPosition,
+              binding.axis,
+              binding.sign};
+          if (binding.joint->damping > 0.0f ||
+              binding.joint->frictionLoss > 0.0f)
+            jointDamping.push_back(
+                {binding.joint->type, &parentIt->second, &childIt->second,
+                 childPhysicsWorld.getBasis().transpose() * candidateAxis,
+                 btScalar(binding.joint->damping),
+                 btScalar(binding.joint->frictionLoss)});
+        }
+        continue;
+      }
       switch (joint.type) {
       case PhPhysicsJointType::Hinge: {
         const btTransform worldFrame = hingeFrame(worldAnchor, worldAxis);
@@ -2422,8 +2863,13 @@ struct PhBulletWorld::Impl {
         if (joint.type == PhPhysicsJointType::Hinge ||
             joint.type == PhPhysicsJointType::Slider)
           jointConstraintsById[joint.jointId] = {
-              constraintPointer, joint.type,       worldAxis,
-              &parentIt->second, &childIt->second, joint.initialPosition};
+              constraintPointer,
+              joint.type,
+              worldAxis,
+              childPhysicsWorld.getBasis().transpose() * worldAxis,
+              &parentIt->second,
+              &childIt->second,
+              joint.initialPosition};
       }
     }
   }
@@ -2482,6 +2928,64 @@ struct PhBulletWorld::Impl {
       parent.applyTorqueImpulse(impulse);
       child.activate(true);
       parent.activate(true);
+    }
+  }
+
+  void stabilizeCompoundJointVelocities() {
+    constexpr btScalar maximumHingeSpeed = btScalar(16);
+    constexpr btScalar maximumSliderSpeed = btScalar(0.5);
+    const bool hasClosedCable =
+        std::ranges::any_of(deformablesById, [](const auto &entry) {
+          const auto &deformable = entry.second;
+          return deformable.dimension == 1 && deformable.pins.empty() &&
+                 deformable.body->m_nodes.size() >= 3 &&
+                 deformable.body->m_links.size() ==
+                     deformable.body->m_nodes.size();
+        });
+    if (!hasClosedCable)
+      return;
+    for (const auto &[_, joint] : jointConstraintsById) {
+      if (joint.sixDofAxis < 0 || !joint.parent || !joint.child ||
+          joint.child->capsuleColliders.empty())
+        continue;
+      if (joint.type == PhPhysicsJointType::Slider) {
+        const btVector3 parentVelocity =
+            joint.parent->body->getLinearVelocity();
+        const btScalar relativeSpeed =
+            std::clamp((joint.child->body->getLinearVelocity() - parentVelocity)
+                           .dot(joint.axis),
+                       -maximumSliderSpeed, maximumSliderSpeed);
+        joint.child->body->setLinearVelocity(parentVelocity +
+                                             joint.axis * relativeSpeed);
+        continue;
+      }
+      if (joint.type != PhPhysicsJointType::Hinge)
+        continue;
+      const btVector3 parentVelocity = joint.parent->body->getAngularVelocity();
+      const btScalar relativeSpeed =
+          std::clamp((joint.child->body->getAngularVelocity() - parentVelocity)
+                         .dot(joint.axis),
+                     -maximumHingeSpeed, maximumHingeSpeed);
+      joint.child->body->setAngularVelocity(parentVelocity +
+                                            joint.axis * relativeSpeed);
+
+      auto &body = *joint.child->body;
+      const btVector3 currentAxis =
+          body.getWorldTransform().getBasis() * joint.childLocalAxis;
+      if (currentAxis.length2() <= SIMD_EPSILON ||
+          joint.axis.length2() <= SIMD_EPSILON)
+        continue;
+      const btQuaternion correction =
+          shortestArcQuat(currentAxis.normalized(), joint.axis.normalized());
+      if (btFabs(correction.w()) >= btScalar(1) - btScalar(1.0e-7))
+        continue;
+      btTransform transform = body.getWorldTransform();
+      transform.setRotation(
+          (correction * transform.getRotation()).normalized());
+      body.setWorldTransform(transform);
+      if (body.getMotionState())
+        body.getMotionState()->setWorldTransform(transform);
+      world->updateSingleAabb(&body);
     }
   }
 
@@ -2607,8 +3111,10 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->solveTendons(timestep);
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);
+    _impl->stabilizeCompoundJointVelocities();
     _impl->resolveSphereDeformableContacts();
     _impl->resolveCapsuleDeformableContacts(timestep);
+    _impl->stabilizeClosedCableLoops();
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching();
     _impl->enforceLocalDeformableVolumes(timestep);
@@ -2617,6 +3123,8 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
     _impl->applyDeformablePins();
+    _impl->stabilizeCompoundJointVelocities();
+    _impl->stabilizeClosedCableLoops();
   }
   _impl->collectContacts();
 }

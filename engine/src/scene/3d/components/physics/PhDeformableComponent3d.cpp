@@ -6,7 +6,9 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <numbers>
 
 struct PhDeformableComponent3d::Impl {
   PhPhysicsDeformableDesc desc;
@@ -207,8 +209,8 @@ void PhDeformableComponent3d::refreshRenderMesh() {
       node ? node->getComponent<PhMeshComponent3d>() : nullptr;
   const std::vector<uint32_t> surfaceElements =
       phPhysicsDeformableSurfaceTriangles(_impl->desc);
-  if (!meshComponent || surfaceElements.size() < 3 ||
-      _impl->desc.vertices.empty())
+  if (!meshComponent || _impl->desc.vertices.empty() ||
+      (_impl->desc.dimension != 1 && surfaceElements.size() < 3))
     return;
   PhMesh3dResource *resource = meshComponent->getMesh().get();
   if (resource != _impl->ownedRenderMesh.lock().get()) {
@@ -225,6 +227,72 @@ void PhDeformableComponent3d::refreshRenderMesh() {
       _impl->displayVertices.size() == _impl->desc.vertices.size()
           ? _impl->displayVertices
           : _impl->desc.vertices;
+  if (_impl->desc.dimension == 1) {
+    constexpr int radialSegments = 8;
+    const float radius = std::max(0.0001f, _impl->desc.radius);
+    std::vector<PhMesh3d::Vertex> vertices;
+    std::vector<uint32_t> indices;
+    vertices.reserve(_impl->desc.elements.size() * radialSegments * 2);
+    indices.reserve(_impl->desc.elements.size() * radialSegments * 3);
+    for (size_t i = 0; i + 1 < _impl->desc.elements.size(); i += 2) {
+      const uint32_t a = _impl->desc.elements[i];
+      const uint32_t b = _impl->desc.elements[i + 1];
+      if (a >= points.size() || b >= points.size())
+        continue;
+      const PhVector3f segment = points[b] - points[a];
+      if (segment.squaredNorm() <= 1.0e-12f)
+        continue;
+      const PhVector3f direction = segment.normalized();
+      const PhVector3f reference =
+          std::abs(direction.dot(PhVector3f::UnitY())) < 0.9f
+              ? PhVector3f::UnitY()
+              : PhVector3f::UnitX();
+      const PhVector3f tangent = direction.cross(reference).normalized();
+      const PhVector3f bitangent = direction.cross(tangent).normalized();
+      for (int side = 0; side < radialSegments; ++side) {
+        const float angle =
+            2.0f * std::numbers::pi_v<float> * side / radialSegments;
+        const float nextAngle =
+            2.0f * std::numbers::pi_v<float> * (side + 1) / radialSegments;
+        const PhVector3f normal =
+            std::cos(angle) * tangent + std::sin(angle) * bitangent;
+        const PhVector3f nextNormal =
+            std::cos(nextAngle) * tangent + std::sin(nextAngle) * bitangent;
+        const uint32_t base = static_cast<uint32_t>(vertices.size());
+        for (const auto &[position, vertexNormal] :
+             std::array<std::pair<PhVector3f, PhVector3f>, 4>{
+                 std::pair{points[a] + radius * normal, normal},
+                 std::pair{points[b] + radius * normal, normal},
+                 std::pair{points[b] + radius * nextNormal, nextNormal},
+                 std::pair{points[a] + radius * nextNormal, nextNormal}}) {
+          PhMesh3d::Vertex vertex;
+          vertex.position = position;
+          vertex.normal = vertexNormal;
+          vertex.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+          vertices.push_back(vertex);
+        }
+        indices.insert(indices.end(),
+                       {base, base + 1, base + 2, base, base + 2, base + 3});
+      }
+    }
+    if (vertices.empty())
+      return;
+    auto mesh = std::make_shared<PhMesh3d>();
+    mesh->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(PhMesh3d::Vertex)),
+        static_cast<uint32_t>(vertices.size()));
+    mesh->setIndexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                    indices.size() * sizeof(uint32_t)),
+        static_cast<uint32_t>(indices.size()));
+    PhMesh3d::PhSubMesh3d subMesh;
+    subMesh.indexCount = static_cast<uint32_t>(indices.size());
+    mesh->addSubMesh(subMesh);
+    resource->setMesh(std::move(mesh));
+    return;
+  }
+
   std::vector<PhVector3f> normals(points.size(), PhVector3f::Zero());
   for (size_t i = 0; i + 2 < surfaceElements.size(); i += 3) {
     const uint32_t ia = surfaceElements[i];
