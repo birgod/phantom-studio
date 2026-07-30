@@ -313,6 +313,35 @@ std::string writeQuadraticTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeQuadraticGridTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("quadratic_grid.xml", R"MJCF(
+<mujoco model="Quadratic">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <size memory="10M"/>
+  <worldbody>
+    <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
+      <geom type="capsule" size=".1 .1" group="1" condim="1"/>
+    </body>
+    <flexcomp type="grid" count="8 8 8" spacing=".07 .07 .07"
+              pos="0 0 1" dim="3" radius=".001" rgba="0 .7 .7 1"
+              mass="5" name="softbody" dof="quadratic">
+      <elasticity young="1e4" poisson=".1" damping=".0001"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
@@ -4828,6 +4857,92 @@ TEST(PhantomMujocoImportTest,
     EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
                 std::isfinite(vertex.z()));
 }
+
+#if defined(PH_TEST_JOLT) && defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest,
+     QuadraticGridRetainsShapeAndReboundsAcrossBackends) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  auto *root = importMujocoScene(writeQuadraticGridTestScene(source));
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Quadratic);
+  ASSERT_EQ(snapshot.deformables[0].dimension, 3);
+  ASSERT_EQ(snapshot.deformables[0].vertices.size(), 512u);
+
+  struct Result {
+    float initialExtent = 0.0f;
+    float minimumExtent = std::numeric_limits<float>::max();
+    float maximumUpwardSpeed = 0.0f;
+  };
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    Result result;
+    auto physics = provider.createWorld(snapshot.world);
+    if (!physics) {
+      ADD_FAILURE() << "failed to create physics world";
+      return result;
+    }
+    physics->rebuild(snapshot);
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    const auto *initialBody =
+        findDeformable(initial, snapshot.deformables[0].deformableId);
+    if (!initialBody) {
+      ADD_FAILURE() << "missing initial deformable";
+      return result;
+    }
+    const auto initialBounds = deformableBounds(*initialBody);
+    result.initialExtent =
+        initialBounds.maximum.y() - initialBounds.minimum.y();
+    float previousCenter = initialBounds.center.y();
+    bool descended = false;
+    for (int frame = 0; frame < 300; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 60.0);
+      PhPhysicsWriteBack sample;
+      physics->writeBack(sample);
+      const auto *body =
+          findDeformable(sample, snapshot.deformables[0].deformableId);
+      if (!body) {
+        ADD_FAILURE() << "missing deformable writeback";
+        break;
+      }
+      const auto bounds = deformableBounds(*body);
+      const float extent = bounds.maximum.y() - bounds.minimum.y();
+      const float verticalSpeed = 60.0f * (bounds.center.y() - previousCenter);
+      previousCenter = bounds.center.y();
+      descended = descended || verticalSpeed < -0.5f;
+      if (descended && bounds.minimum.y() < 0.15f) {
+        result.minimumExtent = std::min(result.minimumExtent, extent);
+        result.maximumUpwardSpeed =
+            std::max(result.maximumUpwardSpeed, verticalSpeed);
+      }
+    }
+    return result;
+  };
+
+  PhMujocoProvider mujocoProvider;
+  PhJoltProvider joltProvider;
+  PhBulletProvider bulletProvider;
+  const Result mujoco = simulate(mujocoProvider);
+  const Result jolt = simulate(joltProvider);
+  const Result bullet = simulate(bulletProvider);
+  const float referenceExtent =
+      std::min(mujoco.minimumExtent, jolt.minimumExtent);
+  const float referenceRebound =
+      std::min(mujoco.maximumUpwardSpeed, jolt.maximumUpwardSpeed);
+  EXPECT_GT(bullet.minimumExtent, 0.8f * referenceExtent)
+      << "minimum extents: mujoco=" << mujoco.minimumExtent
+      << " jolt=" << jolt.minimumExtent << " bullet=" << bullet.minimumExtent;
+  EXPECT_GT(bullet.maximumUpwardSpeed, 0.65f * referenceRebound)
+      << "maximum upward speeds: mujoco=" << mujoco.maximumUpwardSpeed
+      << " jolt=" << jolt.maximumUpwardSpeed
+      << " bullet=" << bullet.maximumUpwardSpeed;
+}
+#endif
 
 #if defined(PH_TEST_JOLT)
 TEST(PhantomMujocoImportTest, JoltPressesImportedTrilinearMesh) {

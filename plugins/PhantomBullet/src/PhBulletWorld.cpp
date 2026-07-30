@@ -269,6 +269,7 @@ struct PhBulletWorld::Impl {
     btScalar collisionRadius = 0;
     btScalar restLength = 0;
     btScalar shapeMatching = 0;
+    btScalar shapeRecovery = 0;
     btScalar contactFriction = 0;
     short collisionGroup = 1;
     short collisionMask = -1;
@@ -706,8 +707,12 @@ struct PhBulletWorld::Impl {
               : btScalar(1);
       // Parallel tetrahedral links otherwise saturate Bullet's normalized
       // stiffness long before a volumetric Young modulus becomes soft.
+      const bool interpolatedVolume =
+          deformable.dimension == 3 &&
+          deformable.dof != PhPhysicsDeformableDof::Vertex;
       const btScalar stiffnessReference =
           compactVolumetricBlock      ? btScalar(200'000)
+          : interpolatedVolume        ? btScalar(100'000)
           : deformable.dimension == 3 ? btScalar(2'000'000)
                                       : btScalar(1'000);
       const btScalar stretch =
@@ -759,8 +764,10 @@ struct PhBulletWorld::Impl {
         body->setWindVelocity(toBullet(desc.fluidVelocity));
       }
       if (deformable.dof != PhPhysicsDeformableDof::Vertex) {
-        body->m_cfg.kMT =
-            std::clamp(stretch * btScalar(0.1), btScalar(0.01), btScalar(0.2));
+        body->m_cfg.kMT = std::clamp(
+            stretch * (interpolatedVolume ? btScalar(0.75) : btScalar(0.1)),
+            interpolatedVolume ? btScalar(0.04) : btScalar(0.01),
+            btScalar(0.2));
         body->m_cfg.kVC = btScalar(20);
         body->setPose(true, true);
       }
@@ -859,8 +866,13 @@ struct PhBulletWorld::Impl {
             btScalar(positive(deformable.mass, 0.000001f));
       record.collisionRadius = collisionRadius;
       if (deformable.dof != PhPhysicsDeformableDof::Vertex)
-        record.shapeMatching =
-            std::clamp(stretch * btScalar(0.5), btScalar(0.05), btScalar(0.6));
+        record.shapeMatching = std::clamp(
+            stretch * (interpolatedVolume ? btScalar(1) : btScalar(0.5)),
+            interpolatedVolume ? btScalar(0.08) : btScalar(0.05),
+            btScalar(0.6));
+      if (interpolatedVolume)
+        record.shapeRecovery =
+            std::clamp(btScalar(8) * stretch, btScalar(0.25), btScalar(0.75));
       record.contactFriction = std::clamp(btScalar(deformable.friction.x()),
                                           btScalar(0), btScalar(1));
       record.collisionGroup = collisionGroup;
@@ -948,7 +960,7 @@ struct PhBulletWorld::Impl {
     }
   }
 
-  void applyInterpolatedShapeMatching() {
+  void applyInterpolatedShapeMatching(btScalar timestep) {
     for (auto &[_, record] : deformablesById) {
       if (record.shapeMatching <= btScalar(0))
         continue;
@@ -961,7 +973,10 @@ struct PhBulletWorld::Impl {
         if (node.m_im <= btScalar(0))
           continue;
         const btVector3 target = pose.m_rot * pose.m_pos[i] + pose.m_com;
-        node.m_x = node.m_x.lerp(target, record.shapeMatching);
+        const btVector3 correction = record.shapeMatching * (target - node.m_x);
+        node.m_x += correction;
+        if (record.shapeRecovery > btScalar(0) && timestep > SIMD_EPSILON)
+          node.m_v += (record.shapeRecovery / timestep) * correction;
       }
       body.updateNormals();
       body.updateBounds();
@@ -3116,7 +3131,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->resolveCapsuleDeformableContacts(timestep);
     _impl->stabilizeClosedCableLoops();
     _impl->resolveBoxDeformableContacts();
-    _impl->applyInterpolatedShapeMatching();
+    _impl->applyInterpolatedShapeMatching(timestep);
     _impl->enforceLocalDeformableVolumes(timestep);
     _impl->resolvePlaneDeformableContacts(timestep);
     _impl->applyJointDamping(timestep);
