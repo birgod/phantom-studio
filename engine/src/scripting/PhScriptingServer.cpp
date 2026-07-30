@@ -529,13 +529,10 @@ size_t PhScriptingServer::processReloads() {
   return _impl->reloadedModuleCount;
 }
 
-PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
-                                               PhObject *host) {
+PhScriptAttachResult
+PhScriptingServer::resolveClass(const PhScriptSource &source,
+                                const std::string &ownerId) {
   PhScriptAttachResult result;
-  if (!host) {
-    result.diagnostic = "No host object";
-    return result;
-  }
 
   const std::string languageName = source.sourceLanguage();
   if (languageName.empty()) {
@@ -543,7 +540,7 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
     return result;
   }
 
-  const std::string moduleId = source.moduleId(host->getId());
+  const std::string moduleId = source.moduleId(ownerId);
   if (moduleId.empty()) {
     result.diagnostic = "Script source has no module";
     return result;
@@ -578,15 +575,36 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
     }
   }
 
-  auto scriptDomain = domain(languageName);
-  result.instance = scriptDomain->instantiate(className, host);
-  if (!result.instance) {
-    result.diagnostic = "Could not instantiate script class: " + className;
+  result.className = className;
+  result.type = PhTypeRegistry::getTypeByName(className);
+  if (!result.type)
+    result.diagnostic = "Script class is not a registered type: " + className;
+  return result;
+}
+
+PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
+                                               PhObject *host) {
+  PhScriptAttachResult result;
+  if (!host) {
+    result.diagnostic = "No host object";
     return result;
   }
 
-  result.className = className;
-  result.type = PhTypeRegistry::getTypeByName(className);
+  // The class first, which costs no execution; only then is the script run.
+  result = resolveClass(source, host->getId());
+  if (!result.type)
+    return result;
+
+  auto scriptDomain = domain(source.sourceLanguage());
+  if (!scriptDomain) {
+    result.diagnostic = "No class-capable scripting language";
+    return result;
+  }
+
+  result.instance = scriptDomain->instantiate(result.className, host);
+  if (!result.instance)
+    result.diagnostic =
+        "Could not instantiate script class: " + result.className;
   return result;
 }
 

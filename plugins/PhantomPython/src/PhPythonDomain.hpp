@@ -26,6 +26,16 @@ public:
 
   PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override;
   bool unloadModule(const std::string &moduleId) override;
+
+private:
+  // Read a script's classes out of its syntax tree. Runs none of it.
+  std::vector<PhScriptClass> describeSource(const PhScriptModuleSource &source);
+  // Run a described module, for an instance or an import. Idempotent.
+  bool ensureExecuted(const std::string &moduleId);
+  // Forget a previous run, so the next one starts from the new code.
+  void retractExecution(const std::string &moduleId);
+
+public:
   std::vector<std::string> moduleIds() const override;
   std::vector<PhScriptClass>
   classesOf(const std::string &moduleId) const override;

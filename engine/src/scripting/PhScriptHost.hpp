@@ -56,12 +56,37 @@ public:
   const std::string &scriptClassName() const;
   const std::string &scriptDiagnostic() const;
 
+  // Bind the class without building an instance.
+  //
+  // Editing a scene needs the class -- its name, its exported properties, its
+  // type for serialization -- but not a running object. Building one would
+  // execute the script, and a script only runs when the user asks or the scene
+  // does, so this is what a loaded-but-not-playing object gets.
+  bool resolveScriptClass();
+
   // Build the instance described by the current source. Safe to call again:
   // it detaches first. False (with a diagnostic) when the class is unknown or
   // construction failed -- the host stays alive and unscripted, so a broken
   // script never removes an object from the scene.
+  //
+  // This is where the script first runs, so callers hold it until they mean it.
   bool attachScript();
+
+  // Drop the instance, keeping the class binding and the authored values. What
+  // stopping a scene does: the object goes back to being editable.
+  void releaseScriptInstance();
+
+  // Drop everything, class binding included.
   void detachScript();
+
+  // --- Authored values ----------------------------------------------------
+  //
+  // The exported properties as the user set them, held here rather than in the
+  // instance because for most of an object's life there is no instance: this is
+  // what the property panel edits and what serialization writes. An instance,
+  // once built, is seeded from these.
+  const PhVariant *scriptValue(std::string_view name) const;
+  void setScriptValue(std::string_view name, const PhVariant &value);
 
   // Swap in a freshly built instance, carrying exported state across. This is
   // the hot-reload path; it keeps the host and its place in the scene.

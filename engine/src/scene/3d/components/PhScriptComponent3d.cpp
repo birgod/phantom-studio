@@ -11,20 +11,38 @@ PhTypeInfo *PhScriptComponent3d::getTypeInfo() const {
 }
 
 bool PhScriptComponent3d::reloadScript() {
-  const bool attached = attachScript();
+  // Only the class binding, unless something is already running: pointing an
+  // object at a different script must not start executing it.
+  const bool attached =
+      scriptInstance() ? attachScript() : resolveScriptClass();
   // The type changed, so anything showing this component has to look again.
   notifyPropertyChanged();
   return attached;
 }
 
+// The class only. Loading a scene must not execute anything: the object needs
+// its type and its exported properties to be shown and saved, and neither of
+// those requires a running script.
 void PhScriptComponent3d::onLoad() {
   if (!scriptSource().empty())
-    attachScript();
+    resolveScriptClass();
 }
 
 void PhScriptComponent3d::onUnload() { detachScript(); }
 
-void PhScriptComponent3d::onStart() { callScript("on_start"); }
+// Where the script first runs.
+void PhScriptComponent3d::onStart() {
+  attachScript();
+  callScript("on_start");
+}
+
+void PhScriptComponent3d::onStop() {
+  callScript("on_stop");
+  // Back to an editable object. The authored values stay on the host, so
+  // whatever the script did to them while running is discarded -- which is what
+  // makes playing a scene non-destructive.
+  releaseScriptInstance();
+}
 
 void PhScriptComponent3d::onUpdate(double deltaTime) {
   const PhVariant args[] = {PhVariant(deltaTime)};
@@ -74,9 +92,8 @@ PH_REGISTRATION {
           [](PhScriptComponent3d &c, const std::string &v) {
             c.setScriptClass(v);
           })
-      .readonly_property("scriptDiagnostic",
-                         [](const PhScriptComponent3d &c) {
-                           return c.scriptDiagnostic();
-                         })
+      .readonly_property(
+          "scriptDiagnostic",
+          [](const PhScriptComponent3d &c) { return c.scriptDiagnostic(); })
       .method("reloadScript", &PhScriptComponent3d::reloadScript);
 }

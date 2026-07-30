@@ -1,5 +1,6 @@
 #include "PhPythonDomain.hpp"
 #include "PhPythonBindings.hpp"
+#include <PhScriptType.hpp>
 
 #include <PhLog.hpp>
 #include <PhObject.hpp>
@@ -68,8 +69,7 @@ PhScriptClass describeClass(const std::string &name, const py::object &cls,
       continue;
 
     py::object value = py::reinterpret_borrow<py::object>(valueHandle);
-    if (py::isinstance<py::function>(value) ||
-        py::hasattr(value, "__call__")) {
+    if (py::isinstance<py::function>(value) || py::hasattr(value, "__call__")) {
       PhScriptMethod method;
       method.name = key;
       const py::object code = py::getattr(value, "__code__", py::none());
@@ -92,6 +92,80 @@ PhScriptClass describeClass(const std::string &name, const py::object &cls,
     described.properties.push_back(property);
   }
   return described;
+}
+
+// The classes a script defines, read out of its syntax tree.
+//
+// `ast` is Python's own parser, so this understands exactly the language the
+// interpreter does -- and parsing runs none of it. Only the shape the editor
+// needs comes back: what the classes are called, what they extend, which
+// members are exported and what methods exist.
+py::object describerFunction() {
+  static py::object describe;
+  if (!describe.is_none() && describe)
+    return describe;
+
+  py::dict globals;
+  globals["__builtins__"] = py::module_::import("builtins");
+  py::exec(R"PY(
+import ast
+
+
+def phantom_describe_script(code):
+    classes = []
+    for node in ast.parse(code).body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+
+        bases = []
+        for base in node.bases:
+            if isinstance(base, ast.Name):
+                bases.append(base.id)
+            elif isinstance(base, ast.Attribute):
+                bases.append(base.attr)   # PhEngine.PhComponent3d -> PhComponent3d
+
+        properties = []
+        methods = []
+        for item in node.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if item.name.startswith("_"):
+                    continue
+                methods.append({
+                    "name": item.name,
+                    # self is the object, not a parameter the engine passes.
+                    "parameterCount": max(0, len(item.args.args) - 1),
+                })
+                continue
+
+            # An exported member is a class-level assignment with a value the
+            # editor can show. A name that cannot be evaluated without running
+            # anything is left as ordinary script state.
+            targets = []
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                targets = [item.target.id]
+            elif isinstance(item, ast.Assign):
+                targets = [t.id for t in item.targets if isinstance(t, ast.Name)]
+            if not targets or item.value is None:
+                continue
+            try:
+                default = ast.literal_eval(item.value)
+            except Exception:
+                continue
+            for name in targets:
+                if not name.startswith("_"):
+                    properties.append({"name": name, "default": default})
+
+        classes.append({
+            "name": node.name,
+            "bases": bases,
+            "properties": properties,
+            "methods": methods,
+        })
+    return classes
+)PY",
+           globals);
+  describe = globals["phantom_describe_script"];
+  return describe;
 }
 
 // Instance backed by a live Python object. Exported members are ordinary
@@ -146,8 +220,7 @@ public:
       py::tuple arguments(args.size());
       for (size_t i = 0; i < args.size(); ++i)
         arguments[i] = PhPythonBindings::toPyObject(args[i]);
-      return PhPythonBindings::toPhVariant(
-          _self.attr(key.c_str())(*arguments));
+      return PhPythonBindings::toPhVariant(_self.attr(key.c_str())(*arguments));
     } catch (const std::exception &e) {
       // A throwing hook must not take the frame down with it.
       PH_LOG_ERROR("Script call '{}' failed: {}", key, e.what());
@@ -174,8 +247,12 @@ private:
 };
 
 struct Module {
-  py::object globals;
+  // Kept so the module can be executed later: describing it does not run it,
+  // and by the time something needs it to run the caller only has an id.
+  PhScriptModuleSource source;
+  py::object globals; // null until executed
   std::vector<PhScriptClass> classes;
+  bool executed = false;
 };
 
 } // namespace
@@ -210,9 +287,135 @@ static std::string importNameFor(const PhScriptModuleSource &source) {
   return name;
 }
 
+// Turn the parsed shapes into what the engine understands. The base a script
+// really extends may be reached through another class in the same file, so the
+// chain is followed here rather than demanding the user name an engine base
+// directly on every class.
+std::vector<PhScriptClass>
+PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
+  py::object described = describerFunction()(py::str(source.code));
+
+  struct Parsed {
+    std::vector<std::string> bases;
+    PhScriptClass cls;
+  };
+  std::vector<Parsed> parsed;
+
+  for (const auto &entryHandle : described) {
+    py::dict entry =
+        py::reinterpret_borrow<py::object>(entryHandle).cast<py::dict>();
+    Parsed item;
+    item.cls.name = entry["name"].cast<std::string>();
+    item.cls.moduleId = source.id;
+
+    for (const auto &baseHandle : entry["bases"])
+      item.bases.push_back(py::str(baseHandle).cast<std::string>());
+
+    for (const auto &propertyHandle : entry["properties"]) {
+      py::dict member =
+          py::reinterpret_borrow<py::object>(propertyHandle).cast<py::dict>();
+      py::object value = member["default"];
+      PhTypeInfo *type = typeOfDefault(value);
+      if (!type)
+        continue; // not a kind the editor can show; plain script state
+      PhScriptProperty property;
+      property.name = member["name"].cast<std::string>();
+      property.type = type;
+      property.defaultValue = PhPythonBindings::toPhVariant(value);
+      item.cls.properties.push_back(std::move(property));
+    }
+
+    for (const auto &methodHandle : entry["methods"]) {
+      py::dict member =
+          py::reinterpret_borrow<py::object>(methodHandle).cast<py::dict>();
+      PhScriptMethod method;
+      method.name = member["name"].cast<std::string>();
+      method.parameterCount = member["parameterCount"].cast<size_t>();
+      item.cls.methods.push_back(std::move(method));
+    }
+    parsed.push_back(std::move(item));
+  }
+
+  const std::vector<std::string> &allowed = PhScriptType::allowedBaseTypes();
+  auto isEngineBase = [&allowed](const std::string &name) {
+    return std::ranges::find(allowed, name) != allowed.end();
+  };
+
+  // A class extending a sibling gets that sibling's base, following as far as
+  // the file goes. A cycle simply runs out of steps rather than hanging.
+  auto engineBaseOf = [&](const std::string &className) -> std::string {
+    std::string current = className;
+    for (size_t step = 0; step < parsed.size() + 1; ++step) {
+      const auto it = std::ranges::find_if(parsed, [&current](const Parsed &p) {
+        return p.cls.name == current;
+      });
+      if (it == parsed.end())
+        return {};
+      for (const std::string &base : it->bases)
+        if (isEngineBase(base))
+          return base;
+      if (it->bases.empty())
+        return {};
+      current = it->bases.front();
+    }
+    return {};
+  };
+
+  std::vector<PhScriptClass> classes;
+  for (Parsed &item : parsed) {
+    item.cls.baseTypeName = engineBaseOf(item.cls.name);
+    if (item.cls.baseTypeName.empty())
+      continue; // not something the engine can host
+    classes.push_back(std::move(item.cls));
+  }
+  return classes;
+}
+
 PhScriptModuleResult
 PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   py::gil_scoped_acquire gil;
+
+  // Described, not run.
+  //
+  // Python has no way to hand back a class object without executing the module
+  // that defines it, so the shape of a script is read out of its syntax tree
+  // instead. That is what lets the editor list a script's classes, show their
+  // exported properties and save them without the script ever running: a script
+  // runs when the user asks it to, or when the scene it is attached to does.
+  std::vector<PhScriptClass> classes;
+  try {
+    classes = describeSource(source);
+  } catch (const std::exception &e) {
+    // The previously loaded module stays; a typo must not take a scene down.
+    return PhScriptModuleResult::fail(e.what());
+  }
+
+  // Whatever ran before came from code that no longer exists.
+  retractExecution(source.id);
+
+  for (const PhScriptClass &cls : classesOf(source.id))
+    _impl->classes.erase(cls.name);
+
+  Module module;
+  module.source = source;
+  module.classes = classes;
+  _impl->modules[source.id] = std::move(module);
+  return PhScriptModuleResult::ok(source.id, classes);
+}
+
+// Run the module, for the first time or after an edit.
+//
+// Every caller of this is a place where running is the point: building an
+// instance, or another script importing this one (which is itself already
+// running). Nothing that merely inspects a script comes through here.
+bool PhPythonDomain::ensureExecuted(const std::string &moduleId) {
+  auto it = _impl->modules.find(moduleId);
+  if (it == _impl->modules.end())
+    return false;
+  if (it->second.executed)
+    return true;
+
+  const PhScriptModuleSource &source = it->second.source;
 
   py::dict globals;
   globals["__name__"] = source.id;
@@ -237,44 +440,44 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
     if (!importName.empty())
       py::module_::import("sys").attr("modules").attr("pop")(
           py::str(importName), py::none());
-    // The previously loaded module stays; a typo must not take a scene down.
-    return PhScriptModuleResult::fail(e.what());
+    PH_LOG_ERROR("Script module {} failed to run: {}", moduleId, e.what());
+    return false;
   }
 
   // The executed namespace is what importers see.
   if (moduleObject)
     moduleObject.attr("__dict__").attr("update")(globals);
 
-  std::vector<PhScriptClass> classes;
-  std::map<std::string, py::object> classObjects;
-  for (const auto &[keyHandle, valueHandle] : globals) {
-    const std::string key = py::str(keyHandle).cast<std::string>();
-    py::object value = py::reinterpret_borrow<py::object>(valueHandle);
-    if (!py::isinstance<py::type>(value))
+  // The classes were named by the description; here they become real objects.
+  for (const PhScriptClass &cls : it->second.classes) {
+    if (!globals.contains(py::str(cls.name)))
       continue;
-    // Only classes defined here, not ones imported from another module.
-    if (py::hasattr(value, "__module__") &&
-        value.attr("__module__").cast<std::string>() != source.id)
-      continue;
-
-    const std::string baseName = engineBaseOf(value);
-    if (baseName.empty())
-      continue;
-
-    classes.push_back(describeClass(key, value, source.id, baseName));
-    classObjects.emplace(key, value);
+    py::object value = globals[py::str(cls.name)];
+    if (py::isinstance<py::type>(value))
+      _impl->classes[cls.name] = value;
   }
 
-  // Replace wholesale: classes that vanished from the source go with it.
-  for (const PhScriptClass &cls : classesOf(source.id))
-    _impl->classes.erase(cls.name);
-  for (auto &[name, object] : classObjects)
-    _impl->classes[name] = object;
-
-  _impl->modules[source.id] = Module{globals, classes};
+  it->second.globals = globals;
+  it->second.executed = true;
   if (!importName.empty())
     _impl->moduleImportNames[source.id] = importName;
-  return PhScriptModuleResult::ok(source.id, classes);
+  return true;
+}
+
+// Undo an execution, so the next one starts from the new code.
+void PhPythonDomain::retractExecution(const std::string &moduleId) {
+  auto it = _impl->modules.find(moduleId);
+  if (it == _impl->modules.end() || !it->second.executed)
+    return;
+
+  if (auto name = _impl->moduleImportNames.find(moduleId);
+      name != _impl->moduleImportNames.end()) {
+    py::module_::import("sys").attr("modules").attr("pop")(
+        py::str(name->second), py::none());
+    _impl->moduleImportNames.erase(name);
+  }
+  it->second.globals = py::object();
+  it->second.executed = false;
 }
 
 bool PhPythonDomain::unloadModule(const std::string &moduleId) {
@@ -284,13 +487,8 @@ bool PhPythonDomain::unloadModule(const std::string &moduleId) {
     return false;
   for (const PhScriptClass &cls : it->second.classes)
     _impl->classes.erase(cls.name);
-  if (auto name = _impl->moduleImportNames.find(moduleId);
-      name != _impl->moduleImportNames.end()) {
-    py::module_::import("sys").attr("modules").attr("pop")(
-        py::str(name->second), py::none());
-    _impl->moduleImportNames.erase(name);
-  }
-  _impl->modules.erase(it);
+  retractExecution(moduleId);
+  _impl->modules.erase(moduleId);
   return true;
 }
 
@@ -303,18 +501,21 @@ void PhPythonDomain::installFinder() {
   _impl->finderInstalled = true;
 
   py::dict globals;
-  globals["phantom_load_script_module"] = py::cpp_function(
-      [this](const std::string &name) -> py::object {
+  globals["phantom_load_script_module"] =
+      py::cpp_function([this](const std::string &name) -> py::object {
         auto source = resolveModule(name);
         if (!source)
           return py::none();
-        // Loading registers it in sys.modules; hand that back to the import.
+        // An import wants the module itself, so this one really does run it --
+        // the script doing the importing is already running.
         const PhScriptModuleResult result = loadModule(*source);
         if (!result.success) {
           PH_LOG_ERROR("Script import '{}' failed: {}", name,
                        result.diagnostic);
           return py::none();
         }
+        if (!ensureExecuted(result.moduleId))
+          return py::none();
         return py::module_::import("sys").attr("modules").attr("get")(
             py::str(name), py::none());
       });
@@ -368,9 +569,6 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
     return nullptr;
 
   py::gil_scoped_acquire gil;
-  auto it = _impl->classes.find(className);
-  if (it == _impl->classes.end())
-    return nullptr;
 
   const PhScriptClass *described = nullptr;
   for (const auto &[id, module] : _impl->modules)
@@ -378,6 +576,15 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
       if (cls.name == className)
         described = &cls;
   if (!described)
+    return nullptr;
+
+  // Building an object is the moment the script has to run, so this is where
+  // its module is executed -- not when it was described.
+  if (!ensureExecuted(described->moduleId))
+    return nullptr;
+
+  auto it = _impl->classes.find(className);
+  if (it == _impl->classes.end())
     return nullptr;
 
   try {

@@ -154,6 +154,61 @@ TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
       << "the script's output never reached the log";
 }
 
+// Describing a script must not run it. This is the whole reason the Python
+// backend reads classes out of the syntax tree instead of executing the module:
+// listing a script's classes happens whenever the asset browser shows it or a
+// file is saved, and none of that is the user asking for the script to run.
+TEST_F(PhantomPythonTest, DescribingAScriptDoesNotRunIt) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  // A module-level side effect visible from here without touching Python: the
+  // file exists if and only if the module body ran.
+  const std::filesystem::path marker =
+      std::filesystem::temp_directory_path() / "phantom_script_ran.marker";
+  std::filesystem::remove(marker);
+  const auto didRun = [&marker] { return std::filesystem::exists(marker); };
+
+  PhScriptModuleSource source;
+  source.id = "not_run_probe";
+  source.code = "from PhEngine import PhComponent3d\n"
+                "open(r'" +
+                marker.string() +
+                "', 'w').close()\n"
+                "\n"
+                "class Quiet(PhComponent3d):\n"
+                "    speed: float = 90.0\n"
+                "    label = 'idle'\n"
+                "\n"
+                "    def on_start(self):\n"
+                "        pass\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  // The class is fully described...
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  const PhScriptClass &cls = loaded.classes.front();
+  EXPECT_EQ(cls.name, "Quiet");
+  EXPECT_EQ(cls.baseTypeName, "PhComponent3d");
+  ASSERT_NE(cls.findProperty("speed"), nullptr);
+  EXPECT_DOUBLE_EQ(cls.findProperty("speed")->defaultValue.toDouble(), 90.0);
+  ASSERT_NE(cls.findProperty("label"), nullptr);
+  EXPECT_EQ(cls.findProperty("label")->defaultValue.toString(), "idle");
+  EXPECT_TRUE(cls.hasMethod("on_start"));
+
+  // ...and none of it ran.
+  EXPECT_FALSE(didRun()) << "describing the script executed it";
+
+  // Building an object is what runs it.
+  PhObject host;
+  auto instance = domain->instantiate("Quiet", &host);
+  ASSERT_NE(instance, nullptr);
+  EXPECT_TRUE(didRun()) << "instantiating did not run the script";
+
+  std::filesystem::remove(marker);
+}
+
 TEST_F(PhantomPythonTest, ImportModule) {
   scriptingServer->runString(R"(
 import PhEngine
@@ -2042,6 +2097,9 @@ class Probe(PhComponent2d):
 )PY");
 
   ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  // Calling into a script means the script has to be running, which is what
+  // starting the object does; loading one no longer executes anything.
+  ASSERT_TRUE(component.attachScript()) << component.scriptDiagnostic();
 
   // The user's class *is* the component type, all the way through the generic
   // object API.
@@ -2084,6 +2142,9 @@ class NodeToucher(PhComponent2d):
   node.addComponent(component);
   ASSERT_EQ(component->getNode(), &node);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  // Calling into a script means the script has to be running, which is what
+  // starting the object does; loading one no longer executes anything.
+  ASSERT_TRUE(component->attachScript()) << component->scriptDiagnostic();
 
   EXPECT_EQ(component->invoke("touch").toString(), "Node Updated By Python");
   EXPECT_EQ(node.getName(), "Node Updated By Python");
@@ -2344,6 +2405,9 @@ class Walker(PhComponent2d):
 
   child.addComponent(component);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  // Calling into a script means the script has to be running, which is what
+  // starting the object does; loading one no longer executes anything.
+  ASSERT_TRUE(component->attachScript()) << component->scriptDiagnostic();
   EXPECT_EQ(component->invoke("walk").toString(),
             "Root/Child/Hierarchy Script");
 }
@@ -2403,6 +2467,9 @@ class Importer(PhComponent2d):
   component.setScriptAsset(PhSharedRef<PhScriptResource>(user));
 
   ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  // Calling into a script means the script has to be running, which is what
+  // starting the object does; loading one no longer executes anything.
+  ASSERT_TRUE(component.attachScript()) << component.scriptDiagnostic();
   EXPECT_EQ(component.getTypeName(), "Importer");
 
   EXPECT_DOUBLE_EQ(component.invoke("add", {PhVariant(int64_t(10))}).toDouble(),

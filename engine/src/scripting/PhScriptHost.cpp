@@ -5,6 +5,7 @@
 #include "PhScriptType.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhTypeInfo.hpp"
+#include <map>
 #include <mutex>
 #include <unordered_set>
 
@@ -24,6 +25,8 @@ struct PhScriptHost::Impl {
   PhTypeInfo *type = nullptr;
   std::string className;
   std::string diagnostic;
+  // Exported values as authored. Outlives every instance built from them.
+  std::map<std::string, PhVariant, std::less<>> values;
 };
 
 PhScriptHost::PhScriptHost() : _impl(std::make_unique<Impl>()) {
@@ -103,8 +106,34 @@ const std::string &PhScriptHost::scriptDiagnostic() const {
   return _impl->diagnostic;
 }
 
+bool PhScriptHost::resolveScriptClass() {
+  PhObject *owner = scriptOwner();
+  if (!owner)
+    return false;
+  if (_impl->source.empty()) {
+    _impl->diagnostic = "No script source";
+    return false;
+  }
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server) {
+    _impl->diagnostic = "PhScriptingServer is not available";
+    return false;
+  }
+
+  const PhScriptAttachResult result =
+      server->resolveClass(_impl->source, owner->getId());
+  _impl->diagnostic = result.diagnostic;
+  if (!result.type)
+    return false;
+
+  _impl->className = result.className;
+  _impl->type = result.type;
+  return true;
+}
+
 bool PhScriptHost::attachScript() {
-  detachScript();
+  releaseScriptInstance();
 
   PhObject *owner = scriptOwner();
   if (!owner)
@@ -128,8 +157,15 @@ bool PhScriptHost::attachScript() {
   _impl->instance = std::move(result.instance);
   _impl->className = result.className;
   _impl->type = result.type;
+
+  // The object starts from what the user authored, not from whatever the class
+  // body happens to declare: the scene's values are the ones that were saved.
+  for (const auto &[name, value] : _impl->values)
+    _impl->instance->set(name, value);
   return true;
 }
+
+void PhScriptHost::releaseScriptInstance() { _impl->instance.reset(); }
 
 void PhScriptHost::detachScript() {
   _impl->instance.reset();
@@ -138,12 +174,27 @@ void PhScriptHost::detachScript() {
   _impl->diagnostic.clear();
 }
 
+const PhVariant *PhScriptHost::scriptValue(std::string_view name) const {
+  auto it = _impl->values.find(name);
+  return it == _impl->values.end() ? nullptr : &it->second;
+}
+
+void PhScriptHost::setScriptValue(std::string_view name,
+                                  const PhVariant &value) {
+  _impl->values.insert_or_assign(std::string(name), value);
+}
+
 bool PhScriptHost::reattachScript() {
+  // Nothing was running, so nothing starts running now. A save triggers this
+  // for every host of the class, and an edited script must not begin executing
+  // just because it was saved -- only the class binding is refreshed.
+  if (!_impl->instance)
+    return resolveScriptClass();
+
   // Exported state is the object's data, not the instance's: it has to survive
   // the class being recompiled underneath it.
-  std::vector<PhScriptInstance::StateEntry> state;
-  if (_impl->instance)
-    state = _impl->instance->captureState();
+  std::vector<PhScriptInstance::StateEntry> state =
+      _impl->instance->captureState();
 
   if (!attachScript())
     return false;

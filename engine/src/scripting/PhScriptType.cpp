@@ -30,16 +30,33 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   info.setType(property.type);
 
   const std::string name = property.name;
-  info.setGetter([name](void *object) -> PhVariant {
-    auto *host = phScriptHostOf(object);
-    auto *instance = host ? host->scriptInstance() : nullptr;
-    return instance ? instance->get(name) : PhVariant();
-  });
+
+  // A running object answers for itself; the rest of the time the value comes
+  // from what the user authored, and failing that from the class's own default.
+  // Without the last two, every exported property would read as empty whenever
+  // no script is running -- which is most of an object's life, since a script
+  // only runs when the scene does.
+  info.setGetter(
+      [name, fallback = property.defaultValue](void *object) -> PhVariant {
+        auto *host = phScriptHostOf(object);
+        if (!host)
+          return fallback;
+        if (auto *instance = host->scriptInstance())
+          return instance->get(name);
+        if (const PhVariant *authored = host->scriptValue(name))
+          return *authored;
+        return fallback;
+      });
 
   if (!property.readOnly) {
     info.setSetter([name](void *object, const PhVariant &value) {
       auto *host = phScriptHostOf(object);
-      if (auto *instance = host ? host->scriptInstance() : nullptr)
+      if (!host)
+        return;
+      // Recorded first, always: this is what serialization writes and what the
+      // next instance is built from.
+      host->setScriptValue(name, value);
+      if (auto *instance = host->scriptInstance())
         instance->set(name, value);
     });
   }

@@ -29,6 +29,7 @@ protected:
   void onLoad() override;
   void onUnload() override;
   void onStart() override;
+  void onStop() override;
   void onUpdate(double deltaTime) override;
 
   PhObject *scriptOwner() override { return this; }

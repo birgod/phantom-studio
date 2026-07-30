@@ -1,19 +1,19 @@
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhDropServer.hpp>
+#include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhFileWatcher.hpp>
-#include <PhResourceServer.hpp>
-#include <PhScriptResource.hpp>
-#include <PhEngine.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptComponent3d.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
+#include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
 #include <PhScriptingLanguage.hpp>
 #include <PhScriptingServer.hpp>
@@ -24,10 +24,10 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
-#include <thread>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 
 // A stand-in language. It "compiles" a source of the form
 //
@@ -300,10 +300,13 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   configureEmbedded(*component, kSpinner);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
 
-  auto *instance = static_cast<FakeInstance *>(component->scriptInstance());
-  ASSERT_NE(instance, nullptr);
+  // Nothing runs until the scene does, so there is no object yet.
+  EXPECT_EQ(component->scriptInstance(), nullptr);
 
   component->start();
+  auto *instance = static_cast<FakeInstance *>(component->scriptInstance());
+  ASSERT_NE(instance, nullptr) << "starting has to build the object";
+
   component->update(0.25);
 
   EXPECT_EQ(instance->callCounts["on_start"], 1);
@@ -381,6 +384,9 @@ TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
   configureEmbedded(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
   component.setProperty("speed", 33.0);
+  // A reload only rebuilds what was already running, so this is about a
+  // component mid-play.
+  ASSERT_TRUE(component.attachScript());
 
   ASSERT_NE(language->lastDomain, nullptr);
   const size_t built = language->lastDomain->instances.size();
@@ -574,8 +580,8 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
   writeScriptFile("phantom-watched-spinner.fake",
                   "class Spinner : PhComponent3d\nprop speed 1\n");
   std::filesystem::last_write_time(
-      path, std::filesystem::file_time_type::clock::now() +
-                std::chrono::seconds(2));
+      path,
+      std::filesystem::file_time_type::clock::now() + std::chrono::seconds(2));
 
   size_t reloaded = 0;
   for (int i = 0; i < 50 && reloaded == 0; ++i) {
@@ -632,8 +638,8 @@ TEST_F(PhScriptClassTest, TheWatcherReportsAnEditedFile) {
   // The timestamp is what the watcher compares, and its resolution is coarse
   // enough that a rewrite in the same instant would look identical.
   std::filesystem::last_write_time(
-      path, std::filesystem::file_time_type::clock::now() +
-                std::chrono::seconds(2));
+      path,
+      std::filesystem::file_time_type::clock::now() + std::chrono::seconds(2));
 
   std::vector<PhFileEvent> events;
   for (int i = 0; i < 50 && events.empty(); ++i) {
@@ -647,4 +653,74 @@ TEST_F(PhScriptClassTest, TheWatcherReportsAnEditedFile) {
   EXPECT_EQ(events.front().change, PhFileChange::Modified);
 
   std::filesystem::remove(path);
+}
+
+// The contract: a script runs when the scene runs, and not before. Loading a
+// scene, editing a property or saving a file must not execute anything.
+TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Spinner Node");
+  ASSERT_NE(node, nullptr);
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("PhScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  configureEmbedded(*component, kSpinner);
+
+  component->load();
+
+  // The class is bound -- the object knows what it is and shows its members --
+  // but no instance was built, so none of the script ran.
+  EXPECT_EQ(component->getTypeName(), "Spinner");
+  EXPECT_EQ(component->scriptInstance(), nullptr);
+  ASSERT_NE(language->lastDomain, nullptr) << "the class was never resolved";
+  EXPECT_TRUE(language->lastDomain->instances.empty());
+  EXPECT_DOUBLE_EQ(component->getProperty("speed").toDouble(), 90.0);
+}
+
+// Exported values are the object's own data, editable and saved with nothing
+// running, and they are what a new instance starts from.
+TEST_F(PhScriptClassTest,
+       AuthoredValuesSurviveWithoutAnInstanceAndSeedTheNewOne) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, kSpinner);
+  ASSERT_TRUE(component.reloadScript());
+  ASSERT_EQ(component.scriptInstance(), nullptr);
+
+  // Edited while nothing is running, which is the normal case.
+  EXPECT_TRUE(component.setProperty("speed", 12.5));
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
+
+  component.start();
+  auto *instance = component.scriptInstance();
+  ASSERT_NE(instance, nullptr);
+  EXPECT_DOUBLE_EQ(instance->get("speed").toDouble(), 12.5)
+      << "the object did not start from the authored value";
+
+  // What the script does to the value while running is its business...
+  instance->set("speed", 999.0);
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 999.0);
+
+  // ...and stopping puts the authored value back, so playing a scene leaves it
+  // as it was found.
+  component.stop();
+  EXPECT_EQ(component.scriptInstance(), nullptr);
+  EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
+}
+
+// A save reaches every host of the class. The ones that are not running must
+// stay not running -- this is the path that used to execute a script simply
+// because its file was written.
+TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, kSpinner);
+  ASSERT_TRUE(component.reloadScript());
+
+  ASSERT_NE(language->lastDomain, nullptr);
+  const size_t before = language->lastDomain->instances.size();
+
+  EXPECT_TRUE(component.reattachScript());
+
+  EXPECT_EQ(component.scriptInstance(), nullptr);
+  EXPECT_EQ(language->lastDomain->instances.size(), before)
+      << "a reload built an object for a component that was not running";
 }

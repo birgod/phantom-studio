@@ -72,8 +72,14 @@ public:
   bool unloadModule(const std::string &languageName,
                     const std::string &moduleId);
 
-  // Load the source's module if needed, then build an instance of the class it
-  // names, bound to `host`.
+  // Make the source's class known and return its reflected type, without
+  // running anything. This is what a scene that is loaded but not playing gets:
+  // enough to show and serialize the object, nothing that executes.
+  PhScriptAttachResult resolveClass(const PhScriptSource &source,
+                                    const std::string &ownerId);
+
+  // Resolve the class, then build an instance of it bound to `host`. The
+  // script first runs here.
   PhScriptAttachResult attach(const PhScriptSource &source, PhObject *host);
 
   // Find the script asset an import name refers to. Installed on every domain
