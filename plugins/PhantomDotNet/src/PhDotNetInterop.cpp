@@ -2,6 +2,7 @@
 
 #include <PhLog.hpp>
 #include <PhObject.hpp>
+#include <PhScriptOutput.hpp>
 #include <PhVariant.hpp>
 
 #include <cstring>
@@ -122,6 +123,20 @@ const char *apiTypeName(void *object) {
 
 void apiFreeString(const char *text) { delete[] text; }
 
+// Everything a C# script prints, assembled into lines.
+PhScriptOutput &scriptOutput() {
+  static PhScriptOutput output("csharp");
+  return output;
+}
+
+void apiOutput(int32_t stream, const char *text) {
+  if (!text)
+    return;
+  scriptOutput().write(stream == 1 ? PhScriptOutput::Stream::Error
+                                   : PhScriptOutput::Stream::Out,
+                       text);
+}
+
 void apiLog(int32_t level, const char *message) {
   if (!message)
     return;
@@ -154,8 +169,8 @@ PhVariant phFromDotNetValue(const PhDotNetValue &value) {
 void phFreeDotNetString(const char *text) { delete[] text; }
 
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
-  static const PhDotNetHostApi api{apiGetProperty, apiSetProperty,
-                                   apiCallMethod,  apiTypeName,
-                                   apiFreeString,  apiLog};
+  static const PhDotNetHostApi api{
+      apiGetProperty, apiSetProperty, apiCallMethod, apiTypeName,
+      apiFreeString,  apiLog,         apiOutput};
   return &api;
 }

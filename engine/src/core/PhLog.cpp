@@ -41,8 +41,11 @@ spdlog::logger &get() {
 }
 
 void addSink(spdlog::sink_ptr sink) {
-  if (s_logger)
-    s_logger->sinks().push_back(std::move(sink));
+  // Through get(), so a sink added before the first log call is kept rather
+  // than silently dropped: the caller has no way to tell the difference, and
+  // the lazy logger there exists for exactly this ordering.
+  if (sink)
+    get().sinks().push_back(std::move(sink));
 }
 
 } // namespace PhLog

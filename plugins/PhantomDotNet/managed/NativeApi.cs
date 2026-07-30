@@ -46,6 +46,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<IntPtr, IntPtr> TypeName;
     public delegate* unmanaged<IntPtr, void> FreeString;
     public delegate* unmanaged<int, IntPtr, void> Log;
+    public delegate* unmanaged<int, IntPtr, void> Output;
 }
 
 /// <summary>The engine, as seen from managed code.</summary>
@@ -60,6 +61,37 @@ public static unsafe class Native
     {
         _api = api;
         _ready = true;
+
+        // Console.WriteLine from a script would otherwise land on the process
+        // stdout, which for a GUI build is nowhere anybody can see.
+        Console.SetOut(new LogWriter(0));
+        Console.SetError(new LogWriter(1));
+    }
+
+    /// <summary>
+    /// Console output on its way to the engine log. Assembling fragments into
+    /// lines is the native side's job, so a Write without a newline still ends
+    /// up in the right entry.
+    /// </summary>
+    private sealed class LogWriter : System.IO.TextWriter
+    {
+        private readonly int _stream;
+
+        public LogWriter(int stream) => _stream = stream;
+
+        public override System.Text.Encoding Encoding =>
+            System.Text.Encoding.UTF8;
+
+        public override void Write(char value) => Output(_stream, value.ToString());
+
+        public override void Write(string? value)
+        {
+            if (!string.IsNullOrEmpty(value))
+                Output(_stream, value);
+        }
+
+        public override void WriteLine(string? value) =>
+            Output(_stream, (value ?? string.Empty) + "\n");
     }
 
     /// <summary>Reads a reflected property. Null when it does not exist.</summary>
@@ -98,6 +130,16 @@ public static unsafe class Native
         var managed = Marshal.PtrToStringUTF8(text) ?? string.Empty;
         _api.FreeString(text);
         return managed;
+    }
+
+    /// <summary>What a script printed. Fragments are assembled into lines on
+    /// the native side, so a Write without a newline still reads correctly.</summary>
+    public static void Output(int stream, string text)
+    {
+        if (!_ready) return;
+        var ptr = Marshal.StringToCoTaskMemUTF8(text);
+        try { _api.Output(stream, ptr); }
+        finally { Marshal.FreeCoTaskMem(ptr); }
     }
 
     public static void Log(int level, string message)

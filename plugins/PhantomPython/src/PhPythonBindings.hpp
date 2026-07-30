@@ -38,6 +38,8 @@ public:
 
 private:
   static void initializeModule();
+  // Route print() / stderr into the engine log.
+  static void installOutputStreams();
   static void bindEnum(PhEnumInfo *enumInfo, pybind11::module_ &m);
   static pybind11::object bindType(PhTypeInfo *typeInfo, pybind11::module_ &m,
                                    std::unordered_set<PhTypeInfo *> &processed);

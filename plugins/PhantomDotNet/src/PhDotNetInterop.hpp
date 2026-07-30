@@ -49,8 +49,13 @@ struct PhDotNetHostApi {
   void (*freeString)(const char *text);
 
   // Diagnostics, so managed code reports through the engine's log rather than
-  // stdout.
+  // stdout. One call, one entry.
   void (*log)(int32_t level, const char *message);
+
+  // What a script printed. Separate from log() because console output arrives
+  // in fragments that have to be assembled into lines first, where a diagnostic
+  // is already a whole message. stream: 0 = out, 1 = error.
+  void (*output)(int32_t stream, const char *text);
 };
 
 // Filled with the engine-backed implementations.

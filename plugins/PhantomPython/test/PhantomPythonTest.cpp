@@ -3,17 +3,20 @@
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhLog.hpp>
 #include <PhNode2d.hpp>
 #include <PhObject.hpp>
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <PhScriptInstance.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptType.hpp>
 #include <PhTextResource.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -23,6 +26,7 @@
 #include <mutex>
 #include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <spdlog/sinks/base_sink.h>
 #include <thread>
 #include <vector>
 
@@ -64,6 +68,24 @@ void registerPythonBindingProbe() {
   });
 }
 
+// Reads what actually reached the log rather than standing in for it.
+class PhPythonLogProbe : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  bool sawLine(const std::string &text) {
+    std::lock_guard lock(mutex_);
+    return std::ranges::find(_lines, text) != _lines.end();
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    _lines.emplace_back(msg.payload.data(), msg.payload.size());
+  }
+  void flush_() override {}
+
+private:
+  std::vector<std::string> _lines;
+};
+
 bool waitForDone(PhScriptNode &node) {
   for (int i = 0; i < 300; ++i) {
     node.process();
@@ -99,12 +121,45 @@ protected:
   PhScriptingServer *scriptingServer = nullptr;
 };
 
+// What a script prints has to reach the engine log. Before this, a print()
+// from a component's on_start only existed on the process stdout -- which for a
+// GUI build is nowhere anybody can see.
+TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
+  auto sink = std::make_shared<PhPythonLogProbe>();
+  PhLog::addSink(sink);
+
+  // Not through runString: the console captures its own output, so this has to
+  // be a call the way a lifecycle hook arrives.
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "log_probe";
+  source.code = "from PhEngine import PhComponent3d\n"
+                "\n"
+                "class Talker(PhComponent3d):\n"
+                "    def on_start(self):\n"
+                "        print('from a script')\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  // A real host: the Python domain binds the instance to the object it runs on.
+  PhObject host;
+  auto instance = domain->instantiate("Talker", &host);
+  ASSERT_NE(instance, nullptr);
+  instance->call("on_start", {});
+
+  EXPECT_TRUE(sink->sawLine("[python] from a script"))
+      << "the script's output never reached the log";
+}
+
 TEST_F(PhantomPythonTest, ImportModule) {
   scriptingServer->runString(R"(
 import PhEngine
 print("SUCCESS: PhEngine module imported")
 )",
-                                 "python");
+                             "python");
 }
 
 TEST_F(PhantomPythonTest, RunStringAutoImportsPhEngineModule) {
@@ -141,8 +196,8 @@ TEST_F(PhantomPythonTest, ModuleFreeFunctionsAreCallable) {
 }
 
 TEST_F(PhantomPythonTest, ListsModules) {
-  PhScriptResult result = scriptingServer->runString(
-      "'Math' in PhEngine.list_modules()", "python");
+  PhScriptResult result =
+      scriptingServer->runString("'Math' in PhEngine.list_modules()", "python");
   ASSERT_TRUE(result.success) << result.diagnostic;
   EXPECT_TRUE(result.value.toBool());
 }
@@ -157,7 +212,7 @@ for t in types[:10]:
 if len(types) > 10:
     print(f"  ... and {len(types) - 10} more")
 )",
-                                 "python");
+                             "python");
 }
 
 TEST_F(PhantomPythonTest, ReflectionIntrospection) {
@@ -341,7 +396,7 @@ engine2 = PhEngine.PhEngine()
 print(f"Singleton check: {engine1 is engine2}")
 assert engine1 is engine2, "Singleton failed"
 )",
-                                 "python");
+                             "python");
 }
 
 TEST_F(PhantomPythonTest, CreateObjectByTypeNameFromPython) {
@@ -436,7 +491,7 @@ print(f"Available methods: {methods}")
 assert 'initialize' in methods
 assert 'finalize' in methods
 )",
-                                 "python");
+                             "python");
 }
 
 TEST_F(PhantomPythonTest, ReflectedMethodParametersAcceptEnumStrings) {
@@ -538,7 +593,7 @@ for name in servers:
     assert hasattr(PhEngine, name), f"{name} not found"
     print(f"✓ {name}")
 )",
-                                 "python");
+                             "python");
 }
 
 TEST_F(PhantomPythonTest, ScriptingServerLanguageLookupIsPythonAccessible) {
@@ -2289,7 +2344,8 @@ class Walker(PhComponent2d):
 
   child.addComponent(component);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
-  EXPECT_EQ(component->invoke("walk").toString(), "Root/Child/Hierarchy Script");
+  EXPECT_EQ(component->invoke("walk").toString(),
+            "Root/Child/Hierarchy Script");
 }
 
 // A script asset importing another script asset. Neither is on sys.path: the
@@ -2349,8 +2405,8 @@ class Importer(PhComponent2d):
   ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
   EXPECT_EQ(component.getTypeName(), "Importer");
 
-  EXPECT_DOUBLE_EQ(
-      component.invoke("add", {PhVariant(int64_t(10))}).toDouble(), 15.0);
+  EXPECT_DOUBLE_EQ(component.invoke("add", {PhVariant(int64_t(10))}).toDouble(),
+                   15.0);
 
   PhScriptType::undefine("Importer");
   PhFilePath::setAssetsRoot(oldAssetsRoot);
@@ -2401,8 +2457,8 @@ class Reloadable(PhComponent2d):
     radius = 3.0
 )PY");
   std::filesystem::last_write_time(
-      path, std::filesystem::file_time_type::clock::now() +
-                std::chrono::seconds(2));
+      path,
+      std::filesystem::file_time_type::clock::now() + std::chrono::seconds(2));
 
   size_t reloaded = 0;
   for (int i = 0; i < 50 && reloaded == 0; ++i) {
@@ -2450,6 +2506,6 @@ _phantom_cleanup(
     "PhComponent3d", "PhComponent2d", "PhNode3d", "PhVector3f",
     "_phantom_cleanup")
 )PY",
-                                                    "python");
+                                                     "python");
   ASSERT_TRUE(result.success) << result.diagnostic;
 }

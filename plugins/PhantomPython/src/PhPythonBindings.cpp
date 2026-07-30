@@ -2,7 +2,9 @@
 #include "PhModuleInfo.hpp"
 #include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhLog.hpp>
 #include <PhObject.hpp>
+#include <PhScriptOutput.hpp>
 #include <PhScriptTypes.hpp>
 #include <PhSignalInfo.hpp>
 #include <PhType.hpp>
@@ -28,6 +30,9 @@ using namespace py::literals;
 
 namespace {
 PyThreadState *g_mainThreadState = nullptr;
+
+// Everything a script prints, once the streams below are installed.
+PhScriptOutput g_output("python");
 constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
 std::map<std::string, py::object> g_pythonScopes;
 
@@ -551,9 +556,9 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
 }
 
 // The Python class that stands in for a reflected type. Script classes have no
-// class in PhEngine -- theirs lives in the script's own module -- so the wrapper
-// is the nearest bound ancestor. The reported `_cpp_type` still names the real
-// type, which is what typeName / isA / property lookup go by.
+// class in PhEngine -- theirs lives in the script's own module -- so the
+// wrapper is the nearest bound ancestor. The reported `_cpp_type` still names
+// the real type, which is what typeName / isA / property lookup go by.
 py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
   for (PhTypeInfo *type = typeInfo; type != nullptr;) {
     if (py::hasattr(module, type->getName().c_str()))
@@ -1847,6 +1852,8 @@ void PhPythonBindings::initialize() {
   } catch (const std::exception &) {
   }
 
+  installOutputStreams();
+
   g_mainThreadState = PyEval_SaveThread();
 }
 
@@ -2562,6 +2569,68 @@ void PhPythonBindings::initializeModule() {
   try {
     py::module_::import("PhEngine");
   } catch (const std::exception &) {
+  }
+}
+
+// Send print() to the engine log instead of the process stdout.
+//
+// Without this a script's output only exists in the terminal the editor was
+// launched from -- which for a GUI build is nowhere at all. The console's own
+// capture still swaps these out while it runs a statement, so what the user
+// typed is answered in the console rather than the log.
+void PhPythonBindings::installOutputStreams() {
+  try {
+    py::module_ engine = py::module_::import("PhEngine");
+    engine.def("phantom_write_output", [](int stream, const std::string &text) {
+      g_output.write(stream == 1 ? PhScriptOutput::Stream::Error
+                                 : PhScriptOutput::Stream::Out,
+                     text);
+    });
+    engine.def("phantom_flush_output", [] { g_output.flush(); });
+
+    // A file-like object is what sys.stdout has to be; anything a library does
+    // with it beyond write/flush (isatty, encoding) has to answer too.
+    py::exec(R"(
+import sys
+import PhEngine
+
+
+class _PhantomScriptStream:
+    def __init__(self, stream):
+        self._stream = stream
+        self.encoding = "utf-8"
+        self.errors = "replace"
+
+    def write(self, text):
+        PhEngine.phantom_write_output(self._stream, text)
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        PhEngine.phantom_flush_output()
+
+    def isatty(self):
+        return False
+
+    def readable(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+
+sys.stdout = _PhantomScriptStream(0)
+sys.stderr = _PhantomScriptStream(1)
+)");
+  } catch (const std::exception &e) {
+    // Not fatal: scripts still run, their output just stays where it was.
+    PH_LOG_WARN("Python output is not routed to the log: {}", e.what());
   }
 }
 

@@ -298,6 +298,35 @@ public class Deferred : PhComponent3d
   domain->unloadModule("scripts/Deferred");
 }
 
+// Phase 7's whole point: a C# class has to arrive in the engine exactly as a
+// Python one does. Every other test here talks to the domain directly, which
+// skips the layer that turns a described class into a reflected type.
+TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Spinner.cs";
+  writeScript(file, kSpinner);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Spinner";
+  source.code = kSpinner;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = scripting->loadModule("csharp", source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(type, nullptr) << "the class never became a reflected type";
+
+  // It has to be the host type the engine can actually put on a node, not the
+  // base the script named.
+  PhTypeInfo *host = PhTypeRegistry::getTypeByName("PhScriptComponent3d");
+  ASSERT_NE(host, nullptr);
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, host));
+
+  // The exported members are what the property panel and serialization see.
+  EXPECT_NE(type->getProperty("Speed"), nullptr);
+  EXPECT_NE(type->getProperty("Label"), nullptr);
+}
+
 TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
   // The point of compiling the whole asset tree as one assembly: a script names
   // a type from another script without anyone maintaining a project file.
