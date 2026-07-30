@@ -20,11 +20,16 @@ struct Output
     float depth : SV_Depth;
 };
 
-// Anti-aliased grid line factor (Ben Golus method). 1.0 on a line, 0.0 elsewhere.
-float gridLine(float2 uv, float scale)
+// Anti-aliased grid line factor. 1.0 on a line, 0.0 elsewhere.
+//
+// uvDeriv must be measured before applying the discrete LOD scale. Computing
+// fwidth(uv / scale) here is invalid at a decade boundary because neighbouring
+// fragments can select scales that differ by 10x, turning the LOD seam into
+// spurious dots on GPUs such as V3DV.
+float gridLine(float2 uv, float2 uvDeriv, float scale)
 {
     float2 coord = uv / scale;
-    float2 d = fwidth(coord);
+    float2 d = max(uvDeriv / scale, (float2)1e-8);
     float2 g = abs(frac(coord - 0.5) - 0.5) / d;
     return 1.0 - min(min(g.x, g.y), 1.0);
 }
@@ -94,7 +99,8 @@ Output main(Input input)
     // Uniform brightness for both decades: a coarse line becomes the next
     // decade's fine line with the same brightness, so nothing pops. (Per-role
     // emphasis would jump at the boundary and is intentionally avoided.)
-    float g = max(gridLine(uv, sCoarse), gridLine(uv, sFine) * fineFade);
+    float g = max(gridLine(uv, du, sCoarse),
+                  gridLine(uv, du, sFine) * fineFade);
 
     float axisU = 1.0 - clamp(abs(uv.y) / (du.y * 1.5), 0.0, 1.0);
     float axisV = 1.0 - clamp(abs(uv.x) / (du.x * 1.5), 0.0, 1.0);
