@@ -13,6 +13,7 @@
 #include "PhIconProvider.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
+#include "PhLspClient.hpp"
 #include "PhMcpSettings.hpp"
 #include "PhOutlinerModel.hpp"
 #include "PhOutputModel.hpp"
@@ -32,6 +33,7 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
@@ -47,18 +49,14 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
-#include <PhFilePath.hpp>
-#include "PhLspClient.hpp"
+#include <PhSceneServer.hpp>
 #include <PhScriptEditorSettings.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptStubGenerator.hpp>
 #include <PhScriptToolingConfig.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTextResource.hpp>
-#include <QProcess>
-#include <PhScriptingServer.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSettingsServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
@@ -79,6 +77,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QProcess>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -1944,11 +1943,10 @@ void PhMainWindow::applyProjectToUi() {
     if (!_lspClient)
       _lspClient = new PhLspClient(this);
     _lspClient->stop();
-    _lspClient->start(
-        QString::fromStdString(scriptSettings
-                                   ? scriptSettings->pythonLanguageServer
-                                   : std::string()),
-        projectRoot);
+    _lspClient->start(QString::fromStdString(
+                          scriptSettings ? scriptSettings->pythonLanguageServer
+                                         : std::string()),
+                      projectRoot);
   }
 }
 
@@ -1993,7 +1991,8 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
     }
   }
 
-  const QString command = QString::fromStdString(settings->externalEditorCommand);
+  const QString command =
+      QString::fromStdString(settings->externalEditorCommand);
 
   // Split BEFORE substituting. The other way round, a path containing a space
   // ("New Script.py") is torn into two arguments and the editor opens a file
@@ -2042,10 +2041,11 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
   return true;
 }
 
-// Externally edited scripts, applied on a clean stack. Compiling happens here
-// on the GUI thread (the language domain guards itself); rebuilding the objects
-// is marshalled into each scene's runtime, because a script instance may only
-// be touched on the thread that owns its object.
+// Externally edited scripts, applied on a clean stack. A language with a build
+// step compiles off this thread and returns nothing until it is done, so a save
+// costs the frame nothing and the change lands when the compiler finishes.
+// Rebuilding the objects is marshalled into each scene's runtime, because a
+// script instance may only be touched on the thread that owns its object.
 void PhMainWindow::pollScriptReloads() {
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();

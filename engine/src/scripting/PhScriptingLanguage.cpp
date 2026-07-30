@@ -7,6 +7,12 @@ std::vector<std::string> PhScriptingLanguage::getExtensions() {
   return {getExtension()};
 }
 
+std::string PhScriptingLanguage::getDisplayName() { return getName(); }
+
+std::string PhScriptingLanguage::getSourceTemplate(const std::string &) {
+  return {};
+}
+
 PhScriptLanguageCaps PhScriptingLanguage::caps() const {
   PhScriptLanguageCaps caps;
   caps.evaluate = true;

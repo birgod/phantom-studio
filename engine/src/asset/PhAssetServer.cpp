@@ -14,6 +14,7 @@
 #include <PhResourceContainer.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
@@ -72,8 +73,21 @@ bool isPathInside(const fs::path &path, const fs::path &root,
 // so a plugin's text-ish resource behaves the same with no changes here.
 bool createsSourceFile(const std::string &typeName) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  return type && PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile,
-                                           false);
+  return type &&
+         PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile, false);
+}
+
+// What a new source file starts with. Only scripting has anything to say here,
+// and it is the language backend that says it: an empty .cs declares no class
+// and so could never be attached to anything.
+std::string sourceFileTemplate(const std::string &extension,
+                               const std::string &assetName) {
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting)
+    return {};
+  const std::string language = scripting->getLanguageForExtension(extension);
+  return language.empty() ? std::string{}
+                          : scripting->getSourceTemplate(language, assetName);
 }
 
 bool isSceneType(const std::string &typeName) {
@@ -466,7 +480,8 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
 }
 
 bool PhAssetServer::createAsset(const std::string &typeName,
-                                const std::string &assetPath) {
+                                const std::string &assetPath,
+                                const std::string &sourceExtension) {
   if (refuseReadOnly(assetPath, "create an asset in"))
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
@@ -492,8 +507,18 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // kind. Anything else could not be opened in another editor, watched for
     // changes, or imported by name.
     const auto &extensions = PhAssetTypes::describe(canonicalType).extensions;
-    const std::string extension =
+    std::string extension =
         extensions.empty() ? std::string("txt") : extensions.front();
+    // Only a format the type actually claims: a caller asking for one it does
+    // not would otherwise produce an asset nothing can open.
+    if (!sourceExtension.empty()) {
+      const std::string requested = sourceExtension.front() == '.'
+                                        ? sourceExtension.substr(1)
+                                        : sourceExtension;
+      if (std::find(extensions.begin(), extensions.end(), requested) !=
+          extensions.end())
+        extension = requested;
+    }
     const auto dataPath =
         fs::path(resolvedAssetPath).replace_extension("." + extension);
     // Copy, not Internal: the file belongs to the project and dies with the
@@ -503,7 +528,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
-    if (!file.write(""))
+    if (!file.write(sourceFileTemplate(extension, asset.originalName)))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten

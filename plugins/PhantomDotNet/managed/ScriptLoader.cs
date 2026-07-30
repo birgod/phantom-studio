@@ -218,7 +218,20 @@ public static class ScriptLoader
         type.GetProperty(name, Members);
 
     private static MethodInfo? MemberMethod(Type type, string name) =>
-        type.GetMethod(name, Members);
+        type.GetMethod(name, Members) ?? type.GetMethod(Pascal(name), Members);
+
+    // The engine names its lifecycle hooks on_start / on_update, which is what
+    // its first language happened to call them. C# writes OnStart, and a script
+    // that spelled it the engine's way would look wrong to every C# reader, so
+    // the translation lives here rather than in anybody's source.
+    private static string Pascal(string name)
+    {
+        if (!name.Contains('_'))
+            return name;
+        var parts = name.Split('_', StringSplitOptions.RemoveEmptyEntries);
+        return string.Concat(parts.Select(part =>
+            char.ToUpperInvariant(part[0]) + part[1..]));
+    }
 
     // The first base that is one of the engine's own script bases.
     private static string? EngineBaseOf(Type type)

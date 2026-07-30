@@ -4,6 +4,7 @@
 
 #include <PhScriptDomain.hpp>
 
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -23,6 +24,8 @@ public:
   const std::string &languageName() const override;
 
   PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override;
+  void stageModule(const PhScriptModuleSource &source) override;
+  bool prepareBuild(bool wait) override;
   bool unloadModule(const std::string &moduleId) override;
   std::vector<std::string> moduleIds() const override;
   std::vector<PhScriptClass>
@@ -35,9 +38,10 @@ public:
   const std::string &lastDiagnostic() const { return _lastDiagnostic; }
 
 private:
-  // Rebuild the assembly and re-describe everything in it. The diagnostic is
-  // the compiler's own output, unedited.
-  bool rebuild(std::string &diagnostic);
+  // Read the built assembly and re-describe every class in it. Runs on the
+  // caller's thread, because it calls into the runtime and the managed side is
+  // entered from one thread at a time.
+  bool describe(const std::string &assemblyPath, std::string &diagnostic);
 
   // Which module a class belongs to, from the file that declared it.
   std::string moduleIdForSource(const std::string &sourceFile) const;
@@ -48,5 +52,13 @@ private:
   // Module id -> the classes it declares. Modules with no class of their own
   // are still tracked: they may exist only to be referenced by another.
   std::map<std::string, std::vector<PhScriptClass>> _modules;
+  // Last text seen per module, so an unchanged source costs no compile.
+  std::map<std::string, size_t> _sourceHashes;
   std::string _lastDiagnostic;
+
+  // The compile, running elsewhere. Only the subprocess is off-thread; reading
+  // the result back is not, so nothing here is shared with the worker.
+  std::future<PhCSharpProject::BuildResult> _building;
+  // Sources have changed since the last build was started.
+  bool _dirty = true;
 };

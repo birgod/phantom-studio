@@ -5,8 +5,8 @@
 #include "PhEnumInfo.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
-#include "PhParameterInfo.hpp"
 #include "PhModuleInfo.hpp"
+#include "PhParameterInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
@@ -28,16 +28,13 @@ std::string pythonType(const PhTypeInfo *type) {
 
   const std::string &name = type->getName();
   static const std::map<std::string, std::string> primitives = {
-      {"bool", "bool"},          {"char", "str"},
-      {"int8_t", "int"},         {"int16_t", "int"},
-      {"int32_t", "int"},        {"int64_t", "int"},
-      {"uint8_t", "int"},        {"uint16_t", "int"},
-      {"uint32_t", "int"},       {"uint64_t", "int"},
-      {"int", "int"},            {"unsigned int", "int"},
-      {"long", "int"},           {"unsigned long", "int"},
-      {"float", "float"},        {"double", "float"},
-      {"std::string", "str"},    {"string", "str"},
-      {"PhVariant", "Any"},      {"void", "None"},
+      {"bool", "bool"},     {"char", "str"},          {"int8_t", "int"},
+      {"int16_t", "int"},   {"int32_t", "int"},       {"int64_t", "int"},
+      {"uint8_t", "int"},   {"uint16_t", "int"},      {"uint32_t", "int"},
+      {"uint64_t", "int"},  {"int", "int"},           {"unsigned int", "int"},
+      {"long", "int"},      {"unsigned long", "int"}, {"float", "float"},
+      {"double", "float"},  {"std::string", "str"},   {"string", "str"},
+      {"PhVariant", "Any"}, {"void", "None"},
   };
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
@@ -68,11 +65,11 @@ std::string pythonType(const PhTypeInfo *type) {
 // parse is worse than one missing an entry.
 bool isPythonKeyword(const std::string &name) {
   static const std::set<std::string> keywords = {
-      "False", "None",   "True",  "and",    "as",       "assert", "async",
-      "await", "break",  "class", "continue", "def",    "del",    "elif",
-      "else",  "except", "for",   "from",   "global",   "if",     "import",
-      "in",    "is",     "lambda", "not",   "or",       "pass",   "raise",
-      "return", "try",   "while", "with",   "yield"};
+      "False",  "None",   "True",   "and",      "as",     "assert", "async",
+      "await",  "break",  "class",  "continue", "def",    "del",    "elif",
+      "else",   "except", "for",    "from",     "global", "if",     "import",
+      "in",     "is",     "lambda", "not",      "or",     "pass",   "raise",
+      "return", "try",    "while",  "with",     "yield"};
   return keywords.contains(name);
 }
 
@@ -81,9 +78,8 @@ bool isEmittableName(const std::string &name) {
     return false;
   // Reflected names are identifiers already; operator overloads and template
   // spellings are not, and would break the file.
-  return std::ranges::all_of(name, [](unsigned char c) {
-    return std::isalnum(c) || c == '_';
-  });
+  return std::ranges::all_of(
+      name, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
 }
 
 // A constant's annotation, from the value it holds.

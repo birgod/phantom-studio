@@ -687,9 +687,8 @@ void PhAssetBrowserModel::buildScriptClassChildren(
     item->name = QString::fromStdString(cls.name);
     // Same "<asset>#<fragment>" shape the container subresources use, so drag
     // and drop needs nothing new to carry a class.
-    item->absolutePath = QString::fromStdString(
-        PhSubAsset::makeId(assetNode->absolutePath.toStdString(),
-                           "class:" + cls.name));
+    item->absolutePath = QString::fromStdString(PhSubAsset::makeId(
+        assetNode->absolutePath.toStdString(), "class:" + cls.name));
     item->isVirtual = true;
     item->typeName = assetNode->typeName;
     item->assetType = displayCategory(item->typeName);
@@ -994,13 +993,15 @@ QStringList PhAssetBrowserModel::availableAssetTypes() const {
 }
 
 bool PhAssetBrowserModel::createAsset(const QString &typeName,
-                                      const QString &fileName) {
+                                      const QString &fileName,
+                                      const QString &sourceExtension) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
   const QString assetPath = QDir(_currentNode->absolutePath).filePath(fileName);
-  if (!_as->createAsset(typeName.toStdString(), assetPath.toStdString())) {
+  if (!_as->createAsset(typeName.toStdString(), assetPath.toStdString(),
+                        sourceExtension.toStdString())) {
     emit importFailed("Failed to create asset: " + fileName);
     return false;
   }
@@ -1163,8 +1164,9 @@ QString PhAssetBrowserModel::createDirForPath(const QString &path) const {
   return node ? node->absolutePath : QString{};
 }
 
-void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
-                                                 const QString &destDir) {
+void PhAssetBrowserModel::createAssetInteractive(
+    const QString &typeName, const QString &destDir,
+    const QString &sourceExtension) {
   if (!destDir.isEmpty())
     navigateToPath(destDir);
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
@@ -1178,7 +1180,7 @@ void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
                                defaultAssetName(typeName).toStdString()));
   const QString newPath =
       QDir(_currentNode->absolutePath).filePath(base + ".asset");
-  if (!createAsset(typeName, base + ".asset"))
+  if (!createAsset(typeName, base + ".asset", sourceExtension))
     return;
   const int row = rowForChildName(base);
   if (row >= 0) {
@@ -1260,10 +1262,43 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
     if (it == byCategory.constEnd())
       continue;
     QMenu *sub = parent->addMenu(cat);
-    for (const QString &type : it.value())
+    for (const QString &type : it.value()) {
+      // A script type is one type but several languages, and which one a New
+      // Script becomes is the user's choice, not the first plugin to register.
+      const auto languages = languagesFor(type);
+      if (languages.size() > 1) {
+        for (const auto &[label, extension] : languages)
+          sub->addAction(label, this, [this, type, dir, extension] {
+            createAssetInteractive(type, dir, extension);
+          });
+        continue;
+      }
       sub->addAction(displayTypeName(type), this,
                      [this, type, dir] { createAssetInteractive(type, dir); });
+    }
   }
+}
+
+// The languages a type can be created as, labelled for a menu. Empty for every
+// type that is not a script, which is the normal case.
+std::vector<std::pair<QString, QString>>
+PhAssetBrowserModel::languagesFor(const QString &typeName) const {
+  if (PhAssetTypes::describe(typeName.toStdString()).kind != "script")
+    return {};
+
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting)
+    return {};
+
+  std::vector<std::pair<QString, QString>> languages;
+  for (const PhScriptLanguageInfo &info :
+       scripting->getRegisteredLanguageInfos()) {
+    const QString label = QString::fromStdString(
+        info.displayName.empty() ? info.name : info.displayName);
+    languages.emplace_back(tr("%1 Script").arg(label),
+                           QString::fromStdString(info.extension));
+  }
+  return languages;
 }
 
 // The node a context menu is about: a tree path when the tree panel raised it,

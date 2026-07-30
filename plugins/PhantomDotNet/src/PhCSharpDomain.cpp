@@ -48,27 +48,77 @@ const std::string &PhCSharpDomain::languageName() const {
   return kLanguageName;
 }
 
+void PhCSharpDomain::stageModule(const PhScriptModuleSource &source) {
+  if (source.id.empty())
+    return;
+
+  // Only text that actually changed makes a build necessary. Without this,
+  // merely looking at a script -- the property panel asking what classes it
+  // declares -- would cost a full compile.
+  const size_t hash = std::hash<std::string>{}(source.code);
+  const auto [it, isNew] = _sourceHashes.try_emplace(source.id, hash);
+  if (!isNew && it->second == hash)
+    return;
+  it->second = hash;
+  _dirty = true;
+
+  // A script kept inside its asset has no file of its own, so it is written
+  // where the compiler can see it. One already in the asset tree compiles where
+  // it lies: the file the author edits should be the file that builds.
+  if (source.path.empty())
+    _project.stageSource(source.id, source.code);
+
+  // Remember the module even if it declares nothing: it may exist only to be
+  // referenced by another, and forgetting it would drop it from the next build.
+  _modules.try_emplace(source.id);
+}
+
+bool PhCSharpDomain::prepareBuild(bool wait) {
+  if (!_dirty && !_building.valid())
+    return true;
+
+  if (!_building.valid()) {
+    // Cleared before the compiler starts, not after: an edit arriving mid-build
+    // must leave it set so the next call builds again rather than trusting an
+    // assembly that predates the edit.
+    _dirty = false;
+    _building =
+        std::async(std::launch::async, [this] { return _project.build(); });
+  }
+
+  if (!wait &&
+      _building.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return false;
+
+  const PhCSharpProject::BuildResult built = _building.get();
+  _building = {};
+
+  if (!built.success) {
+    // Finished, just not well. The previous definitions stay exactly as they
+    // were: a typo must not take a running scene down with it.
+    _lastDiagnostic = built.diagnostic;
+    return true;
+  }
+
+  std::string diagnostic;
+  if (!describe(built.assemblyPath, diagnostic))
+    _lastDiagnostic = diagnostic;
+  return true;
+}
+
 PhScriptModuleResult
 PhCSharpDomain::loadModule(const PhScriptModuleSource &source) {
   if (source.id.empty())
     return PhScriptModuleResult::fail("A module needs an id");
 
-  // A script kept inside its asset has no file of its own, so it is written
-  // where the compiler can see it. One already in the asset tree compiles where
-  // it lies: the file the author edits should be the file that builds.
-  if (source.path.empty() && !_project.stageSource(source.id, source.code))
-    return PhScriptModuleResult::fail("Could not stage " + source.id);
+  stageModule(source);
+  // Whoever calls this directly -- dropping a script on a node, opening one --
+  // asked for the answer now, so a build it needs is waited for. The polling
+  // path has already had prepareBuild() return true by the time it gets here.
+  prepareBuild(true);
 
-  // Remember the module even if it declares nothing: it may exist only to be
-  // referenced by another, and forgetting it would drop it from the next build.
-  _modules.try_emplace(source.id);
-
-  std::string diagnostic;
-  if (!rebuild(diagnostic)) {
-    // The previous definitions stay exactly as they were. A typo must not take
-    // a running scene down with it.
-    return PhScriptModuleResult::fail(diagnostic);
-  }
+  if (!_lastDiagnostic.empty())
+    return PhScriptModuleResult::fail(_lastDiagnostic);
 
   return PhScriptModuleResult::ok(source.id, classesOf(source.id));
 }
@@ -79,12 +129,15 @@ bool PhCSharpDomain::unloadModule(const std::string &moduleId) {
     return false;
 
   _modules.erase(it);
+  _sourceHashes.erase(moduleId);
   _project.unstageSource(moduleId);
 
-  std::string diagnostic;
-  if (!rebuild(diagnostic))
+  // The remaining scripts still have to compile without it.
+  _dirty = true;
+  prepareBuild(true);
+  if (!_lastDiagnostic.empty())
     PH_LOG_WARN("DotNet: rebuilding after unloading {} failed\n{}", moduleId,
-                diagnostic);
+                _lastDiagnostic);
   return true;
 }
 
@@ -132,34 +185,25 @@ PhCSharpDomain::instantiate(const std::string &className, PhObject *host) {
   return std::make_unique<PhCSharpInstance>(handle, *description);
 }
 
-bool PhCSharpDomain::rebuild(std::string &diagnostic) {
+bool PhCSharpDomain::describe(const std::string &assemblyPath,
+                              std::string &diagnostic) {
   auto *bridge = phDotNetBridge();
   if (!bridge || !bridge->isReady()) {
     diagnostic = "The .NET bridge is not available";
-    _lastDiagnostic = diagnostic;
     return false;
   }
 
-  const PhCSharpProject::BuildResult built = _project.build();
-  if (!built.success) {
-    diagnostic = built.diagnostic;
-    _lastDiagnostic = diagnostic;
-    return false;
-  }
-
-  char *described = bridge->loadScripts(built.assemblyPath.c_str());
+  char *described = bridge->loadScripts(assemblyPath.c_str());
   const std::string json = described ? described : "";
   bridge->freeString(described);
 
   nlohmann::json parsed = nlohmann::json::parse(json, nullptr, false);
   if (parsed.is_discarded()) {
     diagnostic = "The script assembly could not be described";
-    _lastDiagnostic = diagnostic;
     return false;
   }
   if (parsed.contains("error")) {
     diagnostic = parsed["error"].get<std::string>();
-    _lastDiagnostic = diagnostic;
     return false;
   }
 

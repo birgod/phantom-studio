@@ -64,9 +64,33 @@ public:
   // id: a failure must leave the previously loaded module in place, so a typo
   // never takes the scene down with it.
   virtual PhScriptModuleResult loadModule(const PhScriptModuleSource &) = 0;
+
+  // --- Compiled languages -------------------------------------------------
+  //
+  // A language that declares `compile` takes seconds, not microseconds, and a
+  // caller polling for external edits cannot stall a frame on it. These two let
+  // the build happen off the caller's thread; an interpreter has nothing to do
+  // in either and inherits the defaults.
+
+  // Record a module's source for the next build, without compiling it. Called
+  // before prepareBuild() so the compiler sees the new text.
+  virtual void stageModule(const PhScriptModuleSource &) {}
+
+  // Make the build artifacts current, so a following loadModule() is cheap.
+  //
+  // False means "still building, ask again" -- the caller should leave the
+  // module queued and come back. `wait` blocks until the build finishes, for a
+  // caller with nothing else to do (headless, tests); the editor passes false
+  // and asks again next frame. A build that fails still returns true: it is
+  // finished, and loadModule() is what reports why.
+  virtual bool prepareBuild(bool wait) {
+    (void)wait;
+    return true;
+  }
   virtual bool unloadModule(const std::string &moduleId) = 0;
   virtual std::vector<std::string> moduleIds() const = 0;
-  virtual std::vector<PhScriptClass> classesOf(const std::string &moduleId) const = 0;
+  virtual std::vector<PhScriptClass>
+  classesOf(const std::string &moduleId) const = 0;
 
   // Build an instance of `className` bound to `host`. Null when the class is
   // unknown or construction threw; the diagnostic goes to the log.

@@ -1,3 +1,4 @@
+#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhMeta.hpp>
 #include <PhPropertyInfo.hpp>
@@ -8,9 +9,11 @@
 #include <PhTypeRegistry.hpp>
 #include <scripting/PhScriptingServer.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -99,6 +102,42 @@ TEST_F(PhantomDotNetTest, ClaimsTheCSharpExtension) {
             std::string::npos);
 }
 
+TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  // Asking for C# has to produce a .cs, not the type's first format -- which is
+  // what "New Script always makes Python" was.
+  const fs::path assetPath = projectRoot / "assets" / "New Script.asset";
+  ASSERT_TRUE(
+      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+
+  const fs::path source = projectRoot / "assets" / "New Script.cs";
+  ASSERT_TRUE(fs::exists(source)) << "no .cs file beside the asset";
+
+  std::ifstream file(source);
+  const std::string text((std::istreambuf_iterator<char>(file)),
+                         std::istreambuf_iterator<char>());
+  // The asset's name is not a C# identifier, so the template has to make one.
+  EXPECT_NE(text.find("public class NewScript : PhComponent3d"),
+            std::string::npos)
+      << text;
+
+  // And what it wrote has to compile and be attachable.
+  PhScriptModuleSource module;
+  module.id = "New Script";
+  module.code = text;
+  module.path = source.string();
+  const PhScriptModuleResult result = domain->loadModule(module);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  EXPECT_EQ(result.classes.front().name, "NewScript");
+
+  fs::remove(source);
+  fs::remove(assetPath);
+  domain->unloadModule("New Script");
+}
+
 TEST_F(PhantomDotNetTest, CompilesAScriptAndDescribesItsClass) {
   const fs::path file = projectRoot / "assets" / "scripts" / "Spinner.cs";
   writeScript(file, kSpinner);
@@ -154,7 +193,12 @@ TEST_F(PhantomDotNetTest, ReportsCompilerErrorsAndKeepsThePreviousBuild) {
   ASSERT_EQ(classes.size(), 1u);
   EXPECT_EQ(classes.front().name, "Spinner");
 
+  // Taking the bad script away is what puts the assembly back in a good state,
+  // and it has to be enough on its own -- one broken file otherwise leaves
+  // every later load reporting a failure that is no longer true.
   fs::remove(broken);
+  domain->unloadModule("scripts/Broken");
+  EXPECT_TRUE(domain->loadModule(source).success);
 }
 
 TEST_F(PhantomDotNetTest, InstantiatesAndReadsBackThroughTheBridge) {
@@ -209,6 +253,49 @@ TEST_F(PhantomDotNetTest, CarriesExportedStateAcrossAReload) {
   after->restoreState(state);
   EXPECT_DOUBLE_EQ(after->get("Speed").toDouble(), 9.0);
   EXPECT_EQ(after->get("Label").toString(), "running");
+}
+
+TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
+  // What a save costs the editor: the poll that notices it must not wait on a
+  // compiler, and the change lands on the frame the build finishes.
+  const char *code = R"(using Phantom;
+
+public class Deferred : PhComponent3d
+{
+    [Export] public double Value = 1.0;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Deferred.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Deferred";
+  source.code = code;
+  source.path = file.string();
+  domain->stageModule(source);
+
+  const auto started = std::chrono::steady_clock::now();
+  const bool readyImmediately = domain->prepareBuild(false);
+  const auto elapsed = std::chrono::steady_clock::now() - started;
+
+  EXPECT_FALSE(readyImmediately);
+  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed),
+            std::chrono::milliseconds(200));
+
+  for (int i = 0; i < 600 && !domain->prepareBuild(false); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+  ASSERT_TRUE(domain->prepareBuild(false));
+  const auto classes = domain->classesOf("scripts/Deferred");
+  ASSERT_EQ(classes.size(), 1u);
+  EXPECT_EQ(classes.front().name, "Deferred");
+
+  // Unchanged text costs nothing: merely looking at a script must not compile.
+  domain->stageModule(source);
+  EXPECT_TRUE(domain->prepareBuild(false));
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Deferred");
 }
 
 TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {

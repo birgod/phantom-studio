@@ -74,8 +74,9 @@ void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
   type->clearMethods();
   for (const PhScriptProperty &property : cls.properties) {
     if (!property.type) {
-      PH_LOG_WARN("Script class {}: property '{}' has no resolved type, skipped",
-                  cls.name, property.name);
+      PH_LOG_WARN(
+          "Script class {}: property '{}' has no resolved type, skipped",
+          cls.name, property.name);
       continue;
     }
     addScriptProperty(type, property);

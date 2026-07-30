@@ -57,4 +57,6 @@ struct PH_API PhScriptCompletionResult {
 struct PH_API PhScriptLanguageInfo {
   std::string name;
   std::string extension;
+  // What a person calls it ("C#", not "csharp"). Falls back to `name`.
+  std::string displayName;
 };

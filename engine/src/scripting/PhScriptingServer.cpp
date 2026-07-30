@@ -409,14 +409,18 @@ void PhScriptingServer::pollWatchedFiles() {
   }
 }
 
-std::vector<std::string> PhScriptingServer::reloadQueuedModules() {
+std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
   std::unordered_set<std::string> queued;
   {
     std::lock_guard lock(_impl->reloadMutex);
     queued.swap(_impl->pendingReloads);
   }
 
-  std::unordered_set<std::string> changed;
+  // Read every queued module first and hand the text to its domain, because a
+  // compiled language has to have the new source staged before its build
+  // starts. Nothing is compiled yet at this point.
+  std::vector<PhScriptModuleSource> sources;
+  sources.reserve(queued.size());
   for (const std::string &moduleId : queued) {
     auto languageIt = _impl->moduleLanguages.find(moduleId);
     auto pathIt = _impl->modulePaths.find(moduleId);
@@ -451,13 +455,38 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules() {
       source.code = file.readAll();
     }
 
+    if (auto domain = this->domain(languageIt->second))
+      domain->stageModule(source);
+    sources.push_back(std::move(source));
+  }
+
+  // A language that needs a build gets one now, off this thread. Until it
+  // finishes the modules stay queued, so a save costs the editor nothing and
+  // the change lands on the frame the compiler is done.
+  std::unordered_set<std::string> deferred;
+  for (const PhScriptModuleSource &source : sources) {
+    auto domain = this->domain(_impl->moduleLanguages[source.id]);
+    if (domain && !domain->prepareBuild(wait))
+      deferred.insert(source.id);
+  }
+  if (!deferred.empty()) {
+    std::lock_guard lock(_impl->reloadMutex);
+    _impl->pendingReloads.insert(deferred.begin(), deferred.end());
+  }
+
+  std::unordered_set<std::string> changed;
+  for (const PhScriptModuleSource &source : sources) {
+    if (deferred.contains(source.id))
+      continue;
+
     // The classes this module owned before recompiling: their objects have to
     // be rebuilt too, even for a class the new source dropped.
-    const auto previous = PhScriptType::classesOfModule(moduleId);
+    const auto previous = PhScriptType::classesOfModule(source.id);
 
-    const PhScriptModuleResult result = loadModule(languageIt->second, source);
+    const PhScriptModuleResult result =
+        loadModule(_impl->moduleLanguages[source.id], source);
     if (!result.success) {
-      PH_LOG_ERROR("Script reload failed for {}: {}", moduleId,
+      PH_LOG_ERROR("Script reload failed for {}: {}", source.id,
                    result.diagnostic);
       continue;
     }
@@ -493,7 +522,9 @@ size_t PhScriptingServer::rebuildHosts(
 
 size_t PhScriptingServer::processReloads() {
   _impl->reloadedModuleCount = 0;
-  const std::vector<std::string> changed = reloadQueuedModules();
+  // A single-threaded caller has nothing to do while a compiler runs, so it
+  // waits rather than being handed an empty result to poll on.
+  const std::vector<std::string> changed = reloadQueuedModules(true);
   rebuildHosts(changed, {});
   return _impl->reloadedModuleCount;
 }
@@ -559,6 +590,16 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
   return result;
 }
 
+std::string
+PhScriptingServer::getSourceTemplate(const std::string &languageName,
+                                     const std::string &className) const {
+  auto it = _impl->languageBackends.find(languageName);
+  if (it == _impl->languageBackends.end())
+    return {};
+  auto backend = it->second.lock();
+  return backend ? backend->getSourceTemplate(className) : std::string{};
+}
+
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {
   auto it = _impl->languageBackends.find(languageName);
   return it != _impl->languageBackends.end() && !it->second.expired();
@@ -609,7 +650,8 @@ PhScriptingServer::Impl::getRegisteredLanguageInfos() const {
   languages.reserve(languageBackends.size());
   for (const auto &[name, backend] : languageBackends) {
     if (auto locked = backend.lock())
-      languages.push_back({name, locked->getExtension()});
+      languages.push_back(
+          {name, locked->getExtension(), locked->getDisplayName()});
   }
   std::sort(languages.begin(), languages.end(),
             [](const PhScriptLanguageInfo &a, const PhScriptLanguageInfo &b) {

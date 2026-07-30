@@ -85,7 +85,13 @@ public:
   bool reimport(const std::string &assetPath);
 
   // Create a blank .asset of the given type at assetPath.
-  bool createAsset(const std::string &typeName, const std::string &assetPath);
+  //
+  // `sourceExtension` picks among the formats a type claims, for the ones that
+  // write a file the user edits: a script asset is Python or C# depending on
+  // which the caller asked for. Empty takes the type's first, which is what a
+  // type with only one format wants.
+  bool createAsset(const std::string &typeName, const std::string &assetPath,
+                   const std::string &sourceExtension = {});
 
   // Move an asset (its .asset file and owned source) to the OS trash and
   // unregister it. Recoverable from the trash.

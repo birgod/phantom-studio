@@ -30,6 +30,17 @@ public:
   // a backend only overrides it when it has alternates (.py / .pyw).
   virtual std::vector<std::string> getExtensions();
 
+  // What a person calls it: "C#" rather than "csharp". Defaults to the name,
+  // which reads well enough for most ("python").
+  virtual std::string getDisplayName();
+
+  // The starting contents of a new script asset of this language.
+  //
+  // Belongs to the backend because only it knows what an empty script has to
+  // say to be worth anything -- C# needs a class before it does nothing at all,
+  // where Python is happy empty. `className` is the asset's name.
+  virtual std::string getSourceTemplate(const std::string &className);
+
   // Defaults describe the interpreter this interface used to assume, so an
   // existing evaluate-only backend keeps working without saying anything.
   virtual PhScriptLanguageCaps caps() const;

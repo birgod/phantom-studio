@@ -4,6 +4,8 @@
 
 #include <PhEngine.hpp>
 
+#include <cctype>
+
 namespace {
 
 const std::string kName = "csharp";
@@ -14,6 +16,46 @@ const std::string kExtension = ".cs";
 const std::string &PhCSharpLanguage::getName() { return kName; }
 
 const std::string &PhCSharpLanguage::getExtension() { return kExtension; }
+
+std::string PhCSharpLanguage::getDisplayName() { return "C#"; }
+
+std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
+  // An empty .cs file declares nothing, so a new C# script has to arrive with a
+  // class or it cannot be attached to anything. The name comes from the asset,
+  // which arrives as a person would write it ("New Script") and has to be made
+  // into something C# will accept.
+  std::string identifier;
+  bool capitalize = true;
+  for (const char ch : className) {
+    if (std::isalnum(static_cast<unsigned char>(ch))) {
+      identifier +=
+          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
+      capitalize = false;
+    } else {
+      capitalize = true; // a space or a dash starts the next word
+    }
+  }
+  if (identifier.empty() ||
+      std::isdigit(static_cast<unsigned char>(identifier.front())))
+    identifier.insert(identifier.begin(), '_');
+
+  return "using Phantom;\n"
+         "\n"
+         "public class " +
+         identifier +
+         " : PhComponent3d\n"
+         "{\n"
+         "    [Export] public double Speed = 1.0;\n"
+         "\n"
+         "    public void OnStart()\n"
+         "    {\n"
+         "    }\n"
+         "\n"
+         "    public void OnUpdate(double delta)\n"
+         "    {\n"
+         "    }\n"
+         "}\n";
+}
 
 PhScriptLanguageCaps PhCSharpLanguage::caps() const {
   PhScriptLanguageCaps caps;

@@ -16,6 +16,8 @@ class PhCSharpLanguage : public PhScriptingLanguage {
 public:
   const std::string &getName() override;
   const std::string &getExtension() override;
+  std::string getDisplayName() override;
+  std::string getSourceTemplate(const std::string &className) override;
   PhScriptLanguageCaps caps() const override;
 
   std::shared_ptr<PhScriptDomain> createDomain() override;

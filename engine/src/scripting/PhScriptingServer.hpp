@@ -1,8 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhObject.hpp"
 #include "PhFileWatcher.hpp"
+#include "PhObject.hpp"
 #include "PhScriptDomain.hpp"
 #include "PhScriptSource.hpp"
 #include "PhScriptTypes.hpp"
@@ -103,7 +103,11 @@ public:
   //
   // Failures are kept out of the way: a module that no longer compiles keeps
   // its previous definition, and its objects keep running.
-  std::vector<std::string> reloadQueuedModules();
+  //
+  // A language with a build step compiles off this thread. `wait` false -- what
+  // the editor passes -- returns nothing while that build is running and leaves
+  // the modules queued for the next call, so polling never stalls a frame.
+  std::vector<std::string> reloadQueuedModules(bool wait = false);
 
   // Rebuild the instances of `classNames` among the hosts `accept` says are
   // this caller's to touch. Exported values carry across.
@@ -117,6 +121,11 @@ public:
   // Drain the file watcher and queue whatever changed. Separate from
   // processReloads() so a caller can poll often and reload rarely.
   void pollWatchedFiles();
+
+  // The starting contents for a new script of this language, named for the
+  // asset. Empty when the language has nothing to offer or is not registered.
+  std::string getSourceTemplate(const std::string &languageName,
+                                const std::string &className) const;
 
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
