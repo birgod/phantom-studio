@@ -3,6 +3,8 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhResourceServer.hpp>
+#include <PhTextResource.hpp>
 
 #include <cstdio>
 #include <filesystem>
@@ -475,4 +477,90 @@ TEST(PhPluginAssetTest, PluginPrefixResolvesToTheBundle) {
   PhFilePath::clearPluginRoot("Sample");
   EXPECT_EQ(PhFilePath::toUtf8(PhFilePath::resolve("plugin://Sample/x")),
             "plugin://Sample/x");
+}
+
+// A script's source file has to follow its asset's name. Renaming only the
+// .asset would leave the module id, the file watcher and any external editor
+// pointing at a name that no longer exists.
+TEST(PhAssetServerTest, RenameScriptAssetRenamesItsSourceFile) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+
+  const fs::path assetFile = p.assets / "Spinner.asset";
+  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(fs::exists(p.assets / "Spinner.py"));
+
+  ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
+
+  EXPECT_TRUE(fs::exists(p.assets / "Rotator.asset"));
+  EXPECT_TRUE(fs::exists(p.assets / "Rotator.py"))
+      << "the script file kept its old name";
+  EXPECT_FALSE(fs::exists(p.assets / "Spinner.py"));
+
+  const PhAsset *renamed = as.getByPath((p.assets / "Rotator.asset").string());
+  ASSERT_NE(renamed, nullptr);
+  EXPECT_EQ(renamed->originalName, "Rotator");
+  EXPECT_EQ(PhAssetServer::resolveSource(*renamed),
+            (p.assets / "Rotator.py").string());
+}
+
+// The same rename, in a project whose path is not ASCII. Paths cross the
+// std::filesystem boundary as UTF-8 here, and a project folder named in the
+// user's own language is the normal case, not an edge one.
+TEST(PhAssetServerTest, RenameScriptAssetInANonAsciiProjectPath) {
+  const fs::path root =
+      fs::temp_directory_path() /
+      "ph_asset_test_\u65b0\u3057\u3044\u30d5\u30a9\u30eb\u30c0";
+  fs::remove_all(root);
+  const fs::path assets = root / "assets";
+  fs::create_directories(assets);
+  PhFilePath::setProjectRoot(root);
+
+  PhAssetServer as;
+  as.initialize();
+
+  const fs::path assetFile = assets / "Spinner.asset";
+  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(fs::exists(assets / "Spinner.py"));
+
+  ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
+  EXPECT_TRUE(fs::exists(assets / "Rotator.py"))
+      << "the script file kept its old name";
+
+  fs::remove_all(root);
+}
+
+// The condition the editor is actually in: the asset is open, so a resource for
+// it is alive and cached by id. The rename has to reach that object, or it goes
+// on pointing at the old file and the next save writes it back under the old
+// name -- which reads as the rename never having happened.
+TEST(PhAssetServerTest, RenameUpdatesTheOpenResourcesSourcePath) {
+  TempProject p;
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+
+  const fs::path assetFile = p.assets / "Spinner.asset";
+  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+
+  auto opened = std::dynamic_pointer_cast<PhTextResource>(
+      as.openAsset(assetFile.string()));
+  ASSERT_NE(opened, nullptr);
+  EXPECT_NE(opened->sourcePath().find("Spinner.py"), std::string::npos);
+
+  ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
+
+  // The same object, now pointing at the new file.
+  EXPECT_NE(opened->sourcePath().find("Rotator.py"), std::string::npos)
+      << "the open resource still points at " << opened->sourcePath();
+  EXPECT_EQ(opened->sourcePath().find("Spinner.py"), std::string::npos);
+
+  // Reopening hands back that same resource, not a second one.
+  auto reopened = as.openAsset((p.assets / "Rotator.asset").string());
+  EXPECT_EQ(reopened.get(), opened.get());
+
+  rs.finalize();
 }

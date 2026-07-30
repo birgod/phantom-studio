@@ -76,12 +76,15 @@ size_t PhTextResource::lineCount() const {
   return static_cast<size_t>(std::ranges::count(_impl->text, '\n')) + 1;
 }
 
+void PhTextResource::sourceMoved(const std::string &newPath) {
+  setSourcePath(newPath);
+}
+
 bool PhTextResource::loadSource(const std::string &path) {
   if (isInstanceDataPath(path)) {
     // The concrete type, not this one: a subclass's own properties (a script's
     // language) have to come back out of the .res too.
-    return PhAssetServer::loadInstanceData(
-        this, getTypeInfo(), path);
+    return PhAssetServer::loadInstanceData(this, getTypeInfo(), path);
   }
   setSourcePath(path);
   try {
@@ -144,8 +147,8 @@ PH_REGISTRATION {
                 &PhTextResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,
-                     "Text (*.txt *.text *.md *.markdown *.log *.ini *.cfg "
-                     "*.csv)")
+            "Text (*.txt *.text *.md *.markdown *.log *.ini *.cfg "
+            "*.csv)")
       .property("text", &PhTextResource::text, &PhTextResource::setText)
       .meta(PhMeta::Widget, "code")
       .readonly_property("empty", &PhTextResource::empty)

@@ -770,8 +770,19 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
       const std::string newName = newBaseName + pathString(srcPath.extension());
       const fs::path newSrc =
           srcPath.parent_path() / PhFilePath::fromUtf8(newName);
-      if (PhFile::rename(srcResolved, pathString(newSrc)))
+      if (PhFile::rename(srcResolved, pathString(newSrc))) {
         updated.source = makeAssetSourcePath(pathString(newSrc));
+
+        // An already-open resource keeps its identity across a rename, so the
+        // reload below hands back the cached object rather than building a new
+        // one -- it has to be told where its file went. Without this it still
+        // points at the old name, and the next save writes the file back under
+        // it, which looks exactly like the rename never happened.
+        if (PhResourceServer *rs = resourceServer())
+          if (auto resource =
+                  std::dynamic_pointer_cast<PhResource>(rs->getById(asset->id)))
+            resource->sourceMoved(pathString(newSrc));
+      }
     }
     updated.save(assetPath);
   }

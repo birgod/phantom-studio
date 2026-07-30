@@ -32,6 +32,9 @@ public:
   size_t lineCount() const;
 
   bool loadSource(const std::string &path) override;
+  // A rename moves the file, not its contents: the path follows, the text and
+  // any unsaved edits in it stay exactly as they are.
+  void sourceMoved(const std::string &newPath) override;
   bool saveSource(const std::string &path = std::string());
 
 protected:

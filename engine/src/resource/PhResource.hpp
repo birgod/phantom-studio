@@ -35,6 +35,14 @@ public:
   // Default: not source-backed.
   virtual bool loadSource(const std::string &path);
 
+  // The file this resource came from was renamed, and only its name changed.
+  //
+  // Separate from loadSource() because the bytes are the same file: re-reading
+  // would throw away edits that have not been saved yet, and the resource has
+  // to keep its identity so everything already pointing at it stays valid.
+  // Types that remember where they were loaded from override this.
+  virtual void sourceMoved(const std::string &newPath) { (void)newPath; }
+
   // Loaded layer: CPU data residency. Idempotent.
   void load();
   void unload();
