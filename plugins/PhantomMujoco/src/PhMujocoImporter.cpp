@@ -47,6 +47,8 @@
 namespace {
 
 struct AuthoredFlexSettings {
+  PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
+  bool hasDof = false;
   float young = 0.0f;
   float poisson = 0.0f;
   float thickness = 0.0f;
@@ -162,6 +164,16 @@ PhPhysicsDeformableDof deformableDofFromMujoco(int interpolation) {
   return PhPhysicsDeformableDof::Vertex;
 }
 
+PhPhysicsDeformableDof deformableDofFromName(const std::string &name) {
+  if (name == "radial")
+    return PhPhysicsDeformableDof::Radial;
+  if (name == "trilinear")
+    return PhPhysicsDeformableDof::Trilinear;
+  if (name == "quadratic")
+    return PhPhysicsDeformableDof::Quadratic;
+  return PhPhysicsDeformableDof::Vertex;
+}
+
 double interpolationBasis(const mjtNum *coordinate, int controlPoint,
                           int order) {
   const auto basis1d = [order](double value, int index) {
@@ -226,10 +238,14 @@ void collectAuthoredFlexSettings(
     const std::string name = node.attribute("name").as_string();
     if (name.empty())
       continue;
+    auto &settings = result[name];
+    if (const auto dof = node.attribute("dof")) {
+      settings.dof = deformableDofFromName(dof.as_string());
+      settings.hasDof = true;
+    }
     const pugi::xml_node elasticity = node.child("elasticity");
     if (!elasticity)
       continue;
-    auto &settings = result[name];
     settings.young = elasticity.attribute("young").as_float();
     settings.poisson = elasticity.attribute("poisson").as_float();
     settings.thickness = elasticity.attribute("thickness").as_float();
@@ -1005,11 +1021,12 @@ PhNode3d *importMujocoScene(const std::string &path,
       const int bodyId = interpolated ? model->flex_nodebodyid[address + i]
                                       : model->flex_vertbodyid[address + i];
       if (bodyId <= 0 || bodyId >= model->nbody ||
-          model->body_geomnum[bodyId] != 0 || model->body_jntnum[bodyId] != 3)
+          model->body_geomnum[bodyId] != 0)
         continue;
-      bool sliders = true;
       const int jointAddress = model->body_jntadr[bodyId];
-      for (int j = 0; j < 3; ++j)
+      const int jointCount = model->body_jntnum[bodyId];
+      bool sliders = jointCount == 1 || jointCount == 3;
+      for (int j = 0; j < jointCount; ++j)
         sliders = sliders && model->jnt_type[jointAddress + j] == mjJNT_SLIDE;
       generatedFlexBody[static_cast<size_t>(bodyId)] = sliders;
       if (sliders) {
@@ -1582,7 +1599,13 @@ PhNode3d *importMujocoScene(const std::string &path,
     auto deformable = std::make_shared<PhDeformableComponent3d>();
     deformable->setId("mjdef_" + std::to_string(f));
     deformable->setDimension(model->flex_dim[f]);
-    deformable->setDof(deformableDofFromMujoco(model->flex_interp[f]));
+    auto dof = deformableDofFromMujoco(model->flex_interp[f]);
+    if (flexName) {
+      const auto authored = sourceFlexSettings.find(flexName);
+      if (authored != sourceFlexSettings.end() && authored->second.hasDof)
+        dof = authored->second.dof;
+    }
+    deformable->setDof(dof);
     const int vertexAddress = model->flex_vertadr[f];
     const int vertexCount = model->flex_vertnum[f];
     std::vector<PhVector3f> vertices;
@@ -1809,7 +1832,8 @@ PhNode3d *importMujocoScene(const std::string &path,
       }
     }
 
-    float mass = 0.0f;
+    float generatedMass = 0.0f;
+    float attachedMass = 0.0f;
     std::unordered_set<int> massBodies;
     const bool interpolated = model->flex_interp[f] != 0;
     const int massAddress =
@@ -1818,10 +1842,15 @@ PhNode3d *importMujocoScene(const std::string &path,
     for (int i = 0; i < massCount; ++i) {
       const int bodyId = interpolated ? model->flex_nodebodyid[massAddress + i]
                                       : model->flex_vertbodyid[massAddress + i];
-      if (bodyId > 0 && massBodies.insert(bodyId).second)
-        mass += static_cast<float>(model->body_mass[bodyId]);
+      if (bodyId <= 0 || !massBodies.insert(bodyId).second)
+        continue;
+      const float bodyMass = static_cast<float>(model->body_mass[bodyId]);
+      attachedMass += bodyMass;
+      if (generatedFlexOwner[static_cast<size_t>(bodyId)] == f)
+        generatedMass += bodyMass;
     }
-    deformable->setMass(std::max(mass, 0.000001f));
+    deformable->setMass(std::max(
+        generatedMass > 0.0f ? generatedMass : attachedMass, 0.000001f));
     deformable->setRadius(static_cast<float>(model->flex_radius[f]));
     deformable->setLayer(static_cast<uint32_t>(model->flex_contype[f]));
     deformable->setMask(static_cast<uint32_t>(model->flex_conaffinity[f]));

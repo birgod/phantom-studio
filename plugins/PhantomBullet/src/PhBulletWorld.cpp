@@ -695,10 +695,16 @@ struct PhBulletWorld::Impl {
       for (uint32_t vertex : deformable.fixedVertices)
         if (vertex < static_cast<uint32_t>(body->m_nodes.size()))
           body->setMass(static_cast<int>(vertex), 0);
-      for (const auto &pin : deformable.pins)
+      for (const auto &pin : deformable.pins) {
+        // MuJoCo radial flexcomp's first vertex denotes its parent body's
+        // center. Bullet soft-body anchors are one-way, so pinning it to the
+        // collisionless parent drags the volume through the floor.
+        if (deformable.dof == PhPhysicsDeformableDof::Radial)
+          continue;
         if (pin.vertex < static_cast<uint32_t>(body->m_nodes.size()) &&
             bodiesById.count(pin.bodyId))
           body->setMass(static_cast<int>(pin.vertex), 0);
+      }
       body->setTotalMass(positive(deformable.mass, 0.000001f));
       const btScalar effectiveThickness =
           deformable.dimension == 3 ? btScalar(1)
@@ -879,6 +885,8 @@ struct PhBulletWorld::Impl {
       record.collisionMask = collisionMask;
       record.volumeConstraints = std::move(volumeConstraints);
       for (const auto &pin : deformable.pins) {
+        if (deformable.dof == PhPhysicsDeformableDof::Radial)
+          continue;
         auto target = bodiesById.find(pin.bodyId);
         if (pin.vertex >= static_cast<uint32_t>(record.body->m_nodes.size()) ||
             target == bodiesById.end())

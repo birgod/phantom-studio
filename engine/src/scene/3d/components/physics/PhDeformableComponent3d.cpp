@@ -10,6 +10,72 @@
 #include <map>
 #include <numbers>
 
+namespace {
+
+std::vector<uint32_t> surfaceTextureCoordinateIndices(
+    const PhPhysicsDeformableDesc &deformable,
+    const std::vector<uint32_t> &elementCoordinates) {
+  if (elementCoordinates.size() != deformable.elements.size())
+    return {};
+  if (deformable.dimension == 2)
+    return elementCoordinates;
+  if (deformable.dimension != 3 || deformable.elements.size() % 4 != 0)
+    return {};
+
+  struct Face {
+    std::array<uint32_t, 3> coordinates{};
+    int count = 0;
+  };
+  std::map<std::array<uint32_t, 3>, Face> faces;
+  const auto addFace = [&](uint32_t a, uint32_t b, uint32_t c,
+                           uint32_t opposite, uint32_t ta, uint32_t tb,
+                           uint32_t tc) {
+    if (a >= deformable.vertices.size() || b >= deformable.vertices.size() ||
+        c >= deformable.vertices.size() ||
+        opposite >= deformable.vertices.size())
+      return;
+    const auto &pa = deformable.vertices[a];
+    if ((deformable.vertices[b] - pa)
+            .cross(deformable.vertices[c] - pa)
+            .dot(deformable.vertices[opposite] - pa) > 0.0f) {
+      std::swap(b, c);
+      std::swap(tb, tc);
+    }
+    std::array<uint32_t, 3> key{a, b, c};
+    std::sort(key.begin(), key.end());
+    auto &face = faces[key];
+    if (face.count == 0)
+      face.coordinates = {ta, tb, tc};
+    ++face.count;
+  };
+
+  for (size_t i = 0; i < deformable.elements.size(); i += 4) {
+    const uint32_t a = deformable.elements[i];
+    const uint32_t b = deformable.elements[i + 1];
+    const uint32_t c = deformable.elements[i + 2];
+    const uint32_t d = deformable.elements[i + 3];
+    const uint32_t ta = elementCoordinates[i];
+    const uint32_t tb = elementCoordinates[i + 1];
+    const uint32_t tc = elementCoordinates[i + 2];
+    const uint32_t td = elementCoordinates[i + 3];
+    addFace(a, c, b, d, ta, tc, tb);
+    addFace(a, b, d, c, ta, tb, td);
+    addFace(a, d, c, b, ta, td, tc);
+    addFace(b, c, d, a, tb, tc, td);
+  }
+
+  std::vector<uint32_t> result;
+  for (const auto &[_, face] : faces) {
+    if (face.count != 1)
+      continue;
+    result.insert(result.end(), face.coordinates.begin(),
+                  face.coordinates.end());
+  }
+  return result;
+}
+
+} // namespace
+
 struct PhDeformableComponent3d::Impl {
   PhPhysicsDeformableDesc desc;
   std::vector<PhVector3f> displayVertices;
@@ -338,18 +404,20 @@ void PhDeformableComponent3d::refreshRenderMesh() {
     ++edge.count;
   };
 
+  const std::vector<uint32_t> surfaceTextureCoordinates =
+      surfaceTextureCoordinateIndices(_impl->desc,
+                                      _impl->elementTextureCoordinates);
   const bool textured =
-      _impl->desc.dimension == 2 && !_impl->textureCoordinates.empty() &&
-      _impl->elementTextureCoordinates.size() == surfaceElements.size();
+      !_impl->textureCoordinates.empty() &&
+      surfaceTextureCoordinates.size() == surfaceElements.size();
   if (textured) {
     vertices.reserve(surfaceElements.size() * 2);
     for (size_t i = 0; i + 2 < surfaceElements.size(); i += 3) {
       const std::array<uint32_t, 3> point = {
           surfaceElements[i], surfaceElements[i + 1], surfaceElements[i + 2]};
       const std::array<uint32_t, 3> texture = {
-          _impl->elementTextureCoordinates[i],
-          _impl->elementTextureCoordinates[i + 1],
-          _impl->elementTextureCoordinates[i + 2]};
+          surfaceTextureCoordinates[i], surfaceTextureCoordinates[i + 1],
+          surfaceTextureCoordinates[i + 2]};
       if (std::ranges::any_of(
               point,
               [pointCount](uint32_t index) { return index >= pointCount; }) ||
@@ -453,6 +521,7 @@ PH_REGISTRATION {
   PhEnum<PhPhysicsDeformableDof>("PhPhysicsDeformableDof")
       .module("Scene3d")
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
+      .value("Radial", PhPhysicsDeformableDof::Radial)
       .value("Trilinear", PhPhysicsDeformableDof::Trilinear)
       .value("Quadratic", PhPhysicsDeformableDof::Quadratic);
   PhEnum<PhPhysicsDeformableEquality>("PhPhysicsDeformableEquality")

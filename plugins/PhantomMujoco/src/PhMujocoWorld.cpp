@@ -263,6 +263,8 @@ const char *elastic2dName(PhPhysicsDeformableElastic2d mode) {
 
 const char *deformableDofName(PhPhysicsDeformableDof dof) {
   switch (dof) {
+  case PhPhysicsDeformableDof::Radial:
+    return "radial";
   case PhPhysicsDeformableDof::Trilinear:
     return "trilinear";
   case PhPhysicsDeformableDof::Quadratic:
@@ -792,6 +794,10 @@ struct PhMujocoWorld::Impl {
     int deformableIndex = 0;
 
     deformableNamesById.clear();
+    std::unordered_map<std::string,
+                       std::vector<const PhPhysicsDeformableDesc *>>
+        radialDeformablesByBody;
+    std::unordered_map<std::string, uint32_t> radialHostVertexByDeformable;
     for (const auto &deformable : snapshot.deformables) {
       const int elementSize = std::clamp(deformable.dimension, 1, 3) + 1;
       if (deformable.vertices.empty() ||
@@ -799,15 +805,38 @@ struct PhMujocoWorld::Impl {
         continue;
       const std::string name = safeName("flex", deformableIndex++);
       deformableNamesById[deformable.deformableId] = name;
+
+      if (deformable.dof == PhPhysicsDeformableDof::Radial) {
+        const auto host =
+            std::ranges::find_if(deformable.pins, [&](const auto &pin) {
+              return pin.vertex == 0 && bodyById.count(pin.bodyId) > 0;
+            });
+        if (host != deformable.pins.end()) {
+          radialDeformablesByBody[host->bodyId].push_back(&deformable);
+          radialHostVertexByDeformable[deformable.deformableId] = host->vertex;
+        }
+      }
+    }
+
+    const auto emitDeformable = [&](const PhPhysicsDeformableDesc &deformable,
+                                    const PhPhysicsBodyDesc *host,
+                                    const std::string &indent) {
+      const auto nameIt = deformableNamesById.find(deformable.deformableId);
+      if (nameIt == deformableNamesById.end())
+        return;
       std::vector<PhVector3f> points;
       points.reserve(deformable.vertices.size());
+      PhMatrix4f toHost = PhMatrix4f::Identity();
+      if (host)
+        toHost = host->worldTransform.toMatrix().inverse();
       for (const auto &vertex : deformable.vertices) {
         const PhVector4f world(
             deformable.worldTransform.toMatrix() *
             PhVector4f(vertex.x(), vertex.y(), vertex.z(), 1.0f));
-        points.push_back(toMujoco({world.x(), world.y(), world.z()}));
+        const PhVector4f point(toHost * world);
+        points.push_back(toMujoco({point.x(), point.y(), point.z()}));
       }
-      xml << "    <flexcomp name=\"" << xmlEscape(name)
+      xml << indent << "<flexcomp name=\"" << xmlEscape(nameIt->second)
           << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
           << deformableDofName(deformable.dof) << "\" radius=\""
           << std::setprecision(9) << std::max(0.0f, deformable.radius)
@@ -822,7 +851,7 @@ struct PhMujocoWorld::Impl {
       for (size_t i = 0; i < deformable.elements.size(); ++i)
         xml << (i ? " " : "") << deformable.elements[i];
       xml << "\">\n"
-          << "      <contact contype=\"" << (deformable.layer & 0x7fffu)
+          << indent << "  <contact contype=\"" << (deformable.layer & 0x7fffu)
           << "\" conaffinity=\"" << (deformable.mask & 0x7fffu)
           << "\" condim=\"" << deformable.contactDimensions << "\" friction=\""
           << vec3(deformable.friction) << "\" solref=\""
@@ -835,18 +864,25 @@ struct PhMujocoWorld::Impl {
           << (deformable.internalCollision ? "true" : "false")
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n"
-          << "      <edge equality=\""
+          << indent << "  <edge equality=\""
           << deformableEqualityName(deformable.equality) << "\" stiffness=\""
           << deformable.edgeStiffness << "\" damping=\""
           << deformable.edgeDamping << "\"/>\n";
       if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
-        xml << "      <elasticity young=\"" << deformable.young
+        xml << indent << "  <elasticity young=\"" << deformable.young
             << "\" poisson=\"" << deformable.poisson << "\" thickness=\""
             << deformable.thickness << "\" damping=\""
             << deformable.elasticDamping << "\" elastic2d=\""
             << elastic2dName(deformable.elastic2d) << "\"/>\n";
       }
-      xml << "    </flexcomp>\n";
+      xml << indent << "</flexcomp>\n";
+    };
+
+    for (const auto &deformable : snapshot.deformables) {
+      if (!deformableNamesById.count(deformable.deformableId) ||
+          radialHostVertexByDeformable.count(deformable.deformableId))
+        continue;
+      emitDeformable(deformable, nullptr, "    ");
     }
 
     std::function<void(const PhPhysicsBodyDesc &, const PhPhysicsBodyDesc *,
@@ -943,6 +979,11 @@ struct PhMujocoWorld::Impl {
                 << std::max(body.mass, 0.001f)
                 << "\" diaginertia=\"0.001 0.001 0.001\"/>\n";
 
+          if (const auto flexes = radialDeformablesByBody.find(body.bodyId);
+              flexes != radialDeformablesByBody.end())
+            for (const auto *deformable : flexes->second)
+              emitDeformable(*deformable, &body, indent + "  ");
+
           if (auto sit = sitesByBody.find(body.bodyId);
               sit != sitesByBody.end())
             for (const auto &[siteName, pos] : sit->second)
@@ -1018,6 +1059,11 @@ struct PhMujocoWorld::Impl {
         }
         for (const auto &pin : deformable.pins) {
           if (pin.vertex >= deformable.vertices.size())
+            continue;
+          const auto radialHost =
+              radialHostVertexByDeformable.find(deformable.deformableId);
+          if (radialHost != radialHostVertexByDeformable.end() &&
+              radialHost->second == pin.vertex)
             continue;
           auto body = bodyNamesById.find(pin.bodyId);
           if (body == bodyNamesById.end())

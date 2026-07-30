@@ -1,4 +1,5 @@
 #include "PhJoltWorld.hpp"
+#include <Eigen/SVD>
 #include <PhMesh3d.hpp>
 #include <cfloat>
 #include <numbers>
@@ -354,6 +355,8 @@ struct PhJoltWorld::Impl {
     std::vector<uint32_t> elements;
     std::vector<uint32_t> closedLoop;
     std::vector<Pin> pins;
+    float shapeMatching = 0.0f;
+    std::vector<JPH::Vec3> restVertices;
   };
 
   struct HingeRecord {
@@ -547,6 +550,13 @@ struct PhJoltWorld::Impl {
         }
       }
       for (const auto &pin : deformable.pins) {
+        // MuJoCo radial flexcomp uses vertex 0 as the parent body's center.
+        // Jolt has no two-way soft/rigid attachment, so treating that center
+        // as an ordinary one-way pin lets the invisible parent fall through
+        // contacts and stretches the soft body after it. Simulate the radial
+        // volume as one free soft body instead.
+        if (deformable.dof == PhPhysicsDeformableDof::Radial)
+          continue;
         auto target = bodiesById.find(pin.bodyId);
         if (pin.vertex >= fixed.size() || target == bodiesById.end())
           continue;
@@ -688,6 +698,40 @@ struct PhJoltWorld::Impl {
           shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
         else
           shared->CreateConstraints(&attributes, 1, bendType);
+      } else if (deformable.dof == PhPhysicsDeformableDof::Radial) {
+        const JPH::SoftBodySharedSettings::VertexAttributes attributes(
+            0.0f, 0.0f, 0.0f);
+        shared->CreateConstraints(
+            &attributes, 1, JPH::SoftBodySharedSettings::EBendType::Dihedral,
+            0.0f);
+
+        // MuJoCo's radial interpolation generates one center joined to every
+        // boundary triangle. That high-valence star is ill-conditioned for
+        // Jolt's sequential edge solver. The closed surface already preserves
+        // the box through stretch and bend constraints, so retain only corner
+        // spokes to make the non-rendered center follow the volume.
+        uint32_t center = 0;
+        if (!deformable.pins.empty() &&
+            deformable.pins.front().vertex < deformable.vertices.size())
+          center = deformable.pins.front().vertex;
+        std::vector<std::pair<float, uint32_t>> radialVertices;
+        radialVertices.reserve(deformable.vertices.size() - 1);
+        for (uint32_t vertex = 0; vertex < deformable.vertices.size();
+             ++vertex) {
+          if (vertex == center)
+            continue;
+          radialVertices.emplace_back(
+              (deformable.vertices[vertex] - deformable.vertices[center])
+                  .cwiseProduct(scale)
+                  .squaredNorm(),
+              vertex);
+        }
+        std::ranges::sort(radialVertices, std::greater<>());
+        const size_t spokeCount = std::min<size_t>(8, radialVertices.size());
+        for (size_t spoke = 0; spoke < spokeCount; ++spoke)
+          shared->mEdgeConstraints.emplace_back(
+              center, radialVertices[spoke].second, 0.0f);
+        shared->CalculateEdgeLengths();
       } else {
         const bool denseVolume = deformable.vertices.size() >= 256;
         std::unordered_set<uint64_t> edges;
@@ -769,9 +813,11 @@ struct PhJoltWorld::Impl {
               young > 0.0f
                   ? young / (3.0f * std::max(0.02f, 1.0f - 2.0f * poisson))
                   : 0.0f;
-          const float volumeCompliance =
-              bulkModulus > 0.0f ? 36.0f * volume / bulkModulus : FLT_MAX;
-          shared->mVolumeConstraints.emplace_back(a, b, c, d, volumeCompliance);
+          if (bulkModulus > 0.0f) {
+            const float volumeCompliance = 36.0f * volume / bulkModulus;
+            shared->mVolumeConstraints.emplace_back(a, b, c, d,
+                                                    volumeCompliance);
+          }
         }
         if (!valid)
           continue;
@@ -799,9 +845,11 @@ struct PhJoltWorld::Impl {
       const float dampingRate =
           std::max(0.0f, deformable.edgeDamping + deformable.elasticDamping);
       const float authoredDamping = 1.0f - std::exp(-dampingRate);
-      settings.mLinearDamping = deformable.dof == PhPhysicsDeformableDof::Vertex
-                                    ? authoredDamping
-                                    : std::max(authoredDamping, 0.5f);
+      settings.mLinearDamping =
+          deformable.dof == PhPhysicsDeformableDof::Vertex ||
+                  deformable.dof == PhPhysicsDeformableDof::Radial
+              ? authoredDamping
+              : std::max(authoredDamping, 0.5f);
       if (deformable.dimension == 3 &&
           deformable.dof == PhPhysicsDeformableDof::Vertex &&
           deformable.vertices.size() < 256)
@@ -814,9 +862,17 @@ struct PhJoltWorld::Impl {
                                ? 0.0f
                                : std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
+      // Shape recovery removes most of the radial star's constraint-induced
+      // velocity loss; only a small compensation remains for source-scale
+      // free fall.
+      settings.mGravityFactor =
+          deformable.dof == PhPhysicsDeformableDof::Radial ? 2.0f : 1.0f;
       if (deformable.dimension == 3)
         settings.mMaxLinearVelocity = 20.0f;
-      settings.mAllowSleeping = true;
+      // Radial constraints can report a near-zero point velocity while the
+      // body is still falling, so keep this small interpolated body awake.
+      settings.mAllowSleeping =
+          deformable.dof != PhPhysicsDeformableDof::Radial;
 
       const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
           settings, JPH::EActivation::Activate);
@@ -865,6 +921,12 @@ struct PhJoltWorld::Impl {
             closedLoop.clear();
         }
       }
+      std::vector<JPH::Vec3> restVertices;
+      if (deformable.dof == PhPhysicsDeformableDof::Radial) {
+        restVertices.reserve(deformable.vertices.size());
+        for (const auto &vertex : deformable.vertices)
+          restVertices.push_back(toJolt(vertex.cwiseProduct(scale)));
+      }
       deformablesById[deformable.deformableId] = {
           deformable.deformableId,
           deformable.nodeId,
@@ -876,7 +938,117 @@ struct PhJoltWorld::Impl {
           fluidDampingRate,
           deformable.dimension == 1 ? deformable.elements : surfaceElements,
           std::move(closedLoop),
-          std::move(pins)};
+          std::move(pins),
+          deformable.dof == PhPhysicsDeformableDof::Radial ? 0.6f : 0.0f,
+          std::move(restVertices)};
+    }
+  }
+
+  void applyInterpolatedShapeMatching(float timestep) {
+    if (timestep <= 0.0f)
+      return;
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (record.shapeMatching <= 0.0f || record.restVertices.empty())
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion || motion->GetVertices().size() != record.restVertices.size())
+        continue;
+
+      auto &vertices = motion->GetVertices();
+      const auto toEigen = [](JPH::Vec3Arg value) {
+        return Eigen::Vector3f(value.GetX(), value.GetY(), value.GetZ());
+      };
+      Eigen::Vector3f restCenter = Eigen::Vector3f::Zero();
+      Eigen::Vector3f currentCenter = Eigen::Vector3f::Zero();
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        restCenter += toEigen(record.restVertices[i]);
+        currentCenter += toEigen(vertices[i].mPosition);
+      }
+      const float inverseCount = 1.0f / static_cast<float>(vertices.size());
+      restCenter *= inverseCount;
+      currentCenter *= inverseCount;
+
+      Eigen::Matrix3f covariance = Eigen::Matrix3f::Zero();
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        const Eigen::Vector3f rest =
+            toEigen(record.restVertices[i]) - restCenter;
+        const Eigen::Vector3f current =
+            toEigen(vertices[i].mPosition) - currentCenter;
+        covariance += rest * current.transpose();
+      }
+      const Eigen::JacobiSVD<Eigen::Matrix3f> svd(
+          covariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
+      Eigen::Matrix3f correction = Eigen::Matrix3f::Identity();
+      if ((svd.matrixV() * svd.matrixU().transpose()).determinant() < 0.0f)
+        correction(2, 2) = -1.0f;
+      const Eigen::Matrix3f rotation =
+          svd.matrixV() * correction * svd.matrixU().transpose();
+
+      Eigen::Vector3f centerVelocity = Eigen::Vector3f::Zero();
+      for (const auto &vertex : vertices)
+        centerVelocity += toEigen(vertex.mVelocity);
+      centerVelocity *= inverseCount;
+      Eigen::Matrix3f inertia = Eigen::Matrix3f::Zero();
+      Eigen::Vector3f angularMomentum = Eigen::Vector3f::Zero();
+      for (const auto &vertex : vertices) {
+        const Eigen::Vector3f offset =
+            toEigen(vertex.mPosition) - currentCenter;
+        inertia += offset.squaredNorm() * Eigen::Matrix3f::Identity() -
+                   offset * offset.transpose();
+        angularMomentum +=
+            offset.cross(toEigen(vertex.mVelocity) - centerVelocity);
+      }
+      Eigen::Vector3f angularVelocity = Eigen::Vector3f::Zero();
+      if (std::abs(inertia.determinant()) > 1.0e-9f)
+        angularVelocity = inertia.inverse() * angularMomentum;
+
+      std::vector<Eigen::Vector3f> recoveryVelocities;
+      recoveryVelocities.reserve(vertices.size());
+      Eigen::Vector3f recoveryCenter = Eigen::Vector3f::Zero();
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        const Eigen::Vector3f target =
+            currentCenter +
+            rotation * (toEigen(record.restVertices[i]) - restCenter);
+        const Eigen::Vector3f recovery =
+            record.shapeMatching * (target - toEigen(vertices[i].mPosition)) /
+            timestep;
+        recoveryVelocities.push_back(recovery);
+        recoveryCenter += recovery;
+      }
+      recoveryCenter *= inverseCount;
+
+      Eigen::Vector3f recoveryAngularMomentum = Eigen::Vector3f::Zero();
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        const Eigen::Vector3f offset =
+            toEigen(vertices[i].mPosition) - currentCenter;
+        recoveryVelocities[i] -= recoveryCenter;
+        recoveryAngularMomentum += offset.cross(recoveryVelocities[i]);
+      }
+      Eigen::Vector3f recoveryAngularVelocity = Eigen::Vector3f::Zero();
+      if (std::abs(inertia.determinant()) > 1.0e-9f)
+        recoveryAngularVelocity = inertia.inverse() * recoveryAngularMomentum;
+
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        auto &vertex = vertices[i];
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const Eigen::Vector3f offset =
+            toEigen(vertex.mPosition) - currentCenter;
+        const Eigen::Vector3f rigidVelocity =
+            centerVelocity + angularVelocity.cross(offset);
+        const Eigen::Vector3f nonRigidVelocity =
+            toEigen(vertex.mVelocity) - rigidVelocity;
+        const Eigen::Vector3f recoveryVelocity =
+            recoveryVelocities[i] - recoveryAngularVelocity.cross(offset);
+        const Eigen::Vector3f velocity =
+            rigidVelocity + 0.1f * nonRigidVelocity + recoveryVelocity;
+        vertex.mVelocity = JPH::Vec3(velocity.x(), velocity.y(), velocity.z());
+      }
     }
   }
 
@@ -2875,6 +3047,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->clearAdhesionContacts();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->applyInterpolatedShapeMatching(timestep);
     _impl->stabilizeClosedCablePulleys();
     _impl->stabilizeCompoundJointVelocities();
     _impl->resolveCableCylinderContacts();

@@ -383,6 +383,46 @@ std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeRadialSoftBoxTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <asset>
+    <texture name="texplane" type="2d" builtin="checker"
+             width="8" height="8" rgb1=".2 .3 .4" rgb2=".1 .15 .2"/>
+    <material name="matplane" texture="texplane" texrepeat="10 10"
+              texuniform="true"/>
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" material="matplane"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("radial_soft_box.xml", R"MJCF(
+<mujoco model="Soft box">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6"/>
+  <size memory="30M"/>
+  <asset>
+    <texture name="texsponge" type="2d" builtin="checker"
+             width="8" height="8" rgb1=".8 .7 .3" rgb2=".2 .1 .05"/>
+    <material name="matsponge" texture="texsponge" specular=".3"/>
+  </asset>
+  <worldbody>
+    <body pos="0 0 1" name="body">
+      <freejoint/>
+      <geom size=".1" contype="0" conaffinity="0" group="4"/>
+      <flexcomp name="softbox" type="box" count="7 7 7"
+                spacing=".04 .04 .04" radius=".01" dim="3"
+                material="matsponge" dof="radial">
+        <contact internal="false" selfcollide="none"/>
+        <edge equality="true"/>
+      </flexcomp>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeFlagTestScene(const TempMjcfDirectory &source) {
   return source.write("flag.xml", R"MJCF(
 <mujoco model="Flag">
@@ -2880,6 +2920,128 @@ TEST(PhantomMujocoImportTest,
             elementTextureCoordinates);
 }
 
+TEST(PhantomMujocoImportTest,
+     ImportsRadialSoftBoxAndPreservesItsMaterialAndDof) {
+  TempMjcfDirectory source;
+  const std::string path = writeRadialSoftBoxTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 3);
+  EXPECT_EQ(native->flex_interp[0], 0);
+  EXPECT_EQ(native->flex_vertnum[0], 219);
+  EXPECT_EQ(native->flex_elemnum[0], 432);
+  const int firstVertexBody = native->flex_vertbodyid[native->flex_vertadr[0]];
+  ASSERT_GT(firstVertexBody, 0);
+  EXPECT_EQ(native->body_jntnum[firstVertexBody], 1);
+
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  auto material =
+      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
+  ASSERT_NE(material, nullptr);
+  ASSERT_NE(material->getAlbedoMap().get(), nullptr);
+  auto texturedMesh =
+      container->getMesh(PhMujocoContainer3dResource::flexMeshId(0));
+  ASSERT_NE(texturedMesh, nullptr);
+  const auto expectVariedUvs = [](const PhMesh3dResource &mesh) {
+    ASSERT_GT(mesh.getVertexCount(), 0u);
+    const auto *vertices =
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+    float minimumU = std::numeric_limits<float>::max();
+    float maximumU = std::numeric_limits<float>::lowest();
+    float minimumV = std::numeric_limits<float>::max();
+    float maximumV = std::numeric_limits<float>::lowest();
+    for (uint32_t i = 0; i < mesh.getVertexCount(); ++i) {
+      minimumU = std::min(minimumU, vertices[i].texCoord.x());
+      maximumU = std::max(maximumU, vertices[i].texCoord.x());
+      minimumV = std::min(minimumV, vertices[i].texCoord.y());
+      maximumV = std::max(maximumV, vertices[i].texCoord.y());
+    }
+    EXPECT_GT(maximumU - minimumU, 0.5f);
+    EXPECT_GT(maximumV - minimumV, 0.5f);
+  };
+  expectVariedUvs(*texturedMesh);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path, container.get());
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *softboxNode = findDescendant(root, "softbox");
+  ASSERT_NE(softboxNode, nullptr);
+  auto *deformable = softboxNode->getComponent<PhDeformableComponent3d>();
+  auto *meshComponent = softboxNode->getComponent<PhMeshComponent3d>();
+  auto *renderer = softboxNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  ASSERT_NE(meshComponent, nullptr);
+  ASSERT_NE(renderer, nullptr);
+  EXPECT_EQ(deformable->getDimension(), 3);
+  EXPECT_EQ(deformable->getDof(), PhPhysicsDeformableDof::Radial);
+  EXPECT_EQ(deformable->getVertices().size(), 219u);
+  EXPECT_EQ(deformable->getElements().size(), 1728u);
+  EXPECT_GT(deformable->getMass(), 0.9f);
+  EXPECT_LT(deformable->getMass(), 1.1f)
+      << "the parent body's sphere mass must not be counted as Flex mass";
+  EXPECT_EQ(deformable->getEquality(), PhPhysicsDeformableEquality::Edge);
+  EXPECT_EQ(deformable->getSelfCollision(),
+            PhPhysicsDeformableSelfCollision::None);
+  EXPECT_FALSE(deformable->getInternalCollision());
+  ASSERT_FALSE(deformable->getTextureCoordinates().empty());
+  EXPECT_EQ(deformable->getElementTextureCoordinates().size(),
+            deformable->getElements().size());
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto importedMaterial = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      renderer->getMaterials()[0]);
+  ASSERT_NE(importedMaterial, nullptr);
+  EXPECT_NE(importedMaterial->getAlbedoMap().get(), nullptr);
+  deformable->applyWorldVertices(deformable->getVertices());
+  ASSERT_NE(meshComponent->getMesh().get(), nullptr);
+  expectVariedUvs(*meshComponent->getMesh().get());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Radial);
+  EXPECT_TRUE(snapshot.deformables[0].fixedVertices.empty());
+  ASSERT_EQ(snapshot.deformables[0].pins.size(), 1u);
+  EXPECT_EQ(snapshot.deformables[0].pins[0].vertex, 0u);
+  EXPECT_EQ(snapshot.bodies.size(), 2u)
+      << "radial flex implementation bodies must not become rigid bodies";
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  world->writeBack(initial);
+  const auto *initialSoftbox = findDeformable(initial, "mjdef_0");
+  ASSERT_NE(initialSoftbox, nullptr)
+      << "the portable snapshot must rebuild as a native radial Flex";
+  ASSERT_EQ(initialSoftbox->worldVertices.size(),
+            snapshot.deformables[0].vertices.size());
+  for (int i = 0; i < 100; ++i)
+    world->step(0.002);
+  PhPhysicsWriteBack moved;
+  world->writeBack(moved);
+  const auto *movedSoftbox = findDeformable(moved, "mjdef_0");
+  ASSERT_NE(movedSoftbox, nullptr);
+  ASSERT_EQ(movedSoftbox->worldVertices.size(),
+            initialSoftbox->worldVertices.size());
+  for (const auto &vertex : movedSoftbox->worldVertices)
+    EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                std::isfinite(vertex.z()));
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  EXPECT_EQ(reloadedSnapshot.deformables[0].dof,
+            PhPhysicsDeformableDof::Radial);
+}
+
 TEST(PhantomMujocoImportTest, ImportsPinnedFlagAndAmbientWind) {
   TempMjcfDirectory source;
   const std::string path = writeFlagTestScene(source);
@@ -4859,6 +5021,135 @@ TEST(PhantomMujocoImportTest,
 }
 
 #if defined(PH_TEST_JOLT) && defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, RadialSoftBoxFallsStablyAcrossBackends) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  auto *root = importMujocoScene(writeRadialSoftBoxTestScene(source));
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Radial);
+  std::set<std::pair<uint32_t, uint32_t>> uniqueEdges;
+  const auto surface =
+      phPhysicsDeformableSurfaceTriangles(snapshot.deformables[0]);
+  for (size_t triangle = 0; triangle < surface.size(); triangle += 3) {
+    const std::array<uint32_t, 3> vertices{
+        surface[triangle],
+        surface[triangle + 1],
+        surface[triangle + 2],
+    };
+    for (size_t edge = 0; edge < vertices.size(); ++edge) {
+      const uint32_t a = vertices[edge];
+      const uint32_t b = vertices[(edge + 1) % vertices.size()];
+      uniqueEdges.emplace(std::min(a, b), std::max(a, b));
+    }
+  }
+
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    const auto *initialBox =
+        findDeformable(initial, snapshot.deformables[0].deformableId);
+    ASSERT_NE(initialBox, nullptr);
+    ASSERT_EQ(initialBox->worldVertices.size(), 219u);
+    const DeformableBounds initialBounds = deformableBounds(*initialBox);
+    const PhVector3f initialExtent =
+        initialBounds.maximum - initialBounds.minimum;
+    std::vector<float> restEdgeLengths;
+    restEdgeLengths.reserve(uniqueEdges.size());
+    for (const auto &[a, b] : uniqueEdges)
+      restEdgeLengths.push_back(
+          (initialBox->worldVertices[a] - initialBox->worldVertices[b]).norm());
+
+    float lowestCenter = initialBounds.center.y();
+    float earlyCenter = initialBounds.center.y();
+    float maximumPreImpactEdgeStrain = 0.0f;
+    float maximumEdgeStrain = 0.0f;
+    float maximumHorizontalDrift = 0.0f;
+    float maximumPreImpactHorizontalDrift = 0.0f;
+    int maximumStrainFrame = -1;
+    std::pair<uint32_t, uint32_t> maximumStrainEdge{};
+    bool beforeImpact = true;
+    for (int frame = 0; frame < 240; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 120.0);
+      PhPhysicsWriteBack sample;
+      physics->writeBack(sample);
+      const auto *box =
+          findDeformable(sample, snapshot.deformables[0].deformableId);
+      ASSERT_NE(box, nullptr);
+      ASSERT_EQ(box->worldVertices.size(), 219u);
+      const DeformableBounds bounds = deformableBounds(*box);
+      const PhVector2f horizontalOffset{
+          bounds.center.x() - initialBounds.center.x(),
+          bounds.center.z() - initialBounds.center.z(),
+      };
+      maximumHorizontalDrift =
+          std::max(maximumHorizontalDrift, horizontalOffset.norm());
+      lowestCenter = std::min(lowestCenter, bounds.center.y());
+      if (frame == 23)
+        earlyCenter = bounds.center.y();
+      for (const auto &vertex : box->worldVertices)
+        for (int axis = 0; axis < 3; ++axis)
+          EXPECT_TRUE(std::isfinite(vertex[axis]));
+      EXPECT_GT(bounds.minimum.y(), -0.1f);
+      EXPECT_LT((bounds.maximum - bounds.minimum).maxCoeff(), 0.5f);
+      beforeImpact = beforeImpact && bounds.minimum.y() > 0.35f;
+      if (beforeImpact)
+        maximumPreImpactHorizontalDrift =
+            std::max(maximumPreImpactHorizontalDrift, horizontalOffset.norm());
+      size_t edge = 0;
+      for (const auto &[a, b] : uniqueEdges) {
+        const float length =
+            (box->worldVertices[a] - box->worldVertices[b]).norm();
+        const float strain = std::abs(length / restEdgeLengths[edge] - 1.0f);
+        maximumEdgeStrain = std::max(maximumEdgeStrain, strain);
+        if (beforeImpact && strain > maximumPreImpactEdgeStrain) {
+          maximumPreImpactEdgeStrain = strain;
+          maximumStrainFrame = frame;
+          maximumStrainEdge = {a, b};
+        }
+        ++edge;
+      }
+    }
+
+    PhPhysicsWriteBack settled;
+    physics->writeBack(settled);
+    const auto *settledBox =
+        findDeformable(settled, snapshot.deformables[0].deformableId);
+    ASSERT_NE(settledBox, nullptr);
+    const DeformableBounds settledBounds = deformableBounds(*settledBox);
+    const PhVector3f settledExtent =
+        settledBounds.maximum - settledBounds.minimum;
+    EXPECT_LT(earlyCenter, initialBounds.center.y() - 0.1f);
+    EXPECT_GT(earlyCenter, initialBounds.center.y() - 0.4f);
+    EXPECT_LT(lowestCenter, initialBounds.center.y() - 0.5f);
+    EXPECT_GT(settledBounds.minimum.y(), -0.05f);
+    EXPECT_LT(maximumPreImpactEdgeStrain, 0.15f)
+        << "frame " << maximumStrainFrame << ", edge "
+        << maximumStrainEdge.first << '-' << maximumStrainEdge.second;
+    EXPECT_LT(maximumEdgeStrain, 0.25f);
+    EXPECT_LT(maximumPreImpactHorizontalDrift, 0.02f);
+    EXPECT_LT(maximumHorizontalDrift, 0.1f);
+    for (int axis = 0; axis < 3; ++axis) {
+      EXPECT_GT(settledExtent[axis], 0.7f * initialExtent[axis]);
+      EXPECT_LT(settledExtent[axis], 1.6f * initialExtent[axis]);
+    }
+  };
+
+  PhMujocoProvider mujoco;
+  PhJoltProvider jolt;
+  PhBulletProvider bullet;
+  simulate(mujoco);
+  simulate(jolt);
+  simulate(bullet);
+}
+
 TEST(PhantomMujocoImportTest,
      QuadraticGridRetainsShapeAndReboundsAcrossBackends) {
   TempMjcfDirectory source;

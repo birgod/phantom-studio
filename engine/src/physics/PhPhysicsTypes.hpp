@@ -364,6 +364,7 @@ enum class PhPhysicsDeformableElastic2d {
 
 enum class PhPhysicsDeformableDof {
   Vertex,
+  Radial,
   Trilinear,
   Quadratic,
 };
