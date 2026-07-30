@@ -51,6 +51,7 @@
 #include <PhScriptEditorSettings.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptStubGenerator.hpp>
+#include <PhScriptToolingConfig.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTextResource.hpp>
 #include <QProcess>
@@ -1930,6 +1931,8 @@ void PhMainWindow::applyProjectToUi() {
       if (!PhScriptStubGenerator::writePython(projectRoot.toStdString()))
         PH_LOG_WARN("Could not write the script type stubs for {}",
                     projectRoot.toStdString());
+      // Generated stubs nobody can find are no better than none.
+      PhScriptToolingConfig::writeAll(projectRoot);
     }
   }
 }
@@ -1983,13 +1986,31 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
   if (parts.isEmpty())
     return false;
 
+  // {project} lets the command open the folder as a workspace. That matters
+  // for completion: an editor with no workspace never reads the project's
+  // .vscode/settings.json, and so never finds the generated stubs.
+  const QString projectRoot =
+      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+
   bool namesFile = false;
+  bool namesProject = false;
   for (QString &part : parts) {
     if (part.contains(QLatin1String("{file}")))
       namesFile = true;
+    if (part.contains(QLatin1String("{project}")))
+      namesProject = true;
     part.replace(QLatin1String("{file}"), file);
     part.replace(QLatin1String("{line}"), QLatin1String("1"));
+    part.replace(QLatin1String("{project}"), projectRoot);
   }
+
+  // Open the project as a workspace unless the command already says where it
+  // goes. Without a workspace the editor never reads the project's
+  // pyrightconfig.json, and completion for the engine API silently does not
+  // work -- which is worth more than honouring a command that says nothing
+  // about it. Writing {project} anywhere in the command takes back control.
+  if (!namesProject && !projectRoot.isEmpty())
+    parts.insert(1, projectRoot);
   // A command that never says where the file goes still gets it, as the last
   // argument -- which is what every editor does with a bare path.
   if (!namesFile)

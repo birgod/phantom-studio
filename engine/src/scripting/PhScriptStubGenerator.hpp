@@ -12,18 +12,27 @@
 // the engine actually exposes.
 class PH_API PhScriptStubGenerator {
 public:
-  // A .pyi for the whole reflected surface: classes with their properties and
-  // methods, enums, and module-level constants and functions.
+  // The package's __init__.pyi: every reflected class and enum, plus a
+  // re-export line per engine module.
   static std::string generatePython();
 
-  // Write the stubs where the tooling expects them. Creates directories as
-  // needed; false only on a write failure.
+  // One module's .pyi: its constants and free functions. Classes are not here
+  // -- the binding puts them all on PhEngine itself, and a stub that says
+  // otherwise would flag working code as an error.
+  static std::string generatePythonModule(const std::string &moduleName);
+
+  // Write the stubs where the tooling expects them, as a stub *package*:
   //
-  // `projectRoot` is the project directory; the file lands in
-  // <projectRoot>/.phantom/stubs/PhEngine.pyi -- alongside the rest of the
-  // project's machine-managed state, not in the asset tree.
+  //   <projectRoot>/.phantom/stubs/PhEngine/__init__.pyi
+  //   <projectRoot>/.phantom/stubs/PhEngine/Math.pyi
+  //   ...
+  //
+  // A package rather than a single file because the runtime has submodules
+  // (PhEngine.Math.PI), and only a package can describe that shape. It lands
+  // under .phantom with the rest of the project's machine-managed state, not
+  // in the asset tree.
   static bool writePython(const std::string &projectRoot);
 
-  // Where writePython() puts it.
+  // The stub package directory writePython() fills.
   static std::string pythonStubPath(const std::string &projectRoot);
 };

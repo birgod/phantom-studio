@@ -13,10 +13,13 @@ PH_REGISTRATION {
                 &PhScriptEditorSettings::externalEditorCommand)
       .meta(PhMeta::Description,
             "Command that opens a script, e.g. \"code -g {file}:{line}\". "
-            "Empty uses the built-in editor.")
+            "{file} and {line} are substituted; the project folder is passed "
+            "as well so the editor picks up the generated type stubs. Write "
+            "{project} yourself to place it differently. Empty uses the "
+            "built-in editor.")
       .property("generateTypeStubs",
                 &PhScriptEditorSettings::generateTypeStubs)
       .meta(PhMeta::Description,
-            "Keep .phantom/stubs/PhEngine.pyi up to date so editors and type "
+            "Keep .phantom/stubs/PhEngine/ up to date so editors and type "
             "checkers know the engine API.");
 }

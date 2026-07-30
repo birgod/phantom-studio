@@ -2422,3 +2422,34 @@ class Reloadable(PhComponent2d):
   resourceServer->destroy("python-reload");
   std::filesystem::remove(path);
 }
+
+// What a script author actually writes to reach the engine. Pinned as a test
+// because it is the first line of every script, and the two halves come from
+// different places: classes are bound flat onto PhEngine, while modules carry
+// the constants and free functions.
+TEST_F(PhantomPythonTest, EngineApiIsReachedThroughThePhEngineModule) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+# Classes: flat on PhEngine, whatever engine module they belong to.
+from PhEngine import PhComponent3d, PhComponent2d, PhNode3d, PhVector3f
+assert PhEngine.PhVector3f is PhVector3f
+
+# Constants and free functions: on the module that declares them.
+assert PhEngine.Math.PI > 3.14
+assert abs(PhEngine.Math.deg2rad(180.0) - PhEngine.Math.PI) < 1e-9
+
+# The submodule exists but holds no classes -- this is the shape to expect.
+assert not hasattr(PhEngine.Math, "PhVector3f")
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "PhComponent3d", "PhComponent2d", "PhNode3d", "PhVector3f",
+    "_phantom_cleanup")
+)PY",
+                                                    "python");
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
