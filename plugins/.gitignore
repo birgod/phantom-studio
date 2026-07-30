@@ -42,6 +42,8 @@
 !PhantomRaspberryPi/**
 !PhantomJetson/
 !PhantomJetson/**
+!PhantomDotNet/
+!PhantomDotNet/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).

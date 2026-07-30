@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The engine calls in through function pointers, so the assembly is a
+         library that is never launched on its own. -->
+    <OutputType>Library</OutputType>
+    <!-- Required for UnmanagedCallersOnly entry points. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The host needs this file to start the runtime. -->
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <AssemblyName>PhantomDotNet</AssemblyName>
+    <RootNamespace>Phantom.DotNet</RootNamespace>
+  </PropertyGroup>
+
+</Project>

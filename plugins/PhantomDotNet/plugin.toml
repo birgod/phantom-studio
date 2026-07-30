@@ -1,0 +1,10 @@
+[plugin]
+id = "DotNet"
+name = "DotNet"
+version = "0.1.0"
+module = "DotNet"
+api = "1"
+author = "Naoto Kondo"
+description = "Hosts the .NET runtime so scripts can be written in C#."
+category = "Scripting"
+default_enabled = false
