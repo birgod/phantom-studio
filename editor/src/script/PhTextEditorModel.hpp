@@ -6,6 +6,7 @@
 #include <memory>
 
 class PhTextResource;
+class PhLspClient;
 
 // One open text document. Text assets and script assets share it: a script is a
 // text resource that also knows a language, so the only difference the editor
@@ -24,6 +25,8 @@ class PhTextEditorModel : public QObject {
   Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
+  Q_PROPERTY(
+      QVariantList diagnostics READ diagnostics NOTIFY diagnosticsChanged)
 
 public:
   explicit PhTextEditorModel(QObject *parent = nullptr);
@@ -48,15 +51,30 @@ public:
   // the file watcher lands.
   Q_INVOKABLE void reloadFromDisk();
   Q_INVOKABLE void run();
+  // Cursor is a character offset; the language server wants line/character, so
+  // the conversion happens here rather than in QML.
   Q_INVOKABLE QVariantList complete(const QString &text, int cursor) const;
+
+  // Diagnostics for this document, newest wins. Each entry carries line,
+  // character, severity and message.
+  QVariantList diagnostics() const { return _diagnostics; }
+
+  // The language server this document talks to, or null when none is running.
+  // Shared by every open document: one server per project, not per file.
+  void setLspClient(PhLspClient *client);
 
 signals:
   void documentChanged();
   void textChanged();
   void dirtyChanged();
   void statusChanged();
+  void diagnosticsChanged();
 
 private:
+  // The file on disk this document maps to; empty for an asset with no file,
+  // which a language server cannot analyse.
+  QString sourceFilePath() const;
+  void openInLsp();
   void setDirty(bool dirty);
   void setStatus(const QString &status, bool isError);
 
@@ -65,4 +83,6 @@ private:
   bool _dirty = false;
   bool _statusIsError = false;
   QString _status;
+  QVariantList _diagnostics;
+  PhLspClient *_lsp = nullptr;
 };

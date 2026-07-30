@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -28,16 +29,47 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
   EXPECT_TRUE(contains(stubs, ": str"));
 }
 
-TEST(PhScriptStubTest, DeclaresABaseBeforeItsSubclass) {
+// Python evaluates a class statement's bases immediately, so a forward
+// reference is an undefined name -- and a subclass whose base is undefined
+// loses every inherited member in completion. The property has to hold for
+// *every* class, not for a sampled pair: the order is a topological one, and a
+// plain sort silently gets most pairs right while breaking others.
+TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
   const std::string stubs = PhScriptStubGenerator::generatePython();
 
-  const size_t base = stubs.find("class PhResource");
-  const size_t derived = stubs.find("class PhScriptResource");
-  ASSERT_NE(base, std::string::npos);
-  ASSERT_NE(derived, std::string::npos);
-  // Python evaluates a class statement's bases immediately, so the order in
-  // the file is not cosmetic.
-  EXPECT_LT(base, derived);
+  std::set<std::string> declared;
+  std::istringstream stream(stubs);
+  size_t checked = 0;
+  for (std::string line; std::getline(stream, line);) {
+    if (!line.starts_with("class "))
+      continue;
+
+    const size_t open = line.find('(');
+    const std::string name =
+        line.substr(6, (open == std::string::npos ? line.find(':') : open) - 6);
+
+    if (open != std::string::npos) {
+      const size_t close = line.find(')', open);
+      std::string bases = line.substr(open + 1, close - open - 1);
+      std::istringstream baseStream(bases);
+      for (std::string base; std::getline(baseStream, base, ',');) {
+        const size_t start = base.find_first_not_of(" \t");
+        if (start == std::string::npos)
+          continue;
+        base = base.substr(start, base.find_last_not_of(" \t") - start + 1);
+        if (base == "IntEnum")
+          continue;
+        EXPECT_TRUE(declared.contains(base))
+            << "class " << name << " uses base " << base
+            << " before it is declared";
+        ++checked;
+      }
+    }
+    declared.insert(name);
+  }
+
+  // A run that checked nothing would pass vacuously.
+  EXPECT_GT(checked, 50u);
 }
 
 TEST(PhScriptStubTest, IsValidPython) {

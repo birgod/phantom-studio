@@ -1,13 +1,18 @@
 #include "PhTextEditorModel.hpp"
 
+#include "PhLspClient.hpp"
+
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextResource.hpp>
 
+#include <PhFilePath.hpp>
+
 #include <QFileInfo>
 #include <QVariantMap>
+#include <algorithm>
 
 namespace {
 
@@ -23,6 +28,44 @@ asScript(const std::shared_ptr<PhTextResource> &resource) {
 } // namespace
 
 PhTextEditorModel::PhTextEditorModel(QObject *parent) : QObject(parent) {}
+
+void PhTextEditorModel::setLspClient(PhLspClient *client) {
+  if (_lsp == client)
+    return;
+  if (_lsp)
+    disconnect(_lsp, nullptr, this, nullptr);
+  _lsp = client;
+  if (!_lsp)
+    return;
+
+  connect(_lsp, &PhLspClient::diagnosticsChanged, this,
+          [this](const QString &path, const QVariantList &diagnostics) {
+            // The server reports on every document it knows; only ours matter.
+            if (QFileInfo(path) != QFileInfo(sourceFilePath()))
+              return;
+            _diagnostics = diagnostics;
+            emit diagnosticsChanged();
+          });
+
+  // A document opened before the server was ready still has to be announced.
+  if (!_assetPath.isEmpty())
+    openInLsp();
+}
+
+QString PhTextEditorModel::sourceFilePath() const {
+  if (!_resource || _resource->sourcePath().empty())
+    return {};
+  return QString::fromStdString(
+      PhFilePath::toUtf8(PhFilePath::resolve(_resource->sourcePath())));
+}
+
+void PhTextEditorModel::openInLsp() {
+  const QString path = sourceFilePath();
+  if (!_lsp || !_lsp->isRunning() || path.isEmpty())
+    return;
+  const QString languageId = runnable() ? language() : QStringLiteral("plaintext");
+  _lsp->openDocument(path, languageId, text());
+}
 
 PhTextEditorModel::~PhTextEditorModel() = default;
 
@@ -49,6 +92,9 @@ bool PhTextEditorModel::open(const QString &assetPath) {
   emit textChanged();
   emit dirtyChanged();
   emit statusChanged();
+
+  // The server only knows what it is told.
+  openInLsp();
   return true;
 }
 
@@ -73,6 +119,9 @@ void PhTextEditorModel::setText(const QString &text) {
   _resource->setText(text.toStdString());
   emit textChanged();
   setDirty(true);
+
+  if (_lsp)
+    _lsp->changeDocument(sourceFilePath(), text);
 }
 
 bool PhTextEditorModel::save() {
@@ -133,6 +182,39 @@ void PhTextEditorModel::run() {
 
 QVariantList PhTextEditorModel::complete(const QString &text,
                                          int cursor) const {
+  // A language server analyses the text and so knows about `self`, locals and
+  // the file's own imports. The engine's completer works against a live
+  // namespace instead, which is right for the console and weak for a file, so
+  // it is only the fallback.
+  if (_lsp && _lsp->isRunning() && !sourceFilePath().isEmpty()) {
+    const int clamped = std::clamp(cursor, 0, int(text.size()));
+    const QString before = text.left(clamped);
+    const int line = int(before.count(QLatin1Char('\n')));
+    const int lineStart = before.lastIndexOf(QLatin1Char('\n')) + 1;
+
+    QVariantList items =
+        _lsp->complete(sourceFilePath(), line, clamped - lineStart);
+    if (!items.isEmpty()) {
+      // The server answers with labels, not with what to replace. Without a
+      // range the caller would insert at offset 0 and destroy the document, so
+      // the word being typed is resolved here.
+      int wordStart = clamped;
+      while (wordStart > 0) {
+        const QChar c = text.at(wordStart - 1);
+        if (!c.isLetterOrNumber() && c != QLatin1Char('_'))
+          break;
+        --wordStart;
+      }
+      for (QVariant &entry : items) {
+        QVariantMap map = entry.toMap();
+        map["replacementStart"] = wordStart;
+        map["replacementEnd"] = clamped;
+        entry = map;
+      }
+      return items;
+    }
+  }
+
   QVariantList items;
   auto script = asScript(_resource);
   if (!script)

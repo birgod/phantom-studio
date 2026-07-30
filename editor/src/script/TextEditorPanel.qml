@@ -13,6 +13,21 @@ Rectangle {
 
     readonly property int indentWidth: 4
 
+    // The first problem the analyser found, shown as one line. A full squiggle
+    // overlay wants a real text-document model; this already tells the author
+    // that something is wrong and where.
+    readonly property string firstDiagnostic: {
+        const list = textEditorModel.diagnostics
+        if (!list || list.length === 0)
+            return ""
+        const d = list[0]
+        return qsTr("Line %1: %2").arg(d.line + 1).arg(d.message)
+    }
+    readonly property bool firstDiagnosticIsError: {
+        const list = textEditorModel.diagnostics
+        return list && list.length > 0 && list[0].severity === 1
+    }
+
     function applyCompletion(item) {
         const start = Math.max(0, item.replacementStart)
         const end = Math.max(start, item.replacementEnd)
@@ -40,8 +55,6 @@ Rectangle {
     }
 
     function requestCompletion() {
-        if (!textEditorModel.runnable)
-            return
         const items = textEditorModel.complete(editor.text, editor.cursorPosition)
         if (items.length === 1) {
             applyCompletion(items[0])
@@ -130,6 +143,24 @@ Rectangle {
                     enabled: textEditorModel.dirty
                     onClicked: root.save()
                 }
+            }
+        }
+
+        // ── Diagnostics ──────────────────────────────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            visible: root.firstDiagnostic !== ""
+            implicitHeight: diagnosticLabel.implicitHeight + 8
+            color: theme.color.surfaceAlt
+
+            PhLabel {
+                id: diagnosticLabel
+                anchors.fill: parent
+                anchors.margins: 4
+                text: root.firstDiagnostic
+                wrapMode: Text.Wrap
+                color: root.firstDiagnosticIsError ? theme.color.error
+                                                   : theme.color.textMuted
             }
         }
 

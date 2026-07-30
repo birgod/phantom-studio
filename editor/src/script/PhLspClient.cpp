@@ -1,0 +1,260 @@
+#include "PhLspClient.hpp"
+#include "PhLspTransport.hpp"
+
+#include <PhJsonRpcPeer.hpp>
+#include <PhLog.hpp>
+
+#include <QFileInfo>
+#include <QProcess>
+#include <QUrl>
+#include <QVariantMap>
+#include <algorithm>
+#include <map>
+
+namespace {
+
+using Json = PhJsonRpcPeer::Json;
+
+QString pathToUri(const QString &path) {
+  return QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+}
+
+QString uriToPath(const QString &uri) {
+  return QUrl(uri).toLocalFile();
+}
+
+// LSP completion item kinds -> the strings the editor's popup colours by.
+QString kindName(int kind) {
+  switch (kind) {
+  case 2:
+  case 3:
+    return QStringLiteral("method");
+  case 5:
+  case 10:
+    return QStringLiteral("property");
+  case 6:
+    return QStringLiteral("variable");
+  case 7:
+  case 22:
+    return QStringLiteral("type");
+  case 9:
+    return QStringLiteral("module");
+  case 21:
+    return QStringLiteral("constant");
+  default:
+    return QStringLiteral("symbol");
+  }
+}
+
+} // namespace
+
+struct PhLspClient::Impl {
+  std::unique_ptr<PhJsonRpcPeer> peer;
+  PhLspTransport *transport = nullptr; // owned by peer
+  QString rootPath;
+  bool initialized = false;
+  // Documents have to carry a version that only ever increases, or a server is
+  // entitled to ignore the change.
+  std::map<QString, int> versions;
+};
+
+PhLspClient::PhLspClient(QObject *parent)
+    : QObject(parent), _impl(std::make_unique<Impl>()) {}
+
+PhLspClient::~PhLspClient() { stop(); }
+
+bool PhLspClient::start(const QString &command, const QString &projectRoot) {
+  stop();
+  if (command.trimmed().isEmpty())
+    return false;
+
+  const QStringList parts = QProcess::splitCommand(command);
+  if (parts.isEmpty())
+    return false;
+
+  auto transport = std::make_unique<PhLspTransport>();
+  std::vector<std::string> args;
+  for (int i = 1; i < parts.size(); ++i)
+    args.push_back(parts.at(i).toStdString());
+
+  if (!transport->start(parts.first().toStdString(), args,
+                        projectRoot.toStdString())) {
+    // Not installed. The caller keeps whatever completion it had.
+    PH_LOG_INFO("No language server at '{}'; the built-in editor falls back to "
+                "the engine's own completion.",
+                parts.first().toStdString());
+    return false;
+  }
+
+  _impl->transport = transport.get();
+  _impl->peer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
+  _impl->rootPath = projectRoot;
+
+  // Diagnostics are pushed, not polled.
+  _impl->peer->setNotification(
+      "textDocument/publishDiagnostics", [this](const Json &params) {
+        const QString path =
+            uriToPath(QString::fromStdString(params.value("uri", "")));
+        QVariantList out;
+        for (const Json &item : params.value("diagnostics", Json::array())) {
+          const Json range = item.value("range", Json::object());
+          const Json start = range.value("start", Json::object());
+          const Json end = range.value("end", Json::object());
+          QVariantMap entry;
+          entry["line"] = start.value("line", 0);
+          entry["character"] = start.value("character", 0);
+          entry["endLine"] = end.value("line", 0);
+          entry["endCharacter"] = end.value("character", 0);
+          entry["severity"] = item.value("severity", 1);
+          entry["message"] =
+              QString::fromStdString(item.value("message", std::string()));
+          out.append(entry);
+        }
+        // Queued: the reader runs on the peer's thread, the editor does not.
+        QMetaObject::invokeMethod(
+            this,
+            [this, path, out]() { emit diagnosticsChanged(path, out); },
+            Qt::QueuedConnection);
+      });
+
+  // The server asks the client for its settings before it will analyse
+  // anything. Left unanswered it falls back to defaults, which means no
+  // stubPath -- and then every engine import is unresolved and `self` has no
+  // members. Empty objects are the right answer here: the real settings are in
+  // the project's pyrightconfig.json, which the server reads itself.
+  _impl->peer->setMethod("workspace/configuration", [](const Json &params) {
+    const Json items = params.value("items", Json::array());
+    Json response = Json::array();
+    for (size_t i = 0; i < std::max<size_t>(items.size(), 1); ++i)
+      response.push_back(Json::object());
+    return response;
+  });
+  _impl->peer->setMethod("client/registerCapability",
+                         [](const Json &) { return Json(nullptr); });
+  _impl->peer->setMethod("window/workDoneProgress/create",
+                         [](const Json &) { return Json(nullptr); });
+
+  _impl->peer->start();
+
+  const std::string rootUri = pathToUri(projectRoot).toStdString();
+  Json initialize = {
+      {"processId", nullptr},
+      {"rootUri", rootUri},
+      // Both halves matter: the folder tells the server where the project is,
+      // and the capability is what makes it ask for configuration at all.
+      {"workspaceFolders",
+       Json::array({{{"uri", rootUri}, {"name", "project"}}})},
+      {"capabilities",
+       {{"workspace",
+         {{"configuration", true}, {"workspaceFolders", true}}},
+        {"textDocument",
+         {{"completion",
+           {{"completionItem", {{"snippetSupport", false}}}}},
+          {"publishDiagnostics", {{"relatedInformation", false}}}}}}}};
+
+  const auto result = _impl->peer->call("initialize", initialize, 15000);
+  if (!result.ok) {
+    PH_LOG_ERROR("Language server did not initialize: {}", result.errorMessage);
+    stop();
+    return false;
+  }
+
+  _impl->peer->notify("initialized", Json::object());
+  _impl->initialized = true;
+  return true;
+}
+
+void PhLspClient::stop() {
+  if (!_impl->peer)
+    return;
+  if (_impl->initialized) {
+    // Best effort: a server that is already gone cannot answer, and that is
+    // not worth reporting during teardown.
+    _impl->peer->call("shutdown", Json(), 2000);
+    _impl->peer->notify("exit", Json());
+  }
+  _impl->peer->stop();
+  _impl->peer.reset();
+  _impl->transport = nullptr;
+  _impl->initialized = false;
+  _impl->versions.clear();
+}
+
+bool PhLspClient::isRunning() const {
+  return _impl->initialized && _impl->transport &&
+         _impl->transport->isRunning();
+}
+
+void PhLspClient::openDocument(const QString &path, const QString &languageId,
+                               const QString &text) {
+  if (!isRunning())
+    return;
+  _impl->versions[path] = 1;
+  _impl->peer->notify(
+      "textDocument/didOpen",
+      {{"textDocument",
+        {{"uri", pathToUri(path).toStdString()},
+         {"languageId", languageId.toStdString()},
+         {"version", 1},
+         {"text", text.toStdString()}}}});
+}
+
+void PhLspClient::changeDocument(const QString &path, const QString &text) {
+  if (!isRunning())
+    return;
+  const int version = ++_impl->versions[path];
+  // Full-text sync: simpler than incremental and fast enough for files of the
+  // size a script asset is. Incremental only pays off on very large documents.
+  _impl->peer->notify(
+      "textDocument/didChange",
+      {{"textDocument",
+        {{"uri", pathToUri(path).toStdString()}, {"version", version}}},
+       {"contentChanges", Json::array({{{"text", text.toStdString()}}})}});
+}
+
+void PhLspClient::closeDocument(const QString &path) {
+  if (!isRunning())
+    return;
+  _impl->versions.erase(path);
+  _impl->peer->notify(
+      "textDocument/didClose",
+      {{"textDocument", {{"uri", pathToUri(path).toStdString()}}}});
+}
+
+QVariantList PhLspClient::complete(const QString &path, int line,
+                                   int character) {
+  QVariantList items;
+  if (!isRunning())
+    return items;
+
+  const auto result = _impl->peer->call(
+      "textDocument/completion",
+      {{"textDocument", {{"uri", pathToUri(path).toStdString()}}},
+       {"position", {{"line", line}, {"character", character}}}},
+      3000);
+  if (!result.ok)
+    return items;
+
+  // The reply is either a bare array or {isIncomplete, items}.
+  const Json &value = result.result;
+  const Json list = value.is_array() ? value
+                                     : value.value("items", Json::array());
+
+  for (const Json &item : list) {
+    QVariantMap entry;
+    const std::string label = item.value("label", std::string());
+    entry["display"] = QString::fromStdString(label);
+    entry["text"] = QString::fromStdString(item.value("insertText", label));
+    entry["detail"] =
+        QString::fromStdString(item.value("detail", std::string()));
+    entry["kind"] = kindName(item.value("kind", 0));
+    // The caller replaces the word it is completing; the server's own edit
+    // ranges are not used, so the popup keeps the behaviour it already has.
+    entry["replacementStart"] = 0;
+    entry["replacementEnd"] = 0;
+    items.append(entry);
+    if (items.size() >= 200)
+      break; // a popup showing thousands of entries helps nobody
+  }
+  return items;
+}

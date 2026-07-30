@@ -157,6 +157,22 @@ bool PhProcess::isRunning() const {
   return false;
 }
 
+bool PhProcess::write(const std::string &data) {
+  if (!_impl->inWrite)
+    return false;
+  DWORD written = 0;
+  size_t total = 0;
+  while (total < data.size()) {
+    if (!WriteFile(_impl->inWrite, data.data() + total,
+                   static_cast<DWORD>(data.size() - total), &written,
+                   nullptr) ||
+        written == 0)
+      return false;
+    total += written;
+  }
+  return true;
+}
+
 bool PhProcess::writeLine(const std::string &line) {
   if (!_impl->inWrite)
     return false;
@@ -198,6 +214,21 @@ bool PhProcess::readLine(std::string &out) {
     }
     _impl->buf.append(chunk, n);
   }
+}
+
+bool PhProcess::readExactly(std::string &out, size_t size) {
+  if (!_impl->outRead)
+    return false;
+  while (_impl->buf.size() < size) {
+    char chunk[4096];
+    DWORD n = 0;
+    if (!ReadFile(_impl->outRead, chunk, sizeof(chunk), &n, nullptr) || n == 0)
+      return false;
+    _impl->buf.append(chunk, n);
+  }
+  out = _impl->buf.substr(0, size);
+  _impl->buf.erase(0, size);
+  return true;
 }
 
 bool PhProcess::readLineFor(std::string &out,
@@ -439,6 +470,20 @@ bool PhProcess::isRunning() const {
   return false;
 }
 
+bool PhProcess::write(const std::string &data) {
+  if (_impl->inFd < 0)
+    return false;
+  size_t written = 0;
+  while (written < data.size()) {
+    const ssize_t n =
+        ::write(_impl->inFd, data.data() + written, data.size() - written);
+    if (n <= 0)
+      return false;
+    written += static_cast<size_t>(n);
+  }
+  return true;
+}
+
 bool PhProcess::writeLine(const std::string &line) {
   if (_impl->inFd < 0)
     return false;
@@ -480,6 +525,21 @@ bool PhProcess::readLine(std::string &out) {
       return false;
     }
   }
+}
+
+bool PhProcess::readExactly(std::string &out, size_t size) {
+  if (_impl->outFd < 0)
+    return false;
+  while (_impl->buf.size() < size) {
+    char chunk[4096];
+    const ssize_t n = ::read(_impl->outFd, chunk, sizeof(chunk));
+    if (n <= 0)
+      return false;
+    _impl->buf.append(chunk, static_cast<size_t>(n));
+  }
+  out = _impl->buf.substr(0, size);
+  _impl->buf.erase(0, size);
+  return true;
 }
 
 bool PhProcess::readLineFor(std::string &out,

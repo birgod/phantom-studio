@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -125,13 +126,16 @@ void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   out << "\n";
 }
 
-void emitClass(std::ostringstream &out, PhTypeInfo *type) {
+void emitClass(std::ostringstream &out, PhTypeInfo *type,
+               const std::set<const PhTypeInfo *> &declared) {
   if (!type || !isEmittableName(type->getName()))
     return;
 
   std::string bases;
   for (const PhBaseClassInfo &base : type->getBaseClasses()) {
-    if (!base.getType() || !isEmittableName(base.getType()->getName()))
+    // A base that was filtered out is not in the file; naming it would be an
+    // undefined name, which costs more than the missing link.
+    if (!base.getType() || !declared.contains(base.getType()))
       continue;
     if (!bases.empty())
       bases += ", ";
@@ -192,24 +196,41 @@ std::string PhScriptStubGenerator::generatePython() {
   for (PhEnumInfo *enumInfo : PhTypeRegistry::getAllEnums())
     emitEnum(out, enumInfo);
 
-  // Base classes before their subclasses, so the bases in a class statement
-  // are already defined.
-  std::vector<PhTypeInfo *> types;
+  // Base classes before their subclasses: Python evaluates the bases in a
+  // class statement immediately, and a forward reference there is not a
+  // stylistic problem but an undefined name, which costs the subclass every
+  // inherited member in completion.
+  //
+  // This is a topological order, not a sort. "a before b when b derives from
+  // a" is not transitive across unrelated types, so handing it to std::sort
+  // yields an arbitrary order that happens to be right for some pairs.
+  std::vector<PhTypeInfo *> candidates;
   for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
     if (!type || type->isEnum() || type->getKind() == PhTypeKind::Primitive)
       continue;
-    types.push_back(type);
+    candidates.push_back(type);
   }
-  std::ranges::sort(types, [](PhTypeInfo *a, PhTypeInfo *b) {
-    if (a->isDerivedFrom(b))
-      return false;
-    if (b->isDerivedFrom(a))
-      return true;
-    return a->getName() < b->getName();
-  });
+  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
 
-  for (PhTypeInfo *type : types)
-    emitClass(out, type);
+  std::vector<PhTypeInfo *> ordered;
+  std::set<PhTypeInfo *> visited;
+  const std::function<void(PhTypeInfo *)> visit = [&](PhTypeInfo *type) {
+    if (!type || !visited.insert(type).second)
+      return;
+    for (const PhBaseClassInfo &base : type->getBaseClasses())
+      visit(base.getType());
+    ordered.push_back(type);
+  };
+  for (PhTypeInfo *type : candidates)
+    visit(type);
+
+  // Only what is actually declared may appear as a base.
+  std::set<const PhTypeInfo *> declared;
+  for (PhTypeInfo *type : ordered) {
+    emitClass(out, type, declared);
+    if (type && isEmittableName(type->getName()))
+      declared.insert(type);
+  }
 
   // Modules are real submodules at runtime (PhEngine.Math.PI), so they are
   // re-exported rather than flattened. Flattening would have completion offer

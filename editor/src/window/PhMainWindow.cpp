@@ -48,6 +48,7 @@
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhFilePath.hpp>
+#include "PhLspClient.hpp"
 #include <PhScriptEditorSettings.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptStubGenerator.hpp>
@@ -994,6 +995,8 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   }
 
   auto *model = new PhTextEditorModel(this);
+  // One server per project, shared by every open document.
+  model->setLspClient(_lspClient);
   if (!model->open(assetPath)) {
     delete model;
     return;
@@ -1934,6 +1937,18 @@ void PhMainWindow::applyProjectToUi() {
       // Generated stubs nobody can find are no better than none.
       PhScriptToolingConfig::writeAll(projectRoot);
     }
+
+    // The built-in editor's completion. Per project, because the server reads
+    // the project's pyrightconfig.json; absent when none is installed, in
+    // which case documents keep the engine's own completer.
+    if (!_lspClient)
+      _lspClient = new PhLspClient(this);
+    _lspClient->stop();
+    _lspClient->start(
+        QString::fromStdString(scriptSettings
+                                   ? scriptSettings->pythonLanguageServer
+                                   : std::string()),
+        projectRoot);
   }
 }
 
@@ -1960,7 +1975,8 @@ void PhMainWindow::noteSceneOpened(const QString &assetPath) {
 // is what falls back to the built-in one.
 bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
   auto *settings = PhSettingsServer::section<PhScriptEditorSettings>();
-  if (!settings || settings->externalEditorCommand.empty())
+  if (!settings || !settings->useExternalEditor ||
+      settings->externalEditorCommand.empty())
     return false;
 
   // The asset points at the file; opening the .asset itself would show the

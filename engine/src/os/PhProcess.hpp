@@ -29,9 +29,14 @@ public:
              const std::string &workingDirectory = {});
 
   bool isRunning() const;
+  bool write(const std::string &data);     // verbatim, no newline appended
   bool writeLine(const std::string &line); // appends '\n'
   bool readLine(std::string &out);         // blocks; false on EOF/closed
   bool readLineFor(std::string &out, std::chrono::milliseconds timeout);
+  // Read exactly `size` bytes (blocking); false on EOF before that many
+  // arrive. Shares the buffer with readLine, so a protocol whose header is
+  // line-based and whose body is length-prefixed -- LSP -- can use both.
+  bool readExactly(std::string &out, size_t size);
   void closeStdin();
   void terminate(); // request graceful exit (SIGTERM)
   int wait();       // wait for exit; returns exit code (-1 on error)

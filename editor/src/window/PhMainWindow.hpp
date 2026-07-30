@@ -26,6 +26,7 @@ class PhSelectionModel;
 class PhOutlinerModel;
 class PhPropertyModel;
 class PhTextEditorModel;
+class PhLspClient;
 class PhTimelineModel;
 class PhSequencerModel;
 class PhAssetBrowserModel;
@@ -175,6 +176,9 @@ private:
   ads::CDockManager *_dockManager = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
+  // Language server for the built-in editor; one per project, null when none
+  // is installed.
+  PhLspClient *_lspClient = nullptr;
   // ADS's own stylesheet, captured before our theme rules are appended.
   QString _dockBaseStyleSheet;
   ads::CDockAreaWidget *_viewportArea =
