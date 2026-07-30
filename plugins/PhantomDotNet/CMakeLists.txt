@@ -21,6 +21,7 @@ endif()
 # The managed assembly the host loads. Built by the SDK, not by CMake: only the
 # SDK knows how to produce an assembly plus its runtimeconfig.json.
 set(PH_DOTNET_MANAGED_DIR ${CMAKE_CURRENT_BINARY_DIR}/managed)
+file(GLOB PH_DOTNET_MANAGED_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/managed/*.cs)
 add_custom_command(
     OUTPUT ${PH_DOTNET_MANAGED_DIR}/PhantomDotNet.dll
     COMMAND ${DOTNET_EXECUTABLE} build
@@ -32,7 +33,7 @@ add_custom_command(
             # out-of-source rule the rest of the build follows.
             -p:BaseIntermediateOutputPath=${CMAKE_CURRENT_BINARY_DIR}/obj/
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/managed/PhantomDotNet.csproj
-            ${CMAKE_CURRENT_SOURCE_DIR}/managed/Bridge.cs
+            ${PH_DOTNET_MANAGED_SOURCES}
     COMMENT "Building the PhantomDotNet managed assembly"
     VERBATIM)
 add_custom_target(PhantomDotNetManaged ALL
@@ -44,7 +45,8 @@ ph_add_plugin(DotNet
 
 add_dependencies(PhantomDotNet PhantomDotNetManaged)
 
-# Where the assembly ended up, so the plugin can find it at runtime without
-# guessing.
+# Where the assembly ended up and which CLI built it, so the plugin can find
+# both at runtime without guessing.
 target_compile_definitions(PhantomDotNet
-    PRIVATE PH_DOTNET_MANAGED_DIR="${PH_DOTNET_MANAGED_DIR}")
+    PRIVATE PH_DOTNET_MANAGED_DIR="${PH_DOTNET_MANAGED_DIR}"
+            PH_DOTNET_CLI="${DOTNET_EXECUTABLE}")

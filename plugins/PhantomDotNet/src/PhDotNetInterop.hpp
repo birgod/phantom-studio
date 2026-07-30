@@ -7,7 +7,8 @@
 // One table of function pointers, handed to the managed Bridge at startup,
 // rather than P/Invoke by symbol name: the plugin is loaded by the engine, not
 // by the runtime, so its exports are not on a path the runtime searches. A
-// table also keeps the boundary in one place, which is what makes it reviewable.
+// table also keeps the boundary in one place, which is what makes it
+// reviewable.
 //
 // Everything is reflection-driven, exactly as the Python binding is. There is
 // no per-type code on either side, and a type registered by a plugin is
@@ -39,8 +40,7 @@ struct PhDotNetValue {
 struct PhDotNetHostApi {
   // Reflection over a live object.
   PhDotNetValue (*getProperty)(void *object, const char *name);
-  int32_t (*setProperty)(void *object, const char *name,
-                         PhDotNetValue value);
+  int32_t (*setProperty)(void *object, const char *name, PhDotNetValue value);
   PhDotNetValue (*callMethod)(void *object, const char *name,
                               const PhDotNetValue *args, int32_t argCount);
   const char *(*typeName)(void *object);
@@ -57,3 +57,15 @@ struct PhDotNetHostApi {
 const PhDotNetHostApi *phDotNetHostApi();
 
 } // extern "C"
+
+class PhVariant;
+
+// Conversion in both directions, for callers going the other way (the engine
+// invoking a script rather than a script reading the engine).
+//
+// Ownership follows the direction of the call: a string this side produces is
+// freed with phFreeDotNetString, and one the managed side produces is freed
+// through the bridge that returned it.
+PhDotNetValue phToDotNetValue(const PhVariant &value);
+PhVariant phFromDotNetValue(const PhDotNetValue &value);
+void phFreeDotNetString(const char *text);

@@ -1,17 +1,17 @@
 #include "PhScriptingServer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptDomain.hpp"
-#include "PhScriptInstance.hpp"
 #include "PhFile.hpp"
+#include "PhFilePath.hpp"
 #include "PhLog.hpp"
+#include "PhReflection.hpp"
+#include "PhResourceServer.hpp"
+#include "PhScriptDomain.hpp"
 #include "PhScriptHost.hpp"
+#include "PhScriptInstance.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptType.hpp"
 #include "PhScriptingLanguage.hpp"
-#include "PhResourceServer.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
@@ -30,6 +30,76 @@ std::string normalizeExtension(std::string extension) {
     return static_cast<char>(std::tolower(ch));
   });
   return extension;
+}
+
+// Make PhScriptResource claim what the registered languages can actually run.
+//
+// The asset layer reads these two off the type: the extension a New Script gets
+// and the filter the file picker offers. Recomputing them from the live
+// backends is what keeps a plugin's language from being a second-class one that
+// cannot be created from the asset browser.
+void refreshScriptAssetExtensions(
+    const std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
+        &backends) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhScriptResource");
+  if (!type)
+    return;
+
+  std::vector<std::string> extensions;
+  for (const auto &[name, backend] : backends) {
+    auto locked = backend.lock();
+    if (!locked)
+      continue;
+    for (std::string claimed : locked->getExtensions()) {
+      claimed = normalizeExtension(claimed).substr(1); // stored without the dot
+      if (!claimed.empty() &&
+          std::ranges::find(extensions, claimed) == extensions.end())
+        extensions.push_back(claimed);
+    }
+  }
+  // The extensions the type declared itself keep their place at the front, and
+  // the rest follow in a fixed order. Two reasons: a New Script must not change
+  // language because a plugin loaded, and plugin load order must not decide it
+  // either.
+  static const std::vector<std::string> declared = [type] {
+    std::vector<std::string> initial;
+    std::string field = type->metaString(PhMeta::Extensions);
+    for (size_t start = 0; start < field.size();) {
+      const size_t end = field.find(' ', start);
+      if (end != start)
+        initial.push_back(field.substr(start, end - start));
+      if (end == std::string::npos)
+        break;
+      start = end + 1;
+    }
+    return initial;
+  }();
+
+  std::ranges::sort(extensions);
+  std::ranges::stable_sort(
+      extensions, [](const std::string &a, const std::string &b) {
+        const auto rank = [](const std::string &extension) {
+          const auto it = std::ranges::find(declared, extension);
+          return it == declared.end() ? declared.size()
+                                      : size_t(it - declared.begin());
+        };
+        return rank(a) < rank(b);
+      });
+
+  std::string joined;
+  std::string filter;
+  for (const std::string &extension : extensions) {
+    if (!joined.empty()) {
+      joined += ' ';
+      filter += ' ';
+    }
+    joined += extension;
+    filter += "*." + extension;
+  }
+
+  type->addMetadata(PhMeta::Extensions, joined);
+  if (PhPropertyInfo *property = type->getProperty("sourcePath"))
+    property->addMetadata(PhMeta::PathFilter, "Scripts (" + filter + ")");
 }
 } // namespace
 
@@ -80,6 +150,7 @@ void PhScriptingServer::registerLanguage(
     return;
 
   _impl->languageBackends[name] = backend;
+  refreshScriptAssetExtensions(_impl->languageBackends);
 }
 
 void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
@@ -92,13 +163,15 @@ void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
       ++it;
       continue;
     }
-    for (const std::string &className : PhScriptType::classesOfModule(it->first))
+    for (const std::string &className :
+         PhScriptType::classesOfModule(it->first))
       PhScriptType::undefine(className);
     it = _impl->moduleLanguages.erase(it);
   }
 
   _impl->domains.erase(languageName);
   _impl->languageBackends.erase(languageName);
+  refreshScriptAssetExtensions(_impl->languageBackends);
 }
 
 PhScriptResult PhScriptingServer::runString(const std::string &code,
@@ -197,11 +270,10 @@ PhScriptingServer::domain(const std::string &languageName) {
 
   // Imports between script assets resolve through the asset layer, which the
   // language knows nothing about.
-  created->setModuleResolver(
-      [this, languageName](
-          const std::string &name) -> std::optional<PhScriptModuleSource> {
-        return resolveScriptModule(languageName, name);
-      });
+  created->setModuleResolver([this, languageName](const std::string &name)
+                                 -> std::optional<PhScriptModuleSource> {
+    return resolveScriptModule(languageName, name);
+  });
 
   _impl->domains.emplace(languageName, created);
   return created;
@@ -256,8 +328,8 @@ PhScriptingServer::loadModule(const std::string &languageName,
                               const PhScriptModuleSource &source) {
   auto scriptDomain = domain(languageName);
   if (!scriptDomain)
-    return PhScriptModuleResult::fail(
-        "No class-capable scripting language: " + languageName);
+    return PhScriptModuleResult::fail("No class-capable scripting language: " +
+                                      languageName);
 
   PhScriptModuleResult result = scriptDomain->loadModule(source);
   if (!result.success)

@@ -18,7 +18,8 @@ namespace {
 #include <windows.h>
 using HostString = std::wstring;
 HostString toHostString(const std::string &text) {
-  const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  const int size =
+      MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
   HostString out(size > 0 ? size - 1 : 0, L'\0');
   if (size > 0)
     MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
@@ -73,8 +74,7 @@ struct PhDotNetHost::Impl {
             symbol("hostfxr_initialize_for_runtime_config"));
     getDelegate = reinterpret_cast<hostfxr_get_runtime_delegate_fn>(
         symbol("hostfxr_get_runtime_delegate"));
-    closeContext =
-        reinterpret_cast<hostfxr_close_fn>(symbol("hostfxr_close"));
+    closeContext = reinterpret_cast<hostfxr_close_fn>(symbol("hostfxr_close"));
 
     if (!initializeConfig || !getDelegate || !closeContext) {
       diagnostic = "hostfxr is missing the entry points this needs";
@@ -113,8 +113,8 @@ bool PhDotNetHost::initialize(const std::string &runtimeConfigPath) {
   }
 
   void *loader = nullptr;
-  result = _impl->getDelegate(context, hdt_load_assembly_and_get_function_pointer,
-                              &loader);
+  result = _impl->getDelegate(
+      context, hdt_load_assembly_and_get_function_pointer, &loader);
   _impl->closeContext(context);
 
   if (result != 0 || !loader) {

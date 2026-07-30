@@ -143,6 +143,16 @@ void apiLog(int32_t level, const char *message) {
 
 } // namespace
 
+PhDotNetValue phToDotNetValue(const PhVariant &value) {
+  return toInterop(value);
+}
+
+PhVariant phFromDotNetValue(const PhDotNetValue &value) {
+  return fromInterop(value);
+}
+
+void phFreeDotNetString(const char *text) { delete[] text; }
+
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{apiGetProperty, apiSetProperty,
                                    apiCallMethod,  apiTypeName,

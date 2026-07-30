@@ -1,0 +1,358 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
+using System.Text.Json;
+
+namespace Phantom.DotNet;
+
+/// <summary>
+/// Loads the project's compiled scripts and describes what is in them.
+///
+/// The assembly goes into a collectible AssemblyLoadContext, which is the whole
+/// reason the loading lives on this side: CoreCLR cannot be unloaded from a
+/// process, but a context can -- and that is what makes hot reload possible for
+/// a compiled language at all.
+/// </summary>
+internal sealed class ScriptContext : AssemblyLoadContext
+{
+    public ScriptContext() : base(isCollectible: true) { }
+
+    // Engine types resolve against the already-loaded PhantomDotNet assembly
+    // rather than a second copy, or a script's PhComponent3d would be a
+    // different type from the one the host knows.
+    //
+    // Explicitly, against the context that holds this assembly: the host starts
+    // the runtime as a component, which puts PhantomDotNet in an isolated
+    // context rather than the default one, so falling through to the default
+    // resolution would find nothing.
+    protected override Assembly? Load(AssemblyName name)
+    {
+        var owner = GetLoadContext(typeof(ScriptContext).Assembly);
+        if (owner is null || ReferenceEquals(owner, this))
+            return null;
+        try
+        {
+            return owner.LoadFromAssemblyName(name);
+        }
+        catch (FileNotFoundException)
+        {
+            // Not one of ours; let the default resolution have it.
+            return null;
+        }
+    }
+}
+
+public static class ScriptLoader
+{
+    private static ScriptContext? _context;
+    private static Assembly? _assembly;
+
+    // Live script objects, keyed by the handle the native side holds. A
+    // dictionary rather than GCHandle-to-pointer because a collectible context
+    // will not unload while a strong GCHandle into it is outstanding, and
+    // dropping every instance is exactly what a reload has to do.
+    private static readonly Dictionary<long, object> _instances = new();
+    private static long _nextHandle = 1;
+
+    /// <summary>
+    /// Describes every scriptable class in <paramref name="assemblyPath"/> as
+    /// JSON. One string across the boundary keeps the ABI small; the shape
+    /// mirrors PhScriptClass so the native side maps it straight over.
+    /// </summary>
+    public static string LoadAndDescribe(string assemblyPath)
+    {
+        Unload();
+
+        _context = new ScriptContext();
+        // Read into memory: a file the context holds open cannot be rebuilt,
+        // which would break the next reload on Windows.
+        _assembly = _context.LoadFromStream(
+            new MemoryStream(File.ReadAllBytes(assemblyPath)));
+
+        // Which file declared which class. The engine's unit of a script is one
+        // asset, so the classes have to be handed back grouped that way, and the
+        // debug information is the only place that mapping survives compilation.
+        var sources = SourceFiles(assemblyPath);
+
+        var classes = new List<object>();
+        foreach (var type in _assembly.GetTypes())
+        {
+            if (type.IsAbstract || !type.IsClass)
+                continue;
+
+            var baseName = EngineBaseOf(type);
+            if (baseName is null)
+                continue;
+
+            classes.Add(new
+            {
+                name = type.Name,
+                baseTypeName = baseName,
+                sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
+                properties = ExportedMembers(type),
+                methods = Methods(type),
+            });
+        }
+
+        return JsonSerializer.Serialize(new { classes });
+    }
+
+    public static void Unload()
+    {
+        _instances.Clear();
+        _assembly = null;
+        _context?.Unload();
+        _context = null;
+    }
+
+    // --- Live instances -----------------------------------------------------
+
+    /// <summary>
+    /// Creates an instance bound to a native host object. Returns 0 when the
+    /// class is unknown, which the native side reports rather than throwing.
+    /// </summary>
+    public static long Create(string className, IntPtr host)
+    {
+        var type = _assembly?.GetTypes().FirstOrDefault(t => t.Name == className);
+        if (type is null)
+            return 0;
+
+        var instance = Activator.CreateInstance(type);
+        if (instance is null)
+            return 0;
+        if (instance is PhObject phantom)
+            phantom.Handle = host;
+
+        var handle = _nextHandle++;
+        _instances[handle] = instance;
+        return handle;
+    }
+
+    public static void Destroy(long handle) => _instances.Remove(handle);
+
+    public static bool Has(long handle, string name) =>
+        _instances.TryGetValue(handle, out var instance) &&
+        (MemberField(instance.GetType(), name) is not null ||
+         MemberProperty(instance.GetType(), name) is not null ||
+         MemberMethod(instance.GetType(), name) is not null);
+
+    public static object? Get(long handle, string name)
+    {
+        if (!_instances.TryGetValue(handle, out var instance))
+            return null;
+        var type = instance.GetType();
+        if (MemberField(type, name) is { } field)
+            return field.GetValue(instance);
+        if (MemberProperty(type, name) is { } property && property.CanRead)
+            return property.GetValue(instance);
+        return null;
+    }
+
+    public static bool Set(long handle, string name, object? value)
+    {
+        if (!_instances.TryGetValue(handle, out var instance))
+            return false;
+        var type = instance.GetType();
+        try
+        {
+            if (MemberField(type, name) is { } field)
+            {
+                field.SetValue(instance, Coerce(value, field.FieldType));
+                return true;
+            }
+            if (MemberProperty(type, name) is { } property && property.CanWrite)
+            {
+                property.SetValue(instance, Coerce(value, property.PropertyType));
+                return true;
+            }
+        }
+        catch (Exception e)
+        {
+            Native.Log(3, $"Setting {type.Name}.{name} failed: {e.Message}");
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Calls a method by name. A missing method is not an error: the lifecycle
+    /// hooks are all optional and the host asks for each one every time.
+    /// </summary>
+    public static object? Call(long handle, string name, object?[] args)
+    {
+        if (!_instances.TryGetValue(handle, out var instance))
+            return null;
+        var method = MemberMethod(instance.GetType(), name);
+        if (method is null)
+            return null;
+
+        try
+        {
+            var parameters = method.GetParameters();
+            var call = new object?[parameters.Length];
+            for (var i = 0; i < parameters.Length; i++)
+                call[i] = i < args.Length
+                    ? Coerce(args[i], parameters[i].ParameterType)
+                    : null;
+            return method.Invoke(instance, call);
+        }
+        catch (Exception e)
+        {
+            // A script that throws must not take the frame down with it.
+            var inner = e is TargetInvocationException { InnerException: { } t } ? t : e;
+            Native.Log(3, $"{instance.GetType().Name}.{name}: {inner.Message}");
+            return null;
+        }
+    }
+
+    // --- Description --------------------------------------------------------
+
+    private const BindingFlags Members =
+        BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
+
+    private static FieldInfo? MemberField(Type type, string name) =>
+        type.GetField(name, Members);
+
+    private static PropertyInfo? MemberProperty(Type type, string name) =>
+        type.GetProperty(name, Members);
+
+    private static MethodInfo? MemberMethod(Type type, string name) =>
+        type.GetMethod(name, Members);
+
+    // The first base that is one of the engine's own script bases.
+    private static string? EngineBaseOf(Type type)
+    {
+        for (var current = type.BaseType; current is not null;
+             current = current.BaseType)
+        {
+            if (current == typeof(PhComponent3d)) return "PhComponent3d";
+            if (current == typeof(PhComponent2d)) return "PhComponent2d";
+        }
+        return null;
+    }
+
+    private static List<object> ExportedMembers(Type type)
+    {
+        var members = new List<object>();
+        foreach (var field in type.GetFields(BindingFlags.Public |
+                                             BindingFlags.Instance |
+                                             BindingFlags.DeclaredOnly))
+        {
+            if (field.GetCustomAttribute<ExportAttribute>() is null)
+                continue;
+            members.Add(new { name = field.Name, type = TypeName(field.FieldType) });
+        }
+        foreach (var property in type.GetProperties(BindingFlags.Public |
+                                                    BindingFlags.Instance |
+                                                    BindingFlags.DeclaredOnly))
+        {
+            if (property.GetCustomAttribute<ExportAttribute>() is null)
+                continue;
+            members.Add(new
+            {
+                name = property.Name,
+                type = TypeName(property.PropertyType),
+            });
+        }
+        return members;
+    }
+
+    private static List<object> Methods(Type type)
+    {
+        var methods = new List<object>();
+        foreach (var method in type.GetMethods(BindingFlags.Public |
+                                               BindingFlags.Instance |
+                                               BindingFlags.DeclaredOnly))
+        {
+            if (method.IsSpecialName)
+                continue; // property accessors
+            methods.Add(new
+            {
+                name = method.Name,
+                parameterCount = method.GetParameters().Length,
+            });
+        }
+        return methods;
+    }
+
+    /// <summary>
+    /// Maps each type's metadata token to the file that declared it, read from
+    /// the portable PDB the build emits beside the assembly. Without this a
+    /// class could only be tied to a file by naming convention, which would
+    /// forbid two script classes in one file for no good reason.
+    /// </summary>
+    private static Dictionary<int, string> SourceFiles(string assemblyPath)
+    {
+        var sources = new Dictionary<int, string>();
+        var pdbPath = Path.ChangeExtension(assemblyPath, ".pdb");
+        if (!File.Exists(pdbPath))
+            return sources;
+
+        try
+        {
+            using var stream = File.OpenRead(pdbPath);
+            using var provider = MetadataReaderProvider.FromPortablePdbStream(stream);
+            var pdb = provider.GetMetadataReader();
+
+            using var peStream = File.OpenRead(assemblyPath);
+            using var pe = new PEReader(peStream);
+            var metadata = pe.GetMetadataReader();
+
+            foreach (var typeHandle in metadata.TypeDefinitions)
+            {
+                var type = metadata.GetTypeDefinition(typeHandle);
+                foreach (var methodHandle in type.GetMethods())
+                {
+                    var debug = pdb.GetMethodDebugInformation(methodHandle);
+                    if (debug.Document.IsNil)
+                        continue;
+                    var name = pdb.GetString(
+                        pdb.GetDocument(debug.Document).Name);
+                    if (string.IsNullOrEmpty(name))
+                        continue;
+                    // The first method with a location settles it; every method
+                    // of a non-partial class comes from the same file.
+                    sources[MetadataTokens.GetToken(typeHandle)] = name;
+                    break;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            // Falling back to no mapping is survivable: the native side then
+            // treats the classes as belonging to whichever module it asked for.
+            Native.Log(2, $"Could not read script debug information: {e.Message}");
+        }
+        return sources;
+    }
+
+    // Engine-side names, so the native side does not have to know C#'s.
+    private static string TypeName(Type type) => type switch
+    {
+        _ when type == typeof(bool) => "bool",
+        _ when type == typeof(int) || type == typeof(long) => "int",
+        _ when type == typeof(float) || type == typeof(double) => "double",
+        _ when type == typeof(string) => "string",
+        _ => "",
+    };
+
+    // The boundary carries long/double/string/IntPtr; the script declared
+    // something more specific. Narrowing here keeps every script from having to
+    // cast at each hook.
+    private static object? Coerce(object? value, Type target)
+    {
+        if (value is null)
+            return target.IsValueType ? Activator.CreateInstance(target) : null;
+        if (target.IsInstanceOfType(value))
+            return value;
+        try
+        {
+            return Convert.ChangeType(value, target);
+        }
+        catch
+        {
+            return target.IsValueType ? Activator.CreateInstance(target) : null;
+        }
+    }
+}

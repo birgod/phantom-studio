@@ -108,6 +108,26 @@ public static unsafe class Native
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
 
+    /// <summary>
+    /// Reads a value the engine passed in, without freeing it: the argument
+    /// belongs to the native caller, which frees it when the call returns.
+    /// </summary>
+    public static object? ToManagedValue(NativeValue value) => (ValueType)value.Type switch
+    {
+        ValueType.Bool => value.Integer != 0,
+        ValueType.Int => value.Integer,
+        ValueType.Double => value.Number,
+        ValueType.String => Marshal.PtrToStringUTF8(value.Text),
+        ValueType.Object => value.Object,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Converts a value being returned to the engine. Any string is allocated
+    /// here and freed by the native side through <see cref="Bridge.FreeString"/>.
+    /// </summary>
+    public static NativeValue ToNative(object? value) => ToNative(value, out _);
+
     private static object? ToManaged(NativeValue value)
     {
         switch ((ValueType)value.Type)

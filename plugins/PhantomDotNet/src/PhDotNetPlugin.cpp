@@ -1,9 +1,12 @@
+#include "PhCSharpLanguage.hpp"
+#include "PhDotNetBridge.hpp"
 #include "PhDotNetHost.hpp"
 #include "PhDotNetInterop.hpp"
 
+#include <PhEngine.hpp>
 #include <PhLog.hpp>
-#include <PhObject.hpp>
 #include <PhPlugin.hpp>
+#include <PhScriptingServer.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -16,12 +19,8 @@ namespace {
 #define PH_DOTNET_MANAGED_DIR ""
 #endif
 
-using RuntimeVersionFn = char *(*)();
-using FreeStringFn = void (*)(char *);
-using InstallFn = void (*)(const PhDotNetHostApi *);
-using DescribeObjectFn = char *(*)(void *);
-
 std::unique_ptr<PhDotNetHost> g_host;
+std::unique_ptr<PhDotNetBridge> g_bridge;
 
 } // namespace
 
@@ -42,47 +41,48 @@ public:
       return true;
     }
 
-    const std::string bridge = "Phantom.DotNet.Bridge, PhantomDotNet";
-    auto version = reinterpret_cast<RuntimeVersionFn>(
-        g_host->resolveFunction(assembly.string(), bridge, "RuntimeVersion"));
-    auto freeString = reinterpret_cast<FreeStringFn>(
-        g_host->resolveFunction(assembly.string(), bridge, "FreeString"));
-
-    auto install = reinterpret_cast<InstallFn>(
-        g_host->resolveFunction(assembly.string(), bridge, "Install"));
-
-    if (!version || !freeString || !install) {
+    g_bridge = std::make_unique<PhDotNetBridge>();
+    if (!g_bridge->resolve(*g_host, assembly.string())) {
       PH_LOG_WARN("DotNet: the runtime started but the bridge did not answer");
+      g_bridge.reset();
+      g_host.reset();
       return true;
     }
+    phSetDotNetBridge(g_bridge.get());
 
     // Hand over the engine's function table before anything else managed runs.
-    install(phDotNetHostApi());
+    g_bridge->install(phDotNetHostApi());
 
-    char *text = version();
-    PH_LOG_INFO("DotNet runtime {} hosted", text ? text : "?");
-    if (text)
-      freeString(text);
+    char *version = g_bridge->runtimeVersion();
+    PH_LOG_INFO("DotNet runtime {} hosted", version ? version : "?");
+    g_bridge->freeString(version);
 
-    // Prove the boundary both ways: managed code reads a reflected property
-    // off a native object and hands the result back as a string.
-    if (auto describe = reinterpret_cast<DescribeObjectFn>(
-            g_host->resolveFunction(assembly.string(), bridge,
-                                    "DescribeObject"))) {
-      PhObject probe;
-      probe.setName("interop-probe");
-      char *described = describe(&probe);
-      PH_LOG_INFO("DotNet interop: {}", described ? described : "?");
-      if (described)
-        freeString(described);
+    // The language is registered whether or not a project is open: the domain
+    // is what needs one, and the server builds that on first use.
+    if (auto *scripting =
+            PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
+      _language = std::make_shared<PhCSharpLanguage>();
+      scripting->registerLanguage(_language);
     }
     return true;
   }
 
   void finalize() override {
-    // CoreCLR stays for the life of the process; only our handle goes.
+    if (_language) {
+      if (auto *scripting =
+              PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+        scripting->unregisterLanguage(_language->getName());
+      _language.reset();
+    }
+
+    // CoreCLR stays for the life of the process; only our handles go.
+    phSetDotNetBridge(nullptr);
+    g_bridge.reset();
     g_host.reset();
   }
+
+private:
+  std::shared_ptr<PhCSharpLanguage> _language;
 };
 
 PH_REGISTER_PLUGIN(PhDotNetPlugin)
