@@ -406,6 +406,7 @@ void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
     selectAsset(row);
   else
     emit assetSelected(assetPath);
+  emit assetRevealed(assetPath, row);
 }
 
 void PhAssetBrowserModel::previewSelectPath(const QString &path) {
@@ -419,6 +420,10 @@ void PhAssetBrowserModel::previewSelectPath(const QString &path) {
       node && _as && _as->getByPath(node->absolutePath.toStdString());
   const bool selectable = node && (!node->isDirectory || hasAsset);
   emit assetSelected(selectable ? node->absolutePath : QString{});
+}
+
+bool PhAssetBrowserModel::hasPath(const QString &path) const {
+  return !path.isEmpty() && findNode(path) != nullptr;
 }
 
 void PhAssetBrowserModel::revealPath(const QString &path) {

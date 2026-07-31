@@ -15,6 +15,9 @@ RowLayout {
     // function() -> [{id, name}]; the search button shows only when provided.
     property var candidatesProvider: null
     property bool acceptDrops: true
+    // A reference the object cannot be pointed elsewhere: the value is shown
+    // and can be followed, but not picked, dropped on or cleared.
+    property bool readOnly: false
     signal commitId(string id)
     signal commitAsset(string path)
 
@@ -71,6 +74,12 @@ RowLayout {
                 }
             }
             onReleased: dragging = false
+            // Where did this value come from? Show it in the asset browser.
+            // The same gesture on every reference field, whatever it points at.
+            onDoubleClicked: {
+                if (root.currentId.length > 0)
+                    editor.revealResource(root.currentId)
+            }
         }
 
         // Thumbnail chip for the referenced resource (leading), when available.
@@ -99,7 +108,7 @@ RowLayout {
         DropArea {
             id: drop
             anchors.fill: parent
-            enabled: root.acceptDrops
+            enabled: root.acceptDrops && !root.readOnly
             keys: [editor.dragKey]
             // The engine answers whether this slot takes the dragged payload,
             // so an incompatible drag reads as rejected instead of silently
@@ -125,9 +134,33 @@ RowLayout {
                                                    : item.path)
             }
         }
+        // Where this value came from. A button rather than only a gesture: the
+        // way back to an asset is the kind of thing that has to be visible to be
+        // used at all.
+        Rectangle {
+            id: revealButton
+            visible: root.hasValue && root.currentId.length > 0
+            anchors {
+                right: searchButton.visible ? searchButton.left : parent.right
+                top: parent.top; bottom: parent.bottom; margins: 1
+            }
+            width: 22; radius: 2
+            color: revealArea.containsMouse ? theme.color.control.hover : "transparent"
+            Image {
+                anchors.centerIn: parent
+                source: "image://phicon/target?color=%23999999"
+                sourceSize: Qt.size(12, 12)
+            }
+            MouseArea {
+                id: revealArea
+                anchors.fill: parent; hoverEnabled: true
+                onClicked: editor.revealResource(root.currentId)
+            }
+        }
+
         Rectangle {
             id: searchButton
-            visible: root.candidatesProvider !== null
+            visible: root.candidatesProvider !== null && !root.readOnly
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 22; radius: 2
             color: searchArea.containsMouse ? theme.color.control.hover : "transparent"

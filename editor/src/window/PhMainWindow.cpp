@@ -1528,6 +1528,21 @@ void PhMainWindow::closeSceneByPath(const QString &assetPath) {
   it->second.dock->closeDockWidget();
 }
 
+void PhMainWindow::revealAsset(const QString &assetPath) {
+  if (!_assetModel || assetPath.isEmpty())
+    return;
+  if (!_assetModel->hasPath(assetPath)) {
+    PH_LOG_WARN("Cannot show '{}': the asset browser has no row for it",
+                assetPath.toStdString());
+    return;
+  }
+  // Both halves of "go to it": the row is selected where it lives, and the
+  // asset is opened the way double-clicking it in the browser would -- which
+  // for a script is its text.
+  _assetModel->revealPath(assetPath);
+  _assetModel->openOrActivatePath(assetPath);
+}
+
 void PhMainWindow::renameSceneByPath(const QString &assetPath,
                                      const QString &newName) {
   auto &engine = PhEngine::getInstance();

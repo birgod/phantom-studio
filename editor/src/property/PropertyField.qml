@@ -500,6 +500,9 @@ RowLayout {
             valueName: prop.valueName ?? "None"
             currentId: prop.value ?? ""
             refTypeName: prop.refTypeName ?? ""
+            // Still a reference field when it cannot be changed: the value has
+            // to stay followable, which a line of text would not be.
+            readOnly: field.pReadonly
             acceptDrops: field.commitRefAsset !== null
             candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
             onCommitId: id => field.commitRef(pName, id)

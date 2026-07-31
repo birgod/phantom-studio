@@ -16,6 +16,39 @@ Rectangle {
     // continuously, making the transition feel like one motion.
     readonly property real zoom: assetModel.viewZoom
     readonly property real treeThreshold: 0.12
+    // An asset shown on request from somewhere else (a component's script
+    // reference, say). The model has already selected it; each view still has
+    // to bring it into sight and put its own cursor on it.
+    Connections {
+        target: assetModel
+        function onAssetRevealed(path, row) {
+            if (assetPanel.gridMode) {
+                if (row >= 0) {
+                    assetGrid.currentIndex = row
+                    assetGrid.positionViewAtIndex(row, GridView.Contain)
+                }
+                assetGrid.forceActiveFocus()
+                return
+            }
+            var index = assetTreeModel.indexForPath(path)
+            if (!index.valid)
+                return
+            // Every folder above it has to be open before the row exists.
+            var ancestors = []
+            for (var p = assetTreeModel.parentOf(index); p.valid;
+                 p = assetTreeModel.parentOf(p))
+                ancestors.unshift(p)
+            for (var i = 0; i < ancestors.length; ++i)
+                assetTree.expand(assetTree.rowAtIndex(ancestors[i]))
+            assetTree.forceLayout()
+            // The panel's own select, not just the selection model: the tree's
+            // highlight is drawn from selectedTreePath, so setting the cursor
+            // alone marks nothing.
+            assetPanel.selectTreeRow(assetTree.rowAtIndex(index))
+            assetTree.forceActiveFocus()
+        }
+    }
+
     readonly property bool gridMode: zoom >= treeThreshold
     readonly property real gridT: gridMode ? (zoom - treeThreshold) / (1.0 - treeThreshold) : 0
     readonly property real treeT: gridMode ? 1.0 : (treeThreshold > 0 ? zoom / treeThreshold : 1.0)

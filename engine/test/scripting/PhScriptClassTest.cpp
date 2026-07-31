@@ -760,3 +760,51 @@ TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
 
   resources->destroy("addable-spinner");
 }
+
+// The way back to the file. A scripted component reports the script class as
+// its type, and the panel lists a type's own properties -- so anything the host
+// declares, this reference included, is invisible from the component unless the
+// class carries it.
+TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("shown-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText(kSpinner);
+  ASSERT_FALSE(server->classesOfScript(script).empty());
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  PhTypeInfo *type = component.getTypeInfo();
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getName(), "Spinner");
+
+  const PhPropertyInfo *reference = type->getProperty("script");
+  ASSERT_NE(reference, nullptr) << "no way back to the asset";
+  // Declared as a reference, which is what makes the panel draw a field that
+  // can be followed rather than a line of text.
+  EXPECT_EQ(reference->getMetadata(PhMeta::RefType).toString(),
+            "PhScriptResource");
+
+  // Read-only on purpose: pointing it elsewhere would change what the
+  // component is, not what one of its fields holds.
+  EXPECT_TRUE(reference->isReadOnly());
+
+  // And it really points at the asset the component is running.
+  const PhVariant value = component.getProperty("script");
+  ASSERT_TRUE(value.isValid());
+  auto referenced =
+      std::static_pointer_cast<PhScriptResource>(value.getObjectRef());
+  ASSERT_NE(referenced, nullptr);
+  EXPECT_EQ(referenced->getId(), script->getId());
+
+  // It survives a reload, which clears the class's own members.
+  ASSERT_TRUE(component.reloadScript());
+  EXPECT_NE(component.getTypeInfo()->getProperty("script"), nullptr);
+
+  resources->destroy("shown-spinner");
+}

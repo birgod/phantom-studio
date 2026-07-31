@@ -36,6 +36,10 @@ public:
   std::vector<const PhAsset *>
   getAssetsInDirectory(const std::string &dirPath) const;
   std::vector<const PhAsset *> allAssets() const;
+
+  // Where the .asset for an id lives. Empty when nothing owns that id -- a
+  // resource built at runtime has no file behind it.
+  std::string pathForId(const std::string &id) const;
   std::vector<std::string> assetPaths() const;
   // Asset paths (the keys used by getByPath) of assets whose reflected type is
   // typeName or derives from it. Used to populate asset pickers.

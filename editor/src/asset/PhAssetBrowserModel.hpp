@@ -127,6 +127,9 @@ public:
   // Sync the grid's current folder to a tree path (folder -> into it, asset ->
   // its folder + select). Called once when the slider crosses into grid mode.
   Q_INVOKABLE void revealPath(const QString &path);
+  // Whether the browser knows this path at all, so a caller can say why
+  // nothing happened instead of failing quietly.
+  Q_INVOKABLE bool hasPath(const QString &path) const;
   Q_INVOKABLE void activateByPath(const QString &assetPath);
   Q_INVOKABLE void openByPath(const QString &assetPath);
   // Tree keyboard/double-click activation for a non-folder: scene -> activate,
@@ -189,6 +192,10 @@ signals:
   // reset, as every AssetNode pointer it holds is now dangling.
   void treeRebuilt();
   void assetSelected(const QString &path);
+  // Something outside the browser asked for this asset to be shown. Selecting
+  // it in the model is not enough: whichever view is up has to put it on screen
+  // and mark it, and the two views keep their own cursors.
+  void assetRevealed(const QString &path, int row);
   void importFailed(const QString &message);
   void sceneAssetActivated(const QString &assetPath);
   // The opened asset's type declares an editor surface ("text", "script", ...).

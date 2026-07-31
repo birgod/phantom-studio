@@ -44,6 +44,9 @@ public:
   virtual ~PhEditorHost() = default;
   virtual QWidget *hostWindow() = 0;
   virtual void realizePanel(const PhPanelDescriptor &desc) = 0;
+  // Show an asset in the asset browser: navigate to its folder and select it.
+  // The host owns that panel; this is how anything else asks.
+  virtual void revealAsset(const QString &assetPath) = 0;
 };
 
 // Editor-side counterpart of PhEngine: the GUI hub, extension registry, and
@@ -153,6 +156,11 @@ public:
   Q_PROPERTY(QString dragKey READ dragKey CONSTANT)
   QString dragKey() const;
   // `filePath` may carry a "#fragment" sub-asset selector; it is split out.
+  // Show the asset behind a resource reference. What a reference field does
+  // when it is asked where its value came from: any of them, not just a
+  // script's, because "which asset is this" is the same question every time.
+  Q_INVOKABLE void revealResource(const QString &resourceId);
+
   Q_INVOKABLE QString makeAssetDrag(const QString &filePath,
                                     const QString &typeName) const;
   Q_INVOKABLE QString makeObjectDrag(const QString &objectId,

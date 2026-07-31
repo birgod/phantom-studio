@@ -9,6 +9,7 @@
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhLog.hpp>
 #include <PhPeripheralServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhSerialServer.hpp>
@@ -235,6 +236,29 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
 
 QWidget *PhEditor::hostWidget() const {
   return _host ? _host->hostWindow() : nullptr;
+}
+
+void PhEditor::revealResource(const QString &resourceId) {
+  if (resourceId.isEmpty())
+    return;
+  if (!_host) {
+    PH_LOG_WARN("Cannot show an asset: no editor window is attached");
+    return;
+  }
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    return;
+
+  // Resources that came from an asset have a path; anything built at runtime
+  // has nowhere to go. Said out loud rather than ignored -- a button that does
+  // nothing and explains nothing is worse than no button.
+  const std::string path = assets->pathForId(resourceId.toStdString());
+  if (path.empty()) {
+    PH_LOG_WARN("Cannot show '{}': it is not backed by an asset file",
+                resourceId.toStdString());
+    return;
+  }
+  _host->revealAsset(QString::fromStdString(path));
 }
 
 void PhEditor::setHost(PhEditorHost *host) {

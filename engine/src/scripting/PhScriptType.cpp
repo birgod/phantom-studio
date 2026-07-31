@@ -152,9 +152,44 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
   type->addConstructor(std::move(ctor));
 }
 
+// Which asset this component's class came from.
+//
+// The panel lists a type's own properties, and a scripted component's type is
+// the script class -- so nothing the host declares (this reference included)
+// was ever reachable from it. Rather than make every component show its whole
+// inheritance, the one thing an author needs from the host is put on the class
+// itself: the way back to the file, first in the list, as Unity shows it.
+void addScriptAssetProperty(PhTypeInfo *type) {
+  PhPropertyInfo info;
+  info.setName("script");
+  info.setType(PhTypeRegistry::getTypeByName("PhScriptResource"));
+  // What makes the panel draw a reference field, and with it the way to reveal
+  // the asset it points at.
+  info.addMetadata(PhMeta::RefType, PhVariant(std::string("PhScriptResource")));
+
+  info.setGetter([](void *object) -> PhVariant {
+    auto *host = phScriptHostOf(object);
+    return host ? PhVariant(host->scriptAsset().shared()) : PhVariant();
+  });
+
+  // No setter, so the field shows and can be followed but not repointed.
+  //
+  // Pointing it elsewhere would change what the component *is*: the type it
+  // reports, the properties it has, and the values already authored against
+  // them. That is not an edit to one field, it is a different component -- so
+  // it is done by removing this one and adding the other, and the reference
+  // stays a statement of fact.
+  type->addProperty(std::move(info));
+}
+
 void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
   type->clearProperties();
   type->clearMethods();
+
+  // Re-added after every clear: a reload replaces the members, and the way back
+  // to the asset is not one of the script's own.
+  addScriptAssetProperty(type);
+
   for (const PhScriptProperty &property : cls.properties) {
     if (!property.type) {
       PH_LOG_WARN(

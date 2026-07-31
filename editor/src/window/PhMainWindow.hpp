@@ -62,6 +62,7 @@ public:
   // PhEditorHost: lets PhEditor realize plugin-contributed views.
   QWidget *hostWindow() override { return this; }
   void realizePanel(const PhPanelDescriptor &desc) override;
+  void revealAsset(const QString &assetPath) override;
 
 protected:
   void showEvent(QShowEvent *event) override;

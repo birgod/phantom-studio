@@ -301,6 +301,11 @@ void PhAssetServer::unloadAsset(const std::string &assetPath) {
   _byPath.erase(it);
 }
 
+std::string PhAssetServer::pathForId(const std::string &id) const {
+  auto it = _idToPath.find(id);
+  return it == _idToPath.end() ? std::string{} : it->second;
+}
+
 const PhAsset *PhAssetServer::getById(const std::string &id) const {
   auto it = _idToPath.find(id);
   if (it == _idToPath.end())
