@@ -18,7 +18,8 @@ bool writeVsCodeSettings(const QString &projectRoot) {
 
   const QDir root(projectRoot);
   const QString dirPath = root.filePath(QStringLiteral(".vscode"));
-  const QString filePath = QDir(dirPath).filePath(QStringLiteral("settings.json"));
+  const QString filePath =
+      QDir(dirPath).filePath(QStringLiteral("settings.json"));
 
   QJsonObject settings;
   QFile file(filePath);
@@ -30,8 +31,7 @@ bool writeVsCodeSettings(const QString &projectRoot) {
 
     if (!existing.trimmed().isEmpty()) {
       QJsonParseError error{};
-      const QJsonDocument document =
-          QJsonDocument::fromJson(existing, &error);
+      const QJsonDocument document = QJsonDocument::fromJson(existing, &error);
       if (error.error != QJsonParseError::NoError || !document.isObject()) {
         // Someone's hand-written file (VS Code tolerates comments in it, which
         // are not JSON). Rewriting it would throw away their settings.
@@ -67,12 +67,29 @@ bool writeVsCodeSettings(const QString &projectRoot) {
 
   // Same reason as in pyrightconfig.json: stubs for a native module.
   QJsonObject overrides =
-      settings.value(QStringLiteral("python.analysis.diagnosticSeverityOverrides"))
+      settings
+          .value(QStringLiteral("python.analysis.diagnosticSeverityOverrides"))
           .toObject();
   overrides[QStringLiteral("reportMissingModuleSource")] =
       QStringLiteral("none");
   settings[QStringLiteral("python.analysis.diagnosticSeverityOverrides")] =
       overrides;
+
+  // Phantom's own bookkeeping, hidden from the file tree. Someone opening the
+  // project in an editor is there for the scripts; the sidecar an asset carries
+  // and the build directory are never opened by hand and only crowd the list.
+  //
+  // Each entry is written only when the file does not mention it, so anyone who
+  // sets one to false keeps it -- unlike our own keys above, this is a matter
+  // of taste rather than of the analyzer working.
+  QJsonObject excluded =
+      settings.value(QStringLiteral("files.exclude")).toObject();
+  for (const QString &pattern :
+       {QStringLiteral("**/*.asset"), QStringLiteral("**/*.res"),
+        QStringLiteral(".phantom")})
+    if (!excluded.contains(pattern))
+      excluded[pattern] = true;
+  settings[QStringLiteral("files.exclude")] = excluded;
 
   if (!root.mkpath(QStringLiteral(".vscode")))
     return false;
@@ -128,7 +145,8 @@ bool writePyrightConfig(const QString &projectRoot) {
 
   if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
     return false;
-  return file.write(QJsonDocument(config).toJson(QJsonDocument::Indented)) != -1;
+  return file.write(QJsonDocument(config).toJson(QJsonDocument::Indented)) !=
+         -1;
 }
 
 bool writeAll(const QString &projectRoot) {

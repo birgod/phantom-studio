@@ -13,6 +13,11 @@ namespace PhScriptToolingConfig {
 // when absent. Merging rather than writing: that file is the user's, and it
 // usually holds settings that have nothing to do with us.
 //
+// Also hides Phantom's own bookkeeping (the .asset / .res sidecars and the
+// .phantom directory) from the file tree, since someone opening the project in
+// an editor is there for the scripts. Those entries are written only when the
+// file does not already mention them, so a choice to show them again sticks.
+//
 // False on a write failure, or when the existing file is not something we can
 // safely merge into (malformed JSON is left untouched rather than replaced).
 bool writeVsCodeSettings(const QString &projectRoot);
