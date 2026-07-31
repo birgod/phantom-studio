@@ -76,7 +76,7 @@ void PhCompareNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCompareNode>("PhCompareNode")
+  PhType<PhCompareNode>("CompareNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

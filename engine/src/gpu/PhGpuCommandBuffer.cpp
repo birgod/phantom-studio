@@ -338,7 +338,7 @@ void *PhGpuCommandBuffer::nativeCommandBuffer() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhGpuCommandBuffer>("PhGpuCommandBuffer")
+  PhType<PhGpuCommandBuffer>("GpuCommandBuffer")
       .module("Gpu")
       .constructor<>()
       .method("isValid", &PhGpuCommandBuffer::isValid)

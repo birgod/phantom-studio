@@ -62,7 +62,7 @@ void PhBoolNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhBoolNode>("PhBoolNode")
+  PhType<PhBoolNode>("BoolNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

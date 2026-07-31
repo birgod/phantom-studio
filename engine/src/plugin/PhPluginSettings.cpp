@@ -20,7 +20,7 @@ int PhLocalPluginSettings::overrideFor(const std::string &id) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhPluginSettings>("PhPluginSettings")
+  PhType<PhPluginSettings>("PluginSettings")
       .module("Plugin")
       .base_class<PhSettings>()
       .constructor<>()
@@ -32,7 +32,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsPage, "PluginsPage.qml")
       .property("disabled", &PhPluginSettings::disabled);
 
-  PhType<PhLocalPluginSettings>("PhLocalPluginSettings")
+  PhType<PhLocalPluginSettings>("LocalPluginSettings")
       .module("Plugin")
       .base_class<PhSettings>()
       .constructor<>()

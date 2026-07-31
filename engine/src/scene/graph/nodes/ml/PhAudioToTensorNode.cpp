@@ -52,7 +52,7 @@ void PhAudioToTensorNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioToTensorNode>("PhAudioToTensorNode")
+  PhType<PhAudioToTensorNode>("AudioToTensorNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

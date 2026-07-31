@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhRectf>("PhRectf")
+  PhType<PhRectf>("Rectf")
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
@@ -18,7 +18,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhRecti>("PhRecti")
+  PhType<PhRecti>("Recti")
       .module("Math")
       .constructor<>()
       .constructor<int, int, int, int>()

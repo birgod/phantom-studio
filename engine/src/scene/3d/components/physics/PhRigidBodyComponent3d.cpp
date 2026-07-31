@@ -286,19 +286,19 @@ void PhRigidBodyComponent3d::setInertiaRotation(const PhQuaternionf &rotation) {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhPhysicsBodyMotion>("PhPhysicsBodyMotion")
+  PhEnum<PhPhysicsBodyMotion>("PhysicsBodyMotion")
       .module("Scene3d")
       .value("Static", PhPhysicsBodyMotion::Static)
       .value("Kinematic", PhPhysicsBodyMotion::Kinematic)
       .value("Dynamic", PhPhysicsBodyMotion::Dynamic);
 
-  PhEnum<PhPhysicsFluidModel>("PhPhysicsFluidModel")
+  PhEnum<PhPhysicsFluidModel>("PhysicsFluidModel")
       .module("Scene3d")
       .value("Disabled", PhPhysicsFluidModel::Disabled)
       .value("Drag", PhPhysicsFluidModel::Drag)
       .value("Aerodynamic", PhPhysicsFluidModel::Aerodynamic);
 
-  PhEnum<PhPhysicsLockFlag>("PhPhysicsLockFlag")
+  PhEnum<PhPhysicsLockFlag>("PhysicsLockFlag")
       .module("Scene3d")
       .value("None", PhPhysicsLockFlag::None)
       .value("PositionX", PhPhysicsLockFlag::PositionX)
@@ -308,7 +308,7 @@ PH_REGISTRATION {
       .value("RotationY", PhPhysicsLockFlag::RotationY)
       .value("RotationZ", PhPhysicsLockFlag::RotationZ);
 
-  PhType<PhRigidBodyComponent3d>("PhRigidBodyComponent3d")
+  PhType<PhRigidBodyComponent3d>("RigidBodyComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

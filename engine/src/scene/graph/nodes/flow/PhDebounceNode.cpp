@@ -71,7 +71,7 @@ void PhDebounceNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhDebounceNode>("PhDebounceNode")
+  PhType<PhDebounceNode>("DebounceNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

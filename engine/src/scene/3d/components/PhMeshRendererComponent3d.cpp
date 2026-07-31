@@ -547,7 +547,7 @@ bool PhMeshRendererComponent3d::getReceiveProjectors() const {
 PH_REGISTRATION {
   // No nodePreset: the "Mesh" preset lives on PhMeshComponent3d, which pulls
   // this renderer in as a companion so a mesh node is drawable by default.
-  PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
+  PhType<PhMeshRendererComponent3d>("MeshRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
@@ -576,7 +576,7 @@ PH_REGISTRATION {
       // inspector. The mesh lives on the sibling PhMeshComponent3d.
       .property("materials", &PhMeshRendererComponent3d::getMaterials,
                 &PhMeshRendererComponent3d::setMaterials)
-      .meta(PhMeta::RefElement, "PhMaterial3dResource");
+      .meta(PhMeta::RefElement, "Material3dResource");
 }
 
 void PhMeshRendererComponent3d::onLoad() {

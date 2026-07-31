@@ -90,7 +90,7 @@ PhAiProvider *PhAiServer::getDefaultProvider() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhAiServer>("PhAiServer")
+  PhType<PhAiServer>("AiServer")
       .module("AI")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

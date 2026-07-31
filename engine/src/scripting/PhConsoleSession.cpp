@@ -234,7 +234,7 @@ PhConsoleSnapshot PhConsoleSession::snapshot() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhConsoleSession>("PhConsoleSession")
+  PhType<PhConsoleSession>("ConsoleSession")
       .module("Scripting")
       .constructor<>()
       .base_class<PhObject>()

@@ -308,7 +308,7 @@ TEST_F(PhScriptNodeTest, ScriptNodeRunsSynchronouslyWithContext) {
   EXPECT_EQ(node.lastOutput(), "context: Script");
   EXPECT_EQ(outputOf(node), "context: Script");
 
-  auto *type = PhTypeRegistry::getTypeByName("PhScriptNode");
+  auto *type = PhTypeRegistry::getTypeByName("ScriptNode");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->getProperty("lastResult"), nullptr);
   EXPECT_NE(type->getMethod("run"), nullptr);
@@ -431,9 +431,9 @@ TEST_F(PhScriptNodeTest, DoneExecTriggersDownstreamNode) {
 TEST_F(PhScriptNodeTest, GraphSceneCreatesNodesAndConnectionsByReflection) {
   PhGraphScene scene;
 
-  auto *tick = dynamic_cast<PhTickNode *>(scene.createNode("PhTickNode"));
+  auto *tick = dynamic_cast<PhTickNode *>(scene.createNode("TickNode"));
   ASSERT_NE(tick, nullptr);
-  auto *script = dynamic_cast<PhScriptNode *>(scene.createNode("PhScriptNode"));
+  auto *script = dynamic_cast<PhScriptNode *>(scene.createNode("ScriptNode"));
   ASSERT_NE(script, nullptr);
   EXPECT_EQ(scene.getNodeCount(), 2u);
   EXPECT_EQ(scene.findNode(tick->getId()), tick);
@@ -450,7 +450,7 @@ TEST_F(PhScriptNodeTest, GraphSceneCreatesNodesAndConnectionsByReflection) {
   EXPECT_EQ(scene.findPort(connection->fromPortId()), tick->findOutput("tick"));
   EXPECT_EQ(scene.connectionsForNode(script).size(), 1u);
 
-  auto *graphSceneType = PhTypeRegistry::getTypeByName("PhGraphScene");
+  auto *graphSceneType = PhTypeRegistry::getTypeByName("GraphScene");
   ASSERT_NE(graphSceneType, nullptr);
   EXPECT_NE(graphSceneType->getProperty("nodes"), nullptr);
   EXPECT_NE(graphSceneType->getProperty("allNodes"), nullptr);
@@ -459,7 +459,7 @@ TEST_F(PhScriptNodeTest, GraphSceneCreatesNodesAndConnectionsByReflection) {
   EXPECT_NE(graphSceneType->getMethod("createNode"), nullptr);
   EXPECT_NE(graphSceneType->getMethod("connectByPortNames"), nullptr);
 
-  auto *connectionType = PhTypeRegistry::getTypeByName("PhGraphConnection");
+  auto *connectionType = PhTypeRegistry::getTypeByName("GraphConnection");
   ASSERT_NE(connectionType, nullptr);
   EXPECT_NE(connectionType->getProperty("fromPort"), nullptr);
   EXPECT_NE(connectionType->getProperty("toPort"), nullptr);
@@ -470,13 +470,13 @@ TEST_F(PhScriptNodeTest, GraphSceneDescribesAvailableNodeTypes) {
   PhGraphScene scene;
 
   const auto names = scene.getNodeTypeNames();
-  EXPECT_NE(std::find(names.begin(), names.end(), "PhGraphNode"), names.end());
-  EXPECT_NE(std::find(names.begin(), names.end(), "PhScriptNode"), names.end());
-  EXPECT_NE(std::find(names.begin(), names.end(), "PhTickNode"), names.end());
+  EXPECT_NE(std::find(names.begin(), names.end(), "GraphNode"), names.end());
+  EXPECT_NE(std::find(names.begin(), names.end(), "ScriptNode"), names.end());
+  EXPECT_NE(std::find(names.begin(), names.end(), "TickNode"), names.end());
 
-  const auto script = scene.describeNodeType("PhScriptNode");
+  const auto script = scene.describeNodeType("ScriptNode");
   ASSERT_FALSE(script.empty());
-  EXPECT_EQ(script.at("typeName").toString(), "PhScriptNode");
+  EXPECT_EQ(script.at("typeName").toString(), "ScriptNode");
   EXPECT_EQ(script.at("category").toString(), "Scripting");
   EXPECT_GT(script.at("inputCount").toInteger(), 0);
   EXPECT_GT(script.at("outputCount").toInteger(), 0);
@@ -498,7 +498,7 @@ TEST_F(PhScriptNodeTest, GraphSceneDescribesAvailableNodeTypes) {
   const auto catalog = scene.getNodeTypeCatalog();
   EXPECT_GE(catalog.size(), names.size());
 
-  auto *type = PhTypeRegistry::getTypeByName("PhGraphScene");
+  auto *type = PhTypeRegistry::getTypeByName("GraphScene");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->getProperty("nodeTypeNames"), nullptr);
   EXPECT_NE(type->getProperty("nodeTypeCatalog"), nullptr);
@@ -539,7 +539,7 @@ TEST_F(PhScriptNodeTest, GraphNodePortsAreEditableThroughReflectionSurface) {
   node.removePort(exec);
   EXPECT_EQ(node.getOutputCount(), 1u);
 
-  auto *type = PhTypeRegistry::getTypeByName("PhGraphNode");
+  auto *type = PhTypeRegistry::getTypeByName("GraphNode");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->getProperty("inputCount"), nullptr);
   EXPECT_NE(type->getProperty("outputCount"), nullptr);
@@ -553,9 +553,9 @@ TEST_F(PhScriptNodeTest, GraphNodePortsAreEditableThroughReflectionSurface) {
 
 TEST_F(PhScriptNodeTest, GraphScenePortValueHelpersDriveDataflow) {
   PhGraphScene scene;
-  auto *source = scene.createNode("PhGraphNode");
+  auto *source = scene.createNode("GraphNode");
   ASSERT_NE(source, nullptr);
-  auto *target = scene.createNode("PhGraphNode");
+  auto *target = scene.createNode("GraphNode");
   ASSERT_NE(target, nullptr);
   ASSERT_NE(source->addDataOutput("payload", "string"), nullptr);
   ASSERT_NE(target->addDataInput("payload", "string"), nullptr);
@@ -584,7 +584,7 @@ TEST_F(PhScriptNodeTest, GraphScenePortValueHelpersDriveDataflow) {
       scene.setInputValueByNodeId("__missing_node__", "payload", "value"));
   EXPECT_FALSE(scene.getOutputValue(source, "missing").isValid());
 
-  auto *type = PhTypeRegistry::getTypeByName("PhGraphScene");
+  auto *type = PhTypeRegistry::getTypeByName("GraphScene");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->getMethod("setOutputValue"), nullptr);
   EXPECT_NE(type->getMethod("getOutputValue"), nullptr);
@@ -596,7 +596,7 @@ TEST_F(PhScriptNodeTest, GraphScenePortValueHelpersDriveDataflow) {
 
 TEST_F(PhScriptNodeTest, GraphSceneProcessUntilIdleCollectsAsyncNodes) {
   PhGraphScene scene;
-  auto *script = dynamic_cast<PhScriptNode *>(scene.createNode("PhScriptNode"));
+  auto *script = dynamic_cast<PhScriptNode *>(scene.createNode("ScriptNode"));
   ASSERT_NE(script, nullptr);
   script->setLanguage(language->getName());
   script->setScript("value");
@@ -609,17 +609,17 @@ TEST_F(PhScriptNodeTest, GraphSceneProcessUntilIdleCollectsAsyncNodes) {
   EXPECT_EQ(script->lastValue().toInteger(), 123);
   EXPECT_EQ(scene.getOutputValue(script, "value").toInteger(), 123);
 
-  auto *type = PhTypeRegistry::getTypeByName("PhGraphScene");
+  auto *type = PhTypeRegistry::getTypeByName("GraphScene");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->getMethod("processUntilIdle"), nullptr);
 }
 
 TEST_F(PhScriptNodeTest, SceneLifecycleReflectionSurfaceIsAvailable) {
   PhGraphScene scene;
-  auto *script = scene.createNode("PhScriptNode");
+  auto *script = scene.createNode("ScriptNode");
   ASSERT_NE(script, nullptr);
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene");
+  auto *sceneType = PhTypeRegistry::getTypeByName("Scene");
   ASSERT_NE(sceneType, nullptr);
   EXPECT_NE(sceneType->getInnerEnum("SceneType"), nullptr);
   EXPECT_NE(sceneType->getInnerEnum("SceneState"), nullptr);
@@ -641,7 +641,7 @@ TEST_F(PhScriptNodeTest, SceneLifecycleReflectionSurfaceIsAvailable) {
   EXPECT_NE(sceneType->getMethod("collectObjects"), nullptr);
   EXPECT_NE(sceneType->getMethod("findObjectById"), nullptr);
 
-  auto *graphType = PhTypeRegistry::getTypeByName("PhGraphScene");
+  auto *graphType = PhTypeRegistry::getTypeByName("GraphScene");
   ASSERT_NE(graphType, nullptr);
   EXPECT_NE(graphType->getMethod("processNode"), nullptr);
 
@@ -661,9 +661,9 @@ TEST_F(PhScriptNodeTest, SceneLifecycleReflectionSurfaceIsAvailable) {
 
 TEST_F(PhScriptNodeTest, GraphSceneArchiveHelpersRoundTripDynamicGraph) {
   PhGraphScene scene;
-  auto *source = scene.createNode("PhGraphNode");
+  auto *source = scene.createNode("GraphNode");
   ASSERT_NE(source, nullptr);
-  auto *target = scene.createNode("PhGraphNode");
+  auto *target = scene.createNode("GraphNode");
   ASSERT_NE(target, nullptr);
   source->setName("Source");
   target->setName("Target");
@@ -673,7 +673,7 @@ TEST_F(PhScriptNodeTest, GraphSceneArchiveHelpersRoundTripDynamicGraph) {
             nullptr);
 
   const std::string text = scene.dumpArchive("json");
-  EXPECT_NE(text.find("PhGraphNode"), std::string::npos);
+  EXPECT_NE(text.find("GraphNode"), std::string::npos);
   EXPECT_NE(text.find("payload"), std::string::npos);
 
   PhGraphScene loaded;
@@ -722,7 +722,7 @@ TEST_F(PhScriptNodeTest, ScriptResourceRoundTripsThroughGraphArchive) {
 }
 
 TEST(PhScriptNode, RegistersForGraphCatalog) {
-  auto *type = PhTypeRegistry::getTypeByName("PhScriptNode");
+  auto *type = PhTypeRegistry::getTypeByName("ScriptNode");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->getConstructorCount(), 0u);
 
@@ -748,7 +748,7 @@ TEST(PhScriptNode, RegistersForGraphCatalog) {
   EXPECT_EQ(valueOutput->getName(), "value");
   EXPECT_EQ(node.findPortByName("value"), valueOutput);
 
-  auto *graphNodeType = PhTypeRegistry::getTypeByName("PhGraphNode");
+  auto *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
   ASSERT_NE(graphNodeType, nullptr);
   EXPECT_NE(graphNodeType->getProperty("inputs"), nullptr);
   EXPECT_NE(graphNodeType->getProperty("outputs"), nullptr);
@@ -756,7 +756,7 @@ TEST(PhScriptNode, RegistersForGraphCatalog) {
   EXPECT_NE(graphNodeType->getMethod("findInput"), nullptr);
   EXPECT_NE(graphNodeType->getMethod("findOutput"), nullptr);
 
-  auto *portType = PhTypeRegistry::getTypeByName("PhGraphPort");
+  auto *portType = PhTypeRegistry::getTypeByName("GraphPort");
   ASSERT_NE(portType, nullptr);
   EXPECT_NE(portType->getProperty("node"), nullptr);
   EXPECT_NE(portType->getProperty("value"), nullptr);

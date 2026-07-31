@@ -11,7 +11,7 @@ namespace {
 
 PhAnimationComponent2d *addPlayer(PhNode2d *node) {
   return static_cast<PhAnimationComponent2d *>(
-      node->createComponent("PhAnimationComponent2d"));
+      node->createComponent("AnimationComponent2d"));
 }
 
 } // namespace
@@ -30,7 +30,7 @@ TEST(PhAnimationPlayer2dTest, DrivesVec2PositionAndScalarOpacity) {
 
   PhAnimationClip clip;
   // position (PhVector2f): x 0->100, y stays 0.
-  auto &pos = clip.track("position", "PhVector2f");
+  auto &pos = clip.track("position", "Vector2f");
   pos.ensureChannels(2);
   pos.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
   pos.channel(0).insertKey({1.0, 100.0, PhKeyInterp::Linear});

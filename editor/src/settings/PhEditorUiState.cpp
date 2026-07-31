@@ -38,7 +38,7 @@ void phFlushUiState() {
 
 PH_REGISTRATION {
   // Hidden wholesale: this is state the panels own, not choices to browse.
-  PhType<PhEditorUiState>("PhEditorUiState")
+  PhType<PhEditorUiState>("EditorUiState")
       .module("Editor")
       .base_class<PhSettings>()
       .constructor<>()

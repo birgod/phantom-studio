@@ -27,7 +27,7 @@ void PhPCLPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPCLPlugin>("PhPCLPlugin").module("PCL")
+  PhType<PhPCLPlugin>("PCLPlugin").module("PCL")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

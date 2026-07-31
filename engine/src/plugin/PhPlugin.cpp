@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhPlugin>("PhPlugin")
+  PhType<PhPlugin>("Plugin")
       .module("Plugin")
       .method("initialize", &PhPlugin::initialize)
       .method("finalize", &PhPlugin::finalize);

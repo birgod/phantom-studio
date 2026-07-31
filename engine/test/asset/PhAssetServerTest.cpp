@@ -338,7 +338,7 @@ TEST(PhAssetImporterTest, ReimportRejectsInternalAssets) {
   as.initialize();
 
   const fs::path assetFile = p.assets / "clip.asset";
-  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string()));
+  ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string()));
   ASSERT_NE(as.getByPath(assetFile.string()), nullptr);
   EXPECT_TRUE(as.getByPath(assetFile.string())->importer.empty());
   EXPECT_FALSE(as.reimport(assetFile.string()));
@@ -388,7 +388,7 @@ struct MountedPlugin {
     // not imported through the project.
     PhAsset asset;
     asset.id = "sample-asset-id";
-    asset.typeName = "PhResource";
+    asset.typeName = "Resource";
     asset.mode = PhAssetMode::Copy;
     asset.source = "shape.xml";
     assetFile = assets / "shape.asset";
@@ -431,7 +431,7 @@ TEST(PhPluginAssetTest, EveryMutatingCallIsRefused) {
   EXPECT_FALSE(as.renameAsset(assetFile, "renamed"));
   EXPECT_FALSE(as.reimport(assetFile));
   EXPECT_FALSE(
-      as.createAsset("PhResource", (plugin.assets / "new.asset").string()));
+      as.createAsset("Resource", (plugin.assets / "new.asset").string()));
   EXPECT_FALSE(as.createFolder(dir, "new-folder"));
   EXPECT_FALSE(as.deleteFolder(dir));
   EXPECT_FALSE(as.renameFolder(dir, "renamed"));
@@ -488,7 +488,7 @@ TEST(PhAssetServerTest, RenameScriptAssetRenamesItsSourceFile) {
   as.initialize();
 
   const fs::path assetFile = p.assets / "Spinner.asset";
-  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string(), ".py"));
   ASSERT_TRUE(fs::exists(p.assets / "Spinner.py"));
 
   ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
@@ -521,7 +521,7 @@ TEST(PhAssetServerTest, RenameScriptAssetInANonAsciiProjectPath) {
   as.initialize();
 
   const fs::path assetFile = assets / "Spinner.asset";
-  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string(), ".py"));
   ASSERT_TRUE(fs::exists(assets / "Spinner.py"));
 
   ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
@@ -544,7 +544,7 @@ TEST(PhAssetServerTest, RenameUpdatesTheOpenResourcesSourcePath) {
   as.initialize();
 
   const fs::path assetFile = p.assets / "Spinner.asset";
-  ASSERT_TRUE(as.createAsset("PhScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string(), ".py"));
 
   auto opened = std::dynamic_pointer_cast<PhTextResource>(
       as.openAsset(assetFile.string()));

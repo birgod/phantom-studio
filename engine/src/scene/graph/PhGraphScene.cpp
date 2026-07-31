@@ -32,7 +32,7 @@ void forEachContainer(PhGraphContainer &container,
 
 std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   if (!type || !base || type->isAbstract() || !type->isDerivedFrom(base) ||
       type->getConstructorCount() == 0)
     return nullptr;
@@ -71,7 +71,7 @@ PhArchive::Format archiveFormatForName(const std::string &name) {
 }
 
 bool isConstructibleGraphNodeType(PhTypeInfo *type) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
          type->getConstructorCount() > 0;
 }
@@ -544,7 +544,7 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphScene>("PhGraphScene")
+  PhType<PhGraphScene>("GraphScene")
       .module("Graph")
       .constructor<>()
       .base_class<PhScene>()

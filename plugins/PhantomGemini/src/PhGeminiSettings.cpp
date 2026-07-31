@@ -2,7 +2,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhGeminiSettings>("PhGeminiSettings")
+  PhType<PhGeminiSettings>("GeminiSettings")
       .module("Gemini")
       .base_class<PhSettings>()
       .constructor<>()

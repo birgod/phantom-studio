@@ -43,7 +43,7 @@ void PhImageToTextureNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageToTextureNode>("PhImageToTextureNode")
+  PhType<PhImageToTextureNode>("ImageToTextureNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

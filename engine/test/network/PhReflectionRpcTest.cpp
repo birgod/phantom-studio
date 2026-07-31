@@ -368,8 +368,8 @@ TEST_F(RpcFixture, Describe) {
   for (const auto &signal : res.result["allSignals"]) {
     if (signal["name"] == "propertyChanged") {
       hasPropertyChanged = true;
-      EXPECT_EQ(signal["declaringType"], "PhObject");
-      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+      EXPECT_EQ(signal["declaringType"], "Object");
+      EXPECT_EQ(signal["eventType"], "PropertyChangeEvent");
     }
   }
   EXPECT_TRUE(hasAdd);
@@ -426,7 +426,7 @@ TEST_F(RpcFixture, DescribeObject) {
   for (const auto &signal : res.result["signals"]) {
     if (signal["name"] == "propertyChanged") {
       hasPropertyChanged = true;
-      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+      EXPECT_EQ(signal["eventType"], "PropertyChangeEvent");
     }
   }
   EXPECT_TRUE(hasSum);

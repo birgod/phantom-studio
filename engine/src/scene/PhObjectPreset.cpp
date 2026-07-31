@@ -9,7 +9,7 @@ std::mutex g_mutex;
 std::vector<PhObjectPreset> g_registered;
 
 const char *componentBaseFor(PhSceneKind kind) {
-  return kind == PhSceneKind::Scene2d ? "PhComponent2d" : "PhComponent3d";
+  return kind == PhSceneKind::Scene2d ? "Component2d" : "Component3d";
 }
 
 // Components tagged type_meta("nodePreset") become "create a node carrying
@@ -36,7 +36,7 @@ void appendComponentPresets(PhSceneKind kind,
 
 // Every constructible graph node type is creatable; "category" groups them.
 void appendGraphPresets(std::vector<PhObjectPreset> &out) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   if (!base)
     return;
 

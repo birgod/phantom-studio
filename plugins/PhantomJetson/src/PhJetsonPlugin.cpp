@@ -30,7 +30,7 @@ void PhJetsonPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhJetsonPlugin>("PhJetsonPlugin").module("Jetson")
+  PhType<PhJetsonPlugin>("JetsonPlugin").module("Jetson")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

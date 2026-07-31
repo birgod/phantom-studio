@@ -29,23 +29,23 @@ TEST(PhComponentRulesTest, ShapeProvidersExcludeEachOther) {
   node.addComponent(std::make_shared<PhWarpComponent2d>());
   ASSERT_EQ(node.getComponentCount(), 1u);
 
-  EXPECT_EQ(node.componentConflict("PhVectorShapeComponent2d"),
-            "PhWarpComponent2d");
+  EXPECT_EQ(node.componentConflict("VectorShapeComponent2d"),
+            "WarpComponent2d");
   node.addComponent(std::make_shared<PhVectorShapeComponent2d>());
   EXPECT_EQ(node.getComponentCount(), 1u);
   EXPECT_NE(node.getComponent<PhWarpComponent2d>(), nullptr);
   EXPECT_EQ(node.getComponent<PhVectorShapeComponent2d>(), nullptr);
 
   // Text is a shape provider too, so it is refused for the same reason.
-  EXPECT_EQ(node.componentConflict("PhTextComponent2d"), "PhWarpComponent2d");
+  EXPECT_EQ(node.componentConflict("TextComponent2d"), "WarpComponent2d");
 }
 
 TEST(PhComponentRulesTest, TextureProvidersExcludeEachOther) {
   PhNode2d node("Node");
   node.addComponent(std::make_shared<PhSpriteComponent2d>());
 
-  EXPECT_EQ(node.componentConflict("PhMediaPlayerComponent2d"),
-            "PhSpriteComponent2d");
+  EXPECT_EQ(node.componentConflict("MediaPlayerComponent2d"),
+            "SpriteComponent2d");
   node.addComponent(std::make_shared<PhMediaPlayerComponent2d>());
   EXPECT_EQ(node.getComponentCount(), 1u);
 }
@@ -67,8 +67,8 @@ TEST(PhComponentRulesTest, UniqueRejectsASecondOfTheSameType) {
   PhNode3d node("Node");
   node.addComponent(std::make_shared<PhCameraComponent3d>());
 
-  EXPECT_EQ(node.componentConflict("PhCameraComponent3d"),
-            "PhCameraComponent3d");
+  EXPECT_EQ(node.componentConflict("CameraComponent3d"),
+            "CameraComponent3d");
   node.addComponent(std::make_shared<PhCameraComponent3d>());
   EXPECT_EQ(node.getComponentCount(), 1u);
 }
@@ -78,7 +78,7 @@ TEST(PhComponentRulesTest, UnconstrainedComponentsStack) {
   node.addComponent(std::make_shared<PhProjectorComponent3d>());
   node.addComponent(std::make_shared<PhProjectorComponent3d>());
 
-  EXPECT_TRUE(node.componentConflict("PhProjectorComponent3d").empty());
+  EXPECT_TRUE(node.componentConflict("ProjectorComponent3d").empty());
   EXPECT_EQ(node.getComponentCount(), 2u);
 }
 
@@ -88,8 +88,8 @@ TEST(PhComponentRulesTest, UnconstrainedComponentsStack) {
 TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
   for (const auto &[provider, editor] :
        std::vector<std::pair<std::string, std::string>>{
-           {"PhWarpComponent2d", "PhWarpEditComponent2d"},
-           {"PhVectorShapeComponent2d", "PhVectorShapeEditComponent2d"}}) {
+           {"WarpComponent2d", "WarpEditComponent2d"},
+           {"VectorShapeComponent2d", "VectorShapeEditComponent2d"}}) {
     auto *providerType = PhTypeRegistry::getTypeByName(provider);
     ASSERT_NE(providerType, nullptr) << provider;
     EXPECT_EQ(phEditComponentFor(providerType), editor);
@@ -104,7 +104,7 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
 
   // A provider with no viewport editing declares none.
   EXPECT_TRUE(
-      phEditComponentFor(PhTypeRegistry::getTypeByName("PhSpriteComponent2d"))
+      phEditComponentFor(PhTypeRegistry::getTypeByName("SpriteComponent2d"))
           .empty());
   EXPECT_TRUE(phEditComponentFor(nullptr).empty());
 }
@@ -113,13 +113,13 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
 // never show up as something the user adds by hand.
 TEST(PhComponentRulesTest, EditorOverlaysAreNotUserAddable) {
   for (const char *name :
-       {"PhWarpEditComponent2d", "PhVectorShapeEditComponent2d"}) {
+       {"WarpEditComponent2d", "VectorShapeEditComponent2d"}) {
     auto *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_GT(type->getConstructorCount(), 0u) << name;
     EXPECT_TRUE(type->metaBool(PhMeta::EditorOnly)) << name;
   }
-  EXPECT_FALSE(PhTypeRegistry::getTypeByName("PhWarpComponent2d")
+  EXPECT_FALSE(PhTypeRegistry::getTypeByName("WarpComponent2d")
                    ->metaBool(PhMeta::EditorOnly));
 }
 
@@ -131,7 +131,7 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
 
   auto editor = std::dynamic_pointer_cast<PhShapeEditComponent2d>(
       phCreateComponentInstance<PhComponent2d>(phEditComponentFor(
-          PhTypeRegistry::getTypeByName("PhWarpComponent2d"))));
+          PhTypeRegistry::getTypeByName("WarpComponent2d"))));
   ASSERT_NE(editor, nullptr);
   node.addComponent(editor);
 
@@ -140,7 +140,7 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
 }
 
 TEST(PhComponentRulesTest, RolesComeFromTheProviderConstants) {
-  auto *vectorShape = PhTypeRegistry::getTypeByName("PhVectorShapeComponent2d");
+  auto *vectorShape = PhTypeRegistry::getTypeByName("VectorShapeComponent2d");
   ASSERT_NE(vectorShape, nullptr);
 
   // A component filling several roles declares them all, and conflicts on any.
@@ -152,7 +152,7 @@ TEST(PhComponentRulesTest, RolesComeFromTheProviderConstants) {
 
   // An unconstrained type declares none.
   EXPECT_TRUE(
-      phComponentRoles(PhTypeRegistry::getTypeByName("PhRendererComponent2d"))
+      phComponentRoles(PhTypeRegistry::getTypeByName("RendererComponent2d"))
           .empty());
   EXPECT_TRUE(phComponentRoles(nullptr).empty());
 }

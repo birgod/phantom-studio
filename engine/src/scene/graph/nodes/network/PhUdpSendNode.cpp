@@ -117,7 +117,7 @@ void PhUdpSendNode::publishResult() {
 }
 
 PH_REGISTRATION {
-  PhType<PhUdpSendNode>("PhUdpSendNode")
+  PhType<PhUdpSendNode>("UdpSendNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

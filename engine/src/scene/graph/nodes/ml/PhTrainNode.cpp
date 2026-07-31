@@ -190,7 +190,7 @@ void PhTrainNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTrainNode>("PhTrainNode")
+  PhType<PhTrainNode>("TrainNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

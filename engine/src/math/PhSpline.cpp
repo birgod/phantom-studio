@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhEnum<PhSplineInterpolation>("PhSplineInterpolation")
+  PhEnum<PhSplineInterpolation>("SplineInterpolation")
       .module("Math")
       .value("Linear", PhSplineInterpolation::Linear)
       .value("Bezier", PhSplineInterpolation::Bezier)
@@ -11,7 +11,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhSplineKnot2f>("PhSplineKnot2f")
+  PhType<PhSplineKnot2f>("SplineKnot2f")
       .module("Math")
       .constructor<>()
       .property(
@@ -26,7 +26,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhSplineKnot3f>("PhSplineKnot3f")
+  PhType<PhSplineKnot3f>("SplineKnot3f")
       .module("Math")
       .constructor<>()
       .property(
@@ -41,7 +41,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhSpline2f>("PhSpline2f")
+  PhType<PhSpline2f>("Spline2f")
       .module("Math")
       .constructor<>()
       .property(
@@ -52,7 +52,7 @@ PH_REGISTRATION {
           [](PhSpline2f &s, int v) {
             s.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "SplineInterpolation")
       .property(
           "closed", [](const PhSpline2f &s) { return s.closed(); },
           [](PhSpline2f &s, bool v) { s.setClosed(v); })
@@ -60,7 +60,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhSpline3f>("PhSpline3f")
+  PhType<PhSpline3f>("Spline3f")
       .module("Math")
       .constructor<>()
       .property(
@@ -71,7 +71,7 @@ PH_REGISTRATION {
           [](PhSpline3f &s, int v) {
             s.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "SplineInterpolation")
       .property(
           "closed", [](const PhSpline3f &s) { return s.closed(); },
           [](PhSpline3f &s, bool v) { s.setClosed(v); })

@@ -111,7 +111,7 @@ TEST(PhNetworkServerUdp, MultiSubscriberSamePort) {
 }
 
 TEST(PhUdpReceiveNode, PortPropertyIsInteger) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhUdpReceiveNode");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("UdpReceiveNode");
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->getProperty("port");
   ASSERT_NE(prop, nullptr);

@@ -63,7 +63,7 @@ void PhOnceNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhOnceNode>("PhOnceNode")
+  PhType<PhOnceNode>("OnceNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

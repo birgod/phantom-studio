@@ -7,13 +7,13 @@
 // codec deriving from them. They are abstract: no constructor is declared, so
 // discovery skips the bases themselves.
 PH_REGISTRATION {
-  PhType<PhImageCodecInterface>("PhImageCodecInterface")
+  PhType<PhImageCodecInterface>("ImageCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Image decode/encode codec");
   PhType<Ph3dCodecInterface>("Ph3dCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "3D model decode codec");
-  PhType<PhPointCloudCodecInterface>("PhPointCloudCodecInterface")
+  PhType<PhPointCloudCodecInterface>("PointCloudCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Point cloud decode/encode codec");
 }

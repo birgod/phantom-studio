@@ -875,7 +875,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   EXPECT_EQ(directory.findObject("missing"), nullptr);
   EXPECT_EQ(entry->name, "DirectoryNode");
   EXPECT_EQ(entry->objectKind, PhSceneObjectKind::Node3d);
-  EXPECT_EQ(entry->typeName, "PhNode3d");
+  EXPECT_EQ(entry->typeName, "Node3d");
   EXPECT_EQ(entry->parentId, scene.getRootNode()->getId());
   EXPECT_EQ(entry->siblingIndex, 0);
   EXPECT_FALSE(entry->active);
@@ -1015,9 +1015,9 @@ TEST(PhObjectPresetRegistryTest, EnumeratesTaggedComponentTypes) {
   const PhObjectPreset *camera = nullptr;
   const PhObjectPreset *projector = nullptr;
   for (const auto &preset : presets) {
-    if (preset.id == "PhCameraComponent3d")
+    if (preset.id == "CameraComponent3d")
       camera = &preset;
-    else if (preset.id == "PhProjectorComponent3d")
+    else if (preset.id == "ProjectorComponent3d")
       projector = &preset;
   }
 
@@ -1037,7 +1037,7 @@ TEST(PhObjectPresetRegistryTest, UntaggedComponentsAreExcluded) {
 
 TEST(PhObjectPresetRegistryTest, CreatesComponentInstanceByTypeName) {
   auto component =
-      phCreateComponentInstance<PhComponent3d>("PhCameraComponent3d");
+      phCreateComponentInstance<PhComponent3d>("CameraComponent3d");
   ASSERT_NE(component, nullptr);
   EXPECT_NE(dynamic_cast<PhCameraComponent3d *>(component.get()), nullptr);
 }
@@ -1148,14 +1148,14 @@ TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
   // A mesh component declares the renderer as a companion, so creating it
   // yields a drawable node with both components (Unity
   // MeshFilter/MeshRenderer).
-  auto *mesh = node->createComponent("PhMeshComponent3d");
+  auto *mesh = node->createComponent("MeshComponent3d");
   ASSERT_NE(mesh, nullptr);
   EXPECT_NE(node->getComponent<PhMeshComponent3d>(), nullptr);
   EXPECT_NE(node->getComponent<PhMeshRendererComponent3d>(), nullptr);
   EXPECT_EQ(node->getComponentCount(), 2u);
 
   // Companions already present are not duplicated.
-  node->createComponent("PhMeshComponent3d");
+  node->createComponent("MeshComponent3d");
   EXPECT_EQ(node->getComponents<PhMeshRendererComponent3d>().size(), 1u);
 }
 
@@ -1414,24 +1414,24 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
   EXPECT_EQ(node->getParent(), scene.getRootNode());
 
   auto *component = dynamic_cast<PhLightComponent3d *>(
-      node->createComponent("PhLightComponent3d"));
+      node->createComponent("LightComponent3d"));
   ASSERT_NE(component, nullptr);
-  EXPECT_EQ(node->findComponent("PhLightComponent3d"), component);
+  EXPECT_EQ(node->findComponent("LightComponent3d"), component);
   EXPECT_EQ(scene.findObjectById(node->getId()), node);
   EXPECT_EQ(scene.findObjectById(component->getId()), component);
 
-  auto *preset = scene.createNodeWithComponent("PhLightComponent3d", "Lamp");
+  auto *preset = scene.createNodeWithComponent("LightComponent3d", "Lamp");
   ASSERT_NE(preset, nullptr);
   EXPECT_EQ(preset->getName(), "Lamp");
-  EXPECT_NE(preset->findComponent("PhLightComponent3d"), nullptr);
+  EXPECT_NE(preset->findComponent("LightComponent3d"), nullptr);
 
   auto *configured = scene.createNodeWithComponentProperties(
-      "PhLightComponent3d", {{"intensity", 2.5f}, {"castShadows", true}},
+      "LightComponent3d", {{"intensity", 2.5f}, {"castShadows", true}},
       "Configured");
   ASSERT_NE(configured, nullptr);
   EXPECT_EQ(configured->getName(), "Configured");
   auto *configuredComponent = dynamic_cast<PhLightComponent3d *>(
-      configured->findComponent("PhLightComponent3d"));
+      configured->findComponent("LightComponent3d"));
   ASSERT_NE(configuredComponent, nullptr);
   EXPECT_FLOAT_EQ(configuredComponent->getIntensity(), 2.5f);
   EXPECT_TRUE(configuredComponent->getCastShadows());
@@ -1439,16 +1439,16 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
   // An unknown property fails the whole creation rather than leaving a
   // half-configured node behind.
   EXPECT_EQ(scene.createNodeWithComponentProperties(
-                "PhLightComponent3d", {{"__missing_property__", true}}, "Bad"),
+                "LightComponent3d", {{"__missing_property__", true}}, "Bad"),
             nullptr);
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene3d");
+  auto *sceneType = PhTypeRegistry::getTypeByName("Scene3d");
   ASSERT_NE(sceneType, nullptr);
   EXPECT_NE(sceneType->getMethod("createNode"), nullptr);
   EXPECT_NE(sceneType->getMethod("createNodeWithComponent"), nullptr);
   EXPECT_NE(sceneType->getMethod("createNodeWithComponentProperties"), nullptr);
 
-  auto *nodeType = PhTypeRegistry::getTypeByName("PhNode3d");
+  auto *nodeType = PhTypeRegistry::getTypeByName("Node3d");
   ASSERT_NE(nodeType, nullptr);
   EXPECT_NE(nodeType->getMethod("createChild"), nullptr);
   EXPECT_NE(nodeType->getMethod("createComponent"), nullptr);
@@ -1458,12 +1458,12 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
 TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   PhScene3d scene;
   const auto names = scene.getComponentTypeNames();
-  EXPECT_NE(std::find(names.begin(), names.end(), "PhLightComponent3d"),
+  EXPECT_NE(std::find(names.begin(), names.end(), "LightComponent3d"),
             names.end());
   EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
 
-  const auto described = scene.describeComponentType("PhLightComponent3d");
-  EXPECT_EQ(described.at("typeName").toString(), "PhLightComponent3d");
+  const auto described = scene.describeComponentType("LightComponent3d");
+  EXPECT_EQ(described.at("typeName").toString(), "LightComponent3d");
   EXPECT_EQ(described.at("displayName").toString(), "Light");
   EXPECT_EQ(described.at("category").toString(), "Rendering");
   EXPECT_TRUE(described.at("constructible").toBool());
@@ -1474,7 +1474,7 @@ TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
   EXPECT_FALSE(scene.getComponentTypeCatalog().empty());
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene3d");
+  auto *sceneType = PhTypeRegistry::getTypeByName("Scene3d");
   ASSERT_NE(sceneType, nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);

@@ -30,9 +30,9 @@ PhAssetTypeDesc build(const std::string &typeName) {
     return desc;
 
   desc.reflected = true;
-  desc.isResource = PhTypeChain::derivesFrom(typeName, "PhResource");
-  desc.isScene = PhTypeChain::derivesFrom(typeName, "PhScene");
-  desc.isContainer = PhTypeChain::derivesFrom(typeName, "PhResourceContainer");
+  desc.isResource = PhTypeChain::derivesFrom(typeName, "Resource");
+  desc.isScene = PhTypeChain::derivesFrom(typeName, "Scene");
+  desc.isContainer = PhTypeChain::derivesFrom(typeName, "ResourceContainer");
 
   desc.kind = PhTypeChain::metadataString(type, PhMeta::AssetKind, typeName);
   desc.group = PhTypeChain::metadataString(type, PhMeta::Category);

@@ -63,7 +63,7 @@ void PhMathNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMathNode>("PhMathNode")
+  PhType<PhMathNode>("MathNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -228,7 +228,7 @@ uint16_t PhMcpServer::httpPort() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhMcpServer>("PhMcpServer")
+  PhType<PhMcpServer>("McpServer")
       .module("AI")
       .base_class<PhSubsystem>()
       .method("setServerInfo", &PhMcpServer::setServerInfo)

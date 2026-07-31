@@ -428,7 +428,7 @@ TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
 TEST(PhAssetTest, ReflectionRoundtrip) {
   PhAsset src;
   src.id = "abc123";
-  src.typeName = "PhImageTextureResource";
+  src.typeName = "ImageTextureResource";
   src.mode = PhAssetMode::Reference;
   src.source = "assets://tex.png";
   src.originalName = "tex.png";
@@ -442,7 +442,7 @@ TEST(PhAssetTest, ReflectionRoundtrip) {
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.id, "abc123");
-  EXPECT_EQ(dst.typeName, "PhImageTextureResource");
+  EXPECT_EQ(dst.typeName, "ImageTextureResource");
   EXPECT_EQ(dst.mode, PhAssetMode::Reference);
   EXPECT_EQ(dst.source, "assets://tex.png");
   EXPECT_EQ(dst.originalName, "tex.png");
@@ -460,7 +460,9 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
   const fs::path assetPath = dir / "legacy.asset";
   PhAsset asset;
   asset.id = "legacy-id";
-  asset.typeName = "PhImageTexture";
+  // The legacy short form, which the loader completes with the Resource
+  // suffix. Unprefixed now, like every reflected name.
+  asset.typeName = "ImageTexture";
   asset.mode = PhAssetMode::Reference;
   asset.source = "assets://legacy.png";
   asset.originalName = "legacy.png";
@@ -470,7 +472,7 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
   ASSERT_TRUE(server.loadAsset(assetPath.string()));
   const PhAsset *loaded = server.getByPath(assetPath.string());
   ASSERT_NE(loaded, nullptr);
-  EXPECT_EQ(loaded->typeName, "PhImageTextureResource");
+  EXPECT_EQ(loaded->typeName, "ImageTextureResource");
 
   fs::remove_all(dir);
 }
@@ -478,16 +480,16 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
 // Extension -> resource type is derived from type_meta("extensions"), not a
 // hardcoded table.
 TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
-  EXPECT_EQ(PhAssetServer::typeForExtension("png"), "PhImageTextureResource");
-  EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "PhImageTextureResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("png"), "ImageTextureResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "ImageTextureResource");
   EXPECT_EQ(PhAssetServer::typeForExtension("glb"),
-            "PhSceneContainer3dResource");
+            "SceneContainer3dResource");
   EXPECT_EQ(PhAssetServer::typeForExtension("obj"),
-            "PhSceneContainer3dResource");
+            "SceneContainer3dResource");
   // An unknown extension has no reflected type; the file still imports.
   EXPECT_TRUE(PhAssetServer::typeForExtension("xyz").empty());
   // A leading dot is tolerated so callers can pass path.extension() directly.
-  EXPECT_EQ(PhAssetServer::typeForExtension(".PNG"), "PhImageTextureResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension(".PNG"), "ImageTextureResource");
 }
 
 // A container publishes its subresources into the ResourceServer under stable

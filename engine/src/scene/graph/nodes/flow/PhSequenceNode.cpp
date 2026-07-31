@@ -28,7 +28,7 @@ void PhSequenceNode::process() {
 void PhSequenceNode::onStart() { _impl->pulseCount = 0; }
 
 PH_REGISTRATION {
-  PhType<PhSequenceNode>("PhSequenceNode")
+  PhType<PhSequenceNode>("SequenceNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

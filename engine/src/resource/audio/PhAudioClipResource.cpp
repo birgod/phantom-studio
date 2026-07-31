@@ -81,7 +81,7 @@ int PhAudioClipResource::sampleRate() const {
 double PhAudioClipResource::duration() const { return _impl->clip->duration(); }
 
 PH_REGISTRATION {
-  PhType<PhAudioClipResource>("PhAudioClipResource")
+  PhType<PhAudioClipResource>("AudioClipResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()

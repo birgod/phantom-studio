@@ -166,7 +166,7 @@ void PhGridRendererComponent3d::onStop() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGridRendererComponent3d>("PhGridRendererComponent3d")
+  PhType<PhGridRendererComponent3d>("GridRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

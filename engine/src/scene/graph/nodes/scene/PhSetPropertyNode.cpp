@@ -133,7 +133,7 @@ void PhSetPropertyNode::publishResult() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSetPropertyNode>("PhSetPropertyNode")
+  PhType<PhSetPropertyNode>("SetPropertyNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

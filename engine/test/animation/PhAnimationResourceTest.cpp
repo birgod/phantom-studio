@@ -15,7 +15,7 @@ namespace {
 // position.x moves 0 -> target over 1 second.
 PhAnimationClip makeXClip(double target) {
   PhAnimationClip clip;
-  auto &t = clip.track("position", "PhVector3f");
+  auto &t = clip.track("position", "Vector3f");
   t.ensureChannels(3);
   t.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
   t.channel(0).insertKey({1.0, target, PhKeyInterp::Linear});
@@ -47,7 +47,7 @@ TEST(PhAnimationResourceTest, SharedClipDrivesComponent) {
   target->setId("cube");
   auto *host = scene.createNode("Anim");
   auto *player = static_cast<PhAnimationComponent3d *>(
-      host->createComponent("PhAnimationComponent3d"));
+      host->createComponent("AnimationComponent3d"));
 
   auto res = makeClipResource(100.0);
   player->setClipResource(PhSharedRef<PhAnimationClipResource>(res));
@@ -64,7 +64,7 @@ TEST(PhAnimationResourceTest, ResourceOverridesEmbeddedClip) {
   target->setId("cube");
   auto *host = scene.createNode("Anim");
   auto *player = static_cast<PhAnimationComponent3d *>(
-      host->createComponent("PhAnimationComponent3d"));
+      host->createComponent("AnimationComponent3d"));
 
   player->setClip(makeXClip(10.0)); // embedded
   auto res = makeClipResource(100.0);

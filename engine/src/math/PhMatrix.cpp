@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhMatrix2f>("PhMatrix2f")
+  PhType<PhMatrix2f>("Matrix2f")
       .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix2f &m) { return m.rows(); })
@@ -15,7 +15,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhMatrix3f>("PhMatrix3f")
+  PhType<PhMatrix3f>("Matrix3f")
       .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix3f &m) { return m.rows(); })
@@ -28,7 +28,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhMatrix4f>("PhMatrix4f")
+  PhType<PhMatrix4f>("Matrix4f")
       .module("Math")
       .constructor<>()
       .readonly_property("rows", [](const PhMatrix4f &m) { return m.rows(); })

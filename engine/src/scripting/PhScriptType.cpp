@@ -162,10 +162,10 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
 void addScriptAssetProperty(PhTypeInfo *type) {
   PhPropertyInfo info;
   info.setName("script");
-  info.setType(PhTypeRegistry::getTypeByName("PhScriptResource"));
+  info.setType(PhTypeRegistry::getTypeByName("ScriptResource"));
   // What makes the panel draw a reference field, and with it the way to reveal
   // the asset it points at.
-  info.addMetadata(PhMeta::RefType, PhVariant(std::string("PhScriptResource")));
+  info.addMetadata(PhMeta::RefType, PhVariant(std::string("ScriptResource")));
 
   info.setGetter([](void *object) -> PhVariant {
     auto *host = phScriptHostOf(object);
@@ -211,9 +211,9 @@ namespace {
 // a host that knows how to drive that kind of object.
 const std::vector<std::pair<std::string, std::string>> &hostMap() {
   static const std::vector<std::pair<std::string, std::string>> map = {
-      {"PhComponent3d", "PhScriptComponent3d"},
-      {"PhComponent2d", "PhScriptComponent2d"},
-      {"PhGraphNode", "PhScriptGraphNode"},
+      {"Component3d", "ScriptComponent3d"},
+      {"Component2d", "ScriptComponent2d"},
+      {"GraphNode", "ScriptGraphNode"},
   };
   return map;
 }

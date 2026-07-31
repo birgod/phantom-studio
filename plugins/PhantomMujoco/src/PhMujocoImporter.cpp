@@ -964,7 +964,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoContainer3dResource>("PhMujocoContainer3dResource")
+  PhType<PhMujocoContainer3dResource>("MujocoContainer3dResource")
       .module("Mujoco")
       .constructor<>()
       .base_class<PhSceneContainer3dResource>()

@@ -61,7 +61,7 @@ protected:
     EXPECT_TRUE(image->save(PhFilePath::toUtf8(source).c_str()));
     PhAsset asset;
     asset.id = "thumbnail-test-asset";
-    asset.typeName = "PhImageTextureResource";
+    asset.typeName = "ImageTextureResource";
     asset.mode = PhAssetMode::Copy;
     asset.source = PhFilePath::toUtf8(source);
     return asset;
@@ -147,7 +147,7 @@ TEST_F(PhPreviewTest, SweepCacheRemovesOrphans) {
 
 TEST_F(PhPreviewTest, RejectsUnsupportedTypes) {
   PhAsset asset = makeImageAsset(32, 32);
-  asset.typeName = "PhCollisionShapeResource"; // no provider handles this
+  asset.typeName = "CollisionShapeResource"; // no provider handles this
   EXPECT_FALSE(_server.supports(asset));
   EXPECT_TRUE(_server.requestThumbnail(asset, 128).empty());
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
@@ -213,7 +213,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
 
   PhAsset asset;
   asset.id = "thumbnail-3d-test-asset";
-  asset.typeName = "PhSceneContainer3dResource";
+  asset.typeName = "SceneContainer3dResource";
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(objPath);
 
@@ -267,7 +267,7 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
 
   PhAsset owner;
   owner.id = "thumbnail-sub-test-asset";
-  owner.typeName = "PhSceneContainer3dResource";
+  owner.typeName = "SceneContainer3dResource";
   owner.mode = PhAssetMode::Copy;
   owner.source = PhFilePath::toUtf8(objPath);
   const fs::path assetPath = dir / "cube.asset";
@@ -286,7 +286,7 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
 
   PhAsset subAsset;
   subAsset.id = owner.id + "#mesh:" + container->getMeshes().front().id;
-  subAsset.typeName = "PhMesh3dResource";
+  subAsset.typeName = "Mesh3dResource";
   subAsset.mode = owner.mode;
   subAsset.source = owner.source;
   ASSERT_TRUE(server->supports(subAsset));
@@ -339,7 +339,7 @@ TEST(PhPreviewScene, RendersSavedScene) {
 
   PhAsset asset;
   asset.id = "thumbnail-scene-test-asset";
-  asset.typeName = "PhScene3d";
+  asset.typeName = "Scene3d";
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
@@ -388,7 +388,7 @@ TEST(PhPreviewScene2d, RendersSavedScene) {
 
   PhAsset asset;
   asset.id = "thumbnail-scene2d-test-asset";
-  asset.typeName = "PhScene2d";
+  asset.typeName = "Scene2d";
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
@@ -475,7 +475,7 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
 
   PhAsset asset;
   asset.id = "asset-tool-test";
-  asset.typeName = "PhImageTextureResource";
+  asset.typeName = "ImageTextureResource";
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(pngPath);
   asset.originalName = "tex";
@@ -602,16 +602,16 @@ TEST_F(PhPreviewTest, BuiltInSurfaces) {
     a.typeName = typeName;
     return _server.previewSurfaceFor(a);
   };
-  EXPECT_EQ(surfaceOf("PhImageTextureResource"), "image");
-  EXPECT_EQ(surfaceOf("PhMediaSourceResource"), "video");
-  EXPECT_EQ(surfaceOf("PhAudioClipResource"), "audio");
-  EXPECT_EQ(surfaceOf("PhFontResource"), "font");
-  EXPECT_EQ(surfaceOf("PhMaterial3dResource"), "material");
-  EXPECT_EQ(surfaceOf("PhSceneContainer3dResource"), "scene3d");
-  EXPECT_EQ(surfaceOf("PhVideoTextureResource"), "texture");
+  EXPECT_EQ(surfaceOf("ImageTextureResource"), "image");
+  EXPECT_EQ(surfaceOf("MediaSourceResource"), "video");
+  EXPECT_EQ(surfaceOf("AudioClipResource"), "audio");
+  EXPECT_EQ(surfaceOf("FontResource"), "font");
+  EXPECT_EQ(surfaceOf("Material3dResource"), "material");
+  EXPECT_EQ(surfaceOf("SceneContainer3dResource"), "scene3d");
+  EXPECT_EQ(surfaceOf("VideoTextureResource"), "texture");
   // Types with no provider still get their declared surface from metadata.
-  EXPECT_EQ(surfaceOf("PhWebCamResource"), "webcam");
-  EXPECT_EQ(surfaceOf("PhMesh3dResource"), "mesh");
+  EXPECT_EQ(surfaceOf("WebCamResource"), "webcam");
+  EXPECT_EQ(surfaceOf("Mesh3dResource"), "mesh");
 }
 
 // Bumping a provider's version makes previously cached images unreachable, so a

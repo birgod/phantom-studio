@@ -123,7 +123,7 @@ void PhSceneObject::onLateUpdate(double) {}
 void PhSceneObject::setStarted(bool started) { _impl->started = started; }
 
 PH_REGISTRATION {
-  PhType<PhSceneObject>("PhSceneObject")
+  PhType<PhSceneObject>("SceneObject")
       .module("Scene")
       .constructor<>()
       .base_class<PhObject>()
@@ -140,7 +140,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhComponentFlag>("PhComponentFlag")
+  PhEnum<PhComponentFlag>("ComponentFlag")
       .module("Scene")
       .flags()
       .value("EditorOnly", PhComponentFlag::EditorOnly);

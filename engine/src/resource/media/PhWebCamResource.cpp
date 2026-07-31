@@ -53,7 +53,7 @@ void PhWebCamResource::onEnable() { _impl->webcam.open(); }
 void PhWebCamResource::onDisable() { _impl->webcam.close(); }
 
 PH_REGISTRATION {
-  PhType<PhWebCamResource>("PhWebCamResource")
+  PhType<PhWebCamResource>("WebCamResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()

@@ -34,7 +34,7 @@ public:
                            double time) const;
 };
 
-// Global registry keyed by reflected type name ("float", "PhVector3f", ...).
+// Global registry keyed by reflected type name ("float", "Vector3f", ...).
 class PH_API PhAnimationAdapterRegistry {
 public:
   static void registerAdapter(const std::string &typeName,

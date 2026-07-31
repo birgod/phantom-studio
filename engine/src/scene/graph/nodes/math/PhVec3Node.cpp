@@ -27,7 +27,7 @@ void PhVec3Node::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhVec3Node>("PhVec3Node")
+  PhType<PhVec3Node>("Vec3Node")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

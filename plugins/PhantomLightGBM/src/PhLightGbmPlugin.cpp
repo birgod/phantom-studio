@@ -30,7 +30,7 @@ void PhLightGbmPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLightGbmPlugin>("PhLightGbmPlugin").module("LightGBM")
+  PhType<PhLightGbmPlugin>("LightGbmPlugin").module("LightGBM")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

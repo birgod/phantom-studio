@@ -40,7 +40,20 @@ private:
   static void initializeModule();
   // Route print() / stderr into the engine log.
   static void installOutputStreams();
+
+public:
+  // Show whatever a script printed without finishing the line. A call
+  // returning is the end of what it had to say, so a trailing print(end="")
+  // is not left waiting for a newline that may never come.
+  static void flushOutput();
+
+private:
   static void bindEnum(PhEnumInfo *enumInfo, pybind11::module_ &m);
+  // An enum goes where its type does, and is aliased at the root under the
+  // same rule as a type: reachable without naming a module, unless that would
+  // shadow one.
+  static void placeEnum(PhEnumInfo *enumInfo, pybind11::module_ &target,
+                        pybind11::module_ &root);
   static pybind11::object bindType(PhTypeInfo *typeInfo, pybind11::module_ &m,
                                    std::unordered_set<PhTypeInfo *> &processed);
 };

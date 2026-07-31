@@ -590,7 +590,7 @@ const std::vector<PhSignalInfo> &PhTypeInfo::getSignals() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhCreateResult>("PhCreateResult")
+  PhType<PhCreateResult>("CreateResult")
       .module("Reflection")
       .constructor<>()
       .property("success", &PhCreateResult::success)

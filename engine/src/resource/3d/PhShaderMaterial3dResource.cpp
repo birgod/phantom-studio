@@ -201,13 +201,13 @@ void PhShaderMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
 }
 
 PH_REGISTRATION {
-  PhType<PhShaderMaterial3dResource>("PhShaderMaterial3dResource")
+  PhType<PhShaderMaterial3dResource>("ShaderMaterial3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()
       .property("textures", &PhShaderMaterial3dResource::getTextures,
                 &PhShaderMaterial3dResource::setTextures)
-      .meta(PhMeta::RefElement, "PhTextureResource")
+      .meta(PhMeta::RefElement, "TextureResource")
       .property("textureOrder", &PhShaderMaterial3dResource::getTextureOrder,
                 &PhShaderMaterial3dResource::setTextureOrder);
 }

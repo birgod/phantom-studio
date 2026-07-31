@@ -73,7 +73,7 @@ void PhMujocoSettingsResource::setTimestep(double timestep) {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoSettingsResource>("PhMujocoSettingsResource")
+  PhType<PhMujocoSettingsResource>("MujocoSettingsResource")
       .module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()

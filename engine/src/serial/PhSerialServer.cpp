@@ -140,7 +140,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhSerialServer>("PhSerialServer")
+  PhType<PhSerialServer>("SerialServer")
       .module("Serial")
       .base_class<PhSubsystem>()
       .method("send", &PhSerialServer::send)

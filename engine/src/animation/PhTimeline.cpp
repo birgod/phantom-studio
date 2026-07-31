@@ -66,7 +66,7 @@ std::vector<PhTimeline::Sample> PhTimeline::sampleAll(double time) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhTimelineClip>("PhTimelineClip")
+  PhType<PhTimelineClip>("TimelineClip")
       .module("Animation")
       .constructor<>()
       .property(
@@ -87,7 +87,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhTimelineTrack>("PhTimelineTrack")
+  PhType<PhTimelineTrack>("TimelineTrack")
       .module("Animation")
       .constructor<>()
       .begin_enum<PhTimelineTrackKind>("PhTimelineTrackKind")
@@ -115,7 +115,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhTimeline>("PhTimeline")
+  PhType<PhTimeline>("Timeline")
       .module("Animation")
       .constructor<>()
       .property("tracks", &PhTimeline::getTracks, &PhTimeline::setTracks)
@@ -126,5 +126,5 @@ PH_REGISTRATION {
           [](PhTimeline &t, int v) {
             t.setFrameRate(static_cast<PhFrameRate>(v));
           })
-      .meta(PhMeta::Enum, "PhFrameRate");
+      .meta(PhMeta::Enum, "FrameRate");
 }

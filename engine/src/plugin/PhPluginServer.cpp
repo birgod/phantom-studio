@@ -829,7 +829,7 @@ PhPluginServer::typesOf(const std::string &pluginId) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhPluginServer>("PhPluginServer")
+  PhType<PhPluginServer>("PluginServer")
       .module("Plugin")
       .constructor<>()
       .base_class<PhSubsystem>()

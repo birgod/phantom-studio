@@ -410,7 +410,7 @@ void PhSettingsServer::removeChangedCallback(size_t id) {
 }
 
 PH_REGISTRATION {
-  PhType<PhSettingsServer>("PhSettingsServer")
+  PhType<PhSettingsServer>("SettingsServer")
       .module("Settings")
       .base_class<PhSubsystem>()
       .method("discoverSections", &PhSettingsServer::discoverSections)

@@ -376,7 +376,7 @@ size_t PhResourceServer::getCacheSize() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhResourceServer>("PhResourceServer")
+  PhType<PhResourceServer>("ResourceServer")
       .module("Resource")
       .constructor<>()
       .base_class<PhSubsystem>()

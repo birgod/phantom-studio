@@ -76,7 +76,7 @@ void PhImageToBase64Node::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageToBase64Node>("PhImageToBase64Node")
+  PhType<PhImageToBase64Node>("ImageToBase64Node")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

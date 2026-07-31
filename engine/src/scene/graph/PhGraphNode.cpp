@@ -200,7 +200,7 @@ void PhGraphNode::process() {}
 bool PhGraphNode::needsGraphTick() const { return false; }
 
 PH_REGISTRATION {
-  PhType<PhGraphNode>("PhGraphNode")
+  PhType<PhGraphNode>("GraphNode")
       .module("Graph")
       .constructor<>()
       .constructor<const std::string &>()

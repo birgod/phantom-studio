@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhVector2f>("PhVector2f")
+  PhType<PhVector2f>("Vector2f")
       .module("Math")
       .constructor<>()
       .constructor<float, float>()
@@ -22,7 +22,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhVector3f>("PhVector3f")
+  PhType<PhVector3f>("Vector3f")
       .module("Math")
       .constructor<>()
       .constructor<float, float, float>()
@@ -46,7 +46,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhVector4f>("PhVector4f")
+  PhType<PhVector4f>("Vector4f")
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
@@ -73,7 +73,7 @@ PH_REGISTRATION {
 // Integer vectors carry only data (used e.g. for grid sizes), so they expose
 // their components but none of the floating-point geometry methods.
 PH_REGISTRATION {
-  PhType<PhVector2i>("PhVector2i")
+  PhType<PhVector2i>("Vector2i")
       .module("Math")
       .constructor<>()
       .constructor<int, int>()
@@ -86,7 +86,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhVector3i>("PhVector3i")
+  PhType<PhVector3i>("Vector3i")
       .module("Math")
       .constructor<>()
       .constructor<int, int, int>()
@@ -102,7 +102,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhVector4i>("PhVector4i")
+  PhType<PhVector4i>("Vector4i")
       .module("Math")
       .constructor<>()
       .constructor<int, int, int, int>()

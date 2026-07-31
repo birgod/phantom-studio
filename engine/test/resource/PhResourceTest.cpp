@@ -4,6 +4,7 @@
 #include <PhAudioClipResource.hpp>
 #include <PhAudioPlayer.hpp>
 #include <PhCommandServer.hpp>
+#include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
@@ -14,7 +15,6 @@
 #include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
-#include <PhEngine.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingLanguage.hpp>
@@ -808,7 +808,7 @@ TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
   PhResourceServer server;
   server.initialize();
 
-  auto resource = server.create("PhTextResource", "typed-text");
+  auto resource = server.create("TextResource", "typed-text");
 
   auto text = std::dynamic_pointer_cast<PhTextResource>(resource);
   ASSERT_TRUE(text);
@@ -818,7 +818,7 @@ TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
   EXPECT_EQ(server.getById("typed-text"), text);
 
   EXPECT_EQ(server.create("__MissingResourceType", "missing"), nullptr);
-  EXPECT_EQ(server.create("PhObject", "not-resource"), nullptr);
+  EXPECT_EQ(server.create("Object", "not-resource"), nullptr);
 
   server.finalize();
 }
@@ -827,7 +827,7 @@ TEST(PhResourceServerTest, CreateAsyncByTypeNameEventuallyCreatesResource) {
   PhResourceServer server;
   server.initialize();
 
-  auto resource = server.createAsync("PhTextResource", "typed-text-async");
+  auto resource = server.createAsync("TextResource", "typed-text-async");
   ASSERT_TRUE(resource);
 
   server.waitAll();
@@ -1188,14 +1188,14 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAndPersisted) {
   ASSERT_TRUE(resourceServer.initialize());
 
   const auto types = assetServer.availableAssetTypes();
-  EXPECT_NE(std::find(types.begin(), types.end(), "PhScriptResource"),
+  EXPECT_NE(std::find(types.begin(), types.end(), "ScriptResource"),
             types.end());
 
-  ASSERT_TRUE(assetServer.createAsset("PhScriptResource",
-                                      PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(
+      assetServer.createAsset("ScriptResource", PhFilePath::toUtf8(assetPath)));
   const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
-  EXPECT_EQ(asset->typeName, "PhScriptResource");
+  EXPECT_EQ(asset->typeName, "ScriptResource");
 
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhScriptResource>(
@@ -1240,14 +1240,13 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
   ASSERT_TRUE(resourceServer.initialize());
 
   const auto types = assetServer.availableAssetTypes();
-  EXPECT_NE(std::find(types.begin(), types.end(), "PhTextResource"),
-            types.end());
+  EXPECT_NE(std::find(types.begin(), types.end(), "TextResource"), types.end());
 
   ASSERT_TRUE(
-      assetServer.createAsset("PhTextResource", PhFilePath::toUtf8(assetPath)));
+      assetServer.createAsset("TextResource", PhFilePath::toUtf8(assetPath)));
   const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
-  EXPECT_EQ(asset->typeName, "PhTextResource");
+  EXPECT_EQ(asset->typeName, "TextResource");
 
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhTextResource>(
@@ -1294,8 +1293,8 @@ TEST(PhAssetServerTest, NewScriptAssetIsBackedByARealFile) {
   ASSERT_TRUE(assetServer.initialize());
   ASSERT_TRUE(resourceServer.initialize());
 
-  ASSERT_TRUE(assetServer.createAsset("PhScriptResource",
-                                      PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(
+      assetServer.createAsset("ScriptResource", PhFilePath::toUtf8(assetPath)));
 
   const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
@@ -1322,4 +1321,40 @@ TEST(PhAssetServerTest, NewScriptAssetIsBackedByARealFile) {
   assetServer.finalize();
   PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
+}
+
+// A text asset whose file is gone loads as empty and says so. Deleting a script
+// from disk, or opening a project where one was removed, must not be fatal: the
+// paths that ask a resource to load are not the ones that could do anything
+// about a missing file, so throwing there ends the process.
+TEST(PhTextResourceTest, AMissingSourceFileLoadsEmptyInsteadOfThrowing) {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "PhTextResource_missing";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path script = dir / "Gone.py";
+
+  {
+    std::ofstream out(script);
+    out << "speed = 1.0\n";
+  }
+
+  PhScriptResource resource;
+  ASSERT_TRUE(resource.loadSource(PhFilePath::toUtf8(script)));
+  EXPECT_FALSE(resource.text().empty());
+
+  // The file goes away behind its back, which is what deleting an asset does,
+  // and something asks it to load again -- the path that used to abort.
+  fs::remove(script);
+  EXPECT_NO_THROW(resource.loadSource(PhFilePath::toUtf8(script)));
+  EXPECT_TRUE(resource.text().empty());
+  // It still knows what it is, so putting the file back is all it takes.
+  EXPECT_NE(resource.sourcePath().find("Gone.py"), std::string::npos);
+
+  // And loading one that never existed is equally survivable.
+  PhScriptResource never;
+  EXPECT_NO_THROW(never.loadSource(PhFilePath::toUtf8(dir / "NeverThere.py")));
+  EXPECT_TRUE(never.text().empty());
+
+  fs::remove_all(dir);
 }

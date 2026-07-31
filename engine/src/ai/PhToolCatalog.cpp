@@ -785,7 +785,7 @@ PhSettingsServer *settingsServer() {
   return server;
 }
 
-// A section by reflected type name, e.g. "PhGpuSettings".
+// A section by reflected type name, e.g. "GpuSettings".
 PhTypeInfo *settingsSection(const PhToolCatalog::Json &args) {
   const std::string name = args.value("section", std::string{});
   if (name.empty())

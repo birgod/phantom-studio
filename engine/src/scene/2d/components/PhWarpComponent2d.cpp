@@ -92,16 +92,16 @@ void PhWarpComponent2d::onLoad() { _impl->warp.ensureConsistent(); }
 void PhWarpComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
-  PhType<PhWarpComponent2d>("PhWarpComponent2d")
+  PhType<PhWarpComponent2d>("WarpComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Warp")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhShapeProvider2d::Role))
-      .type_meta(PhMeta::EditComponent, "PhWarpEditComponent2d")
+      .type_meta(PhMeta::EditComponent, "WarpEditComponent2d")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpComponent2d::getWarpMode,

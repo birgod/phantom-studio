@@ -37,7 +37,7 @@ struct PH_API PhScriptClass {
   std::string name;
   // Module that defines it, so a reload knows which classes to replace.
   std::string moduleId;
-  // Native type it derives from ("PhComponent3d", "PhGraphNode", ...). Must be
+  // Native type it derives from ("Component3d", "GraphNode", ...). Must be
   // a registered type, and one of the roots the engine allows scripts to
   // extend.
   std::string baseTypeName;

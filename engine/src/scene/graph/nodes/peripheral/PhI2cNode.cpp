@@ -112,7 +112,7 @@ void PhI2cNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhI2cNode>("PhI2cNode")
+  PhType<PhI2cNode>("I2cNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

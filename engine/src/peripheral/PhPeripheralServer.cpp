@@ -281,7 +281,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhPeripheralServer>("PhPeripheralServer")
+  PhType<PhPeripheralServer>("PeripheralServer")
       .module("Peripheral")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

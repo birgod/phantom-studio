@@ -110,13 +110,13 @@ RowLayout {
                 return codeEditor
             return stringEditor
         case "stringOptions": return optionsEditor
-        case "PhColor": return colorEditor
-        case "PhVector2f": return vec2Editor
-        case "PhVector3f": return vec3Editor
-        case "PhVector4f": return vec4Editor
-        case "PhVector2i": return vec2iEditor
-        case "PhVector3i": return vec3iEditor
-        case "PhVector4i": return vec4iEditor
+        case "Color": return colorEditor
+        case "Vector2f": return vec2Editor
+        case "Vector3f": return vec3Editor
+        case "Vector4f": return vec4Editor
+        case "Vector2i": return vec2iEditor
+        case "Vector3i": return vec3iEditor
+        case "Vector4i": return vec4iEditor
         }
         return null
     }
@@ -128,16 +128,16 @@ RowLayout {
         case "enum": return enumNameFor(v)
         case "int": return (v ?? 0).toString()
         case "float": case "double": return Number(v ?? 0).toFixed(pDecimals)
-        case "PhVector2f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ")"
-        case "PhVector3f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
+        case "Vector2f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ")"
+        case "Vector3f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
                                       + (v?.z ?? 0).toFixed(3) + ")"
-        case "PhVector4f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
+        case "Vector4f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
                                       + (v?.z ?? 0).toFixed(3) + ", " + (v?.w ?? 0).toFixed(3) + ")"
-        case "PhVector2i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ")"
-        case "PhVector3i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", " + (v?.z ?? 0) + ")"
-        case "PhVector4i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", "
+        case "Vector2i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ")"
+        case "Vector3i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", " + (v?.z ?? 0) + ")"
+        case "Vector4i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", "
                                       + (v?.z ?? 0) + ", " + (v?.w ?? 0) + ")"
-        case "PhColor": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
+        case "Color": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
                                    + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
         case "ref": return prop.valueName ?? "None"
         case "list": return "(" + (prop.value ?? []).length + ")"

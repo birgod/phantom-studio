@@ -1,5 +1,3 @@
-using Phantom.Core;
-
 namespace Phantom.Scene3d;
 
 /// <summary>
@@ -8,12 +6,12 @@ namespace Phantom.Scene3d;
 /// Named for the engine module it belongs to, so a script says where it comes
 /// from: `using Phantom.Scene3d;`.
 /// </summary>
-public class PhComponent3d : PhObject
+public class Component3d : Phantom.Core.PhObject
 {
     /// <summary>The node this component is attached to.</summary>
-    public PhObject? Node =>
+    public Phantom.Core.PhObject? Node =>
         this["node"] is IntPtr handle && handle != IntPtr.Zero
-            ? new PhObject(handle)
+            ? new Phantom.Core.PhObject(handle)
             : null;
 
     // Lifecycle. Overriding is optional -- the host only calls what exists.

@@ -50,7 +50,7 @@ void PhMicrophoneNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMicrophoneNode>("PhMicrophoneNode")
+  PhType<PhMicrophoneNode>("MicrophoneNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

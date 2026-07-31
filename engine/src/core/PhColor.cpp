@@ -205,7 +205,7 @@ const PhColor PhColor::Orange(1.0f, 0.5f, 0.0f, 1.0f);
 const PhColor PhColor::Purple(0.5f, 0.0f, 0.5f, 1.0f);
 
 PH_REGISTRATION {
-  PhType<PhColor>("PhColor")
+  PhType<PhColor>("Color")
       .module("Core")
       .constructor<>()
       .constructor<float, float, float>()

@@ -205,7 +205,7 @@ void PhLightComponent3d::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhLightComponent3d>("PhLightComponent3d")
+  PhType<PhLightComponent3d>("LightComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

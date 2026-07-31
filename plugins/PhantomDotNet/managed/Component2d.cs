@@ -1,13 +1,11 @@
-using Phantom.Core;
-
 namespace Phantom.Scene2d;
 
 /// <summary>Base for a script that becomes a 2D component.</summary>
-public class PhComponent2d : PhObject
+public class Component2d : Phantom.Core.PhObject
 {
-    public PhObject? Node =>
+    public Phantom.Core.PhObject? Node =>
         this["node"] is IntPtr handle && handle != IntPtr.Zero
-            ? new PhObject(handle)
+            ? new Phantom.Core.PhObject(handle)
             : null;
 
     public virtual void OnStart() { }

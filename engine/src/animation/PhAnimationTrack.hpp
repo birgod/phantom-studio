@@ -21,7 +21,7 @@ public:
   const std::string &path() const { return _path; }
   void setPath(std::string path) { _path = std::move(path); }
 
-  // Reflected type name of the target property ("float", "PhVector3f", ...).
+  // Reflected type name of the target property ("float", "Vector3f", ...).
   const std::string &typeName() const { return _typeName; }
   void setTypeName(std::string typeName) { _typeName = std::move(typeName); }
 

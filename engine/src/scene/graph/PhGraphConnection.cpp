@@ -59,7 +59,7 @@ bool PhGraphConnection::isValid() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphConnection>("PhGraphConnection")
+  PhType<PhGraphConnection>("GraphConnection")
       .module("Graph")
       .constructor<>()
       .base_class<PhObject>()

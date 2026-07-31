@@ -41,7 +41,7 @@ PhVariant PhAnimationTrack::sample(double time) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhAnimationTrack>("PhAnimationTrack")
+  PhType<PhAnimationTrack>("AnimationTrack")
       .module("Animation")
       .constructor<>()
       .property("path", &PhAnimationTrack::path, &PhAnimationTrack::setPath)

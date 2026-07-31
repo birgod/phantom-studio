@@ -408,7 +408,7 @@ void PhImage::clear() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImage>("PhImage")
+  PhType<PhImage>("Image")
       .module("Core")
       .constructor<>()
       .constructor<int, int, PhImage::Format>()

@@ -440,7 +440,7 @@ std::string PhEngine::getProjectRoot() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhEngine>("PhEngine")
+  PhType<PhEngine>("Engine")
       .module("Core")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)

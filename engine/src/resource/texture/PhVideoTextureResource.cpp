@@ -125,7 +125,7 @@ void PhVideoTextureResource::onDisable() {
 }
 
 PH_REGISTRATION {
-  PhType<PhVideoTextureResource>("PhVideoTextureResource")
+  PhType<PhVideoTextureResource>("VideoTextureResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()

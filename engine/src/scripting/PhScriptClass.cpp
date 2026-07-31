@@ -14,20 +14,20 @@ bool PhScriptClass::hasMethod(const std::string &name) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptProperty>("PhScriptProperty")
+  PhType<PhScriptProperty>("ScriptProperty")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptProperty::name)
       .property("defaultValue", &PhScriptProperty::defaultValue)
       .property("readOnly", &PhScriptProperty::readOnly);
 
-  PhType<PhScriptMethod>("PhScriptMethod")
+  PhType<PhScriptMethod>("ScriptMethod")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptMethod::name)
       .property("parameterCount", &PhScriptMethod::parameterCount);
 
-  PhType<PhScriptClass>("PhScriptClass")
+  PhType<PhScriptClass>("ScriptClass")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptClass::name)

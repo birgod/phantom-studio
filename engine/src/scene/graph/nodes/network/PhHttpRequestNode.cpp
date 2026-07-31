@@ -143,7 +143,7 @@ void PhHttpRequestNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhHttpRequestNode>("PhHttpRequestNode")
+  PhType<PhHttpRequestNode>("HttpRequestNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

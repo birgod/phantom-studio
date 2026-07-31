@@ -17,93 +17,93 @@ TEST(PhAssetTypeDescTest, UnknownTypeIsNotReflected) {
 }
 
 TEST(PhAssetTypeDescTest, KindsMatchTheDeclaredMetadata) {
-  EXPECT_EQ(PhAssetTypes::describe("PhTextureResource").kind, "texture");
-  EXPECT_EQ(PhAssetTypes::describe("PhFontResource").kind, "font");
-  EXPECT_EQ(PhAssetTypes::describe("PhMaterial3dResource").kind, "material");
-  EXPECT_EQ(PhAssetTypes::describe("PhMediaSourceResource").kind, "media");
-  EXPECT_EQ(PhAssetTypes::describe("PhWebCamResource").kind, "media");
-  EXPECT_EQ(PhAssetTypes::describe("PhScriptResource").kind, "script");
-  EXPECT_EQ(PhAssetTypes::describe("PhMesh3dResource").kind, "mesh3d");
-  EXPECT_EQ(PhAssetTypes::describe("PhSceneContainer3dResource").kind,
+  EXPECT_EQ(PhAssetTypes::describe("TextureResource").kind, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("FontResource").kind, "font");
+  EXPECT_EQ(PhAssetTypes::describe("Material3dResource").kind, "material");
+  EXPECT_EQ(PhAssetTypes::describe("MediaSourceResource").kind, "media");
+  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").kind, "media");
+  EXPECT_EQ(PhAssetTypes::describe("ScriptResource").kind, "script");
+  EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").kind, "mesh3d");
+  EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").kind,
             "scene3d");
 }
 
 TEST(PhAssetTypeDescTest, KindIsInheritedFromTheNearestDeclaringBase) {
   // Both texture subclasses inherit the kind declared on PhTextureResource.
-  EXPECT_EQ(PhAssetTypes::describe("PhImageTextureResource").kind, "texture");
-  EXPECT_EQ(PhAssetTypes::describe("PhVideoTextureResource").kind, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").kind, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("VideoTextureResource").kind, "texture");
   // Scenes all report the kind declared on PhScene.
-  EXPECT_EQ(PhAssetTypes::describe("PhScene3d").kind, "scene");
-  EXPECT_EQ(PhAssetTypes::describe("PhScene2d").kind, "scene");
-  EXPECT_EQ(PhAssetTypes::describe("PhGraphScene").kind, "scene");
+  EXPECT_EQ(PhAssetTypes::describe("Scene3d").kind, "scene");
+  EXPECT_EQ(PhAssetTypes::describe("Scene2d").kind, "scene");
+  EXPECT_EQ(PhAssetTypes::describe("GraphScene").kind, "scene");
 }
 
 TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   // PhImageTextureResource overrides the surface its base declares.
-  EXPECT_EQ(PhAssetTypes::describe("PhTextureResource").preview, "texture");
-  EXPECT_EQ(PhAssetTypes::describe("PhImageTextureResource").preview, "image");
-  EXPECT_EQ(PhAssetTypes::describe("PhVideoTextureResource").preview,
+  EXPECT_EQ(PhAssetTypes::describe("TextureResource").preview, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").preview, "image");
+  EXPECT_EQ(PhAssetTypes::describe("VideoTextureResource").preview,
             "texture");
-  EXPECT_EQ(PhAssetTypes::describe("PhMediaSourceResource").preview, "video");
-  EXPECT_EQ(PhAssetTypes::describe("PhWebCamResource").preview, "webcam");
-  EXPECT_EQ(PhAssetTypes::describe("PhAudioClipResource").preview, "audio");
-  EXPECT_EQ(PhAssetTypes::describe("PhMesh3dResource").preview, "mesh");
-  EXPECT_EQ(PhAssetTypes::describe("PhSceneContainer3dResource").preview,
+  EXPECT_EQ(PhAssetTypes::describe("MediaSourceResource").preview, "video");
+  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "webcam");
+  EXPECT_EQ(PhAssetTypes::describe("AudioClipResource").preview, "audio");
+  EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").preview, "mesh");
+  EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").preview,
             "scene3d");
 }
 
 TEST(PhAssetTypeDescTest, SceneAndContainerFlags) {
-  EXPECT_TRUE(PhAssetTypes::describe("PhScene3d").isScene);
-  EXPECT_TRUE(PhAssetTypes::describe("PhScene2d").isScene);
-  EXPECT_TRUE(PhAssetTypes::describe("PhGraphScene").isScene);
-  EXPECT_FALSE(PhAssetTypes::describe("PhSceneContainer3dResource").isScene);
+  EXPECT_TRUE(PhAssetTypes::describe("Scene3d").isScene);
+  EXPECT_TRUE(PhAssetTypes::describe("Scene2d").isScene);
+  EXPECT_TRUE(PhAssetTypes::describe("GraphScene").isScene);
+  EXPECT_FALSE(PhAssetTypes::describe("SceneContainer3dResource").isScene);
 
   // A 3D scene container browses as a folder of published subresources.
-  EXPECT_TRUE(PhAssetTypes::describe("PhSceneContainer3dResource").isContainer);
-  EXPECT_FALSE(PhAssetTypes::describe("PhImageTextureResource").isContainer);
-  EXPECT_TRUE(PhAssetTypes::describe("PhImageTextureResource").isResource);
-  EXPECT_FALSE(PhAssetTypes::describe("PhScene3d").isResource);
+  EXPECT_TRUE(PhAssetTypes::describe("SceneContainer3dResource").isContainer);
+  EXPECT_FALSE(PhAssetTypes::describe("ImageTextureResource").isContainer);
+  EXPECT_TRUE(PhAssetTypes::describe("ImageTextureResource").isResource);
+  EXPECT_FALSE(PhAssetTypes::describe("Scene3d").isResource);
 }
 
 TEST(PhAssetTypeDescTest, SceneKindDistinguishesSceneTypes) {
-  EXPECT_EQ(PhAssetTypes::describe("PhScene3d").sceneKind, "3D");
-  EXPECT_EQ(PhAssetTypes::describe("PhScene2d").sceneKind, "2D");
-  EXPECT_EQ(PhAssetTypes::describe("PhGraphScene").sceneKind, "Graph");
+  EXPECT_EQ(PhAssetTypes::describe("Scene3d").sceneKind, "3D");
+  EXPECT_EQ(PhAssetTypes::describe("Scene2d").sceneKind, "2D");
+  EXPECT_EQ(PhAssetTypes::describe("GraphScene").sceneKind, "Graph");
   EXPECT_TRUE(
-      PhAssetTypes::describe("PhImageTextureResource").sceneKind.empty());
+      PhAssetTypes::describe("ImageTextureResource").sceneKind.empty());
 }
 
 TEST(PhAssetTypeDescTest, IconAndColourAreInherited) {
-  const PhAssetTypeDesc &texture = PhAssetTypes::describe("PhTextureResource");
+  const PhAssetTypeDesc &texture = PhAssetTypes::describe("TextureResource");
   EXPECT_EQ(texture.icon, "photo");
   EXPECT_EQ(texture.color, "#ce9178");
   // Subclass inherits both.
-  EXPECT_EQ(PhAssetTypes::describe("PhImageTextureResource").icon, "photo");
+  EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").icon, "photo");
   // Scene subclasses declare their own.
-  EXPECT_EQ(PhAssetTypes::describe("PhScene3d").icon, "cube");
-  EXPECT_EQ(PhAssetTypes::describe("PhScene2d").icon, "square");
-  EXPECT_EQ(PhAssetTypes::describe("PhGraphScene").icon, "binary-tree");
+  EXPECT_EQ(PhAssetTypes::describe("Scene3d").icon, "cube");
+  EXPECT_EQ(PhAssetTypes::describe("Scene2d").icon, "square");
+  EXPECT_EQ(PhAssetTypes::describe("GraphScene").icon, "binary-tree");
 }
 
 TEST(PhAssetTypeDescTest, Extensions) {
   const PhAssetTypeDesc &image =
-      PhAssetTypes::describe("PhImageTextureResource");
+      PhAssetTypes::describe("ImageTextureResource");
   ASSERT_FALSE(image.extensions.empty());
   EXPECT_EQ(image.extensions.front(), "png");
   // File-backed types come in through import, not the New Asset menu.
   EXPECT_FALSE(image.creatable);
   // ... unless they opt into internal authoring.
-  EXPECT_TRUE(PhAssetTypes::describe("PhScriptResource").creatable);
+  EXPECT_TRUE(PhAssetTypes::describe("ScriptResource").creatable);
 }
 
 TEST(PhAssetTypeDescTest, PreloadOptOutIsHonoured) {
-  EXPECT_TRUE(PhAssetTypes::describe("PhImageTextureResource").preload);
-  EXPECT_FALSE(PhAssetTypes::describe("PhSceneContainer3dResource").preload);
+  EXPECT_TRUE(PhAssetTypes::describe("ImageTextureResource").preload);
+  EXPECT_FALSE(PhAssetTypes::describe("SceneContainer3dResource").preload);
 }
 
 TEST(PhAssetTypeDescTest, DescribeIsCachedAndInvalidatable) {
-  const PhAssetTypeDesc *first = &PhAssetTypes::describe("PhTextureResource");
-  EXPECT_EQ(first, &PhAssetTypes::describe("PhTextureResource"));
+  const PhAssetTypeDesc *first = &PhAssetTypes::describe("TextureResource");
+  EXPECT_EQ(first, &PhAssetTypes::describe("TextureResource"));
   PhAssetTypes::invalidate();
-  EXPECT_EQ(PhAssetTypes::describe("PhTextureResource").kind, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("TextureResource").kind, "texture");
 }

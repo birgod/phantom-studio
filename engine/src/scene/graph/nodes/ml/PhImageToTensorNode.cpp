@@ -72,7 +72,7 @@ void PhImageToTensorNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageToTensorNode>("PhImageToTensorNode")
+  PhType<PhImageToTensorNode>("ImageToTensorNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -505,32 +505,32 @@ void PhDeformableComponent3d::onLoad() {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhPhysicsDeformableSelfCollision>("PhPhysicsDeformableSelfCollision")
+  PhEnum<PhPhysicsDeformableSelfCollision>("PhysicsDeformableSelfCollision")
       .module("Scene3d")
       .value("None", PhPhysicsDeformableSelfCollision::None)
       .value("Narrow", PhPhysicsDeformableSelfCollision::Narrow)
       .value("Bvh", PhPhysicsDeformableSelfCollision::Bvh)
       .value("Sap", PhPhysicsDeformableSelfCollision::Sap)
       .value("Automatic", PhPhysicsDeformableSelfCollision::Automatic);
-  PhEnum<PhPhysicsDeformableElastic2d>("PhPhysicsDeformableElastic2d")
+  PhEnum<PhPhysicsDeformableElastic2d>("PhysicsDeformableElastic2d")
       .module("Scene3d")
       .value("None", PhPhysicsDeformableElastic2d::None)
       .value("Bend", PhPhysicsDeformableElastic2d::Bend)
       .value("Stretch", PhPhysicsDeformableElastic2d::Stretch)
       .value("Both", PhPhysicsDeformableElastic2d::Both);
-  PhEnum<PhPhysicsDeformableDof>("PhPhysicsDeformableDof")
+  PhEnum<PhPhysicsDeformableDof>("PhysicsDeformableDof")
       .module("Scene3d")
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
       .value("Radial", PhPhysicsDeformableDof::Radial)
       .value("Trilinear", PhPhysicsDeformableDof::Trilinear)
       .value("Quadratic", PhPhysicsDeformableDof::Quadratic);
-  PhEnum<PhPhysicsDeformableEquality>("PhPhysicsDeformableEquality")
+  PhEnum<PhPhysicsDeformableEquality>("PhysicsDeformableEquality")
       .module("Scene3d")
       .value("None", PhPhysicsDeformableEquality::None)
       .value("Edge", PhPhysicsDeformableEquality::Edge)
       .value("Vertex", PhPhysicsDeformableEquality::Vertex)
       .value("Strain", PhPhysicsDeformableEquality::Strain);
-  PhType<PhDeformableComponent3d>("PhDeformableComponent3d")
+  PhType<PhDeformableComponent3d>("DeformableComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

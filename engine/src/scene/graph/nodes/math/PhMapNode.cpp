@@ -51,7 +51,7 @@ void PhMapNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMapNode>("PhMapNode")
+  PhType<PhMapNode>("MapNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

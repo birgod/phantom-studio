@@ -84,7 +84,7 @@ void PhLogNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLogNode>("PhLogNode")
+  PhType<PhLogNode>("LogNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

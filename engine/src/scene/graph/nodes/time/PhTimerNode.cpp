@@ -78,7 +78,7 @@ void PhTimerNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhTimerNode>("PhTimerNode")
+  PhType<PhTimerNode>("TimerNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

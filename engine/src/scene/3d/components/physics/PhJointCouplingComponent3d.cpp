@@ -43,7 +43,7 @@ void PhJointCouplingComponent3d::setPolycoef(
 }
 
 PH_REGISTRATION {
-  PhType<PhJointCouplingComponent3d>("PhJointCouplingComponent3d")
+  PhType<PhJointCouplingComponent3d>("JointCouplingComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

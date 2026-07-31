@@ -54,7 +54,7 @@ TEST(PhAnimationNodeTest, ExternalTimeInputOverrides) {
 
 TEST(PhAnimationNodeTest, VectorTrackOutputsComposedVariant) {
   PhAnimationClip clip;
-  auto &tr = clip.track("pos", "PhVector3f");
+  auto &tr = clip.track("pos", "Vector3f");
   tr.ensureChannels(3);
   tr.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
   tr.channel(0).insertKey({1.0, 8.0, PhKeyInterp::Linear});

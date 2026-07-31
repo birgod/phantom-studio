@@ -109,7 +109,7 @@ void PhGetPropertyNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGetPropertyNode>("PhGetPropertyNode")
+  PhType<PhGetPropertyNode>("GetPropertyNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

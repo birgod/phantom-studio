@@ -337,7 +337,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
 }
 
 TEST(PhProcessNode, RegistersForGraphCatalog) {
-  auto *type = PhTypeRegistry::getTypeByName("PhProcessNode");
+  auto *type = PhTypeRegistry::getTypeByName("ProcessNode");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->getConstructorCount(), 0u);
 

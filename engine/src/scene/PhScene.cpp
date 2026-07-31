@@ -180,7 +180,7 @@ PH_REGISTRATION {
   // "running" is transient live state, intentionally not reflected: it must not
   // be serialized nor applied mid-load. Persistence of the running state is
   // carried by "autoStart" (set to isRunning() on save, honored on open).
-  PhType<PhScene>("PhScene")
+  PhType<PhScene>("Scene")
       .module("Scene")
       .base_class<PhObject>()
       .type_meta(PhMeta::AssetKind, "scene")

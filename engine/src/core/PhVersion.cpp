@@ -20,7 +20,7 @@ std::string PhVersion::commit() { return PH_GIT_COMMIT; }
 std::string PhVersion::full() { return version() + "#" + commit(); }
 
 PH_REGISTRATION {
-  PhType<PhVersion>("PhVersion")
+  PhType<PhVersion>("Version")
       .module("Core")
       .static_method("name", &PhVersion::name)
       .static_method("version", &PhVersion::version)

@@ -24,7 +24,7 @@
 // than "whoever registered last".
 //
 //   PH_REGISTRATION {
-//     PhType<PhPngCodec>("PhPngCodec")
+//     PhType<PhPngCodec>("PngCodec")
 //         .constructor<>()
 //         .base_class<PhImageCodecInterface>()
 //         .type_meta(PhMeta::Priority, 0);

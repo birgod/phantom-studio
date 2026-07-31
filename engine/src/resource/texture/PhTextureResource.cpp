@@ -267,7 +267,7 @@ void PhTextureResource::destroyGpuResources() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTextureResource>("PhTextureResource")
+  PhType<PhTextureResource>("TextureResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Texture")
       .type_meta(PhMeta::AssetKind, "texture")

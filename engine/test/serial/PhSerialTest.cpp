@@ -16,7 +16,7 @@
 // Reflection is platform-independent; the I/O tests below are POSIX-only (they
 // use a pseudo-terminal as a loopback stand-in for a real serial device).
 TEST(PhSerialReadNode, PathPropertyUsesSerialWidget) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhSerialReadNode");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SerialReadNode");
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->getProperty("path");
   ASSERT_NE(prop, nullptr);
@@ -24,7 +24,7 @@ TEST(PhSerialReadNode, PathPropertyUsesSerialWidget) {
 }
 
 TEST(PhSerialReadNode, ParityIsEnum) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhSerialReadNode");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SerialReadNode");
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->getProperty("parity");
   ASSERT_NE(prop, nullptr);

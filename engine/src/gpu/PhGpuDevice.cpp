@@ -195,7 +195,7 @@ PhGpuDevice::getSwapchainTextureFormat(void *nativeWindow) const {
 void *PhGpuDevice::nativeDevice() const { return _impl->device; }
 
 PH_REGISTRATION {
-  PhType<PhGpuDevice>("PhGpuDevice")
+  PhType<PhGpuDevice>("GpuDevice")
       .module("Gpu")
       .constructor<>()
       .method("initialize", &PhGpuDevice::initialize)

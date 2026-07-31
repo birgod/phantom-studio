@@ -189,7 +189,7 @@ void PhVisionNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhVisionNode>("PhVisionNode")
+  PhType<PhVisionNode>("VisionNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

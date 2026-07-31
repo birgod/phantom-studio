@@ -247,7 +247,7 @@ PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
 }
 
 PH_REGISTRATION {
-  PhType<PhPluginDependency>("PhPluginDependency")
+  PhType<PhPluginDependency>("PluginDependency")
       .module("Plugin")
       .constructor<>()
       .property("id", &PhPluginDependency::id)
@@ -255,14 +255,14 @@ PH_REGISTRATION {
       .property("optional", &PhPluginDependency::optional)
       .property("link", &PhPluginDependency::link);
 
-  PhType<PhPluginLicense>("PhPluginLicense")
+  PhType<PhPluginLicense>("PluginLicense")
       .module("Plugin")
       .constructor<>()
       .property("name", &PhPluginLicense::name)
       .property("spdx", &PhPluginLicense::spdx)
       .property("file", &PhPluginLicense::file);
 
-  PhType<PhPluginManifest>("PhPluginManifest")
+  PhType<PhPluginManifest>("PluginManifest")
       .module("Plugin")
       .constructor<>()
       .property("id", &PhPluginManifest::id)

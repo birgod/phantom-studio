@@ -178,7 +178,7 @@ void PhResource::clearDirty() {
 }
 
 PH_REGISTRATION {
-  PhType<PhResource>("PhResource")
+  PhType<PhResource>("Resource")
       .module("Resource")
       .constructor<>()
       .base_class<PhObject>()

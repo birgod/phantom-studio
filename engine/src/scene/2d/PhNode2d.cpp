@@ -542,7 +542,7 @@ bool PhNode2d::onEvent(const PhEvent &event) {
 }
 
 PH_REGISTRATION {
-  PhType<PhNode2d>("PhNode2d")
+  PhType<PhNode2d>("Node2d")
       .module("Scene2d")
       .constructor<>()
       .constructor<const std::string &>()

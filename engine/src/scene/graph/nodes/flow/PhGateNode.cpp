@@ -50,7 +50,7 @@ void PhGateNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGateNode>("PhGateNode")
+  PhType<PhGateNode>("GateNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -57,7 +57,7 @@ void PhImageResizeNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageResizeNode>("PhImageResizeNode")
+  PhType<PhImageResizeNode>("ImageResizeNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

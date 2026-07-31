@@ -70,7 +70,7 @@ void PhDelayNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhDelayNode>("PhDelayNode")
+  PhType<PhDelayNode>("DelayNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

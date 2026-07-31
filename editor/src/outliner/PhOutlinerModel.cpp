@@ -528,7 +528,7 @@ QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
     return addNode2d(sceneId, parentId, name);
   }
   if (*sceneType == PhScene::SceneType::SceneGraph)
-    return addGraphNode(parentIndex, "PhGraphNode");
+    return addGraphNode(parentIndex, "GraphNode");
   return {};
 }
 
@@ -639,7 +639,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           auto *inserted = nodeBox->get();
           // A mask has no texture to size it; default to the containing canvas
           // so its [0,1]^2 outline covers the canvas.
-          if (compType == "PhVectorShapeComponent2d") {
+          if (compType == "VectorShapeComponent2d") {
             for (PhNode2d *c = parent; c; c = c->getParent())
               if (c->getComponent<PhCanvasComponent2d>()) {
                 inserted->setSize(c->size());
@@ -1969,7 +1969,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     if (auto dir = latestObjectDirectoryForSceneId(sceneId)) {
       for (const auto *comp :
            dir->childObjects(canvasId, PhSceneObjectKind::Component2d, true))
-        if (comp->typeName == "PhCanvasComponent2d") {
+        if (comp->typeName == "CanvasComponent2d") {
           isCanvas = true;
           break;
         }

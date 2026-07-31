@@ -168,6 +168,8 @@ PhVariant phFromDotNetValue(const PhDotNetValue &value) {
 
 void phFreeDotNetString(const char *text) { delete[] text; }
 
+void phFlushDotNetOutput() { scriptOutput().flush(); }
+
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{
       apiGetProperty, apiSetProperty, apiCallMethod, apiTypeName,

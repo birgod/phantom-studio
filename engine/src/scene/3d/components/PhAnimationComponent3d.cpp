@@ -73,7 +73,7 @@ void PhAnimationComponent3d::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhAnimationComponent3d>("PhAnimationComponent3d")
+  PhType<PhAnimationComponent3d>("AnimationComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

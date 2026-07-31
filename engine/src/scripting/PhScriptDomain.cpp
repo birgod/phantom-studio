@@ -26,14 +26,14 @@ PhScriptResult PhScriptDomain::evaluate(const std::string &code,
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptModuleSource>("PhScriptModuleSource")
+  PhType<PhScriptModuleSource>("ScriptModuleSource")
       .module("Scripting")
       .constructor<>()
       .property("id", &PhScriptModuleSource::id)
       .property("code", &PhScriptModuleSource::code)
       .property("path", &PhScriptModuleSource::path);
 
-  PhType<PhScriptModuleResult>("PhScriptModuleResult")
+  PhType<PhScriptModuleResult>("ScriptModuleResult")
       .module("Scripting")
       .constructor<>()
       .property("success", &PhScriptModuleResult::success)

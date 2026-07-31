@@ -24,7 +24,7 @@ void PhSelectNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSelectNode>("PhSelectNode")
+  PhType<PhSelectNode>("SelectNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -12,7 +12,7 @@ PhSettingsServer *server() {
   return PhEngine::getInstance().getSubsystem<PhSettingsServer>();
 }
 
-// "PhGpuSettings" -> "Gpu": the window already says these are settings.
+// "GpuSettings" -> "Gpu": the window already says these are settings.
 QString sectionTitle(PhTypeInfo *type) {
   QString name = QString::fromStdString(type->getName());
   if (name.endsWith(QStringLiteral("Settings")))

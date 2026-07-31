@@ -79,7 +79,7 @@ PhPhysicsProvider *PhPhysicsServer::getDefaultProvider() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsServer>("PhPhysicsServer")
+  PhType<PhPhysicsServer>("PhysicsServer")
       .module("Physics")
       .constructor<>()
       .base_class<PhSubsystem>()

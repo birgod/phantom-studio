@@ -192,7 +192,7 @@ public:
   }
 };
 
-const char *kSpinner = "class Spinner : PhComponent3d\n"
+const char *kSpinner = "class Spinner : Component3d\n"
                        "prop speed 90\n"
                        "method on_start\n"
                        "method on_update\n";
@@ -260,7 +260,7 @@ TEST_F(PhScriptClassTest, LoadingAModuleRegistersItsClassesAsTypes) {
 
   // It shows up wherever components are offered, with no code that knows about
   // scripts.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhComponent3d");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Component3d");
   const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
   EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());
 }
@@ -269,7 +269,7 @@ TEST_F(PhScriptClassTest, ScriptsMayOnlyExtendHostedBases) {
   PhScriptClass cls;
   cls.name = "Rogue";
   cls.moduleId = moduleId;
-  cls.baseTypeName = "PhResource"; // no host drives a scripted resource
+  cls.baseTypeName = "Resource"; // no host drives a scripted resource
   EXPECT_EQ(PhScriptType::define(cls), nullptr);
   EXPECT_EQ(PhTypeRegistry::getTypeByName("Rogue"), nullptr);
 }
@@ -281,7 +281,7 @@ TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
 
   EXPECT_EQ(component.getTypeName(), "Spinner");
   EXPECT_TRUE(component.isA("Spinner"));
-  EXPECT_TRUE(component.isA("PhComponent3d"));
+  EXPECT_TRUE(component.isA("Component3d"));
 
   // The exported member is reachable through the generic object API, which is
   // what the property panel, the AI tools and undo all use.
@@ -295,7 +295,7 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   auto *node = scene.createNode("Spinner Node");
   ASSERT_NE(node, nullptr);
   auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("PhScriptComponent3d"));
+      node->createComponent("ScriptComponent3d"));
   ASSERT_NE(component, nullptr);
   configureEmbedded(*component, kSpinner);
   ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
@@ -338,7 +338,7 @@ TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
   PhTypeInfo *before = PhTypeRegistry::getTypeByName("Spinner");
   ASSERT_NE(before, nullptr);
 
-  const char *changed = "class Spinner : PhComponent3d\n"
+  const char *changed = "class Spinner : Component3d\n"
                         "prop speed 90\n"
                         "prop radius 3\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
@@ -352,9 +352,9 @@ TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
 }
 
 TEST_F(PhScriptClassTest, ClassesDroppedFromAModuleAreUnregistered) {
-  const char *two = "class Spinner : PhComponent3d\n"
+  const char *two = "class Spinner : Component3d\n"
                     "prop speed 90\n"
-                    "class Follower : PhComponent3d\n"
+                    "class Follower : Component3d\n"
                     "prop distance 2\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(two)).success);
   ASSERT_NE(PhTypeRegistry::getTypeByName("Follower"), nullptr);
@@ -402,7 +402,7 @@ TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
 
 TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
   PhScriptComponent3d component;
-  EXPECT_EQ(component.getTypeName(), "PhScriptComponent3d");
+  EXPECT_EQ(component.getTypeName(), "ScriptComponent3d");
   EXPECT_EQ(component.scriptInstance(), nullptr);
   // Nothing to run, and nothing breaks.
   component.start();
@@ -429,7 +429,7 @@ TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
 
   PhDropPayload payload;
   payload.kind = PhDropPayload::Kind::Object;
-  payload.typeName = "PhScriptResource";
+  payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
   EXPECT_TRUE(drops->canAccept(PhDropTarget::Component3d, payload));
@@ -455,14 +455,14 @@ TEST_F(PhScriptClassTest, DroppingAMultiClassScriptNeedsAChoice) {
   auto script = resources->create<PhScriptResource>("drop-multi-class");
   ASSERT_TRUE(script);
   script->setLanguage("fake");
-  script->setText("class Spinner : PhComponent3d\n"
+  script->setText("class Spinner : Component3d\n"
                   "prop speed 90\n"
-                  "class Follower : PhComponent3d\n"
+                  "class Follower : Component3d\n"
                   "prop distance 2\n");
 
   PhDropPayload payload;
   payload.kind = PhDropPayload::Kind::Object;
-  payload.typeName = "PhScriptResource";
+  payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
   // Ambiguous: nothing is produced rather than an arbitrary class.
@@ -488,11 +488,11 @@ TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
   auto script = resources->create<PhScriptResource>("drop-2d-class");
   ASSERT_TRUE(script);
   script->setLanguage("fake");
-  script->setText("class Mover : PhComponent2d\nprop speed 1\n");
+  script->setText("class Mover : Component2d\nprop speed 1\n");
 
   PhDropPayload payload;
   payload.kind = PhDropPayload::Kind::Object;
-  payload.typeName = "PhScriptResource";
+  payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
   PhDropOutcome outcome = drops->resolve(PhDropTarget::Component2d, payload);
@@ -543,7 +543,7 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
 
   // A different definition lands on disk.
   writeScriptFile("phantom-reload-spinner.fake",
-                  "class Spinner : PhComponent3d\n"
+                  "class Spinner : Component3d\n"
                   "prop speed 90\n"
                   "prop radius 4\n");
   server->queueReload(assetModule);
@@ -578,7 +578,7 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
 
   // Editing the file is enough: nothing had to ask for the watch.
   writeScriptFile("phantom-watched-spinner.fake",
-                  "class Spinner : PhComponent3d\nprop speed 1\n");
+                  "class Spinner : Component3d\nprop speed 1\n");
   std::filesystem::last_write_time(
       path,
       std::filesystem::file_time_type::clock::now() + std::chrono::seconds(2));
@@ -662,7 +662,7 @@ TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
   auto *node = scene.createNode("Spinner Node");
   ASSERT_NE(node, nullptr);
   auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("PhScriptComponent3d"));
+      node->createComponent("ScriptComponent3d"));
   ASSERT_NE(component, nullptr);
   configureEmbedded(*component, kSpinner);
 
@@ -788,7 +788,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   // Declared as a reference, which is what makes the panel draw a field that
   // can be followed rather than a line of text.
   EXPECT_EQ(reference->getMetadata(PhMeta::RefType).toString(),
-            "PhScriptResource");
+            "ScriptResource");
 
   // Read-only on purpose: pointing it elsewhere would change what the
   // component is, not what one of its fields holds.

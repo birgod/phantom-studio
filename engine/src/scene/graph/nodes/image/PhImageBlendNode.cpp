@@ -53,7 +53,7 @@ void PhImageBlendNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageBlendNode>("PhImageBlendNode")
+  PhType<PhImageBlendNode>("ImageBlendNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

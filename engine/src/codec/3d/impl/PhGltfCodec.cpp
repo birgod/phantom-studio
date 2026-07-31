@@ -305,7 +305,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 }
 
 PH_REGISTRATION {
-  PhType<PhGltfCodec>("PhGltfCodec")
+  PhType<PhGltfCodec>("GltfCodec")
       .module("Codec")
       .constructor<>()
       .base_class<Ph3dCodecInterface>();

@@ -139,7 +139,7 @@ void PhMesh3dResource::onEnable() {
 void PhMesh3dResource::onDisable() {}
 
 PH_REGISTRATION {
-  PhType<PhMesh3dResource>("PhMesh3dResource")
+  PhType<PhMesh3dResource>("Mesh3dResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Geometry")
       .type_meta(PhMeta::AssetKind, "mesh3d")

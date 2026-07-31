@@ -34,7 +34,7 @@ bool PhSceneContainer3dResource::addMesh(
     return false;
   }
   _impl->meshes.push_back({id, name, mesh});
-  addResource("mesh:" + id, name, "PhMesh3dResource", mesh);
+  addResource("mesh:" + id, name, "Mesh3dResource", mesh);
   return true;
 }
 
@@ -45,7 +45,7 @@ bool PhSceneContainer3dResource::addMaterial(
     return false;
   }
   _impl->materials.push_back({id, name, material});
-  addResource("mat:" + id, name, "PhPbrMaterial3dResource", material);
+  addResource("mat:" + id, name, "PbrMaterial3dResource", material);
   return true;
 }
 
@@ -56,7 +56,7 @@ bool PhSceneContainer3dResource::addTexture(
     return false;
   }
   _impl->textures.push_back({id, name, texture});
-  addResource("tex:" + id, name, "PhTextureResource", texture);
+  addResource("tex:" + id, name, "TextureResource", texture);
   return true;
 }
 
@@ -388,7 +388,7 @@ void PhSceneContainer3dResource::markSceneContentsLoaded() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSceneContainer3dResource>("PhSceneContainer3dResource")
+  PhType<PhSceneContainer3dResource>("SceneContainer3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhResourceContainer>()

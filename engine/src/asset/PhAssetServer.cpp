@@ -92,7 +92,7 @@ std::string sourceFileTemplate(const std::string &extension,
 
 bool isSceneType(const std::string &typeName) {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Scene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
 }
 
@@ -104,7 +104,7 @@ std::string canonicalAssetTypeName(const std::string &typeName) {
 
   const std::string candidate = typeName + "Resource";
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(candidate);
-  PhTypeInfo *resourceBase = PhTypeRegistry::getTypeByName("PhResource");
+  PhTypeInfo *resourceBase = PhTypeRegistry::getTypeByName("Resource");
   if (type && resourceBase &&
       (type == resourceBase ||
        PhTypeRegistry::isDerivedFrom(type, resourceBase)))
@@ -149,7 +149,7 @@ PhArchiveRefResolver engineRefResolver() {
 const std::unordered_map<std::string, std::string> &extensionTypeMap() {
   static const std::unordered_map<std::string, std::string> map = [] {
     std::unordered_map<std::string, std::string> m;
-    if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource"))
+    if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource"))
       for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
         PhVariant ext = ti->getMetadata("extensions");
         if (!ext.isValid())
@@ -160,8 +160,8 @@ const std::unordered_map<std::string, std::string> &extensionTypeMap() {
       }
     // Scene files are PhScene assets (loaded by the scene server), not
     // resources.
-    m.emplace("scene", "PhScene3d");
-    m.emplace("yml", "PhScene3d");
+    m.emplace("scene", "Scene3d");
+    m.emplace("yml", "Scene3d");
     return m;
   }();
   return map;
@@ -170,7 +170,7 @@ const std::unordered_map<std::string, std::string> &extensionTypeMap() {
 // Generic source-backed resource factory: instantiate the reflected type and
 // hand it its source path. Shared by openAsset / preloadAll — no per-type code.
 bool isSourceBackedResource(PhTypeInfo *ti) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
          !ti->isAbstract() && ti->getConstructorCount() > 0;
 }
@@ -652,7 +652,7 @@ std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
 
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   std::vector<std::string> result;
-  for (const char *baseName : {"PhResource", "PhScene"}) {
+  for (const char *baseName : {"Resource", "Scene"}) {
     PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
     if (!base)
       continue;
@@ -872,7 +872,7 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
 }
 
 PH_REGISTRATION {
-  PhType<PhAssetServer>("PhAssetServer")
+  PhType<PhAssetServer>("AssetServer")
       .module("Asset")
       .method("loadAsset", &PhAssetServer::loadAsset)
       .params({"assetPath"})

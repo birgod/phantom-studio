@@ -15,12 +15,12 @@
 TEST(PhAnimationAuthoringTest, RecordVectorValueKeysEveryChannel) {
   PhAnimationClip clip;
   PhVariant v(std::make_shared<PhVector3f>(1.0f, 2.0f, 3.0f));
-  clip.recordValue("position", "PhVector3f", 0.5, v, PhKeyInterp::Linear);
+  clip.recordValue("position", "Vector3f", 0.5, v, PhKeyInterp::Linear);
 
   ASSERT_EQ(clip.tracks().size(), 1u);
   const auto *track = clip.findTrack("position");
   ASSERT_NE(track, nullptr);
-  EXPECT_EQ(track->typeName(), "PhVector3f");
+  EXPECT_EQ(track->typeName(), "Vector3f");
   ASSERT_EQ(track->channels().size(), 3u);
   EXPECT_NEAR(track->channels()[0].evaluate(0.5), 1.0, 1e-6);
   EXPECT_NEAR(track->channels()[1].evaluate(0.5), 2.0, 1e-6);
@@ -57,7 +57,7 @@ TEST(PhAnimationAuthoringTest, SetAndRemoveKeyframe) {
 namespace {
 PhAnimationComponent3d *addPlayer(PhNode3d *node) {
   return static_cast<PhAnimationComponent3d *>(
-      node->createComponent("PhAnimationComponent3d"));
+      node->createComponent("AnimationComponent3d"));
 }
 } // namespace
 
@@ -68,7 +68,7 @@ TEST(PhAnimationAuthoringTest, RecordCommandIsUndoable) {
 
   PhCommandServer cs;
   PhVariant v(std::make_shared<PhVector3f>(4.0f, 0.0f, 0.0f));
-  cs.execute(PhSetKeyframeCommand::record(player, "position", "PhVector3f", 0.0,
+  cs.execute(PhSetKeyframeCommand::record(player, "position", "Vector3f", 0.0,
                                           v, PhKeyInterp::Linear));
 
   ASSERT_EQ(player->player().clip().tracks().size(), 1u);
@@ -92,7 +92,7 @@ TEST(PhAnimationAuthoringTest, AutoKeyFromLivePropertyValue) {
   // Read the target's current property value and record it as a keyframe.
   PhVariant current = target->getProperty("position");
   PhCommandServer cs;
-  cs.execute(PhSetKeyframeCommand::record(player, "position", "PhVector3f", 1.0,
+  cs.execute(PhSetKeyframeCommand::record(player, "position", "Vector3f", 1.0,
                                           current));
 
   const auto *track = player->player().clip().findTrack("position");

@@ -135,11 +135,11 @@ void PhPhysicsWorldComponent3d::setSettings(
 }
 
 PH_REGISTRATION {
-  PhEnum<PhPhysicsCollisionFilterMode>("PhPhysicsCollisionFilterMode")
+  PhEnum<PhPhysicsCollisionFilterMode>("PhysicsCollisionFilterMode")
       .module("Physics")
       .value("Mutual", PhPhysicsCollisionFilterMode::Mutual)
       .value("Either", PhPhysicsCollisionFilterMode::Either);
-  PhType<PhPhysicsWorldComponent3d>("PhPhysicsWorldComponent3d")
+  PhType<PhPhysicsWorldComponent3d>("PhysicsWorldComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

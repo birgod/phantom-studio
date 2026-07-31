@@ -37,7 +37,7 @@ void PhSineNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSineNode>("PhSineNode")
+  PhType<PhSineNode>("SineNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

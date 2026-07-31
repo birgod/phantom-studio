@@ -52,21 +52,21 @@ public:
 void registerPythonBindingProbe() {
   static std::once_flag once;
   std::call_once(once, [] {
-    PhEnum<PhPythonBindingProbeMode>("PhPythonBindingProbeMode")
+    PhEnum<PhPythonBindingProbeMode>("PythonBindingProbeMode")
         .value("Auto", PhPythonBindingProbeMode::Auto)
         .value("Manual", PhPythonBindingProbeMode::Manual);
 
-    PhType<PhPythonBindingProbe>("PhPythonBindingProbe")
+    PhType<PhPythonBindingProbe>("PythonBindingProbe")
         .constructor<>()
         .constructor<int>()
         .params({"mode"})
-        .param_meta("mode", "enum", "PhPythonBindingProbeMode")
+        .param_meta("mode", "enum", "PythonBindingProbeMode")
         .base_class<PhObject>()
         .property("mode", &PhPythonBindingProbe::mode)
-        .meta("enum", "PhPythonBindingProbeMode")
+        .meta("enum", "PythonBindingProbeMode")
         .method("setMode", &PhPythonBindingProbe::setMode)
         .params({"mode"})
-        .param_meta("mode", "enum", "PhPythonBindingProbeMode");
+        .param_meta("mode", "enum", "PythonBindingProbeMode");
   });
 }
 
@@ -137,9 +137,9 @@ TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
 
   PhScriptModuleSource source;
   source.id = "log_probe";
-  source.code = "from PhEngine import PhComponent3d\n"
+  source.code = "from PhEngine import Component3d\n"
                 "\n"
-                "class Talker(PhComponent3d):\n"
+                "class Talker(Component3d):\n"
                 "    def on_start(self):\n"
                 "        print('from a script')\n";
 
@@ -173,12 +173,12 @@ TEST_F(PhantomPythonTest, DescribingAScriptDoesNotRunIt) {
 
   PhScriptModuleSource source;
   source.id = "not_run_probe";
-  source.code = "from PhEngine import PhComponent3d\n"
+  source.code = "from PhEngine import Component3d\n"
                 "open(r'" +
                 marker.string() +
                 "', 'w').close()\n"
                 "\n"
-                "class Quiet(PhComponent3d):\n"
+                "class Quiet(Component3d):\n"
                 "    speed: float = 90.0\n"
                 "    label = 'idle'\n"
                 "\n"
@@ -192,7 +192,7 @@ TEST_F(PhantomPythonTest, DescribingAScriptDoesNotRunIt) {
   ASSERT_EQ(loaded.classes.size(), 1u);
   const PhScriptClass &cls = loaded.classes.front();
   EXPECT_EQ(cls.name, "Quiet");
-  EXPECT_EQ(cls.baseTypeName, "PhComponent3d");
+  EXPECT_EQ(cls.baseTypeName, "Component3d");
   ASSERT_NE(cls.findProperty("speed"), nullptr);
   EXPECT_DOUBLE_EQ(cls.findProperty("speed")->defaultValue.toDouble(), 90.0);
   ASSERT_NE(cls.findProperty("label"), nullptr);
@@ -233,7 +233,7 @@ TEST_F(PhantomPythonTest, ANewScriptStartsWithAnAttachableClass) {
 
   // Named for the asset, made into an identifier, and hosted by a component.
   EXPECT_EQ(loaded.classes.front().name, "NewScript");
-  EXPECT_EQ(loaded.classes.front().baseTypeName, "PhComponent3d");
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "Component3d");
 }
 
 // Editor hints from a script, the same ones a native property declares with
@@ -244,9 +244,9 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
 
   PhScriptModuleSource source;
   source.id = "hinted_probe";
-  source.code = "from PhEngine import PhComponent3d, export\n"
+  source.code = "from PhEngine import Component3d, export\n"
                 "\n"
-                "class Hinted(PhComponent3d):\n"
+                "class Hinted(Component3d):\n"
                 "    speed: float = export(90.0, min=0.0, max=180.0,\n"
                 "                          widget='slider', decimals=1)\n"
                 "    plain: float = 1.0\n";
@@ -290,7 +290,7 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
   auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhPythonEditorSettings");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonEditorSettings");
   ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
   EXPECT_NE(settings->getSection(type), nullptr)
       << "the section was never discovered after the plugin loaded";
@@ -304,7 +304,7 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
 
   // The engine's own scripting settings keep only what holds for every
   // language: a server named there could never be contributed by a plugin.
-  PhTypeInfo *shared = PhTypeRegistry::getTypeByName("PhScriptEditorSettings");
+  PhTypeInfo *shared = PhTypeRegistry::getTypeByName("ScriptEditorSettings");
   if (shared)
     for (size_t i = 0; i < shared->getPropertyCount(); ++i)
       EXPECT_TRUE(shared->getPropertyAt(i)
@@ -319,14 +319,14 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
 // the C# side. The flat name still works; this is an alias, not a move.
 TEST_F(PhantomPythonTest, TypesAreReachableThroughTheirModule) {
   const PhScriptResult result = scriptingServer->runString(R"(
-from PhEngine import PhComponent3d as Flat
-from PhEngine.Scene3d import PhComponent3d as Qualified
-from PhEngine.Core import PhObject
+from PhEngine import Component3d as Flat
+from PhEngine.Scene3d import Component3d as Qualified
+from PhEngine.Core import Object
 
 # The same object either way: a second binding would break isinstance and
 # every identity check that crosses the two spellings.
 assert Flat is Qualified, "the module attribute is a different class"
-assert issubclass(Qualified, PhObject)
+assert issubclass(Qualified, Object)
 )",
                                                            "python");
   EXPECT_TRUE(result.success) << result.error << result.diagnostic;
@@ -336,14 +336,44 @@ assert issubclass(Qualified, PhObject)
   ASSERT_NE(domain, nullptr);
   PhScriptModuleSource source;
   source.id = "qualified_probe";
-  source.code = "from PhEngine.Scene3d import PhComponent3d\n"
+  source.code = "from PhEngine.Scene3d import Component3d\n"
                 "\n"
-                "class Qualified(PhComponent3d):\n"
+                "class Qualified(Component3d):\n"
                 "    speed: float = 1.0\n";
   const PhScriptModuleResult loaded = domain->loadModule(source);
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
   ASSERT_EQ(loaded.classes.size(), 1u);
-  EXPECT_EQ(loaded.classes.front().baseTypeName, "PhComponent3d");
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "Component3d");
+}
+
+// print(end="") leaves a line unfinished, and a hook that only ever writes that
+// way would otherwise never be heard: the line assembler is still holding it,
+// waiting for a newline the next call may never write.
+TEST_F(PhantomPythonTest, AnUnfinishedLineIsShownWhenTheCallReturns) {
+  auto sink = std::make_shared<PhPythonLogProbe>();
+  PhLog::addSink(sink);
+
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "partial_line_probe";
+  source.code = "from PhEngine.Scene3d import Component3d\n"
+                "\n"
+                "class Partial(Component3d):\n"
+                "    def on_start(self):\n"
+                "        print('half a line', end='')\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhObject host;
+  auto instance = domain->instantiate("Partial", &host);
+  ASSERT_NE(instance, nullptr);
+  instance->call("on_start", {});
+
+  EXPECT_TRUE(sink->sawLine("[python] half a line"))
+      << "an unterminated write never reached the log";
 }
 
 TEST_F(PhantomPythonTest, ImportModule) {
@@ -356,7 +386,7 @@ print("SUCCESS: PhEngine module imported")
 
 TEST_F(PhantomPythonTest, RunStringAutoImportsPhEngineModule) {
   PhScriptResult result = scriptingServer->runString(
-      "PhEngine.has_type('PhConsoleSession')", "python");
+      "PhEngine.has_type('ConsoleSession')", "python");
 
   ASSERT_TRUE(result.success) << result.diagnostic;
   EXPECT_TRUE(result.value.toBool());
@@ -412,17 +442,17 @@ TEST_F(PhantomPythonTest, ReflectionIntrospection) {
 import PhEngine
 
 types = PhEngine.list_types()
-assert "PhConsoleSession" in types
-assert PhEngine.has_type("PhConsoleSession")
+assert "ConsoleSession" in types
+assert PhEngine.has_type("ConsoleSession")
 assert not PhEngine.has_type("__missing_type__")
-graph_node_types = PhEngine.list_types(base="PhGraphNode", constructible_only=True,
+graph_node_types = PhEngine.list_types(base="GraphNode", constructible_only=True,
                                        include_abstract=False)
-assert "PhScriptNode" in graph_node_types
-assert "PhGraphScene" not in graph_node_types
+assert "ScriptNode" in graph_node_types
+assert "GraphScene" not in graph_node_types
 constructible_types = PhEngine.list_types(constructible_only=True,
                                           include_abstract=False)
-assert "PhGraphNode" in constructible_types
-assert "PhScene" not in constructible_types
+assert "GraphNode" in constructible_types
+assert "Scene" not in constructible_types
 non_enum_types = PhEngine.list_types(include_enums=False)
 assert "SceneState" not in non_enum_types
 
@@ -432,8 +462,8 @@ try:
 except RuntimeError as e:
     assert "Base" in str(e)
 
-desc = PhEngine.describe_type("PhConsoleSession")
-assert desc["name"] == "PhConsoleSession"
+desc = PhEngine.describe_type("ConsoleSession")
+assert desc["name"] == "ConsoleSession"
 assert "Reflected Phantom type" in desc["doc"]
 assert desc["singleton"] is False
 assert desc["container"] is False
@@ -441,7 +471,7 @@ assert desc["containerKind"] is None
 assert desc["baseTypes"] == desc["bases"]
 assert isinstance(desc["metadata"], dict)
 assert len(desc["constructors"]) >= 1
-assert "PhConsoleSession(" in desc["constructors"][0]["signature"]
+assert "ConsoleSession(" in desc["constructors"][0]["signature"]
 assert desc["constructors"][0]["textSignature"].startswith("(")
 
 properties = {p["name"]: p for p in desc["properties"]}
@@ -461,8 +491,8 @@ assert methods["submit"]["parameters"][0]["pythonType"] == "str", methods["submi
 assert "submit(self, code: str)" in methods["submit"]["signature"], methods["submit"]
 assert methods["submit"]["textSignature"] == "(self, code)", methods["submit"]
 assert "Reflected instance method" in methods["submit"]["doc"], methods["submit"]
-assert methods["submit"]["pythonReturnType"] == "PhConsoleEntry", methods["submit"]
-assert methods["submit"]["declaringType"] == "PhConsoleSession"
+assert methods["submit"]["pythonReturnType"] == "ConsoleEntry", methods["submit"]
+assert methods["submit"]["declaringType"] == "ConsoleSession"
 assert isinstance(methods["submit"]["metadata"], dict)
 assert isinstance(methods["submit"]["parameters"][0]["metadata"], dict)
 
@@ -470,23 +500,23 @@ signals = {s["name"]: s for s in desc["signals"]}
 assert isinstance(signals, dict)
 all_signals = {s["name"]: s for s in desc["allSignals"]}
 assert "propertyChanged" in all_signals
-assert all_signals["propertyChanged"]["declaringType"] == "PhObject"
-assert "PhPropertyChangeEvent" in all_signals["propertyChanged"]["eventType"]
+assert all_signals["propertyChanged"]["declaringType"] == "Object"
+assert "PropertyChangeEvent" in all_signals["propertyChanged"]["eventType"]
 
 all_methods = {m["name"]: m for m in desc["allMethods"]}
 assert "submit" in all_methods
 assert "isA" in all_methods
-assert all_methods["isA"]["declaringType"] == "PhObject"
+assert all_methods["isA"]["declaringType"] == "Object"
 
 all_properties = {p["name"]: p for p in desc["allProperties"]}
 assert "language" in all_properties
 assert "id" in all_properties
-assert all_properties["id"]["declaringType"] == "PhObject"
+assert all_properties["id"]["declaringType"] == "Object"
 assert all_properties["id"]["metadata"]["editorVisible"] is False
 
-session = PhEngine.PhConsoleSession()
+session = PhEngine.ConsoleSession()
 session_repr = repr(session)
-assert "PhConsoleSession" in session_repr
+assert "ConsoleSession" in session_repr
 assert "id=" in session_repr
 assert str(session) == session_repr
 session_dir = dir(session)
@@ -500,9 +530,9 @@ assert "id" in session.property_names()
 assert "submit" in session.method_names()
 assert "isA" in session.method_names()
 assert "language" in PhEngine.property_names(session)
-assert "submit" in PhEngine.method_names("PhConsoleSession")
+assert "submit" in PhEngine.method_names("ConsoleSession")
 object_desc = PhEngine.describe_object(session)
-assert object_desc["name"] == "PhConsoleSession"
+assert object_desc["name"] == "ConsoleSession"
 assert object_desc["baseTypes"] == object_desc["bases"]
 assert isinstance(object_desc["metadata"], dict)
 object_methods = {m["name"]: m for m in object_desc["methods"]}
@@ -518,21 +548,21 @@ assert "pythonValueType" in sequential_desc
 
 language_property = PhEngine.describe_property(session, "language")
 assert language_property["name"] == "language"
-assert language_property["declaringType"] == "PhConsoleSession"
+assert language_property["declaringType"] == "ConsoleSession"
 assert language_property["readOnly"] is False
 assert "pythonType" in language_property
 assert "language:" in language_property["doc"]
 
-submit_method = PhEngine.describe_method("PhConsoleSession", "submit")
+submit_method = PhEngine.describe_method("ConsoleSession", "submit")
 assert submit_method["name"] == "submit"
-assert submit_method["declaringType"] == "PhConsoleSession"
+assert submit_method["declaringType"] == "ConsoleSession"
 assert len(submit_method["parameters"]) == 1
 assert submit_method["parameters"][0]["name"] == "code"
 assert submit_method["signature"] == methods["submit"]["signature"]
 
 base_method = PhEngine.describe_method(session, "isA")
 assert base_method["name"] == "isA"
-assert base_method["declaringType"] == "PhObject"
+assert base_method["declaringType"] == "Object"
 
 try:
     PhEngine.describe_type("__missing_type__")
@@ -561,17 +591,17 @@ TEST_F(PhantomPythonTest, ReflectionDocstringsExposeSignatures) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-type_doc = PhEngine.PhConsoleSession.__doc__
-assert "PhConsoleSession" in type_doc
+type_doc = PhEngine.ConsoleSession.__doc__
+assert "ConsoleSession" in type_doc
 assert "submit(code:" in type_doc
 assert "language:" in type_doc
 
-method_doc = PhEngine.PhConsoleSession.submit.__doc__
+method_doc = PhEngine.ConsoleSession.submit.__doc__
 assert "submit(self, code:" in method_doc
 assert "Reflected instance method" in method_doc
-assert PhEngine.PhConsoleSession.submit.__text_signature__ == "(self, code)"
+assert PhEngine.ConsoleSession.submit.__text_signature__ == "(self, code)"
 
-property_doc = PhEngine.PhConsoleSession.language.__doc__
+property_doc = PhEngine.ConsoleSession.language.__doc__
 assert "language:" in property_doc
 assert "read/write" in property_doc
 )PY",
@@ -583,8 +613,8 @@ assert "read/write" in property_doc
 TEST_F(PhantomPythonTest, SingletonBehavior) {
   scriptingServer->runString(R"(
 import PhEngine
-engine1 = PhEngine.PhEngine()
-engine2 = PhEngine.PhEngine()
+engine1 = PhEngine.Engine()
+engine2 = PhEngine.Engine()
 print(f"Singleton check: {engine1 is engine2}")
 assert engine1 is engine2, "Singleton failed"
 )",
@@ -595,25 +625,25 @@ TEST_F(PhantomPythonTest, CreateObjectByTypeNameFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.create_object("PhGraphScene")
-assert scene.typeName == "PhGraphScene", scene.typeName
-node = PhEngine.create_object("PhGraphNode", "Generated Node")
-assert node.typeName == "PhGraphNode", node.typeName
+scene = PhEngine.create_object("GraphScene")
+assert scene.typeName == "GraphScene", scene.typeName
+node = PhEngine.create_object("GraphNode", "Generated Node")
+assert node.typeName == "GraphNode", node.typeName
 assert node.name == "Generated Node", node.name
-configured = PhEngine.create_object_with_properties("PhGraphNode", {
+configured = PhEngine.create_object_with_properties("GraphNode", {
     "name": "Configured Node",
     "width": 256.0,
 })
-assert configured.typeName == "PhGraphNode", configured.typeName
+assert configured.typeName == "GraphNode", configured.typeName
 assert configured.name == "Configured Node", configured.name
 assert configured.width == 256.0, configured.width
 constructed = PhEngine.create_object_with_properties(
-    "PhGraphNode", {"width": 128.0}, "Constructed Node"
+    "GraphNode", {"width": 128.0}, "Constructed Node"
 )
 assert constructed.name == "Constructed Node", constructed.name
 assert constructed.width == 128.0, constructed.width
 
-added = scene.createNode("PhGraphNode")
+added = scene.createNode("GraphNode")
 assert added is not None
 
 try:
@@ -623,13 +653,13 @@ except RuntimeError as e:
     assert "__missing_type__" in str(e)
 
 try:
-    PhEngine.create_object("PhScene")
+    PhEngine.create_object("Scene")
     raise AssertionError("expected constructor failure")
 except RuntimeError as e:
-    assert "PhScene" in str(e)
+    assert "Scene" in str(e)
 
 try:
-    PhEngine.create_object_with_properties("PhGraphNode", {"__missing__": True})
+    PhEngine.create_object_with_properties("GraphNode", {"__missing__": True})
     raise AssertionError("expected property failure")
 except RuntimeError as e:
     assert "__missing__" in str(e)
@@ -643,7 +673,7 @@ TEST_F(PhantomPythonTest, BulkPropertyAccessFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-node = PhEngine.PhGraphNode()
+node = PhEngine.GraphNode()
 PhEngine.set_properties(node, {
     "name": "Bulk Node",
     "width": 320.0,
@@ -651,14 +681,14 @@ PhEngine.set_properties(node, {
 props = PhEngine.get_properties(node)
 assert props["name"] == "Bulk Node", props
 assert props["width"] == 320.0, props
-assert props["typeName"] == "PhGraphNode", props
+assert props["typeName"] == "GraphNode", props
 assert "id" in props
 subset = PhEngine.get_properties(node, ["name", "width"])
 assert subset == {"name": "Bulk Node", "width": 320.0}, subset
 tuple_subset = PhEngine.get_properties(node, ("name",))
 assert tuple_subset == {"name": "Bulk Node"}, tuple_subset
 
-scene = PhEngine.PhGraphScene()
+scene = PhEngine.GraphScene()
 scene_props = PhEngine.get_properties(scene)
 assert scene_props["loaded"] is False
 assert scene_props["sceneState"] == PhEngine.SceneState.Stopped
@@ -677,7 +707,7 @@ except RuntimeError as e:
 TEST_F(PhantomPythonTest, CallMethods) {
   scriptingServer->runString(R"(
 import PhEngine
-engine = PhEngine.PhEngine()
+engine = PhEngine.Engine()
 methods = [m for m in dir(engine) if not m.startswith('_') and callable(getattr(engine, m))]
 print(f"Available methods: {methods}")
 assert 'initialize' in methods
@@ -690,32 +720,32 @@ TEST_F(PhantomPythonTest, ReflectedMethodParametersAcceptEnumStrings) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-probe = PhEngine.PhPythonBindingProbe()
-type_desc = PhEngine.describe_type("PhPythonBindingProbe")
+probe = PhEngine.PythonBindingProbe()
+type_desc = PhEngine.describe_type("PythonBindingProbe")
 constructor = next(item for item in type_desc["constructors"]
                    if item["parameters"])
 constructor_parameter = constructor["parameters"][0]
 assert constructor_parameter["name"] == "mode"
-assert constructor_parameter["enumName"] == "PhPythonBindingProbeMode"
-constructed = PhEngine.PhPythonBindingProbe("Manual")
-assert constructed.mode == PhEngine.PhPythonBindingProbeMode.Manual
-constructed_kw = PhEngine.PhPythonBindingProbe(mode="Auto")
-assert constructed_kw.mode == PhEngine.PhPythonBindingProbeMode.Auto
-created = PhEngine.create_object("PhPythonBindingProbe", "Manual")
-assert created.mode == PhEngine.PhPythonBindingProbeMode.Manual
+assert constructor_parameter["enumName"] == "PythonBindingProbeMode"
+constructed = PhEngine.PythonBindingProbe("Manual")
+assert constructed.mode == PhEngine.PythonBindingProbeMode.Manual
+constructed_kw = PhEngine.PythonBindingProbe(mode="Auto")
+assert constructed_kw.mode == PhEngine.PythonBindingProbeMode.Auto
+created = PhEngine.create_object("PythonBindingProbe", "Manual")
+assert created.mode == PhEngine.PythonBindingProbeMode.Manual
 
 method = PhEngine.describe_method(probe, "setMode")
 parameter = method["parameters"][0]
 assert parameter["name"] == "mode"
-assert parameter["enumName"] == "PhPythonBindingProbeMode"
-assert parameter["enumValues"]["Manual"] == PhEngine.PhPythonBindingProbeMode.Manual
+assert parameter["enumName"] == "PythonBindingProbeMode"
+assert parameter["enumValues"]["Manual"] == PhEngine.PythonBindingProbeMode.Manual
 
-assert probe.setMode("Manual") == PhEngine.PhPythonBindingProbeMode.Manual
-assert probe.mode == PhEngine.PhPythonBindingProbeMode.Manual
-assert probe.call("setMode", "Auto") == PhEngine.PhPythonBindingProbeMode.Auto
-assert probe.mode == PhEngine.PhPythonBindingProbeMode.Auto
-assert PhEngine.call_method(probe, "setMode", mode="Manual") == PhEngine.PhPythonBindingProbeMode.Manual
-assert probe.mode == PhEngine.PhPythonBindingProbeMode.Manual
+assert probe.setMode("Manual") == PhEngine.PythonBindingProbeMode.Manual
+assert probe.mode == PhEngine.PythonBindingProbeMode.Manual
+assert probe.call("setMode", "Auto") == PhEngine.PythonBindingProbeMode.Auto
+assert probe.mode == PhEngine.PythonBindingProbeMode.Auto
+assert PhEngine.call_method(probe, "setMode", mode="Manual") == PhEngine.PythonBindingProbeMode.Manual
+assert probe.mode == PhEngine.PythonBindingProbeMode.Manual
 )PY",
                                                      "python");
 
@@ -726,17 +756,17 @@ TEST_F(PhantomPythonTest, ReflectedObjectReturnIsWrappedWithoutConstruction) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-date = PhEngine.PhDateTime.fromUnixSeconds(0)
-assert date.__class__.__name__ == "PhDateTime"
+date = PhEngine.DateTime.fromUnixSeconds(0)
+assert date.__class__.__name__ == "DateTime"
 assert date.toIso8601().startswith("1970-")
 
-server = PhEngine.PhConsoleServer()
+server = PhEngine.ConsoleServer()
 session = server.createSession("python-return-wrapper-test")
-assert session.__class__.__name__ == "PhConsoleSession"
+assert session.__class__.__name__ == "ConsoleSession"
 session.language = "python"
 session.prompt = "wrapped> "
 same_session = server.getSession("python-return-wrapper-test")
-assert same_session.__class__.__name__ == "PhConsoleSession"
+assert same_session.__class__.__name__ == "ConsoleSession"
 assert same_session.language == "python"
 assert same_session.prompt == "wrapped> "
 server.closeSession("python-return-wrapper-test")
@@ -750,7 +780,7 @@ TEST_F(PhantomPythonTest, ReflectedMethodsAcceptKeywordArguments) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-server = PhEngine.PhConsoleServer()
+server = PhEngine.ConsoleServer()
 session = server.createSession(id="python-keyword-args-test")
 session.language = "python"
 
@@ -779,8 +809,8 @@ server.closeSession(id="python-keyword-args-test")
 TEST_F(PhantomPythonTest, CheckRegisteredServers) {
   scriptingServer->runString(R"(
 import PhEngine
-servers = ['PhEngine', 'PhScriptingServer', 'PhGpuServer',
-           'PhResourceServer', 'PhPluginServer']
+servers = ['PhEngine', 'ScriptingServer', 'GpuServer',
+           'ResourceServer', 'PluginServer']
 for name in servers:
     assert hasattr(PhEngine, name), f"{name} not found"
     print(f"✓ {name}")
@@ -792,7 +822,7 @@ TEST_F(PhantomPythonTest, ScriptingServerLanguageLookupIsPythonAccessible) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scripting = PhEngine.PhEngine().getSubsystem("PhScriptingServer")
+scripting = PhEngine.Engine().getSubsystem("ScriptingServer")
 assert scripting is not None
 assert scripting.hasLanguage("python")
 assert scripting.getLanguageForExtension(".py") == "python"
@@ -807,7 +837,7 @@ methods = {m["name"]: m for m in PhEngine.describe_object(scripting)["methods"]}
 assert "getLanguageForExtension" in methods
 assert "getLanguageForPath" in methods
 assert "getRegisteredLanguageInfos" in methods
-info_desc = PhEngine.describe_type("PhScriptLanguageInfo")
+info_desc = PhEngine.describe_type("ScriptLanguageInfo")
 info_properties = {p["name"] for p in info_desc["properties"]}
 assert {"name", "extension"}.issubset(info_properties)
 )PY",
@@ -831,36 +861,36 @@ TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-engine = PhEngine.PhEngine()
+engine = PhEngine.Engine()
 subsystems = engine.getSubsystemTypeNames()
 assert len(subsystems) <= engine.getSubsystemCount()
-assert "PhResourceServer" in subsystems
-assert "PhAssetServer" in subsystems
+assert "ResourceServer" in subsystems
+assert "AssetServer" in subsystems
 for subsystem_name in subsystems:
     assert engine.hasSubsystem(subsystem_name)
     assert engine.getSubsystem(subsystem_name) is not None
-assert engine.hasSubsystem("PhResourceServer")
-assert engine.hasSubsystem("PhAssetServer")
+assert engine.hasSubsystem("ResourceServer")
+assert engine.hasSubsystem("AssetServer")
 assert not engine.hasSubsystem("__MissingSubsystem")
 
-resource_server = engine.getSubsystem("PhResourceServer")
+resource_server = engine.getSubsystem("ResourceServer")
 assert resource_server is not None
-assert resource_server.typeName == "PhResourceServer"
+assert resource_server.typeName == "ResourceServer"
 assert resource_server.isCreated("python-subsystem-script-resource")
 
 resource = resource_server.getById("python-subsystem-script-resource")
 assert resource is not None
-assert resource.typeName == "PhScriptResource"
-assert resource.isA("PhScriptResource")
+assert resource.typeName == "ScriptResource"
+assert resource.isA("ScriptResource")
 assert resource.text == "print('from resource server')"
 resource.text = "print('updated through subsystem lookup')"
 run_result = resource.run()
 assert run_result.success, run_result.diagnostic
 assert "updated through subsystem lookup" in run_result.output
 
-asset_server = engine.getSubsystem("PhAssetServer")
+asset_server = engine.getSubsystem("AssetServer")
 assert asset_server is not None
-assert "PhScriptResource" in asset_server.availableAssetTypes()
+assert "ScriptResource" in asset_server.availableAssetTypes()
 
 def _phantom_cleanup(*names):
     for name in names:
@@ -890,7 +920,7 @@ TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
   std::filesystem::create_directories(assetPath.parent_path());
   PhFilePath::setAssetsRoot(assets);
 
-  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
                                        PhFilePath::toUtf8(assetPath)));
   const PhAsset *created =
       assetServer->getByPath(PhFilePath::toUtf8(assetPath));
@@ -904,17 +934,17 @@ TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
       scriptingServer->runStringWithContext(R"PY(
 import PhEngine
 
-asset_server = PhEngine.PhEngine().getSubsystem("PhAssetServer")
+asset_server = PhEngine.Engine().getSubsystem("AssetServer")
 paths = asset_server.assetPaths()
 assert assetPath in paths
-typed_paths = asset_server.assetPathsOfType("PhScriptResource")
+typed_paths = asset_server.assetPathsOfType("ScriptResource")
 assert assetPath in typed_paths
 
 asset = asset_server.assetByPath(assetPath)
 assert asset.isValid()
 assert asset.id == assetId
-assert asset.type == "PhScriptResource"
-assert asset.mode == PhEngine.PhAssetMode.Copy
+assert asset.type == "ScriptResource"
+assert asset.mode == PhEngine.AssetMode.Copy
 assert asset.originalName == "python_snapshot"
 
 asset_from_id = asset_server.assetById(assetId)
@@ -959,7 +989,7 @@ TEST_F(PhantomPythonTest,
   std::filesystem::create_directories(assetPath.parent_path());
   PhFilePath::setAssetsRoot(assets);
 
-  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
                                        PhFilePath::toUtf8(assetPath)));
   const PhAsset *created =
       assetServer->getByPath(PhFilePath::toUtf8(assetPath));
@@ -973,14 +1003,14 @@ TEST_F(PhantomPythonTest,
       scriptingServer->runStringWithContext(R"PY(
 import PhEngine
 
-engine = PhEngine.PhEngine()
-asset_server = engine.getSubsystem("PhAssetServer")
-resource_server = engine.getSubsystem("PhResourceServer")
+engine = PhEngine.Engine()
+asset_server = engine.getSubsystem("AssetServer")
+resource_server = engine.getSubsystem("ResourceServer")
 
 assert asset_server.openAsset(assetPath)
 resource = resource_server.getById(assetId)
 assert resource is not None
-assert resource.typeName == "PhScriptResource"
+assert resource.typeName == "ScriptResource"
 resource.text = "print('persisted from python asset server')"
 resource.language = "python"
 
@@ -995,7 +1025,7 @@ assert not resource_server.isCreated(assetId)
 assert asset_server.openAssetById(assetId)
 reloaded = resource_server.getById(assetId)
 assert reloaded is not None
-assert reloaded.typeName == "PhScriptResource"
+assert reloaded.typeName == "ScriptResource"
 assert reloaded.text == "print('persisted from python asset server')"
 
 def _phantom_cleanup(*names):
@@ -1176,14 +1206,13 @@ TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
   ASSERT_TRUE(session);
   session->setLanguage("python");
 
-  PhConsoleEntry entry =
-      session->submit("PhEngine.has_type('PhConsoleSession')");
+  PhConsoleEntry entry = session->submit("PhEngine.has_type('ConsoleSession')");
 
   ASSERT_TRUE(entry.success) << entry.diagnostic;
   EXPECT_TRUE(entry.value.toBool());
   ASSERT_EQ(session->entries().size(), 1u);
   EXPECT_EQ(session->entries().front().input,
-            "PhEngine.has_type('PhConsoleSession')");
+            "PhEngine.has_type('ConsoleSession')");
 
   const std::string code = "PhEngine.";
   PhScriptCompletionResult completions =
@@ -1208,7 +1237,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   ASSERT_TRUE(session);
   session->setLanguage("python");
 
-  const std::string code = "PhEngine.PhConsoleSession.";
+  const std::string code = "PhEngine.ConsoleSession.";
   PhScriptCompletionResult completions =
       session->complete(code, static_cast<int64_t>(code.size()));
 
@@ -1241,7 +1270,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   auto typeCompletion = std::find_if(
       moduleCompletions.items.begin(), moduleCompletions.items.end(),
       [](const PhScriptCompletion &item) {
-        return item.text.find("PhEngine.PhConsoleSession") != std::string::npos;
+        return item.text.find("PhEngine.ConsoleSession") != std::string::npos;
       });
   ASSERT_NE(typeCompletion, moduleCompletions.items.end());
   EXPECT_EQ(typeCompletion->kind, "type");
@@ -1255,7 +1284,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   EXPECT_EQ(functionCompletion->kind, "function");
 
   PhConsoleEntry setup =
-      session->submit("import PhEngine\nsession = PhEngine.PhConsoleSession()");
+      session->submit("import PhEngine\nsession = PhEngine.ConsoleSession()");
   ASSERT_TRUE(setup.success) << setup.diagnostic;
 
   const std::string instanceCode = "session.";
@@ -1339,8 +1368,8 @@ TEST_F(PhantomPythonTest, ReflectedConsoleCompletionIsPythonAccessible) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-console = PhEngine.PhConsoleSession()
-code = "PhEngine.PhConsoleSession."
+console = PhEngine.ConsoleSession()
+code = "PhEngine.ConsoleSession."
 result = console.complete(code, len(code))
 assert result.success
 texts = [item.text for item in result.items]
@@ -1354,12 +1383,12 @@ assert result.items[0].replacementEnd == len(code)
 module_code = "PhEngine."
 module_result = console.complete(module_code, len(module_code))
 assert module_result.success
-type_item = next(item for item in module_result.items if "PhEngine.PhConsoleSession" in item.text)
+type_item = next(item for item in module_result.items if "PhEngine.ConsoleSession" in item.text)
 assert type_item.kind == "type"
 function_item = next(item for item in module_result.items if "PhEngine.describe_type" in item.text)
 assert function_item.kind == "function"
 
-console.submit("import PhEngine\nsession = PhEngine.PhConsoleSession()")
+console.submit("import PhEngine\nsession = PhEngine.ConsoleSession()")
 instance_code = "session."
 instance_result = console.complete(instance_code, len(instance_code))
 assert instance_result.success
@@ -1380,12 +1409,12 @@ TEST_F(PhantomPythonTest, ScriptResourceIsPythonAccessible) {
 import PhEngine
 import os
 
-assert PhEngine.PhScriptResource.inferLanguageForPath("/tmp/example.py") == "python"
-infer_method = PhEngine.describe_method("PhScriptResource", "inferLanguageForPath")
+assert PhEngine.ScriptResource.inferLanguageForPath("/tmp/example.py") == "python"
+infer_method = PhEngine.describe_method("ScriptResource", "inferLanguageForPath")
 assert infer_method["static"] is True
 assert infer_method["parameters"][0]["name"] == "path"
 
-script = PhEngine.PhScriptResource()
+script = PhEngine.ScriptResource()
 assert script.language == ""
 script.language = "python"
 assert script.empty
@@ -1397,12 +1426,12 @@ run_result = script.run()
 assert run_result.success, run_result.diagnostic
 assert "resource run" in run_result.output
 
-script.text = "PhEngine.has_type('PhScriptResource')"
+script.text = "PhEngine.has_type('ScriptResource')"
 auto_import_result = script.run()
 assert auto_import_result.success, auto_import_result.diagnostic
 assert auto_import_result.value is True
 
-context = PhEngine.PhScriptContext()
+context = PhEngine.ScriptContext()
 context.setValue("value", 7)
 assert context.size == 1
 assert context.names() == ["value"]
@@ -1421,7 +1450,7 @@ assert dict_context_result.value == 17, dict_context_result.value
 script_path = f"/tmp/phantom-script-resource-{os.getpid()}.py"
 with open(script_path, "w", encoding="utf-8") as script_file:
     script_file.write("result = 'loaded script resource'\n")
-loaded_script = PhEngine.PhScriptResource()
+loaded_script = PhEngine.ScriptResource()
 try:
     assert loaded_script.loadSource(script_path)
     assert loaded_script.language == "python"
@@ -1472,19 +1501,19 @@ TEST_F(PhantomPythonTest, TextResourceIsPythonAccessible) {
 import PhEngine
 import os
 
-text = PhEngine.PhTextResource()
+text = PhEngine.TextResource()
 assert text.empty
 assert text.lineCount == 0
 text.text = "hello\npython"
 assert not text.empty
 assert text.size == len(text.text)
 assert text.lineCount == 2
-assert text.isA("PhTextResource")
+assert text.isA("TextResource")
 
 text_path = f"/tmp/phantom-text-resource-{os.getpid()}.txt"
 with open(text_path, "w", encoding="utf-8") as text_file:
     text_file.write("loaded\ntext\nresource")
-loaded_text = PhEngine.PhTextResource()
+loaded_text = PhEngine.TextResource()
 try:
     assert loaded_text.loadSource(text_path)
     assert loaded_text.text == "loaded\ntext\nresource"
@@ -1501,14 +1530,14 @@ assert "sourcePath" in properties
 assert "loadSource" in methods
 assert "saveSource" in methods
 
-asset_server = PhEngine.PhEngine().getSubsystem("PhAssetServer")
-assert "PhTextResource" in asset_server.availableAssetTypes()
+asset_server = PhEngine.Engine().getSubsystem("AssetServer")
+assert "TextResource" in asset_server.availableAssetTypes()
 
-resource_server = PhEngine.PhEngine().getSubsystem("PhResourceServer")
+resource_server = PhEngine.Engine().getSubsystem("ResourceServer")
 resource_server.destroy("python-reflected-text-resource")
-created = resource_server.create("PhTextResource", "python-reflected-text-resource")
+created = resource_server.create("TextResource", "python-reflected-text-resource")
 assert created is not None
-assert created.typeName == "PhTextResource"
+assert created.typeName == "TextResource"
 created.text = "from resource server"
 assert created.lineCount == 1
 assert resource_server.getById("python-reflected-text-resource").text == "from resource server"
@@ -1533,7 +1562,7 @@ TEST_F(PhantomPythonTest, ReflectedMethodFailureRaisesDiagnostic) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-console = PhEngine.PhConsoleSession()
+console = PhEngine.ConsoleSession()
 console.language = "python"
 assert console.language == "python"
 
@@ -1573,11 +1602,11 @@ except RuntimeError as e:
     assert "type mismatch" in msg
 
 try:
-    PhEngine.PhConsoleSession(123)
+    PhEngine.ConsoleSession(123)
     raise AssertionError("expected constructor failure")
 except RuntimeError as e:
     msg = str(e)
-    assert "PhConsoleSession" in msg
+    assert "ConsoleSession" in msg
     assert "constructor" in msg
 )PY",
                                                      "python");
@@ -1590,9 +1619,9 @@ TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
   PhScriptNode node;
   node.setLanguage("python");
   node.setScript(R"PY(
-assert PhEngine.has_type("PhScriptNode")
+assert PhEngine.has_type("ScriptNode")
 assert self.id == node.id, "self/node"
-assert node.typeName == "PhScriptNode", node.typeName
+assert node.typeName == "ScriptNode", node.typeName
 assert node.name == "Script", node.name
 assert input_trigger == "go", repr(input_trigger)
 assert inputNames[:3] == ["trigger", "code", "language"], repr(inputNames)
@@ -1656,7 +1685,7 @@ TEST_F(PhantomPythonTest, ScriptNodeManualRunApiIsScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-node = PhEngine.PhScriptNode()
+node = PhEngine.ScriptNode()
 node.language = "python"
 node.script = """
 assert self.id == node.id
@@ -1679,7 +1708,7 @@ assert inline_result.value == "Script-inline", inline_result.value
 assert node.lastOutput == ""
 assert node.lastDiagnostic == ""
 
-context = PhEngine.PhScriptContext()
+context = PhEngine.ScriptContext()
 context.setValue("suffix", "ctx")
 context_result = node.runStringWithContext(
     "assert language == 'python'\nresult = node.name + '-' + suffix",
@@ -1747,13 +1776,13 @@ TEST_F(PhantomPythonTest, GraphSceneCreatesAndConnectsNodesFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
-tick = scene.createNode("PhTickNode")
-script = scene.createNode("PhScriptNode")
+scene = PhEngine.GraphScene()
+tick = scene.createNode("TickNode")
+script = scene.createNode("ScriptNode")
 assert tick is not None
 assert script is not None
-assert tick.typeName == "PhTickNode", tick.typeName
-assert script.typeName == "PhScriptNode", script.typeName
+assert tick.typeName == "TickNode", tick.typeName
+assert script.typeName == "ScriptNode", script.typeName
 assert scene.nodeCount == 2
 assert len(scene.nodes) == 2
 assert len(scene.allNodes) == 2
@@ -1794,8 +1823,8 @@ state_type = PhEngine.describe_type("SceneState")
 assert state_type["enum"] is True
 assert state_type["enumValues"]["Stopped"] == PhEngine.SceneState.Stopped
 
-scene = PhEngine.PhGraphScene()
-script = scene.createNode("PhScriptNode")
+scene = PhEngine.GraphScene()
+script = scene.createNode("ScriptNode")
 assert script is not None
 assert scene.sceneType == PhEngine.SceneType.SceneGraph
 assert scene.sceneState == PhEngine.SceneState.Stopped
@@ -1805,7 +1834,7 @@ assert scene_state_property["enumValues"]["Running"] == PhEngine.SceneState.Runn
 scene_type_property = PhEngine.describe_property(scene, "sceneType")
 assert scene_type_property["enumName"] == "SceneType"
 assert scene_type_property["enumValues"]["SceneGraph"] == PhEngine.SceneType.SceneGraph
-math = scene.createNode("PhMathNode")
+math = scene.createNode("MathNode")
 assert math is not None
 operation_property = PhEngine.describe_property(math, "operation")
 assert operation_property["enumName"] == "MathOperation"
@@ -1857,56 +1886,56 @@ TEST_F(PhantomPythonTest, SceneNodeFactoriesAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene2d = PhEngine.PhScene2d()
+scene2d = PhEngine.Scene2d.Scene2d()
 node2d = scene2d.createNode("Python 2D")
-assert node2d.typeName == "PhNode2d", node2d.typeName
+assert node2d.typeName == "Node2d", node2d.typeName
 assert node2d.parent.id == scene2d.rootNode.id
 child2d = node2d.createChild("Child 2D")
 assert child2d.parent.id == node2d.id
-component2d = node2d.createComponent("PhSpriteComponent2d")
+component2d = node2d.createComponent("SpriteComponent2d")
 assert component2d is not None
-assert component2d.typeName == "PhSpriteComponent2d", component2d.typeName
+assert component2d.typeName == "SpriteComponent2d", component2d.typeName
 component2d.flipHorizontal = True
 assert component2d.flipHorizontal is True
-assert node2d.findComponent("PhSpriteComponent2d").id == component2d.id
+assert node2d.findComponent("SpriteComponent2d").id == component2d.id
 assert scene2d.findObjectById(node2d.id).id == node2d.id
 assert scene2d.findObjectById(component2d.id).id == component2d.id
-preset2d = scene2d.createNodeWithComponent("PhSpriteComponent2d")
+preset2d = scene2d.createNodeWithComponent("SpriteComponent2d")
 assert preset2d.name == "Sprite", preset2d.name
-assert preset2d.findComponent("PhSpriteComponent2d") is not None
+assert preset2d.findComponent("SpriteComponent2d") is not None
 configured2d = scene2d.createNodeWithComponentProperties(
-    "PhSpriteComponent2d",
+    "SpriteComponent2d",
     {"flipHorizontal": True},
     "Configured 2D",
 )
 assert configured2d is not None
-configured_component2d = configured2d.findComponent("PhSpriteComponent2d")
+configured_component2d = configured2d.findComponent("SpriteComponent2d")
 assert configured_component2d.flipHorizontal is True
 
-scene3d = PhEngine.PhScene3d()
+scene3d = PhEngine.Scene3d.Scene3d()
 node3d = scene3d.createNode("Python 3D")
-assert node3d.typeName == "PhNode3d", node3d.typeName
+assert node3d.typeName == "Node3d", node3d.typeName
 assert node3d.parent.id == scene3d.rootNode.id
 child3d = node3d.createChild("Child 3D")
 assert child3d.parent.id == node3d.id
-component3d = node3d.createComponent("PhScriptComponent3d")
+component3d = node3d.createComponent("ScriptComponent3d")
 assert component3d is not None
-assert component3d.typeName == "PhScriptComponent3d", component3d.typeName
+assert component3d.typeName == "ScriptComponent3d", component3d.typeName
 component3d.scriptLanguage = "python"
 assert component3d.scriptLanguage == "python"
-assert node3d.findComponent("PhScriptComponent3d").id == component3d.id
+assert node3d.findComponent("ScriptComponent3d").id == component3d.id
 assert scene3d.findObjectById(node3d.id).id == node3d.id
 assert scene3d.findObjectById(component3d.id).id == component3d.id
-preset3d = scene3d.createNodeWithComponent("PhScriptComponent3d", "Runner")
+preset3d = scene3d.createNodeWithComponent("ScriptComponent3d", "Runner")
 assert preset3d.name == "Runner", preset3d.name
-assert preset3d.findComponent("PhScriptComponent3d") is not None
+assert preset3d.findComponent("ScriptComponent3d") is not None
 configured3d = scene3d.createNodeWithComponentProperties(
-    "PhScriptComponent3d",
+    "ScriptComponent3d",
     {"scriptLanguage": "python", "scriptClass": "Configured"},
     "Configured 3D",
 )
 assert configured3d is not None
-configured_component3d = configured3d.findComponent("PhScriptComponent3d")
+configured_component3d = configured3d.findComponent("ScriptComponent3d")
 assert configured_component3d.scriptLanguage == "python"
 assert configured_component3d.scriptClass == "Configured"
 
@@ -1915,10 +1944,10 @@ assert node3d.createComponent("__missing_component__") is None
 assert scene2d.createNodeWithComponent("__missing_component__") is None
 assert scene3d.createNodeWithComponent("__missing_component__") is None
 assert scene2d.createNodeWithComponentProperties(
-    "PhSpriteComponent2d", {"__missing_property__": True}, "Bad 2D"
+    "SpriteComponent2d", {"__missing_property__": True}, "Bad 2D"
 ) is None
 assert scene3d.createNodeWithComponentProperties(
-    "PhScriptComponent3d", {"__missing_property__": True}, "Bad 3D"
+    "ScriptComponent3d", {"__missing_property__": True}, "Bad 3D"
 ) is None
 assert "createNode" in scene2d.method_names()
 assert "createNode" in scene3d.method_names()
@@ -1940,32 +1969,32 @@ TEST_F(PhantomPythonTest, SceneComponentCatalogsAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene2d = PhEngine.PhScene2d()
+scene2d = PhEngine.Scene2d.Scene2d()
 names2d = scene2d.componentTypeNames
-assert "PhSpriteComponent2d" in names2d, names2d
+assert "SpriteComponent2d" in names2d, names2d
 assert names2d == sorted(names2d), names2d
-script2d = scene2d.describeComponentType("PhSpriteComponent2d")
-assert script2d["typeName"] == "PhSpriteComponent2d", script2d
+script2d = scene2d.describeComponentType("SpriteComponent2d")
+assert script2d["typeName"] == "SpriteComponent2d", script2d
 assert script2d["displayName"] == "Sprite", script2d
 assert script2d["category"] == "2D", script2d
 assert script2d["constructible"] is True, script2d
 assert any(prop["name"] == "flipHorizontal" for prop in script2d["properties"]), script2d
 catalog2d = scene2d.componentTypeCatalog
-assert any(item["typeName"] == "PhSpriteComponent2d" for item in catalog2d), catalog2d
+assert any(item["typeName"] == "SpriteComponent2d" for item in catalog2d), catalog2d
 assert scene2d.describeComponentType("__missing_component__") == {}
 
-scene3d = PhEngine.PhScene3d()
+scene3d = PhEngine.Scene3d.Scene3d()
 names3d = scene3d.getComponentTypeNames()
-assert "PhScriptComponent3d" in names3d, names3d
+assert "ScriptComponent3d" in names3d, names3d
 assert names3d == sorted(names3d), names3d
-script3d = scene3d.describeComponentType("PhScriptComponent3d")
-assert script3d["typeName"] == "PhScriptComponent3d", script3d
+script3d = scene3d.describeComponentType("ScriptComponent3d")
+assert script3d["typeName"] == "ScriptComponent3d", script3d
 assert script3d["displayName"] == "Script", script3d
 assert script3d["category"] == "3D", script3d
 assert script3d["constructible"] is True, script3d
 assert any(prop["name"] == "scriptCode" for prop in script3d["properties"]), script3d
 catalog3d = scene3d.getComponentTypeCatalog()
-assert any(item["typeName"] == "PhScriptComponent3d" for item in catalog3d), catalog3d
+assert any(item["typeName"] == "ScriptComponent3d" for item in catalog3d), catalog3d
 assert scene3d.describeComponentType("__missing_component__") == {}
 )PY",
                                                      "python");
@@ -1977,15 +2006,15 @@ TEST_F(PhantomPythonTest, GraphSceneListsNodeTypesFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
+scene = PhEngine.GraphScene()
 names = scene.nodeTypeNames
-assert "PhGraphNode" in names
-assert "PhScriptNode" in names
-assert "PhTickNode" in names
+assert "GraphNode" in names
+assert "ScriptNode" in names
+assert "TickNode" in names
 assert names == sorted(names), names
 
-script = scene.describeNodeType("PhScriptNode")
-assert script["typeName"] == "PhScriptNode"
+script = scene.describeNodeType("ScriptNode")
+assert script["typeName"] == "ScriptNode"
 assert script["category"] == "Scripting"
 assert script["inputCount"] >= 3
 assert script["outputCount"] >= 8
@@ -1998,8 +2027,8 @@ assert scene.describeNodeType("__missing_node_type__") == {}
 catalog = scene.nodeTypeCatalog
 assert len(catalog) >= len(names)
 by_name = {item["typeName"]: item for item in catalog}
-assert by_name["PhScriptNode"]["category"] == "Scripting"
-assert any(port["kind"] == "exec" for port in by_name["PhTickNode"]["outputs"])
+assert by_name["ScriptNode"]["category"] == "Scripting"
+assert any(port["kind"] == "exec" for port in by_name["TickNode"]["outputs"])
 )PY",
                                                      "python");
 
@@ -2010,9 +2039,9 @@ TEST_F(PhantomPythonTest, GraphNodePortsAreEditableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
-source = scene.createNode("PhGraphNode")
-target = scene.createNode("PhGraphNode")
+scene = PhEngine.GraphScene()
+source = scene.createNode("GraphNode")
+target = scene.createNode("GraphNode")
 source.name = "Source"
 target.name = "Target"
 
@@ -2055,9 +2084,9 @@ TEST_F(PhantomPythonTest, GraphScenePortValuesAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
-source = scene.createNode("PhGraphNode")
-target = scene.createNode("PhGraphNode")
+scene = PhEngine.GraphScene()
+source = scene.createNode("GraphNode")
+target = scene.createNode("GraphNode")
 source.addDataOutput("payload", "string")
 target.addDataInput("payload", "string")
 assert scene.connectByPortNames(source, "payload", target, "payload") is not None
@@ -2088,8 +2117,8 @@ TEST_F(PhantomPythonTest, GraphSceneProcessUntilIdleRunsAsyncScriptNodes) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
-script = scene.createNode("PhScriptNode")
+scene = PhEngine.GraphScene()
+script = scene.createNode("ScriptNode")
 script.language = "python"
 script.script = "result = input_trigger + '-done'"
 
@@ -2110,9 +2139,9 @@ TEST_F(PhantomPythonTest, GraphSceneArchiveRoundTripsFromPython) {
 import os
 import PhEngine
 
-scene = PhEngine.PhGraphScene()
-source = scene.createNode("PhGraphNode")
-target = scene.createNode("PhGraphNode")
+scene = PhEngine.GraphScene()
+source = scene.createNode("GraphNode")
+target = scene.createNode("GraphNode")
 source.name = "Source"
 target.name = "Target"
 source.addDataOutput("payload", "string")
@@ -2121,10 +2150,10 @@ connection = scene.connectByPortNames(source, "payload", target, "payload")
 assert connection is not None
 
 text = scene.dumpArchive("json")
-assert "PhGraphNode" in text
+assert "GraphNode" in text
 assert "payload" in text
 
-loaded = PhEngine.PhGraphScene()
+loaded = PhEngine.GraphScene()
 assert loaded.loadArchiveText(text, "json")
 assert loaded.nodeCount == 2
 assert loaded.connectionCount == 1
@@ -2135,7 +2164,7 @@ assert loaded_source.findOutput("payload").dataType == "string"
 path = "/tmp/phantom_python_graph.graph"
 try:
     assert scene.saveToFile(path)
-    file_loaded = PhEngine.PhGraphScene()
+    file_loaded = PhEngine.GraphScene()
     assert file_loaded.loadFromFile(path)
     assert file_loaded.nodeCount == 2
     assert file_loaded.connectionCount == 1
@@ -2221,9 +2250,9 @@ TEST_F(PhantomPythonTest, ScriptClassBecomesTheComponentType) {
   component.setScriptMode(PhScriptSourceMode::Embedded);
   component.setScriptLanguage("python");
   component.setScriptCode(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Probe(PhComponent2d):
+class Probe(Component2d):
     speed = 2.5
     label = "idle"
 
@@ -2242,7 +2271,7 @@ class Probe(PhComponent2d):
   // object API.
   EXPECT_EQ(component.getTypeName(), "Probe");
   EXPECT_TRUE(component.isA("Probe"));
-  EXPECT_TRUE(component.isA("PhComponent2d"));
+  EXPECT_TRUE(component.isA("Component2d"));
 
   // Exported members are reflected properties, per instance.
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 2.5);
@@ -2265,9 +2294,9 @@ TEST_F(PhantomPythonTest, ScriptClassCanReachItsOwningNode) {
   component->setScriptMode(PhScriptSourceMode::Embedded);
   component->setScriptLanguage("python");
   component->setScriptCode(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class NodeToucher(PhComponent2d):
+class NodeToucher(Component2d):
     def touch(self):
         node = self.node
         assert node is not None
@@ -2292,9 +2321,9 @@ TEST_F(PhantomPythonTest, ScriptClassLifecycleHooksRun) {
   component.setScriptMode(PhScriptSourceMode::Embedded);
   component.setScriptLanguage("python");
   component.setScriptCode(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Ticker(PhComponent2d):
+class Ticker(Component2d):
     started = 0
     elapsed = 0.0
 
@@ -2322,9 +2351,9 @@ TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
   component.setScriptMode(PhScriptSourceMode::Embedded);
   component.setScriptLanguage("python");
   component.setScriptCode(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Keeper(PhComponent2d):
+class Keeper(Component2d):
     value = 1.0
 )PY");
 
@@ -2344,7 +2373,7 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   EXPECT_FALSE(component.reloadScript());
   EXPECT_FALSE(component.scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
-  EXPECT_EQ(component.getTypeName(), "PhScriptComponent2d");
+  EXPECT_EQ(component.getTypeName(), "ScriptComponent2d");
   component.start();
   component.update(0.1);
   component.stop();
@@ -2366,9 +2395,9 @@ TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
   component->setScriptLanguage("python");
   component->setScriptCode(R"PY(
 import PhEngine
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Walker(PhComponent2d):
+class Walker(Component2d):
     def walk(self):
 
         def check(value, label):
@@ -2379,8 +2408,8 @@ class Walker(PhComponent2d):
         parent = node.parent
         children = parent.children
         components = node.components
-        check(node.typeName == "PhNode2d", "node.typeName")
-        check("PhNode2d" in repr(node), "node repr type")
+        check(node.typeName == "Node2d", "node.typeName")
+        check("Node2d" in repr(node), "node repr type")
         check("borrowed" in repr(node), "node repr borrowed")
         check(str(node) == repr(node), "node str repr")
         node_dir = dir(node)
@@ -2392,10 +2421,10 @@ class Walker(PhComponent2d):
         check("call" in node_dir, "node dir call")
         check("property_names" in node_dir, "node dir property_names")
         check("method_names" in node_dir, "node dir method_names")
-        check(node.isA("PhNode2d"), "node.isA PhNode2d")
-        check(node.isA("PhSceneObject"), "node.isA PhSceneObject")
-        check(node.isA("PhObject"), "node.isA PhObject")
-        check(not node.isA("PhComponent2d"), "node.isA not PhComponent2d")
+        check(node.isA("Node2d"), "node.isA PhNode2d")
+        check(node.isA("SceneObject"), "node.isA PhSceneObject")
+        check(node.isA("Object"), "node.isA Object")
+        check(not node.isA("Component2d"), "node.isA not Component2d")
         check(not node.isA("MissingType"), "node.isA not MissingType")
         check(node.hasProperty("name"), "node.hasProperty name")
         check(node.hasProperty("typeName"), "node.hasProperty typeName")
@@ -2426,8 +2455,8 @@ class Walker(PhComponent2d):
         check("isA" in node.method_names(), "node method_names inherited isA")
         check("findComponent" in node.method_names(), "node method_names findComponent")
         check("parent" in PhEngine.property_names(node), "module property_names node parent")
-        check("findChild" in PhEngine.method_names("PhNode2d"), "module method_names type findChild")
-        check(node.getPropertyTypeName("parent") == "PhNode2d", "node.propertyType parent")
+        check("findChild" in PhEngine.method_names("Node2d"), "module method_names type findChild")
+        check(node.getPropertyTypeName("parent") == "Node2d", "node.propertyType parent")
         check(parent.getMethodParameterNames("findChild") == ["name", "recursive"], "method parameters findChild")
         find_child_parameter_types = parent.getMethodParameterTypeNames("findChild")
         check(len(find_child_parameter_types) == 2, "method parameter type count findChild")
@@ -2470,7 +2499,7 @@ class Walker(PhComponent2d):
         except RuntimeError as e:
             assert "missingMethod" in str(e)
         assert parent.name == "Root"
-        assert parent.typeName == "PhNode2d"
+        assert parent.typeName == "Node2d"
         assert parent.getChildCount() == 1
         assert parent.childCount == 1
         assert parent.getChildren()[0].name == "Child"
@@ -2492,11 +2521,11 @@ class Walker(PhComponent2d):
         assert script_component.name == "Hierarchy Script"
         assert script_component.typeName == "Walker"
         assert script_component.isA("Walker")
-        assert script_component.isA("PhScriptComponent2d")
-        assert script_component.isA("PhComponent2d")
-        assert script_component.isA("PhSceneObject")
-        assert script_component.isA("PhObject")
-        assert not script_component.isA("PhNode2d")
+        assert script_component.isA("ScriptComponent2d")
+        assert script_component.isA("Component2d")
+        assert script_component.isA("SceneObject")
+        assert script_component.isA("Object")
+        assert not script_component.isA("Node2d")
         assert script_component.hasProperty("scriptLanguage")
         assert script_component.hasProperty("node")
         assert "scriptLanguage" in script_component.propertyNames
@@ -2507,21 +2536,21 @@ class Walker(PhComponent2d):
         assert "node" in dir(script_component)
         assert "isA" in dir(script_component)
         assert "reloadScript" in script_component.methodNames
-        assert script_component.getPropertyTypeName("node") == "PhNode2d"
+        assert script_component.getPropertyTypeName("node") == "Node2d"
         assert script_component.getMethodParameterNames("setProperty") == ["name", "value"]
         node_description = PhEngine.describe_object(node)
-        assert node_description["name"] == "PhNode2d"
+        assert node_description["name"] == "Node2d"
         node_description_properties = {p["name"] for p in node_description["properties"]}
         assert "parent" in node_description_properties
         node_all_properties = {p["name"]: p for p in node_description["allProperties"]}
         assert "parent" in node_all_properties
         assert "id" in node_all_properties
-        assert node_all_properties["id"]["declaringType"] == "PhObject"
+        assert node_all_properties["id"]["declaringType"] == "Object"
         node_all_methods = {m["name"]: m for m in node_description["allMethods"]}
         assert "findComponent" in node_all_methods
         assert "isA" in node_all_methods
-        assert node_all_methods["isA"]["declaringType"] == "PhObject"
-        assert PhEngine.describe_property(node, "parent")["type"] == "PhNode2d"
+        assert node_all_methods["isA"]["declaringType"] == "Object"
+        assert PhEngine.describe_property(node, "parent")["type"] == "Node2d"
         assert PhEngine.describe_method(script_component, "reloadScript")["name"] == "reloadScript"
         assert script_component.getProperty("scriptLanguage") == "python"
         assert script_component["scriptLanguage"] == "python"
@@ -2529,9 +2558,9 @@ class Walker(PhComponent2d):
         assert script_component.scriptClass == "Walker"
         script_component["scriptClass"] = ""
         assert script_component.scriptClass == ""
-        assert node.findComponent("PhComponent2d").name == "Hierarchy Script"
+        assert node.findComponent("Component2d").name == "Hierarchy Script"
         assert node.findComponent("MissingComponent") is None
-        matches = node.findComponents("PhComponent2d")
+        matches = node.findComponents("Component2d")
         assert len(matches) == 1
         assert matches[0].name == "Hierarchy Script"
         assert parent.findComponentInChildren("Walker").name == "Hierarchy Script"
@@ -2569,10 +2598,10 @@ TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
   std::filesystem::create_directories(assets);
   PhFilePath::setAssetsRoot(assets);
 
-  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
                                        PhFilePath::toUtf8(sharedPath)));
-  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
-                                       PhFilePath::toUtf8(userPath)));
+  ASSERT_TRUE(
+      assetServer->createAsset("ScriptResource", PhFilePath::toUtf8(userPath)));
 
   auto shared = std::dynamic_pointer_cast<PhScriptResource>(
       assetServer->openAsset(PhFilePath::toUtf8(sharedPath)));
@@ -2588,10 +2617,10 @@ TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
   user->setLanguage("python");
   user->setSourcePath(PhFilePath::toUtf8(assets / "Spinner.py"));
   user->setText(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 from Shared import bonus
 
-class Importer(PhComponent2d):
+class Importer(Component2d):
     total = 0.0
 
     def add(self, value):
@@ -2632,9 +2661,9 @@ TEST_F(PhantomPythonTest, EditingAScriptFileReloadsItsObjects) {
   };
 
   write(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Reloadable(PhComponent2d):
+class Reloadable(Component2d):
     speed = 1.0
 )PY");
 
@@ -2654,9 +2683,9 @@ class Reloadable(PhComponent2d):
   ASSERT_TRUE(component.setProperty("speed", 12.0));
 
   write(R"PY(
-from PhEngine import PhComponent2d
+from PhEngine import Component2d
 
-class Reloadable(PhComponent2d):
+class Reloadable(Component2d):
     speed = 1.0
     radius = 3.0
 )PY");
@@ -2693,24 +2722,24 @@ import PhEngine
 
 # Classes: flat on PhEngine, and also on the module they belong to, so a
 # script can say where a name came from.
-from PhEngine import PhComponent3d, PhComponent2d, PhNode3d, PhVector3f
-assert PhEngine.PhVector3f is PhVector3f
-assert PhEngine.Math.PhVector3f is PhVector3f
-assert PhEngine.Scene3d.PhComponent3d is PhComponent3d
+from PhEngine import Component3d, Component2d, Node3d, Vector3f
+assert PhEngine.Vector3f is Vector3f
+assert PhEngine.Math.Vector3f is Vector3f
+assert PhEngine.Scene3d.Component3d is Component3d
 
 # Constants and free functions: on the module that declares them.
 assert PhEngine.Math.PI > 3.14
 assert abs(PhEngine.Math.deg2rad(180.0) - PhEngine.Math.PI) < 1e-9
 
 # Only its own types, not everything -- the module says something.
-assert not hasattr(PhEngine.Math, "PhComponent3d")
+assert not hasattr(PhEngine.Math, "Component3d")
 
 def _phantom_cleanup(*names):
     for name in names:
         globals().pop(name, None)
 
 _phantom_cleanup(
-    "PhComponent3d", "PhComponent2d", "PhNode3d", "PhVector3f",
+    "Component3d", "Component2d", "Node3d", "Vector3f",
     "_phantom_cleanup")
 )PY",
                                                      "python");

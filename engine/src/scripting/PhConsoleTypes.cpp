@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhConsoleEntry>("PhConsoleEntry")
+  PhType<PhConsoleEntry>("ConsoleEntry")
       .module("Scripting")
       .constructor<>()
       .property("sequence", &PhConsoleEntry::sequence)
@@ -14,7 +14,7 @@ PH_REGISTRATION {
       .property("error", &PhConsoleEntry::error)
       .property("diagnostic", &PhConsoleEntry::diagnostic);
 
-  PhType<PhConsoleSnapshot>("PhConsoleSnapshot")
+  PhType<PhConsoleSnapshot>("ConsoleSnapshot")
       .module("Scripting")
       .constructor<>()
       .property("entries", &PhConsoleSnapshot::entries)

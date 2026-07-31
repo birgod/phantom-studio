@@ -177,7 +177,7 @@ std::string PhObject::getTypeName() const {
   if (auto *type = getTypeInfo()) {
     return type->getName();
   }
-  return "PhObject";
+  return "Object";
 }
 
 bool PhObject::isA(const std::string &typeName) const {
@@ -350,7 +350,7 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
 }
 
 PH_REGISTRATION {
-  PhType<PhPropertyChangeEvent>("PhPropertyChangeEvent")
+  PhType<PhPropertyChangeEvent>("PropertyChangeEvent")
       .module("Core")
       .property(
           "propertyPath",
@@ -363,7 +363,7 @@ PH_REGISTRATION {
                            return e.revision;
                          });
 
-  PhType<PhObject>("PhObject")
+  PhType<PhObject>("Object")
       .module("Core")
       .constructor<>()
       .constructor<std::string>()

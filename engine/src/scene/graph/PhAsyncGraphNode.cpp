@@ -97,7 +97,7 @@ void PhAsyncGraphNode::observeTriggerWhileRunning() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAsyncGraphNode>("PhAsyncGraphNode")
+  PhType<PhAsyncGraphNode>("AsyncGraphNode")
       .module("Graph")
       .base_class<PhGraphNode>()
       .begin_enum<PhAsyncTriggerPolicy>("AsyncTriggerPolicy")

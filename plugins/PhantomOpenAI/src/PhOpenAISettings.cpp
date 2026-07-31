@@ -2,7 +2,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhOpenAISettings>("PhOpenAISettings")
+  PhType<PhOpenAISettings>("OpenAISettings")
       .module("OpenAI")
       .base_class<PhSettings>()
       .constructor<>()

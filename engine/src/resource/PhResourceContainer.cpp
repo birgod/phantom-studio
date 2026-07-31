@@ -89,7 +89,7 @@ void PhResourceContainer::clearResources() {
 }
 
 PH_REGISTRATION {
-  PhType<PhResourceContainer>("PhResourceContainer")
+  PhType<PhResourceContainer>("ResourceContainer")
       .module("Resource")
       .constructor<>()
       .base_class<PhResource>()

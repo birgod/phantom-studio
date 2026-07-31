@@ -86,7 +86,7 @@ void PhPhysicsMaterialResource::setSettings(
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsMaterialResource>("PhPhysicsMaterialResource")
+  PhType<PhPhysicsMaterialResource>("PhysicsMaterialResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Physics")
       .constructor<>()

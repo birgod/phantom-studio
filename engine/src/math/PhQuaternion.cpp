@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhQuaternionf>("PhQuaternionf")
+  PhType<PhQuaternionf>("Quaternionf")
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()

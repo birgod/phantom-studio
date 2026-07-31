@@ -200,7 +200,7 @@ void PhMediaPlayerComponent3d::onStop() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMediaPlayerComponent3d>("PhMediaPlayerComponent3d")
+  PhType<PhMediaPlayerComponent3d>("MediaPlayerComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

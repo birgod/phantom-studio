@@ -86,7 +86,7 @@ void PhTensorReshapeNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTensorReshapeNode>("PhTensorReshapeNode")
+  PhType<PhTensorReshapeNode>("TensorReshapeNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

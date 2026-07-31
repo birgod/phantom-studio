@@ -188,10 +188,10 @@ public:
 
 PH_REGISTRATION {
   using R = PhAnimationAdapterRegistry;
-  R::registerAdapter("PhVector2f", std::make_shared<Vec2Adapter>());
-  R::registerAdapter("PhVector3f", std::make_shared<Vec3Adapter>());
-  R::registerAdapter("PhVector4f", std::make_shared<Vec4Adapter>());
-  R::registerAdapter("PhColor", std::make_shared<ColorAdapter>());
-  R::registerAdapter("PhQuaternionf", std::make_shared<QuatAdapter>());
+  R::registerAdapter("Vector2f", std::make_shared<Vec2Adapter>());
+  R::registerAdapter("Vector3f", std::make_shared<Vec3Adapter>());
+  R::registerAdapter("Vector4f", std::make_shared<Vec4Adapter>());
+  R::registerAdapter("Color", std::make_shared<ColorAdapter>());
+  R::registerAdapter("Quaternionf", std::make_shared<QuatAdapter>());
   R::registerAdapter("bool", std::make_shared<BoolAdapter>());
 }

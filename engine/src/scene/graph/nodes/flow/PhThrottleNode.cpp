@@ -68,7 +68,7 @@ void PhThrottleNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhThrottleNode>("PhThrottleNode")
+  PhType<PhThrottleNode>("ThrottleNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

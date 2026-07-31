@@ -76,7 +76,7 @@ void PhCollisionShapeResource::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhCollisionShapeType>("PhCollisionShapeType")
+  PhEnum<PhCollisionShapeType>("CollisionShapeType")
       .module("Resource")
       .value("Box", PhCollisionShapeType::Box)
       .value("Sphere", PhCollisionShapeType::Sphere)
@@ -88,7 +88,7 @@ PH_REGISTRATION {
       .value("TriangleMesh", PhCollisionShapeType::TriangleMesh)
       .value("HeightField", PhCollisionShapeType::HeightField);
 
-  PhType<PhCollisionShapeResource>("PhCollisionShapeResource")
+  PhType<PhCollisionShapeResource>("CollisionShapeResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Physics")
       .constructor<>()

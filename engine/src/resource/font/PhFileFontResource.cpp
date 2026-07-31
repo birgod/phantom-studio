@@ -20,7 +20,7 @@ bool PhFileFontResource::loadSource(const std::string &path) {
 }
 
 PH_REGISTRATION {
-  PhType<PhFileFontResource>("PhFileFontResource")
+  PhType<PhFileFontResource>("FileFontResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhFontResource>()

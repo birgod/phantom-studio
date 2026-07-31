@@ -370,7 +370,7 @@ void PhOutputServer::present() {
 }
 
 PH_REGISTRATION {
-  PhType<PhOutputServer>("PhOutputServer")
+  PhType<PhOutputServer>("OutputServer")
       .module("Output")
       .base_class<PhSubsystem>()
       .method("outputCount", &PhOutputServer::outputCount)

@@ -46,7 +46,7 @@ void writeScript(const fs::path &path, const std::string &code) {
 const char *kSpinner = R"(using Phantom;
 using Phantom.Scene3d;
 
-public class Spinner : PhComponent3d
+public class Spinner : Component3d
 {
     [Export] public double Speed = 2.5;
     [Export] public string Label = "idle";
@@ -98,7 +98,7 @@ TEST_F(PhantomDotNetTest, ClaimsTheCSharpExtension) {
 
   // Registering the language has to reach the asset type too, or a C# script
   // could never be made from the asset browser.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhScriptResource");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("ScriptResource");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->metaString(PhMeta::Extensions).find("cs"), std::string::npos);
   const PhPropertyInfo *sourcePath = type->getProperty("sourcePath");
@@ -115,7 +115,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   // what "New Script always makes Python" was.
   const fs::path assetPath = projectRoot / "assets" / "New Script.asset";
   ASSERT_TRUE(
-      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
 
   const fs::path source = projectRoot / "assets" / "New Script.cs";
   ASSERT_TRUE(fs::exists(source)) << "no .cs file beside the asset";
@@ -124,7 +124,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   const std::string text((std::istreambuf_iterator<char>(file)),
                          std::istreambuf_iterator<char>());
   // The asset's name is not a C# identifier, so the template has to make one.
-  EXPECT_NE(text.find("public class NewScript : PhComponent3d"),
+  EXPECT_NE(text.find("public class NewScript : Component3d"),
             std::string::npos)
       << text;
 
@@ -158,7 +158,7 @@ TEST_F(PhantomDotNetTest, CompilesAScriptAndDescribesItsClass) {
 
   const PhScriptClass &declared = result.classes.front();
   EXPECT_EQ(declared.name, "Spinner");
-  EXPECT_EQ(declared.baseTypeName, "PhComponent3d");
+  EXPECT_EQ(declared.baseTypeName, "Component3d");
   // The class has to land in the module of the file that declared it, which is
   // the mapping the debug information supplies.
   EXPECT_EQ(declared.moduleId, "scripts/Spinner");
@@ -273,7 +273,7 @@ TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   const char *code = R"(using Phantom;
 using Phantom.Scene3d;
 
-public class Deferred : PhComponent3d
+public class Deferred : Component3d
 {
     [Export] public double Value = 1.0;
 }
@@ -331,7 +331,7 @@ TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
 
   // It has to be the host type the engine can actually put on a node, not the
   // base the script named.
-  PhTypeInfo *host = PhTypeRegistry::getTypeByName("PhScriptComponent3d");
+  PhTypeInfo *host = PhTypeRegistry::getTypeByName("ScriptComponent3d");
   ASSERT_NE(host, nullptr);
   EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, host));
 
@@ -351,7 +351,7 @@ TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
 using Phantom.Scene3d;
 using Scripts;
 
-public class Amplifier : PhComponent3d
+public class Amplifier : Component3d
 {
     [Export] public double Level = Shared.Gain;
 }
@@ -385,7 +385,7 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
 
   const fs::path assetPath = projectRoot / "assets" / "Rotator.asset";
   ASSERT_TRUE(
-      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
 
   auto script = std::dynamic_pointer_cast<PhScriptResource>(
       assets->openAsset(assetPath.string()));
@@ -413,7 +413,7 @@ TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
   const char *code = R"(using Phantom;
 using Phantom.Scene3d;
 
-public class Hinted : PhComponent3d
+public class Hinted : Component3d
 {
     [Export(Min = 0.0, Max = 180.0, Widget = "slider", Decimals = 1)]
     public double Speed = 90.0;
@@ -463,14 +463,14 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
 
   const fs::path assetPath = projectRoot / "assets" / "Typo.asset";
   ASSERT_TRUE(
-      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
   const fs::path source = projectRoot / "assets" / "Typo.cs";
 
   // "oerride" -- the kind of thing that actually happens.
   writeScript(source, "using Phantom;\n"
                       "using Phantom.Scene3d;\n"
                       "\n"
-                      "public class Typo : PhComponent3d\n"
+                      "public class Typo : Component3d\n"
                       "{\n"
                       "    public oerride void OnStart() { }\n"
                       "}\n");
@@ -508,7 +508,7 @@ TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
   const char *code = R"(using Phantom;
 using Phantom.Scene3d;
 
-public class Ticker : PhComponent3d
+public class Ticker : Component3d
 {
     [Export] public double Started = 0.0;
     [Export] public double Ticks = 0.0;
@@ -564,7 +564,7 @@ TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
   const char *code = R"(using Phantom;
 using Phantom.Scene3d;
 
-public class Counter : PhComponent3d
+public class Counter : Component3d
 {
     [Export] public double Ticks = 0.0;
 
@@ -596,7 +596,7 @@ public class Counter : PhComponent3d
   writeScript(other, "using Phantom;\n"
                      "using Phantom.Scene3d;\n"
                      "\n"
-                     "public class Bystander : PhComponent3d\n"
+                     "public class Bystander : Component3d\n"
                      "{\n"
                      "    [Export] public double Unused = 0.0;\n"
                      "}\n");
@@ -632,7 +632,7 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
   auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhCSharpEditorSettings");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("CSharpEditorSettings");
   ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
   EXPECT_NE(settings->getSection(type), nullptr)
       << "the section was never discovered after the plugin loaded";
@@ -654,11 +654,11 @@ TEST_F(PhantomDotNetTest, TypesAreReachableThroughTheirModuleNamespace) {
 using Phantom.Core;
 using Phantom.Scene3d;
 
-public class Qualified : PhComponent3d
+public class Qualified : Component3d
 {
     [Export] public double Speed = 1.0;
 
-    public PhObject? Owner => Node;
+    public Object? Owner => Node;
 }
 )";
   const fs::path file = projectRoot / "assets" / "scripts" / "Qualified.cs";
@@ -673,7 +673,7 @@ public class Qualified : PhComponent3d
   ASSERT_TRUE(result.success) << result.diagnostic;
   ASSERT_EQ(result.classes.size(), 1u);
   EXPECT_EQ(result.classes.front().name, "Qualified");
-  EXPECT_EQ(result.classes.front().baseTypeName, "PhComponent3d");
+  EXPECT_EQ(result.classes.front().baseTypeName, "Component3d");
 
   fs::remove(file);
   domain->unloadModule("scripts/Qualified");

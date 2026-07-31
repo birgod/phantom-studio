@@ -392,7 +392,7 @@ void PhSceneServer::updateRuntimes() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSceneServer>("PhSceneServer")
+  PhType<PhSceneServer>("SceneServer")
       .module("Scene")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

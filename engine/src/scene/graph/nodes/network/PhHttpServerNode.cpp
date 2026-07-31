@@ -163,7 +163,7 @@ void PhHttpServerNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhHttpServerNode>("PhHttpServerNode")
+  PhType<PhHttpServerNode>("HttpServerNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

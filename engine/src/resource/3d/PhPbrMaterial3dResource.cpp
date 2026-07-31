@@ -468,7 +468,7 @@ void PhPbrMaterial3dResource::onDisable() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPbrMaterial3dResource>("PhPbrMaterial3dResource")
+  PhType<PhPbrMaterial3dResource>("PbrMaterial3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()

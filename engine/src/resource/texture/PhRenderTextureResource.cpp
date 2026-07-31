@@ -142,7 +142,7 @@ std::shared_ptr<PhImage> PhRenderTextureResource::acquireImage() const {
 void PhRenderTextureResource::onEnable() { prepareGpuResources(); }
 
 PH_REGISTRATION {
-  PhType<PhRenderTextureResource>("PhRenderTextureResource")
+  PhType<PhRenderTextureResource>("RenderTextureResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()

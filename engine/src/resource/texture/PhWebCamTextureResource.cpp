@@ -53,7 +53,7 @@ void PhWebCamTextureResource::onDisable() {
 }
 
 PH_REGISTRATION {
-  PhType<PhWebCamTextureResource>("PhWebCamTextureResource")
+  PhType<PhWebCamTextureResource>("WebCamTextureResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()

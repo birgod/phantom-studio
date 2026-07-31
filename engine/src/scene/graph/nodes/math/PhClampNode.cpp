@@ -39,7 +39,7 @@ void PhClampNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhClampNode>("PhClampNode")
+  PhType<PhClampNode>("ClampNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

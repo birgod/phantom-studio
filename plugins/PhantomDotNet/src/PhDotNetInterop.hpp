@@ -74,3 +74,8 @@ class PhVariant;
 PhDotNetValue phToDotNetValue(const PhVariant &value);
 PhVariant phFromDotNetValue(const PhDotNetValue &value);
 void phFreeDotNetString(const char *text);
+
+// Show whatever a script printed without finishing the line. A call returning
+// is the end of what it had to say, so a trailing Console.Write is not left
+// waiting for a newline that may never come.
+void phFlushDotNetOutput();

@@ -134,7 +134,7 @@ void PhModelInferNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhModelInferNode>("PhModelInferNode")
+  PhType<PhModelInferNode>("ModelInferNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

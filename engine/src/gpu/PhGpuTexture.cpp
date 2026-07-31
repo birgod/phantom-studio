@@ -436,7 +436,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }
 
 PH_REGISTRATION {
-  PhEnum<PhGpuTextureType>("PhGpuTextureType")
+  PhEnum<PhGpuTextureType>("GpuTextureType")
       .module("Gpu")
       .value("Texture2D", PhGpuTextureType::Texture2D)
       .value("Texture2DArray", PhGpuTextureType::Texture2DArray)
@@ -444,7 +444,7 @@ PH_REGISTRATION {
       .value("Cube", PhGpuTextureType::Cube)
       .value("CubeArray", PhGpuTextureType::CubeArray);
 
-  PhEnum<PhGpuTextureFormat>("PhGpuTextureFormat")
+  PhEnum<PhGpuTextureFormat>("GpuTextureFormat")
       .module("Gpu")
       .value("Unknown", PhGpuTextureFormat::Unknown)
       .value("R8", PhGpuTextureFormat::R8)
@@ -462,7 +462,7 @@ PH_REGISTRATION {
       .value("D32F", PhGpuTextureFormat::D32F)
       .value("D32FS8", PhGpuTextureFormat::D32FS8);
 
-  PhEnum<PhGpuTextureUsage>("PhGpuTextureUsage")
+  PhEnum<PhGpuTextureUsage>("GpuTextureUsage")
       .module("Gpu")
       .value("None", PhGpuTextureUsage::None)
       .value("Sampler", PhGpuTextureUsage::Sampler)
@@ -472,7 +472,7 @@ PH_REGISTRATION {
       .value("ComputeStorageRead", PhGpuTextureUsage::ComputeStorageRead)
       .value("ComputeStorageWrite", PhGpuTextureUsage::ComputeStorageWrite);
 
-  PhType<PhGpuTexture>("PhGpuTexture")
+  PhType<PhGpuTexture>("GpuTexture")
       .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuTexture::destroy)

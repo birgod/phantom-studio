@@ -2,7 +2,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhScriptEditorSettings>("PhScriptEditorSettings")
+  PhType<PhScriptEditorSettings>("ScriptEditorSettings")
       .module("Editor")
       .base_class<PhSettings>()
       .constructor<>()

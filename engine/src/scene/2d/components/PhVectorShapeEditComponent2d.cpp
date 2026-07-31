@@ -358,7 +358,7 @@ void PhVectorShapeEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
 }
 
 PH_REGISTRATION {
-  PhType<PhVectorShapeEditComponent2d>("PhVectorShapeEditComponent2d")
+  PhType<PhVectorShapeEditComponent2d>("VectorShapeEditComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()

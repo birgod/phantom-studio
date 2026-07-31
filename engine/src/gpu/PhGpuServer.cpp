@@ -117,7 +117,7 @@ std::mutex &PhGpuServer::renderMutex() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGpuServer>("PhGpuServer")
+  PhType<PhGpuServer>("GpuServer")
       .module("Gpu")
       .constructor<>()
       .base_class<PhObject>()

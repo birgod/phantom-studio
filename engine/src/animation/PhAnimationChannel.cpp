@@ -109,7 +109,7 @@ double PhAnimationChannel::evaluate(double time) const {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhKeyInterp>("PhKeyInterp")
+  PhEnum<PhKeyInterp>("KeyInterp")
       .module("Animation")
       .value("Constant", PhKeyInterp::Constant)
       .value("Linear", PhKeyInterp::Linear)
@@ -118,7 +118,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhKeyframe>("PhKeyframe")
+  PhType<PhKeyframe>("Keyframe")
       .module("Animation")
       .constructor<>()
       .property("time", &PhKeyframe::time)
@@ -129,11 +129,11 @@ PH_REGISTRATION {
           "interp",
           [](const PhKeyframe &k) { return static_cast<int>(k.interp); },
           [](PhKeyframe &k, int v) { k.interp = static_cast<PhKeyInterp>(v); })
-      .meta(PhMeta::Enum, "PhKeyInterp");
+      .meta(PhMeta::Enum, "KeyInterp");
 }
 
 PH_REGISTRATION {
-  PhType<PhAnimationChannel>("PhAnimationChannel")
+  PhType<PhAnimationChannel>("AnimationChannel")
       .module("Animation")
       .constructor<>()
       .property("keys", &PhAnimationChannel::getKeys,

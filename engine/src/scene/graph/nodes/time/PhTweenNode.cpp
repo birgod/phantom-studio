@@ -129,7 +129,7 @@ void PhTweenNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhTweenNode>("PhTweenNode")
+  PhType<PhTweenNode>("TweenNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
@@ -144,7 +144,7 @@ PH_REGISTRATION {
           [](PhTweenNode &n, int v) {
             n.setEasing(static_cast<PhTweenEasing>(v));
           })
-      .meta(PhMeta::Enum, "PhTweenEasing")
+      .meta(PhMeta::Enum, "TweenEasing")
       .readonly_property("running", &PhTweenNode::running)
       .readonly_property("progress", &PhTweenNode::progress)
       .readonly_property("lastValue", &PhTweenNode::lastValue)

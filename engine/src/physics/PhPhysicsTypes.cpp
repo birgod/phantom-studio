@@ -281,7 +281,7 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsTendonAttachment>("PhPhysicsTendonAttachment")
+  PhType<PhPhysicsTendonAttachment>("PhysicsTendonAttachment")
       .module("Physics")
       .constructor<>()
       .property(
@@ -302,7 +302,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsTendonJointTerm>("PhPhysicsTendonJointTerm")
+  PhType<PhPhysicsTendonJointTerm>("PhysicsTendonJointTerm")
       .module("Physics")
       .constructor<>()
       .property(
@@ -318,7 +318,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsDeformablePin>("PhPhysicsDeformablePin")
+  PhType<PhPhysicsDeformablePin>("PhysicsDeformablePin")
       .module("Physics")
       .constructor<>()
       .property(
@@ -336,7 +336,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhType<PhPhysicsDeformableControlPin>("PhPhysicsDeformableControlPin")
+  PhType<PhPhysicsDeformableControlPin>("PhysicsDeformableControlPin")
       .module("Physics")
       .constructor<>()
       .property(

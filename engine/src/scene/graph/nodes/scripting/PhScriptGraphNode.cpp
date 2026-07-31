@@ -35,7 +35,7 @@ void PhScriptGraphNode::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptGraphNode>("PhScriptGraphNode")
+  PhType<PhScriptGraphNode>("ScriptGraphNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
@@ -54,7 +54,7 @@ PH_REGISTRATION {
           [](PhScriptGraphNode &n, int v) {
             n.setScriptMode(static_cast<PhScriptSourceMode>(v));
           })
-      .meta(PhMeta::Enum, "PhScriptSourceMode")
+      .meta(PhMeta::Enum, "ScriptSourceMode")
       .property(
           "scriptCode",
           [](const PhScriptGraphNode &n) { return n.scriptCode(); },

@@ -73,7 +73,7 @@ void PhVideoFrameNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhVideoFrameNode>("PhVideoFrameNode")
+  PhType<PhVideoFrameNode>("VideoFrameNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -602,7 +602,7 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
     if (!ptr) {
       ptr = value.getObjectRef().get();
     }
-    PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("PhObject");
+    PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
     if (ptr && type && objectBase &&
         PhTypeRegistry::isDerivedFrom(type, objectBase)) {
       return Json{{"$ref", reinterpret_cast<PhObject *>(ptr)->getId()}};

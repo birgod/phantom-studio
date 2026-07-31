@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cctype>
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -27,9 +29,9 @@ inline std::string demangle(const char *mangledName) {
 #else
   // MSVC's typeid(T).name() yields a readable but class-key-prefixed form such
   // as "class PhResource" or "struct Foo". GCC/Clang demangle to the bare
-  // "PhResource". Strip the leading class-key so type names match across
+  // "Resource". Strip the leading class-key so type names match across
   // compilers and against the explicit names used in PH_REGISTRATION; without
-  // this, base lookups like getTypeByName("PhResource") fail on Windows.
+  // this, base lookups like getTypeByName("Resource") fail on Windows.
   std::string name(mangledName);
   for (std::string_view prefix : {"class ", "struct ", "enum ", "union "}) {
     if (name.compare(0, prefix.size(), prefix) == 0) {
@@ -41,8 +43,25 @@ inline std::string demangle(const char *mangledName) {
 #endif
 }
 
+// The reflected name of a C++ type: its own name without the vendor prefix.
+//
+// `PhComponent3d` is registered, serialized and imported as `Component3d`. The
+// prefix is how C++ keeps one flat namespace apart; reflection has real
+// modules (`Scene3d.Component3d`), so repeating it there says the same thing
+// twice -- and every binding would have to strip it again, which is the exact
+// duplication the module names avoid by carrying no vendor layer either.
+//
+// Stripped in one place, because a name derived here (a reference's target
+// type, a container's element) has to match a name written in PH_REGISTRATION.
+inline std::string reflectedName(std::string name) {
+  if (name.size() > 2 && name[0] == 'P' && name[1] == 'h' &&
+      std::isupper(static_cast<unsigned char>(name[2])))
+    name.erase(0, 2);
+  return name;
+}
+
 template <typename T> inline std::string typeNameOf() {
-  return demangle(typeid(T).name());
+  return reflectedName(demangle(typeid(T).name()));
 }
 
 // Concept to identify smart-pointer-like types that have an ::element_type.

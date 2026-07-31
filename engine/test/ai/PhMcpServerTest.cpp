@@ -331,7 +331,7 @@ TEST_F(McpFixture, ToolsCallObjectDescribe) {
   for (const auto &signal : result["signals"]) {
     if (signal["name"] == "propertyChanged") {
       hasPropertyChanged = true;
-      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+      EXPECT_EQ(signal["eventType"], "PropertyChangeEvent");
     }
   }
   EXPECT_TRUE(hasValue);

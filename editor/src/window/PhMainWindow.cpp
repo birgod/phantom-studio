@@ -1066,7 +1066,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const QString sceneName = QFileInfo(assetPath).completeBaseName();
 
   // --- Scene2d path ---
-  if (asset->typeName == "PhScene2d") {
+  if (asset->typeName == "Scene2d") {
     auto scene = std::make_shared<PhScene2d>();
     scene->setAutoStart(false);
 
@@ -1170,7 +1170,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   // --- Graph scene path ---
-  if (asset->typeName == "PhGraphScene") {
+  if (asset->typeName == "GraphScene") {
     auto scene = std::make_shared<PhGraphScene>();
     scene->setAutoStart(false);
 

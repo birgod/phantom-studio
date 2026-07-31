@@ -30,7 +30,7 @@ enum class PhSettingsDomain {
 //   };
 //
 //   PH_REGISTRATION {
-//     PhType<PhSceneSettings>("PhSceneSettings")
+//     PhType<PhSceneSettings>("SceneSettings")
 //         .module("Scene")
 //         .base_class<PhSettings>()
 //         .constructor<>()

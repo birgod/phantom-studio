@@ -30,7 +30,7 @@ void PhValueNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhValueNode>("PhValueNode")
+  PhType<PhValueNode>("ValueNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

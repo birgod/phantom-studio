@@ -45,7 +45,7 @@ void PhDateTimeFromTextNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhDateTimeFromTextNode>("PhDateTimeFromTextNode")
+  PhType<PhDateTimeFromTextNode>("DateTimeFromTextNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -26,7 +26,7 @@ void PhTickNode::process() {
 void PhTickNode::onStart() { _impl->tickCount = 0; }
 
 PH_REGISTRATION {
-  PhType<PhTickNode>("PhTickNode")
+  PhType<PhTickNode>("TickNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

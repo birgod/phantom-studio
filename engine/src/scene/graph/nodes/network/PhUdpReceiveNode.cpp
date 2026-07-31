@@ -89,7 +89,7 @@ void PhUdpReceiveNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhUdpReceiveNode>("PhUdpReceiveNode")
+  PhType<PhUdpReceiveNode>("UdpReceiveNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

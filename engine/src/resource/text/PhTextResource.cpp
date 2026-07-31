@@ -1,9 +1,11 @@
 #include "PhTextResource.hpp"
+
 #include "PhAssetServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include "PhTypeRegistry.hpp"
+#include <PhLog.hpp>
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
@@ -24,11 +26,19 @@ bool isInstanceDataPath(const std::string &path) {
   return lowerExtension(path) == "res";
 }
 
-std::string readTextFile(const std::string &path) {
+// False when the file is not there to read.
+//
+// Not an exception: an asset whose file has been deleted or moved is an
+// ordinary thing to meet -- the editor lists it, something asks it to load, and
+// the answer is "there is nothing here". Throwing from a load makes that
+// answer terminate the process, because the paths that ask are not the ones
+// that could do anything about it.
+bool readTextFile(const std::string &path, std::string &out) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    throw std::runtime_error("Failed to open text file: " + path);
-  return file.readAll();
+    return false;
+  out = file.readAll();
+  return true;
 }
 
 } // namespace
@@ -87,11 +97,10 @@ bool PhTextResource::loadSource(const std::string &path) {
     return PhAssetServer::loadInstanceData(this, getTypeInfo(), path);
   }
   setSourcePath(path);
-  try {
-    onLoad();
-  } catch (...) {
-    return false;
-  }
+  onLoad();
+  // The path is what this resource is now, whether or not a file answered: a
+  // script whose file is missing still belongs to its asset, and putting the
+  // file back is all it takes.
   return true;
 }
 
@@ -115,7 +124,15 @@ bool PhTextResource::saveSource(const std::string &path) {
 void PhTextResource::onLoad() {
   if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
     return;
-  _impl->text = readTextFile(_impl->sourcePath);
+
+  std::string text;
+  if (!readTextFile(_impl->sourcePath, text)) {
+    // Said once, and the resource stays empty rather than half-loaded.
+    PH_LOG_WARN("Could not read {}; the asset is empty until its file is back",
+                _impl->sourcePath);
+    text.clear();
+  }
+  _impl->text = std::move(text);
   setSize(_impl->text.size());
   notifyPropertyChanged("text");
   notifyPropertyChanged("empty");
@@ -129,7 +146,7 @@ void PhTextResource::onReload() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTextResource>("PhTextResource")
+  PhType<PhTextResource>("TextResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Text")
       .constructor<>()

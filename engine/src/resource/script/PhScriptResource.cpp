@@ -65,7 +65,7 @@ std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptResource>("PhScriptResource")
+  PhType<PhScriptResource>("ScriptResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Script")
       .constructor<>()

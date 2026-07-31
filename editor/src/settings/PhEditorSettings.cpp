@@ -21,7 +21,7 @@ void PhEditorSettings::applied() {
 }
 
 PH_REGISTRATION {
-  PhType<PhEditorSettings>("PhEditorSettings")
+  PhType<PhEditorSettings>("EditorSettings")
       .module("Editor")
       .base_class<PhSettings>()
       .constructor<>()

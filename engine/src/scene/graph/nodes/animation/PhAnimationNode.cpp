@@ -157,7 +157,7 @@ bool PhAnimationNode::needsGraphTick() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhAnimationNode>("PhAnimationNode")
+  PhType<PhAnimationNode>("AnimationNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

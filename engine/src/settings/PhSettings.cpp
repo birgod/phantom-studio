@@ -19,17 +19,17 @@ std::string_view phSettingsDomainName(PhSettingsDomain domain) {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhSettingsScope>("PhSettingsScope")
+  PhEnum<PhSettingsScope>("SettingsScope")
       .module("Settings")
       .value("Project", PhSettingsScope::Project)
       .value("User", PhSettingsScope::User);
 
-  PhEnum<PhSettingsDomain>("PhSettingsDomain")
+  PhEnum<PhSettingsDomain>("SettingsDomain")
       .module("Settings")
       .value("Runtime", PhSettingsDomain::Runtime)
       .value("Editor", PhSettingsDomain::Editor);
 
   // Carries no properties of its own: a section's file entry must contain the
   // section's own settings and nothing else.
-  PhType<PhSettings>("PhSettings").module("Settings");
+  PhType<PhSettings>("Settings").module("Settings");
 }

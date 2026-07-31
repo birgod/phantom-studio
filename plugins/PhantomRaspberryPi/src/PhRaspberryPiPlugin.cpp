@@ -33,7 +33,7 @@ void PhRaspberryPiPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhRaspberryPiPlugin>("PhRaspberryPiPlugin").module("RaspberryPi")
+  PhType<PhRaspberryPiPlugin>("RaspberryPiPlugin").module("RaspberryPi")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

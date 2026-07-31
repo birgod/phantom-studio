@@ -185,27 +185,27 @@ PhWarpMesh PhWarp2d::buildMesh() const {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhWarpMode>("PhWarpMode")
+  PhEnum<PhWarpMode>("WarpMode")
       .module("Scene2d")
       .value("Keystone", PhWarpMode::Keystone)
       .value("Warp", PhWarpMode::Warp);
 }
 
 PH_REGISTRATION {
-  PhType<PhWarp2d>("PhWarp2d")
+  PhType<PhWarp2d>("Warp2d")
       .module("Scene2d")
       .constructor<>()
       .property(
           "mode", [](const PhWarp2d &w) { return static_cast<int>(w.mode()); },
           [](PhWarp2d &w, int v) { w.setMode(static_cast<PhWarpMode>(v)); })
-      .meta(PhMeta::Enum, "PhWarpMode")
+      .meta(PhMeta::Enum, "WarpMode")
       .property(
           "interpolation",
           [](const PhWarp2d &w) { return static_cast<int>(w.interpolation()); },
           [](PhWarp2d &w, int v) {
             w.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "SplineInterpolation")
       .property(
           "tessellation", [](const PhWarp2d &w) { return w.tessellation(); },
           [](PhWarp2d &w, int v) { w.setTessellation(v); })

@@ -288,7 +288,7 @@ void PhGroupNode::update(double deltaTime) {
 void PhGroupNode::process() {}
 
 PH_REGISTRATION {
-  PhType<PhGroupNode>("PhGroupNode")
+  PhType<PhGroupNode>("GroupNode")
       .module("Graph")
       .constructor<>()
       .constructor<const std::string &>()

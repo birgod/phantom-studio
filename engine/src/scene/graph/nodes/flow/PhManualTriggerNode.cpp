@@ -26,7 +26,7 @@ void PhManualTriggerNode::process() {
 void PhManualTriggerNode::onStart() { _impl->pulseCount = 0; }
 
 PH_REGISTRATION {
-  PhType<PhManualTriggerNode>("PhManualTriggerNode")
+  PhType<PhManualTriggerNode>("ManualTriggerNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

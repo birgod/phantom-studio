@@ -55,7 +55,7 @@ void PhAudioLevelNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioLevelNode>("PhAudioLevelNode")
+  PhType<PhAudioLevelNode>("AudioLevelNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

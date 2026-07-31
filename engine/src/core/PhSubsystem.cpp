@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhSubsystem>("PhSubsystem")
+  PhType<PhSubsystem>("Subsystem")
       .module("Core")
       .method("initialize", &PhSubsystem::initialize)
       .method("finalize", &PhSubsystem::finalize);

@@ -208,7 +208,7 @@ void PhRetrieveNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhRetrieveNode>("PhRetrieveNode")
+  PhType<PhRetrieveNode>("RetrieveNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

@@ -22,7 +22,7 @@ void PhLerpNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLerpNode>("PhLerpNode")
+  PhType<PhLerpNode>("LerpNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -21,7 +21,7 @@ void PhDateTimeNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhDateTimeNode>("PhDateTimeNode")
+  PhType<PhDateTimeNode>("DateTimeNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

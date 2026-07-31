@@ -39,12 +39,11 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "using Phantom;\n"
-         "using Phantom.Scene3d;\n"
+  return "using Phantom.Scene3d;\n"
          "\n"
          "public class " +
          identifier +
-         " : PhComponent3d\n"
+         " : Component3d\n"
          "{\n"
          "    [Export] public double Speed = 1.0;\n"
          "\n"

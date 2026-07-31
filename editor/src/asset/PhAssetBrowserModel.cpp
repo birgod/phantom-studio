@@ -634,7 +634,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
-        if (PhTypeChain::derivesFrom(asset->typeName, "PhScriptResource"))
+        if (PhTypeChain::derivesFrom(asset->typeName, "ScriptResource"))
           buildScriptClassChildren(child.get(),
                                    fi.absoluteFilePath().toStdString());
         // A container browses as a folder of its published subresources.
@@ -758,16 +758,16 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
 
   for (const auto &mesh : sceneContainer->getMeshes())
     addItem(QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name),
-            "mesh:" + QString::fromStdString(mesh.id), "PhMesh3dResource");
+            "mesh:" + QString::fromStdString(mesh.id), "Mesh3dResource");
   for (const auto &material : sceneContainer->getMaterials())
     addItem(QString::fromStdString(material.name.empty() ? material.id
                                                          : material.name),
             "mat:" + QString::fromStdString(material.id),
-            "PhPbrMaterial3dResource");
+            "PbrMaterial3dResource");
   for (const auto &texture : sceneContainer->getTextures())
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),
-            "tex:" + QString::fromStdString(texture.id), "PhTextureResource");
+            "tex:" + QString::fromStdString(texture.id), "TextureResource");
 }
 
 namespace {

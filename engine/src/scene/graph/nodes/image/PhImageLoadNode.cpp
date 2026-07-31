@@ -64,7 +64,7 @@ void PhImageLoadNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageLoadNode>("PhImageLoadNode")
+  PhType<PhImageLoadNode>("ImageLoadNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

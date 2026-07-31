@@ -2030,7 +2030,7 @@ TEST(PhTypeInfoSignalTest, ConnectViaTypeInfo) {
 // misread as Copy stops being saved at all -- so the lookup falls back to a
 // case-insensitive match before giving up.
 TEST(PhEnumInfoTest, ParsesAValueWrittenWithDifferentCase) {
-  PhEnumInfo *mode = PhTypeRegistry::getEnumInfoByName("PhAssetMode");
+  PhEnumInfo *mode = PhTypeRegistry::getEnumInfoByName("AssetMode");
   ASSERT_NE(mode, nullptr);
 
   const int64_t internalValue = mode->fromString("Internal");

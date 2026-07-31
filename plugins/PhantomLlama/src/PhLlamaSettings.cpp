@@ -2,7 +2,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhLlamaSettings>("PhLlamaSettings")
+  PhType<PhLlamaSettings>("LlamaSettings")
       .module("Llama")
       .base_class<PhSettings>()
       .constructor<>()

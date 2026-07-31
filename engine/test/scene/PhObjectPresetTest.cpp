@@ -72,7 +72,7 @@ TEST(PhObjectPresetTest, TaggedComponentBecomesAPreset) {
 TEST(PhObjectPresetTest, GraphSceneSharesTheCatalogShape) {
   const auto presets = PhObjectPresetRegistry::presets(PhSceneKind::Graph);
   ASSERT_FALSE(presets.empty());
-  EXPECT_TRUE(hasPreset(presets, "PhGraphNode"));
+  EXPECT_TRUE(hasPreset(presets, "GraphNode"));
   for (const auto &preset : presets) {
     EXPECT_EQ(preset.sceneKind, PhSceneKind::Graph);
     EXPECT_EQ(preset.source, PhObjectPreset::Source::GraphNode);

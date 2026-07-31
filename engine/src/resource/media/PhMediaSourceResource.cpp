@@ -60,7 +60,7 @@ double PhMediaSourceResource::frameRate() const { return _impl->frameRate; }
 double PhMediaSourceResource::duration() const { return _impl->duration; }
 
 PH_REGISTRATION {
-  PhType<PhMediaSourceResource>("PhMediaSourceResource")
+  PhType<PhMediaSourceResource>("MediaSourceResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhResource>()

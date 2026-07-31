@@ -341,7 +341,7 @@ void PhGpuPipeline::initInternal(void *device, void *pipeline) {
 void *PhGpuPipeline::nativePipeline() const { return _impl->pipeline; }
 
 PH_REGISTRATION {
-  PhType<PhGpuPipeline>("PhGpuPipeline")
+  PhType<PhGpuPipeline>("GpuPipeline")
       .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuPipeline::destroy)

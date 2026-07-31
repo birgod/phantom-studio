@@ -975,7 +975,7 @@ bool skipGraphParamBase(PhTypeInfo *type) {
   if (!type)
     return true;
   const std::string &name = type->getName();
-  return name == "PhGraphNode" || name == "PhSceneObject" || name == "PhObject";
+  return name == "GraphNode" || name == "SceneObject" || name == "Object";
 }
 
 void collectNodeParamProperties(PhTypeInfo *type, void *object,
@@ -1438,12 +1438,12 @@ QVariantList PhGraphModel::connections() const { return _connectionsSnapshot; }
 QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   if (!base)
     return out;
   for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
     // Interface anchors are managed by their group, never added directly.
-    if (ti->getName() == "PhGraphInterfaceNode")
+    if (ti->getName() == "GraphInterfaceNode")
       continue;
     if (!ti->isAbstract() && ti->getConstructorCount() > 0)
       out << QString::fromStdString(ti->getName());

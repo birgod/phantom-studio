@@ -254,13 +254,13 @@ void PhTextComponent2d::onLoad() {
 void PhTextComponent2d::onUnload() { _impl->font.setActive(false); }
 
 PH_REGISTRATION {
-  PhType<PhTextComponent2d>("PhTextComponent2d")
+  PhType<PhTextComponent2d>("TextComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Text")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))

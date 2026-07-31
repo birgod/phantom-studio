@@ -218,7 +218,7 @@ void *PhGpuShader::nativeFragmentShader() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhGpuShader>("PhGpuShader")
+  PhType<PhGpuShader>("GpuShader")
       .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuShader::destroy)

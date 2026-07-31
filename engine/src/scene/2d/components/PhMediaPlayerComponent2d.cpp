@@ -134,13 +134,13 @@ void PhMediaPlayerComponent2d::onStart() {
 void PhMediaPlayerComponent2d::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
-  PhType<PhMediaPlayerComponent2d>("PhMediaPlayerComponent2d")
+  PhType<PhMediaPlayerComponent2d>("MediaPlayerComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .property("source", &PhMediaPlayerComponent2d::getSource,

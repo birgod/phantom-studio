@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhEnum<PhMsaaMode>("PhMsaaMode")
+  PhEnum<PhMsaaMode>("MsaaMode")
       .module("Gpu")
       .value("Auto", PhMsaaMode::Auto)
       .value("Off", PhMsaaMode::Off)
@@ -10,7 +10,7 @@ PH_REGISTRATION {
       .value("X4", PhMsaaMode::X4)
       .value("X8", PhMsaaMode::X8);
 
-  PhType<PhGpuSettings>("PhGpuSettings")
+  PhType<PhGpuSettings>("GpuSettings")
       .module("Gpu")
       .base_class<PhSettings>()
       .constructor<>()

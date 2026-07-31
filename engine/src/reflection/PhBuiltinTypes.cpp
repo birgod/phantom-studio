@@ -48,7 +48,7 @@ PH_REGISTRATION {
   // deliberately untyped rather than unresolved. It is registered opaquely:
   // its content is inspected through PhVariant itself, not through reflection.
   PhTypeInfo *variantType =
-      PhTypeRegistry::registerType<PhVariant>("PhVariant");
+      PhTypeRegistry::registerType<PhVariant>("Variant");
   variantType->setSize(sizeof(PhVariant));
   PhTypeRegistry::registerModule("Core")->addType(variantType);
 }
@@ -56,20 +56,20 @@ PH_REGISTRATION {
 PH_REGISTRATION {
   // Reflection describing itself: bindings that enumerate types need to name
   // what a kind or a container is.
-  PhEnum<PhTypeKind>("PhTypeKind")
+  PhEnum<PhTypeKind>("TypeKind")
       .module("Reflection")
       .value("Primitive", PhTypeKind::Primitive)
       .value("Class", PhTypeKind::Class)
       .value("Enum", PhTypeKind::Enum)
       .value("Container", PhTypeKind::Container);
 
-  PhEnum<PhContainerType>("PhContainerType")
+  PhEnum<PhContainerType>("ContainerType")
       .module("Reflection")
       .value("Sequential", PhContainerType::Sequential)
       .value("Associative", PhContainerType::Associative)
       .value("Set", PhContainerType::Set);
 
-  PhEnum<PhParameterDirection>("PhParameterDirection")
+  PhEnum<PhParameterDirection>("ParameterDirection")
       .module("Reflection")
       .value("In", PhParameterDirection::In)
       .value("Out", PhParameterDirection::Out)

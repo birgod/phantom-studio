@@ -24,7 +24,7 @@ internal sealed class ScriptContext : AssemblyLoadContext
     public ScriptContext() : base(isCollectible: true) { }
 
     // Engine types resolve against the already-loaded PhantomDotNet assembly
-    // rather than a second copy, or a script's PhComponent3d would be a
+    // rather than a second copy, or a script's Component3d would be a
     // different type from the one the host knows.
     //
     // Explicitly, against the context that holds this assembly: the host starts
@@ -243,8 +243,8 @@ public static class ScriptLoader
         for (var current = type.BaseType; current is not null;
              current = current.BaseType)
         {
-            if (current == typeof(PhComponent3d)) return "PhComponent3d";
-            if (current == typeof(PhComponent2d)) return "PhComponent2d";
+            if (current == typeof(Component3d)) return "Component3d";
+            if (current == typeof(Component2d)) return "Component2d";
         }
         return null;
     }

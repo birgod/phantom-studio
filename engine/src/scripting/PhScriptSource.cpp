@@ -40,7 +40,7 @@ bool PhScriptSource::empty() const { return sourceCode().empty(); }
 // goes through the same refType path every other resource handle uses instead
 // of needing reference support inside a value type.
 PH_REGISTRATION {
-  PhEnum<PhScriptSourceMode>("PhScriptSourceMode")
+  PhEnum<PhScriptSourceMode>("ScriptSourceMode")
       .module("Scripting")
       .value("Asset", PhScriptSourceMode::Asset)
       .value("Embedded", PhScriptSourceMode::Embedded);

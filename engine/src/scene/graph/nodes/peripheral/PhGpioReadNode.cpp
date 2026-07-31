@@ -111,7 +111,7 @@ void PhGpioReadNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGpioReadNode>("PhGpioReadNode")
+  PhType<PhGpioReadNode>("GpioReadNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

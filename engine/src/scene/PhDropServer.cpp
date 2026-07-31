@@ -374,12 +374,12 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
   case PhDropTarget::Component2d:
     // Answered from the declared type alone: compiling the script to count its
     // classes is resolve()'s job, not the hover feedback's.
-    return PhTypeChain::derivesFrom(payload.typeName, "PhScriptResource");
+    return PhTypeChain::derivesFrom(payload.typeName, "ScriptResource");
 
   case PhDropTarget::Scene2d:
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
-           PhTypeChain::derivesFrom(payload.typeName, "PhTextureResource");
+           PhTypeChain::derivesFrom(payload.typeName, "TextureResource");
 
   case PhDropTarget::Scene3d:
     return endsWith(payload.path, ".prefab") ||
@@ -391,7 +391,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
 }
 
 PH_REGISTRATION {
-  PhType<PhDropServer>("PhDropServer")
+  PhType<PhDropServer>("DropServer")
       .module("Scene")
       .base_class<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)

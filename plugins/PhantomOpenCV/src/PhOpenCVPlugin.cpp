@@ -23,7 +23,7 @@ void PhOpenCVPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhOpenCVPlugin>("PhOpenCVPlugin").module("OpenCV")
+  PhType<PhOpenCVPlugin>("OpenCVPlugin").module("OpenCV")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

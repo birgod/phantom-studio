@@ -20,7 +20,7 @@ namespace {
 // position.x ramps from -> to over 1 second.
 PhAnimationClip clipX(double from, double to) {
   PhAnimationClip clip;
-  auto &track = clip.track("position", "PhVector3f");
+  auto &track = clip.track("position", "Vector3f");
   track.ensureChannels(3);
   track.channel(0).insertKey({0.0, from, PhKeyInterp::Linear});
   track.channel(0).insertKey({1.0, to, PhKeyInterp::Linear});
@@ -218,7 +218,7 @@ TEST(PhTimelineComponent3dTest, PlaysAndDrivesBoundNode) {
   target->setId("cube");
   auto *host = scene.createNode("TL");
   auto *comp = static_cast<PhTimelineComponent3d *>(
-      host->createComponent("PhTimelineComponent3d"));
+      host->createComponent("TimelineComponent3d"));
   ASSERT_NE(comp, nullptr);
 
   PhTimeline tl;
@@ -301,13 +301,13 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   auto *videoNode = scene.createNode("Video");
   videoNode->setId("vid");
   auto *media = static_cast<PhMediaPlayerComponent3d *>(
-      videoNode->createComponent("PhMediaPlayerComponent3d"));
+      videoNode->createComponent("MediaPlayerComponent3d"));
   ASSERT_NE(media, nullptr);
   EXPECT_EQ(media->player().clockMode(), PhClockMode::Internal);
 
   auto *host = scene.createNode("TL");
   auto *comp = static_cast<PhTimelineComponent3d *>(
-      host->createComponent("PhTimelineComponent3d"));
+      host->createComponent("TimelineComponent3d"));
   ASSERT_NE(comp, nullptr);
 
   PhTimeline tl;

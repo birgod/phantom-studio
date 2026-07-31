@@ -397,7 +397,7 @@ float PhCameraComponent3d::pick(const PhPickContext &context) const {
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
 PH_REGISTRATION {
-  PhType<PhCameraComponent3d>("PhCameraComponent3d")
+  PhType<PhCameraComponent3d>("CameraComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

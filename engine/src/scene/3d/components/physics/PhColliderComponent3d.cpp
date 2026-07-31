@@ -109,7 +109,7 @@ void PhColliderComponent3d::setContactMargin(float margin) {
 }
 
 PH_REGISTRATION {
-  PhType<PhColliderComponent3d>("PhColliderComponent3d")
+  PhType<PhColliderComponent3d>("ColliderComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

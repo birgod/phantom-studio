@@ -111,7 +111,7 @@ void PhEmbedNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhEmbedNode>("PhEmbedNode")
+  PhType<PhEmbedNode>("EmbedNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

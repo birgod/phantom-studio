@@ -41,7 +41,7 @@ void PhTextureSourceNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTextureSourceNode>("PhTextureSourceNode")
+  PhType<PhTextureSourceNode>("TextureSourceNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

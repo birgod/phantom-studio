@@ -43,7 +43,7 @@ void PhAudioGainNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioGainNode>("PhAudioGainNode")
+  PhType<PhAudioGainNode>("AudioGainNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

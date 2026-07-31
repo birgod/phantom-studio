@@ -110,7 +110,7 @@ void PhWindow::moveToDisplay(uint32_t displayId) {
 void *PhWindow::nativeWindow() const { return _impl->window; }
 
 PH_REGISTRATION {
-  PhType<PhWindow>("PhWindow")
+  PhType<PhWindow>("Window")
       .module("Os")
       .constructor<>()
       .constructor<int, int>()

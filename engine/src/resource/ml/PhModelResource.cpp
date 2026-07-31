@@ -109,7 +109,7 @@ void PhModelResource::onUnload() {
 }
 
 PH_REGISTRATION {
-  PhType<PhModelResource>("PhModelResource")
+  PhType<PhModelResource>("ModelResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "AI")
       .constructor<>()

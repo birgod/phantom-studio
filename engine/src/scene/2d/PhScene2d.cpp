@@ -196,16 +196,16 @@ PhNode2d *PhScene2d::createNodeWithComponentProperties(
 }
 
 std::vector<std::string> PhScene2d::getComponentTypeNames() const {
-  return componentTypeNamesForBase("PhComponent2d");
+  return componentTypeNamesForBase("Component2d");
 }
 
 std::vector<PhVariant> PhScene2d::getComponentTypeCatalog() const {
-  return componentTypeCatalogForBase("PhComponent2d");
+  return componentTypeCatalogForBase("Component2d");
 }
 
 std::map<std::string, PhVariant>
 PhScene2d::describeComponentType(const std::string &typeName) const {
-  return describeComponentTypeForBase("PhComponent2d", typeName);
+  return describeComponentTypeForBase("Component2d", typeName);
 }
 
 std::vector<PhNode2d *> PhScene2d::getCanvases() const {
@@ -444,7 +444,7 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhScene2d>("PhScene2d")
+  PhType<PhScene2d>("Scene2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhScene>()

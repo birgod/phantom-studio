@@ -30,7 +30,7 @@ void PhJoltPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhJoltPlugin>("PhJoltPlugin").module("Jolt")
+  PhType<PhJoltPlugin>("JoltPlugin").module("Jolt")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

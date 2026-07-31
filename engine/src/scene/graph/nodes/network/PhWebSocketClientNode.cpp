@@ -126,7 +126,7 @@ void PhWebSocketClientNode::publishSendResult() {
 }
 
 PH_REGISTRATION {
-  PhType<PhWebSocketClientNode>("PhWebSocketClientNode")
+  PhType<PhWebSocketClientNode>("WebSocketClientNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

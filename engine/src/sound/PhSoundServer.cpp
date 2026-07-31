@@ -133,7 +133,7 @@ void PhSoundServer::playOneShot(std::shared_ptr<PhSoundSource> voice) {
 bool PhSoundServer::isDeviceOpen() const { return _impl->stream != nullptr; }
 
 PH_REGISTRATION {
-  PhType<PhSoundServer>("PhSoundServer")
+  PhType<PhSoundServer>("SoundServer")
       .module("Sound")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

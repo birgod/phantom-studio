@@ -121,7 +121,7 @@ void PhSpiNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSpiNode>("PhSpiNode")
+  PhType<PhSpiNode>("SpiNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

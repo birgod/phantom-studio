@@ -41,7 +41,7 @@ std::string normalizeExtension(std::string extension) {
 void refreshScriptAssetExtensions(
     const std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
         &backends) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhScriptResource");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("ScriptResource");
   if (!type)
     return;
 
@@ -299,7 +299,7 @@ PhScriptingServer::resolveScriptModule(const std::string &languageName,
   std::string relative = importName;
   std::ranges::replace(relative, '.', '/');
 
-  for (const auto &assetPath : assets->assetPathsOfType("PhScriptResource")) {
+  for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
     const PhAsset *asset = assets->getByPath(assetPath);
     if (!asset)
       continue;
@@ -438,7 +438,7 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
 
 size_t PhScriptingServer::discoverProjectScripts() {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("PhScriptResource");
+  PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("ScriptResource");
   if (!assets || !scriptType)
     return 0;
 
@@ -770,7 +770,7 @@ PhScriptingServer::Impl::getRegisteredLanguageInfos() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptingServer>("PhScriptingServer")
+  PhType<PhScriptingServer>("ScriptingServer")
       .module("Scripting")
       .constructor<>()
       .base_class<PhSubsystem>()

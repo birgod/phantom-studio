@@ -30,7 +30,7 @@ void PhOnnxRuntimePlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhOnnxRuntimePlugin>("PhOnnxRuntimePlugin").module("ONNXRuntime")
+  PhType<PhOnnxRuntimePlugin>("OnnxRuntimePlugin").module("ONNXRuntime")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

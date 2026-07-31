@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhType<PhTransformf>("PhTransformf")
+  PhType<PhTransformf>("Transformf")
       .module("Math")
       .constructor<>()
       .constructor<const PhVector3f &, const PhQuaternionf &,

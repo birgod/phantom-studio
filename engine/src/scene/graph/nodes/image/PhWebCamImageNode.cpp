@@ -51,7 +51,7 @@ void PhWebCamImageNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhWebCamImageNode>("PhWebCamImageNode")
+  PhType<PhWebCamImageNode>("WebCamImageNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

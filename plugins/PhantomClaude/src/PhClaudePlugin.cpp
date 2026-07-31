@@ -34,7 +34,7 @@ void PhClaudePlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhClaudePlugin>("PhClaudePlugin").module("Claude")
+  PhType<PhClaudePlugin>("ClaudePlugin").module("Claude")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

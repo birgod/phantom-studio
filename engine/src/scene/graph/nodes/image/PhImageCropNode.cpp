@@ -66,7 +66,7 @@ void PhImageCropNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageCropNode>("PhImageCropNode")
+  PhType<PhImageCropNode>("ImageCropNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

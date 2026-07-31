@@ -91,12 +91,12 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "from PhEngine.Scene3d import PhComponent3d\n"
+  return "from PhEngine.Scene3d import Component3d\n"
          "\n"
          "\n"
          "class " +
          identifier +
-         "(PhComponent3d):\n"
+         "(Component3d):\n"
          "    speed: float = 1.0\n"
          "\n"
          "    def on_start(self):\n"
@@ -121,7 +121,7 @@ std::shared_ptr<PhScriptDomain> PhPythonLanguage::createDomain() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPythonLanguage>("PhPythonLanguage")
+  PhType<PhPythonLanguage>("PythonLanguage")
       .module("Python")
       .constructor<>()
       .base_class<PhScriptingLanguage>()

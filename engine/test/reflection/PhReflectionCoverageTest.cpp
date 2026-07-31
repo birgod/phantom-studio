@@ -16,6 +16,7 @@
 #include <PhReflection.hpp>
 #include <PhTypeTraits.hpp>
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <gtest/gtest.h>
 #include <set>
@@ -298,7 +299,12 @@ TEST(ReflectionCoverage, TypeNamesAreDemangled) {
   std::vector<std::string> mangled;
   for (PhTypeInfo *type : sortedTypes()) {
     const std::string &name = type->getName();
-    if (name.empty() || name.starts_with("_Z") || name.starts_with("N"))
+    // An Itanium nested name is 'N' followed by the length of the first
+    // component, so the digit is what tells `N4Phic...` from `Node3d` -- and
+    // with the vendor prefix gone, plenty of real names start with N.
+    if (name.empty() || name.starts_with("_Z") ||
+        (name.size() > 1 && name[0] == 'N' &&
+         std::isdigit(static_cast<unsigned char>(name[1]))))
       mangled.push_back(name.empty() ? "<empty>" : name);
   }
   EXPECT_TRUE(mangled.empty())

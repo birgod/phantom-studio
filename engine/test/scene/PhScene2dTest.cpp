@@ -418,39 +418,39 @@ TEST(PhScene2dFactoryTest, CreatesNodesAndComponentsByTypeName) {
   EXPECT_EQ(node->getParent(), scene.getRootNode());
 
   auto *component = dynamic_cast<PhSpriteComponent2d *>(
-      node->createComponent("PhSpriteComponent2d"));
+      node->createComponent("SpriteComponent2d"));
   ASSERT_NE(component, nullptr);
-  EXPECT_EQ(node->findComponent("PhSpriteComponent2d"), component);
+  EXPECT_EQ(node->findComponent("SpriteComponent2d"), component);
   EXPECT_EQ(scene.findObjectById(node->getId()), node);
   EXPECT_EQ(scene.findObjectById(component->getId()), component);
 
-  auto *preset = scene.createNodeWithComponent("PhSpriteComponent2d");
+  auto *preset = scene.createNodeWithComponent("SpriteComponent2d");
   ASSERT_NE(preset, nullptr);
   EXPECT_EQ(preset->getName(), "Sprite");
-  EXPECT_NE(preset->findComponent("PhSpriteComponent2d"), nullptr);
+  EXPECT_NE(preset->findComponent("SpriteComponent2d"), nullptr);
 
   auto *configured = scene.createNodeWithComponentProperties(
-      "PhSpriteComponent2d", {{"flipHorizontal", true}}, "Configured");
+      "SpriteComponent2d", {{"flipHorizontal", true}}, "Configured");
   ASSERT_NE(configured, nullptr);
   EXPECT_EQ(configured->getName(), "Configured");
   auto *configuredComponent = dynamic_cast<PhSpriteComponent2d *>(
-      configured->findComponent("PhSpriteComponent2d"));
+      configured->findComponent("SpriteComponent2d"));
   ASSERT_NE(configuredComponent, nullptr);
   EXPECT_TRUE(configuredComponent->flipHorizontal());
 
   // An unknown property fails the whole creation rather than leaving a
   // half-configured node behind.
   EXPECT_EQ(scene.createNodeWithComponentProperties(
-                "PhSpriteComponent2d", {{"__missing_property__", true}}, "Bad"),
+                "SpriteComponent2d", {{"__missing_property__", true}}, "Bad"),
             nullptr);
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene2d");
+  auto *sceneType = PhTypeRegistry::getTypeByName("Scene2d");
   ASSERT_NE(sceneType, nullptr);
   EXPECT_NE(sceneType->getMethod("createNode"), nullptr);
   EXPECT_NE(sceneType->getMethod("createNodeWithComponent"), nullptr);
   EXPECT_NE(sceneType->getMethod("createNodeWithComponentProperties"), nullptr);
 
-  auto *nodeType = PhTypeRegistry::getTypeByName("PhNode2d");
+  auto *nodeType = PhTypeRegistry::getTypeByName("Node2d");
   ASSERT_NE(nodeType, nullptr);
   EXPECT_NE(nodeType->getMethod("createChild"), nullptr);
   EXPECT_NE(nodeType->getMethod("createComponent"), nullptr);
@@ -460,12 +460,12 @@ TEST(PhScene2dFactoryTest, CreatesNodesAndComponentsByTypeName) {
 TEST(PhScene2dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   PhScene2d scene;
   const auto names = scene.getComponentTypeNames();
-  EXPECT_NE(std::find(names.begin(), names.end(), "PhSpriteComponent2d"),
+  EXPECT_NE(std::find(names.begin(), names.end(), "SpriteComponent2d"),
             names.end());
   EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
 
-  const auto described = scene.describeComponentType("PhSpriteComponent2d");
-  EXPECT_EQ(described.at("typeName").toString(), "PhSpriteComponent2d");
+  const auto described = scene.describeComponentType("SpriteComponent2d");
+  EXPECT_EQ(described.at("typeName").toString(), "SpriteComponent2d");
   EXPECT_EQ(described.at("displayName").toString(), "Sprite");
   EXPECT_EQ(described.at("category").toString(), "2D");
   EXPECT_TRUE(described.at("constructible").toBool());
@@ -476,7 +476,7 @@ TEST(PhScene2dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
   EXPECT_FALSE(scene.getComponentTypeCatalog().empty());
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("PhScene2d");
+  auto *sceneType = PhTypeRegistry::getTypeByName("Scene2d");
   ASSERT_NE(sceneType, nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);

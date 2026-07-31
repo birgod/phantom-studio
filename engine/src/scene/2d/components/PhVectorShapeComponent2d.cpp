@@ -91,17 +91,17 @@ void PhVectorShapeComponent2d::updateTextures() {
 void PhVectorShapeComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
-  PhType<PhVectorShapeComponent2d>("PhVectorShapeComponent2d")
+  PhType<PhVectorShapeComponent2d>("VectorShapeComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Vector Shape")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
-      .type_meta(PhMeta::EditComponent, "PhVectorShapeEditComponent2d")
+      .type_meta(PhMeta::EditComponent, "VectorShapeEditComponent2d")
       .property("fillColor", &PhVectorShapeComponent2d::getFillColor,
                 &PhVectorShapeComponent2d::setFillColor)
       .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,

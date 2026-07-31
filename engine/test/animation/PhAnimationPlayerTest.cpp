@@ -14,7 +14,7 @@ namespace {
 // A clip with one "position" track moving x from 0 to 10 over 1 second.
 PhAnimationClip makePositionClip() {
   PhAnimationClip clip;
-  auto &track = clip.track("position", "PhVector3f");
+  auto &track = clip.track("position", "Vector3f");
   track.ensureChannels(3);
   track.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
   track.channel(0).insertKey({1.0, 10.0, PhKeyInterp::Linear});
@@ -25,13 +25,13 @@ PhAnimationClip makePositionClip() {
 
 PhAnimationComponent3d *addPlayer(PhNode3d *node) {
   return static_cast<PhAnimationComponent3d *>(
-      node->createComponent("PhAnimationComponent3d"));
+      node->createComponent("AnimationComponent3d"));
 }
 
 // position.x ramps from -> to over 1 second.
 PhAnimationClip clipX(double from, double to) {
   PhAnimationClip clip;
-  auto &track = clip.track("position", "PhVector3f");
+  auto &track = clip.track("position", "Vector3f");
   track.ensureChannels(3);
   track.channel(0).insertKey({0.0, from, PhKeyInterp::Linear});
   track.channel(0).insertKey({1.0, to, PhKeyInterp::Linear});

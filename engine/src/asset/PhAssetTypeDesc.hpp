@@ -13,7 +13,7 @@
 // the property model. Adding an asset type -- including from a plugin -- is a
 // matter of declaring metadata on its reflected type; no editor code changes.
 //
-//   PhType<PhMyResource>("PhMyResource")
+//   PhType<PhMyResource>("MyResource")
 //       .base_class<PhResource>()
 //       .type_meta(PhMeta::Extensions, "mypx")
 //       .type_meta(PhMeta::AssetKind, "myKind")     // browser category / icon

@@ -2,7 +2,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhClaudeSettings>("PhClaudeSettings")
+  PhType<PhClaudeSettings>("ClaudeSettings")
       .module("Claude")
       .base_class<PhSettings>()
       .constructor<>()

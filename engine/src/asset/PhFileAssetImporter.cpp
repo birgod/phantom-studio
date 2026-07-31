@@ -37,7 +37,7 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
 bool hasResourceType(const fs::path &path) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(
       PhAssetServer::typeForExtension(pathString(path.extension())));
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&
          !type->isAbstract() && type->getConstructorCount() > 0;
 }

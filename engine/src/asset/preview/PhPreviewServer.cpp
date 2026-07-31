@@ -155,21 +155,21 @@ PhPreviewServer::~PhPreviewServer() { finalize(); }
 
 bool PhPreviewServer::initialize() {
   registerSubResourceProvider(std::make_shared<PhSubResourcePreviewProvider>());
-  registerProvider("PhImageTextureResource",
+  registerProvider("ImageTextureResource",
                    std::make_shared<PhImagePreviewProvider>());
-  registerProvider("PhVideoTextureResource",
+  registerProvider("VideoTextureResource",
                    std::make_shared<PhVideoTexturePreviewProvider>());
-  registerProvider("PhMediaSourceResource",
+  registerProvider("MediaSourceResource",
                    std::make_shared<PhMediaPreviewProvider>());
-  registerProvider("PhFontResource", std::make_shared<PhFontPreviewProvider>());
-  registerProvider("PhAudioClipResource",
+  registerProvider("FontResource", std::make_shared<PhFontPreviewProvider>());
+  registerProvider("AudioClipResource",
                    std::make_shared<PhAudioPreviewProvider>());
-  registerProvider("PhSceneContainer3dResource",
+  registerProvider("SceneContainer3dResource",
                    std::make_shared<PhScene3dPreviewProvider>());
-  registerProvider("PhMaterial3dResource",
+  registerProvider("Material3dResource",
                    std::make_shared<PhMaterialPreviewProvider>());
-  registerProvider("PhScene3d", std::make_shared<PhScenePreviewProvider>());
-  registerProvider("PhScene2d", std::make_shared<PhScene2dPreviewProvider>());
+  registerProvider("Scene3d", std::make_shared<PhScenePreviewProvider>());
+  registerProvider("Scene2d", std::make_shared<PhScene2dPreviewProvider>());
   return true;
 }
 
@@ -368,7 +368,7 @@ int PhPreviewServer::sweepCache(
 }
 
 PH_REGISTRATION {
-  PhType<PhPreviewServer>("PhPreviewServer")
+  PhType<PhPreviewServer>("PreviewServer")
       .module("Asset")
       .base_class<PhSubsystem>()
       .method("update", &PhPreviewServer::update)

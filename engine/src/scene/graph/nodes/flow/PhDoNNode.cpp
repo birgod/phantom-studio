@@ -63,7 +63,7 @@ void PhDoNNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhDoNNode>("PhDoNNode")
+  PhType<PhDoNNode>("DoNNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

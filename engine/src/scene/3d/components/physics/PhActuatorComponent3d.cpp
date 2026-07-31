@@ -134,13 +134,13 @@ void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhPhysicsActuatorType>("PhPhysicsActuatorType")
+  PhEnum<PhPhysicsActuatorType>("PhysicsActuatorType")
       .module("Scene3d")
       .value("Motor", PhPhysicsActuatorType::Motor)
       .value("Position", PhPhysicsActuatorType::Position)
       .value("Velocity", PhPhysicsActuatorType::Velocity);
 
-  PhType<PhActuatorComponent3d>("PhActuatorComponent3d")
+  PhType<PhActuatorComponent3d>("ActuatorComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

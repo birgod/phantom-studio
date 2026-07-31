@@ -313,16 +313,16 @@ PhNode3d *PhScene3d::createNodeWithComponentProperties(
 }
 
 std::vector<std::string> PhScene3d::getComponentTypeNames() const {
-  return componentTypeNamesForBase("PhComponent3d");
+  return componentTypeNamesForBase("Component3d");
 }
 
 std::vector<PhVariant> PhScene3d::getComponentTypeCatalog() const {
-  return componentTypeCatalogForBase("PhComponent3d");
+  return componentTypeCatalogForBase("Component3d");
 }
 
 std::map<std::string, PhVariant>
 PhScene3d::describeComponentType(const std::string &typeName) const {
-  return describeComponentTypeForBase("PhComponent3d", typeName);
+  return describeComponentTypeForBase("Component3d", typeName);
 }
 
 void PhScene3d::onSceneLoad() {
@@ -1124,7 +1124,7 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
 }
 
 PH_REGISTRATION {
-  PhType<PhScene3d>("PhScene3d")
+  PhType<PhScene3d>("Scene3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhScene>()

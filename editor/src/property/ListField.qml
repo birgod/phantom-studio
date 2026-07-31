@@ -13,7 +13,7 @@ import "../common/controls"
 ColumnLayout {
     id: field
 
-    // "ref" | "bool" | "int" | "float" | "string" | "PhColor" | "PhVector2f|3f|4f" | ""
+    // "ref" | "bool" | "int" | "float" | "string" | "Color" | "PhVector2f|3f|4f" | ""
     property string elementKind: ""
     property string refTypeName: ""
     property var elements: []        // [{id,name}] for ref; raw values for scalars
@@ -64,10 +64,10 @@ ColumnLayout {
                 case "bool": return boolRow
                 case "int": case "float": return numberRow
                 case "string": return stringRow
-                case "PhColor": return colorRow
-                case "PhVector2f": return vec2Row
-                case "PhVector3f": return vec3Row
-                case "PhVector4f": return vec4Row
+                case "Color": return colorRow
+                case "Vector2f": return vec2Row
+                case "Vector3f": return vec3Row
+                case "Vector4f": return vec4Row
                 }
                 return readonlyRow
             }

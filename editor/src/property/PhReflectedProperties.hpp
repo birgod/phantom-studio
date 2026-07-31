@@ -29,5 +29,5 @@ QVariant phPlainQmlValue(const QVariant &value);
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue);
 
-// "PhMeshRendererComponent3d" -> "Mesh Renderer".
+// "MeshRendererComponent3d" -> "Mesh Renderer".
 QString phDisplayTypeName(const QString &typeName);

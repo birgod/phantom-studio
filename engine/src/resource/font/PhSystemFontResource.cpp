@@ -67,7 +67,7 @@ std::string PhSystemFontResource::faceFile() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhSystemFontResource>("PhSystemFontResource")
+  PhType<PhSystemFontResource>("SystemFontResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhFontResource>()

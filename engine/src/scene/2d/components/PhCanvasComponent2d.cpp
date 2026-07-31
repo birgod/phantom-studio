@@ -251,7 +251,7 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
 }
 
 PH_REGISTRATION {
-  PhType<PhCanvasComponent2d>("PhCanvasComponent2d")
+  PhType<PhCanvasComponent2d>("CanvasComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()

@@ -140,7 +140,7 @@ void PhMujocoContactSettingsResource::setContactGap(float gap) {
 }
 
 PH_REGISTRATION {
-  PhType<PhMujocoContactSettingsResource>("PhMujocoContactSettingsResource").module("Mujoco")
+  PhType<PhMujocoContactSettingsResource>("MujocoContactSettingsResource").module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()

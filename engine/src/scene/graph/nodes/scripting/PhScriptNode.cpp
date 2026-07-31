@@ -345,7 +345,7 @@ void PhScriptNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptNode>("PhScriptNode")
+  PhType<PhScriptNode>("ScriptNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

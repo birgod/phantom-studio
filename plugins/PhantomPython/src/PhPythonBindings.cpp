@@ -31,6 +31,24 @@ using namespace py::literals;
 namespace {
 PyThreadState *g_mainThreadState = nullptr;
 
+// The Python submodule for each reflected module, built before any type is
+// bound. This is how bindType finds where a type belongs.
+//
+// Dropped in finalize(), before Py_Finalize(): these hold references, and a
+// static holding one past the interpreter's end decrefs a dead object as the
+// process unwinds.
+std::map<std::string, py::module_> g_moduleObjects;
+
+// Where a type belongs. The root is only for the handful that declare no
+// module -- containers and the like, which nobody imports by name.
+py::module_ moduleFor(PhTypeInfo *type, const py::module_ &root) {
+  PhModuleInfo *module = type ? type->getModule() : nullptr;
+  if (!module)
+    return root;
+  auto it = g_moduleObjects.find(module->getName());
+  return it == g_moduleObjects.end() ? root : it->second;
+}
+
 // Everything a script prints, once the streams below are installed.
 PhScriptOutput g_output("python");
 constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
@@ -561,13 +579,18 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
 // the real type, which is what typeName / isA / property lookup go by.
 py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
   for (PhTypeInfo *type = typeInfo; type != nullptr;) {
+    // Its own module first: a type whose name is also a module's is not at the
+    // root at all, and every other one is there only as an alias.
+    py::module_ home = moduleFor(type, module);
+    if (py::hasattr(home, type->getName().c_str()))
+      return home.attr(type->getName().c_str());
     if (py::hasattr(module, type->getName().c_str()))
       return module.attr(type->getName().c_str());
     const PhBaseClassInfo *base =
         type->getBaseClassCount() > 0 ? type->getBaseClassAt(0) : nullptr;
     type = base ? base->getType() : nullptr;
   }
-  return module.attr("PhObject");
+  return module.attr("Object");
 }
 
 py::object wrapReflectedObject(PhTypeInfo *typeInfo,
@@ -594,7 +617,7 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   if (!typeInfo || !object)
     return py::none();
 
-  if (auto *objectType = PhTypeRegistry::getTypeByName("PhObject")) {
+  if (auto *objectType = PhTypeRegistry::getTypeByName("Object")) {
     if (typeInfo == objectType || typeInfo->isDerivedFrom(objectType)) {
       void *objectPtr = typeInfo == objectType
                             ? object
@@ -1880,6 +1903,10 @@ void PhPythonBindings::finalize() {
     g_mainThreadState = nullptr;
   }
 
+  // With the GIL back and before the interpreter goes: these hold references,
+  // and releasing one either without the GIL or after Py_Finalize decrefs into
+  // a dead interpreter.
+  g_moduleObjects.clear();
   g_pythonScopes.clear();
   Py_Finalize();
 }
@@ -2241,6 +2268,16 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   m.attr(enumInfo->getName().c_str()) = enum_class;
 }
 
+void PhPythonBindings::placeEnum(PhEnumInfo *enumInfo, py::module_ &target,
+                                 py::module_ &root) {
+  if (!enumInfo)
+    return;
+  bindEnum(enumInfo, target);
+  const std::string &name = enumInfo->getName();
+  if (!target.is(root) && !g_moduleObjects.contains(name))
+    root.attr(name.c_str()) = target.attr(name.c_str());
+}
+
 py::object
 PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                            std::unordered_set<PhTypeInfo *> &processed) {
@@ -2248,8 +2285,12 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     return py::none();
   }
 
+  // Its own module, not the caller's: a base class in another module is bound
+  // where *it* belongs, so one pass over the registry places everything.
+  py::module_ target = moduleFor(typeInfo, m);
+
   try {
-    py::object existing = m.attr(typeInfo->getName().c_str());
+    py::object existing = target.attr(typeInfo->getName().c_str());
     if (!existing.is_none()) {
       return existing;
     }
@@ -2261,9 +2302,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   }
   processed.insert(typeInfo);
 
-  for (auto *enumInfo : typeInfo->getInnerEnums()) {
-    bindEnum(enumInfo, m);
-  }
+  for (auto *enumInfo : typeInfo->getInnerEnums())
+    PhPythonBindings::placeEnum(enumInfo, target, m);
 
   py::list bases;
   for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
@@ -2281,7 +2321,9 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   }
 
   py::dict class_dict;
-  class_dict["__module__"] = "PhEngine";
+  class_dict["__module__"] =
+      typeInfo->getModule() ? "PhEngine." + typeInfo->getModule()->getName()
+                            : std::string("PhEngine");
   class_dict["__doc__"] = typeDoc(typeInfo);
   py::dict reprGlobals;
   reprGlobals["__phantom_repr_invoke"] =
@@ -2560,7 +2602,15 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   py::object cls =
       metaclass(typeInfo->getName().c_str(), py::tuple(bases), class_dict);
 
-  m.attr(typeInfo->getName().c_str()) = cls;
+  target.attr(typeInfo->getName().c_str()) = cls;
+
+  // Also at the root, where a script that does not care which module a name
+  // came from can reach it -- except when that would shadow a module of the
+  // same name. A module is a namespace and a type is one name in it; the
+  // namespace has to stay reachable, so `PhEngine.Scene3d` is always the
+  // module and the type is `PhEngine.Scene3d.Scene3d`.
+  if (!g_moduleObjects.contains(typeInfo->getName()))
+    m.attr(typeInfo->getName().c_str()) = cls;
 
   return cls;
 }
@@ -2578,6 +2628,8 @@ void PhPythonBindings::initializeModule() {
 // launched from -- which for a GUI build is nowhere at all. The console's own
 // capture still swaps these out while it runs a statement, so what the user
 // typed is answered in the console rather than the log.
+void PhPythonBindings::flushOutput() { g_output.flush(); }
+
 void PhPythonBindings::installOutputStreams() {
   try {
     py::module_ engine = py::module_::import("PhEngine");
@@ -2638,9 +2690,13 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   std::unordered_set<PhTypeInfo *> processed;
 
   for (auto *enumInfo : PhTypeRegistry::getAllEnums()) {
-    if (enumInfo && !enumInfo->isInnerEnum()) {
-      bindEnum(enumInfo, m);
-    }
+    if (!enumInfo || enumInfo->isInnerEnum())
+      continue;
+    // An enum's module is recorded on its type entry (PhEnum::module() calls
+    // addType), so the same lookup places it.
+    py::module_ target =
+        moduleFor(PhTypeRegistry::getTypeByName(enumInfo->getName()), m);
+    PhPythonBindings::placeEnum(enumInfo, target, m);
   }
 
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
@@ -2655,11 +2711,16 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   }
 }
 
-// Projects reflected modules onto Python submodules, so a constant declared as
-// Math.PI is reachable as PhEngine.Math.PI and a free function as
-// PhEngine.Math.deg2rad(x). Module names carry no vendor prefix, so the
-// PhEngine module is the only namespace this layer adds. Free functions are
-// static PhMethodInfo, so the existing method-call path handles them unchanged.
+// Projects reflected modules onto Python submodules: a type declared in Scene3d
+// is PhEngine.Scene3d.PhComponent3d, a constant in Math is PhEngine.Math.PI, a
+// free function PhEngine.Math.deg2rad(x).
+//
+// A type lives in its module and nowhere else -- there is no flat PhEngine.X --
+// so a script always says where a name came from, and a module name can never
+// be shadowed by a type of the same name. Module names carry no vendor prefix,
+// so the PhEngine module is the only namespace this layer adds. Free functions
+// are static PhMethodInfo, so the existing method-call path handles them
+// unchanged.
 void PhPythonBindings::bindAllModules(py::module_ &m) {
   std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
   // Parents before children, so a submodule always has somewhere to attach.
@@ -2684,16 +2745,9 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
     const std::string shortName = path.substr(path.rfind('.') + 1);
     py::module_ target = parent.def_submodule(shortName.c_str());
     bound.emplace(path, target);
-
-    // The types that belong to this module, so a script can say where a name
-    // comes from: `from PhEngine.Scene3d import PhComponent3d`. The same object
-    // as the flat one -- an alias, not a second binding -- so isinstance and
-    // identity hold whichever way it was reached.
-    for (PhTypeInfo *type : module->getTypes()) {
-      if (!type || !py::hasattr(m, type->getName().c_str()))
-        continue;
-      target.attr(type->getName().c_str()) = m.attr(type->getName().c_str());
-    }
+    // Where bindType will put this module's types. Built first, because a type
+    // has nowhere to go until its module exists.
+    g_moduleObjects.insert_or_assign(path, target);
 
     for (const PhConstantInfo &constant : module->getConstants()) {
       target.attr(constant.getName().c_str()) =
@@ -2716,13 +2770,15 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
 PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
   m.doc() = "PhantomStudio Engine Python bindings";
 
+  // Modules first: a type is bound into its own module, which has to exist by
+  // then.
   try {
-    PhPythonBindings::bindAllTypes(m);
+    PhPythonBindings::bindAllModules(m);
   } catch (const std::exception &) {
   }
 
   try {
-    PhPythonBindings::bindAllModules(m);
+    PhPythonBindings::bindAllTypes(m);
   } catch (const std::exception &) {
   }
 

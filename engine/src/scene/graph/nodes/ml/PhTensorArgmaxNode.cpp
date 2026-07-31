@@ -50,7 +50,7 @@ void PhTensorArgmaxNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTensorArgmaxNode>("PhTensorArgmaxNode")
+  PhType<PhTensorArgmaxNode>("TensorArgmaxNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

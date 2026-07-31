@@ -202,7 +202,7 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhVectorShape2d>("PhVectorShape2d")
+  PhType<PhVectorShape2d>("VectorShape2d")
       .module("Scene2d")
       .constructor<>()
       .property(
@@ -213,7 +213,7 @@ PH_REGISTRATION {
           [](PhVectorShape2d &m, int v) {
             m.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "SplineInterpolation")
       .property(
           "fadeWidth", [](const PhVectorShape2d &m) { return m.fadeWidth(); },
           [](PhVectorShape2d &m, float v) { m.setFadeWidth(v); })

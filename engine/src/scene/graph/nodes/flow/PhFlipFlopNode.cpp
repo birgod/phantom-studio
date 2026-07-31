@@ -63,7 +63,7 @@ void PhFlipFlopNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhFlipFlopNode>("PhFlipFlopNode")
+  PhType<PhFlipFlopNode>("FlipFlopNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

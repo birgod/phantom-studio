@@ -415,7 +415,7 @@ TEST_F(PluginLifecycle, TypeOwnershipIsDerivedFromTheRegistry) {
   // The test plugins register no reflected types of their own, so the map has
   // to stay empty rather than claiming the engine's.
   EXPECT_TRUE(server.typesOf("TestA").empty());
-  EXPECT_TRUE(server.pluginForType("PhPluginServer").empty());
+  EXPECT_TRUE(server.pluginForType("PluginServer").empty());
   EXPECT_TRUE(server.pluginForType("NoSuchType").empty());
 }
 

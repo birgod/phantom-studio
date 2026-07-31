@@ -57,7 +57,7 @@ void PhImageSaveNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageSaveNode>("PhImageSaveNode")
+  PhType<PhImageSaveNode>("ImageSaveNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

@@ -158,7 +158,7 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
 void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }
 
 PH_REGISTRATION {
-  PhType<PhGpuBuffer>("PhGpuBuffer")
+  PhType<PhGpuBuffer>("GpuBuffer")
       .module("Gpu")
       .constructor<>()
       .method("destroy", &PhGpuBuffer::destroy)

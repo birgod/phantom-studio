@@ -1029,71 +1029,71 @@ TEST(PhGraphDataflowTest, ValueMathLogChain) {
 TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   using P = PhGraphExecutionPolicy;
 
-  expectNodePolicy<PhBoolNode>(P::OnInputChanged, "PhBoolNode");
-  expectNodePolicy<PhClampNode>(P::OnInputChanged, "PhClampNode");
-  expectNodePolicy<PhCompareNode>(P::OnInputChanged, "PhCompareNode");
+  expectNodePolicy<PhBoolNode>(P::OnInputChanged, "BoolNode");
+  expectNodePolicy<PhClampNode>(P::OnInputChanged, "ClampNode");
+  expectNodePolicy<PhCompareNode>(P::OnInputChanged, "CompareNode");
   expectNodePolicy<PhDateTimeFromTextNode>(P::OnInputChanged,
-                                           "PhDateTimeFromTextNode");
-  expectNodePolicy<PhImageBlendNode>(P::OnInputChanged, "PhImageBlendNode");
-  expectNodePolicy<PhImageConvertNode>(P::OnInputChanged, "PhImageConvertNode");
-  expectNodePolicy<PhImageCropNode>(P::OnInputChanged, "PhImageCropNode");
-  expectNodePolicy<PhImageLoadNode>(P::OnInputChanged, "PhImageLoadNode");
-  expectNodePolicy<PhImagePreviewNode>(P::OnInputChanged, "PhImagePreviewNode");
-  expectNodePolicy<PhImageResizeNode>(P::OnInputChanged, "PhImageResizeNode");
+                                           "DateTimeFromTextNode");
+  expectNodePolicy<PhImageBlendNode>(P::OnInputChanged, "ImageBlendNode");
+  expectNodePolicy<PhImageConvertNode>(P::OnInputChanged, "ImageConvertNode");
+  expectNodePolicy<PhImageCropNode>(P::OnInputChanged, "ImageCropNode");
+  expectNodePolicy<PhImageLoadNode>(P::OnInputChanged, "ImageLoadNode");
+  expectNodePolicy<PhImagePreviewNode>(P::OnInputChanged, "ImagePreviewNode");
+  expectNodePolicy<PhImageResizeNode>(P::OnInputChanged, "ImageResizeNode");
   expectNodePolicy<PhImageToBase64Node>(P::OnInputChanged,
-                                        "PhImageToBase64Node");
+                                        "ImageToBase64Node");
   expectNodePolicy<PhImageToTextureNode>(P::OnInputChanged,
-                                         "PhImageToTextureNode");
-  expectNodePolicy<PhLerpNode>(P::OnInputChanged, "PhLerpNode");
-  expectNodePolicy<PhLogNode>(P::OnInputChanged, "PhLogNode");
-  expectNodePolicy<PhMapNode>(P::OnInputChanged, "PhMapNode");
-  expectNodePolicy<PhMathNode>(P::OnInputChanged, "PhMathNode");
-  expectNodePolicy<PhSelectNode>(P::OnInputChanged, "PhSelectNode");
-  expectNodePolicy<PhSineNode>(P::OnInputChanged, "PhSineNode");
-  expectNodePolicy<PhValueNode>(P::OnInputChanged, "PhValueNode");
-  expectNodePolicy<PhVec2Node>(P::OnInputChanged, "PhVec2Node");
-  expectNodePolicy<PhVec3Node>(P::OnInputChanged, "PhVec3Node");
+                                         "ImageToTextureNode");
+  expectNodePolicy<PhLerpNode>(P::OnInputChanged, "LerpNode");
+  expectNodePolicy<PhLogNode>(P::OnInputChanged, "LogNode");
+  expectNodePolicy<PhMapNode>(P::OnInputChanged, "MapNode");
+  expectNodePolicy<PhMathNode>(P::OnInputChanged, "MathNode");
+  expectNodePolicy<PhSelectNode>(P::OnInputChanged, "SelectNode");
+  expectNodePolicy<PhSineNode>(P::OnInputChanged, "SineNode");
+  expectNodePolicy<PhValueNode>(P::OnInputChanged, "ValueNode");
+  expectNodePolicy<PhVec2Node>(P::OnInputChanged, "Vec2Node");
+  expectNodePolicy<PhVec3Node>(P::OnInputChanged, "Vec3Node");
 
-  expectNodePolicy<PhAgentNode>(P::OnExecute, "PhAgentNode");
-  expectNodePolicy<PhDebounceNode>(P::OnExecute, "PhDebounceNode");
-  expectNodePolicy<PhDelayNode>(P::OnExecute, "PhDelayNode");
-  expectNodePolicy<PhDoNNode>(P::OnExecute, "PhDoNNode");
-  expectNodePolicy<PhFlipFlopNode>(P::OnExecute, "PhFlipFlopNode");
-  expectNodePolicy<PhGateNode>(P::OnExecute, "PhGateNode");
-  expectNodePolicy<PhHttpRequestNode>(P::OnExecute, "PhHttpRequestNode");
-  expectNodePolicy<PhIfNode>(P::OnExecute, "PhIfNode");
-  expectNodePolicy<PhImageSaveNode>(P::OnExecute, "PhImageSaveNode");
-  expectNodePolicy<PhLlmNode>(P::OnExecute, "PhLlmNode");
-  expectNodePolicy<PhNextTickNode>(P::OnExecute, "PhNextTickNode");
-  expectNodePolicy<PhOnceNode>(P::OnExecute, "PhOnceNode");
-  expectNodePolicy<PhProcessNode>(P::OnExecute, "PhProcessNode");
-  expectNodePolicy<PhRandomNode>(P::OnExecute, "PhRandomNode");
-  expectNodePolicy<PhScriptNode>(P::OnExecute, "PhScriptNode");
-  expectNodePolicy<PhSequenceNode>(P::OnExecute, "PhSequenceNode");
-  expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "PhSetPropertyNode");
-  expectNodePolicy<PhTcpClientNode>(P::OnExecute, "PhTcpClientNode");
-  expectNodePolicy<PhTcpServerNode>(P::OnExecute, "PhTcpServerNode");
-  expectNodePolicy<PhThrottleNode>(P::OnExecute, "PhThrottleNode");
-  expectNodePolicy<PhSwitchNode>(P::OnExecute, "PhSwitchNode");
-  expectNodePolicy<PhTweenNode>(P::OnExecute, "PhTweenNode");
-  expectNodePolicy<PhUdpSendNode>(P::OnExecute, "PhUdpSendNode");
+  expectNodePolicy<PhAgentNode>(P::OnExecute, "AgentNode");
+  expectNodePolicy<PhDebounceNode>(P::OnExecute, "DebounceNode");
+  expectNodePolicy<PhDelayNode>(P::OnExecute, "DelayNode");
+  expectNodePolicy<PhDoNNode>(P::OnExecute, "DoNNode");
+  expectNodePolicy<PhFlipFlopNode>(P::OnExecute, "FlipFlopNode");
+  expectNodePolicy<PhGateNode>(P::OnExecute, "GateNode");
+  expectNodePolicy<PhHttpRequestNode>(P::OnExecute, "HttpRequestNode");
+  expectNodePolicy<PhIfNode>(P::OnExecute, "IfNode");
+  expectNodePolicy<PhImageSaveNode>(P::OnExecute, "ImageSaveNode");
+  expectNodePolicy<PhLlmNode>(P::OnExecute, "LlmNode");
+  expectNodePolicy<PhNextTickNode>(P::OnExecute, "NextTickNode");
+  expectNodePolicy<PhOnceNode>(P::OnExecute, "OnceNode");
+  expectNodePolicy<PhProcessNode>(P::OnExecute, "ProcessNode");
+  expectNodePolicy<PhRandomNode>(P::OnExecute, "RandomNode");
+  expectNodePolicy<PhScriptNode>(P::OnExecute, "ScriptNode");
+  expectNodePolicy<PhSequenceNode>(P::OnExecute, "SequenceNode");
+  expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "SetPropertyNode");
+  expectNodePolicy<PhTcpClientNode>(P::OnExecute, "TcpClientNode");
+  expectNodePolicy<PhTcpServerNode>(P::OnExecute, "TcpServerNode");
+  expectNodePolicy<PhThrottleNode>(P::OnExecute, "ThrottleNode");
+  expectNodePolicy<PhSwitchNode>(P::OnExecute, "SwitchNode");
+  expectNodePolicy<PhTweenNode>(P::OnExecute, "TweenNode");
+  expectNodePolicy<PhUdpSendNode>(P::OnExecute, "UdpSendNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute,
-                                          "PhWebSocketClientNode");
+                                          "WebSocketClientNode");
   expectNodePolicy<PhWebSocketServerNode>(P::OnExecute,
-                                          "PhWebSocketServerNode");
+                                          "WebSocketServerNode");
 
-  expectNodePolicy<PhManualTriggerNode>(P::Manual, "PhManualTriggerNode");
+  expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 
-  expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "PhDateTimeNode");
-  expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "PhGetPropertyNode");
-  expectNodePolicy<PhHttpServerNode>(P::EveryFrame, "PhHttpServerNode");
-  expectNodePolicy<PhTextureSourceNode>(P::EveryFrame, "PhTextureSourceNode");
-  expectNodePolicy<PhTickNode>(P::EveryFrame, "PhTickNode");
-  expectNodePolicy<PhTimeNode>(P::EveryFrame, "PhTimeNode");
-  expectNodePolicy<PhTimerNode>(P::EveryFrame, "PhTimerNode");
-  expectNodePolicy<PhUdpReceiveNode>(P::EveryFrame, "PhUdpReceiveNode");
-  expectNodePolicy<PhVideoFrameNode>(P::EveryFrame, "PhVideoFrameNode");
-  expectNodePolicy<PhWebCamImageNode>(P::EveryFrame, "PhWebCamImageNode");
+  expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
+  expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");
+  expectNodePolicy<PhHttpServerNode>(P::EveryFrame, "HttpServerNode");
+  expectNodePolicy<PhTextureSourceNode>(P::EveryFrame, "TextureSourceNode");
+  expectNodePolicy<PhTickNode>(P::EveryFrame, "TickNode");
+  expectNodePolicy<PhTimeNode>(P::EveryFrame, "TimeNode");
+  expectNodePolicy<PhTimerNode>(P::EveryFrame, "TimerNode");
+  expectNodePolicy<PhUdpReceiveNode>(P::EveryFrame, "UdpReceiveNode");
+  expectNodePolicy<PhVideoFrameNode>(P::EveryFrame, "VideoFrameNode");
+  expectNodePolicy<PhWebCamImageNode>(P::EveryFrame, "WebCamImageNode");
 }
 
 TEST(PhGraphDataflowTest, MathOperations) {

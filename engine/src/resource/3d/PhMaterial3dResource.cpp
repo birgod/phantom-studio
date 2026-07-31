@@ -29,7 +29,7 @@ bool PhMaterial3dResource::getDepthTest() const { return _impl->depthTest; }
 void PhMaterial3dResource::setDepthTest(bool v) { _impl->depthTest = v; }
 
 PH_REGISTRATION {
-  PhType<PhMaterial3dResource>("PhMaterial3dResource")
+  PhType<PhMaterial3dResource>("Material3dResource")
       .module("Resource")
       .base_class<PhResource>()
       .begin_enum<PhMaterial3dResource::BlendMode>("BlendMode")

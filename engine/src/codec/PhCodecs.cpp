@@ -2,7 +2,7 @@
 
 PhCodecRegistry<PhImageCodecInterface> &PhImageCodecs() {
   static PhCodecRegistry<PhImageCodecInterface> registry(
-      "PhImageCodecInterface");
+      "ImageCodecInterface");
   return registry;
 }
 
@@ -13,6 +13,6 @@ PhCodecRegistry<Ph3dCodecInterface> &Ph3dCodecs() {
 
 PhCodecRegistry<PhPointCloudCodecInterface> &PhPointCloudCodecs() {
   static PhCodecRegistry<PhPointCloudCodecInterface> registry(
-      "PhPointCloudCodecInterface");
+      "PointCloudCodecInterface");
   return registry;
 }

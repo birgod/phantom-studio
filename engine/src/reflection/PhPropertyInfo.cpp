@@ -154,7 +154,7 @@ void PhPropertyInfo::setSetter(
 bool PhPropertyInfo::isReadOnly() const { return !_impl->setter; }
 
 PH_REGISTRATION {
-  PhType<PhPropertyResult>("PhPropertyResult")
+  PhType<PhPropertyResult>("PropertyResult")
       .module("Reflection")
       .constructor<>()
       .property("success", &PhPropertyResult::success)

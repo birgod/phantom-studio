@@ -76,6 +76,9 @@ PhVariant PhCSharpInstance::call(std::string_view name,
 
   for (const PhDotNetValue &value : converted)
     releaseNative(value);
+  // The script has finished speaking, so an unfinished line is shown now
+  // rather than waiting for a newline the next call might never write.
+  phFlushDotNetOutput();
   return takeManaged(result);
 }
 

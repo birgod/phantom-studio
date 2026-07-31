@@ -268,7 +268,7 @@ std::shared_ptr<PhMesh3d> PhEllipsoidMesh3dResource::buildGeometry() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhBoxMesh3dResource>("PhBoxMesh3dResource")
+  PhType<PhBoxMesh3dResource>("BoxMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -277,7 +277,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Box")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhPlaneMesh3dResource>("PhPlaneMesh3dResource")
+  PhType<PhPlaneMesh3dResource>("PlaneMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -286,7 +286,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Plane")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhSphereMesh3dResource>("PhSphereMesh3dResource")
+  PhType<PhSphereMesh3dResource>("SphereMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -299,7 +299,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Sphere")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhCylinderMesh3dResource>("PhCylinderMesh3dResource")
+  PhType<PhCylinderMesh3dResource>("CylinderMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -312,7 +312,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Cylinder")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhConeMesh3dResource>("PhConeMesh3dResource")
+  PhType<PhConeMesh3dResource>("ConeMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -325,7 +325,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Cone")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhTorusMesh3dResource>("PhTorusMesh3dResource")
+  PhType<PhTorusMesh3dResource>("TorusMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -340,7 +340,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Torus")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhCapsuleMesh3dResource>("PhCapsuleMesh3dResource")
+  PhType<PhCapsuleMesh3dResource>("CapsuleMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
@@ -355,7 +355,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::MeshPreset, "Capsule")
       .type_meta(PhMeta::PresetCategory, "Geometry");
 
-  PhType<PhEllipsoidMesh3dResource>("PhEllipsoidMesh3dResource")
+  PhType<PhEllipsoidMesh3dResource>("EllipsoidMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()

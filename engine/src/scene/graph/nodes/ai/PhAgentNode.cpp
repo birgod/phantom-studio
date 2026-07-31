@@ -185,7 +185,7 @@ void PhAgentNode::onProcessTick() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAgentNode>("PhAgentNode")
+  PhType<PhAgentNode>("AgentNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

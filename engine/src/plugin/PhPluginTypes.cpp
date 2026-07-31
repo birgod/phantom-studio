@@ -2,7 +2,7 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhEnum<PhPluginState>("PhPluginState")
+  PhEnum<PhPluginState>("PluginState")
       .module("Plugin")
       .value("Discovered", PhPluginState::Discovered)
       .value("Disabled", PhPluginState::Disabled)
@@ -13,7 +13,7 @@ PH_REGISTRATION {
       .value("Loaded", PhPluginState::Loaded)
       .value("Active", PhPluginState::Active);
 
-  PhType<PhPluginInfo>("PhPluginInfo")
+  PhType<PhPluginInfo>("PluginInfo")
       .module("Plugin")
       .constructor<>()
       .property("id", &PhPluginInfo::id)

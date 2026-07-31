@@ -80,13 +80,13 @@ PhScriptCompletionResult::fail(std::string diagnostic) {
 }
 
 PH_REGISTRATION {
-  PhType<PhScriptContextValue>("PhScriptContextValue")
+  PhType<PhScriptContextValue>("ScriptContextValue")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptContextValue::name)
       .property("value", &PhScriptContextValue::value);
 
-  PhType<PhScriptContext>("PhScriptContext")
+  PhType<PhScriptContext>("ScriptContext")
       .module("Scripting")
       .constructor<>()
       .property("values", &PhScriptContext::values)
@@ -103,7 +103,7 @@ PH_REGISTRATION {
       .readonly_property("size", &PhScriptContext::size)
       .method("names", &PhScriptContext::names);
 
-  PhType<PhScriptResult>("PhScriptResult")
+  PhType<PhScriptResult>("ScriptResult")
       .module("Scripting")
       .constructor<>()
       .property("success", &PhScriptResult::success)
@@ -112,7 +112,7 @@ PH_REGISTRATION {
       .property("error", &PhScriptResult::error)
       .property("diagnostic", &PhScriptResult::diagnostic);
 
-  PhType<PhScriptCompletion>("PhScriptCompletion")
+  PhType<PhScriptCompletion>("ScriptCompletion")
       .module("Scripting")
       .constructor<>()
       .property("text", &PhScriptCompletion::text)
@@ -122,14 +122,14 @@ PH_REGISTRATION {
       .property("replacementStart", &PhScriptCompletion::replacementStart)
       .property("replacementEnd", &PhScriptCompletion::replacementEnd);
 
-  PhType<PhScriptCompletionResult>("PhScriptCompletionResult")
+  PhType<PhScriptCompletionResult>("ScriptCompletionResult")
       .module("Scripting")
       .constructor<>()
       .property("success", &PhScriptCompletionResult::success)
       .property("items", &PhScriptCompletionResult::items)
       .property("diagnostic", &PhScriptCompletionResult::diagnostic);
 
-  PhType<PhScriptLanguageInfo>("PhScriptLanguageInfo")
+  PhType<PhScriptLanguageInfo>("ScriptLanguageInfo")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptLanguageInfo::name)

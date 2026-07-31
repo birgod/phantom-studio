@@ -39,7 +39,7 @@ void PhImagePreviewNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImagePreviewNode>("PhImagePreviewNode")
+  PhType<PhImagePreviewNode>("ImagePreviewNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

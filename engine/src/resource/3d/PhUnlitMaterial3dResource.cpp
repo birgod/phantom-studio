@@ -205,7 +205,7 @@ void PhUnlitMaterial3dResource::onDisable() {
 }
 
 PH_REGISTRATION {
-  PhType<PhUnlitMaterial3dResource>("PhUnlitMaterial3dResource")
+  PhType<PhUnlitMaterial3dResource>("UnlitMaterial3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()

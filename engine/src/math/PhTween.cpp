@@ -39,7 +39,7 @@ double PhTween::evaluate(double from, double to, double progress,
 }
 
 PH_REGISTRATION {
-  PhEnum<PhTweenEasing>("PhTweenEasing")
+  PhEnum<PhTweenEasing>("TweenEasing")
       .module("Math")
       .value("Linear", PhTweenEasing::Linear)
       .value("SmoothStep", PhTweenEasing::SmoothStep)

@@ -49,7 +49,7 @@ void PhNextTickNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhNextTickNode>("PhNextTickNode")
+  PhType<PhNextTickNode>("NextTickNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

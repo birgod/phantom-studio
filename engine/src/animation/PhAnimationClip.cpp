@@ -108,7 +108,7 @@ PhAnimationClip::sampleAll(double time) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhAnimationClip>("PhAnimationClip")
+  PhType<PhAnimationClip>("AnimationClip")
       .module("Animation")
       .constructor<>()
       .property("tracks", &PhAnimationClip::getTracks,
@@ -123,6 +123,6 @@ PH_REGISTRATION {
           [](PhAnimationClip &c, int v) {
             c.setFrameRate(static_cast<PhFrameRate>(v));
           })
-      .meta(PhMeta::Enum, "PhFrameRate")
+      .meta(PhMeta::Enum, "FrameRate")
       .property("loop", &PhAnimationClip::loop, &PhAnimationClip::setLoop);
 }

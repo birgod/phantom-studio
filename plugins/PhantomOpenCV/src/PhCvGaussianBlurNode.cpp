@@ -57,7 +57,7 @@ void PhCvGaussianBlurNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCvGaussianBlurNode>("PhCvGaussianBlurNode").module("OpenCV")
+  PhType<PhCvGaussianBlurNode>("CvGaussianBlurNode").module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "OpenCV")

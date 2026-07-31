@@ -48,7 +48,7 @@ void PhRandomNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhRandomNode>("PhRandomNode")
+  PhType<PhRandomNode>("RandomNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

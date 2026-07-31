@@ -50,7 +50,7 @@ void PhIfNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhIfNode>("PhIfNode")
+  PhType<PhIfNode>("IfNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

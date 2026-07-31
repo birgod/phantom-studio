@@ -251,8 +251,8 @@ QVariant phPlainQmlValue(const QVariant &value) {
 }
 
 // Convert a reflected type name into a human-friendly label, e.g.
-// "PhMeshRendererComponent3d" -> "Mesh Renderer" and
-// "PhImageTextureResource" -> "Image Texture".
+// "MeshRendererComponent3d" -> "Mesh Renderer" and
+// "ImageTextureResource" -> "Image Texture".
 QString phDisplayTypeName(const QString &typeName) {
   QString s = typeName;
   if (s.startsWith("Ph"))
@@ -286,7 +286,7 @@ QString phDisplayTypeName(const QString &typeName) {
 
 namespace {
 
-// Strip the engine's "Ph" prefix for display, e.g. "PhNode2d" -> "Node2d".
+// Strip the engine's "Ph" prefix for display, e.g. "Node2d" -> "Node2d".
 QString phStripTypePrefix(const QString &typeName) {
   return typeName.startsWith("Ph") ? typeName.mid(2) : typeName;
 }
@@ -1864,9 +1864,9 @@ QString PhPropertyModel::headerSceneName() const {
 QString PhPropertyModel::headerTypeName() const {
   switch (headerKind()) {
   case HeaderKind::Node3d:
-    return phStripTypePrefix("PhNode3d");
+    return phStripTypePrefix("Node3d");
   case HeaderKind::Node2d:
-    return phStripTypePrefix("PhNode2d");
+    return phStripTypePrefix("Node2d");
   case HeaderKind::Object:
     return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
@@ -2610,19 +2610,19 @@ QString scalarElementKind(const std::type_info *t) {
   if (*t == typeid(std::string))
     return "string";
   if (*t == typeid(PhColor))
-    return "PhColor";
+    return "Color";
   if (*t == typeid(PhVector2f))
-    return "PhVector2f";
+    return "Vector2f";
   if (*t == typeid(PhVector3f))
-    return "PhVector3f";
+    return "Vector3f";
   if (*t == typeid(PhVector4f))
-    return "PhVector4f";
+    return "Vector4f";
   if (*t == typeid(PhVector2i))
-    return "PhVector2i";
+    return "Vector2i";
   if (*t == typeid(PhVector3i))
-    return "PhVector3i";
+    return "Vector3i";
   if (*t == typeid(PhVector4i))
-    return "PhVector4i";
+    return "Vector4i";
   return {};
 }
 
@@ -2639,19 +2639,19 @@ PhVariant defaultElementVariant(const QString &kind,
     return PhVariant(0.0f);
   if (kind == "string")
     return PhVariant(std::string());
-  if (kind == "PhColor")
+  if (kind == "Color")
     return PhVariant(std::make_shared<PhColor>(1.0f, 1.0f, 1.0f, 1.0f));
-  if (kind == "PhVector2f")
+  if (kind == "Vector2f")
     return PhVariant(std::make_shared<PhVector2f>());
-  if (kind == "PhVector3f")
+  if (kind == "Vector3f")
     return PhVariant(std::make_shared<PhVector3f>());
-  if (kind == "PhVector4f")
+  if (kind == "Vector4f")
     return PhVariant(std::make_shared<PhVector4f>());
-  if (kind == "PhVector2i")
+  if (kind == "Vector2i")
     return PhVariant(std::make_shared<PhVector2i>());
-  if (kind == "PhVector3i")
+  if (kind == "Vector3i")
     return PhVariant(std::make_shared<PhVector3i>());
-  if (kind == "PhVector4i")
+  if (kind == "Vector4i")
     return PhVariant(std::make_shared<PhVector4i>());
   // Reference / unknown element: an empty (null) slot of the element type.
   return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
@@ -2710,19 +2710,19 @@ QString phVariantTypeName(const PhVariant &v) {
   case VT::OBJECT_SHARED: {
     const auto &ti = v.getTypeInfo();
     if (ti == typeid(PhColor))
-      return "PhColor";
+      return "Color";
     if (ti == typeid(PhVector2f))
-      return "PhVector2f";
+      return "Vector2f";
     if (ti == typeid(PhVector3f))
-      return "PhVector3f";
+      return "Vector3f";
     if (ti == typeid(PhVector4f))
-      return "PhVector4f";
+      return "Vector4f";
     if (ti == typeid(PhVector2i))
-      return "PhVector2i";
+      return "Vector2i";
     if (ti == typeid(PhVector3i))
-      return "PhVector3i";
+      return "Vector3i";
     if (ti == typeid(PhVector4i))
-      return "PhVector4i";
+      return "Vector4i";
     return "object";
   }
   default:
@@ -3874,7 +3874,7 @@ QString phCreateScriptAsset(const QString &languageExtension) {
   const QString base = QString::fromStdString(assets->uniqueAssetBaseName(
       dir.absolutePath().toStdString(), name.trimmed().toStdString()));
   const QString assetPath = dir.filePath(base + ".asset");
-  if (!assets->createAsset("PhScriptResource", assetPath.toStdString(),
+  if (!assets->createAsset("ScriptResource", assetPath.toStdString(),
                            languageExtension.toStdString()))
     return {};
 

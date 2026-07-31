@@ -515,14 +515,14 @@ std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhPlaybackState>("PhPlaybackState")
+  PhEnum<PhPlaybackState>("PlaybackState")
       .module("Media")
       .value("Stopped", PhPlaybackState::Stopped)
       .value("Playing", PhPlaybackState::Playing)
       .value("Paused", PhPlaybackState::Paused)
       .value("Ended", PhPlaybackState::Ended);
 
-  PhEnum<PhClockMode>("PhClockMode")
+  PhEnum<PhClockMode>("ClockMode")
       .module("Media")
       .value("Internal", PhClockMode::Internal)
       .value("External", PhClockMode::External);

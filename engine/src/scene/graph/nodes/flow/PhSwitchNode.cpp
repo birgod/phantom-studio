@@ -42,7 +42,7 @@ void PhSwitchNode::onStart() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSwitchNode>("PhSwitchNode")
+  PhType<PhSwitchNode>("SwitchNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

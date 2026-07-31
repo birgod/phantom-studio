@@ -52,7 +52,7 @@ void PhScriptComponent3d::onUpdate(double deltaTime) {
 // The five source properties and the diagnostic come from the PhScriptHost
 // mixin, which is not a reflected base, so they are declared through lambdas.
 PH_REGISTRATION {
-  PhType<PhScriptComponent3d>("PhScriptComponent3d")
+  PhType<PhScriptComponent3d>("ScriptComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
@@ -72,7 +72,7 @@ PH_REGISTRATION {
           [](PhScriptComponent3d &c, int v) {
             c.setScriptMode(static_cast<PhScriptSourceMode>(v));
           })
-      .meta(PhMeta::Enum, "PhScriptSourceMode")
+      .meta(PhMeta::Enum, "ScriptSourceMode")
       .property(
           "scriptCode",
           [](const PhScriptComponent3d &c) { return c.scriptCode(); },

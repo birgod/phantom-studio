@@ -555,7 +555,7 @@ void PhProjectorComponent3d::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhProjectorComponent3d>("PhProjectorComponent3d")
+  PhType<PhProjectorComponent3d>("ProjectorComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

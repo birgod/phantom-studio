@@ -3,7 +3,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhPythonEditorSettings>("PhPythonEditorSettings")
+  PhType<PhPythonEditorSettings>("PythonEditorSettings")
       .module("Python")
       .base_class<PhSettings>()
       .constructor<>()

@@ -36,7 +36,7 @@ void PhImageConvertNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhImageConvertNode>("PhImageConvertNode")
+  PhType<PhImageConvertNode>("ImageConvertNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

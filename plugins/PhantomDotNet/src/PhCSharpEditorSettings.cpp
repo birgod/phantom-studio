@@ -3,7 +3,7 @@
 #include <PhReflection.hpp>
 
 PH_REGISTRATION {
-  PhType<PhCSharpEditorSettings>("PhCSharpEditorSettings")
+  PhType<PhCSharpEditorSettings>("CSharpEditorSettings")
       .module("DotNet")
       .base_class<PhSettings>()
       .constructor<>()

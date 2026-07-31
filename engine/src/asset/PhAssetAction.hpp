@@ -10,7 +10,7 @@ class PhResource;
 // A verb an asset offers, declared on the reflected type rather than registered
 // anywhere:
 //
-//   PhType<PhMyResource>("PhMyResource")
+//   PhType<PhMyResource>("MyResource")
 //       .method("reimport", &PhMyResource::reimport)
 //           .meta(PhMeta::AssetAction, "Reimport")
 //           .meta(PhMeta::AssetActionWhen, "sourceBacked");

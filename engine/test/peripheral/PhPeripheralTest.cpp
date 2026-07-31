@@ -14,7 +14,7 @@
 #include <memory>
 
 TEST(PhGpioWriteNode, PinPropertyUsesGpioWidget) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhGpioWriteNode");
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("GpioWriteNode");
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->getProperty("pin");
   ASSERT_NE(prop, nullptr);
@@ -259,7 +259,7 @@ TEST(PhPeripheralServer, I2cAndSpiAcquireAreExclusive) {
 }
 
 TEST(PhPeripheralNodes, PinPropertiesUseGpioWidget) {
-  for (const char *typeName : {"PhGpioReadNode", "PhPwmWriteNode"}) {
+  for (const char *typeName : {"GpioReadNode", "PwmWriteNode"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
     ASSERT_NE(type, nullptr) << typeName;
     PhPropertyInfo *prop = type->getProperty("pin");

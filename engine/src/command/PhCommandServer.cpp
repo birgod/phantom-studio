@@ -213,7 +213,7 @@ void PhCommandServer::removeHistoryChangedCallback(size_t id) {
 }
 
 PH_REGISTRATION {
-  PhType<PhCommandServer>("PhCommandServer")
+  PhType<PhCommandServer>("CommandServer")
       .module("Command")
       .base_class<PhSubsystem>()
       .method("undo", &PhCommandServer::undo)

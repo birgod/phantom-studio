@@ -193,7 +193,7 @@ PhMlServer::createSession(const PhModelDesc &desc) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhMlServer>("PhMlServer")
+  PhType<PhMlServer>("MlServer")
       .module("ML")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

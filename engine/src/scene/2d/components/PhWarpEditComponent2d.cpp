@@ -341,7 +341,7 @@ void PhWarpEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
 }
 
 PH_REGISTRATION {
-  PhType<PhWarpEditComponent2d>("PhWarpEditComponent2d")
+  PhType<PhWarpEditComponent2d>("WarpEditComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()

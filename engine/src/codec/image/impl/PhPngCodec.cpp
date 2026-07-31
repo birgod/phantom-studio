@@ -195,7 +195,7 @@ bool PhPngCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
 }
 
 PH_REGISTRATION {
-  PhType<PhPngCodec>("PhPngCodec")
+  PhType<PhPngCodec>("PngCodec")
       .module("Codec")
       .constructor<>()
       .base_class<PhImageCodecInterface>();

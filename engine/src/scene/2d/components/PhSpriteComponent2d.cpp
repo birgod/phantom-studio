@@ -52,13 +52,13 @@ void PhSpriteComponent2d::onLoad() { _impl->texture.setActive(true); }
 void PhSpriteComponent2d::onUnload() { _impl->texture.setActive(false); }
 
 PH_REGISTRATION {
-  PhType<PhSpriteComponent2d>("PhSpriteComponent2d")
+  PhType<PhSpriteComponent2d>("SpriteComponent2d")
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Sprite")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
+      .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .property("texture", &PhSpriteComponent2d::getTexture,

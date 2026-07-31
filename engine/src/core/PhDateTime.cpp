@@ -79,7 +79,7 @@ bool PhDateTime::operator!=(const PhDateTime &other) const {
 }
 
 PH_REGISTRATION {
-  PhType<PhDateTime>("PhDateTime")
+  PhType<PhDateTime>("DateTime")
       .module("Core")
       .constructor<>()
       .constructor<int, int, int, int, int, int>()

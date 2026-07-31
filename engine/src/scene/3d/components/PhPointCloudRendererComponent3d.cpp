@@ -314,7 +314,7 @@ void PhPointCloudRendererComponent3d::onStop() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPointCloudRendererComponent3d>("PhPointCloudRendererComponent3d")
+  PhType<PhPointCloudRendererComponent3d>("PointCloudRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()

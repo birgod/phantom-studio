@@ -82,7 +82,7 @@ TEST(PhPrimitiveMeshResourceTest, SerializeRoundTripRestoresConcreteTypeAndParam
 
   // Serialized form carries the concrete type and parameters, not vertices.
   const std::string toml = node.dump(PhArchive::Format::TOML);
-  EXPECT_NE(toml.find("PhBoxMesh3dResource"), std::string::npos);
+  EXPECT_NE(toml.find("BoxMesh3dResource"), std::string::npos);
 
   PhVariant restored = PhReflectionArchive::create(node);
   auto obj = std::static_pointer_cast<PhBoxMesh3dResource>(restored.getObjectRef());
@@ -102,10 +102,10 @@ TEST(PhPrimitiveMeshResourceTest, SerializeRoundTripRestoresConcreteTypeAndParam
 // with no extra wiring, and that the abstract base is excluded.
 TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
   for (const char *name :
-       {"PhBoxMesh3dResource", "PhPlaneMesh3dResource",
-        "PhSphereMesh3dResource", "PhCylinderMesh3dResource",
-        "PhConeMesh3dResource", "PhTorusMesh3dResource",
-        "PhCapsuleMesh3dResource", "PhEllipsoidMesh3dResource"}) {
+       {"BoxMesh3dResource", "PlaneMesh3dResource",
+        "SphereMesh3dResource", "CylinderMesh3dResource",
+        "ConeMesh3dResource", "TorusMesh3dResource",
+        "CapsuleMesh3dResource", "EllipsoidMesh3dResource"}) {
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(ti, nullptr) << name;
     EXPECT_GT(ti->getConstructorCount(), 0u) << name;
@@ -113,7 +113,7 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
     EXPECT_FALSE(ti->getMetadata("extensions").isValid()) << name;
   }
 
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhPrimitiveMesh3dResource");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PrimitiveMesh3dResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->getConstructorCount(), 0u); // abstract: excluded from creation
 }
@@ -143,10 +143,10 @@ std::string categoryOf(const char *typeName) {
 TEST(PhPrimitiveMeshResourceTest, CategoryResolvesThroughBaseChain) {
   // Primitives inherit "Geometry" from the PhMesh3dResource base (not tagged
   // on each of the eight leaves).
-  EXPECT_EQ(categoryOf("PhBoxMesh3dResource"), "Geometry");
-  EXPECT_EQ(categoryOf("PhTorusMesh3dResource"), "Geometry");
+  EXPECT_EQ(categoryOf("BoxMesh3dResource"), "Geometry");
+  EXPECT_EQ(categoryOf("TorusMesh3dResource"), "Geometry");
   // Other families resolve through their own bases / direct tags.
-  EXPECT_EQ(categoryOf("PhImageTextureResource"), "Texture");
-  EXPECT_EQ(categoryOf("PhPbrMaterial3dResource"), "Material");
-  EXPECT_EQ(categoryOf("PhCollisionShapeResource"), "Physics");
+  EXPECT_EQ(categoryOf("ImageTextureResource"), "Texture");
+  EXPECT_EQ(categoryOf("PbrMaterial3dResource"), "Material");
+  EXPECT_EQ(categoryOf("CollisionShapeResource"), "Physics");
 }

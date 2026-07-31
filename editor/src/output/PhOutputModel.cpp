@@ -27,7 +27,7 @@ bool isCanvasNode(const PhSceneObjectDirectory &dir,
                   const std::string &nodeId) {
   for (const auto *comp :
        dir.childObjects(nodeId, PhSceneObjectKind::Component2d, true))
-    if (comp->typeName == "PhCanvasComponent2d")
+    if (comp->typeName == "CanvasComponent2d")
       return true;
   return false;
 }

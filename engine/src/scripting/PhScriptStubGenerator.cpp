@@ -34,7 +34,7 @@ std::string pythonType(const PhTypeInfo *type) {
       {"uint64_t", "int"},  {"int", "int"},           {"unsigned int", "int"},
       {"long", "int"},      {"unsigned long", "int"}, {"float", "float"},
       {"double", "float"},  {"std::string", "str"},   {"string", "str"},
-      {"PhVariant", "Any"}, {"void", "None"},
+      {"Variant", "Any"}, {"void", "None"},
   };
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
@@ -282,9 +282,18 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   // The module's types, re-exported from the package root where they are
   // declared. A stub that omitted them would make the qualified import the
   // binding accepts look like a mistake to every editor.
+  //
+  // A type whose name is also a module's is not at the root -- the module owns
+  // that name there -- so it is declared here instead, matching where the
+  // binding actually put it.
   for (PhTypeInfo *type : module->getTypes()) {
     if (!type || !isEmittableName(type->getName()))
       continue;
+    if (PhTypeRegistry::getModule(type->getName())) {
+      out << "class " << type->getName() << ":\n"
+          << "    def __getattr__(self, name: str) -> Any: ...\n";
+      continue;
+    }
     // Absolute, because a module may sit at any depth and the package is
     // always rooted at PhEngine.
     out << "from PhEngine import " << type->getName() << " as "

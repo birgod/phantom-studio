@@ -20,7 +20,7 @@ TEST(PhAnimationAdapterTest, ScalarFallbackForUnknownType) {
 }
 
 TEST(PhAnimationAdapterTest, Vec3DecomposeCompose) {
-  auto *a = PhAnimationAdapterRegistry::find("PhVector3f");
+  auto *a = PhAnimationAdapterRegistry::find("Vector3f");
   ASSERT_NE(a, nullptr);
   ASSERT_EQ(a->channelCount(), 3);
 
@@ -41,7 +41,7 @@ TEST(PhAnimationAdapterTest, Vec3DecomposeCompose) {
 }
 
 TEST(PhAnimationAdapterTest, ColorDecomposeCompose) {
-  auto *a = PhAnimationAdapterRegistry::find("PhColor");
+  auto *a = PhAnimationAdapterRegistry::find("Color");
   ASSERT_NE(a, nullptr);
   ASSERT_EQ(a->channelCount(), 4);
   PhVariant v(std::make_shared<PhColor>(0.1f, 0.2f, 0.3f, 0.4f));
@@ -65,7 +65,7 @@ TEST(PhAnimationAdapterTest, BoolStep) {
 }
 
 TEST(PhAnimationAdapterTest, QuaternionSlerpTakesShortestArc) {
-  auto *a = PhAnimationAdapterRegistry::find("PhQuaternionf");
+  auto *a = PhAnimationAdapterRegistry::find("Quaternionf");
   ASSERT_NE(a, nullptr);
 
   // Channels [w, x, y, z]: identity at t=0, 90deg about Z at t=1.
@@ -93,7 +93,7 @@ TEST(PhAnimationAdapterTest, ClipRoundTripsThroughReflection) {
   PhAnimationClip clip;
   clip.setLoop(true);
   clip.setDuration(3.0);
-  auto &track = clip.track("position", "PhVector3f");
+  auto &track = clip.track("position", "Vector3f");
   track.ensureChannels(3);
   track.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
   track.channel(0).insertKey({2.0, 10.0, PhKeyInterp::Linear});
@@ -112,7 +112,7 @@ TEST(PhAnimationAdapterTest, ClipRoundTripsThroughReflection) {
   EXPECT_DOUBLE_EQ(restored.duration(), 3.0);
   ASSERT_EQ(restored.tracks().size(), 1u);
   EXPECT_EQ(restored.tracks()[0].path(), "position");
-  EXPECT_EQ(restored.tracks()[0].typeName(), "PhVector3f");
+  EXPECT_EQ(restored.tracks()[0].typeName(), "Vector3f");
 
   // Behaviour is preserved: sample the vector channels at a few times.
   for (double t : {0.0, 0.5, 1.0, 2.0}) {

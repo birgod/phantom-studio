@@ -251,9 +251,15 @@ public:
       py::tuple arguments(args.size());
       for (size_t i = 0; i < args.size(); ++i)
         arguments[i] = PhPythonBindings::toPyObject(args[i]);
-      return PhPythonBindings::toPhVariant(_self.attr(key.c_str())(*arguments));
+      PhVariant result =
+          PhPythonBindings::toPhVariant(_self.attr(key.c_str())(*arguments));
+      // The script has finished speaking: an unfinished line is shown now
+      // rather than waiting for a newline the next call might never write.
+      PhPythonBindings::flushOutput();
+      return result;
     } catch (const std::exception &e) {
       // A throwing hook must not take the frame down with it.
+      PhPythonBindings::flushOutput();
       PH_LOG_ERROR("Script call '{}' failed: {}", key, e.what());
       return {};
     }

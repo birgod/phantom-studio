@@ -23,7 +23,7 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
 
   EXPECT_TRUE(contains(stubs, "from typing import Any"));
   // A class every build has, with a property and a method from PhObject.
-  EXPECT_TRUE(contains(stubs, "class PhObject"));
+  EXPECT_TRUE(contains(stubs, "class Object"));
   EXPECT_TRUE(contains(stubs, "def isA(self"));
   // Types are annotated, not left bare.
   EXPECT_TRUE(contains(stubs, ": str"));
@@ -122,7 +122,7 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
 
   const std::string init = read(package / "__init__.pyi");
   // Classes are flat on PhEngine, matching bindAllTypes.
-  EXPECT_TRUE(contains(init, "class PhComponent3d"));
+  EXPECT_TRUE(contains(init, "class Component3d"));
   EXPECT_TRUE(contains(init, "from . import Math as Math"));
   // ...and constants are not, because at runtime they are not.
   EXPECT_FALSE(contains(init, "\nPI:"));

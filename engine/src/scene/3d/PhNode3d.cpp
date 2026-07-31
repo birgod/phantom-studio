@@ -704,7 +704,7 @@ bool PhNode3d::onEvent(const PhEvent &event) {
 }
 
 PH_REGISTRATION {
-  PhType<PhNode3d>("PhNode3d")
+  PhType<PhNode3d>("Node3d")
       .module("Scene3d")
       .constructor<>()
       .constructor<const std::string &>()
@@ -783,7 +783,7 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhNodeFlag>("PhNodeFlag")
+  PhEnum<PhNodeFlag>("NodeFlag")
       .module("Scene3d")
       .flags()
       .value("EditorOnly", PhNodeFlag::EditorOnly)

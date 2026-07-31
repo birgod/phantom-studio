@@ -61,7 +61,7 @@ void PhAudioClipNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioClipNode>("PhAudioClipNode")
+  PhType<PhAudioClipNode>("AudioClipNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

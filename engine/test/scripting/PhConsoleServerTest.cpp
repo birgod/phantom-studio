@@ -142,7 +142,7 @@ TEST(PhConsoleSessionTest, SubmitReportsMissingScriptingServer) {
   PhConsoleEntry entry = session.submit("hello");
 
   EXPECT_FALSE(entry.success);
-  EXPECT_NE(entry.diagnostic.find("PhScriptingServer"), std::string::npos);
+  EXPECT_NE(entry.diagnostic.find("ScriptingServer"), std::string::npos);
 }
 
 TEST(PhConsoleSessionTest, CompleteUsesScriptingLanguage) {
@@ -205,7 +205,7 @@ TEST(PhConsoleSessionTest, CompleteReportsMissingScriptingServer) {
   PhScriptCompletionResult result = session.complete("hello", -1);
 
   EXPECT_FALSE(result.success);
-  EXPECT_NE(result.diagnostic.find("PhScriptingServer"), std::string::npos);
+  EXPECT_NE(result.diagnostic.find("ScriptingServer"), std::string::npos);
 }
 
 TEST(PhConsoleSessionTest, MaxEntriesTrimsOldestEntries) {

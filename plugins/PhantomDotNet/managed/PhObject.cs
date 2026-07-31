@@ -14,6 +14,10 @@ namespace Phantom.Core;
 /// </summary>
 public class PhObject
 {
+    // Named for its reflected name, like every other engine type here. C#
+    // resolves a bare `PhObject` against System.PhObject as well, so our own code
+    // writes Phantom.Core.PhObject in full; a script extends Component3d and
+    // never meets the ambiguity.
     public IntPtr Handle { get; internal set; }
 
     public PhObject() { }

@@ -88,7 +88,7 @@ void PhPwmWriteNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPwmWriteNode>("PhPwmWriteNode")
+  PhType<PhPwmWriteNode>("PwmWriteNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()

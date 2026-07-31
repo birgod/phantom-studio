@@ -99,7 +99,7 @@ std::vector<std::string> PhConsoleServer::sessionIds() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhConsoleServer>("PhConsoleServer")
+  PhType<PhConsoleServer>("ConsoleServer")
       .module("Scripting")
       .constructor<>()
       .base_class<PhSubsystem>()
