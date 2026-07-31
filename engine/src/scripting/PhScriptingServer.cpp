@@ -357,6 +357,15 @@ PhScriptingServer::loadModule(const std::string &languageName,
   for (const PhScriptClass &cls : result.classes)
     PhScriptType::define(cls);
 
+  // The build replaced the assembly, so every object of this language died
+  // with the old one -- including ones in a scene that is running. Queueing
+  // them puts the rebuild through the reload path, which is the only place that
+  // knows how to touch an object on the thread that owns it.
+  if (scriptDomain->takeInstancesInvalidated())
+    for (const auto &[moduleId, owner] : _impl->moduleLanguages)
+      if (owner == languageName)
+        queueReload(moduleId);
+
   _impl->moduleLanguages[result.moduleId] = languageName;
   if (!source.path.empty()) {
     _impl->modulePaths[result.moduleId] = source.path;

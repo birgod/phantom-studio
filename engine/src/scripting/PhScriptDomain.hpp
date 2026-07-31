@@ -87,6 +87,15 @@ public:
     (void)wait;
     return true;
   }
+
+  // Whether the last build threw away the objects this domain had handed out.
+  //
+  // A compiled language replaces its assembly wholesale, and everything built
+  // from the old one dies with it -- so anything still running has to be built
+  // again. Reported once and then cleared, because acting on it twice would
+  // rebuild objects that are already new. An interpreter reloads a module at a
+  // time and never invalidates anything it did not touch.
+  virtual bool takeInstancesInvalidated() { return false; }
   virtual bool unloadModule(const std::string &moduleId) = 0;
   virtual std::vector<std::string> moduleIds() const = 0;
   virtual std::vector<PhScriptClass>

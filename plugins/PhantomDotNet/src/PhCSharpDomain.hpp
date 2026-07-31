@@ -26,6 +26,7 @@ public:
   PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override;
   void stageModule(const PhScriptModuleSource &source) override;
   bool prepareBuild(bool wait) override;
+  bool takeInstancesInvalidated() override;
   bool unloadModule(const std::string &moduleId) override;
   std::vector<std::string> moduleIds() const override;
   std::vector<PhScriptClass>
@@ -63,4 +64,6 @@ private:
   std::future<PhCSharpProject::BuildResult> _building;
   // Sources have changed since the last build was started.
   bool _dirty = true;
+  // A build replaced the assembly, so every object from the old one is gone.
+  bool _instancesInvalidated = false;
 };

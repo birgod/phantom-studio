@@ -259,6 +259,8 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     return false;
   }
 
+  // Loading the new assembly drops the context the old objects lived in.
+  _instancesInvalidated = true;
   char *described = bridge->loadScripts(assemblyPath.c_str());
   const std::string json = described ? described : "";
   bridge->freeString(described);
@@ -313,6 +315,12 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
   _lastDiagnostic.clear();
   diagnostic.clear();
   return true;
+}
+
+bool PhCSharpDomain::takeInstancesInvalidated() {
+  const bool invalidated = _instancesInvalidated;
+  _instancesInvalidated = false;
+  return invalidated;
 }
 
 std::string

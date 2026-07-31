@@ -494,3 +494,123 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
   fs::remove(assetPath);
   scripting->unloadModule("csharp", "asset:" + script->getId());
 }
+
+// The engine names its hooks on_start / on_update; C# writes OnStart /
+// OnUpdate. Both have to arrive, and a script that declares them without
+// `override` -- which is what anyone writes first -- has to work too.
+TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
+  const char *code = R"(using Phantom;
+
+public class Ticker : PhComponent3d
+{
+    [Export] public double Started = 0.0;
+    [Export] public double Ticks = 0.0;
+    [Export] public double LastDelta = 0.0;
+
+    public void OnStart()
+    {
+        Started = 1.0;
+    }
+
+    public void OnUpdate(double delta)
+    {
+        Ticks += 1.0;
+        LastDelta = delta;
+    }
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Ticker.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Ticker";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  auto instance = domain->instantiate("Ticker", nullptr);
+  ASSERT_NE(instance, nullptr);
+
+  // The host asks by the engine's name, and only calls what answers.
+  EXPECT_TRUE(instance->hasMember("on_start"));
+  EXPECT_TRUE(instance->hasMember("on_update"))
+      << "the update hook was never found";
+
+  instance->call("on_start", {});
+  EXPECT_DOUBLE_EQ(instance->get("Started").toDouble(), 1.0);
+
+  const PhVariant args[] = {PhVariant(0.25)};
+  instance->call("on_update", args);
+  instance->call("on_update", args);
+  EXPECT_DOUBLE_EQ(instance->get("Ticks").toDouble(), 2.0)
+      << "the update hook was found but never ran";
+  EXPECT_DOUBLE_EQ(instance->get("LastDelta").toDouble(), 0.25);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Ticker");
+}
+
+// Rebuilding replaces the assembly, and the load context that held every live
+// object goes with it. An object that was running has to notice: a call that
+// quietly does nothing looks exactly like a script whose hook is empty.
+TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
+  const char *code = R"(using Phantom;
+
+public class Counter : PhComponent3d
+{
+    [Export] public double Ticks = 0.0;
+
+    public void OnUpdate(double delta)
+    {
+        Ticks += 1.0;
+    }
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Counter.cs";
+  writeScript(file, code);
+
+  // Through the server, which is the path the editor takes -- and the only one
+  // that can queue the rebuild.
+  PhScriptModuleSource source;
+  source.id = "scripts/Counter";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(scripting->loadModule("csharp", source).success);
+
+  auto instance = domain->instantiate("Counter", nullptr);
+  ASSERT_NE(instance, nullptr);
+  const PhVariant args[] = {PhVariant(0.5)};
+  instance->call("on_update", args);
+  ASSERT_DOUBLE_EQ(instance->get("Ticks").toDouble(), 1.0);
+
+  // Something else in the project changes, which rebuilds the whole assembly.
+  const fs::path other = projectRoot / "assets" / "scripts" / "Bystander.cs";
+  writeScript(other, "using Phantom;\n"
+                     "\n"
+                     "public class Bystander : PhComponent3d\n"
+                     "{\n"
+                     "    [Export] public double Unused = 0.0;\n"
+                     "}\n");
+  PhScriptModuleSource bystander;
+  bystander.id = "scripts/Bystander";
+  bystander.code = "unused";
+  bystander.path = other.string();
+  ASSERT_TRUE(scripting->loadModule("csharp", bystander).success);
+
+  // The object from before the rebuild: whatever it does now, it must not
+  // pretend to still be running.
+  instance->call("on_update", args);
+  EXPECT_FALSE(instance->hasMember("on_update"))
+      << "a dead object still claims to have its hooks";
+
+  // And the engine has to be told, or a scripted object in a running scene
+  // would simply stop -- its update called every frame and doing nothing.
+  // Queuing is how the rebuild reaches the thread that owns each object.
+  EXPECT_GT(scripting->processReloads(), 0u)
+      << "nothing was queued to rebuild after the assembly was replaced";
+
+  fs::remove(file);
+  fs::remove(other);
+  scripting->unloadModule("csharp", "scripts/Counter");
+  scripting->unloadModule("csharp", "scripts/Bystander");
+}
