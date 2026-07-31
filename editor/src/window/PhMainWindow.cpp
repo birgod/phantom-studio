@@ -40,9 +40,11 @@
 #include <PhGridRendererComponent3d.hpp>
 #include <PhLog.hpp>
 #include <PhMcpServer.hpp>
+#include <PhMeta.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPreviewServer.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -57,6 +59,7 @@
 #include <PhScriptingServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTextResource.hpp>
+#include <PhTypeInfo.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
@@ -996,8 +999,19 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   }
 
   auto *model = new PhTextEditorModel(this);
-  // One server per project, shared by every open document.
-  model->setLspClient(_lspClient);
+  // Only a server that speaks this document's language. Handing a C# file to a
+  // Python server does not degrade into "no completion" -- it reports every
+  // line as an error, starting with `using`. Anything else keeps the engine's
+  // own completion, which is language-agnostic.
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  const QString documentLanguage =
+      scripting ? QString::fromStdString(
+                      scripting->getLanguageForPath(assetPath.toStdString()))
+                : QString();
+  const auto server = _lspClients.find(documentLanguage);
+  model->setLspClient(documentLanguage.isEmpty() || server == _lspClients.end()
+                          ? nullptr
+                          : server->second);
   if (!model->open(assetPath)) {
     delete model;
     return;
@@ -1958,16 +1972,10 @@ void PhMainWindow::applyProjectToUi() {
       PhScriptToolingConfig::writeAll(projectRoot);
     }
 
-    // The built-in editor's completion. Per project, because the server reads
-    // the project's pyrightconfig.json; absent when none is installed, in
-    // which case documents keep the engine's own completer.
-    if (!_lspClient)
-      _lspClient = new PhLspClient(this);
-    _lspClient->stop();
-    _lspClient->start(QString::fromStdString(
-                          scriptSettings ? scriptSettings->pythonLanguageServer
-                                         : std::string()),
-                      projectRoot);
+    // The built-in editor's completion. Per project, because a server reads
+    // the project it is pointed at; absent when none is installed, in which
+    // case documents keep the engine's own completer.
+    refreshLanguageServers(projectRoot);
   }
 }
 
@@ -2219,6 +2227,58 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
     *found = std::move(state);
   else
     _session.scenes.views.push_back(std::move(state));
+}
+
+// Every settings property that says which language server it starts, whichever
+// section declares it. Found by the mark rather than by name, so a language
+// that arrives with a plugin brings its own setting and is honoured with no
+// change here.
+void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
+  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  if (!settings)
+    return;
+
+  std::map<QString, QString> commands;
+  for (PhTypeInfo *type : settings->getSections()) {
+    void *section = settings->getSection(type);
+    if (!section)
+      continue;
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *property = type->getPropertyAt(i);
+      const std::string language =
+          property->metaString(PhMeta::ScriptLanguageServer);
+      if (language.empty())
+        continue;
+      const std::string command = property->getValue(section).toString();
+      if (!command.empty())
+        commands[QString::fromStdString(language)] =
+            QString::fromStdString(command);
+    }
+  }
+
+  // A language whose command was cleared, or whose plugin is gone, keeps no
+  // server running.
+  for (auto it = _lspClients.begin(); it != _lspClients.end();) {
+    if (commands.contains(it->first)) {
+      ++it;
+      continue;
+    }
+    it->second->stop();
+    delete it->second;
+    it = _lspClients.erase(it);
+  }
+
+  for (const auto &[language, command] : commands) {
+    auto &client = _lspClients[language];
+    if (!client)
+      client = new PhLspClient(this);
+    client->stop();
+    if (!client->start(command, projectRoot, language)) {
+      // Not installed: no server rather than a broken one.
+      delete client;
+      _lspClients.erase(language);
+    }
+  }
 }
 
 void PhMainWindow::restoreOpenScenes() {

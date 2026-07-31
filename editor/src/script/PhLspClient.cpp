@@ -19,9 +19,7 @@ QString pathToUri(const QString &path) {
   return QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
 }
 
-QString uriToPath(const QString &uri) {
-  return QUrl(uri).toLocalFile();
-}
+QString uriToPath(const QString &uri) { return QUrl(uri).toLocalFile(); }
 
 // LSP completion item kinds -> the strings the editor's popup colours by.
 QString kindName(int kind) {
@@ -63,7 +61,8 @@ PhLspClient::PhLspClient(QObject *parent)
 
 PhLspClient::~PhLspClient() { stop(); }
 
-bool PhLspClient::start(const QString &command, const QString &projectRoot) {
+bool PhLspClient::start(const QString &command, const QString &projectRoot,
+                        const QString &language) {
   stop();
   if (command.trimmed().isEmpty())
     return false;
@@ -89,6 +88,8 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot) {
   _impl->transport = transport.get();
   _impl->peer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
   _impl->rootPath = projectRoot;
+  // Only once it is really up: a client that is not running serves nothing.
+  _language = language;
 
   // Diagnostics are pushed, not polled.
   _impl->peer->setNotification(
@@ -112,8 +113,7 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot) {
         }
         // Queued: the reader runs on the peer's thread, the editor does not.
         QMetaObject::invokeMethod(
-            this,
-            [this, path, out]() { emit diagnosticsChanged(path, out); },
+            this, [this, path, out]() { emit diagnosticsChanged(path, out); },
             Qt::QueuedConnection);
       });
 
@@ -145,11 +145,9 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot) {
       {"workspaceFolders",
        Json::array({{{"uri", rootUri}, {"name", "project"}}})},
       {"capabilities",
-       {{"workspace",
-         {{"configuration", true}, {"workspaceFolders", true}}},
+       {{"workspace", {{"configuration", true}, {"workspaceFolders", true}}},
         {"textDocument",
-         {{"completion",
-           {{"completionItem", {{"snippetSupport", false}}}}},
+         {{"completion", {{"completionItem", {{"snippetSupport", false}}}}},
           {"publishDiagnostics", {{"relatedInformation", false}}}}}}}};
 
   const auto result = _impl->peer->call("initialize", initialize, 15000);
@@ -165,6 +163,7 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot) {
 }
 
 void PhLspClient::stop() {
+  _language.clear();
   if (!_impl->peer)
     return;
   if (_impl->initialized) {
@@ -190,13 +189,12 @@ void PhLspClient::openDocument(const QString &path, const QString &languageId,
   if (!isRunning())
     return;
   _impl->versions[path] = 1;
-  _impl->peer->notify(
-      "textDocument/didOpen",
-      {{"textDocument",
-        {{"uri", pathToUri(path).toStdString()},
-         {"languageId", languageId.toStdString()},
-         {"version", 1},
-         {"text", text.toStdString()}}}});
+  _impl->peer->notify("textDocument/didOpen",
+                      {{"textDocument",
+                        {{"uri", pathToUri(path).toStdString()},
+                         {"languageId", languageId.toStdString()},
+                         {"version", 1},
+                         {"text", text.toStdString()}}}});
 }
 
 void PhLspClient::changeDocument(const QString &path, const QString &text) {
@@ -237,8 +235,8 @@ QVariantList PhLspClient::complete(const QString &path, int line,
 
   // The reply is either a bare array or {isIncomplete, items}.
   const Json &value = result.result;
-  const Json list = value.is_array() ? value
-                                     : value.value("items", Json::array());
+  const Json list =
+      value.is_array() ? value : value.value("items", Json::array());
 
   for (const Json &item : list) {
     QVariantMap entry;

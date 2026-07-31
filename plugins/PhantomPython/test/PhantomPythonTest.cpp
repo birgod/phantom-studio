@@ -14,6 +14,7 @@
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhTextResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -280,6 +281,37 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
   EXPECT_DOUBLE_EQ(reflected->getMetadata("max").toDouble(), 180.0);
   EXPECT_EQ(reflected->getMetadata("widget").toString(), "slider");
   PhScriptType::undefine("Hinted");
+}
+
+// The language-server setting arrives with the plugin, exactly as C#'s does.
+// Both languages are configured the same way, and neither leaves a field behind
+// in a build that cannot run it.
+TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
+  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  ASSERT_NE(settings, nullptr);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhPythonEditorSettings");
+  ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
+  EXPECT_NE(settings->getSection(type), nullptr)
+      << "the section was never discovered after the plugin loaded";
+
+  EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Editor);
+  EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
+
+  const PhPropertyInfo *command = type->getProperty("languageServer");
+  ASSERT_NE(command, nullptr);
+  EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "python");
+
+  // The engine's own scripting settings keep only what holds for every
+  // language: a server named there could never be contributed by a plugin.
+  PhTypeInfo *shared = PhTypeRegistry::getTypeByName("PhScriptEditorSettings");
+  if (shared)
+    for (size_t i = 0; i < shared->getPropertyCount(); ++i)
+      EXPECT_TRUE(shared->getPropertyAt(i)
+                      ->metaString(PhMeta::ScriptLanguageServer)
+                      .empty())
+          << "a language server is still declared outside its plugin: "
+          << shared->getPropertyAt(i)->getName();
 }
 
 TEST_F(PhantomPythonTest, ImportModule) {

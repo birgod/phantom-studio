@@ -6,6 +6,10 @@
 // Which editor opens a script, and whether the engine's type stubs are kept up
 // to date for it.
 //
+// Only what holds for every language. A language server belongs to one
+// language, so it is declared by the plugin that brings the language -- which
+// is also what makes it appear and disappear with it.
+//
 // User scope: which editor someone likes is personal, and a team should not
 // have to agree on it. Editor domain: a build never opens an editor.
 class PhScriptEditorSettings : public PhSettings {
@@ -23,11 +27,4 @@ public:
   // plugins change what the engine exposes. Off only if something else is
   // managing it.
   bool generateTypeStubs = true;
-
-  // Language server for the built-in editor, per language. Empty disables it
-  // and the editor falls back to the engine's own completion.
-  //
-  // We only ever run a server, never write one: analysing Python is
-  // basedpyright's job. Adding a language means naming its server here.
-  std::string pythonLanguageServer = "basedpyright-langserver --stdio";
 };

@@ -57,6 +57,10 @@ inline constexpr std::string_view Creatable = "creatable";
 // That is what lets an external editor open it, a file watcher see it change,
 // and another script import it by name.
 inline constexpr std::string_view CreatesSourceFile = "createsSourceFile";
+// On a settings property: the scripting language whose language server this
+// command starts. What lets the editor collect them from every section,
+// including ones a plugin registered.
+inline constexpr std::string_view ScriptLanguageServer = "scriptLanguageServer";
 inline constexpr std::string_view Preload = "preload";
 
 // --- Scene and presets ------------------------------------------------------

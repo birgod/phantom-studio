@@ -22,10 +22,19 @@ public:
   explicit PhLspClient(QObject *parent = nullptr);
   ~PhLspClient() override;
 
-  // Start `command` for `projectRoot`. False when the server is not installed,
-  // which is expected and not an error: the caller falls back to the engine's
-  // own completion.
-  bool start(const QString &command, const QString &projectRoot);
+  // Start `command` for `projectRoot`, serving `language`. False when the
+  // server is not installed, which is expected and not an error: the caller
+  // falls back to the engine's own completion.
+  //
+  // A server understands one language. Handing it a document written in
+  // another does not degrade gracefully -- it reports every line as a mistake,
+  // which is worse than having no server at all -- so the language it serves
+  // is part of what it is.
+  bool start(const QString &command, const QString &projectRoot,
+             const QString &language);
+
+  // The language this server was started for; empty when it is not running.
+  const QString &language() const { return _language; }
   void stop();
   bool isRunning() const;
 
@@ -48,4 +57,5 @@ signals:
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  QString _language;
 };

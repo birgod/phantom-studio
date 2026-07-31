@@ -6,6 +6,7 @@
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptResource.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -613,4 +614,27 @@ public class Counter : PhComponent3d
   fs::remove(other);
   scripting->unloadModule("csharp", "scripts/Counter");
   scripting->unloadModule("csharp", "scripts/Bystander");
+}
+
+// The language-server setting arrives with the plugin, and is found by what it
+// says it serves rather than by its name -- so the editor honours it without
+// knowing this type exists, and a build without the plugin shows no dead field
+// for a language it cannot run.
+TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
+  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  ASSERT_NE(settings, nullptr);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PhCSharpEditorSettings");
+  ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
+  EXPECT_NE(settings->getSection(type), nullptr)
+      << "the section was never discovered after the plugin loaded";
+
+  // Personal and GUI-only: a headless build never opens a language server, and
+  // which tools are installed differs per machine.
+  EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Editor);
+  EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
+
+  const PhPropertyInfo *command = type->getProperty("languageServer");
+  ASSERT_NE(command, nullptr);
+  EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "csharp");
 }

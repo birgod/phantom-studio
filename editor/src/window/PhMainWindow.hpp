@@ -127,6 +127,10 @@ private:
   // heavy layout serialization doesn't run on every interaction.
   void schedulePersist();
   void restoreOpenScenes();
+  // Start a server for every language whose settings name one, and stop the
+  // ones that no longer apply. Re-run on project load, since a server reads
+  // the project it is pointed at.
+  void refreshLanguageServers(const QString &projectRoot);
   // Merge an open scene's current editor view (3D camera, or 2D/graph pan-zoom)
   // into the session config, keyed by asset path. No-op if the scene has no
   // capturable state yet.
@@ -177,9 +181,10 @@ private:
   ads::CDockManager *_dockManager = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
-  // Language server for the built-in editor; one per project, null when none
-  // is installed.
-  PhLspClient *_lspClient = nullptr;
+  // Language servers for the built-in editor, one per language that names a
+  // command. A language with none simply has no entry, and its documents keep
+  // the engine's own completion.
+  std::map<QString, PhLspClient *> _lspClients;
   // ADS's own stylesheet, captured before our theme rules are appended.
   QString _dockBaseStyleSheet;
   ads::CDockAreaWidget *_viewportArea =
