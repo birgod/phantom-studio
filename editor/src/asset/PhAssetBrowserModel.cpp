@@ -682,7 +682,16 @@ void PhAssetBrowserModel::buildScriptClassChildren(
   if (!script)
     return;
 
-  for (const PhScriptClass &cls : scripting->classesOfScript(script)) {
+  const auto classes = scripting->classesOfScript(script);
+
+  // Only when there is a choice to make. A file with one class *is* that class,
+  // and expanding it to a single child named almost the same thing says nothing
+  // -- dropping the file already attaches the class it holds, and the class
+  // rows exist so a file with several can be told apart.
+  if (classes.size() < 2)
+    return;
+
+  for (const PhScriptClass &cls : classes) {
     auto item = std::make_unique<AssetNode>();
     item->name = QString::fromStdString(cls.name);
     // Same "<asset>#<fragment>" shape the container subresources use, so drag
