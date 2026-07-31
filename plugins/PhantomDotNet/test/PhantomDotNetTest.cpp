@@ -44,6 +44,7 @@ void writeScript(const fs::path &path, const std::string &code) {
 }
 
 const char *kSpinner = R"(using Phantom;
+using Phantom.Scene3d;
 
 public class Spinner : PhComponent3d
 {
@@ -270,6 +271,7 @@ TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   // What a save costs the editor: the poll that notices it must not wait on a
   // compiler, and the change lands on the frame the build finishes.
   const char *code = R"(using Phantom;
+using Phantom.Scene3d;
 
 public class Deferred : PhComponent3d
 {
@@ -346,6 +348,7 @@ TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
               "{ public static double Gain => 3.0; } }\n");
 
   const char *user = R"(using Phantom;
+using Phantom.Scene3d;
 using Scripts;
 
 public class Amplifier : PhComponent3d
@@ -408,6 +411,7 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
 // metadata, so reading them needs no code to run.
 TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
   const char *code = R"(using Phantom;
+using Phantom.Scene3d;
 
 public class Hinted : PhComponent3d
 {
@@ -464,6 +468,7 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
 
   // "oerride" -- the kind of thing that actually happens.
   writeScript(source, "using Phantom;\n"
+                      "using Phantom.Scene3d;\n"
                       "\n"
                       "public class Typo : PhComponent3d\n"
                       "{\n"
@@ -501,6 +506,7 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
 // `override` -- which is what anyone writes first -- has to work too.
 TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
   const char *code = R"(using Phantom;
+using Phantom.Scene3d;
 
 public class Ticker : PhComponent3d
 {
@@ -556,6 +562,7 @@ public class Ticker : PhComponent3d
 // quietly does nothing looks exactly like a script whose hook is empty.
 TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
   const char *code = R"(using Phantom;
+using Phantom.Scene3d;
 
 public class Counter : PhComponent3d
 {
@@ -587,6 +594,7 @@ public class Counter : PhComponent3d
   // Something else in the project changes, which rebuilds the whole assembly.
   const fs::path other = projectRoot / "assets" / "scripts" / "Bystander.cs";
   writeScript(other, "using Phantom;\n"
+                     "using Phantom.Scene3d;\n"
                      "\n"
                      "public class Bystander : PhComponent3d\n"
                      "{\n"
@@ -637,4 +645,36 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
   const PhPropertyInfo *command = type->getProperty("languageServer");
   ASSERT_NE(command, nullptr);
   EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "csharp");
+}
+
+// The C# half of the same thing: a script names the module its base comes from,
+// mirroring `from PhEngine.Scene3d import PhComponent3d`.
+TEST_F(PhantomDotNetTest, TypesAreReachableThroughTheirModuleNamespace) {
+  const char *code = R"(using Phantom;
+using Phantom.Core;
+using Phantom.Scene3d;
+
+public class Qualified : PhComponent3d
+{
+    [Export] public double Speed = 1.0;
+
+    public PhObject? Owner => Node;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Qualified.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Qualified";
+  source.code = code;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  EXPECT_EQ(result.classes.front().name, "Qualified");
+  EXPECT_EQ(result.classes.front().baseTypeName, "PhComponent3d");
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Qualified");
 }

@@ -2685,6 +2685,16 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
     py::module_ target = parent.def_submodule(shortName.c_str());
     bound.emplace(path, target);
 
+    // The types that belong to this module, so a script can say where a name
+    // comes from: `from PhEngine.Scene3d import PhComponent3d`. The same object
+    // as the flat one -- an alias, not a second binding -- so isinstance and
+    // identity hold whichever way it was reached.
+    for (PhTypeInfo *type : module->getTypes()) {
+      if (!type || !py::hasattr(m, type->getName().c_str()))
+        continue;
+      target.attr(type->getName().c_str()) = m.attr(type->getName().c_str());
+    }
+
     for (const PhConstantInfo &constant : module->getConstants()) {
       target.attr(constant.getName().c_str()) =
           PhPythonBindings::toPyObject(constant.getValue());

@@ -40,6 +40,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
     identifier.insert(identifier.begin(), '_');
 
   return "using Phantom;\n"
+         "using Phantom.Scene3d;\n"
          "\n"
          "public class " +
          identifier +

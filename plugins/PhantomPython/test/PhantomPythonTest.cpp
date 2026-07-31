@@ -314,6 +314,38 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
           << shared->getPropertyAt(i)->getName();
 }
 
+// A type can be reached through the module it belongs to, so a script says
+// where a name comes from -- the same thing `using Phantom.Scene3d;` does on
+// the C# side. The flat name still works; this is an alias, not a move.
+TEST_F(PhantomPythonTest, TypesAreReachableThroughTheirModule) {
+  const PhScriptResult result = scriptingServer->runString(R"(
+from PhEngine import PhComponent3d as Flat
+from PhEngine.Scene3d import PhComponent3d as Qualified
+from PhEngine.Core import PhObject
+
+# The same object either way: a second binding would break isinstance and
+# every identity check that crosses the two spellings.
+assert Flat is Qualified, "the module attribute is a different class"
+assert issubclass(Qualified, PhObject)
+)",
+                                                           "python");
+  EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+
+  // And a class written the qualified way is hosted like any other.
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+  PhScriptModuleSource source;
+  source.id = "qualified_probe";
+  source.code = "from PhEngine.Scene3d import PhComponent3d\n"
+                "\n"
+                "class Qualified(PhComponent3d):\n"
+                "    speed: float = 1.0\n";
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "PhComponent3d");
+}
+
 TEST_F(PhantomPythonTest, ImportModule) {
   scriptingServer->runString(R"(
 import PhEngine
@@ -2659,16 +2691,19 @@ TEST_F(PhantomPythonTest, EngineApiIsReachedThroughThePhEngineModule) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-# Classes: flat on PhEngine, whatever engine module they belong to.
+# Classes: flat on PhEngine, and also on the module they belong to, so a
+# script can say where a name came from.
 from PhEngine import PhComponent3d, PhComponent2d, PhNode3d, PhVector3f
 assert PhEngine.PhVector3f is PhVector3f
+assert PhEngine.Math.PhVector3f is PhVector3f
+assert PhEngine.Scene3d.PhComponent3d is PhComponent3d
 
 # Constants and free functions: on the module that declares them.
 assert PhEngine.Math.PI > 3.14
 assert abs(PhEngine.Math.deg2rad(180.0) - PhEngine.Math.PI) < 1e-9
 
-# The submodule exists but holds no classes -- this is the shape to expect.
-assert not hasattr(PhEngine.Math, "PhVector3f")
+# Only its own types, not everything -- the module says something.
+assert not hasattr(PhEngine.Math, "PhComponent3d")
 
 def _phantom_cleanup(*names):
     for name in names:

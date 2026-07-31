@@ -279,6 +279,18 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
     out << "from . import " << child << " as " << child << "\n";
   }
 
+  // The module's types, re-exported from the package root where they are
+  // declared. A stub that omitted them would make the qualified import the
+  // binding accepts look like a mistake to every editor.
+  for (PhTypeInfo *type : module->getTypes()) {
+    if (!type || !isEmittableName(type->getName()))
+      continue;
+    // Absolute, because a module may sit at any depth and the package is
+    // always rooted at PhEngine.
+    out << "from PhEngine import " << type->getName() << " as "
+        << type->getName() << "\n";
+  }
+
   for (const PhConstantInfo &constant : module->getConstants()) {
     if (!isEmittableName(constant.getName()))
       continue;

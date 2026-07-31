@@ -4,6 +4,10 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Text.Json;
+using Phantom;
+using Phantom.Core;
+using Phantom.Scene2d;
+using Phantom.Scene3d;
 
 namespace Phantom.DotNet;
 
