@@ -346,7 +346,7 @@ Rectangle {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         color: theme.color.textStrong
-                        placeholderText: consoleModel.ready ? "PhEngine.describe_type('PhConsoleSession')" : "No scripting language"
+                        placeholderText: consoleModel.ready ? "PhEngine.describe_type('ConsoleSession')" : "No scripting language"
                         placeholderTextColor: theme.color.placeholder
                         font.pixelSize: theme.font.size.medium
                         font.family: "monospace"

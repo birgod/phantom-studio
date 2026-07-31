@@ -2228,14 +2228,14 @@ TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
   const std::string mjcfPath = dir + "/model.xml";
   const std::string assetPath = dir + "/model.asset";
   std::ofstream(mjcfPath) << kBalloonMjcf;
-  std::ofstream(assetPath) << "__type = 'PhAsset'\n"
+  std::ofstream(assetPath) << "__type = 'Asset'\n"
                               "id = 'mjcf-under-test'\n"
                               "mode = 'Copy'\n"
                               "originalName = 'model'\n"
                               "source = '"
                            << mjcfPath
                            << "'\n"
-                              "type = 'PhMujocoContainer3dResource'\n";
+                              "type = 'MujocoContainer3dResource'\n";
 
   auto &engine = PhEngine::getInstance();
   if (!engine.getSubsystem<PhResourceServer>()) {
