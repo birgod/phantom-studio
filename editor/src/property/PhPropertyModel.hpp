@@ -279,6 +279,11 @@ public:
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
   Q_INVOKABLE void addComponent2d(const QString &typeName);
+
+  // Dropping a script asset onto the component list attaches it, the same way
+  // dropping it onto the node's outliner row does.
+  Q_INVOKABLE bool canDropComponent(const QString &descriptor) const;
+  Q_INVOKABLE bool dropComponent(const QString &descriptor);
   Q_INVOKABLE void showAddComponentMenu();
   Q_INVOKABLE void showAddComponentMenu2d();
   Q_INVOKABLE void removeComponent2dAt(int index);

@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include "PhDragItem.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
 #include "PhLiveImageProvider.hpp"
@@ -4824,6 +4825,116 @@ QStringList PhPropertyModel::componentTypes2d() const {
     if (t->getConstructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
       result << QString::fromStdString(t->getName());
   return result;
+}
+
+// --- Dropping a script onto the component list -----------------------------
+//
+// The other way round from Add Component: the class comes from the asset the
+// user is holding rather than from a menu. Which class is the engine's decision
+// (PhDropServer), exactly as it is for a drop onto an outliner row -- this only
+// knows which node is being looked at.
+
+bool PhPropertyModel::canDropComponent(const QString &descriptor) const {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
+    return false;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return false;
+
+  // Whichever kind of node the panel is showing; nothing selected takes no
+  // drop at all.
+  if (_nodeId.empty() && _node2dId.empty())
+    return false;
+  const bool is2d = _nodeId.empty();
+  return drops->canAccept(is2d ? PhDropTarget::Component2d
+                               : PhDropTarget::Component3d,
+                          item.toPayload());
+}
+
+bool PhPropertyModel::dropComponent(const QString &descriptor) {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
+    return false;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!drops || !scripting || !hasSceneId(_sceneId))
+    return false;
+
+  const bool is2d = _nodeId.empty();
+  const std::string nodeId = is2d ? _node2dId : _nodeId;
+  if (nodeId.empty())
+    return false;
+
+  const PhDropPayload payload = item.toPayload();
+  const PhDropTarget target =
+      is2d ? PhDropTarget::Component2d : PhDropTarget::Component3d;
+
+  PhDropSlot slot;
+  // A dragged class row already names one ("class:Spinner").
+  const std::string fragment = item.fragment.toStdString();
+  if (fragment.starts_with("class:"))
+    slot.scriptClassName = fragment.substr(6);
+
+  PhDropOutcome outcome = drops->resolve(target, payload, slot);
+  if (!outcome.component3d && !outcome.component2d) {
+    // Ambiguous: several classes and none named. Ask rather than guess.
+    auto script = std::dynamic_pointer_cast<PhScriptResource>(
+        drops->resolveResource(payload));
+    const auto classes = scripting->classesOfScript(script);
+    if (classes.size() < 2)
+      return false;
+
+    QMenu menu(qobject_cast<QWidget *>(parent()));
+    for (const PhScriptClass &cls : classes)
+      menu.addAction(QString::fromStdString(cls.name));
+    QAction *chosen = menu.exec(QCursor::pos());
+    if (!chosen)
+      return false;
+    slot.scriptClassName = chosen->text().toStdString();
+    outcome = drops->resolve(target, payload, slot);
+    if (!outcome.component3d && !outcome.component2d)
+      return false;
+  }
+
+  // Only the two components, not the whole outcome: it carries unique_ptrs for
+  // the node kinds and so cannot be copied into a queued task.
+  auto component3d = outcome.component3d;
+  auto component2d = outcome.component2d;
+  auto *commandServer = _cs;
+  postSceneMutationTask(
+      _sceneId,
+      [nodeId, is2d, component3d, component2d,
+       commandServer](PhScene &runtimeScene) {
+        if (is2d) {
+          auto *node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId);
+          if (!node || !component2d)
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhAddComponentCommand<PhNode2d>>(node,
+                                                                  component2d));
+          else
+            node->addComponent(component2d);
+        } else {
+          auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId);
+          if (!node || !component3d)
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhAddComponentCommand<PhNode3d>>(node,
+                                                                  component3d));
+          else
+            node->addComponent(component3d);
+        }
+      },
+      [this, is2d] {
+        if (is2d)
+          refreshFromLocalEdit2d();
+        else
+          refreshFromLocalEdit();
+      });
+  return true;
 }
 
 void PhPropertyModel::addComponent2d(const QString &typeName) {
