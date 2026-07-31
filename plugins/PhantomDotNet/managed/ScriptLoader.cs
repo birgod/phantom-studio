@@ -4,12 +4,12 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Text.Json;
-using Phantom;
-using Phantom.Core;
-using Phantom.Scene2d;
-using Phantom.Scene3d;
+using PhEngine;
+using PhEngine.Core;
+using PhEngine.Scene2d;
+using PhEngine.Scene3d;
 
-namespace Phantom.DotNet;
+namespace PhEngine.DotNet;
 
 /// <summary>
 /// Loads the project's compiled scripts and describes what is in them.

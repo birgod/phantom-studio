@@ -1,17 +1,17 @@
-namespace Phantom.Scene3d;
+namespace PhEngine.Scene3d;
 
 /// <summary>
 /// Base for a script that becomes a 3D component.
 ///
 /// Named for the engine module it belongs to, so a script says where it comes
-/// from: `using Phantom.Scene3d;`.
+/// from: `using PhEngine.Scene3d;`.
 /// </summary>
-public class Component3d : Phantom.Core.PhObject
+public class Component3d : PhEngine.Core.PhObject
 {
     /// <summary>The node this component is attached to.</summary>
-    public Phantom.Core.PhObject? Node =>
+    public PhEngine.Core.PhObject? Node =>
         this["node"] is IntPtr handle && handle != IntPtr.Zero
-            ? new Phantom.Core.PhObject(handle)
+            ? new PhEngine.Core.PhObject(handle)
             : null;
 
     // Lifecycle. Overriding is optional -- the host only calls what exists.

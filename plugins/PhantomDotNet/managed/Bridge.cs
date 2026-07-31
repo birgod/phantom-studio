@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace Phantom.DotNet;
+namespace PhEngine.DotNet;
 
 /// <summary>
 /// Entry points the engine calls through native function pointers.

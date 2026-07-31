@@ -43,8 +43,8 @@ void writeScript(const fs::path &path, const std::string &code) {
   file << code;
 }
 
-const char *kSpinner = R"(using Phantom;
-using Phantom.Scene3d;
+const char *kSpinner = R"(using PhEngine;
+using PhEngine.Scene3d;
 
 public class Spinner : Component3d
 {
@@ -78,8 +78,18 @@ protected:
 
   void SetUp() override {
     scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-    if (!scripting || !scripting->hasLanguage("csharp"))
+    // Skipping is right when the plugin was never built, and wrong when it
+    // loaded and then failed to register: that is a broken build reporting
+    // itself as a clean run. The plugin's settings type exists only if the
+    // plugin loaded, so it tells the two apart.
+    const bool pluginLoaded =
+        PhTypeRegistry::getTypeByName("CSharpEditorSettings") != nullptr;
+    if (!scripting || !scripting->hasLanguage("csharp")) {
+      ASSERT_FALSE(pluginLoaded)
+          << "the DotNet plugin loaded but registered no language -- the "
+             "bridge did not answer";
       GTEST_SKIP() << "C# scripting is not available in this build";
+    }
     domain = scripting->domain("csharp");
     ASSERT_NE(domain, nullptr);
   }
@@ -114,8 +124,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   // Asking for C# has to produce a .cs, not the type's first format -- which is
   // what "New Script always makes Python" was.
   const fs::path assetPath = projectRoot / "assets" / "New Script.asset";
-  ASSERT_TRUE(
-      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
+  ASSERT_TRUE(assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
 
   const fs::path source = projectRoot / "assets" / "New Script.cs";
   ASSERT_TRUE(fs::exists(source)) << "no .cs file beside the asset";
@@ -270,8 +279,8 @@ TEST_F(PhantomDotNetTest, CarriesExportedStateAcrossAReload) {
 TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   // What a save costs the editor: the poll that notices it must not wait on a
   // compiler, and the change lands on the frame the build finishes.
-  const char *code = R"(using Phantom;
-using Phantom.Scene3d;
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
 
 public class Deferred : Component3d
 {
@@ -347,8 +356,8 @@ TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
               "namespace Scripts { public static class Shared "
               "{ public static double Gain => 3.0; } }\n");
 
-  const char *user = R"(using Phantom;
-using Phantom.Scene3d;
+  const char *user = R"(using PhEngine;
+using PhEngine.Scene3d;
 using Scripts;
 
 public class Amplifier : Component3d
@@ -384,8 +393,7 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
   ASSERT_NE(assets, nullptr);
 
   const fs::path assetPath = projectRoot / "assets" / "Rotator.asset";
-  ASSERT_TRUE(
-      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
+  ASSERT_TRUE(assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
 
   auto script = std::dynamic_pointer_cast<PhScriptResource>(
       assets->openAsset(assetPath.string()));
@@ -410,8 +418,8 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
 // The same editor hints from C#, where they are attribute arguments -- pure
 // metadata, so reading them needs no code to run.
 TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
-  const char *code = R"(using Phantom;
-using Phantom.Scene3d;
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
 
 public class Hinted : Component3d
 {
@@ -462,13 +470,12 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
   ASSERT_NE(assets, nullptr);
 
   const fs::path assetPath = projectRoot / "assets" / "Typo.asset";
-  ASSERT_TRUE(
-      assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
+  ASSERT_TRUE(assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
   const fs::path source = projectRoot / "assets" / "Typo.cs";
 
   // "oerride" -- the kind of thing that actually happens.
-  writeScript(source, "using Phantom;\n"
-                      "using Phantom.Scene3d;\n"
+  writeScript(source, "using PhEngine;\n"
+                      "using PhEngine.Scene3d;\n"
                       "\n"
                       "public class Typo : Component3d\n"
                       "{\n"
@@ -505,8 +512,8 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
 // OnUpdate. Both have to arrive, and a script that declares them without
 // `override` -- which is what anyone writes first -- has to work too.
 TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
-  const char *code = R"(using Phantom;
-using Phantom.Scene3d;
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
 
 public class Ticker : Component3d
 {
@@ -561,8 +568,8 @@ public class Ticker : Component3d
 // object goes with it. An object that was running has to notice: a call that
 // quietly does nothing looks exactly like a script whose hook is empty.
 TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
-  const char *code = R"(using Phantom;
-using Phantom.Scene3d;
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
 
 public class Counter : Component3d
 {
@@ -593,8 +600,8 @@ public class Counter : Component3d
 
   // Something else in the project changes, which rebuilds the whole assembly.
   const fs::path other = projectRoot / "assets" / "scripts" / "Bystander.cs";
-  writeScript(other, "using Phantom;\n"
-                     "using Phantom.Scene3d;\n"
+  writeScript(other, "using PhEngine;\n"
+                     "using PhEngine.Scene3d;\n"
                      "\n"
                      "public class Bystander : Component3d\n"
                      "{\n"
@@ -650,9 +657,9 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
 // The C# half of the same thing: a script names the module its base comes from,
 // mirroring `from PhEngine.Scene3d import PhComponent3d`.
 TEST_F(PhantomDotNetTest, TypesAreReachableThroughTheirModuleNamespace) {
-  const char *code = R"(using Phantom;
-using Phantom.Core;
-using Phantom.Scene3d;
+  const char *code = R"(using PhEngine;
+using PhEngine.Core;
+using PhEngine.Scene3d;
 
 public class Qualified : Component3d
 {
