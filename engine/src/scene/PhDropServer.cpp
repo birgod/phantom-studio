@@ -20,11 +20,11 @@
 #include "PhResourceServer.hpp"
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneContainer3dResource.hpp"
 #include "PhScriptComponent2d.hpp"
 #include "PhScriptComponent3d.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhSceneContainer3dResource.hpp"
 #include "PhSpriteComponent2d.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTypeChain.hpp"
@@ -33,6 +33,7 @@
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
+#include <optional>
 
 namespace {
 
@@ -174,18 +175,26 @@ loadContainer(PhDropServer &self, const std::string &assetPath) {
   return container;
 }
 
-// Which class of a dropped script to attach: the slot's choice, or the only
-// one the script defines. Several classes with no choice made is a rejection --
-// the editor is expected to ask first.
-std::string scriptClassToAttach(const std::shared_ptr<PhScriptResource> &script,
-                                const PhDropSlot &slot) {
+// Which class of a dropped script to attach: the slot's choice, or the only one
+// the script defines. Nothing when the script defines none -- it does not
+// compile, or has nothing the engine can host -- and that is still a drop:
+// the component is created bound to the asset with no class, which is what
+// makes the failure something the author can see and fix in place.
+//
+// Several classes with no choice made is the one rejection, because there is a
+// right answer and only the user has it; the editor is expected to ask first.
+std::optional<std::string>
+scriptClassToAttach(const std::shared_ptr<PhScriptResource> &script,
+                    const PhDropSlot &slot) {
   if (!slot.scriptClassName.empty())
     return slot.scriptClassName;
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!scripting)
-    return {};
+    return std::string();
   const auto classes = scripting->classesOfScript(script);
-  return classes.size() == 1 ? classes.front().name : std::string();
+  if (classes.size() > 1)
+    return std::nullopt;
+  return classes.empty() ? std::string() : classes.front().name;
 }
 
 std::shared_ptr<PhScriptResource>
@@ -228,21 +237,26 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     auto script = scriptFromPayload(*this, payload);
     if (!script)
       return outcome;
-    const std::string className = scriptClassToAttach(script, slot);
-    if (className.empty())
+    const std::optional<std::string> className =
+        scriptClassToAttach(script, slot);
+    if (!className)
       return outcome;
+    // A component with no class still needs a name, and the file's is the only
+    // one anybody knows it by.
+    const std::string name =
+        className->empty() ? script->getName() : *className;
 
     if (target == PhDropTarget::Component3d) {
       auto component = std::make_shared<PhScriptComponent3d>();
       component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
-      component->setScriptClass(className);
-      component->setName(className);
+      component->setScriptClass(*className);
+      component->setName(name);
       outcome.component3d = std::move(component);
     } else {
       auto component = std::make_shared<PhScriptComponent2d>();
       component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
-      component->setScriptClass(className);
-      component->setName(className);
+      component->setScriptClass(*className);
+      component->setName(name);
       outcome.component2d = std::move(component);
     }
     return outcome;

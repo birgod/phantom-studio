@@ -95,5 +95,10 @@ PH_REGISTRATION {
       .readonly_property(
           "scriptDiagnostic",
           [](const PhScriptComponent3d &c) { return c.scriptDiagnostic(); })
+      // Not a row in the panel: the panel shows it as a banner on the
+      // component (PhSceneObjectDirectoryEntry::error), where a component with
+      // no properties left can still say what is wrong. Reflected all the same,
+      // so the AI tools and RPC can read it.
+      .meta(PhMeta::EditorVisible, false)
       .method("reloadScript", &PhScriptComponent3d::reloadScript);
 }

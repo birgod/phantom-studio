@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhSelectionModel.hpp"
+#include <PhDropServer.hpp>
 #include <PhNode2d.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhQuaternion.hpp>
@@ -115,6 +116,7 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString objectTypeName READ objectTypeName NOTIFY objectChanged)
   Q_PROPERTY(
       QVariantList objectProperties READ objectProperties NOTIFY objectChanged)
+  Q_PROPERTY(QString objectError READ objectError NOTIFY objectChanged)
   // Bumped on every object snapshot refresh. Drives the imperative value
   // re-sync of the object's property rows (the way `revision` does for 3D
   // nodes), so an external edit — e.g. from the graph canvas — updates the
@@ -224,6 +226,10 @@ public:
   // name for display).
   QString objectRawName() const;
   QString objectTypeName() const;
+  // Why this object is not working, if it is not (a script that does not
+  // compile). Shown as a banner rather than a row: the object that most needs
+  // to say it is the one whose properties are gone.
+  QString objectError() const { return _objectErrorSnapshot; }
   QVariantList objectProperties() const;
   qulonglong objectRevision() const { return _objectRevision; }
   QVariantList objectInputs() const;
@@ -284,6 +290,9 @@ public:
   // dropping it onto the node's outliner row does.
   Q_INVOKABLE bool canDropComponent(const QString &descriptor) const;
   Q_INVOKABLE bool dropComponent(const QString &descriptor);
+  // The same attach, reached from Add Component -> New Script: the asset was
+  // just made rather than dragged, and everything after that is identical.
+  bool attachScriptAsset(const QString &assetPath);
   Q_INVOKABLE void showAddComponentMenu();
   Q_INVOKABLE void showAddComponentMenu2d();
   Q_INVOKABLE void removeComponent2dAt(int index);
@@ -458,6 +467,12 @@ signals:
   void assetsChanged();
 
 private:
+  // Both script-attach routes end here: resolve the payload into a component
+  // and add it to the selected node, asking which class when the script has
+  // several and nothing has said which.
+  bool attachScript(const PhDropPayload &payload,
+                    const PhDropSlot &initialSlot);
+
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
   HeaderKind headerKind() const;
   // The editable object behind the header (node/object), or null for
@@ -632,6 +647,7 @@ private:
   QString _objectTypeNameSnapshot;
   bool _objectLockedSnapshot = false;
   bool _objectSelfLockedSnapshot = false;
+  QString _objectErrorSnapshot;
   QVariantList _objectPropertiesSnapshot;
   uint64_t _objectRevision = 0;
   QVariantList _objectInputsSnapshot;

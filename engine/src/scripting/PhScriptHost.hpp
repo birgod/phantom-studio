@@ -56,6 +56,15 @@ public:
   const std::string &scriptClassName() const;
   const std::string &scriptDiagnostic() const;
 
+  // A host that was told to run a script and has no class to run.
+  //
+  // The script may not compile, or its asset may have been deleted out from
+  // under it. Either way the object stays where it is, keeping the reference
+  // and the values authored against it, so the damage is visible and undoing it
+  // is a matter of fixing the script rather than rebuilding the scene. Unity
+  // calls this a missing script.
+  bool scriptMissing() const;
+
   // Bind the class without building an instance.
   //
   // Editing a scene needs the class -- its name, its exported properties, its
@@ -100,6 +109,27 @@ public:
   // Registration happens in the constructor: a host is discoverable from the
   // moment it exists, whether or not it ever gets a script.
   static std::vector<PhScriptHost *> liveHosts();
+
+  // The class named is about to stop existing: every host bound to it drops its
+  // instance and its type pointer, and says why.
+  //
+  // Not optional -- a host reports the script's PhTypeInfo as its own, and that
+  // object is freed when the class is unregistered, so a host left holding it
+  // would hand out freed memory the next time anything asked what it is.
+  // Nothing else is touched: the reference and the authored values are the
+  // object's, not the class's, and a class that comes back rebinds to them.
+  static size_t forgetClass(std::string_view className,
+                            const std::string &diagnostic);
+
+  // The script asset named is gone: every host referencing it lets go of it and
+  // says why, keeping the class name so the object can still name what it lost.
+  //
+  // Dropping the reference is the point. The resource object outlives the file
+  // -- whoever holds it keeps it alive -- so a host that kept pointing at it
+  // would go on finding the deleted script's text and quietly redefine the
+  // class from it the next time anything asked.
+  static size_t forgetAsset(const std::string &assetId,
+                            const std::string &diagnostic);
 
 protected:
   // Forward a lifecycle hook. Absent methods are not an error.

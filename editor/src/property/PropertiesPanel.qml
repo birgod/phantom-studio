@@ -288,6 +288,11 @@ Rectangle {
             }
         }
 
+        PhErrorBanner {
+            Layout.fillWidth: true; Layout.bottomMargin: 2
+            text: propertyModel.hasObject ? propertyModel.objectError : ""
+        }
+
         // Properties: the node's editable reflected parameters (the same set the
         // node editor shows inline), gathered here for full-width editing.
         Rectangle { visible: propertyModel.hasObject && propertyModel.objectProperties.length > 0
@@ -511,6 +516,7 @@ Rectangle {
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
                         }
                     }
+                    PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
 
                     Repeater {
                         model: modelData.properties ?? []
@@ -621,6 +627,7 @@ Rectangle {
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
+                    PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
                     // Generic properties from reflection (incl. mesh ref +
                     // materials ref-list for MeshRenderer)
                     Repeater {

@@ -43,6 +43,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScriptHost.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
@@ -205,6 +206,7 @@ struct Node2dSnapshot {
 struct ObjectSnapshot {
   QString name;
   QString typeName = QString("Object");
+  QString error;           // why it is not working, if it is not
   bool locked = false;     // effective
   bool selfLocked = false; // own flag
   QVariantList properties;
@@ -825,6 +827,7 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
     _objectTypeNameSnapshot.clear();
     _objectLockedSnapshot = false;
     _objectSelfLockedSnapshot = false;
+    _objectErrorSnapshot.clear();
     _objectPropertiesSnapshot.clear();
     _objectInputsSnapshot.clear();
     _objectOutputsSnapshot.clear();
@@ -857,6 +860,7 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
             guard->_objectTypeNameSnapshot = std::move(snapshot.typeName);
             guard->_objectLockedSnapshot = snapshot.locked;
             guard->_objectSelfLockedSnapshot = snapshot.selfLocked;
+            guard->_objectErrorSnapshot = std::move(snapshot.error);
             guard->_objectPropertiesSnapshot = std::move(snapshot.properties);
             guard->_objectInputsSnapshot = std::move(snapshot.inputs);
             guard->_objectOutputsSnapshot = std::move(snapshot.outputs);
@@ -875,6 +879,7 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
   _objectTypeNameSnapshot = std::move(snapshot.typeName);
   _objectLockedSnapshot = snapshot.locked;
   _objectSelfLockedSnapshot = snapshot.selfLocked;
+  _objectErrorSnapshot = std::move(snapshot.error);
   _objectPropertiesSnapshot = std::move(snapshot.properties);
   _objectInputsSnapshot = std::move(snapshot.inputs);
   _objectOutputsSnapshot = std::move(snapshot.outputs);
@@ -3047,6 +3052,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
+    if (!prop->metaBool(PhMeta::EditorVisible, true))
+      continue;
     auto val = prop->getValue(object);
     auto *enumInfo = phPropertyEnumInfo(prop);
 
@@ -3196,6 +3203,8 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
+    if (!prop->metaBool(PhMeta::EditorVisible, true))
+      continue;
     auto valueIt = entry.propertyValues.find(prop->getName());
     PhVariant val =
         valueIt != entry.propertyValues.end() ? valueIt->second : PhVariant();
@@ -3474,6 +3483,14 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
   return prop;
 }
 
+// Why an object is broken, for the non-threaded path. Mirrors what
+// describeSceneObject puts on a directory entry, so the panel reads one field
+// whichever way it got its snapshot.
+QString phObjectError(const PhObject *object) {
+  const auto *host = dynamic_cast<const PhScriptHost *>(object);
+  return host ? QString::fromStdString(host->scriptDiagnostic()) : QString();
+}
+
 QVariantList buildComponentSnapshot(PhNode3d *node) {
   if (!node)
     return {};
@@ -3496,6 +3513,7 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
         typeInfo
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
             : QString("Unknown");
+    m["error"] = phObjectError(comp);
     m["properties"] = phReflectedProperties(comp);
 
     list.append(m);
@@ -3523,6 +3541,7 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
         typeInfo
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
             : QString("Unknown");
+    m["error"] = phObjectError(comp);
     m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
 
     list.append(m);
@@ -3548,6 +3567,7 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
         entry->typeName.empty()
             ? QString("Unknown")
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
+    m["error"] = QString::fromStdString(entry->error);
     m["properties"] = phReflectedProperties(*entry);
     list.append(m);
   }
@@ -3571,6 +3591,7 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
         entry->typeName.empty()
             ? QString("Unknown")
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
+    m["error"] = QString::fromStdString(entry->error);
     m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
     list.append(m);
   }
@@ -3754,6 +3775,7 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
     snapshot.locked = so->isLockedInHierarchy();
     snapshot.selfLocked = so->isLocked();
   }
+  snapshot.error = phObjectError(object);
   snapshot.properties = phReflectedProperties(object);
   if (auto *node = dynamic_cast<PhGraphNode *>(object)) {
     snapshot.inputs = portInfoList(node->getInputs());
@@ -3850,6 +3872,10 @@ namespace {
 // The name is asked for up front rather than auto-numbered, because it becomes
 // the class name inside the file, and renaming the asset afterwards does not
 // rewrite that.
+//
+// Returns the asset path, not the class name: what goes on the node is the
+// file, and which class inside it (if any) is settled by the attach -- the same
+// as for a drag from the asset browser.
 QString phCreateScriptAsset(const QString &languageExtension) {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!assets)
@@ -3878,15 +3904,17 @@ QString phCreateScriptAsset(const QString &languageExtension) {
                            languageExtension.toStdString()))
     return {};
 
-  // The class only exists once the file has been described.
+  // Described here rather than left to the attach, so a template that does not
+  // compile has already said so by the time the component appears. The result
+  // is not checked: the asset exists either way, and a script the compiler
+  // rejected is still what the user asked for -- it goes on the node and shows
+  // the error there, which is where they can do something about it.
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  auto script = std::dynamic_pointer_cast<PhScriptResource>(
-      assets->openAsset(assetPath.toStdString()));
-  if (!scripting || !script)
-    return {};
-  const auto classes = scripting->classesOfScript(script);
-  return classes.empty() ? QString()
-                         : QString::fromStdString(classes.front().name);
+  if (auto script = std::dynamic_pointer_cast<PhScriptResource>(
+          assets->openAsset(assetPath.toStdString()));
+      scripting && script)
+    scripting->classesOfScript(script);
+  return assetPath;
 }
 
 // The languages a new script could be written in, as menu entries.
@@ -3912,10 +3940,10 @@ void phAddNewScriptEntry(QMenu &menu, AddFn add, NotifyFn notify) {
   menu.addSeparator();
 
   auto make = [add, notify](const QString &extension) {
-    const QString className = phCreateScriptAsset(extension);
+    const QString assetPath = phCreateScriptAsset(extension);
     notify();
-    if (!className.isEmpty())
-      add(className);
+    if (!assetPath.isEmpty())
+      add(assetPath);
   };
 
   if (choices.size() == 1) {
@@ -3966,7 +3994,7 @@ void PhPropertyModel::showAddComponentMenu() {
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, [this](const QString &type) { addComponent(type); },
+      menu, [this](const QString &assetPath) { attachScriptAsset(assetPath); },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
@@ -3979,7 +4007,7 @@ void PhPropertyModel::showAddComponentMenu2d() {
   phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
                          [this](const QString &type) { addComponent2d(type); });
   phAddNewScriptEntry(
-      menu, [this](const QString &type) { addComponent2d(type); },
+      menu, [this](const QString &assetPath) { attachScriptAsset(assetPath); },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
@@ -4856,6 +4884,25 @@ bool PhPropertyModel::dropComponent(const QString &descriptor) {
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return false;
+
+  PhDropSlot slot;
+  // A dragged class row already names one ("class:Spinner").
+  const std::string fragment = item.fragment.toStdString();
+  if (fragment.starts_with("class:"))
+    slot.scriptClassName = fragment.substr(6);
+  return attachScript(item.toPayload(), slot);
+}
+
+bool PhPropertyModel::attachScriptAsset(const QString &assetPath) {
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Asset;
+  payload.typeName = "ScriptResource";
+  payload.path = assetPath.toStdString();
+  return attachScript(payload, {});
+}
+
+bool PhPropertyModel::attachScript(const PhDropPayload &payload,
+                                   const PhDropSlot &initialSlot) {
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!drops || !scripting || !hasSceneId(_sceneId))
@@ -4866,16 +4913,10 @@ bool PhPropertyModel::dropComponent(const QString &descriptor) {
   if (nodeId.empty())
     return false;
 
-  const PhDropPayload payload = item.toPayload();
   const PhDropTarget target =
       is2d ? PhDropTarget::Component2d : PhDropTarget::Component3d;
 
-  PhDropSlot slot;
-  // A dragged class row already names one ("class:Spinner").
-  const std::string fragment = item.fragment.toStdString();
-  if (fragment.starts_with("class:"))
-    slot.scriptClassName = fragment.substr(6);
-
+  PhDropSlot slot = initialSlot;
   PhDropOutcome outcome = drops->resolve(target, payload, slot);
   if (!outcome.component3d && !outcome.component2d) {
     // Ambiguous: several classes and none named. Ask rather than guess.

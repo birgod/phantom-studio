@@ -73,6 +73,15 @@ public:
   bool unloadModule(const std::string &languageName,
                     const std::string &moduleId);
 
+  // The script asset with this id is gone: drop the module it backed and the
+  // classes it defined, so nothing keeps offering a script that no longer
+  // exists. Objects bound to those classes are left in place and say so (see
+  // PhScriptHost::scriptMissing).
+  //
+  // Called by the asset layer on delete. A no-op for an id no script was loaded
+  // from, which is every other kind of asset.
+  bool forgetScriptAsset(const std::string &assetId);
+
   // Make the source's class known and return its reflected type, without
   // running anything. This is what a scene that is loaded but not playing gets:
   // enough to show and serialize the object, nothing that executes.

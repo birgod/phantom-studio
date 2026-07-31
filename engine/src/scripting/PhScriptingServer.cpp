@@ -338,9 +338,25 @@ PhScriptingServer::loadModule(const std::string &languageName,
     return PhScriptModuleResult::fail("No class-capable scripting language: " +
                                       languageName);
 
+  // Which language owns this module and where it came from, recorded before
+  // anything is judged. A module that did not compile is exactly the one about
+  // to be edited, and without these two it is neither watched nor reloadable --
+  // so the fix would never be noticed and the script would stay broken until
+  // something else happened to reload it.
+  const auto remember = [this, &languageName,
+                         &source](const std::string &moduleId) {
+    _impl->moduleLanguages[moduleId] = languageName;
+    if (!source.path.empty()) {
+      _impl->modulePaths[moduleId] = source.path;
+      watchScriptFile(source.path);
+    }
+  };
+
   PhScriptModuleResult result = scriptDomain->loadModule(source);
-  if (!result.success)
+  if (!result.success) {
+    remember(source.id);
     return result;
+  }
 
   // Classes that disappeared from the module go with it; the ones that remain
   // are redefined in place so live objects keep their type.
@@ -366,11 +382,7 @@ PhScriptingServer::loadModule(const std::string &languageName,
       if (owner == languageName)
         queueReload(moduleId);
 
-  _impl->moduleLanguages[result.moduleId] = languageName;
-  if (!source.path.empty()) {
-    _impl->modulePaths[result.moduleId] = source.path;
-    watchScriptFile(source.path);
-  }
+  remember(result.moduleId);
   return result;
 }
 
@@ -383,6 +395,28 @@ bool PhScriptingServer::unloadModule(const std::string &languageName,
     PhScriptType::undefine(name);
   _impl->moduleLanguages.erase(moduleId);
   return scriptDomain->unloadModule(moduleId);
+}
+
+bool PhScriptingServer::forgetScriptAsset(const std::string &assetId) {
+  const std::string moduleId = "asset:" + assetId;
+  auto it = _impl->moduleLanguages.find(moduleId);
+  if (it == _impl->moduleLanguages.end())
+    return false;
+
+  const std::string languageName = it->second;
+  // Before the module goes, so the objects that referenced it are already let
+  // go of by the time its classes are undefined.
+  PhScriptHost::forgetAsset(assetId, "The script asset was deleted");
+  _impl->modulePaths.erase(moduleId);
+  _impl->lastDiagnostics.erase(moduleId);
+  _impl->lastReportedDiagnostics.erase(moduleId);
+  {
+    std::lock_guard lock(_impl->reloadMutex);
+    _impl->pendingReloads.erase(moduleId);
+  }
+  // A compiler builds the whole project at once, so the file has to leave the
+  // build as well; the domain owns that, and unloadModule is how it is told.
+  return unloadModule(languageName, moduleId);
 }
 
 std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
@@ -601,7 +635,13 @@ size_t PhScriptingServer::rebuildHosts(
 
   size_t rebuilt = 0;
   for (PhScriptHost *host : PhScriptHost::liveHosts()) {
-    if (!host || !names.contains(host->scriptClassName()))
+    if (!host)
+      continue;
+    // A host with no class is always worth another try: it is the one that
+    // could not resolve last time, and a reload is exactly the event that might
+    // have fixed it. Matching by class name cannot find it -- that is what it
+    // does not have.
+    if (!host->scriptMissing() && !names.contains(host->scriptClassName()))
       continue;
     if (accept && !accept(host))
       continue;

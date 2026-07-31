@@ -294,11 +294,20 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
 }
 
 bool PhScriptType::undefine(const std::string &className) {
-  std::lock_guard lock(g_mutex);
-  auto it = g_defined.find(className);
-  if (it == g_defined.end())
-    return false;
-  g_defined.erase(it);
+  {
+    std::lock_guard lock(g_mutex);
+    auto it = g_defined.find(className);
+    if (it == g_defined.end())
+      return false;
+    g_defined.erase(it);
+  }
+  // Outside the lock, and before the type object goes. Outside because letting
+  // go destroys script objects, and a language's destructor is free to ask this
+  // table what it is looking at. Before because the hosts report that type as
+  // their own, so they have to let go of it while there is still something
+  // there to let go of.
+  PhScriptHost::forgetClass(className,
+                            "Script class '" + className + "' is gone");
   return PhTypeRegistry::unregisterDynamicType(className);
 }
 

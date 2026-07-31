@@ -18,6 +18,7 @@
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene3d.hpp"
+#include "PhScriptHost.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
@@ -283,6 +284,8 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
   entry.propertyOptions = mirroredPropertyOptions(object);
+  if (const auto *host = dynamic_cast<const PhScriptHost *>(&object))
+    entry.error = host->scriptDiagnostic();
   entry.unsupportedFeature = unsupportedPhysicsFeature(object);
   entry.unsupportedProperties = unsupportedPhysicsProperties(object);
   entry.resourceReferences = resourceReferences(object);

@@ -1,3 +1,4 @@
+#include <PhAssetServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhDropServer.hpp>
@@ -807,4 +808,174 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   EXPECT_NE(component.getTypeInfo()->getProperty("script"), nullptr);
 
   resources->destroy("shown-spinner");
+}
+
+// --- Missing scripts -------------------------------------------------------
+//
+// Three ways an object ends up bound to a script that is not there, all landing
+// in the same state: the component stays on the node, keeps its reference, and
+// says what is wrong. Unity calls it a missing script; the alternative is a
+// component that silently disappears or, worse, one still reporting a type
+// whose PhTypeInfo has been freed.
+
+// Deleting the asset has to take the class with it. Left registered it goes on
+// standing in Add Component and in every type list, offering a script the
+// project no longer has.
+TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
+  namespace fs = std::filesystem;
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const fs::path root =
+      fs::temp_directory_path() / "ph_script_class_test_delete";
+  fs::remove_all(root);
+  fs::create_directories(root / "assets");
+  PhFilePath::setProjectRoot(root);
+
+  const fs::path assetFile = root / "assets" / "Spinner.asset";
+  ASSERT_TRUE(assets->createAsset("ScriptResource", assetFile.string()));
+
+  // The language is set on the opened resource rather than chosen by extension:
+  // which extension a fresh script asset gets depends on what is registered,
+  // and this test is about deletion, not about that.
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(assetFile.string()));
+  ASSERT_NE(script, nullptr);
+  script->setLanguage("fake");
+  script->setText(kSpinner);
+  ASSERT_FALSE(server->classesOfScript(script).empty());
+  ASSERT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  ASSERT_EQ(component.getTypeName(), "Spinner");
+
+  ASSERT_TRUE(assets->deleteAsset(assetFile.string()));
+
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr)
+      << "the class outlived the file that defined it";
+  // The component is still here, and is honest about what happened. Reporting
+  // the host type again is the point: the script's PhTypeInfo is gone, so a
+  // component still handing it out would be handing out freed memory.
+  EXPECT_EQ(component.getTypeName(), "ScriptComponent3d");
+  EXPECT_TRUE(component.scriptMissing());
+  EXPECT_FALSE(component.scriptDiagnostic().empty());
+
+  // And it cannot quietly come back: the resource object outlives the file, so
+  // a component still holding it would redefine the class from the deleted
+  // script's text the next time anything asked.
+  EXPECT_FALSE(component.reloadScript());
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+
+  fs::remove_all(root);
+}
+
+// The same thing without deleting anything: an edit that removes the class from
+// a file it shared. The type object is freed when the class is undefined, so a
+// component still reporting it would be handing out freed memory the next time
+// anything asked what it is -- and everything asks, constantly.
+TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("two-class-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText("class Spinner : Component3d\n"
+                  "prop speed 90\n"
+                  "class Follower : Component3d\n"
+                  "prop speed 5\n");
+  ASSERT_EQ(server->classesOfScript(script).size(), 2u);
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  component.setScriptClass("Follower");
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+  ASSERT_EQ(component.getTypeName(), "Follower");
+
+  // The file is saved with Follower gone. Spinner is untouched and must stay.
+  script->setText("class Spinner : Component3d\nprop speed 90\n");
+  ASSERT_EQ(server->classesOfScript(script).size(), 1u);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Follower"), nullptr);
+  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+
+  EXPECT_EQ(component.scriptType(), nullptr) << "the freed type was kept";
+  EXPECT_EQ(component.getTypeName(), "ScriptComponent3d");
+  EXPECT_TRUE(component.scriptMissing());
+  EXPECT_FALSE(component.scriptDiagnostic().empty());
+
+  resources->destroy("two-class-spinner");
+}
+
+// A script that does not compile still attaches. Refusing the drop leaves the
+// author with nothing on the node and nowhere the error is written down; this
+// way the component is there, wrong, and says so.
+TEST_F(PhScriptClassTest, AScriptThatDoesNotCompileStillAttaches) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(drops, nullptr);
+  ASSERT_NE(resources, nullptr);
+
+  auto script = resources->create<PhScriptResource>("broken-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText("error\n");
+  ASSERT_TRUE(server->classesOfScript(script).empty());
+
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Object;
+  payload.typeName = "ScriptResource";
+  payload.objectId = script->getId();
+
+  const PhDropOutcome outcome =
+      drops->resolve(PhDropTarget::Component3d, payload, {});
+  ASSERT_NE(outcome.component3d, nullptr) << "the drop was refused";
+
+  auto *component =
+      dynamic_cast<PhScriptComponent3d *>(outcome.component3d.get());
+  ASSERT_NE(component, nullptr);
+  EXPECT_EQ(component->scriptAsset().shared(), script);
+  EXPECT_TRUE(component->scriptMissing());
+  EXPECT_FALSE(component->reloadScript());
+  EXPECT_FALSE(component->scriptDiagnostic().empty())
+      << "nothing tells the author why";
+
+  resources->destroy("broken-spinner");
+}
+
+// ...and fixing the script puts it right, without the user touching the node.
+// The host cannot be found by class name -- not having one is its whole
+// problem -- so the reload has to look for it another way.
+TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
+  const auto path = writeScriptFile("phantom-fixable-spinner.fake", "error\n");
+
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("fixable-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setSourcePath(PhFilePath::toUtf8(path));
+  script->setText("error\n");
+
+  PhScriptComponent3d component;
+  component.setScriptMode(PhScriptSourceMode::Asset);
+  component.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  EXPECT_FALSE(component.reloadScript());
+  ASSERT_TRUE(component.scriptMissing());
+
+  // Fixed on disk, and reloaded the way a save reloads it. A module that never
+  // compiled has to be tracked all the same, or this queue entry would be
+  // dropped for a module nothing recognises.
+  writeScriptFile("phantom-fixable-spinner.fake", kSpinner);
+  server->queueReload("asset:" + script->getId());
+  EXPECT_EQ(server->processReloads(), 1u);
+
+  EXPECT_FALSE(component.scriptMissing());
+  EXPECT_EQ(component.getTypeName(), "Spinner");
+  EXPECT_TRUE(component.scriptDiagnostic().empty());
+
+  resources->destroy("fixable-spinner");
+  std::filesystem::remove(path);
 }

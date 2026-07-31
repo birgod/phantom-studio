@@ -106,12 +106,65 @@ const std::string &PhScriptHost::scriptDiagnostic() const {
   return _impl->diagnostic;
 }
 
+bool PhScriptHost::scriptMissing() const {
+  if (_impl->type)
+    return false;
+  // Anything saying this object was meant to run something -- including a class
+  // it resolved earlier and has since lost, which is all that is left of a
+  // component whose file named its class implicitly. Having code is not the
+  // test: a deleted file leaves the reference behind and the text empty, which
+  // is precisely the case this has to catch.
+  const PhScriptSource &source = _impl->source;
+  return source.asset.get() != nullptr || !source.code.empty() ||
+         !source.className.empty() || !_impl->className.empty();
+}
+
+size_t PhScriptHost::forgetClass(std::string_view className,
+                                 const std::string &diagnostic) {
+  size_t forgotten = 0;
+  for (PhScriptHost *host : liveHosts()) {
+    // Only a host actually holding the type: one that never resolved has
+    // nothing to drop, and overwriting its diagnostic would replace a specific
+    // complaint with a vaguer one.
+    if (!host || !host->_impl->type || host->_impl->className != className)
+      continue;
+    host->_impl->instance.reset();
+    host->_impl->type = nullptr;
+    host->_impl->diagnostic = diagnostic;
+    ++forgotten;
+  }
+  return forgotten;
+}
+
+size_t PhScriptHost::forgetAsset(const std::string &assetId,
+                                 const std::string &diagnostic) {
+  size_t forgotten = 0;
+  for (PhScriptHost *host : liveHosts()) {
+    const auto *asset = host ? host->_impl->source.asset.get() : nullptr;
+    if (!asset || asset->getId() != assetId)
+      continue;
+    host->_impl->instance.reset();
+    host->_impl->type = nullptr;
+    host->_impl->source.asset.set(nullptr);
+    host->_impl->diagnostic = diagnostic;
+    ++forgotten;
+  }
+  return forgotten;
+}
+
 bool PhScriptHost::resolveScriptClass() {
   PhObject *owner = scriptOwner();
   if (!owner)
     return false;
   if (_impl->source.empty()) {
-    _impl->diagnostic = "No script source";
+    // "Nothing was ever set here" and "what was set is gone" look the same from
+    // inside, and only the second is a problem worth naming.
+    if (!scriptMissing())
+      _impl->diagnostic = "No script source";
+    else if (_impl->source.className.empty())
+      _impl->diagnostic = "The script this object refers to is missing";
+    else
+      _impl->diagnostic = "Missing script '" + _impl->source.className + "'";
     return false;
   }
 

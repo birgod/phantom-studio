@@ -31,6 +31,14 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // here because only the runtime thread may call into the live object. Values
   // are newline-separated, as the method returns them.
   std::unordered_map<std::string, std::string> propertyOptions;
+  // Why this object is broken, in the author's words rather than the engine's:
+  // a script that does not compile, a class whose file was deleted. Empty when
+  // there is nothing wrong.
+  //
+  // Carried on the object and not among the properties because the object that
+  // needs it most is the one whose properties are missing -- a scripted
+  // component with no class has nothing else to show.
+  std::string error;
   // Set when this object's type needs a physics feature its world's backend
   // does not have (e.g. a tendon under a backend with no constraint solver).
   // Names the feature, so the panel can say why the object is inert.

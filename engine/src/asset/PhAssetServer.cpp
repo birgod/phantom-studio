@@ -736,13 +736,18 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // (a scan/path mismatch leaves getByPath empty); without the fallback the
   // .asset would be trashed and its data file (e.g. a copied .xml) orphaned.
   std::string source;
+  std::string id;
   if (const PhAsset *asset = getByPath(assetPath)) {
+    id = asset->id;
     if (asset->ownsSource())
       source = asset->source;
   } else if (PhFile::exists(assetPath)) {
     const PhAsset onDisk = PhAsset::load(assetPath);
-    if (onDisk.isValid() && onDisk.ownsSource())
-      source = onDisk.source;
+    if (onDisk.isValid()) {
+      id = onDisk.id;
+      if (onDisk.ownsSource())
+        source = onDisk.source;
+    }
   }
   // Only a project-owned data file goes with the asset; an external file a
   // reference asset points at is never touched.
@@ -751,6 +756,15 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
     if (PhFile::exists(src))
       PhFile::moveToTrash(src);
   }
+  // A script asset also defined types. Told after the file is gone, so a
+  // language that recompiles the project does it without the deleted script.
+  // Asked of every asset rather than only the ones that look like scripts: the
+  // scripting server answers by whether it loaded a module from this id, which
+  // is the fact that matters and the only one it can be wrong about.
+  if (!id.empty())
+    if (auto *scripting =
+            PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+      scripting->forgetScriptAsset(id);
   unloadAsset(assetPath);
   return PhFile::moveToTrash(assetPath);
 }
@@ -837,11 +851,20 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
     return false;
   const fs::path root = canonicalPath(dirPath);
   std::vector<std::string> contained;
+  std::vector<std::string> containedIds;
   for (const auto &[path, asset] : _byPath) {
     fs::path rel;
-    if (isPathInside(pathFromString(path), root, rel))
+    if (isPathInside(pathFromString(path), root, rel)) {
       contained.push_back(path);
+      containedIds.push_back(asset.id);
+    }
   }
+  // A folder of scripts is deleted the same way one script is, so the classes
+  // in it go the same way too (see deleteAsset).
+  if (auto *scripting =
+          PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+    for (const std::string &id : containedIds)
+      scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
     unloadAsset(p);
   return PhFile::moveToTrash(dirPath);

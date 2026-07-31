@@ -58,7 +58,9 @@ PH_REGISTRATION {
       .property(
           "scriptCode",
           [](const PhScriptGraphNode &n) { return n.scriptCode(); },
-          [](PhScriptGraphNode &n, const std::string &v) { n.setScriptCode(v); })
+          [](PhScriptGraphNode &n, const std::string &v) {
+            n.setScriptCode(v);
+          })
       .meta(PhMeta::Widget, "code")
       .property(
           "scriptLanguage",
@@ -72,9 +74,13 @@ PH_REGISTRATION {
           [](PhScriptGraphNode &n, const std::string &v) {
             n.setScriptClass(v);
           })
-      .readonly_property("scriptDiagnostic",
-                         [](const PhScriptGraphNode &n) {
-                           return n.scriptDiagnostic();
-                         })
+      .readonly_property(
+          "scriptDiagnostic",
+          [](const PhScriptGraphNode &n) { return n.scriptDiagnostic(); })
+      // Not a row in the panel: it is shown as a banner on the object
+      // (PhSceneObjectDirectoryEntry::error), where an object with no
+      // properties left can still say what is wrong. Reflected all the same,
+      // so the AI tools and RPC can read it.
+      .meta(PhMeta::EditorVisible, false)
       .method("reloadScript", &PhScriptGraphNode::reloadScript);
 }
