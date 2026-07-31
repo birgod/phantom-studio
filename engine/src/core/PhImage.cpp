@@ -413,7 +413,7 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<int, int, PhImage::Format>()
       .constructor<const char *>()
-      .begin_enum<PhImage::Format>("Format")
+      .begin_enum<PhImage::Format>("PixelFormat")
       .value("Unknown", PhPixelFormat::Unknown)
       .value("R8", PhPixelFormat::R8)
       .value("RG8", PhPixelFormat::RG8)

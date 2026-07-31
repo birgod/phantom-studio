@@ -64,6 +64,10 @@ private:
   std::future<PhCSharpProject::BuildResult> _building;
   // Sources have changed since the last build was started.
   bool _dirty = true;
+  // The generated engine API has been written for this session. Once is enough:
+  // it is settled by the loaded plugins, and those do not come and go while a
+  // project is open.
+  bool _apiWritten = false;
   // A build replaced the assembly, so every object from the old one is gone.
   bool _instancesInvalidated = false;
 };

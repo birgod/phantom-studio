@@ -1,14 +1,18 @@
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhMeta.hpp>
+#include <PhNode3d.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhScene3d.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptStubGenerator.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhVector.hpp>
 #include <scripting/PhScriptingServer.hpp>
 
 #include <algorithm>
@@ -684,4 +688,109 @@ public class Qualified : Component3d
 
   fs::remove(file);
   domain->unloadModule("scripts/Qualified");
+}
+
+// ===========================================================================
+// The generated engine API
+// ===========================================================================
+//
+// Python's binding builds real classes at import time and its .pyi only
+// describes them. The .NET bridge builds nothing, so the equivalent has to be
+// generated as code: without it a script has `node["position"]` and no symbol
+// for an editor to complete, which is exactly what it had.
+
+TEST_F(PhantomDotNetTest, GeneratesATypedClassForEveryReflectedType) {
+  const std::string scene3d =
+      PhScriptStubGenerator::generateCSharpModule("Scene3d");
+
+  EXPECT_NE(scene3d.find("namespace PhEngine.Scene3d;"), std::string::npos);
+  // A reference property keeps its type, which is what makes the API worth
+  // having: untyped, everything reached through one would be untyped too.
+  EXPECT_NE(scene3d.find("global::PhEngine.Math.Vector3f? Position"),
+            std::string::npos)
+      << "Node3d.Position is not typed";
+  // The engine's own spelling travels in the call; C#'s is what a script reads.
+  EXPECT_NE(scene3d.find("Get(\"position\")"), std::string::npos);
+  // Enums come across as their own type rather than a bare integer.
+  EXPECT_NE(scene3d.find("public enum PhysicsJointType : long"),
+            std::string::npos);
+
+  // A plugin's types are in it too: the API is generated per project, after the
+  // plugins are loaded, which is the whole reason it is not shipped prebuilt.
+  if (PhTypeRegistry::getTypeByName("MujocoPhysicsProvider"))
+    EXPECT_FALSE(PhScriptStubGenerator::generateCSharpModule("Mujoco").empty());
+}
+
+// Object is hand-written as PhObject, because a bare `Object` in a script would
+// be ambiguous with System.Object. The two names have to stay tied together or
+// a value crossing back would be read as the wrong type.
+TEST_F(PhantomDotNetTest, RenamesOnlyWhatCSharpCannotSpell) {
+  const std::string core = PhScriptStubGenerator::generateCSharpModule("Core");
+  EXPECT_EQ(core.find("public class Object "), std::string::npos)
+      << "the root is hand-written; generating it would collide";
+
+  // Anything renamed says what the engine calls it, so the bridge can still
+  // match the two up.
+  if (core.find("class PhVersion") != std::string::npos)
+    EXPECT_NE(core.find("EngineType(\"Version\")"), std::string::npos);
+}
+
+// The one that matters: a script written against the generated API compiles,
+// runs, and moves real values in and out of a real engine object.
+TEST_F(PhantomDotNetTest, AScriptReachesTheEngineThroughTheGeneratedApi) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
+
+public class Mover : Component3d
+{
+    [Export] public double Reported = 0.0;
+
+    public double ReadX(Node3d node) => node.Position?.X ?? -1.0;
+
+    public void MoveTo(Node3d node, double x)
+    {
+        var position = node.Position;
+        if (position is not null)
+        {
+            position.X = x;
+            node.Position = position;
+        }
+    }
+
+    public string NameOf(Node3d node) => node.Name;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Mover.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Mover";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Target");
+  ASSERT_NE(node, nullptr);
+  node->transform().setPosition(PhVector3f(3.0f, 0.0f, 0.0f));
+
+  auto instance = domain->instantiate("Mover", nullptr);
+  ASSERT_NE(instance, nullptr);
+
+  // Reading a by-value property: the engine copies it for the call, so the
+  // handle the script gets would dangle unless the copy came with it.
+  const PhVariant args[] = {PhVariant(static_cast<PhObject *>(node))};
+  EXPECT_EQ(instance->call("NameOf", args).toString(), "Target");
+  EXPECT_DOUBLE_EQ(instance->call("ReadX", args).toDouble(), 3.0);
+
+  // ...and writing one back, which needs the type to travel with the handle or
+  // the engine would read a Vector3f as a PhObject.
+  const PhVariant moveArgs[] = {PhVariant(static_cast<PhObject *>(node)),
+                                PhVariant(7.5)};
+  instance->call("MoveTo", moveArgs);
+  EXPECT_FLOAT_EQ(node->transform().position().x(), 7.5f);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Mover");
 }

@@ -561,7 +561,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .begin_enum<PhProjectorComponent3d::ProjectionType>("ProjectionType")
+      .begin_enum<PhProjectorComponent3d::ProjectionType>("ProjectorProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
       .value("Orthographic",
              PhProjectorComponent3d::ProjectionType::Orthographic)

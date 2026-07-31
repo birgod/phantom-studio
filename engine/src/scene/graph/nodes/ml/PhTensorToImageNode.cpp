@@ -66,10 +66,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")
-      .begin_enum<PhTensorLayout>("TensorLayout")
-      .value("NCHW", PhTensorLayout::NCHW)
-      .value("NHWC", PhTensorLayout::NHWC)
-      .end_enum()
+      // Declared by PhImageToTensorNode; one enum type has one PhEnumInfo, so
+      // repeating the values here appended them to that same enum.
       .property(
           "layout",
           [](const PhTensorToImageNode &n) {

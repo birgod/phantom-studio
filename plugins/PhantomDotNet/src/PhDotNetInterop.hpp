@@ -32,21 +32,53 @@ struct PhDotNetValue {
   int64_t integer;  // Bool and Int
   double number;    // Double
   const char *text; // String, UTF-8
-  void *object;     // Object: a PhObject*
+  void *object;     // Object: the instance
+  // Object only. The engine's reflected name for what `object` points at, so
+  // the managed side can build the wrapper class for that type rather than a
+  // bare handle. Freed through freeString.
+  const char *typeName;
+  // Object only, and usually null. Non-null when the value is a copy the engine
+  // made for this call -- a by-value property (a Vector3f) lives in a temporary
+  // that dies with the call, so it is handed over with ownership instead.
+  // The managed side passes it back to releaseObject when it is done.
+  //
+  // A PhObject is never handed over this way: the scene owns those, and a
+  // managed finalizer dropping the last reference to one would destroy it on
+  // the garbage collector's thread.
+  void *owner;
 };
 
-// Every entry takes the object as a raw PhObject*. Lifetime is the caller's
-// problem, as it is in the engine: a script instance never outlives its host.
+// Lifetime is the caller's problem, as it is in the engine: a script instance
+// never outlives its host.
+//
+// Each entry takes what the object *is* alongside the pointer. Not everything
+// reachable from a script is a PhObject -- a Vector3f is a plain value -- so
+// there is no base class to dispatch through, and casting one to PhObject to
+// find out is how this crashed before the name was carried.
 struct PhDotNetHostApi {
-  // Reflection over a live object.
-  PhDotNetValue (*getProperty)(void *object, const char *name);
-  int32_t (*setProperty)(void *object, const char *name, PhDotNetValue value);
-  PhDotNetValue (*callMethod)(void *object, const char *name,
-                              const PhDotNetValue *args, int32_t argCount);
+  // Reflection over a live object. `objectType` is its reflected name; null or
+  // unknown falls back to treating the pointer as a PhObject, which answers for
+  // itself.
+  PhDotNetValue (*getProperty)(void *object, const char *objectType,
+                               const char *name);
+  int32_t (*setProperty)(void *object, const char *objectType, const char *name,
+                         PhDotNetValue value);
+  PhDotNetValue (*callMethod)(void *object, const char *objectType,
+                              const char *name, const PhDotNetValue *args,
+                              int32_t argCount);
   const char *(*typeName)(void *object);
 
   // Frees a string this side produced.
   void (*freeString)(const char *text);
+
+  // Lets go of a value handed over with ownership (PhDotNetValue::owner).
+  void (*releaseObject)(void *owner);
+
+  // A new instance of a reflected type, owned by the caller. This is how a
+  // script writes a by-value property back: there is no way to hand a
+  // Vector3f across a C ABI, so one is built here, filled through
+  // setProperty, and passed as an object.
+  PhDotNetValue (*createObject)(const char *typeName);
 
   // Diagnostics, so managed code reports through the engine's log rather than
   // stdout. One call, one entry.

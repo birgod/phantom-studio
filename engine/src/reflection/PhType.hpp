@@ -226,6 +226,12 @@ private:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
       _enumInfo = PhTypeRegistry::registerEnum<E>(name);
       parent._typeInfo->addInnerEnum(name, _enumInfo);
+      // An enum declared inside a type belongs where that type does. Left
+      // module-less it would be reachable only by its bare name, which is the
+      // one thing the module rule exists to prevent -- and a binding that
+      // namespaces by module would have nowhere to put it.
+      if (PhModuleInfo *module = parent._typeInfo->getModule())
+        module->addType(PhTypeRegistry::getType<E>());
     }
 
     EnumBuilder &value(std::string_view name, E val) {

@@ -115,7 +115,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "onnx ort pt torchscript lgb lgbm")
-      .begin_enum<PhMlDevice>("PhMlDevice")
+      .begin_enum<PhMlDevice>("MlDevice")
       .value("Auto", PhMlDevice::Auto)
       .value("Cpu", PhMlDevice::Cpu)
       .value("Cuda", PhMlDevice::Cuda)
@@ -131,7 +131,7 @@ PH_REGISTRATION {
           [](PhModelResource &r, int v) {
             r.setDevice(static_cast<PhMlDevice>(v));
           })
-      .meta(PhMeta::Enum, "PhMlDevice")
+      .meta(PhMeta::Enum, "MlDevice")
       .readonly_property("inputs",
                          [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(

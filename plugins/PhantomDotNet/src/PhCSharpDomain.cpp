@@ -5,6 +5,7 @@
 
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
+#include <PhScriptStubGenerator.hpp>
 #include <PhTypeRegistry.hpp>
 
 #include <nlohmann/json.hpp>
@@ -141,6 +142,17 @@ bool PhCSharpDomain::prepareBuild(bool wait) {
     return true;
 
   if (!_building.valid()) {
+    // The engine API this project compiles against, refreshed on the calling
+    // thread before the compiler starts. Here rather than at project load
+    // because this is the one moment the answer is known to be needed and the
+    // plugin set is settled -- a plugin loaded a second ago has to be in it.
+    if (!_apiWritten) {
+      _apiWritten = PhScriptStubGenerator::writeCSharp(_projectRoot);
+      if (!_apiWritten)
+        PH_LOG_WARN("DotNet: could not write the generated engine API under {}",
+                    PhScriptStubGenerator::csharpApiPath(_projectRoot));
+    }
+
     // Cleared before the compiler starts, not after: an edit arriving mid-build
     // must leave it set so the next call builds again rather than trusting an
     // assembly that predates the edit.

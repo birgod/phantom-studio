@@ -41,13 +41,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .begin_enum<PhPixelFormat>("ConvertFormat")
-      .value("R8", PhPixelFormat::R8)
-      .value("RGB8", PhPixelFormat::RGB8)
-      .value("RGBA8", PhPixelFormat::RGBA8)
-      .value("BGR8", PhPixelFormat::BGR8)
-      .value("BGRA8", PhPixelFormat::BGRA8)
-      .end_enum()
+      // PhPixelFormat is declared by PhImage as "PixelFormat". Redeclaring it
+      // here appended these values to that same enum -- one enum type has one
+      // PhEnumInfo -- so the image's own format listed R8 twice.
       .property(
           "targetFormat",
           [](const PhImageConvertNode &n) {
@@ -56,5 +52,5 @@ PH_REGISTRATION {
           [](PhImageConvertNode &n, int v) {
             n.setTargetFormat(static_cast<PhPixelFormat>(v));
           })
-      .meta(PhMeta::Enum, "ConvertFormat");
+      .meta(PhMeta::Enum, "PixelFormat");
 }

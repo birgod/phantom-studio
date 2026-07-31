@@ -21,6 +21,10 @@ public struct NativeValue
     public double Number;
     public IntPtr Text;
     public IntPtr Object;
+    /// <summary>Object only: the engine's reflected name for what Object points at.</summary>
+    public IntPtr TypeName;
+    /// <summary>Object only: non-zero when the value came with ownership.</summary>
+    public IntPtr Owner;
 
     public static NativeValue Null => new() { Type = (int)ValueType.Null };
     public static NativeValue From(bool value) =>
@@ -40,11 +44,13 @@ public struct NativeValue
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct HostApi
 {
-    public delegate* unmanaged<IntPtr, IntPtr, NativeValue> GetProperty;
-    public delegate* unmanaged<IntPtr, IntPtr, NativeValue, int> SetProperty;
-    public delegate* unmanaged<IntPtr, IntPtr, NativeValue*, int, NativeValue> CallMethod;
+    public delegate* unmanaged<IntPtr, IntPtr, IntPtr, NativeValue> GetProperty;
+    public delegate* unmanaged<IntPtr, IntPtr, IntPtr, NativeValue, int> SetProperty;
+    public delegate* unmanaged<IntPtr, IntPtr, IntPtr, NativeValue*, int, NativeValue> CallMethod;
     public delegate* unmanaged<IntPtr, IntPtr> TypeName;
     public delegate* unmanaged<IntPtr, void> FreeString;
+    public delegate* unmanaged<IntPtr, void> ReleaseObject;
+    public delegate* unmanaged<IntPtr, NativeValue> CreateObject;
     public delegate* unmanaged<int, IntPtr, void> Log;
     public delegate* unmanaged<int, IntPtr, void> Output;
 }
@@ -94,32 +100,52 @@ public static unsafe class Native
             Output(_stream, (value ?? string.Empty) + "\n");
     }
 
+    // Every entry takes what the object is as well as where it is. Not
+    // everything a script reaches is a PhObject -- a Vector3f is a plain value
+    // with no vtable to dispatch through -- so the name is how the engine knows
+    // which type's members to look for.
     /// <summary>Reads a reflected property. Null when it does not exist.</summary>
-    public static object? GetProperty(IntPtr obj, string name)
+    public static object? GetProperty(IntPtr obj, string objectType, string name)
     {
         if (!_ready) return null;
+        var typePtr = Marshal.StringToCoTaskMemUTF8(objectType);
         var namePtr = Marshal.StringToCoTaskMemUTF8(name);
         try
         {
-            return ToManaged(_api.GetProperty(obj, namePtr));
+            return ToManaged(_api.GetProperty(obj, typePtr, namePtr));
         }
-        finally { Marshal.FreeCoTaskMem(namePtr); }
+        finally
+        {
+            Marshal.FreeCoTaskMem(typePtr);
+            Marshal.FreeCoTaskMem(namePtr);
+        }
     }
 
-    public static bool SetProperty(IntPtr obj, string name, object? value)
+    public static bool SetProperty(IntPtr obj, string objectType, string name,
+                                   object? value)
     {
         if (!_ready) return false;
+        var typePtr = Marshal.StringToCoTaskMemUTF8(objectType);
         var namePtr = Marshal.StringToCoTaskMemUTF8(name);
         var native = ToNative(value, out var owned);
         try
         {
-            return _api.SetProperty(obj, namePtr, native) != 0;
+            return _api.SetProperty(obj, typePtr, namePtr, native) != 0;
         }
         finally
         {
+            Marshal.FreeCoTaskMem(typePtr);
             Marshal.FreeCoTaskMem(namePtr);
-            if (owned != IntPtr.Zero) Marshal.FreeCoTaskMem(owned);
+            Release(owned);
         }
+    }
+
+    // Whatever ToNative allocated for one value.
+    private static void Release(IntPtr[]? owned)
+    {
+        if (owned is null) return;
+        foreach (var ptr in owned)
+            if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
     }
 
     public static string TypeName(IntPtr obj)
@@ -150,9 +176,58 @@ public static unsafe class Native
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
 
+    /// <summary>Calls a reflected method. Null when it does not exist.</summary>
+    public static object? CallMethod(IntPtr obj, string objectType, string name,
+                                     params object?[] args)
+    {
+        if (!_ready) return null;
+        var typePtr = Marshal.StringToCoTaskMemUTF8(objectType);
+        var namePtr = Marshal.StringToCoTaskMemUTF8(name);
+        var count = args?.Length ?? 0;
+        var native = new NativeValue[count == 0 ? 1 : count];
+        var owned = new IntPtr[native.Length][];
+        try
+        {
+            for (var i = 0; i < count; i++)
+                native[i] = ToNative(args![i], out owned[i]);
+            fixed (NativeValue* first = native)
+                return ToManaged(
+                    _api.CallMethod(obj, typePtr, namePtr, first, count));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(typePtr);
+            Marshal.FreeCoTaskMem(namePtr);
+            foreach (var ptrs in owned)
+                Release(ptrs);
+        }
+    }
+
+    /// <summary>
+    /// A new instance of a reflected type, owned by the caller. The only way to
+    /// write a by-value property back: a Vector3f cannot cross the boundary, so
+    /// one is built here and filled through its own properties.
+    /// </summary>
+    public static PhEngine.Core.PhObject? CreateObject(string typeName)
+    {
+        if (!_ready) return null;
+        var namePtr = Marshal.StringToCoTaskMemUTF8(typeName);
+        try { return ToManaged(_api.CreateObject(namePtr)) as PhEngine.Core.PhObject; }
+        finally { Marshal.FreeCoTaskMem(namePtr); }
+    }
+
+    /// <summary>Lets go of a value the engine handed over with ownership.</summary>
+    public static void ReleaseObject(IntPtr owner)
+    {
+        if (_ready && owner != IntPtr.Zero)
+            _api.ReleaseObject(owner);
+    }
+
     /// <summary>
     /// Reads a value the engine passed in, without freeing it: the argument
-    /// belongs to the native caller, which frees it when the call returns.
+    /// belongs to the native caller, which frees it and releases any ownership
+    /// when the call returns. So this borrows -- wrapping the object without
+    /// claiming it -- where <c>ToManaged</c> takes what it is given.
     /// </summary>
     public static object? ToManagedValue(NativeValue value) => (ValueType)value.Type switch
     {
@@ -160,7 +235,8 @@ public static unsafe class Native
         ValueType.Int => value.Integer,
         ValueType.Double => value.Number,
         ValueType.String => Marshal.PtrToStringUTF8(value.Text),
-        ValueType.Object => value.Object,
+        ValueType.Object => Wrappers.Borrow(value.Object,
+                                            Marshal.PtrToStringUTF8(value.TypeName)),
         _ => null,
     };
 
@@ -182,14 +258,19 @@ public static unsafe class Native
                 // The engine allocated it, so the engine frees it.
                 if (value.Text != IntPtr.Zero) _api.FreeString(value.Text);
                 return text;
-            case ValueType.Object: return value.Object;
+            case ValueType.Object:
+                var typeName = Marshal.PtrToStringUTF8(value.TypeName);
+                if (value.TypeName != IntPtr.Zero) _api.FreeString(value.TypeName);
+                // Takes the ownership with it, if any came: a value the engine
+                // copied for this call is the caller's to release now.
+                return Wrappers.Wrap(value.Object, typeName, value.Owner);
             default: return null;
         }
     }
 
-    private static NativeValue ToNative(object? value, out IntPtr owned)
+    private static NativeValue ToNative(object? value, out IntPtr[]? owned)
     {
-        owned = IntPtr.Zero;
+        owned = null;
         switch (value)
         {
             case null: return NativeValue.Null;
@@ -198,11 +279,26 @@ public static unsafe class Native
             case long l: return NativeValue.From(l);
             case float f: return NativeValue.From(f);
             case double d: return NativeValue.From(d);
+            case Enum e: return NativeValue.From(Convert.ToInt64(e));
             case string s:
-                owned = Marshal.StringToCoTaskMemUTF8(s);
-                return new NativeValue { Type = (int)ValueType.String, Text = owned };
+                var text = Marshal.StringToCoTaskMemUTF8(s);
+                owned = new[] { text };
+                return new NativeValue { Type = (int)ValueType.String, Text = text };
             case IntPtr p:
                 return new NativeValue { Type = (int)ValueType.Object, Object = p };
+            case PhEngine.Core.PhObject o:
+                // The name goes with it: the engine keys its own casts off the
+                // type, so a value written back without one could only ever be
+                // read as a PhObject.
+                var typeName = Marshal.StringToCoTaskMemUTF8(
+                    Wrappers.EngineNameOf(o.GetType()));
+                owned = new[] { typeName };
+                return new NativeValue
+                {
+                    Type = (int)ValueType.Object,
+                    Object = o.Handle,
+                    TypeName = typeName,
+                };
             default:
                 // Rather than guess at a conversion, say so where it can be seen.
                 Log(2, $"No native conversion for {value.GetType().Name}");

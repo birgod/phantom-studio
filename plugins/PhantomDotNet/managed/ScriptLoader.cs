@@ -6,8 +6,6 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using PhEngine;
 using PhEngine.Core;
-using PhEngine.Scene2d;
-using PhEngine.Scene3d;
 
 namespace PhEngine.DotNet;
 
@@ -75,6 +73,10 @@ public static class ScriptLoader
         _assembly = _context.LoadFromStream(
             new MemoryStream(File.ReadAllBytes(assemblyPath)));
 
+        // The generated engine API is in this same assembly, so what a script
+        // reference can be wrapped as is settled here and nowhere else.
+        Wrappers.Bind(_assembly);
+
         // Which file declared which class. The engine's unit of a script is one
         // asset, so the classes have to be handed back grouped that way, and the
         // debug information is the only place that mapping survives compilation.
@@ -106,6 +108,7 @@ public static class ScriptLoader
     public static void Unload()
     {
         _instances.Clear();
+        Wrappers.Bind(null);
         _assembly = null;
         _context?.Unload();
         _context = null;
@@ -238,14 +241,19 @@ public static class ScriptLoader
     }
 
     // The first base that is one of the engine's own script bases.
+    //
+    // By name rather than by type: those bases are generated from reflection
+    // into this very assembly, so there is no compile-time type here to compare
+    // against -- and a name is what the engine asks for back anyway.
+    private static readonly HashSet<string> ScriptBases =
+        new() { "Component3d", "Component2d" };
+
     private static string? EngineBaseOf(Type type)
     {
         for (var current = type.BaseType; current is not null;
              current = current.BaseType)
-        {
-            if (current == typeof(Component3d)) return "Component3d";
-            if (current == typeof(Component2d)) return "Component2d";
-        }
+            if (ScriptBases.Contains(current.Name))
+                return current.Name;
         return null;
     }
 

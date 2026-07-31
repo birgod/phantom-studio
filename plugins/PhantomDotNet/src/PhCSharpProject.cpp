@@ -17,7 +17,14 @@ PhCSharpProject::PhCSharpProject(std::string dotnetExecutable,
                                  std::string projectRoot, std::string buildRoot)
     : _dotnet(std::move(dotnetExecutable)),
       _projectRoot(std::move(projectRoot)), _buildRoot(std::move(buildRoot)) {
-  _projectFile = (fs::path(_buildRoot) / "PhantomScripts.csproj").string();
+  // At the project root, not beside the build output.
+  //
+  // This file is what every C# tool -- an external VS Code, Rider, a plain
+  // `dotnet build` -- discovers to know what a script compiles against, so it
+  // has to be where they look: next to pyrightconfig.json, which is the same
+  // thing for the other language. Buried under .phantom it was found by
+  // whatever the editor happened to search, which is not a contract.
+  _projectFile = (fs::path(_projectRoot) / "PhantomScripts.csproj").string();
   _assemblyPath =
       (fs::path(_buildRoot) / "bin" / "PhantomScripts.dll").string();
 }
@@ -50,11 +57,25 @@ void PhCSharpProject::unstageSource(const std::string &moduleId) {
 bool PhCSharpProject::writeProjectFile() {
   std::error_code ec;
   fs::create_directories(fs::path(_buildRoot) / "src", ec);
+  fs::create_directories(fs::path(_buildRoot) / "api", ec);
   if (ec)
     return false;
 
-  const fs::path assets = fs::path(_projectRoot) / "assets";
-  const fs::path staged = fs::path(_buildRoot) / "src";
+  // Where this file used to live. Two .csproj in one tree is worse than none:
+  // a C# tool finding both asks which to load, or loads the stale one.
+  fs::remove(fs::path(_buildRoot) / "PhantomScripts.csproj", ec);
+
+  // Relative to the .csproj, which now sits at the project root: a generated
+  // file full of absolute paths is not one a teammate can check out.
+  const fs::path root = fs::path(_projectRoot);
+  const auto relative = [&root](const fs::path &path) {
+    std::error_code ec;
+    const fs::path result = fs::relative(path, root, ec);
+    return (ec ? path : result).generic_string();
+  };
+  const std::string assets = relative(root / "assets");
+  const std::string staged = relative(fs::path(_buildRoot) / "src");
+  const std::string generated = relative(fs::path(_buildRoot) / "api");
   const fs::path engineAssembly =
       fs::path(PH_DOTNET_MANAGED_DIR) / "PhantomDotNet.dll";
 
@@ -91,8 +112,13 @@ bool PhCSharpProject::writeProjectFile() {
   project += "    <Using Include=\"PhEngine.Core\" />\n";
   project += "  </ItemGroup>\n";
   project += "  <ItemGroup>\n";
-  project += "    <Compile Include=\"" + assets.string() + "/**/*.cs\" />\n";
-  project += "    <Compile Include=\"" + staged.string() + "/**/*.cs\" />\n";
+  project += "    <Compile Include=\"" + assets + "/**/*.cs\" />\n";
+  project += "    <Compile Include=\"" + staged + "/**/*.cs\" />\n";
+  // The engine API, generated from reflection. It compiles here rather than
+  // shipping in PhantomDotNet.dll because a plugin's types have to appear the
+  // moment the plugin is loaded, and the plugin set is a property of the
+  // project, not of the build.
+  project += "    <Compile Include=\"" + generated + "/**/*.cs\" />\n";
   project += "  </ItemGroup>\n";
   project += "  <ItemGroup>\n";
   project += "    <Reference Include=\"PhantomDotNet\">\n";
@@ -122,17 +148,13 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   const fs::path output = fs::path(_buildRoot) / "bin";
   PhProcess process;
   const std::vector<std::string> args = {
-      "build",
-      _projectFile,
-      "-c",
-      "Release",
-      "-o",
-      output.string(),
+      "build", _projectFile, "-c", "Release", "-o", output.string(),
       "-p:BaseIntermediateOutputPath=" +
           (fs::path(_buildRoot) / "obj/").string(),
-      "--nologo",
-      "-v",
-      "quiet"};
+      // Or MSBuild would put bin/ and obj/ beside the project file, which is
+      // now the user's own folder.
+      "-p:BaseOutputPath=" + (fs::path(_buildRoot) / "bin/").string(),
+      "--nologo", "-v", "quiet"};
 
   if (!process.start(_dotnet, args)) {
     result.diagnostic = "Could not run " + _dotnet;

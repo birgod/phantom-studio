@@ -90,7 +90,7 @@ PH_REGISTRATION {
   PhType<PhTimelineTrack>("TimelineTrack")
       .module("Animation")
       .constructor<>()
-      .begin_enum<PhTimelineTrackKind>("PhTimelineTrackKind")
+      .begin_enum<PhTimelineTrackKind>("TimelineTrackKind")
       .value("Animation", PhTimelineTrackKind::Animation)
       .value("Audio", PhTimelineTrackKind::Audio)
       .value("Media", PhTimelineTrackKind::Media)
@@ -103,7 +103,7 @@ PH_REGISTRATION {
           [](PhTimelineTrack &t, int v) {
             t.kind = static_cast<PhTimelineTrackKind>(v);
           })
-      .meta(PhMeta::Enum, "PhTimelineTrackKind")
+      .meta(PhMeta::Enum, "TimelineTrackKind")
       .property(
           "name", [](const PhTimelineTrack &t) { return t.name; },
           [](PhTimelineTrack &t, const std::string &s) { t.name = s; })

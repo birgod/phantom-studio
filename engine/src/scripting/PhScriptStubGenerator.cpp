@@ -11,6 +11,7 @@
 #include "PhTypeRegistry.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -28,13 +29,13 @@ std::string pythonType(const PhTypeInfo *type) {
 
   const std::string &name = type->getName();
   static const std::map<std::string, std::string> primitives = {
-      {"bool", "bool"},     {"char", "str"},          {"int8_t", "int"},
-      {"int16_t", "int"},   {"int32_t", "int"},       {"int64_t", "int"},
-      {"uint8_t", "int"},   {"uint16_t", "int"},      {"uint32_t", "int"},
-      {"uint64_t", "int"},  {"int", "int"},           {"unsigned int", "int"},
-      {"long", "int"},      {"unsigned long", "int"}, {"float", "float"},
-      {"double", "float"},  {"std::string", "str"},   {"string", "str"},
-      {"Variant", "Any"}, {"void", "None"},
+      {"bool", "bool"},    {"char", "str"},          {"int8_t", "int"},
+      {"int16_t", "int"},  {"int32_t", "int"},       {"int64_t", "int"},
+      {"uint8_t", "int"},  {"uint16_t", "int"},      {"uint32_t", "int"},
+      {"uint64_t", "int"}, {"int", "int"},           {"unsigned int", "int"},
+      {"long", "int"},     {"unsigned long", "int"}, {"float", "float"},
+      {"double", "float"}, {"std::string", "str"},   {"string", "str"},
+      {"Variant", "Any"},  {"void", "None"},
   };
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
@@ -381,6 +382,409 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
     }
     if (!writeStubFile(path / (remaining + ".pyi"),
                        generatePythonModule(module->getName())))
+      return false;
+  }
+  return true;
+}
+
+// ===========================================================================
+// C#
+// ===========================================================================
+//
+// The Python half above writes hints for a binding that already exists. This
+// half writes the binding: pybind11 builds real classes at import time, the
+// .NET bridge builds nothing, so every reflected type has to become a C# class
+// here or a script has only `node["position"]` and nothing to complete.
+//
+// The output compiles into the project's own script assembly, which is what
+// makes a plugin's types appear the moment the plugin is loaded.
+
+namespace {
+
+// Reflected names C# cannot use, because it already has that name in scope
+// through the implicit usings every script gets.
+//
+// They keep the vendor prefix the rest gave up, exactly as PhObject does and
+// for the same reason: `Object` in a script would be ambiguous with
+// System.Object, and an ambiguity is worse than a prefix. The engine name is
+// preserved in an attribute so the two sides still agree on what a value is.
+const std::map<std::string, std::string> &csharpRenames() {
+  static const std::map<std::string, std::string> renames = {
+      {"Object", "PhObject"},
+      {"DateTime", "PhDateTime"},
+      {"Version", "PhVersion"},
+  };
+  return renames;
+}
+
+std::string csharpTypeName(const std::string &reflectedName) {
+  auto it = csharpRenames().find(reflectedName);
+  return it == csharpRenames().end() ? reflectedName : it->second;
+}
+
+// C# keywords, so a member named `object` or `new` does not break the file.
+bool isCSharpKeyword(const std::string &name) {
+  static const std::set<std::string> keywords = {
+      "abstract", "as",       "base",       "bool",      "break",
+      "byte",     "case",     "catch",      "char",      "checked",
+      "class",    "const",    "continue",   "decimal",   "default",
+      "delegate", "do",       "double",     "else",      "enum",
+      "event",    "explicit", "extern",     "false",     "finally",
+      "fixed",    "float",    "for",        "foreach",   "goto",
+      "if",       "implicit", "in",         "int",       "interface",
+      "internal", "is",       "lock",       "long",      "namespace",
+      "new",      "null",     "object",     "operator",  "out",
+      "override", "params",   "private",    "protected", "public",
+      "readonly", "ref",      "return",     "sbyte",     "sealed",
+      "short",    "sizeof",   "stackalloc", "static",    "string",
+      "struct",   "switch",   "this",       "throw",     "true",
+      "try",      "typeof",   "uint",       "ulong",     "unchecked",
+      "unsafe",   "ushort",   "using",      "virtual",   "void",
+      "volatile", "while"};
+  return keywords.contains(name);
+}
+
+std::string csharpIdentifier(const std::string &name) {
+  return isCSharpKeyword(name) ? "@" + name : name;
+}
+
+// firstRest -> FirstRest. C# spells members this way and the engine spells them
+// the other; the engine's name still travels in the call, so this is a matter
+// of how a script reads rather than of what is looked up.
+std::string pascalCase(const std::string &name) {
+  if (name.empty())
+    return name;
+  std::string out = name;
+  out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+  return out;
+}
+
+// Where a type lives, fully qualified, so nothing in the generated file
+// depends on what happens to be in scope.
+// The namespace a type is generated into. A type that declares no module lives
+// at the root, which is also where it is emitted -- naming it anywhere else
+// would compile to a type that is not there.
+std::string csharpNamespace(const PhTypeInfo *type) {
+  PhModuleInfo *module = type ? type->getModule() : nullptr;
+  return module && !module->getName().empty() ? "PhEngine." + module->getName()
+                                              : std::string("PhEngine");
+}
+
+std::string qualified(const PhTypeInfo *type) {
+  if (!type)
+    return "object";
+  return "global::" + csharpNamespace(type) + "." +
+         csharpTypeName(type->getName());
+}
+
+// The single base the generated class derives from. Reflection allows several;
+// C# does not, so the first is the chain and anything further up is reached
+// through it -- which also means only that chain's members are inherited.
+const PhTypeInfo *csharpBaseOf(const PhTypeInfo *type) {
+  if (!type)
+    return nullptr;
+  for (const PhBaseClassInfo &info : type->getBaseClasses())
+    if (info.getType() && isEmittableName(info.getType()->getName()) &&
+        info.getType()->getName() != "Object")
+      return info.getType();
+  return nullptr;
+}
+
+struct CSharpType {
+  std::string name;   // how it is spelled in a signature
+  std::string reader; // Value.ToX(...) that narrows an object? to it
+  bool isObject = false;
+};
+
+CSharpType csharpType(PhTypeInfo *type) {
+  static const std::map<std::string, CSharpType> primitives = {
+      {"bool", {"bool", "global::PhEngine.DotNet.Value.ToBool"}},
+      {"char", {"string", "global::PhEngine.DotNet.Value.ToText"}},
+      {"int8_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"int16_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"int32_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"int64_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"uint8_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"uint16_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"uint32_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"uint64_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"int", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"unsigned int", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"long", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"unsigned long", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
+      {"float", {"double", "global::PhEngine.DotNet.Value.ToDouble"}},
+      {"double", {"double", "global::PhEngine.DotNet.Value.ToDouble"}},
+      {"std::string", {"string", "global::PhEngine.DotNet.Value.ToText"}},
+      {"string", {"string", "global::PhEngine.DotNet.Value.ToText"}},
+  };
+
+  if (!type)
+    return {"object?", ""};
+  const std::string &name = type->getName();
+  if (auto it = primitives.find(name); it != primitives.end())
+    return it->second;
+  if (name == "void")
+    return {"void", ""};
+  // Some reflected entries carry the raw C++ spelling rather than a registered
+  // name, and a string is much the commonest. Left as object? it would make
+  // every method taking a name untyped, which is most of them.
+  if (name.find("basic_string") != std::string::npos)
+    return {"string", "global::PhEngine.DotNet.Value.ToText"};
+  if (type->isEnum())
+    return {qualified(type),
+            "global::PhEngine.DotNet.Value.ToEnum<" + qualified(type) + ">"};
+  // A container crosses as a handle to the container itself, which nothing on
+  // this side can iterate yet. Left as object? rather than promised.
+  if (type->isContainer() || !isEmittableName(name))
+    return {"object?", ""};
+  return {qualified(type) + "?", "", true};
+}
+
+// How a reflected value read through the bridge becomes the declared type.
+std::string readAs(const CSharpType &type, const std::string &expression) {
+  if (type.isObject)
+    return expression + " as " + type.name.substr(0, type.name.size() - 1);
+  if (type.reader.empty())
+    return expression;
+  return type.reader + "(" + expression + ")";
+}
+
+// Every member name reachable on a base, so a redeclaration says `new` rather
+// than warn -- and so one that is *not* reachable does not, which C# warns
+// about just as loudly.
+//
+// Follows the single chain the generated class actually derives from, not every
+// reflected base: a member on a second base is not inherited in C# and marking
+// it new would be a lie the compiler catches.
+std::set<std::string> inheritedMembers(const PhTypeInfo *type) {
+  // What PhObject declares by hand. Every generated class ends up under it, and
+  // nothing in reflection mentions these.
+  std::set<std::string> names = {"Handle", "TypeName", "Name", "Call", "Log"};
+  for (const PhTypeInfo *base = csharpBaseOf(type); base;
+       base = csharpBaseOf(base)) {
+    for (const PhPropertyInfo &property : base->getProperties())
+      names.insert(pascalCase(property.getName()));
+    for (const PhMethodInfo &method : base->getMethods())
+      names.insert(pascalCase(method.getName()));
+  }
+  return names;
+}
+
+// The lifecycle a scripted object may override. Not reflected -- they are C++
+// virtuals, not registered members -- so the bases the engine lets a script
+// extend carry them by hand, the way the Python stub hand-writes `export`.
+const std::map<std::string, std::vector<std::string>> &scriptHooks() {
+  static const std::map<std::string, std::vector<std::string>> hooks = {
+      {"Component3d",
+       {"public virtual void OnStart() { }",
+        "public virtual void OnUpdate(double deltaTime) { }",
+        "public virtual void OnStop() { }", "public virtual void OnLoad() { }",
+        "public virtual void OnUnload() { }"}},
+      {"Component2d",
+       {"public virtual void OnStart() { }",
+        "public virtual void OnUpdate(double deltaTime) { }",
+        "public virtual void OnStop() { }", "public virtual void OnLoad() { }",
+        "public virtual void OnUnload() { }"}},
+  };
+  return hooks;
+}
+
+void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
+  if (!enumInfo || !isEmittableName(enumInfo->getName()))
+    return;
+  // long, because the bridge carries every integer that way and a narrower
+  // underlying type would need a cast at each use.
+  out << "public enum " << csharpTypeName(enumInfo->getName())
+      << " : long\n{\n";
+  for (const auto &value : enumInfo->getValues()) {
+    if (!isEmittableName(value.getName()))
+      continue;
+    out << "    " << csharpIdentifier(value.getName()) << " = "
+        << value.getValue() << ",\n";
+  }
+  out << "}\n\n";
+}
+
+void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
+  if (!type || !isEmittableName(type->getName()))
+    return;
+  // Hand-written: it is the plumbing everything else stands on, and it cannot
+  // forward its own Handle through itself.
+  if (type->getName() == "Object")
+    return;
+
+  const std::string name = csharpTypeName(type->getName());
+
+  const PhTypeInfo *baseType = csharpBaseOf(type);
+  const std::string base =
+      baseType ? qualified(baseType) : "global::PhEngine.Core.PhObject";
+
+  out << "/// <summary>The engine's " << type->getName()
+      << ", generated from its reflection data.</summary>\n";
+  if (name != type->getName())
+    out << "[global::PhEngine.DotNet.EngineType(\"" << type->getName()
+        << "\")]\n";
+  out << "public class " << name << " : " << base << "\n{\n";
+  out << "    public " << name << "() { }\n";
+  out << "    public " << name
+      << "(global::System.IntPtr handle) : base(handle) { }\n";
+
+  const std::set<std::string> inherited = inheritedMembers(type);
+  std::set<std::string> emitted;
+
+  for (const PhPropertyInfo &property : type->getProperties()) {
+    if (!isEmittableName(property.getName()))
+      continue;
+    // A member may not be spelled like the type that declares it, so the one
+    // name in the engine that would be keeps the engine's own casing.
+    std::string member = pascalCase(property.getName());
+    if (member == name)
+      member = property.getName();
+    if (!emitted.insert(member).second)
+      continue;
+
+    const CSharpType declared = csharpType(property.getType());
+    const std::string hide = inherited.contains(member) ? "new " : "";
+    // Through the object rather than a free call: it supplies its own engine
+    // type, which the bridge needs for anything that is not a PhObject.
+    const std::string read = "Get(\"" + property.getName() + "\")";
+
+    out << "\n    public " << hide << declared.name << " "
+        << csharpIdentifier(member) << "\n    {\n";
+    out << "        get => " << readAs(declared, read) << ";\n";
+    if (!property.isReadOnly())
+      out << "        set => Set(\"" << property.getName() << "\", value);\n";
+    out << "    }\n";
+  }
+
+  for (const PhMethodInfo &method : type->getMethods()) {
+    if (!isEmittableName(method.getName()))
+      continue;
+    std::string member = pascalCase(method.getName());
+    if (member == name)
+      member = method.getName();
+    // Overloads collapse to the first: the generated parameters come from the
+    // engine's own types, so two overloads can land on the same C# signature,
+    // which does not compile.
+    if (!emitted.insert(member).second)
+      continue;
+
+    const CSharpType returns = csharpType(method.getReturnType());
+    const std::string hide = inherited.contains(member) ? "new " : "";
+
+    std::string parameters;
+    std::string arguments;
+    size_t index = 0;
+    for (const PhParameterInfo &parameter : method.getParameters()) {
+      const CSharpType declared = csharpType(parameter.getType());
+      std::string parameterName = isEmittableName(parameter.getName())
+                                      ? parameter.getName()
+                                      : "arg" + std::to_string(index);
+      if (!parameters.empty()) {
+        parameters += ", ";
+        arguments += ", ";
+      }
+      parameters += declared.name + " " + csharpIdentifier(parameterName);
+      arguments += csharpIdentifier(parameterName);
+      ++index;
+    }
+
+    const std::string call = "Invoke(\"" + method.getName() + "\"" +
+                             (arguments.empty() ? "" : ", " + arguments) + ")";
+
+    out << "\n    public " << hide << returns.name << " "
+        << csharpIdentifier(member) << "(" << parameters << ") => ";
+    // A void method still forwards the call; an invocation is a valid body
+    // for one whether or not the thing it calls has a result.
+    out << (returns.name == "void" ? call : readAs(returns, call)) << ";\n";
+  }
+
+  if (auto hooks = scriptHooks().find(type->getName());
+      hooks != scriptHooks().end()) {
+    out << "\n";
+    for (const std::string &hook : hooks->second)
+      out << "    " << hook << "\n";
+  }
+
+  out << "}\n\n";
+}
+
+} // namespace
+
+namespace {
+
+// Every reflected type, grouped by the module it declared -- and the ones that
+// declared none, under the empty key. Grouping here rather than asking each
+// module for its types is what keeps a module-less type from being referenced
+// from a file and emitted in none, which does not compile.
+std::map<std::string, std::vector<PhTypeInfo *>> typesByModule() {
+  std::map<std::string, std::vector<PhTypeInfo *>> grouped;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!type || type->getKind() == PhTypeKind::Primitive ||
+        !isEmittableName(type->getName()))
+      continue;
+    PhModuleInfo *module = type->getModule();
+    grouped[module ? module->getName() : std::string()].push_back(type);
+  }
+  for (auto &[name, types] : grouped)
+    std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->getName(); });
+  return grouped;
+}
+
+} // namespace
+
+std::string
+PhScriptStubGenerator::generateCSharpModule(const std::string &moduleName) {
+  std::ostringstream out;
+  out << "// Generated by Phantom Studio from the engine's reflection data.\n"
+      << "// Do not edit: rewritten whenever the engine or its plugins "
+         "change.\n"
+      << "#nullable enable\n\n"
+      << "namespace PhEngine" << (moduleName.empty() ? "" : "." + moduleName)
+      << ";\n\n";
+
+  const auto grouped = typesByModule();
+  const auto it = grouped.find(moduleName);
+  if (it == grouped.end())
+    return out.str();
+
+  // Enums first, for readability only: C# does not care about declaration
+  // order, unlike the Python stub above.
+  for (PhTypeInfo *type : it->second)
+    if (type->isEnum())
+      emitCSharpEnum(out, PhTypeRegistry::getEnumInfoByName(type->getName()));
+
+  for (PhTypeInfo *type : it->second)
+    if (!type->isEnum())
+      emitCSharpClass(out, type);
+
+  return out.str();
+}
+
+std::string
+PhScriptStubGenerator::csharpApiPath(const std::string &projectRoot) {
+  namespace fs = std::filesystem;
+  return (fs::path(projectRoot) / ".phantom" / "csharp" / "api").string();
+}
+
+bool PhScriptStubGenerator::writeCSharp(const std::string &projectRoot) {
+  namespace fs = std::filesystem;
+  const fs::path directory = fs::path(csharpApiPath(projectRoot));
+
+  // Start clean, or a module a plugin no longer provides would keep compiling
+  // into the script assembly and answering completions for types the engine
+  // cannot resolve.
+  std::error_code ec;
+  fs::remove_all(directory, ec);
+
+  for (const auto &[module, types] : typesByModule()) {
+    if (!module.empty() && !isEmittableName(module))
+      continue;
+    // "Scene.Graph" is a namespace either way; the file is named flat. The
+    // module-less types land in PhEngine.g.cs, at the root namespace.
+    const std::string file = module.empty() ? "PhEngine" : module;
+    if (!writeStubFile(directory / (file + ".g.cs"),
+                       generateCSharpModule(module)))
       return false;
   }
   return true;

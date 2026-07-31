@@ -35,4 +35,24 @@ public:
 
   // The stub package directory writePython() fills.
   static std::string pythonStubPath(const std::string &projectRoot);
+
+  // --- C# -----------------------------------------------------------------
+  //
+  // Not stubs. Python's binding builds real classes at import time and the
+  // .pyi only describes them; C#'s builds nothing, so what is generated here
+  // *is* the binding -- code that compiles into the project's script assembly
+  // and forwards each member through the bridge by its engine name.
+  //
+  // That difference is the whole reason this exists: without it a script has
+  // `node["position"]` and no completion, because there is no symbol to
+  // complete.
+  static std::string generateCSharpModule(const std::string &moduleName);
+
+  // One file per engine module under <projectRoot>/.phantom/csharp/api/,
+  // namespaced PhEngine.<Module>. Beside the build rather than in the asset
+  // tree: it is machine-managed, like the Python stubs.
+  static bool writeCSharp(const std::string &projectRoot);
+
+  // The directory writeCSharp() fills.
+  static std::string csharpApiPath(const std::string &projectRoot);
 };
