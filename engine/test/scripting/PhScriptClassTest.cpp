@@ -724,3 +724,39 @@ TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
   EXPECT_EQ(language->lastDomain->instances.size(), before)
       << "a reload built an object for a component that was not running";
 }
+
+// Add Component works from a type name alone, so a script class has to be
+// creatable that way like any native component -- and what comes out has to
+// already know which script it is, or it would be an empty host.
+TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
+  // Asset-backed, because that is the only kind another object could be given:
+  // an embedded script belongs to the one object that carries its code.
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("addable-spinner");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText(kSpinner);
+  ASSERT_FALSE(server->classesOfScript(script).empty());
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(type, nullptr);
+  // The menu lists what it can construct; a class with no constructor would
+  // simply never appear.
+  ASSERT_GT(type->getConstructorCount(), 0u)
+      << "the class cannot be created by name";
+
+  PhVariant created = type->create();
+  auto object = std::static_pointer_cast<PhObject>(created.getObjectRef());
+  auto *component = dynamic_cast<PhScriptComponent3d *>(object.get());
+  ASSERT_NE(component, nullptr);
+
+  // It is the script's type, with the script's members, and still nothing has
+  // run.
+  EXPECT_EQ(component->getTypeName(), "Spinner");
+  EXPECT_EQ(component->scriptClass(), "Spinner");
+  EXPECT_EQ(component->scriptInstance(), nullptr);
+  EXPECT_DOUBLE_EQ(component->getProperty("speed").toDouble(), 90.0);
+
+  resources->destroy("addable-spinner");
+}

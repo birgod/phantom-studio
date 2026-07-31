@@ -55,6 +55,7 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
 #include <QJSValue>
 #include <QLocale>
@@ -2656,6 +2657,35 @@ PhVariant defaultElementVariant(const QString &kind,
                                   elemTi ? elemTi : &typeid(PhResource));
 }
 
+// The editor a property gets when it has no value yet, from what it says it is.
+//
+// Matched against the registry rather than by type name: a primitive is
+// registered under its demangled name, which is "long" for int64_t here and
+// something else again on another compiler.
+QString phDeclaredTypeName(const PhPropertyInfo *prop) {
+  const PhTypeInfo *type = prop ? prop->getType() : nullptr;
+  if (!type)
+    return {};
+  if (type == PhTypeRegistry::getType<bool>())
+    return "bool";
+  if (type == PhTypeRegistry::getType<float>())
+    return "float";
+  if (type == PhTypeRegistry::getType<double>())
+    return "double";
+  if (type == PhTypeRegistry::getType<std::string>())
+    return "string";
+  // Everything integral the inspector edits with one number field.
+  for (const PhTypeInfo *integral :
+       {PhTypeRegistry::getType<int8_t>(), PhTypeRegistry::getType<int16_t>(),
+        PhTypeRegistry::getType<int32_t>(), PhTypeRegistry::getType<int64_t>(),
+        PhTypeRegistry::getType<uint8_t>(), PhTypeRegistry::getType<uint16_t>(),
+        PhTypeRegistry::getType<uint32_t>(),
+        PhTypeRegistry::getType<uint64_t>()})
+    if (type == integral)
+      return "int";
+  return QString::fromStdString(type->getName());
+}
+
 QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
@@ -3116,7 +3146,11 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
       continue;
     }
 
-    pm["typeName"] = phVariantTypeName(val);
+    // The value names the type, but a property that has never been given one
+    // still has a declared type -- and without a type name there is no editor
+    // at all, so the row would appear with nothing to type into.
+    pm["typeName"] =
+        val.isValid() ? phVariantTypeName(val) : phDeclaredTypeName(prop);
     pm["value"] = phVariantToQVariant(val);
 
     // If the property declares options_method, call it to get a dynamic
@@ -3147,8 +3181,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 namespace {
 
 QVariantList phReflectedProperties(PhObject *object) {
-  return object ? phReflectedPropertiesFor(
-                      object, object->getTypeInfo())
+  return object ? phReflectedPropertiesFor(object, object->getTypeInfo())
                 : QVariantList{};
 }
 
@@ -3809,6 +3842,93 @@ namespace {
 // Builds the Add Component menu from `types`, disabling the entries the node
 // cannot take because a component already on it conflicts (PhComponentRules).
 // `present` are the node's current raw type names, from the snapshot.
+// "New Script..." -- the other half of the two routes a script reaches a node
+// by. This one starts from the component and makes the asset; the other starts
+// from the asset browser and is a drag onto the node.
+//
+// The name is asked for up front rather than auto-numbered, because it becomes
+// the class name inside the file, and renaming the asset afterwards does not
+// rewrite that.
+QString phCreateScriptAsset(const QString &languageExtension) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    return {};
+  const QString projectRoot =
+      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+  if (projectRoot.isEmpty())
+    return {};
+
+  const QString name = PhEditor::getInstance().promptText(
+      QObject::tr("New Script"), QObject::tr("Class name:"),
+      QStringLiteral("NewScript"));
+  if (name.trimmed().isEmpty())
+    return {};
+
+  // Scripts made this way go where scripts go, so the asset browser shows them
+  // together instead of scattering them at the root.
+  const QDir dir(QDir(projectRoot).filePath("assets/scripts"));
+  if (!dir.exists() && !QDir().mkpath(dir.absolutePath()))
+    return {};
+
+  const QString base = QString::fromStdString(assets->uniqueAssetBaseName(
+      dir.absolutePath().toStdString(), name.trimmed().toStdString()));
+  const QString assetPath = dir.filePath(base + ".asset");
+  if (!assets->createAsset("PhScriptResource", assetPath.toStdString(),
+                           languageExtension.toStdString()))
+    return {};
+
+  // The class only exists once the file has been described.
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(assetPath.toStdString()));
+  if (!scripting || !script)
+    return {};
+  const auto classes = scripting->classesOfScript(script);
+  return classes.empty() ? QString()
+                         : QString::fromStdString(classes.front().name);
+}
+
+// The languages a new script could be written in, as menu entries.
+QList<QPair<QString, QString>> phScriptLanguageChoices() {
+  QList<QPair<QString, QString>> choices;
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting)
+    return choices;
+  for (const PhScriptLanguageInfo &info :
+       scripting->getRegisteredLanguageInfos()) {
+    const QString label = QString::fromStdString(
+        info.displayName.empty() ? info.name : info.displayName);
+    choices.append({label, QString::fromStdString(info.extension)});
+  }
+  return choices;
+}
+
+template <typename AddFn, typename NotifyFn>
+void phAddNewScriptEntry(QMenu &menu, AddFn add, NotifyFn notify) {
+  const auto choices = phScriptLanguageChoices();
+  if (choices.isEmpty())
+    return;
+  menu.addSeparator();
+
+  auto make = [add, notify](const QString &extension) {
+    const QString className = phCreateScriptAsset(extension);
+    notify();
+    if (!className.isEmpty())
+      add(className);
+  };
+
+  if (choices.size() == 1) {
+    QObject::connect(menu.addAction(QObject::tr("New Script...")),
+                     &QAction::triggered, &menu,
+                     [make, e = choices.front().second] { make(e); });
+    return;
+  }
+  QMenu *sub = menu.addMenu(QObject::tr("New Script"));
+  for (const auto &[label, extension] : choices)
+    QObject::connect(sub->addAction(label), &QAction::triggered, sub,
+                     [make, extension] { make(extension); });
+}
+
 template <typename AddFn>
 void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
                             const QVariantList &present, AddFn add) {
@@ -3844,6 +3964,9 @@ void PhPropertyModel::showAddComponentMenu() {
   menu.setToolTipsVisible(true);
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
+  phAddNewScriptEntry(
+      menu, [this](const QString &type) { addComponent(type); },
+      [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }
@@ -3854,6 +3977,9 @@ void PhPropertyModel::showAddComponentMenu2d() {
   menu.setToolTipsVisible(true);
   phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
                          [this](const QString &type) { addComponent2d(type); });
+  phAddNewScriptEntry(
+      menu, [this](const QString &type) { addComponent2d(type); },
+      [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }

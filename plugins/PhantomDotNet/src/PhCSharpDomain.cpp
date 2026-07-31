@@ -3,6 +3,7 @@
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
 
+#include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhTypeRegistry.hpp>
 
@@ -20,6 +21,20 @@ namespace {
 
 const std::string kLanguageName = "csharp";
 
+// One spelling of a path, so the same file is one key however it was written.
+//
+// Engine paths arrive shortened ("assets://Spinner.cs") because that is what a
+// resource stores, while the compiler reports absolute ones -- so this resolves
+// before canonicalising, or the two forms of the same file would never meet.
+//
+// A string, not a path: on Windows a path's native form is wide, and this is a
+// map key rather than something to walk.
+std::string canonicalFile(const std::string &path) {
+  std::error_code ec;
+  const fs::path resolved = fs::weakly_canonical(PhFilePath::resolve(path), ec);
+  return (ec ? PhFilePath::resolve(path) : resolved).generic_string();
+}
+
 // The engine's own name for a script member type, as the managed side reports
 // it. Unresolvable ones are left null and the member is skipped rather than
 // guessed at, which is what PhScriptProperty asks for.
@@ -35,6 +50,44 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
   if (name == "string")
     return PhTypeRegistry::getType<std::string>();
   return PhTypeRegistry::getTypeByName(name);
+}
+
+// What the class says the member starts as, in the engine's own value type.
+// Absent or null becomes a zero of the right kind rather than nothing at all:
+// a property with no value has no type to show, and the editor would have
+// nothing to offer for it.
+PhVariant defaultValueOf(const nlohmann::json &value, PhTypeInfo *type) {
+  if (type == PhTypeRegistry::getType<bool>())
+    return PhVariant(value.is_boolean() ? value.get<bool>() : false);
+  if (type == PhTypeRegistry::getType<int64_t>())
+    return PhVariant(value.is_number() ? value.get<int64_t>() : int64_t{0});
+  if (type == PhTypeRegistry::getType<double>())
+    return PhVariant(value.is_number() ? value.get<double>() : 0.0);
+  if (type == PhTypeRegistry::getType<std::string>())
+    return PhVariant(value.is_string() ? value.get<std::string>()
+                                       : std::string{});
+  return {};
+}
+
+// Editor hints, in whatever shape the attribute wrote them. Not checked
+// against a list of known keys: native properties are not either, and a panel
+// that learns a new hint should not need this to change.
+std::vector<std::pair<std::string, PhVariant>>
+metadataOf(const nlohmann::json &meta) {
+  std::vector<std::pair<std::string, PhVariant>> entries;
+  if (!meta.is_object())
+    return entries;
+  for (const auto &[key, value] : meta.items()) {
+    if (value.is_boolean())
+      entries.emplace_back(key, PhVariant(value.get<bool>()));
+    else if (value.is_number_integer())
+      entries.emplace_back(key, PhVariant(value.get<int64_t>()));
+    else if (value.is_number())
+      entries.emplace_back(key, PhVariant(value.get<double>()));
+    else if (value.is_string())
+      entries.emplace_back(key, PhVariant(value.get<std::string>()));
+  }
+  return entries;
 }
 
 } // namespace
@@ -65,8 +118,18 @@ void PhCSharpDomain::stageModule(const PhScriptModuleSource &source) {
   // A script kept inside its asset has no file of its own, so it is written
   // where the compiler can see it. One already in the asset tree compiles where
   // it lies: the file the author edits should be the file that builds.
-  if (source.path.empty())
+  //
+  // Either way the file is remembered against the id the caller used, because
+  // that is the id it will ask for its classes back under. Deriving one from
+  // the path instead would invent a name nobody else uses -- an asset-backed
+  // script is "asset:<id>" to the rest of the engine, not "scripts/Spinner".
+  if (source.path.empty()) {
     _project.stageSource(source.id, source.code);
+    _moduleForFile[canonicalFile(_project.stagedPathFor(source.id))] =
+        source.id;
+  } else {
+    _moduleForFile[canonicalFile(source.path)] = source.id;
+  }
 
   // Remember the module even if it declares nothing: it may exist only to be
   // referenced by another, and forgetting it would drop it from the next build.
@@ -130,6 +193,9 @@ bool PhCSharpDomain::unloadModule(const std::string &moduleId) {
 
   _modules.erase(it);
   _sourceHashes.erase(moduleId);
+  std::erase_if(_moduleForFile, [&moduleId](const auto &entry) {
+    return entry.second == moduleId;
+  });
   _project.unstageSource(moduleId);
 
   // The remaining scripts still have to compile without it.
@@ -228,6 +294,9 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
       property.type = resolveMemberType(member.value("type", ""));
       if (property.name.empty() || !property.type)
         continue;
+      property.defaultValue = defaultValueOf(member["default"], property.type);
+      property.metadata =
+          metadataOf(member.value("meta", nlohmann::json::object()));
       declared.properties.push_back(std::move(property));
     }
     for (const auto &member : entry.value("methods", nlohmann::json::array())) {
@@ -251,21 +320,20 @@ PhCSharpDomain::moduleIdForSource(const std::string &sourceFile) const {
   if (sourceFile.empty())
     return {};
 
-  std::error_code ec;
-  const fs::path path = fs::weakly_canonical(fs::path(sourceFile), ec);
-  const fs::path resolved = ec ? fs::path(sourceFile) : path;
+  // The id the file was loaded under, when it was loaded at all.
+  const auto known = _moduleForFile.find(canonicalFile(sourceFile));
+  if (known != _moduleForFile.end())
+    return known->second;
 
-  // A staged file is named for its module; one in the asset tree is identified
-  // by where it sits, which is the same rule every other language here follows.
-  for (const fs::path &root :
-       {fs::path(_project.stagedPathFor("")).parent_path(),
-        fs::path(_projectRoot) / "assets"}) {
-    const fs::path relative = fs::relative(resolved, root, ec);
-    if (ec || relative.empty() || *relative.begin() == "..")
-      continue;
-    fs::path id = relative;
-    id.replace_extension();
-    return id.generic_string();
-  }
-  return {};
+  // Otherwise it is a .cs the asset tree holds that nobody has asked about --
+  // the whole tree compiles together, so its classes exist and are worth
+  // keeping. Its place in the tree names it until something claims it.
+  std::error_code ec;
+  const fs::path relative = fs::relative(fs::path(canonicalFile(sourceFile)),
+                                         fs::path(_projectRoot) / "assets", ec);
+  if (ec || relative.empty() || *relative.begin() == "..")
+    return {};
+  fs::path id = relative;
+  id.replace_extension();
+  return id.generic_string();
 }

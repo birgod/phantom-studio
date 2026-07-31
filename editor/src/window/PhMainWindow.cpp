@@ -615,6 +615,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(_propertyModel, &PhPropertyModel::sceneChanged, this,
           [this]() { _outlinerModel->refreshData(); });
+  connect(_propertyModel, &PhPropertyModel::assetsChanged, this,
+          [this]() { _assetModel->refresh(); });
   // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
   // Outliner edits back into the Inspector, so both views of one object agree.
   for (auto sig :

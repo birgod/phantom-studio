@@ -404,6 +404,11 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   _impl->projectRoot = PhFilePath::toUtf8(projectDir);
   _impl->projectFile = project;
 
+  // The project's script classes become types now, so they are offered
+  // everywhere a native component is. Nothing is executed by describing them.
+  if (auto *scripting = getSubsystem<PhScriptingServer>())
+    scripting->discoverProjectScripts();
+
   return true;
 }
 

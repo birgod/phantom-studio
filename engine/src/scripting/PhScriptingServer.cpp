@@ -115,6 +115,13 @@ struct PhScriptingServer::Impl {
   PhFileWatcher watcher;
   std::mutex reloadMutex;
   std::unordered_set<std::string> pendingReloads;
+  // The last complaint per module, so scriptDiagnostic() can answer "why was
+  // that list empty" for any script.
+  std::unordered_map<std::string, std::string> lastDiagnostics;
+  // What has already been said, so the same complaint is not repeated on every
+  // expand: per module for an interpreter, per language for a compiler.
+  std::unordered_map<std::string, std::string> lastReportedDiagnostics;
+  std::unordered_map<std::string, std::string> lastBuildDiagnostics;
   size_t reloadedModuleCount = 0;
   bool initialized = false;
 
@@ -384,7 +391,82 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
   source.path = script->sourcePath();
 
   const PhScriptModuleResult result = loadModule(script->language(), source);
-  return result.success ? result.classes : std::vector<PhScriptClass>{};
+  if (result.success) {
+    _impl->lastDiagnostics.erase(source.id);
+    _impl->lastReportedDiagnostics.erase(source.id);
+    _impl->lastBuildDiagnostics.erase(script->language());
+    return result.classes;
+  }
+
+  // Say so, once per distinct complaint. A script that does not compile has no
+  // classes, so every list it should appear in is simply empty -- and silence
+  // there is indistinguishable from "this script defines nothing", which is the
+  // difference between a typo and a design decision.
+  _impl->lastDiagnostics[source.id] = result.diagnostic;
+
+  // A language that builds compiles the whole project at once, so the failure
+  // belongs to the project and not to whichever script happened to ask: naming
+  // this one would point the author at a file that is very likely fine. The
+  // compiler's output names the real ones. Reported once per distinct
+  // complaint rather than once per script, or every script in the project
+  // would repeat the same wall of text.
+  const bool projectWide = languageCaps(script->language()).compile;
+  std::string &previous = projectWide
+                              ? _impl->lastBuildDiagnostics[script->language()]
+                              : _impl->lastReportedDiagnostics[source.id];
+  if (previous == result.diagnostic)
+    return {};
+  previous = result.diagnostic;
+
+  if (projectWide)
+    PH_LOG_ERROR("The project's {} scripts do not compile:\n{}",
+                 script->language(), result.diagnostic);
+  else
+    PH_LOG_ERROR("Script '{}' does not compile:\n{}", script->getName(),
+                 result.diagnostic);
+  return {};
+}
+
+size_t PhScriptingServer::discoverProjectScripts() {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("PhScriptResource");
+  if (!assets || !scriptType)
+    return 0;
+
+  size_t described = 0;
+  for (const PhAsset *asset : assets->allAssets()) {
+    if (!asset || !asset->isValid())
+      continue;
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    if (!type || (type != scriptType &&
+                  !PhTypeRegistry::isDerivedFrom(type, scriptType)))
+      continue;
+
+    auto script = std::dynamic_pointer_cast<PhScriptResource>(
+        assets->openAssetById(asset->id));
+    if (!script)
+      continue;
+    if (!classesOfScript(script).empty())
+      ++described;
+  }
+  return described;
+}
+
+PhScriptLanguageCaps
+PhScriptingServer::languageCaps(const std::string &languageName) const {
+  auto it = _impl->languageBackends.find(languageName);
+  if (it == _impl->languageBackends.end())
+    return {};
+  auto backend = it->second.lock();
+  return backend ? backend->caps() : PhScriptLanguageCaps{};
+}
+
+std::string PhScriptingServer::scriptDiagnostic(
+    const std::shared_ptr<PhScriptResource> &script) {
+  if (!script)
+    return {};
+  auto it = _impl->lastDiagnostics.find("asset:" + script->getId());
+  return it == _impl->lastDiagnostics.end() ? std::string{} : it->second;
 }
 
 void PhScriptingServer::watchScriptFile(const std::string &path) {

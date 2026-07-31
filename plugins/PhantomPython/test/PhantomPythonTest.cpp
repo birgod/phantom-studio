@@ -6,6 +6,7 @@
 #include <PhLog.hpp>
 #include <PhNode2d.hpp>
 #include <PhObject.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
@@ -207,6 +208,78 @@ TEST_F(PhantomPythonTest, DescribingAScriptDoesNotRunIt) {
   EXPECT_TRUE(didRun()) << "instantiating did not run the script";
 
   std::filesystem::remove(marker);
+}
+
+// A new script has to arrive attachable. An empty .py is a valid module that
+// declares nothing, so creating one from the asset browser or from Add
+// Component would produce a file with no class to attach -- which is what
+// "nothing gets added" looked like.
+TEST_F(PhantomPythonTest, ANewScriptStartsWithAnAttachableClass) {
+  const std::string code =
+      scriptingServer->getSourceTemplate("python", "New Script");
+  ASSERT_FALSE(code.empty()) << "a new Python script would be an empty file";
+
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "new_script_template";
+  source.code = code;
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u) << code;
+
+  // Named for the asset, made into an identifier, and hosted by a component.
+  EXPECT_EQ(loaded.classes.front().name, "NewScript");
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "PhComponent3d");
+}
+
+// Editor hints from a script, the same ones a native property declares with
+// .meta(). Read out of the syntax tree, so asking for them still runs nothing.
+TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "hinted_probe";
+  source.code = "from PhEngine import PhComponent3d, export\n"
+                "\n"
+                "class Hinted(PhComponent3d):\n"
+                "    speed: float = export(90.0, min=0.0, max=180.0,\n"
+                "                          widget='slider', decimals=1)\n"
+                "    plain: float = 1.0\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+
+  const PhScriptProperty *speed = loaded.classes.front().findProperty("speed");
+  ASSERT_NE(speed, nullptr);
+  // export() is the identity on its value, so the default is unaffected.
+  EXPECT_DOUBLE_EQ(speed->defaultValue.toDouble(), 90.0);
+
+  std::map<std::string, PhVariant> hints(speed->metadata.begin(),
+                                         speed->metadata.end());
+  EXPECT_DOUBLE_EQ(hints["min"].toDouble(), 0.0);
+  EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 180.0);
+  EXPECT_EQ(hints["widget"].toString(), "slider");
+  EXPECT_EQ(hints["decimals"].toInteger(), 1);
+
+  // A plain member says nothing extra, and gets nothing extra.
+  const PhScriptProperty *plain = loaded.classes.front().findProperty("plain");
+  ASSERT_NE(plain, nullptr);
+  EXPECT_TRUE(plain->metadata.empty());
+
+  // And the hints reach the reflected property, which is what the panel reads.
+  PhScriptType::define(loaded.classes.front());
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Hinted");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *reflected = type->getProperty("speed");
+  ASSERT_NE(reflected, nullptr);
+  EXPECT_DOUBLE_EQ(reflected->getMetadata("max").toDouble(), 180.0);
+  EXPECT_EQ(reflected->getMetadata("widget").toString(), "slider");
+  PhScriptType::undefine("Hinted");
 }
 
 TEST_F(PhantomPythonTest, ImportModule) {

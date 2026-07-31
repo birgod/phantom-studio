@@ -111,6 +111,18 @@ py::object describerFunction() {
 import ast
 
 
+def _is_export_call(node):
+    # export(...), ph.export(...), PhEngine.export(...) -- the name is what
+    # marks it, since the module it came from is a matter of taste.
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "export"
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr == "export"
+    return False
+
+
 def phantom_describe_script(code):
     classes = []
     for node in ast.parse(code).body:
@@ -147,13 +159,32 @@ def phantom_describe_script(code):
                 targets = [t.id for t in item.targets if isinstance(t, ast.Name)]
             if not targets or item.value is None:
                 continue
+
+            # export(90.0, min=0, max=180) says the same thing as a bare value,
+            # plus what the editor should do with it. Read, never called: the
+            # keywords are literals and the tree already holds them.
+            value = item.value
+            meta = {}
+            if _is_export_call(value):
+                if not value.args:
+                    continue
+                for keyword in value.keywords:
+                    if keyword.arg is None:
+                        continue
+                    try:
+                        meta[keyword.arg] = ast.literal_eval(keyword.value)
+                    except Exception:
+                        pass
+                value = value.args[0]
+
             try:
-                default = ast.literal_eval(item.value)
+                default = ast.literal_eval(value)
             except Exception:
                 continue
             for name in targets:
                 if not name.startswith("_"):
-                    properties.append({"name": name, "default": default})
+                    properties.append({"name": name, "default": default,
+                                       "meta": meta})
 
         classes.append({
             "name": node.name,
@@ -322,6 +353,13 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
       property.name = member["name"].cast<std::string>();
       property.type = type;
       property.defaultValue = PhPythonBindings::toPhVariant(value);
+      if (member.contains("meta"))
+        for (const auto &[keyHandle, metaHandle] :
+             member["meta"].cast<py::dict>())
+          property.metadata.emplace_back(
+              py::str(keyHandle).cast<std::string>(),
+              PhPythonBindings::toPhVariant(
+                  py::reinterpret_borrow<py::object>(metaHandle)));
       item.cls.properties.push_back(std::move(property));
     }
 

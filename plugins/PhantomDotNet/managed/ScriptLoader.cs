@@ -91,7 +91,7 @@ public static class ScriptLoader
                 name = type.Name,
                 baseTypeName = baseName,
                 sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
-                properties = ExportedMembers(type),
+                properties = ExportedMembers(type, DefaultsOf(type)),
                 methods = Methods(type),
             });
         }
@@ -245,7 +245,7 @@ public static class ScriptLoader
         return null;
     }
 
-    private static List<object> ExportedMembers(Type type)
+    private static List<object> ExportedMembers(Type type, object? defaults)
     {
         var members = new List<object>();
         foreach (var field in type.GetFields(BindingFlags.Public |
@@ -254,7 +254,13 @@ public static class ScriptLoader
         {
             if (field.GetCustomAttribute<ExportAttribute>() is null)
                 continue;
-            members.Add(new { name = field.Name, type = TypeName(field.FieldType) });
+            members.Add(new
+            {
+                name = field.Name,
+                type = TypeName(field.FieldType),
+                @default = defaults is null ? null : field.GetValue(defaults),
+                meta = MetaOf(field.GetCustomAttribute<ExportAttribute>()),
+            });
         }
         foreach (var property in type.GetProperties(BindingFlags.Public |
                                                     BindingFlags.Instance |
@@ -266,9 +272,53 @@ public static class ScriptLoader
             {
                 name = property.Name,
                 type = TypeName(property.PropertyType),
+                @default = defaults is null || !property.CanRead
+                    ? null
+                    : property.GetValue(defaults),
+                meta = MetaOf(property.GetCustomAttribute<ExportAttribute>()),
             });
         }
         return members;
+    }
+
+    /// <summary>
+    /// One throwaway object, purely to read what the class declares its
+    /// exported members start as.
+    ///
+    /// C# keeps a field initializer inside the constructor, so there is no way
+    /// to learn "= 1.0" from metadata -- an object has to exist for the value
+    /// to be anywhere. This is the only user code that describing a script
+    /// runs, and it is the declaration itself; unlike Python there is no module
+    /// body that could do something on the way past. A constructor that throws
+    /// simply leaves the defaults unknown.
+    /// </summary>
+    private static object? DefaultsOf(Type type)
+    {
+        try
+        {
+            return Activator.CreateInstance(type);
+        }
+        catch (Exception e)
+        {
+            Native.Log(2, $"{type.Name}: no default values ({e.Message})");
+            return null;
+        }
+    }
+
+    // The editor hints an [Export] carries. Only what was actually set is sent:
+    // an unset Min is not "no minimum expressed as a number", it is nothing to
+    // say, and the panel's own default should stand.
+    private static Dictionary<string, object> MetaOf(ExportAttribute? export)
+    {
+        var meta = new Dictionary<string, object>();
+        if (export is null)
+            return meta;
+        if (!double.IsNaN(export.Min)) meta["min"] = export.Min;
+        if (!double.IsNaN(export.Max)) meta["max"] = export.Max;
+        if (!double.IsNaN(export.Step)) meta["step"] = export.Step;
+        if (export.Decimals >= 0) meta["decimals"] = export.Decimals;
+        if (!string.IsNullOrEmpty(export.Widget)) meta["widget"] = export.Widget;
+        return meta;
     }
 
     private static List<object> Methods(Type type)

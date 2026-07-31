@@ -54,6 +54,8 @@ private:
   std::map<std::string, std::vector<PhScriptClass>> _modules;
   // Last text seen per module, so an unchanged source costs no compile.
   std::map<std::string, size_t> _sourceHashes;
+  // Which module a file belongs to, from the ids callers actually use.
+  std::map<std::string, std::string> _moduleForFile;
   std::string _lastDiagnostic;
 
   // The compile, running elsewhere. Only the subprocess is off-thread; reading

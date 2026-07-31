@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhVariant.hpp"
 #include <string>
+#include <utility>
 #include <vector>
 
 class PhTypeInfo;
@@ -16,6 +17,12 @@ struct PH_API PhScriptProperty {
   PhTypeInfo *type = nullptr;
   PhVariant defaultValue;
   bool readOnly = false;
+  // Editor hints, the same ones a native property declares through .meta():
+  // "min" / "max" / "step" / "decimals" / "widget" and anything else a panel
+  // learns to read. Passed through rather than validated -- the engine has no
+  // list of legal keys for native types either, and a language that grows a new
+  // hint should not need a change here.
+  std::vector<std::pair<std::string, PhVariant>> metadata;
 };
 
 struct PH_API PhScriptMethod {

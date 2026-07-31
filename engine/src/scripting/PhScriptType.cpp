@@ -1,9 +1,14 @@
 #include "PhScriptType.hpp"
+#include "PhAssetServer.hpp"
+#include "PhConstructorInfo.hpp"
+#include "PhEngine.hpp"
 #include "PhLog.hpp"
 #include "PhMeta.hpp"
 #include "PhParameterInfo.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptInstance.hpp"
+#include "PhScriptResource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <map>
@@ -61,6 +66,10 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
     });
   }
 
+  // Editor hints ride along exactly as a native property's do.
+  for (const auto &[key, value] : property.metadata)
+    info.addMetadata(key, value);
+
   type->addProperty(std::move(info));
 }
 
@@ -84,6 +93,63 @@ void addScriptMethod(PhTypeInfo *type, const PhScriptMethod &method) {
   info.setParameters(std::move(parameters));
 
   type->addMethod(std::move(info));
+}
+
+// Make the class creatable by name, so it stands beside the native components
+// in Add Component and can be built by anything that works from a type name
+// (the drop targets, the AI tools, a prefab being restored).
+//
+// What comes out is the host component with its script already pointed at this
+// class -- which is the only way a caller holding just a type name could ever
+// produce a working object.
+void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
+  const std::string hostType = PhScriptType::hostTypeFor(cls.baseTypeName);
+  const std::string className = cls.name;
+  const std::string moduleId = cls.moduleId;
+
+  PhConstructorInfo ctor;
+  ctor.setConstruct([hostType, className, moduleId](PhVariant *,
+                                                    size_t) -> PhVariant {
+    PhTypeInfo *host = PhTypeRegistry::getTypeByName(hostType);
+    if (!host || host->getConstructorCount() == 0)
+      return {};
+
+    PhVariant created = host->create();
+    auto *scriptHost =
+        phScriptHostOf(static_cast<PhObject *>(created.getObjectRef().get()));
+    if (!scriptHost)
+      return created;
+
+    PhScriptSource source;
+    source.className = className;
+    // An asset-backed module names the asset that holds it; anything else is
+    // embedded and carries its code with the object already.
+    if (moduleId.starts_with("asset:")) {
+      const std::string assetId = moduleId.substr(6);
+      auto *resources =
+          PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
+                                    resources->getById(assetId))
+                              : nullptr;
+      if (!script)
+        if (auto *assets =
+                PhEngine::getInstance().getSubsystem<PhAssetServer>())
+          script = std::dynamic_pointer_cast<PhScriptResource>(
+              assets->openAssetById(assetId));
+      if (!script) {
+        PH_LOG_WARN("Script class {}: its asset {} could not be opened",
+                    className, assetId);
+        return created;
+      }
+      source.mode = PhScriptSourceMode::Asset;
+      source.asset.set(script);
+    }
+    scriptHost->setScriptSource(std::move(source));
+    // The class, not an instance: creating a component must not run anything.
+    scriptHost->resolveScriptClass();
+    return created;
+  });
+  type->addConstructor(std::move(ctor));
 }
 
 void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
@@ -183,6 +249,9 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
 
   type->addMetadata(PhMeta::Category, "Script");
   type->addMetadata("scriptModule", cls.moduleId);
+  // Once, at registration: what it builds does not change when the class is
+  // recompiled, only what that object then contains.
+  addScriptConstructor(type, cls);
   applyClass(type, cls);
 
   g_defined.emplace(cls.name, Defined{type, cls});

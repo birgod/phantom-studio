@@ -10,6 +10,24 @@ namespace Phantom;
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class ExportAttribute : Attribute
 {
+    /// <summary>Smallest value the editor will offer. Unset leaves it open.</summary>
+    public double Min { get; set; } = double.NaN;
+
+    /// <summary>Largest value the editor will offer.</summary>
+    public double Max { get; set; } = double.NaN;
+
+    /// <summary>How much one nudge of the field changes the value.</summary>
+    public double Step { get; set; } = double.NaN;
+
+    /// <summary>Digits shown after the point.</summary>
+    public int Decimals { get; set; } = -1;
+
+    /// <summary>
+    /// Which editor to use where a type allows more than one -- "slider" for a
+    /// bounded number, "path" for a file. The same names a native property
+    /// declares, because they mean the same thing to the same panel.
+    /// </summary>
+    public string? Widget { get; set; }
 }
 
 /// <summary>

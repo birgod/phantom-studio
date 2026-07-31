@@ -188,6 +188,14 @@ std::string PhScriptStubGenerator::generatePython() {
       << "from enum import IntEnum\n"
       << "from typing import Any\n\n";
 
+  // Hand-written because it is not a reflected function: `export` is part of
+  // how a script declares itself, and a stub that omitted it would have every
+  // editor flag a correct script.
+  out << "def export(value: Any, **hints: Any) -> Any:\n"
+      << "    \"\"\"Declare an exported member, with editor hints such as\n"
+      << "    min / max / step / decimals / widget.\"\"\"\n"
+      << "    ...\n\n";
+
   // Enums first: a class annotating one has to see it declared.
   for (PhEnumInfo *enumInfo : PhTypeRegistry::getAllEnums())
     emitEnum(out, enumInfo);

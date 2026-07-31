@@ -4,6 +4,7 @@
 #include <PhLog.hpp>
 #include <PhProcess.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 #ifndef PH_DOTNET_MANAGED_DIR
@@ -127,13 +128,36 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
     return result;
   }
 
-  // The compiler's own words are what the author needs to see, so they are
-  // kept rather than reduced to a code.
+  // What the author needs is the compiler's own words, and only those. The
+  // tool prints each error twice -- once where it happened, once in a summary
+  // -- and then its own tally and elapsed time, none of which helps anyone fix
+  // anything. There is no flag that turns that off, so the diagnostics are
+  // picked out instead: ": error " and ": warning " are not localised even
+  // where the message after them is, while the summary is entirely so.
+  std::vector<std::string> diagnostics;
+  std::vector<std::string> everything;
   std::string line;
   while (process.readLine(line)) {
-    if (!line.empty())
-      result.diagnostic += line + "\n";
+    if (line.empty())
+      continue;
+    everything.push_back(line);
+
+    if (line.find(": error ") == std::string::npos &&
+        line.find(": warning ") == std::string::npos)
+      continue;
+    // "... [/path/PhantomScripts.csproj]" -- always the same project, and it
+    // pushes the part that matters off the end of the line.
+    if (const size_t project = line.rfind(" [");
+        project != std::string::npos && line.back() == ']')
+      line.resize(project);
+    if (std::ranges::find(diagnostics, line) == diagnostics.end())
+      diagnostics.push_back(line);
   }
+
+  // A failure with nothing that looks like a diagnostic still has to say
+  // something, so the raw output stands in rather than an empty message.
+  for (const std::string &kept : diagnostics.empty() ? everything : diagnostics)
+    result.diagnostic += kept + "\n";
 
   const int exitCode = process.wait();
   if (exitCode != 0)

@@ -448,6 +448,9 @@ signals:
   void previewChanged();
   void previewExpandedChanged();
   void playbackChanged();
+  // An asset was created from here (New Script), so whatever shows the asset
+  // tree has to look again -- it has no other way to learn the file appeared.
+  void assetsChanged();
 
 private:
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };

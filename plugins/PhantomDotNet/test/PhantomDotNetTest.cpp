@@ -5,14 +5,17 @@
 #include <PhScriptClass.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
+#include <PhScriptResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <scripting/PhScriptingServer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <map>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -163,6 +166,13 @@ TEST_F(PhantomDotNetTest, CompilesAScriptAndDescribesItsClass) {
   EXPECT_EQ(declared.findProperty("Speed")->type,
             PhTypeRegistry::getType<double>());
   EXPECT_TRUE(declared.hasMethod("Advance"));
+
+  // What the class declares the member starts as. Without it the property has
+  // no value at all, and a value is what tells the editor which field to show.
+  EXPECT_TRUE(declared.findProperty("Speed")->defaultValue.isValid());
+  EXPECT_DOUBLE_EQ(declared.findProperty("Speed")->defaultValue.toDouble(),
+                   2.5);
+  EXPECT_EQ(declared.findProperty("Label")->defaultValue.toString(), "idle");
 }
 
 TEST_F(PhantomDotNetTest, ReportsCompilerErrorsAndKeepsThePreviousBuild) {
@@ -358,4 +368,129 @@ public class Amplifier : PhComponent3d
   auto instance = domain->instantiate("Amplifier", nullptr);
   ASSERT_NE(instance, nullptr);
   EXPECT_DOUBLE_EQ(instance->get("Level").toDouble(), 3.0);
+}
+
+// The path the editor actually takes, and the one every other test here skips:
+// a script *asset*, described through the server. The server keys an
+// asset-backed module as "asset:<id>", so a backend that named its modules
+// after file paths would answer with classes filed under a name nobody asks
+// for -- and the class list would come back empty.
+TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const fs::path assetPath = projectRoot / "assets" / "Rotator.asset";
+  ASSERT_TRUE(
+      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(assetPath.string()));
+  ASSERT_NE(script, nullptr);
+  EXPECT_EQ(script->language(), "csharp");
+
+  const auto classes = scripting->classesOfScript(script);
+  ASSERT_EQ(classes.size(), 1u) << "the asset's class was not found";
+  EXPECT_EQ(classes.front().name, "Rotator");
+  EXPECT_EQ(classes.front().moduleId, "asset:" + script->getId());
+
+  // And that class is a type the editor can put on a node.
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Rotator");
+  ASSERT_NE(type, nullptr);
+  EXPECT_GT(type->getConstructorCount(), 0u);
+
+  scripting->unloadModule("csharp", "asset:" + script->getId());
+  fs::remove(assetPath);
+  fs::remove(projectRoot / "assets" / "Rotator.cs");
+}
+
+// The same editor hints from C#, where they are attribute arguments -- pure
+// metadata, so reading them needs no code to run.
+TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
+  const char *code = R"(using Phantom;
+
+public class Hinted : PhComponent3d
+{
+    [Export(Min = 0.0, Max = 180.0, Widget = "slider", Decimals = 1)]
+    public double Speed = 90.0;
+
+    [Export] public double Plain = 1.0;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Hinted.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Hinted";
+  source.code = code;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+
+  const PhScriptProperty *speed = result.classes.front().findProperty("Speed");
+  ASSERT_NE(speed, nullptr);
+  EXPECT_DOUBLE_EQ(speed->defaultValue.toDouble(), 90.0);
+
+  std::map<std::string, PhVariant> hints(speed->metadata.begin(),
+                                         speed->metadata.end());
+  EXPECT_DOUBLE_EQ(hints["min"].toDouble(), 0.0);
+  EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 180.0);
+  EXPECT_EQ(hints["widget"].toString(), "slider");
+  EXPECT_EQ(hints["decimals"].toInteger(), 1);
+
+  // A bare [Export] asks for nothing, so the panel's own defaults stand.
+  const PhScriptProperty *plain = result.classes.front().findProperty("Plain");
+  ASSERT_NE(plain, nullptr);
+  EXPECT_TRUE(plain->metadata.empty());
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Hinted");
+}
+
+// One file that does not compile takes the whole assembly with it, because the
+// asset tree builds as one. That is the same bargain Unity makes, but it has to
+// be *said*: an empty class list otherwise looks exactly like a script that
+// declares nothing, and the author has no way to tell a typo from a decision.
+TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const fs::path assetPath = projectRoot / "assets" / "Typo.asset";
+  ASSERT_TRUE(
+      assets->createAsset("PhScriptResource", assetPath.string(), ".cs"));
+  const fs::path source = projectRoot / "assets" / "Typo.cs";
+
+  // "oerride" -- the kind of thing that actually happens.
+  writeScript(source, "using Phantom;\n"
+                      "\n"
+                      "public class Typo : PhComponent3d\n"
+                      "{\n"
+                      "    public oerride void OnStart() { }\n"
+                      "}\n");
+
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(assetPath.string()));
+  ASSERT_NE(script, nullptr);
+  script->reload();
+
+  EXPECT_TRUE(scripting->classesOfScript(script).empty());
+
+  const std::string diagnostic = scripting->scriptDiagnostic(script);
+  EXPECT_FALSE(diagnostic.empty()) << "the compiler's complaint was swallowed";
+  // The compiler's own words, naming the file and what it objected to.
+  EXPECT_NE(diagnostic.find("Typo.cs"), std::string::npos) << diagnostic;
+  EXPECT_NE(diagnostic.find("error CS1519"), std::string::npos) << diagnostic;
+
+  // And nothing else. The tool repeats every error in a summary and then adds
+  // its own tally and elapsed time; a reader looking for what to fix should not
+  // have to sort that out. One error, one line.
+  EXPECT_EQ(std::ranges::count(diagnostic, '\n'), 1) << diagnostic;
+  // The project path is the same for every error and only crowds the line.
+  EXPECT_EQ(diagnostic.find("PhantomScripts.csproj"), std::string::npos)
+      << diagnostic;
+
+  fs::remove(source);
+  fs::remove(assetPath);
+  scripting->unloadModule("csharp", "asset:" + script->getId());
 }

@@ -1,7 +1,9 @@
 #include "PhPythonLanguage.hpp"
+
 #include "PhPythonBindings.hpp"
 #include "PhPythonDomain.hpp"
 #include "PhReflection.hpp"
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -67,6 +69,43 @@ std::vector<std::string> PhPythonLanguage::getExtensions() {
   return {".py", ".pyw"};
 }
 
+std::string PhPythonLanguage::getDisplayName() { return "Python"; }
+
+std::string PhPythonLanguage::getSourceTemplate(const std::string &className) {
+  // An empty .py is a valid module that declares nothing, so a new script made
+  // from it could never be attached to anything -- the class has to be there
+  // from the start. The name comes from the asset and arrives as a person would
+  // write it ("New Script"), so it is made into an identifier first.
+  std::string identifier;
+  bool capitalize = true;
+  for (const char ch : className) {
+    if (std::isalnum(static_cast<unsigned char>(ch))) {
+      identifier +=
+          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
+      capitalize = false;
+    } else {
+      capitalize = true; // a space or a dash starts the next word
+    }
+  }
+  if (identifier.empty() ||
+      std::isdigit(static_cast<unsigned char>(identifier.front())))
+    identifier.insert(identifier.begin(), '_');
+
+  return "from PhEngine import PhComponent3d\n"
+         "\n"
+         "\n"
+         "class " +
+         identifier +
+         "(PhComponent3d):\n"
+         "    speed: float = 1.0\n"
+         "\n"
+         "    def on_start(self):\n"
+         "        pass\n"
+         "\n"
+         "    def on_update(self, delta):\n"
+         "        pass\n";
+}
+
 PhScriptLanguageCaps PhPythonLanguage::caps() const {
   PhScriptLanguageCaps caps;
   caps.evaluate = true;
@@ -82,7 +121,8 @@ std::shared_ptr<PhScriptDomain> PhPythonLanguage::createDomain() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPythonLanguage>("PhPythonLanguage").module("Python")
+  PhType<PhPythonLanguage>("PhPythonLanguage")
+      .module("Python")
       .constructor<>()
       .base_class<PhScriptingLanguage>()
       .base_class<PhObject>()

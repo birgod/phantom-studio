@@ -2716,6 +2716,22 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
   } catch (const std::exception &) {
   }
 
+  // Declares an exported member with editor hints:
+  //
+  //     speed: float = export(90.0, min=0.0, max=180.0, widget="slider")
+  //
+  // At runtime it is the identity on its first argument, so the class attribute
+  // ends up being the value and nothing about the object changes. The hints are
+  // read from the syntax tree, not from calling this -- describing a script
+  // still runs none of it.
+  m.def(
+      "export",
+      [](const py::args &args, const py::kwargs &) -> py::object {
+        return args.empty() ? py::none()
+                            : py::reinterpret_borrow<py::object>(args[0]);
+      },
+      "Declare an exported member with editor hints.");
+
   m.def("list_modules", []() {
     std::vector<std::string> names;
     for (PhModuleInfo *module : PhTypeRegistry::getAllModules())

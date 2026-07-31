@@ -6,6 +6,7 @@
 #include "PhScriptDomain.hpp"
 #include "PhScriptSource.hpp"
 #include "PhScriptTypes.hpp"
+#include "PhScriptingLanguage.hpp"
 #include "PhSubsystem.hpp"
 #include <functional>
 #include <memory>
@@ -93,6 +94,21 @@ public:
   // which is what the editor shows instead of offering a broken drop.
   std::vector<PhScriptClass>
   classesOfScript(const std::shared_ptr<PhScriptResource> &script);
+
+  // Why that list was empty, if it was. Empty when the script is fine.
+  std::string scriptDiagnostic(const std::shared_ptr<PhScriptResource> &script);
+
+  // What a registered language can do. Default-constructed when it is not
+  // registered, which reads as "nothing", and that is the safe answer.
+  PhScriptLanguageCaps languageCaps(const std::string &languageName) const;
+
+  // Describe every script asset the project holds, so its classes exist as
+  // types before anything asks for one. Without this a script is only known
+  // once someone happens to expand its asset, which would leave Add Component
+  // and the drop targets showing nothing at all on a freshly opened project.
+  //
+  // Describing runs no script; a compiled language builds once here.
+  size_t discoverProjectScripts();
 
   // --- Hot reload ---------------------------------------------------------
   // Watch a script's file so an external edit is noticed. Called for every
