@@ -1004,7 +1004,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   }
 
   auto *dock = _dockManager->createDockWidget(model->title());
-  auto *qw = createQuickWidget();
+  // Isolated: `textEditorModel` belongs to this one document, and a shared
+  // engine means a shared root context -- publishing a second document would
+  // overwrite the first, leaving every open editor showing the last one's
+  // language and text.
+  auto *qw = createQuickWidget(/*isolated*/ true);
   qw->rootContext()->setContextProperty("textEditorModel", model);
   qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
   if (qw->status() == QQuickWidget::Error)
