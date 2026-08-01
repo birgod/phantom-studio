@@ -927,6 +927,9 @@ struct PhMujocoWorld::Impl {
         for (const auto &pin : deformable.controlPins)
           if (pin.bodyId == host->bodyId)
             xml << indent << "  <pin id=\"" << pin.controlPoint << "\"/>\n";
+      for (uint32_t vertex : deformable.fixedVertices)
+        if (vertex < deformable.vertices.size())
+          xml << indent << "  <pin id=\"" << vertex << "\"/>\n";
       xml << indent << "</flexcomp>\n";
     };
 
@@ -1107,16 +1110,6 @@ struct PhMujocoWorld::Impl {
         xml << " anchor=\"0 0 0\"/>\n";
       }
       if (deformable.controlPins.empty()) {
-        for (uint32_t vertex : deformable.fixedVertices) {
-          if (vertex >= deformable.vertices.size())
-            continue;
-          if (!wroteEqualityHeader) {
-            xml << "  <equality>\n";
-            wroteEqualityHeader = true;
-          }
-          xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-              << vertex << "\" anchor=\"0 0 0\"/>\n";
-        }
         for (const auto &pin : deformable.pins) {
           if (pin.vertex >= deformable.vertices.size())
             continue;

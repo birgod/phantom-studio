@@ -715,6 +715,37 @@ std::string writePlateTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeTrampolineTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("trampoline.xml", R"MJCF(
+<mujoco model="Trampoline">
+  <include file="scene.xml"/>
+  <option timestep=".001" solver="CG" tolerance="1e-6"
+          integrator="implicitfast"/>
+  <worldbody>
+    <body name="ball" pos=".2 0 1.5">
+      <freejoint/>
+      <geom type="sphere" size=".1"/>
+    </body>
+    <flexcomp type="grid" count="16 16 1" spacing=".1 .1 .1"
+              pos="0 0 1" radius=".001" mass="10" name="plate" dim="2">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"/>
+      <edge equality="false" damping="10"/>
+      <elasticity young="3e5" poisson="0" thickness=".01"
+                  elastic2d="stretch"/>
+      <pin id="0 15 240 255"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writePinchTestScene(const TempMjcfDirectory &source) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
@@ -3893,6 +3924,127 @@ deformableBounds(const PhPhysicsDeformableWriteBack &deformable) {
   bounds.center /= static_cast<float>(deformable.worldVertices.size());
   return bounds;
 }
+
+template <class Provider>
+void expectImportedTrampolineSupportsBall(Provider &provider,
+                                          bool compareNative = false) {
+  TempMjcfDirectory source;
+  const std::string path = writeTrampolineTestScene(source);
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 256);
+  EXPECT_EQ(native->flex_edgeequality[0], 0);
+  EXPECT_NEAR(native->flex_edgedamping[0], 10.0, 1.0e-8);
+  std::unique_ptr<mjData, decltype(&mj_deleteData)> nativeData(
+      mj_makeData(native.get()), &mj_deleteData);
+  ASSERT_NE(nativeData, nullptr);
+  const int nativeBall = mj_name2id(native.get(), mjOBJ_BODY, "ball");
+  ASSERT_GT(nativeBall, 0);
+  float nativeMinimumBallY = std::numeric_limits<float>::max();
+  for (int step = 0; step < 2000; ++step) {
+    mj_step(native.get(), nativeData.get());
+    if (step % 5 != 4)
+      continue;
+    const float ballZ =
+        static_cast<float>(nativeData->xpos[3 * nativeBall + 2]);
+    nativeMinimumBallY = std::min(nativeMinimumBallY, ballZ);
+  }
+  EXPECT_GT(nativeMinimumBallY, 0.15f);
+  EXPECT_LT(nativeMinimumBallY, 0.4f);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &plate = snapshot.deformables[0];
+  EXPECT_EQ(plate.dimension, 2);
+  EXPECT_EQ(plate.dof, PhPhysicsDeformableDof::Vertex);
+  EXPECT_EQ(plate.vertices.size(), 256u);
+  EXPECT_EQ(plate.elements.size(), 1350u);
+  EXPECT_EQ(plate.equality, PhPhysicsDeformableEquality::None);
+  EXPECT_EQ(plate.elastic2d, PhPhysicsDeformableElastic2d::Stretch);
+  EXPECT_NEAR(plate.edgeDamping, 10.0f, 1.0e-6f);
+  EXPECT_NEAR(plate.young, 3.0e5f, 1.0f);
+  EXPECT_NEAR(plate.thickness, 0.01f, 1.0e-6f);
+  EXPECT_EQ(plate.fixedVertices, std::vector<uint32_t>({0, 15, 240, 255}));
+
+  const PhPhysicsBodyDesc *ball = nullptr;
+  for (const auto &body : snapshot.bodies) {
+    if (body.motion != PhPhysicsBodyMotion::Dynamic)
+      continue;
+    ASSERT_EQ(ball, nullptr);
+    ball = &body;
+  }
+  ASSERT_NE(ball, nullptr);
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  const auto *initialPlate = findDeformable(initial, plate.deformableId);
+  ASSERT_NE(initialPlate, nullptr);
+  ASSERT_EQ(initialPlate->worldVertices.size(), 256u);
+
+  float minimumBallY = std::numeric_limits<float>::max();
+  float minimumPlateY = std::numeric_limits<float>::max();
+  for (int step = 0; step < 2000; ++step) {
+    physics->step(0.001);
+    if (step % 5 != 4)
+      continue;
+    PhPhysicsWriteBack sample;
+    physics->writeBack(sample);
+    const auto *ballState = findBody(sample, ball->bodyId);
+    const auto *plateState = findDeformable(sample, plate.deformableId);
+    ASSERT_NE(ballState, nullptr);
+    ASSERT_NE(plateState, nullptr);
+    const float ballY = ballState->worldTransform.position().y();
+    minimumBallY = std::min(minimumBallY, ballY);
+    for (const auto &vertex : plateState->worldVertices)
+      minimumPlateY = std::min(minimumPlateY, vertex.y());
+  }
+
+  PhPhysicsWriteBack final;
+  physics->writeBack(final);
+  const auto *finalPlate = findDeformable(final, plate.deformableId);
+  ASSERT_NE(finalPlate, nullptr);
+  ASSERT_EQ(finalPlate->worldVertices.size(), 256u);
+  EXPECT_GT(minimumBallY, 0.15f);
+  EXPECT_LT(minimumBallY, 1.15f);
+  if (compareNative)
+    EXPECT_NEAR(minimumBallY, nativeMinimumBallY, 0.03f);
+  EXPECT_LT(minimumPlateY, 0.98f);
+  for (uint32_t vertex : plate.fixedVertices) {
+    ASSERT_LT(vertex, finalPlate->worldVertices.size());
+    EXPECT_LT((finalPlate->worldVertices[vertex] -
+               initialPlate->worldVertices[vertex])
+                  .norm(),
+              0.005f);
+  }
+}
+
+TEST(PhantomMujocoImportTest, MujocoSimulatesImportedTrampoline) {
+  PhMujocoProvider provider;
+  expectImportedTrampolineSupportsBall(provider, true);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltSimulatesImportedTrampoline) {
+  PhJoltProvider provider;
+  expectImportedTrampolineSupportsBall(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletSimulatesImportedTrampoline) {
+  PhBulletProvider provider;
+  expectImportedTrampolineSupportsBall(provider);
+}
+#endif
 
 template <class Provider>
 void expectImportedPancakeFallsAndSettles(Provider &provider) {
