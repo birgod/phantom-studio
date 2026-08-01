@@ -1436,7 +1436,8 @@ struct PhBulletWorld::Impl {
     }
   }
 
-  void resolveCapsuleDeformableContacts(btScalar timestep) {
+  void resolveCapsuleDeformableContacts(btScalar timestep,
+                                        bool resolveVelocity = true) {
     for (auto &[_, rigid] : bodiesById) {
       if (rigid.capsuleColliders.empty())
         continue;
@@ -1503,6 +1504,12 @@ struct PhBulletWorld::Impl {
               distance = 0;
             }
             node.m_x += normal * penetration;
+            positionChanged = true;
+            if (!resolveVelocity) {
+              rigid.body->activate(true);
+              softBody.activate(true);
+              continue;
+            }
             const btScalar friction = std::clamp(deformable.contactFriction *
                                                      rigid.body->getFriction(),
                                                  btScalar(0), btScalar(1));
@@ -1548,7 +1555,6 @@ struct PhBulletWorld::Impl {
                     tangentDisplacement * (correction / tangentDistance);
               }
             }
-            positionChanged = true;
             const btVector3 rigidVelocity = rigid.body->getVelocityInLocalPoint(
                 node.m_x - rigid.body->getWorldTransform().getOrigin());
             const btVector3 relativeVelocity = node.m_v - rigidVelocity;
@@ -3335,6 +3341,9 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->stabilizeBoxesInDeformableGrips(timestep);
     _impl->applyInterpolatedShapeMatching(timestep);
     _impl->enforceLocalDeformableVolumes(timestep);
+    // Shape and volume recovery can pull a corrected surface back through a
+    // capsule. Restore separation without applying the contact impulse twice.
+    _impl->resolveCapsuleDeformableContacts(timestep, false);
     // Radial shape recovery runs after contact response and can pull its
     // surface back into a box. A final position-only pass restores separation
     // without applying the collision impulse twice.

@@ -342,6 +342,35 @@ std::string writeQuadraticGridTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeTrilinearGridTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("trilinear_grid.xml", R"MJCF(
+<mujoco model="Trilinear">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <size memory="10M"/>
+  <worldbody>
+    <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
+      <geom type="capsule" size=".1 .1" group="1" condim="1"/>
+    </body>
+    <flexcomp type="grid" count="8 8 8" spacing=".07 .07 .07"
+              pos="0 0 1" dim="3" radius=".001" rgba="0 .7 .7 1"
+              mass="5" name="softbody" dof="trilinear">
+      <elasticity young="1e4" poisson=".1" damping=".01"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
@@ -6224,23 +6253,65 @@ TEST(PhantomMujocoImportTest,
   simulate(bullet);
 }
 
-TEST(PhantomMujocoImportTest,
-     QuadraticGridRetainsShapeAndReboundsAcrossBackends) {
-  TempMjcfDirectory source;
+void expectInterpolatedGridRetainsShapeAndRebounds(
+    const std::string &path, PhPhysicsDeformableDof expectedDof,
+    float expectedDamping) {
   PhScene3d scene;
-  auto *root = importMujocoScene(writeQuadraticGridTestScene(source));
+  auto *root = importMujocoScene(path);
   ASSERT_NE(root, nullptr);
   scene.getRootNode()->addChild(root);
   const auto snapshot = scene.buildPhysicsSnapshot();
   ASSERT_EQ(snapshot.deformables.size(), 1u);
-  ASSERT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Quadratic);
+  ASSERT_EQ(snapshot.deformables[0].dof, expectedDof);
   ASSERT_EQ(snapshot.deformables[0].dimension, 3);
   ASSERT_EQ(snapshot.deformables[0].vertices.size(), 512u);
+  EXPECT_NEAR(snapshot.deformables[0].elasticDamping, expectedDamping, 1.0e-6f);
+
+  const auto capsuleBody =
+      std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+        return body.motion == PhPhysicsBodyMotion::Kinematic;
+      });
+  ASSERT_NE(capsuleBody, snapshot.bodies.end());
+  const auto capsuleCollider =
+      std::ranges::find_if(snapshot.colliders, [&](const auto &collider) {
+        return collider.bodyId == capsuleBody->bodyId;
+      });
+  ASSERT_NE(capsuleCollider, snapshot.colliders.end());
+  const auto capsuleShape =
+      std::ranges::find_if(snapshot.shapes, [&](const auto &shape) {
+        return shape.shapeId == capsuleCollider->shapeId;
+      });
+  ASSERT_NE(capsuleShape, snapshot.shapes.end());
+  ASSERT_EQ(capsuleShape->type, PhCollisionShapeType::Capsule);
+  const PhMatrix4f capsuleMatrix = capsuleBody->worldTransform.toMatrix() *
+                                   capsuleCollider->localTransform.toMatrix();
+  const PhVector4f capsuleCenter4 =
+      capsuleMatrix * PhVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+  const PhVector4f capsuleAxis4 =
+      capsuleMatrix * PhVector4f(0.0f, 1.0f, 0.0f, 0.0f);
+  const PhVector3f capsuleCenter{capsuleCenter4.x(), capsuleCenter4.y(),
+                                 capsuleCenter4.z()};
+  const PhVector3f capsuleAxis =
+      PhVector3f(capsuleAxis4.x(), capsuleAxis4.y(), capsuleAxis4.z())
+          .normalized();
+  const float capsuleHalfSegment =
+      std::max(0.0f, 0.5f * capsuleShape->height - capsuleShape->radius);
+  const PhVector3f capsuleStart =
+      capsuleCenter - capsuleHalfSegment * capsuleAxis;
+  const PhVector3f capsuleSegment = 2.0f * capsuleHalfSegment * capsuleAxis;
+  const float capsuleSegmentSquared = capsuleSegment.squaredNorm();
+  std::set<uint32_t> surfaceVertices;
+  for (uint32_t vertex :
+       phPhysicsDeformableSurfaceTriangles(snapshot.deformables[0]))
+    surfaceVertices.insert(vertex);
 
   struct Result {
     float initialExtent = 0.0f;
     float minimumExtent = std::numeric_limits<float>::max();
     float maximumUpwardSpeed = 0.0f;
+    float maximumLateralTravel = 0.0f;
+    float maximumSpan = 0.0f;
+    float maximumCapsulePenetration = 0.0f;
   };
   const auto simulate = [&](auto &provider) {
     SCOPED_TRACE(provider.name());
@@ -6277,6 +6348,26 @@ TEST(PhantomMujocoImportTest,
       }
       const auto bounds = deformableBounds(*body);
       const float extent = bounds.maximum.y() - bounds.minimum.y();
+      result.maximumLateralTravel =
+          std::max(result.maximumLateralTravel,
+                   std::hypot(bounds.center.x() - initialBounds.center.x(),
+                              bounds.center.z() - initialBounds.center.z()));
+      result.maximumSpan = std::max(
+          result.maximumSpan, (bounds.maximum - bounds.minimum).maxCoeff());
+      for (uint32_t vertex : surfaceVertices) {
+        ASSERT_LT(vertex, body->worldVertices.size());
+        float fraction = 0.0f;
+        if (capsuleSegmentSquared > 1.0e-8f)
+          fraction = std::clamp(
+              (body->worldVertices[vertex] - capsuleStart).dot(capsuleSegment) /
+                  capsuleSegmentSquared,
+              0.0f, 1.0f);
+        const PhVector3f closest = capsuleStart + fraction * capsuleSegment;
+        result.maximumCapsulePenetration =
+            std::max(result.maximumCapsulePenetration,
+                     capsuleShape->radius + snapshot.deformables[0].radius -
+                         (body->worldVertices[vertex] - closest).norm());
+      }
       const float verticalSpeed = 60.0f * (bounds.center.y() - previousCenter);
       previousCenter = bounds.center.y();
       descended = descended || verticalSpeed < -0.5f;
@@ -6299,6 +6390,17 @@ TEST(PhantomMujocoImportTest,
       std::min(mujoco.minimumExtent, jolt.minimumExtent);
   const float referenceRebound =
       std::min(mujoco.maximumUpwardSpeed, jolt.maximumUpwardSpeed);
+  const auto expectStable = [](const Result &result, const char *backend) {
+    SCOPED_TRACE(backend);
+    EXPECT_TRUE(std::isfinite(result.minimumExtent));
+    EXPECT_GT(result.minimumExtent, 0.05f);
+    EXPECT_LT(result.maximumLateralTravel, 4.0f);
+    EXPECT_LT(result.maximumSpan, 1.2f);
+  };
+  expectStable(mujoco, "MuJoCo");
+  expectStable(jolt, "Jolt");
+  expectStable(bullet, "Bullet");
+  EXPECT_LT(bullet.maximumCapsulePenetration, 0.005f);
   EXPECT_GT(bullet.minimumExtent, 0.8f * referenceExtent)
       << "minimum extents: mujoco=" << mujoco.minimumExtent
       << " jolt=" << jolt.minimumExtent << " bullet=" << bullet.minimumExtent;
@@ -6306,6 +6408,22 @@ TEST(PhantomMujocoImportTest,
       << "maximum upward speeds: mujoco=" << mujoco.maximumUpwardSpeed
       << " jolt=" << jolt.maximumUpwardSpeed
       << " bullet=" << bullet.maximumUpwardSpeed;
+}
+
+TEST(PhantomMujocoImportTest,
+     QuadraticGridRetainsShapeAndReboundsAcrossBackends) {
+  TempMjcfDirectory source;
+  expectInterpolatedGridRetainsShapeAndRebounds(
+      writeQuadraticGridTestScene(source), PhPhysicsDeformableDof::Quadratic,
+      0.0001f);
+}
+
+TEST(PhantomMujocoImportTest,
+     TrilinearGridRetainsShapeAndReboundsAcrossBackends) {
+  TempMjcfDirectory source;
+  expectInterpolatedGridRetainsShapeAndRebounds(
+      writeTrilinearGridTestScene(source), PhPhysicsDeformableDof::Trilinear,
+      0.01f);
 }
 #endif
 
