@@ -59,13 +59,6 @@ public static class Wrappers
         return wrapped;
     }
 
-    /// <summary>
-    /// Wraps an object that belongs to the caller across the call, claiming
-    /// nothing. What an argument coming in from the engine gets.
-    /// </summary>
-    public static PhObject? Borrow(IntPtr handle, string? typeName) =>
-        handle == IntPtr.Zero ? null : Build(handle, typeName);
-
     private static PhObject Build(IntPtr handle, string? typeName)
     {
         if (!string.IsNullOrEmpty(typeName) &&

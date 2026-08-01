@@ -2,6 +2,7 @@
 
 #include <PhLog.hpp>
 #include <PhObject.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -274,6 +275,29 @@ PhVariant phFromDotNetValue(const PhDotNetValue &value) {
 }
 
 void phFreeDotNetString(const char *text) { delete[] text; }
+
+PhVariant phCopyEngineValue(const PhVariant &value) {
+  if (!value.isValid() || isEngineObject(value))
+    return value;
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
+  const void *source =
+      value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+  if (!type || !source || type->getConstructorCount() == 0)
+    return value;
+
+  PhVariant copy = type->create();
+  void *target = copy.getObjectRef().get();
+  if (!target)
+    return value;
+  for (const PhPropertyInfo &property : type->getProperties()) {
+    if (property.isReadOnly())
+      continue;
+    type->trySetPropertyValue(
+        target, property.getName(),
+        type->getPropertyValue(const_cast<void *>(source), property.getName()));
+  }
+  return copy;
+}
 
 void phFlushDotNetOutput() { scriptOutput().flush(); }
 

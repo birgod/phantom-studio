@@ -97,13 +97,26 @@ public static class ScriptLoader
             if (baseName is null)
                 continue;
 
+            // The throwaway object the declared defaults are read from, kept
+            // reachable by handle. A value default (a Vector2f) cannot travel
+            // as JSON, so the native side reads those the same way it reads any
+            // other member -- and drops the handle when it is done.
+            var defaults = DefaultsOf(type);
+            long defaultsHandle = 0;
+            if (defaults is not null)
+            {
+                defaultsHandle = _nextHandle++;
+                _instances[defaultsHandle] = defaults;
+            }
+
             classes.Add(new
             {
                 name = type.Name,
                 baseTypeName = baseName,
                 sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
-                properties = ExportedMembers(type, DefaultsOf(type)),
+                properties = ExportedMembers(type, defaults),
                 methods = Methods(type),
+                defaults = defaultsHandle,
             });
         }
 
@@ -275,7 +288,9 @@ public static class ScriptLoader
             {
                 name = field.Name,
                 type = TypeName(field.FieldType),
-                @default = defaults is null ? null : field.GetValue(defaults),
+                @default = JsonDefault(defaults is null
+                    ? null
+                    : field.GetValue(defaults)),
                 meta = MetaOf(field.GetCustomAttribute<ExportAttribute>()),
             });
         }
@@ -289,14 +304,21 @@ public static class ScriptLoader
             {
                 name = property.Name,
                 type = TypeName(property.PropertyType),
-                @default = defaults is null || !property.CanRead
+                @default = JsonDefault(defaults is null || !property.CanRead
                     ? null
-                    : property.GetValue(defaults),
+                    : property.GetValue(defaults)),
                 meta = MetaOf(property.GetCustomAttribute<ExportAttribute>()),
             });
         }
         return members;
     }
+
+    // A declared default, as JSON can carry it. An engine value cannot: it is a
+    // handle to something the engine owns, and a number written down here would
+    // be meaningless. Those are read back through the defaults object instead,
+    // by the side that knows what to do with a handle.
+    private static object? JsonDefault(object? value) =>
+        value is PhObject ? null : value;
 
     /// <summary>
     /// One throwaway object, purely to read what the class declares its
@@ -407,14 +429,16 @@ public static class ScriptLoader
         return sources;
     }
 
-    // Engine-side names, so the native side does not have to know C#'s.
+    // Engine-side names, so the native side does not have to know C#'s. A
+    // generated wrapper answers with the engine type it stands for, which is
+    // what lets an exported Vector2f be shown and saved like a native one.
     private static string TypeName(Type type) => type switch
     {
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",
         _ when type == typeof(float) || type == typeof(double) => "double",
         _ when type == typeof(string) => "string",
-        _ => "",
+        _ => Wrappers.EngineNameOf(type) ?? "",
     };
 
     // The boundary carries long/double/string/IntPtr; the script declared

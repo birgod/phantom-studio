@@ -2,6 +2,7 @@
 
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
+#include "PhDotNetInterop.hpp"
 
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
@@ -68,6 +69,20 @@ PhVariant defaultValueOf(const nlohmann::json &value, PhTypeInfo *type) {
     return PhVariant(value.is_string() ? value.get<std::string>()
                                        : std::string{});
   return {};
+}
+
+// A value the managed side produced: read it, then give its strings back to
+// the allocator that made them.
+PhVariant takeManaged(PhDotNetValue value) {
+  PhVariant result = phFromDotNetValue(value);
+  auto *bridge = phDotNetBridge();
+  if (!bridge)
+    return result;
+  if (value.type == PhDotNetValue_String && value.text)
+    bridge->freeString(const_cast<char *>(value.text));
+  if (value.type == PhDotNetValue_Object && value.typeName)
+    bridge->freeString(const_cast<char *>(value.typeName));
+  return result;
 }
 
 // Editor hints, in whatever shape the attribute wrote them. Not checked
@@ -301,6 +316,7 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     if (!declared.isValid() || declared.moduleId.empty())
       continue;
 
+    const int64_t defaults = entry.value("defaults", int64_t{0});
     for (const auto &member :
          entry.value("properties", nlohmann::json::array())) {
       PhScriptProperty property;
@@ -308,7 +324,14 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
       property.type = resolveMemberType(member.value("type", ""));
       if (property.name.empty() || !property.type)
         continue;
-      property.defaultValue = defaultValueOf(member["default"], property.type);
+      // A value default (a Vector2f) is a handle, not something JSON can
+      // carry, so it is read from the throwaway object the same way any member
+      // is read -- and copied, because that object is about to be dropped.
+      property.defaultValue =
+          member["default"].is_null() && defaults != 0
+              ? phCopyEngineValue(takeManaged(
+                    bridge->instanceGet(defaults, property.name.c_str())))
+              : defaultValueOf(member["default"], property.type);
       property.metadata =
           metadataOf(member.value("meta", nlohmann::json::object()));
       declared.properties.push_back(std::move(property));
@@ -322,6 +345,8 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     }
 
     _modules[declared.moduleId].push_back(std::move(declared));
+    if (defaults != 0)
+      bridge->destroyInstance(defaults);
   }
 
   _lastDiagnostic.clear();

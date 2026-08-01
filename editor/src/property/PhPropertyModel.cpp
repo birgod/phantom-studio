@@ -3314,7 +3314,12 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
       continue;
     }
 
-    pm["typeName"] = phVariantTypeName(val);
+    // The declared type when there is nothing to read one from, the same way
+    // the live path does it. Without this a property whose value did not make
+    // it into the snapshot is drawn with no editor, which reads as the row
+    // having gone missing rather than being empty.
+    pm["typeName"] =
+        val.isValid() ? phVariantTypeName(val) : phDeclaredTypeName(prop);
     pm["value"] = phVariantToQVariant(val);
 
     // Dropdown choices the runtime resolved for us (options_method). The live

@@ -13,6 +13,7 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
+#include <ranges>
 #include <scripting/PhScriptingServer.hpp>
 
 #include <algorithm>
@@ -869,4 +870,106 @@ TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
   // ...including the ones it actually declares.
   EXPECT_NE(math.find("public Vector3f(double x, double y, double z)"),
             std::string::npos);
+}
+
+// An exported engine value is a property like any other: the panel has to see
+// its type, its declared value, and be able to write it back.
+//
+// Everything downstream -- the editor field, serialization, undo, the AI tools
+// -- works from the reflected type, so getting that right is the whole job.
+TEST_F(PhantomDotNetTest, AnExportedEngineValueIsAReflectedProperty) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Math;
+using PhEngine.Scene3d;
+
+public class Placed : Component3d
+{
+    [Export] public Vector2f Offset = new Vector2f(1.0, 2.0);
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Placed.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Placed";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+
+  const auto &properties = loaded.classes.front().properties;
+  const auto offset =
+      std::ranges::find(properties, "Offset", &PhScriptProperty::name);
+  ASSERT_NE(offset, properties.end()) << "the exported value was not described";
+
+  // The engine's own type, so the panel draws the field it draws for a native
+  // PhVector2f rather than a line of text.
+  ASSERT_NE(offset->type, nullptr);
+  EXPECT_EQ(offset->type->getName(), "Vector2f");
+
+  // ...and what the class says it starts as, which JSON could not have
+  // carried: it is a handle to something the engine owns.
+  ASSERT_TRUE(offset->defaultValue.isValid());
+  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  ASSERT_NE(vector, nullptr);
+  void *value = offset->defaultValue.getObjectRef().get();
+  ASSERT_NE(value, nullptr);
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(vector->getPropertyValue(value, "x").toDouble()),
+      1.0f);
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(vector->getPropertyValue(value, "y").toDouble()),
+      2.0f);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Placed");
+}
+
+// The same exported value, read while the script is running.
+//
+// A running object answers for itself, and what it answered with was a pointer
+// into its own field -- good only for the length of the call. The panel puts
+// what it reads into a snapshot that outlives the call and crosses threads, so
+// it has to be a value, not a reference.
+TEST_F(PhantomDotNetTest, AnExportedEngineValueSurvivesLeavingTheScript) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Math;
+using PhEngine.Scene3d;
+
+public class Running : Component3d
+{
+    [Export] public Vector2f Offset = new Vector2f(3.0, 4.0);
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Running.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Running";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  auto instance = domain->instantiate("Running", nullptr);
+  ASSERT_NE(instance, nullptr);
+
+  const PhVariant read = instance->get("Offset");
+  ASSERT_TRUE(read.isValid());
+  // Owned, so it can be put somewhere and read later. A reference would have
+  // no shared holder at all, and the panel's converters key off that.
+  auto held = read.getObjectRef();
+  ASSERT_NE(held, nullptr) << "the value came back as a reference";
+
+  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  ASSERT_NE(vector, nullptr);
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(vector->getPropertyValue(held.get(), "x").toDouble()),
+      3.0f);
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(vector->getPropertyValue(held.get(), "y").toDouble()),
+      4.0f);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Running");
 }

@@ -249,10 +249,10 @@ public static unsafe class Native
     }
 
     /// <summary>
-    /// Reads a value the engine passed in, without freeing it: the argument
-    /// belongs to the native caller, which frees it and releases any ownership
-    /// when the call returns. So this borrows -- wrapping the object without
-    /// claiming it -- where <c>ToManaged</c> takes what it is given.
+    /// Reads a value the engine passed in. The string still belongs to the
+    /// native caller, which frees it when the call returns; an object's
+    /// ownership does not -- it was handed over so a script can keep the value
+    /// in a field, which outlives the call that delivered it.
     /// </summary>
     public static object? ToManagedValue(NativeValue value) => (ValueType)value.Type switch
     {
@@ -260,8 +260,9 @@ public static unsafe class Native
         ValueType.Int => value.Integer,
         ValueType.Double => value.Number,
         ValueType.String => Marshal.PtrToStringUTF8(value.Text),
-        ValueType.Object => Wrappers.Borrow(value.Object,
-                                            Marshal.PtrToStringUTF8(value.TypeName)),
+        ValueType.Object => Wrappers.Wrap(value.Object,
+                                          Marshal.PtrToStringUTF8(value.TypeName),
+                                          value.Owner),
         _ => null,
     };
 

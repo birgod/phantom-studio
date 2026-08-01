@@ -9,18 +9,39 @@ namespace {
 // A value the managed side produced: read it, then give the string back to the
 // allocator that made it.
 PhVariant takeManaged(PhDotNetValue value) {
-  PhVariant result = phFromDotNetValue(value);
-  if (value.type == PhDotNetValue_String && value.text) {
-    if (auto *bridge = phDotNetBridge())
-      bridge->freeString(const_cast<char *>(value.text));
-  }
+  // Copied, not referenced. What comes back for an engine value is a pointer
+  // into an object the script owns: it is only good for as long as the script
+  // keeps that value, and the engine puts what it reads into snapshots that
+  // outlive the call and cross threads. A borrowed pointer there is a dangling
+  // one waiting to happen -- and, being a reference rather than a value, it
+  // also arrives as a shape the property panel has no editor for.
+  PhVariant result = phCopyEngineValue(phFromDotNetValue(value));
+  auto *bridge = phDotNetBridge();
+  if (!bridge)
+    return result;
+  if (value.type == PhDotNetValue_String && value.text)
+    bridge->freeString(const_cast<char *>(value.text));
+  // An object carries its type name across too, and that string was allocated
+  // by the same allocator as any other.
+  if (value.type == PhDotNetValue_Object && value.typeName)
+    bridge->freeString(const_cast<char *>(value.typeName));
   return result;
 }
 
-// A value this side produced, freed once the call has been made.
+// A value this side produced, freed once the call has been made. The object's
+// ownership is not released here: it was handed to the managed side, which
+// holds it for as long as the script keeps the value.
 void releaseNative(const PhDotNetValue &value) {
   if (value.type == PhDotNetValue_String)
     phFreeDotNetString(value.text);
+  if (value.type == PhDotNetValue_Object)
+    phFreeDotNetString(value.typeName);
+}
+
+// What crosses to a script: a copy of any reflected value, so the script's own
+// is not the engine's. See phCopyEngineValue.
+PhDotNetValue toManaged(const PhVariant &value) {
+  return phToDotNetValue(phCopyEngineValue(value));
 }
 
 } // namespace
@@ -52,7 +73,7 @@ bool PhCSharpInstance::set(std::string_view name, const PhVariant &value) {
   if (!bridge || !_handle)
     return false;
 
-  const PhDotNetValue converted = phToDotNetValue(value);
+  const PhDotNetValue converted = toManaged(value);
   const bool ok =
       bridge->instanceSet(_handle, std::string(name).c_str(), converted);
   releaseNative(converted);
@@ -68,7 +89,7 @@ PhVariant PhCSharpInstance::call(std::string_view name,
   std::vector<PhDotNetValue> converted;
   converted.reserve(args.size());
   for (const PhVariant &arg : args)
-    converted.push_back(phToDotNetValue(arg));
+    converted.push_back(toManaged(arg));
 
   PhDotNetValue result =
       bridge->instanceCall(_handle, std::string(name).c_str(), converted.data(),

@@ -107,6 +107,15 @@ PhDotNetValue phToDotNetValue(const PhVariant &value);
 PhVariant phFromDotNetValue(const PhDotNetValue &value);
 void phFreeDotNetString(const char *text);
 
+// An independent copy of a reflected value (a Vector2f), property by property.
+// PhObjects and plain values are returned as they are: the first is owned by
+// the scene and must not be duplicated, the second is already a value.
+//
+// This is what keeps a script's own copy of an exported value separate from the
+// authored one. Sharing them would make playing a scene destructive: the script
+// writing to its field would be writing to what the panel saved.
+PhVariant phCopyEngineValue(const PhVariant &value);
+
 // Show whatever a script printed without finishing the line. A call returning
 // is the end of what it had to say, so a trailing Console.Write is not left
 // waiting for a newline that may never come.
