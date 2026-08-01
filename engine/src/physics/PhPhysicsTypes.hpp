@@ -423,6 +423,7 @@ struct PH_API PhPhysicsDeformableDesc {
   float contactMargin = 0.0f;
   float contactGap = 0.0f;
   bool internalCollision = false;
+  bool passiveContact = false;
   PhPhysicsDeformableSelfCollision selfCollision =
       PhPhysicsDeformableSelfCollision::Automatic;
 

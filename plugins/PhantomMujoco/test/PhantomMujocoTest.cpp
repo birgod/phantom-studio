@@ -423,7 +423,8 @@ std::string writeRadialSoftBoxTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
-std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source) {
+std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source,
+                                         bool passiveContact = false) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
   <worldbody>
@@ -431,7 +432,7 @@ std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source) {
   </worldbody>
 </mujoco>
 )MJCF");
-  return source.write("full_flex_sphere.xml", R"MJCF(
+  std::string xml = R"MJCF(
 <mujoco model="Full-flex sphere">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
@@ -451,7 +452,17 @@ std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source) {
     </flexcomp>
   </worldbody>
 </mujoco>
-)MJCF");
+)MJCF";
+  if (passiveContact) {
+    const std::string contact =
+        "<contact selfcollide=\"none\" internal=\"false\"/>";
+    const size_t position = xml.find(contact);
+    if (position != std::string::npos)
+      xml.replace(position, contact.size(),
+                  "<contact selfcollide=\"none\" internal=\"false\" "
+                  "passive=\"true\"/>");
+  }
+  return source.write("full_flex_sphere.xml", xml);
 }
 
 std::string writeFlagTestScene(const TempMjcfDirectory &source) {
@@ -5171,6 +5182,105 @@ TEST(PhantomMujocoImportTest, RadialSoftBoxFallsStablyAcrossBackends) {
       EXPECT_GT(settledExtent[axis], 0.7f * initialExtent[axis]);
       EXPECT_LT(settledExtent[axis], 1.6f * initialExtent[axis]);
     }
+  };
+
+  PhMujocoProvider mujoco;
+  PhJoltProvider jolt;
+  PhBulletProvider bullet;
+  simulate(mujoco);
+  simulate(jolt);
+  simulate(bullet);
+}
+
+TEST(PhantomMujocoImportTest,
+     ImportsPassiveFullFlexSphereContactAcrossBackends) {
+  TempMjcfDirectory source;
+  const std::string path = writeFullFlexSphereTestScene(source, true);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_passive[0], 1);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *sphereNode = findDescendant(root, "slow");
+  ASSERT_NE(sphereNode, nullptr);
+  auto *deformable = sphereNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  EXPECT_TRUE(deformable->getPassiveContact());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_TRUE(snapshot.deformables[0].passiveContact);
+
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    const auto *initialSphere =
+        findDeformable(initial, snapshot.deformables[0].deformableId);
+    ASSERT_NE(initialSphere, nullptr);
+    const DeformableBounds initialBounds = deformableBounds(*initialSphere);
+    const PhVector3f initialExtent =
+        initialBounds.maximum - initialBounds.minimum;
+
+    PhPhysicsWriteBack sample;
+    float maximumDownhillTravel = 0.0f;
+    float maximumLateralTravel = 0.0f;
+    float maximumPostStopTravel = 0.0f;
+    bool reachedStop = false;
+    PhVector3f stopCenter = initialBounds.center;
+    for (int frame = 0; frame < 720; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 120.0);
+      sample = {};
+      physics->writeBack(sample);
+      const auto *current =
+          findDeformable(sample, snapshot.deformables[0].deformableId);
+      ASSERT_NE(current, nullptr);
+      const DeformableBounds currentBounds = deformableBounds(*current);
+      const float downhillTravel =
+          currentBounds.center.x() - initialBounds.center.x();
+      maximumDownhillTravel = std::max(maximumDownhillTravel, downhillTravel);
+      maximumLateralTravel =
+          std::max(maximumLateralTravel, std::abs(currentBounds.center.z() -
+                                                  initialBounds.center.z()));
+      if (!reachedStop && downhillTravel > 0.8f) {
+        reachedStop = true;
+        stopCenter = currentBounds.center;
+      } else if (reachedStop) {
+        const PhVector2f postStopTravel{
+            currentBounds.center.x() - stopCenter.x(),
+            currentBounds.center.z() - stopCenter.z()};
+        maximumPostStopTravel =
+            std::max(maximumPostStopTravel, postStopTravel.norm());
+      }
+    }
+    const auto *moved =
+        findDeformable(sample, snapshot.deformables[0].deformableId);
+    ASSERT_NE(moved, nullptr);
+    const DeformableBounds bounds = deformableBounds(*moved);
+    const PhVector3f extentRatio =
+        (bounds.maximum - bounds.minimum).cwiseQuotient(initialExtent);
+    EXPECT_LT(bounds.center.y(), initialBounds.center.y() - 0.2f);
+    EXPECT_GT(bounds.center.x(), initialBounds.center.x() + 0.05f);
+    EXPECT_TRUE(reachedStop);
+    EXPECT_LT(maximumDownhillTravel, 1.5f);
+    EXPECT_LT(maximumLateralTravel, 0.3f);
+    EXPECT_LT(maximumPostStopTravel, 0.6f);
+    EXPECT_GT(extentRatio.minCoeff(), 0.75f);
+    EXPECT_LT(extentRatio.maxCoeff(), 1.25f);
+    for (const auto &vertex : moved->worldVertices)
+      EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                  std::isfinite(vertex.z()));
   };
 
   PhMujocoProvider mujoco;

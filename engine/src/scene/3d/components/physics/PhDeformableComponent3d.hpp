@@ -62,6 +62,8 @@ public:
   void setContactGap(float gap);
   bool getInternalCollision() const;
   void setInternalCollision(bool enabled);
+  bool getPassiveContact() const;
+  void setPassiveContact(bool enabled);
   PhPhysicsDeformableSelfCollision getSelfCollision() const;
   void setSelfCollision(PhPhysicsDeformableSelfCollision mode);
 

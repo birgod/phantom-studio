@@ -127,8 +127,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
-           << deformable.internalCollision << ':'
-           << static_cast<int>(deformable.selfCollision) << ':'
+           << deformable.internalCollision << ':' << deformable.passiveContact
+           << ':' << static_cast<int>(deformable.selfCollision) << ':'
            << static_cast<int>(deformable.equality) << ':'
            << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
            << deformable.young << ':' << deformable.poisson << ':'
@@ -868,6 +868,7 @@ struct PhMujocoWorld::Impl {
       xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
           << deformable.contactGap << "\" internal=\""
           << (deformable.internalCollision ? "true" : "false")
+          << "\" passive=\"" << (deformable.passiveContact ? "true" : "false")
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n"
           << indent << "  <edge equality=\""

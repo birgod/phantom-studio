@@ -106,6 +106,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(int, ContactDimensions, contactDimensions)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactMargin, contactMargin)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactGap, contactGap)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, InternalCollision, internalCollision)
+PH_DEFORMABLE_VALUE_ACCESSORS(bool, PassiveContact, passiveContact)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSelfCollision, SelfCollision,
                               selfCollision)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableEquality, Equality, equality)
@@ -601,6 +602,8 @@ PH_REGISTRATION {
       .property("internalCollision",
                 &PhDeformableComponent3d::getInternalCollision,
                 &PhDeformableComponent3d::setInternalCollision)
+      .property("passiveContact", &PhDeformableComponent3d::getPassiveContact,
+                &PhDeformableComponent3d::setPassiveContact)
       .property("selfCollision", &PhDeformableComponent3d::getSelfCollision,
                 &PhDeformableComponent3d::setSelfCollision)
       .property("equality", &PhDeformableComponent3d::getEquality,

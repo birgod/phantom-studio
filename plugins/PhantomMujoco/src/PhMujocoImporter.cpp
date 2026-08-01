@@ -1870,6 +1870,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setContactMargin(static_cast<float>(model->flex_margin[f]));
     deformable->setContactGap(static_cast<float>(model->flex_gap[f]));
     deformable->setInternalCollision(model->flex_internal[f] != 0);
+    deformable->setPassiveContact(model->flex_passive[f] != 0);
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));
     deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));
