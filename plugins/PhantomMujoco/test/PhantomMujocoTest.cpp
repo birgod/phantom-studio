@@ -500,6 +500,45 @@ std::string writeRadialFlexSphereTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string
+writeTrilinearFlexSpheresTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("trilinear_flex_spheres.xml", R"MJCF(
+<mujoco model="Trilinear flex spheres">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" timestep="1e-3"
+          integrator="implicitfast"/>
+  <size memory="10M"/>
+  <visual>
+    <map stiffness="100"/>
+    <rgba bv="0 0 0 0" bvactive="0 0 0 0"/>
+  </visual>
+  <worldbody>
+    <geom type="box" pos="1.5 0 .25" size=".5 2 .25"/>
+    <geom type="box" pos="0 0 .25" size="2 2 .05" euler="0 15 0"/>
+    <flexcomp type="ellipsoid" count="8 8 8" spacing=".07 .07 .07"
+              pos="-.5 -.5 1" dim="3" radius=".001"
+              rgba="0 .7 .7 1" mass="5" name="soft" dof="trilinear">
+      <elasticity young="1e3" poisson=".49" damping=".1"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+    <flexcomp type="ellipsoid" count="8 8 8" spacing=".07 .07 .07"
+              pos="-.5 .5 1" dim="3" radius=".001"
+              rgba="0 .7 .7 1" mass="5" name="rubber" dof="trilinear">
+      <elasticity young="1e4" poisson=".4" damping="3e-3"/>
+      <contact selfcollide="none" internal="false" solref="-5000 -10"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeFlagTestScene(const TempMjcfDirectory &source) {
   return source.write("flag.xml", R"MJCF(
 <mujoco model="Flag">
@@ -5406,6 +5445,172 @@ TEST(PhantomMujocoImportTest,
     EXPECT_GT(minimumExtentRatio, 0.75f);
     EXPECT_LT(maximumExtentRatio, 1.25f);
     EXPECT_LT(maximumEdgeStrain, 0.3f);
+  };
+
+  PhMujocoProvider mujoco;
+  PhJoltProvider jolt;
+  PhBulletProvider bullet;
+  simulate(mujoco);
+  simulate(jolt);
+  simulate(bullet);
+}
+
+TEST(PhantomMujocoImportTest,
+     TrilinearFlexSpheresRetainDistinctElasticityAndRollAcrossBackends) {
+  TempMjcfDirectory source;
+  const std::string path = writeTrilinearFlexSpheresTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 2);
+  EXPECT_EQ(native->flex_interp[0], 1);
+  EXPECT_EQ(native->flex_interp[1], 1);
+  EXPECT_FLOAT_EQ(native->flex_solref[mjNREF], -5000.0);
+  EXPECT_FLOAT_EQ(native->flex_solref[mjNREF + 1], -10.0);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *softNode = findDescendant(root, "soft");
+  auto *rubberNode = findDescendant(root, "rubber");
+  ASSERT_NE(softNode, nullptr);
+  ASSERT_NE(rubberNode, nullptr);
+  auto *soft = softNode->getComponent<PhDeformableComponent3d>();
+  auto *rubber = rubberNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(soft, nullptr);
+  ASSERT_NE(rubber, nullptr);
+  EXPECT_EQ(soft->getDof(), PhPhysicsDeformableDof::Trilinear);
+  EXPECT_EQ(rubber->getDof(), PhPhysicsDeformableDof::Trilinear);
+  EXPECT_FLOAT_EQ(soft->getYoung(), 1000.0f);
+  EXPECT_FLOAT_EQ(soft->getPoisson(), 0.49f);
+  EXPECT_FLOAT_EQ(soft->getElasticDamping(), 0.1f);
+  EXPECT_FLOAT_EQ(rubber->getYoung(), 10000.0f);
+  EXPECT_FLOAT_EQ(rubber->getPoisson(), 0.4f);
+  EXPECT_FLOAT_EQ(rubber->getElasticDamping(), 0.003f);
+  EXPECT_EQ(rubber->getContactSolref(),
+            (std::array<float, 2>{-5000.0f, -10.0f}));
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 2u);
+  const auto findDesc = [&](const std::string &id) {
+    return std::ranges::find_if(snapshot.deformables, [&](const auto &value) {
+      return value.deformableId == id;
+    });
+  };
+  const auto softDesc = findDesc(soft->getId());
+  const auto rubberDesc = findDesc(rubber->getId());
+  ASSERT_NE(softDesc, snapshot.deformables.end());
+  ASSERT_NE(rubberDesc, snapshot.deformables.end());
+  EXPECT_EQ(rubberDesc->contactSolref, rubber->getContactSolref());
+  const std::array<const PhPhysicsDeformableDesc *, 2> descriptions{
+      &*softDesc, &*rubberDesc};
+  std::array<std::vector<std::pair<uint32_t, uint32_t>>, 2> surfaceEdges;
+  for (size_t index = 0; index < descriptions.size(); ++index) {
+    std::set<std::pair<uint32_t, uint32_t>> uniqueEdges;
+    const auto surface =
+        phPhysicsDeformableSurfaceTriangles(*descriptions[index]);
+    for (size_t triangle = 0; triangle < surface.size(); triangle += 3)
+      for (size_t edge = 0; edge < 3; ++edge) {
+        const uint32_t a = surface[triangle + edge];
+        const uint32_t b = surface[triangle + (edge + 1) % 3];
+        uniqueEdges.emplace(std::min(a, b), std::max(a, b));
+      }
+    surfaceEdges[index].assign(uniqueEdges.begin(), uniqueEdges.end());
+    ASSERT_FALSE(surfaceEdges[index].empty());
+  }
+
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    std::array<DeformableBounds, 2> initialBounds{};
+    std::array<std::vector<float>, 2> restEdgeLengths;
+    std::array<std::vector<float>, 2> previousEdgeLengths;
+    for (size_t index = 0; index < descriptions.size(); ++index) {
+      const auto *state =
+          findDeformable(initial, descriptions[index]->deformableId);
+      ASSERT_NE(state, nullptr);
+      initialBounds[index] = deformableBounds(*state);
+      restEdgeLengths[index].reserve(surfaceEdges[index].size());
+      for (const auto &[a, b] : surfaceEdges[index])
+        restEdgeLengths[index].push_back(
+            (state->worldVertices[a] - state->worldVertices[b]).norm());
+      previousEdgeLengths[index] = restEdgeLengths[index];
+    }
+
+    std::array<float, 2> lowestCenter{initialBounds[0].center.y(),
+                                      initialBounds[1].center.y()};
+    std::array<float, 2> maximumDownhillTravel{};
+    std::array<float, 2> maximumLateralTravel{};
+    std::array<float, 2> minimumExtentRatio{1.0f, 1.0f};
+    std::array<float, 2> maximumExtentRatio{1.0f, 1.0f};
+    std::array<float, 2> maximumSurfaceEdgeStrain{};
+    std::array<float, 2> maximumLateEdgeStep{};
+    for (int frame = 0; frame < 720; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 120.0);
+      PhPhysicsWriteBack sample;
+      physics->writeBack(sample);
+      for (size_t index = 0; index < descriptions.size(); ++index) {
+        const auto *current =
+            findDeformable(sample, descriptions[index]->deformableId);
+        ASSERT_NE(current, nullptr);
+        const DeformableBounds bounds = deformableBounds(*current);
+        lowestCenter[index] = std::min(lowestCenter[index], bounds.center.y());
+        maximumDownhillTravel[index] =
+            std::max(maximumDownhillTravel[index],
+                     bounds.center.x() - initialBounds[index].center.x());
+        maximumLateralTravel[index] = std::max(
+            maximumLateralTravel[index],
+            std::abs(bounds.center.z() - initialBounds[index].center.z()));
+        const PhVector3f initialExtent =
+            initialBounds[index].maximum - initialBounds[index].minimum;
+        const PhVector3f extentRatio =
+            (bounds.maximum - bounds.minimum).cwiseQuotient(initialExtent);
+        minimumExtentRatio[index] =
+            std::min(minimumExtentRatio[index], extentRatio.minCoeff());
+        maximumExtentRatio[index] =
+            std::max(maximumExtentRatio[index], extentRatio.maxCoeff());
+        for (size_t edge = 0; edge < surfaceEdges[index].size(); ++edge) {
+          const auto [a, b] = surfaceEdges[index][edge];
+          const float length =
+              (current->worldVertices[a] - current->worldVertices[b]).norm();
+          maximumSurfaceEdgeStrain[index] =
+              std::max(maximumSurfaceEdgeStrain[index],
+                       std::abs(length / restEdgeLengths[index][edge] - 1.0f));
+          if (frame >= 360)
+            maximumLateEdgeStep[index] =
+                std::max(maximumLateEdgeStep[index],
+                         std::abs(length - previousEdgeLengths[index][edge]) /
+                             restEdgeLengths[index][edge]);
+          previousEdgeLengths[index][edge] = length;
+        }
+        for (const auto &vertex : current->worldVertices)
+          EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                      std::isfinite(vertex.z()));
+      }
+    }
+
+    for (size_t index = 0; index < descriptions.size(); ++index) {
+      SCOPED_TRACE(index == 0 ? "soft" : "rubber");
+      EXPECT_LT(lowestCenter[index], initialBounds[index].center.y() - 0.25f);
+      EXPECT_GT(maximumDownhillTravel[index], 0.1f);
+      EXPECT_LT(maximumDownhillTravel[index], 1.7f);
+      EXPECT_LT(maximumLateralTravel[index], 0.35f);
+      EXPECT_GT(minimumExtentRatio[index], 0.5f);
+      EXPECT_LT(maximumExtentRatio[index], 1.6f);
+      EXPECT_LT(maximumSurfaceEdgeStrain[index], 0.6f);
+      if (provider.name() == "Jolt" && index == 1)
+        EXPECT_LT(maximumLateEdgeStep[index], 0.01f);
+    }
+    EXPECT_LT(minimumExtentRatio[0], minimumExtentRatio[1] - 0.005f)
+        << "soft and rubber lost their authored stiffness difference";
   };
 
   PhMujocoProvider mujoco;

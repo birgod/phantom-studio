@@ -535,9 +535,17 @@ struct PhJoltWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
+      // Coarse stiff interpolation can oscillate locally even when its center
+      // follows the correct trajectory. A weak coherent recovery removes that
+      // non-rigid mode without increasing dense-mesh solver cost.
+      const bool stiffInterpolatedVolume =
+          deformable.dimension == 3 &&
+          deformable.dof == PhPhysicsDeformableDof::Trilinear &&
+          deformable.vertices.size() < 1024 && deformable.young >= 5000.0f;
       const bool shapeMatchedVolume =
           deformable.dimension == 3 &&
           (deformable.dof == PhPhysicsDeformableDof::Radial ||
+           stiffInterpolatedVolume ||
            (deformable.vertices.size() >= 256 &&
             deformable.equality != PhPhysicsDeformableEquality::None));
       const bool directShapeMatchedVolume =
@@ -894,12 +902,13 @@ struct PhJoltWorld::Impl {
       // matching.
       settings.mGravityFactor = deformable.dof == PhPhysicsDeformableDof::Radial
                                     ? 2.0f
-                                    : (shapeMatchedVolume ? 4.5f : 1.0f);
+                                : directShapeMatchedVolume ? 4.5f
+                                                           : 1.0f;
       if (deformable.dimension == 3)
         settings.mMaxLinearVelocity = 20.0f;
       // Highly connected equality constraints can report a near-zero point
       // velocity while the volume is still falling.
-      settings.mAllowSleeping = !shapeMatchedVolume;
+      settings.mAllowSleeping = !directShapeMatchedVolume;
 
       const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
           settings, JPH::EActivation::Activate);
@@ -961,6 +970,13 @@ struct PhJoltWorld::Impl {
         for (const JPH::Vec3 &vertex : restVertices)
           restRadius = std::max(restRadius, (vertex - restCenter).Length());
       }
+      float shapeMatchingStrength = 0.0f;
+      if (deformable.dof == PhPhysicsDeformableDof::Radial)
+        shapeMatchingStrength = 0.6f;
+      else if (stiffInterpolatedVolume)
+        shapeMatchingStrength = 0.2f;
+      else if (shapeMatchedVolume)
+        shapeMatchingStrength = 0.9f;
       deformablesById[deformable.deformableId] = {
           deformable.deformableId,
           deformable.nodeId,
@@ -975,9 +991,7 @@ struct PhJoltWorld::Impl {
           deformable.dimension == 1 ? deformable.elements : surfaceElements,
           std::move(closedLoop),
           std::move(pins),
-          deformable.dof == PhPhysicsDeformableDof::Radial
-              ? 0.6f
-              : (shapeMatchedVolume ? 0.9f : 0.0f),
+          shapeMatchingStrength,
           directShapeMatchedVolume,
           std::move(restVertices),
           restRadius};
