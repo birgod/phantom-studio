@@ -268,6 +268,32 @@ authoredFlexSettings(const std::string &path) {
   return result;
 }
 
+bool hasAuthoredKeyframe(const std::filesystem::path &path,
+                         std::unordered_set<std::string> &visited) {
+  std::error_code ec;
+  const auto canonical = std::filesystem::weakly_canonical(path, ec);
+  const std::string key = (ec ? path : canonical).string();
+  if (!visited.insert(key).second)
+    return false;
+  pugi::xml_document document;
+  if (!document.load_file(path.string().c_str()))
+    return false;
+  if (document.select_node("//keyframe/key"))
+    return true;
+  for (const auto &entry : document.select_nodes("//include")) {
+    const std::string file = entry.node().attribute("file").as_string();
+    if (!file.empty() &&
+        hasAuthoredKeyframe(path.parent_path() / file, visited))
+      return true;
+  }
+  return false;
+}
+
+bool hasAuthoredKeyframe(const std::string &path) {
+  std::unordered_set<std::string> visited;
+  return hasAuthoredKeyframe(std::filesystem::path(path), visited);
+}
+
 // MuJoCo is Z-up, Phantom Y-up. The change of basis is applied to every value
 // as it is read, rather than rotating the tree at its root: a root rotation
 // leaves each node's own transform in MuJoCo's frame, where a body's position
@@ -632,6 +658,8 @@ std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
 }
 
 // Flat colour from the geom's material, or its own rgba when it has none.
+int materialAlbedoTexId(const mjModel *m, int matId);
+
 std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
                                                           int geomIndex) {
   const int matId = m->geom_matid[geomIndex];
@@ -639,9 +667,23 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
-  if (matId >= 0)
-    material->setUvScale(
-        {m->mat_texrepeat[2 * matId], m->mat_texrepeat[2 * matId + 1]});
+  if (matId >= 0) {
+    PhVector2f uvScale{m->mat_texrepeat[2 * matId],
+                       m->mat_texrepeat[2 * matId + 1]};
+    const int textureId = materialAlbedoTexId(m, matId);
+    if (textureId >= 0 && m->tex_type[textureId] == mjTEXTURE_2D &&
+        m->mat_texuniform[matId] && m->geom_type[geomIndex] == mjGEOM_PLANE) {
+      const float halfWidth = m->geom_size[3 * geomIndex] > 0.0
+                                  ? m->geom_size[3 * geomIndex]
+                                  : 25.0f;
+      const float halfDepth = m->geom_size[3 * geomIndex + 1] > 0.0
+                                  ? m->geom_size[3 * geomIndex + 1]
+                                  : 25.0f;
+      uvScale.x() *= 2.0f * halfWidth;
+      uvScale.y() *= 2.0f * halfDepth;
+    }
+    material->setUvScale(uvScale);
+  }
   // A geom rgba with alpha below one (MJCF's translucent walls) blends: mark
   // the material transparent so it renders in the alpha pass rather than
   // opaque.
@@ -663,6 +705,9 @@ std::shared_ptr<PhPbrMaterial3dResource> makeFlexMaterial(const mjModel *m,
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
   material->setDoubleSided(false);
+  if (matId >= 0)
+    material->setUvScale(
+        {m->mat_texrepeat[2 * matId], m->mat_texrepeat[2 * matId + 1]});
   if (rgba[3] < 1.0f)
     material->setTransparent(true);
   return material;
@@ -996,10 +1041,10 @@ PhNode3d *importMujocoScene(const std::string &path,
     mj_deleteModel(model);
     return nullptr;
   }
-  // A model's first <key> is its intended starting pose (a robot's home
-  // position, say); without it the scene is built at qpos0, which for an
-  // articulated model is often a self-intersecting sprawl.
-  if (model->nkey > 0)
+  // A directly authored first <key> is the model's intended starting pose.
+  // Keyframes private to an attached model are also present in the compiled
+  // model, but selecting one would replace the attachment frame's pose.
+  if (model->nkey > 0 && hasAuthoredKeyframe(path))
     mj_resetDataKeyframe(model, data, 0);
   mj_forward(model, data);
   const auto sourceFlexSettings = authoredFlexSettings(path);

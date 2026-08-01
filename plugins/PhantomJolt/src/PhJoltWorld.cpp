@@ -307,6 +307,11 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
 } // namespace
 
 struct PhJoltWorld::Impl {
+  struct SphereColliderRecord {
+    JPH::Vec3 localPosition = JPH::Vec3::sZero();
+    float radius = 0.0f;
+  };
+
   struct CylinderColliderRecord {
     JPH::Vec3 localPosition = JPH::Vec3::sZero();
     JPH::Quat localRotation = JPH::Quat::sIdentity();
@@ -334,8 +339,10 @@ struct PhJoltWorld::Impl {
     float directStaticUpSupportAlignment = 0.0f;
     bool thin = false;
     bool sleepEnabled = true;
+    std::vector<SphereColliderRecord> sphereColliders;
     std::vector<CylinderColliderRecord> cylinderColliders;
     std::vector<BoxColliderRecord> boxColliders;
+    JPH::RMat44 previousWorldTransform = JPH::RMat44::sIdentity();
     JPH::BodyID joltId;
   };
 
@@ -362,6 +369,7 @@ struct PhJoltWorld::Impl {
     JPH::BodyID joltId;
     int dimension = 0;
     bool strainEquality = false;
+    bool stiffPinnedSurface = false;
     float collisionRadius = 0.0f;
     float restLength = 0.0f;
     float contactFriction = 0.0f;
@@ -540,6 +548,165 @@ struct PhJoltWorld::Impl {
            elasticity == PhPhysicsDeformableElastic2d::Both;
   }
 
+  static bool
+  closestTriangleBarycentric(JPH::Vec3Arg point,
+                             const std::array<JPH::Vec3, 3> &vertices,
+                             JPH::Vec3 &weights) {
+    const JPH::Vec3 ab = vertices[1] - vertices[0];
+    const JPH::Vec3 ac = vertices[2] - vertices[0];
+    if (ab.Cross(ac).LengthSq() <= 1.0e-12f)
+      return false;
+
+    const JPH::Vec3 ap = point - vertices[0];
+    const float d1 = ab.Dot(ap);
+    const float d2 = ac.Dot(ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) {
+      weights = {1.0f, 0.0f, 0.0f};
+      return true;
+    }
+
+    const JPH::Vec3 bp = point - vertices[1];
+    const float d3 = ab.Dot(bp);
+    const float d4 = ac.Dot(bp);
+    if (d3 >= 0.0f && d4 <= d3) {
+      weights = {0.0f, 1.0f, 0.0f};
+      return true;
+    }
+
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+      const float value = d1 / (d1 - d3);
+      weights = {1.0f - value, value, 0.0f};
+      return true;
+    }
+
+    const JPH::Vec3 cp = point - vertices[2];
+    const float d5 = ab.Dot(cp);
+    const float d6 = ac.Dot(cp);
+    if (d6 >= 0.0f && d5 <= d6) {
+      weights = {0.0f, 0.0f, 1.0f};
+      return true;
+    }
+
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+      const float value = d2 / (d2 - d6);
+      weights = {1.0f - value, 0.0f, value};
+      return true;
+    }
+
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) {
+      const float value = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+      weights = {0.0f, 1.0f - value, value};
+      return true;
+    }
+
+    const float inverse = 1.0f / (va + vb + vc);
+    const float second = vb * inverse;
+    const float third = vc * inverse;
+    weights = {1.0f - second - third, second, third};
+    return true;
+  }
+
+  static std::pair<float, float> closestSegmentParameters(JPH::Vec3Arg a0,
+                                                          JPH::Vec3Arg a1,
+                                                          JPH::Vec3Arg b0,
+                                                          JPH::Vec3Arg b1) {
+    const JPH::Vec3 a = a1 - a0;
+    const JPH::Vec3 b = b1 - b0;
+    const JPH::Vec3 offset = a0 - b0;
+    const float aa = a.Dot(a);
+    const float bb = b.Dot(b);
+    const float ab = a.Dot(b);
+    const float ao = a.Dot(offset);
+    const float bo = b.Dot(offset);
+    float first = 0.0f;
+    float second = 0.0f;
+    if (aa <= 1.0e-12f) {
+      second = bb > 1.0e-12f ? std::clamp(bo / bb, 0.0f, 1.0f) : 0.0f;
+    } else if (bb <= 1.0e-12f) {
+      first = std::clamp(-ao / aa, 0.0f, 1.0f);
+    } else {
+      const float denominator = aa * bb - ab * ab;
+      if (std::abs(denominator) > 1.0e-12f)
+        first = std::clamp((ab * bo - ao * bb) / denominator, 0.0f, 1.0f);
+      second = (ab * first + bo) / bb;
+      if (second < 0.0f) {
+        second = 0.0f;
+        first = std::clamp(-ao / aa, 0.0f, 1.0f);
+      } else if (second > 1.0f) {
+        second = 1.0f;
+        first = std::clamp((ab - ao) / aa, 0.0f, 1.0f);
+      }
+    }
+    return {first, second};
+  }
+
+  static bool closestSegmentTriangle(JPH::Vec3Arg segmentStart,
+                                     JPH::Vec3Arg segmentEnd,
+                                     const std::array<JPH::Vec3, 3> &vertices,
+                                     float &segmentFraction, JPH::Vec3 &weights,
+                                     JPH::Vec3 &segmentPoint,
+                                     JPH::Vec3 &trianglePoint) {
+    float bestDistanceSq = FLT_MAX;
+    const auto consider = [&](float fraction, JPH::Vec3Arg candidateWeights) {
+      const JPH::Vec3 candidateSegment =
+          segmentStart + fraction * (segmentEnd - segmentStart);
+      const JPH::Vec3 candidateTriangle =
+          vertices[0] * candidateWeights.GetX() +
+          vertices[1] * candidateWeights.GetY() +
+          vertices[2] * candidateWeights.GetZ();
+      const float distanceSq =
+          (candidateSegment - candidateTriangle).LengthSq();
+      if (distanceSq >= bestDistanceSq)
+        return;
+      bestDistanceSq = distanceSq;
+      segmentFraction = fraction;
+      weights = candidateWeights;
+      segmentPoint = candidateSegment;
+      trianglePoint = candidateTriangle;
+    };
+
+    for (int endpoint = 0; endpoint < 2; ++endpoint) {
+      const JPH::Vec3 point = endpoint == 0 ? segmentStart : segmentEnd;
+      JPH::Vec3 candidateWeights;
+      if (closestTriangleBarycentric(point, vertices, candidateWeights))
+        consider(static_cast<float>(endpoint), candidateWeights);
+    }
+    for (int edge = 0; edge < 3; ++edge) {
+      const int next = (edge + 1) % 3;
+      const auto [capsuleFraction, edgeFraction] = closestSegmentParameters(
+          segmentStart, segmentEnd, vertices[edge], vertices[next]);
+      JPH::Vec3 candidateWeights = JPH::Vec3::sZero();
+      candidateWeights.SetComponent(edge, 1.0f - edgeFraction);
+      candidateWeights.SetComponent(next, edgeFraction);
+      consider(capsuleFraction, candidateWeights);
+    }
+
+    const JPH::Vec3 triangleNormal =
+        (vertices[1] - vertices[0]).Cross(vertices[2] - vertices[0]);
+    const JPH::Vec3 segment = segmentEnd - segmentStart;
+    const float denominator = triangleNormal.Dot(segment);
+    if (triangleNormal.LengthSq() > 1.0e-12f &&
+        std::abs(denominator) > 1.0e-12f) {
+      const float fraction =
+          triangleNormal.Dot(vertices[0] - segmentStart) / denominator;
+      if (fraction >= 0.0f && fraction <= 1.0f) {
+        const JPH::Vec3 point = segmentStart + fraction * segment;
+        JPH::Vec3 candidateWeights;
+        if (closestTriangleBarycentric(point, vertices, candidateWeights)) {
+          const JPH::Vec3 closest = vertices[0] * candidateWeights.GetX() +
+                                    vertices[1] * candidateWeights.GetY() +
+                                    vertices[2] * candidateWeights.GetZ();
+          if ((point - closest).LengthSq() <= 1.0e-10f)
+            consider(fraction, candidateWeights);
+        }
+      }
+    }
+    return bestDistanceSq < FLT_MAX;
+  }
+
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
@@ -705,6 +872,9 @@ struct PhJoltWorld::Impl {
         const float thickness = deformable.dof == PhPhysicsDeformableDof::Vertex
                                     ? std::max(0.000001f, deformable.thickness)
                                     : 1.0f;
+        const bool relaxPinnedSurfaceShear =
+            deformable.equality != PhPhysicsDeformableEquality::None &&
+            deformable.fixedVertices.size() >= 4;
         float edgeCompliance = FLT_MAX;
         if (deformable.equality != PhPhysicsDeformableEquality::None) {
           edgeCompliance = deformable.edgeStiffness > 0.0f
@@ -713,7 +883,8 @@ struct PhJoltWorld::Impl {
         } else if (hasStretchElasticity(deformable.elastic2d) && young > 0.0f) {
           edgeCompliance = 1.0f / (young * thickness);
         }
-        float shearCompliance = edgeCompliance;
+        float shearCompliance =
+            relaxPinnedSurfaceShear ? FLT_MAX : edgeCompliance;
         if (deformable.equality == PhPhysicsDeformableEquality::None &&
             hasStretchElasticity(deformable.elastic2d) && young > 0.0f)
           shearCompliance = 2.0f * (1.0f + poisson) / (young * thickness);
@@ -737,9 +908,11 @@ struct PhJoltWorld::Impl {
 
         const JPH::SoftBodySharedSettings::VertexAttributes attributes(
             edgeCompliance, shearCompliance, bendCompliance);
-        // Edge equality constrains only authored mesh edges, not Jolt's
-        // additional quad shear diagonal.
-        if (deformable.equality != PhPhysicsDeformableEquality::None)
+        // A world-pinned equality surface keeps its authored grid edges but
+        // leaves triangulation-only quad diagonals free to shear.
+        if (relaxPinnedSurfaceShear)
+          shared->CreateConstraints(&attributes, 1, bendType);
+        else if (deformable.equality != PhPhysicsDeformableEquality::None)
           shared->CreateConstraints(&attributes, 1, bendType, 0.0f);
         else
           shared->CreateConstraints(&attributes, 1, bendType);
@@ -1000,6 +1173,9 @@ struct PhJoltWorld::Impl {
           bodyId,
           deformable.dimension,
           deformable.equality == PhPhysicsDeformableEquality::Strain,
+          deformable.dimension == 2 &&
+              deformable.equality != PhPhysicsDeformableEquality::None &&
+              !deformable.fixedVertices.empty(),
           collisionRadius,
           restLength,
           deformable.passiveContact ? 0.0f
@@ -1415,6 +1591,248 @@ struct PhJoltWorld::Impl {
             (retained - 1.0f) *
             (tangentVelocity + angularVelocity.cross(offset));
         vertex.mVelocity += JPH::Vec3(damping.x(), damping.y(), damping.z());
+      }
+    }
+  }
+
+  void captureSurfaceContactState() {
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (auto &[_, rigid] : bodiesById)
+      if (!rigid.sphereColliders.empty() || !rigid.cylinderColliders.empty())
+        rigid.previousWorldTransform =
+            bodyInterface.GetWorldTransform(rigid.joltId);
+  }
+
+  void resolveSurfaceRigidContacts() {
+    constexpr float correctionFraction = 0.8f;
+    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (auto &[_, deformable] : deformablesById) {
+      if (!deformable.stiffPinnedSurface || deformable.elements.size() < 3)
+        continue;
+      bodyInterface.ActivateBody(deformable.joltId);
+      JPH::BodyLockWrite softLock(bodyLock, deformable.joltId);
+      if (!softLock.Succeeded() || !softLock.GetBody().IsSoftBody())
+        continue;
+      JPH::Body &softBody = softLock.GetBody();
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          softBody.GetMotionProperties());
+      if (!motion)
+        continue;
+      auto &vertices = motion->GetVertices();
+      const JPH::RMat44 softTransform = softBody.GetCenterOfMassTransform();
+      const JPH::RMat44 inverseSoft = softTransform.Inversed();
+      const JPH::Quat softRotation = softBody.GetRotation();
+
+      struct LocalCapsule {
+        JPH::Vec3 segmentStart;
+        JPH::Vec3 segmentEnd;
+        JPH::Vec3 previousSegmentStart;
+        JPH::Vec3 previousSegmentEnd;
+        float radius = 0.0f;
+      };
+      for (auto &[__, rigid] : bodiesById) {
+        if (rigid.motion != PhPhysicsBodyMotion::Dynamic ||
+            (rigid.sphereColliders.empty() &&
+             rigid.cylinderColliders.empty()) ||
+            !objectPairFilter.ShouldCollide(
+                softBody.GetObjectLayer(),
+                bodyInterface.GetObjectLayer(rigid.joltId)))
+          continue;
+
+        const JPH::RMat44 rigidTransform =
+            bodyInterface.GetWorldTransform(rigid.joltId);
+        const JPH::Quat rigidRotation = bodyInterface.GetRotation(rigid.joltId);
+        std::vector<LocalCapsule> capsules;
+        capsules.reserve(rigid.sphereColliders.size() +
+                         rigid.cylinderColliders.size());
+        for (const auto &sphere : rigid.sphereColliders) {
+          const JPH::Vec3 center =
+              JPH::Vec3(inverseSoft * (rigidTransform * sphere.localPosition));
+          const JPH::Vec3 previousCenter =
+              JPH::Vec3(inverseSoft *
+                        (rigid.previousWorldTransform * sphere.localPosition));
+          capsules.push_back(
+              {center, center, previousCenter, previousCenter, sphere.radius});
+        }
+        for (const auto &capsule : rigid.cylinderColliders) {
+          const JPH::RVec3 centerWorld = rigidTransform * capsule.localPosition;
+          const JPH::Vec3 axisWorld =
+              (rigidRotation * capsule.localRotation) * JPH::Vec3::sAxisY();
+          const JPH::Quat previousRotation =
+              rigid.previousWorldTransform.GetRotation().GetQuaternion();
+          const JPH::RVec3 previousCenterWorld =
+              rigid.previousWorldTransform * capsule.localPosition;
+          const JPH::Vec3 previousAxisWorld =
+              (previousRotation * capsule.localRotation) * JPH::Vec3::sAxisY();
+          capsules.push_back(
+              {JPH::Vec3(inverseSoft *
+                         (centerWorld - axisWorld * capsule.halfSegment)),
+               JPH::Vec3(inverseSoft *
+                         (centerWorld + axisWorld * capsule.halfSegment)),
+               JPH::Vec3(inverseSoft *
+                         (previousCenterWorld -
+                          previousAxisWorld * capsule.halfSegment)),
+               JPH::Vec3(inverseSoft *
+                         (previousCenterWorld +
+                          previousAxisWorld * capsule.halfSegment)),
+               capsule.radius});
+        }
+
+        const float rigidInverseMass =
+            rigid.mass > 0.0f ? 1.0f / rigid.mass : 0.0f;
+        for (auto &capsule : capsules) {
+          const float contactRadius =
+              capsule.radius + deformable.collisionRadius;
+          for (size_t element = 0; element + 2 < deformable.elements.size();
+               element += 3) {
+            const std::array<uint32_t, 3> indices{
+                deformable.elements[element], deformable.elements[element + 1],
+                deformable.elements[element + 2]};
+            if (std::ranges::any_of(indices, [&](uint32_t index) {
+                  return index >= vertices.size();
+                }))
+              continue;
+            const std::array<JPH::Vec3, 3> face{vertices[indices[0]].mPosition,
+                                                vertices[indices[1]].mPosition,
+                                                vertices[indices[2]].mPosition};
+            const std::array<JPH::Vec3, 3> previousFace{
+                vertices[indices[0]].mPreviousPosition,
+                vertices[indices[1]].mPreviousPosition,
+                vertices[indices[2]].mPreviousPosition};
+            bool overlaps = true;
+            for (int coordinate = 0; coordinate < 3; ++coordinate) {
+              const float capsuleMinimum =
+                  std::min(capsule.segmentStart[coordinate],
+                           capsule.segmentEnd[coordinate]) -
+                  contactRadius;
+              const float capsuleMaximum =
+                  std::max(capsule.segmentStart[coordinate],
+                           capsule.segmentEnd[coordinate]) +
+                  contactRadius;
+              const float faceMinimum =
+                  std::min({face[0][coordinate], face[1][coordinate],
+                            face[2][coordinate]});
+              const float faceMaximum =
+                  std::max({face[0][coordinate], face[1][coordinate],
+                            face[2][coordinate]});
+              if (capsuleMaximum < faceMinimum ||
+                  capsuleMinimum > faceMaximum) {
+                overlaps = false;
+                break;
+              }
+            }
+            if (!overlaps)
+              continue;
+            float segmentFraction = 0.0f;
+            JPH::Vec3 weights;
+            JPH::Vec3 segmentPoint;
+            JPH::Vec3 facePoint;
+            if (!closestSegmentTriangle(
+                    capsule.segmentStart, capsule.segmentEnd, face,
+                    segmentFraction, weights, segmentPoint, facePoint))
+              continue;
+            const JPH::Vec3 delta = segmentPoint - facePoint;
+            const float distanceSq = delta.LengthSq();
+            if (distanceSq >= contactRadius * contactRadius)
+              continue;
+
+            JPH::Vec3 localNormal = (face[1] - face[0])
+                                        .Cross(face[2] - face[0])
+                                        .NormalizedOr(JPH::Vec3::sAxisY());
+            float previousSegmentFraction = 0.0f;
+            JPH::Vec3 previousWeights;
+            JPH::Vec3 previousSegmentPoint;
+            JPH::Vec3 previousFacePoint;
+            const bool hasPreviousClosest = closestSegmentTriangle(
+                capsule.previousSegmentStart, capsule.previousSegmentEnd,
+                previousFace, previousSegmentFraction, previousWeights,
+                previousSegmentPoint, previousFacePoint);
+            JPH::Vec3 worldNormal = softRotation * localNormal;
+            const JPH::RVec3 worldFacePoint = softTransform * facePoint;
+            const JPH::Vec3 localFaceVelocity =
+                weights.GetX() * vertices[indices[0]].mVelocity +
+                weights.GetY() * vertices[indices[1]].mVelocity +
+                weights.GetZ() * vertices[indices[2]].mVelocity;
+            const JPH::Vec3 worldFaceVelocity =
+                softRotation * localFaceVelocity;
+            const JPH::Vec3 rigidVelocity =
+                bodyInterface.GetPointVelocity(rigid.joltId, worldFacePoint);
+            const JPH::Vec3 relativeVelocity =
+                rigidVelocity - worldFaceVelocity;
+            const float normalSpeed = relativeVelocity.Dot(worldNormal);
+            const float previousSide =
+                hasPreviousClosest ? (previousSegmentPoint - previousFacePoint)
+                                         .Dot(localNormal)
+                                   : 0.0f;
+            if (previousSide < -1.0e-6f ||
+                (std::abs(previousSide) <= 1.0e-6f && normalSpeed > 0.0f)) {
+              localNormal = -localNormal;
+              worldNormal = -worldNormal;
+            }
+
+            const std::array<float, 3> barycentric{
+                weights.GetX(), weights.GetY(), weights.GetZ()};
+            float rawFaceInverseMass = 0.0f;
+            for (int vertex = 0; vertex < 3; ++vertex)
+              rawFaceInverseMass += barycentric[vertex] * barycentric[vertex] *
+                                    vertices[indices[vertex]].mInvMass;
+            const float faceInverseMass =
+                deformable.stiffPinnedSurface && rigidInverseMass > 0.0f
+                    ? std::min(rawFaceInverseMass, rigidInverseMass)
+                    : rawFaceInverseMass;
+            const float totalInverseMass = rigidInverseMass + faceInverseMass;
+            if (totalInverseMass <= 1.0e-12f)
+              continue;
+            const float softResponseScale =
+                rawFaceInverseMass > 1.0e-12f
+                    ? faceInverseMass / rawFaceInverseMass
+                    : 0.0f;
+            const float correction = std::min(
+                contactRadius,
+                correctionFraction * (contactRadius - delta.Dot(localNormal)));
+            const JPH::Vec3 localRigidCorrection =
+                localNormal *
+                (correction * rigidInverseMass / totalInverseMass);
+            if (rigidInverseMass > 0.0f) {
+              const JPH::Vec3 worldRigidCorrection =
+                  softRotation * localRigidCorrection;
+              bodyInterface.SetPosition(
+                  rigid.joltId,
+                  bodyInterface.GetPosition(rigid.joltId) +
+                      worldRigidCorrection,
+                  JPH::EActivation::Activate);
+              capsule.segmentStart += localRigidCorrection;
+              capsule.segmentEnd += localRigidCorrection;
+            }
+            if (faceInverseMass > 0.0f) {
+              for (int vertex = 0; vertex < 3; ++vertex) {
+                const JPH::Vec3 positionCorrection =
+                    -localNormal * (correction * barycentric[vertex] *
+                                    vertices[indices[vertex]].mInvMass *
+                                    softResponseScale / totalInverseMass);
+                vertices[indices[vertex]].mPosition += positionCorrection;
+                vertices[indices[vertex]].mPreviousPosition +=
+                    positionCorrection;
+              }
+            }
+
+            const float approachingSpeed = relativeVelocity.Dot(worldNormal);
+            if (approachingSpeed < 0.0f) {
+              const JPH::Vec3 worldImpulse =
+                  worldNormal * (-approachingSpeed / totalInverseMass);
+              bodyInterface.AddImpulse(rigid.joltId, worldImpulse,
+                                       worldFacePoint);
+              const JPH::Vec3 localImpulse =
+                  softRotation.Conjugated() * worldImpulse;
+              for (int vertex = 0; vertex < 3; ++vertex)
+                vertices[indices[vertex]].mVelocity -=
+                    localImpulse *
+                    (barycentric[vertex] * vertices[indices[vertex]].mInvMass *
+                     softResponseScale);
+            }
+          }
+        }
       }
     }
   }
@@ -2625,6 +3043,12 @@ struct PhJoltWorld::Impl {
           const auto shapeIt = shapesById.find(collider.shapeId);
           if (collider.trigger || shapeIt == shapesById.end())
             continue;
+          if (shapeIt->second.type == PhCollisionShapeType::Sphere) {
+            record.sphereColliders.push_back(
+                {toJolt(collider.localTransform.position()),
+                 positive(shapeIt->second.radius, 0.001f)});
+            continue;
+          }
           if (shapeIt->second.type == PhCollisionShapeType::Box) {
             const PhVector3f absoluteScale{
                 std::abs(collider.localTransform.scale().x()),
@@ -2651,6 +3075,7 @@ struct PhJoltWorld::Impl {
                halfSegment});
         }
       }
+      record.previousWorldTransform = bodyInterface.GetWorldTransform(joltId);
       record.joltId = joltId;
       bodyIdsByJolt[joltId] = body.bodyId;
       bodiesById[body.bodyId] = std::move(record);
@@ -3544,8 +3969,10 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
     _impl->applyInterpolatedShapeMatching(timestep, true);
+    _impl->captureSurfaceContactState();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->resolveSurfaceRigidContacts();
     _impl->stabilizeBoxesInDeformableGrips(timestep);
     _impl->stabilizeDirectShapeMatchedVolumesOnContact(timestep);
     _impl->dampDirectShapeMatchedVolumesAtStaticObstacles(timestep);

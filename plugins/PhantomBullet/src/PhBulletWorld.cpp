@@ -59,6 +59,59 @@ btScalar toBulletDamping(float rate) {
 
 short filterBits(uint32_t value) { return static_cast<short>(value & 0x7fffu); }
 
+uint64_t surfaceEdgeKey(uint32_t a, uint32_t b) {
+  if (a > b)
+    std::swap(a, b);
+  return (static_cast<uint64_t>(a) << 32) | b;
+}
+
+std::unordered_set<uint64_t>
+triangulationShearEdges(const std::vector<PhVector3f> &vertices,
+                        const std::vector<uint32_t> &triangles,
+                        const PhVector3f &scale) {
+  std::unordered_map<uint64_t, std::vector<uint32_t>> oppositeVertices;
+  for (size_t triangle = 0; triangle + 2 < triangles.size(); triangle += 3) {
+    const std::array<uint32_t, 3> face{
+        triangles[triangle], triangles[triangle + 1], triangles[triangle + 2]};
+    for (int edge = 0; edge < 3; ++edge)
+      oppositeVertices[surfaceEdgeKey(face[edge], face[(edge + 1) % 3])]
+          .push_back(face[(edge + 2) % 3]);
+  }
+
+  constexpr float angleTolerance = 8.0f * std::numbers::pi_v<float> / 180.0f;
+  const float squaredSinTolerance =
+      std::sin(angleTolerance) * std::sin(angleTolerance);
+  const float squaredCosTolerance =
+      std::cos(angleTolerance) * std::cos(angleTolerance);
+  std::unordered_set<uint64_t> result;
+  for (const auto &[key, opposite] : oppositeVertices) {
+    if (opposite.size() != 2 || opposite[0] == opposite[1])
+      continue;
+    const uint32_t a = static_cast<uint32_t>(key >> 32);
+    const uint32_t b = static_cast<uint32_t>(key);
+    if (a >= vertices.size() || b >= vertices.size() ||
+        opposite[0] >= vertices.size() || opposite[1] >= vertices.size())
+      continue;
+    const PhVector3f pa = vertices[a].cwiseProduct(scale);
+    const PhVector3f pb = vertices[b].cwiseProduct(scale);
+    const PhVector3f pc = vertices[opposite[0]].cwiseProduct(scale);
+    const PhVector3f pd = vertices[opposite[1]].cwiseProduct(scale);
+    const PhVector3f normal0 = (pb - pa).cross(pc - pa);
+    const PhVector3f normal1 = (pd - pa).cross(pb - pa);
+    if (normal0.dot(normal0) <= 1.0e-12f || normal1.dot(normal1) <= 1.0e-12f ||
+        normal0.dot(normal1) * normal0.dot(normal1) <
+            squaredCosTolerance * normal0.dot(normal0) * normal1.dot(normal1))
+      continue;
+    const PhVector3f diagonal0 = pc - pa;
+    const PhVector3f diagonal1 = pd - pa;
+    if (diagonal0.dot(diagonal1) * diagonal0.dot(diagonal1) <
+        squaredSinTolerance * diagonal0.dot(diagonal0) *
+            diagonal1.dot(diagonal1))
+      result.insert(key);
+  }
+  return result;
+}
+
 class CollisionFilter final : public btOverlapFilterCallback {
 public:
   void setMode(PhPhysicsCollisionFilterMode mode) { _mode = mode; }
@@ -268,6 +321,7 @@ struct PhBulletWorld::Impl {
     std::string nodeId;
     int dimension = 0;
     bool strainEquality = false;
+    bool stiffPinnedSurface = false;
     bool radial = false;
     std::unique_ptr<btSoftBody> body;
     btScalar internalDampingRate = 0;
@@ -582,6 +636,13 @@ struct PhBulletWorld::Impl {
                                          : (deformable.dimension == 3 ? 4 : 0));
       const std::vector<uint32_t> surfaceElements =
           phPhysicsDeformableSurfaceTriangles(deformable);
+      const std::unordered_set<uint64_t> shearEdges =
+          deformable.dimension == 2 &&
+                  deformable.equality != PhPhysicsDeformableEquality::None &&
+                  deformable.fixedVertices.size() >= 4
+              ? triangulationShearEdges(deformable.vertices, surfaceElements,
+                                        deformable.worldTransform.scale())
+              : std::unordered_set<uint64_t>{};
       const size_t minimumVertices = deformable.dimension == 1 ? 2 : 3;
       if (elementSize == 0 || deformable.vertices.size() < minimumVertices ||
           deformable.elements.size() < static_cast<size_t>(elementSize) ||
@@ -749,6 +810,22 @@ struct PhBulletWorld::Impl {
                          stiffnessReference),
                     btScalar(0), btScalar(1));
       body->m_materials[0]->m_kLST = stretch;
+      if (!shearEdges.empty()) {
+        auto *shearMaterial = body->appendMaterial();
+        // Bullet needs a small diagonal stabilizer to keep a loaded coarse
+        // cloth from folding through itself. It remains far softer than the
+        // authored grid edges and does not add any mesh topology.
+        shearMaterial->m_kLST = btScalar(0.01);
+        for (int linkIndex = 0; linkIndex < body->m_links.size(); ++linkIndex) {
+          auto &link = body->m_links[linkIndex];
+          const ptrdiff_t a = link.m_n[0] - &body->m_nodes[0];
+          const ptrdiff_t b = link.m_n[1] - &body->m_nodes[0];
+          if (a >= 0 && b >= 0 &&
+              shearEdges.contains(surfaceEdgeKey(static_cast<uint32_t>(a),
+                                                 static_cast<uint32_t>(b))))
+            link.m_material = shearMaterial;
+        }
+      }
       if (hasBendElasticity(deformable.elastic2d) && deformable.young > 0.0f &&
           deformable.thickness > 0.0f) {
         const btScalar poisson = std::clamp(btScalar(deformable.poisson),
@@ -840,6 +917,10 @@ struct PhBulletWorld::Impl {
       record.dimension = deformable.dimension;
       record.strainEquality =
           deformable.equality == PhPhysicsDeformableEquality::Strain;
+      record.stiffPinnedSurface =
+          deformable.dimension == 2 &&
+          deformable.equality != PhPhysicsDeformableEquality::None &&
+          !deformable.fixedVertices.empty();
       record.radial = deformable.dof == PhPhysicsDeformableDof::Radial;
       record.body = std::move(body);
       if (deformable.dimension == 1)
@@ -1283,6 +1364,104 @@ struct PhBulletWorld::Impl {
     return true;
   }
 
+  static std::pair<btScalar, btScalar>
+  closestSegmentParameters(const btVector3 &a0, const btVector3 &a1,
+                           const btVector3 &b0, const btVector3 &b1) {
+    const btVector3 a = a1 - a0;
+    const btVector3 b = b1 - b0;
+    const btVector3 offset = a0 - b0;
+    const btScalar aa = a.dot(a);
+    const btScalar bb = b.dot(b);
+    const btScalar ab = a.dot(b);
+    const btScalar ao = a.dot(offset);
+    const btScalar bo = b.dot(offset);
+    btScalar first = 0;
+    btScalar second = 0;
+    if (aa <= SIMD_EPSILON) {
+      second = bb > SIMD_EPSILON ? std::clamp(bo / bb, btScalar(0), btScalar(1))
+                                 : btScalar(0);
+    } else if (bb <= SIMD_EPSILON) {
+      first = std::clamp(-ao / aa, btScalar(0), btScalar(1));
+    } else {
+      const btScalar denominator = aa * bb - ab * ab;
+      if (btFabs(denominator) > SIMD_EPSILON)
+        first = std::clamp((ab * bo - ao * bb) / denominator, btScalar(0),
+                           btScalar(1));
+      second = (ab * first + bo) / bb;
+      if (second < btScalar(0)) {
+        second = 0;
+        first = std::clamp(-ao / aa, btScalar(0), btScalar(1));
+      } else if (second > btScalar(1)) {
+        second = 1;
+        first = std::clamp((ab - ao) / aa, btScalar(0), btScalar(1));
+      }
+    }
+    return {first, second};
+  }
+
+  static bool closestSegmentTriangle(
+      const btVector3 &segmentStart, const btVector3 &segmentEnd,
+      const std::array<btVector3, 3> &vertices, btScalar &segmentFraction,
+      btVector3 &weights, btVector3 &segmentPoint, btVector3 &trianglePoint) {
+    btScalar bestDistance2 = BT_LARGE_FLOAT;
+    const auto consider = [&](btScalar fraction,
+                              const btVector3 &candidateWeights) {
+      const btVector3 candidateSegment =
+          segmentStart + fraction * (segmentEnd - segmentStart);
+      const btVector3 candidateTriangle = vertices[0] * candidateWeights.x() +
+                                          vertices[1] * candidateWeights.y() +
+                                          vertices[2] * candidateWeights.z();
+      const btScalar distance2 =
+          (candidateSegment - candidateTriangle).length2();
+      if (distance2 >= bestDistance2)
+        return;
+      bestDistance2 = distance2;
+      segmentFraction = fraction;
+      weights = candidateWeights;
+      segmentPoint = candidateSegment;
+      trianglePoint = candidateTriangle;
+    };
+
+    for (int endpoint = 0; endpoint < 2; ++endpoint) {
+      const btVector3 point = endpoint == 0 ? segmentStart : segmentEnd;
+      btVector3 candidateWeights;
+      if (closestTriangleBarycentric(point, vertices, candidateWeights))
+        consider(static_cast<btScalar>(endpoint), candidateWeights);
+    }
+
+    for (int edge = 0; edge < 3; ++edge) {
+      const int next = (edge + 1) % 3;
+      const auto [capsuleFraction, edgeFraction] = closestSegmentParameters(
+          segmentStart, segmentEnd, vertices[edge], vertices[next]);
+      btVector3 candidateWeights(0, 0, 0);
+      candidateWeights[edge] = btScalar(1) - edgeFraction;
+      candidateWeights[next] = edgeFraction;
+      consider(capsuleFraction, candidateWeights);
+    }
+
+    const btVector3 triangleNormal =
+        (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]);
+    const btVector3 segment = segmentEnd - segmentStart;
+    const btScalar denominator = triangleNormal.dot(segment);
+    if (triangleNormal.length2() > SIMD_EPSILON &&
+        btFabs(denominator) > SIMD_EPSILON) {
+      const btScalar fraction =
+          triangleNormal.dot(vertices[0] - segmentStart) / denominator;
+      if (fraction >= btScalar(0) && fraction <= btScalar(1)) {
+        const btVector3 point = segmentStart + fraction * segment;
+        btVector3 candidateWeights;
+        if (closestTriangleBarycentric(point, vertices, candidateWeights)) {
+          const btVector3 closest = vertices[0] * candidateWeights.x() +
+                                    vertices[1] * candidateWeights.y() +
+                                    vertices[2] * candidateWeights.z();
+          if ((point - closest).length2() <= btScalar(1e-10))
+            consider(fraction, candidateWeights);
+        }
+      }
+    }
+    return bestDistance2 < BT_LARGE_FLOAT;
+  }
+
   void resolveSphereDeformableContacts() {
     constexpr int positionIterations = 1;
     constexpr btScalar correctionFraction = btScalar(0.8);
@@ -1360,11 +1539,20 @@ struct PhBulletWorld::Impl {
               weights.setY(std::max(btScalar(0), weights.y()));
               weights.setZ(std::max(btScalar(0), weights.z()));
               weights /= weights.x() + weights.y() + weights.z();
-              const btScalar faceInverseMass =
+              const btScalar rawFaceInverseMass =
                   weights.x() * weights.x() * face.m_n[0]->m_im +
                   weights.y() * weights.y() * face.m_n[1]->m_im +
                   weights.z() * weights.z() * face.m_n[2]->m_im;
               const btScalar rigidInverseMass = rigid.body->getInvMass();
+              const btScalar faceInverseMass =
+                  deformable.stiffPinnedSurface && rigidInverseMass > 0
+                      ? std::min(rawFaceInverseMass,
+                                 btScalar(2) * rigidInverseMass)
+                      : rawFaceInverseMass;
+              const btScalar softResponseScale =
+                  rawFaceInverseMass > SIMD_EPSILON
+                      ? faceInverseMass / rawFaceInverseMass
+                      : btScalar(0);
               const btScalar totalInverseMass =
                   rigidInverseMass + faceInverseMass;
               if (totalInverseMass <= SIMD_EPSILON)
@@ -1385,8 +1573,9 @@ struct PhBulletWorld::Impl {
               if (faceInverseMass > btScalar(0)) {
                 for (int vertex = 0; vertex < 3; ++vertex) {
                   face.m_n[vertex]->m_x -=
-                      normal * (correction * weights[vertex] *
-                                face.m_n[vertex]->m_im / totalInverseMass);
+                      normal *
+                      (correction * weights[vertex] * face.m_n[vertex]->m_im *
+                       softResponseScale / totalInverseMass);
                 }
                 softPositionChanged = true;
               }
@@ -1417,7 +1606,8 @@ struct PhBulletWorld::Impl {
                       facePoint - rigid.body->getWorldTransform().getOrigin());
                   for (int vertex = 0; vertex < 3; ++vertex)
                     face.m_n[vertex]->m_v -=
-                        impulse * (weights[vertex] * face.m_n[vertex]->m_im);
+                        impulse * (weights[vertex] * face.m_n[vertex]->m_im *
+                                   softResponseScale);
                 }
               }
               rigid.body->activate(true);
@@ -1433,6 +1623,216 @@ struct PhBulletWorld::Impl {
         if (rigidPositionChanged)
           world->updateSingleAabb(rigid.body.get());
       }
+    }
+  }
+
+  void resolveCapsuleFaceDeformableContacts(bool resolveVelocity = true) {
+    constexpr btScalar correctionFraction = btScalar(0.8);
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.capsuleColliders.empty())
+        continue;
+      bool rigidPositionChanged = false;
+      for (auto &[__, deformable] : deformablesById) {
+        if (!deformable.stiffPinnedSurface ||
+            !filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask) ||
+            deformable.previousPositions.size() !=
+                static_cast<size_t>(deformable.body->m_nodes.size()))
+          continue;
+
+        auto &softBody = *deformable.body;
+        bool softPositionChanged = false;
+        for (const auto &capsule : rigid.capsuleColliders) {
+          btTransform capsuleWorld =
+              bodyOriginTransform(rigid) * capsule.localTransform;
+          btVector3 axis =
+              (capsuleWorld.getBasis() * btVector3(0, 1, 0)).normalized();
+          btVector3 segmentStart =
+              capsuleWorld.getOrigin() - axis * capsule.halfSegment;
+          btVector3 segmentEnd =
+              capsuleWorld.getOrigin() + axis * capsule.halfSegment;
+          const btVector3 previousAxis =
+              (capsule.previousWorldTransform.getBasis() * btVector3(0, 1, 0))
+                  .normalized();
+          const btVector3 previousSegmentStart =
+              capsule.previousWorldTransform.getOrigin() -
+              previousAxis * capsule.halfSegment;
+          const btVector3 previousSegmentEnd =
+              capsule.previousWorldTransform.getOrigin() +
+              previousAxis * capsule.halfSegment;
+          const btScalar contactRadius =
+              capsule.radius + deformable.collisionRadius;
+
+          for (int faceIndex = 0; faceIndex < softBody.m_faces.size();
+               ++faceIndex) {
+            auto &face = softBody.m_faces[faceIndex];
+            const std::array<btVector3, 3> vertices{
+                face.m_n[0]->m_x, face.m_n[1]->m_x, face.m_n[2]->m_x};
+            std::array<btVector3, 3> previousVertices;
+            bool validPrevious = true;
+            for (int vertex = 0; vertex < 3; ++vertex) {
+              const ptrdiff_t nodeIndex =
+                  face.m_n[vertex] - &softBody.m_nodes[0];
+              if (nodeIndex < 0 || nodeIndex >= softBody.m_nodes.size()) {
+                validPrevious = false;
+                break;
+              }
+              previousVertices[vertex] =
+                  deformable.previousPositions[static_cast<size_t>(nodeIndex)];
+            }
+            if (!validPrevious)
+              continue;
+            bool overlaps = true;
+            for (int coordinate = 0; coordinate < 3; ++coordinate) {
+              const btScalar capsuleMinimum =
+                  std::min(segmentStart[coordinate], segmentEnd[coordinate]) -
+                  contactRadius;
+              const btScalar capsuleMaximum =
+                  std::max(segmentStart[coordinate], segmentEnd[coordinate]) +
+                  contactRadius;
+              const btScalar faceMinimum =
+                  std::min({vertices[0][coordinate], vertices[1][coordinate],
+                            vertices[2][coordinate]});
+              const btScalar faceMaximum =
+                  std::max({vertices[0][coordinate], vertices[1][coordinate],
+                            vertices[2][coordinate]});
+              if (capsuleMaximum < faceMinimum ||
+                  capsuleMinimum > faceMaximum) {
+                overlaps = false;
+                break;
+              }
+            }
+            if (!overlaps)
+              continue;
+            btScalar segmentFraction = 0;
+            btVector3 weights;
+            btVector3 segmentPoint;
+            btVector3 facePoint;
+            if (!closestSegmentTriangle(segmentStart, segmentEnd, vertices,
+                                        segmentFraction, weights, segmentPoint,
+                                        facePoint))
+              continue;
+            btVector3 delta = segmentPoint - facePoint;
+            const btScalar distance2 = delta.length2();
+            if (distance2 >= contactRadius * contactRadius)
+              continue;
+
+            btVector3 normal = (vertices[1] - vertices[0])
+                                   .cross(vertices[2] - vertices[0])
+                                   .normalized();
+            btScalar previousFraction = 0;
+            btVector3 previousWeights;
+            btVector3 previousSegmentPoint;
+            btVector3 previousFacePoint;
+            const bool hasPreviousClosest = closestSegmentTriangle(
+                previousSegmentStart, previousSegmentEnd, previousVertices,
+                previousFraction, previousWeights, previousSegmentPoint,
+                previousFacePoint);
+            const btVector3 initialFaceVelocity =
+                face.m_n[0]->m_v * weights.x() +
+                face.m_n[1]->m_v * weights.y() + face.m_n[2]->m_v * weights.z();
+            const btVector3 initialRigidVelocity =
+                rigid.body->getVelocityInLocalPoint(
+                    facePoint - rigid.body->getWorldTransform().getOrigin());
+            const btVector3 initialRelativeVelocity =
+                initialRigidVelocity - initialFaceVelocity;
+            const btScalar normalSpeed = initialRelativeVelocity.dot(normal);
+            const btScalar previousSide =
+                hasPreviousClosest
+                    ? (previousSegmentPoint - previousFacePoint).dot(normal)
+                    : btScalar(0);
+            if (previousSide < -SIMD_EPSILON ||
+                (btFabs(previousSide) <= SIMD_EPSILON &&
+                 normalSpeed > btScalar(0)))
+              normal = -normal;
+
+            const btScalar rawFaceInverseMass =
+                weights.x() * weights.x() * face.m_n[0]->m_im +
+                weights.y() * weights.y() * face.m_n[1]->m_im +
+                weights.z() * weights.z() * face.m_n[2]->m_im;
+            const btScalar rigidInverseMass = rigid.body->getInvMass();
+            const btScalar faceInverseMass =
+                deformable.stiffPinnedSurface && rigidInverseMass > 0
+                    ? std::min(rawFaceInverseMass,
+                               btScalar(2) * rigidInverseMass)
+                    : rawFaceInverseMass;
+            const btScalar softResponseScale =
+                rawFaceInverseMass > SIMD_EPSILON
+                    ? faceInverseMass / rawFaceInverseMass
+                    : btScalar(0);
+            const btScalar totalInverseMass =
+                rigidInverseMass + faceInverseMass;
+            if (totalInverseMass <= SIMD_EPSILON)
+              continue;
+
+            const btScalar correction = std::min(
+                contactRadius,
+                correctionFraction * (contactRadius - delta.dot(normal)));
+            const btVector3 rigidCorrection =
+                normal * (correction * rigidInverseMass / totalInverseMass);
+            if (rigidInverseMass > btScalar(0)) {
+              btTransform transform = rigid.body->getWorldTransform();
+              transform.getOrigin() += rigidCorrection;
+              rigid.body->setWorldTransform(transform);
+              rigid.body->setInterpolationWorldTransform(transform);
+              if (rigid.body->getMotionState())
+                rigid.body->getMotionState()->setWorldTransform(transform);
+              rigidPositionChanged = true;
+              segmentStart += rigidCorrection;
+              segmentEnd += rigidCorrection;
+              segmentPoint += rigidCorrection;
+            }
+            if (faceInverseMass > btScalar(0)) {
+              for (int vertex = 0; vertex < 3; ++vertex)
+                face.m_n[vertex]->m_x -=
+                    normal *
+                    (correction * weights[vertex] * face.m_n[vertex]->m_im *
+                     softResponseScale / totalInverseMass);
+              softPositionChanged = true;
+            }
+
+            if (resolveVelocity) {
+              facePoint = face.m_n[0]->m_x * weights.x() +
+                          face.m_n[1]->m_x * weights.y() +
+                          face.m_n[2]->m_x * weights.z();
+              const btVector3 faceVelocity = face.m_n[0]->m_v * weights.x() +
+                                             face.m_n[1]->m_v * weights.y() +
+                                             face.m_n[2]->m_v * weights.z();
+              const btVector3 rigidVelocity =
+                  rigid.body->getVelocityInLocalPoint(
+                      facePoint - rigid.body->getWorldTransform().getOrigin());
+              const btScalar relativeNormalVelocity =
+                  (rigidVelocity - faceVelocity).dot(normal);
+              if (relativeNormalVelocity < btScalar(0)) {
+                const btScalar rigidDenominator =
+                    rigid.body->computeImpulseDenominator(facePoint, normal);
+                const btScalar denominator = rigidDenominator + faceInverseMass;
+                if (denominator > SIMD_EPSILON) {
+                  const btVector3 impulse =
+                      normal * (-relativeNormalVelocity / denominator);
+                  rigid.body->applyImpulse(
+                      impulse,
+                      facePoint - rigid.body->getWorldTransform().getOrigin());
+                  for (int vertex = 0; vertex < 3; ++vertex)
+                    face.m_n[vertex]->m_v -=
+                        impulse * (weights[vertex] * face.m_n[vertex]->m_im *
+                                   softResponseScale);
+                }
+              }
+            }
+            rigid.body->activate(true);
+            softBody.activate(true);
+          }
+        }
+        if (softPositionChanged) {
+          softBody.updateNormals();
+          softBody.updateBounds();
+          world->updateSingleAabb(&softBody);
+        }
+      }
+      if (rigidPositionChanged)
+        world->updateSingleAabb(rigid.body.get());
     }
   }
 
@@ -3335,6 +3735,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->world->stepSimulation(timestep, 0, timestep);
     _impl->stabilizeCompoundJointVelocities();
     _impl->resolveSphereDeformableContacts();
+    _impl->resolveCapsuleFaceDeformableContacts();
     _impl->resolveCapsuleDeformableContacts(timestep);
     _impl->stabilizeClosedCableLoops();
     _impl->resolveBoxDeformableContacts();
@@ -3343,6 +3744,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->enforceLocalDeformableVolumes(timestep);
     // Shape and volume recovery can pull a corrected surface back through a
     // capsule. Restore separation without applying the contact impulse twice.
+    _impl->resolveCapsuleFaceDeformableContacts(false);
     _impl->resolveCapsuleDeformableContacts(timestep, false);
     // Radial shape recovery runs after contact response and can pull its
     // surface back into a box. A final position-only pass restores separation

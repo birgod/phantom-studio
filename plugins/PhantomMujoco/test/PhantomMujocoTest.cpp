@@ -3751,7 +3751,7 @@ TEST(PhantomMujocoImportTest, ImportsMocapJellyInsideOrientedWalls) {
       groundRenderer->getMaterials()[0].get());
   ASSERT_NE(groundMaterial, nullptr);
   ASSERT_TRUE(groundMaterial->getAlbedoMap().isValid());
-  EXPECT_TRUE(groundMaterial->getUvScale().isApprox({10.0f, 10.0f}));
+  EXPECT_TRUE(groundMaterial->getUvScale().isApprox({500.0f, 500.0f}));
 
   const std::array<std::pair<const char *, PhVector3f>, 4> wallNormals{{
       {"+x", {1.0f, 0.0f, 0.0f}},
@@ -3910,7 +3910,7 @@ TEST(PhantomMujocoImportTest, ImportsDiscFlexPancakeWithAuthoredMaterial) {
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
   ASSERT_TRUE(material->getAlbedoMap().isValid());
-  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+  EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 
   auto *groundCollider = ground->getComponent<PhColliderComponent3d>();
   ASSERT_NE(groundCollider, nullptr);
@@ -4225,7 +4225,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPlateAndMocapCapsule) {
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
   ASSERT_TRUE(material->getAlbedoMap().isValid());
-  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+  EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 }
 
 template <class Provider>
@@ -4380,7 +4380,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPinchGripperAndCloth) {
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
   ASSERT_TRUE(material->getAlbedoMap().isValid());
-  EXPECT_TRUE(material->getUvScale().isApprox({10.0f, 10.0f}));
+  EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 }
 
 template <class Provider>
@@ -4594,6 +4594,214 @@ TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
 
 constexpr const char *kOfficialPonchoPath =
     "/home/buresu/新しいフォルダ/NewProject/assets/flex/poncho.xml";
+
+constexpr const char *kOfficialHammockPath =
+    "/home/buresu/新しいフォルダ/NewProject/assets/hammock/hammock.xml";
+
+TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
+  if (!std::filesystem::exists(kOfficialHammockPath))
+    GTEST_SKIP() << "official hammock.xml not present";
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(kOfficialHammockPath, nullptr, error, sizeof(error)),
+      &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_dim[0], 2);
+  EXPECT_EQ(native->flex_vertnum[0], 99);
+  EXPECT_EQ(native->flex_elemnum[0], 160);
+  EXPECT_EQ(native->nu, 21);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(kOfficialHammockPath);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *hammockNode = findDescendant(root, "hammock");
+  ASSERT_NE(hammockNode, nullptr);
+  auto *deformable = hammockNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  auto *renderer = hammockNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_FALSE(renderer->getMaterials().empty());
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(material, nullptr);
+  EXPECT_TRUE(material->getAlbedoMap().isValid());
+  auto *hammockTexture =
+      dynamic_cast<PhImageTextureResource *>(material->getAlbedoMap().get());
+  ASSERT_NE(hammockTexture, nullptr);
+  ASSERT_NE(hammockTexture->getImage(), nullptr);
+  EXPECT_TRUE(hammockTexture->getImage()->isValid());
+  EXPECT_FALSE(deformable->getTextureCoordinates().empty());
+  EXPECT_EQ(deformable->getElementTextureCoordinates().size(), 480u);
+  PhVector2f minimumUv = deformable->getTextureCoordinates().front();
+  PhVector2f maximumUv = minimumUv;
+  for (const auto &uv : deformable->getTextureCoordinates()) {
+    for (int axis = 0; axis < 2; ++axis) {
+      minimumUv[axis] = std::min(minimumUv[axis], uv[axis]);
+      maximumUv[axis] = std::max(maximumUv[axis], uv[axis]);
+    }
+  }
+  EXPECT_GT((maximumUv - minimumUv).minCoeff(), 0.9f);
+
+  auto *floorNode = findDescendant(root, "floor");
+  ASSERT_NE(floorNode, nullptr);
+  auto *floorRenderer = floorNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(floorRenderer, nullptr);
+  ASSERT_FALSE(floorRenderer->getMaterials().empty());
+  auto *floorMaterial = dynamic_cast<PhPbrMaterial3dResource *>(
+      floorRenderer->getMaterials()[0].get());
+  ASSERT_NE(floorMaterial, nullptr);
+  auto *floorTexture = dynamic_cast<PhImageTextureResource *>(
+      floorMaterial->getAlbedoMap().get());
+  ASSERT_NE(floorTexture, nullptr);
+  ASSERT_NE(floorTexture->getImage(), nullptr);
+  EXPECT_TRUE(floorTexture->getImage()->isValid());
+  EXPECT_TRUE(floorMaterial->getUvScale().isApprox({50.0f, 50.0f}));
+
+  const auto hasMultipleColors = [](const PhImage &image) {
+    std::set<uint32_t> colors;
+    const int bytesPerPixel = image.bytesPerPixel();
+    if (bytesPerPixel < 3)
+      return false;
+    for (size_t offset = 0; offset + 2 < image.totalBytes();
+         offset += static_cast<size_t>(bytesPerPixel)) {
+      const uint8_t *pixel = image.data() + offset;
+      colors.insert((static_cast<uint32_t>(pixel[0]) << 16) |
+                    (static_cast<uint32_t>(pixel[1]) << 8) | pixel[2]);
+      if (colors.size() > 1)
+        return true;
+    }
+    return false;
+  };
+  EXPECT_TRUE(hasMultipleColors(*hammockTexture->getImage()));
+  EXPECT_TRUE(hasMultipleColors(*floorTexture->getImage()));
+
+  auto *torsoNode = findDescendant(root, "humanoid_torso");
+  ASSERT_NE(torsoNode, nullptr) << "<model>/<attach> humanoid was dropped";
+  auto *torso = torsoNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(torso, nullptr);
+  EXPECT_TRUE(PhTransformf(torsoNode->getWorldMatrix())
+                  .position()
+                  .isApprox({-0.4f, 0.718f, 0.2f}, 1.0e-4f))
+      << "an attached model's private keyframe replaced its frame pose";
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &hammock = snapshot.deformables[0];
+  EXPECT_EQ(hammock.dimension, 2);
+  EXPECT_EQ(hammock.vertices.size(), 99u);
+  EXPECT_EQ(hammock.elements.size(), 480u);
+  EXPECT_EQ(hammock.fixedVertices, std::vector<uint32_t>({0, 8, 90, 98}));
+  EXPECT_EQ(hammock.equality, PhPhysicsDeformableEquality::Edge);
+  EXPECT_NEAR(hammock.edgeSolref[0], 0.002f, 1.0e-6f);
+  EXPECT_NEAR(hammock.edgeSolref[1], 5.0f, 1.0e-6f);
+  EXPECT_NEAR(hammock.radius, 0.04f, 1.0e-6f);
+  EXPECT_EQ(snapshot.bodies.size(), 14u);
+  EXPECT_EQ(snapshot.joints.size(), 21u);
+  EXPECT_EQ(snapshot.tendons.size(), 2u);
+  EXPECT_EQ(snapshot.actuators.size(), 21u);
+}
+
+template <typename Provider>
+void expectOfficialHammockSupportsHumanoid(Provider &provider) {
+  SCOPED_TRACE(provider.name());
+  PhScene3d scene;
+  auto *root = importMujocoScene(kOfficialHammockPath);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  auto *torsoNode = findDescendant(root, "humanoid_torso");
+  ASSERT_NE(torsoNode, nullptr);
+  auto *torso = torsoNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(torso, nullptr);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &hammock = snapshot.deformables[0];
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  for (int i = 0; i < 180; ++i)
+    physics->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack settled;
+  physics->writeBack(settled);
+  const auto *cloth = findDeformable(settled, hammock.deformableId);
+  ASSERT_NE(cloth, nullptr);
+  ASSERT_EQ(cloth->worldVertices.size(), 99u);
+  for (const auto &vertex : cloth->worldVertices) {
+    for (int axis = 0; axis < 3; ++axis)
+      EXPECT_TRUE(std::isfinite(vertex[axis]));
+    EXPECT_LT(vertex.norm(), 10.0f);
+  }
+  for (uint32_t vertex : hammock.fixedVertices) {
+    ASSERT_LT(vertex, cloth->worldVertices.size());
+    EXPECT_LT((cloth->worldVertices[vertex] - hammock.vertices[vertex]).norm(),
+              0.02f);
+  }
+  const DeformableBounds bounds = deformableBounds(*cloth);
+  const auto &centerVertex = cloth->worldVertices[49];
+  EXPECT_GT(bounds.minimum.y(), -0.95f);
+  EXPECT_LT(bounds.maximum.y(), 0.15f);
+  EXPECT_GT(centerVertex.y(), -0.8f);
+  EXPECT_LT(centerVertex.y(), -0.15f);
+  EXPECT_GT(bounds.maximum.x() - bounds.minimum.x(), 1.5f);
+  EXPECT_GT(bounds.maximum.z() - bounds.minimum.z(), 1.2f);
+  float maximumEdgeStretch = 1.0f;
+  for (size_t element = 0; element + 2 < hammock.elements.size();
+       element += 3) {
+    for (int edge = 0; edge < 3; ++edge) {
+      const uint32_t a = hammock.elements[element + edge];
+      const uint32_t b = hammock.elements[element + (edge + 1) % 3];
+      ASSERT_LT(a, cloth->worldVertices.size());
+      ASSERT_LT(b, cloth->worldVertices.size());
+      const float restLength =
+          (hammock.vertices[b] - hammock.vertices[a]).norm();
+      if (restLength > 1.0e-6f)
+        maximumEdgeStretch = std::max(
+            maximumEdgeStretch,
+            (cloth->worldVertices[b] - cloth->worldVertices[a]).norm() /
+                restLength);
+    }
+  }
+  EXPECT_LT(maximumEdgeStretch, 1.35f);
+
+  const auto *settledTorso = findBody(settled, torso->getId());
+  ASSERT_NE(settledTorso, nullptr);
+  for (int axis = 0; axis < 3; ++axis)
+    EXPECT_TRUE(std::isfinite(settledTorso->worldTransform.position()[axis]));
+  EXPECT_GT(settledTorso->worldTransform.position().y(), -0.8f);
+  EXPECT_LT(std::hypot(settledTorso->worldTransform.position().x(),
+                       settledTorso->worldTransform.position().z()),
+            1.5f);
+  EXPECT_LT(settledTorso->worldTransform.position().norm(), 10.0f);
+}
+
+TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoid) {
+  if (!std::filesystem::exists(kOfficialHammockPath))
+    GTEST_SKIP() << "official hammock.xml not present";
+  PhMujocoProvider mujoco;
+  expectOfficialHammockSupportsHumanoid(mujoco);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithJolt) {
+  if (!std::filesystem::exists(kOfficialHammockPath))
+    GTEST_SKIP() << "official hammock.xml not present";
+  PhJoltProvider jolt;
+  expectOfficialHammockSupportsHumanoid(jolt);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithBullet) {
+  if (!std::filesystem::exists(kOfficialHammockPath))
+    GTEST_SKIP() << "official hammock.xml not present";
+  PhBulletProvider bullet;
+  expectOfficialHammockSupportsHumanoid(bullet);
+}
+#endif
 
 TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEqualityAndViscosity) {
   if (!std::filesystem::exists(kOfficialPonchoPath))
@@ -6285,10 +6493,10 @@ void expectInterpolatedGridRetainsShapeAndRebounds(
   ASSERT_EQ(capsuleShape->type, PhCollisionShapeType::Capsule);
   const PhMatrix4f capsuleMatrix = capsuleBody->worldTransform.toMatrix() *
                                    capsuleCollider->localTransform.toMatrix();
-  const PhVector4f capsuleCenter4 =
-      capsuleMatrix * PhVector4f(0.0f, 0.0f, 0.0f, 1.0f);
-  const PhVector4f capsuleAxis4 =
-      capsuleMatrix * PhVector4f(0.0f, 1.0f, 0.0f, 0.0f);
+  const PhVector4f capsuleCenter4(capsuleMatrix *
+                                  PhVector4f(0.0f, 0.0f, 0.0f, 1.0f));
+  const PhVector4f capsuleAxis4(capsuleMatrix *
+                                PhVector4f(0.0f, 1.0f, 0.0f, 0.0f));
   const PhVector3f capsuleCenter{capsuleCenter4.x(), capsuleCenter4.y(),
                                  capsuleCenter4.z()};
   const PhVector3f capsuleAxis =
@@ -6355,7 +6563,10 @@ void expectInterpolatedGridRetainsShapeAndRebounds(
       result.maximumSpan = std::max(
           result.maximumSpan, (bounds.maximum - bounds.minimum).maxCoeff());
       for (uint32_t vertex : surfaceVertices) {
-        ASSERT_LT(vertex, body->worldVertices.size());
+        if (vertex >= body->worldVertices.size()) {
+          ADD_FAILURE() << "surface vertex index exceeds writeback topology";
+          continue;
+        }
         float fraction = 0.0f;
         if (capsuleSegmentSquared > 1.0e-8f)
           fraction = std::clamp(
