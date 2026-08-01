@@ -263,6 +263,7 @@ struct PhBulletWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     int dimension = 0;
+    bool radial = false;
     std::unique_ptr<btSoftBody> body;
     btScalar internalDampingRate = 0;
     btScalar fluidDampingRate = 0;
@@ -830,6 +831,7 @@ struct PhBulletWorld::Impl {
       record.deformableId = deformable.deformableId;
       record.nodeId = deformable.nodeId;
       record.dimension = deformable.dimension;
+      record.radial = deformable.dof == PhPhysicsDeformableDof::Radial;
       record.body = std::move(body);
       if (deformable.dimension == 1)
         for (int linkIndex = 0; linkIndex < record.body->m_links.size();
@@ -880,13 +882,22 @@ struct PhBulletWorld::Impl {
             btScalar(positive(deformable.mass, 0.000001f));
       record.collisionRadius = collisionRadius;
       if (shapeMatchedVolume)
-        record.shapeMatching = std::clamp(
-            stretch * (interpolatedVolume ? btScalar(1) : btScalar(0.35)),
-            interpolatedVolume ? btScalar(0.08) : btScalar(0.1), btScalar(0.6));
+        record.shapeMatching =
+            deformable.dof == PhPhysicsDeformableDof::Radial
+                ? btScalar(0.9)
+                : std::clamp(stretch * (interpolatedVolume ? btScalar(1)
+                                                           : btScalar(0.35)),
+                             interpolatedVolume ? btScalar(0.08)
+                                                : btScalar(0.1),
+                             btScalar(0.6));
       if (shapeMatchedVolume)
-        record.shapeRecovery = std::clamp(
-            (interpolatedVolume ? btScalar(8) : btScalar(0.5)) * stretch,
-            btScalar(0.25), btScalar(0.75));
+        record.shapeRecovery =
+            deformable.dof == PhPhysicsDeformableDof::Radial
+                ? btScalar(0.1)
+                : std::clamp(
+                      (interpolatedVolume ? btScalar(8) : btScalar(0.5)) *
+                          stretch,
+                      btScalar(0.25), btScalar(0.75));
       record.contactFriction =
           deformable.passiveContact
               ? btScalar(0)
@@ -1813,12 +1824,16 @@ struct PhBulletWorld::Impl {
 
   // Bullet's native soft-rigid path can miss a thin moving box against a dense
   // surface mesh. Correct penetrated source vertices without changing topology.
-  void resolveBoxDeformableContacts() {
-    constexpr btScalar correctionFraction = btScalar(0.8);
+  void resolveBoxDeformableContacts(bool radialOnly = false,
+                                    bool resolveVelocity = true) {
+    const btScalar correctionFraction =
+        radialOnly ? btScalar(1) : btScalar(0.8);
     for (auto &[_, rigid] : bodiesById) {
       if (rigid.boxColliders.empty())
         continue;
       for (auto &[__, deformable] : deformablesById) {
+        if (radialOnly && !deformable.radial)
+          continue;
         if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
                             deformable.collisionGroup,
                             deformable.collisionMask) ||
@@ -1946,7 +1961,7 @@ struct PhBulletWorld::Impl {
                 node.m_x - rigid.body->getWorldTransform().getOrigin());
             const btScalar relativeNormalVelocity =
                 (node.m_v - rigidVelocity).dot(normal);
-            if (relativeNormalVelocity < btScalar(0)) {
+            if (resolveVelocity && relativeNormalVelocity < btScalar(0)) {
               const bool driven =
                   deformableContactDrivenBodies.contains(&rigid);
               const btScalar rigidImpulseDenominator =
@@ -3153,6 +3168,10 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->resolveBoxDeformableContacts();
     _impl->applyInterpolatedShapeMatching(timestep);
     _impl->enforceLocalDeformableVolumes(timestep);
+    // Radial shape recovery runs after contact response and can pull its
+    // surface back into a box. A final position-only pass restores separation
+    // without applying the collision impulse twice.
+    _impl->resolveBoxDeformableContacts(true, false);
     _impl->resolvePlaneDeformableContacts(timestep);
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);

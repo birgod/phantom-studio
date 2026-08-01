@@ -144,6 +144,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << value << ',';
     for (float value : deformable.contactSolimp)
       stream << value << ',';
+    for (float value : deformable.edgeSolref)
+      stream << value << ',';
+    for (float value : deformable.edgeSolimp)
+      stream << value << ',';
     for (const auto &vertex : deformable.vertices)
       stream << vertex.transpose() << ',';
     for (uint32_t element : deformable.elements)
@@ -872,8 +876,12 @@ struct PhMujocoWorld::Impl {
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n"
           << indent << "  <edge equality=\""
-          << deformableEqualityName(deformable.equality) << "\" stiffness=\""
-          << deformable.edgeStiffness << "\" damping=\""
+          << deformableEqualityName(deformable.equality) << "\" solref=\""
+          << deformable.edgeSolref[0] << ' ' << deformable.edgeSolref[1]
+          << "\" solimp=\"";
+      for (size_t i = 0; i < deformable.edgeSolimp.size(); ++i)
+        xml << (i ? " " : "") << deformable.edgeSolimp[i];
+      xml << "\" stiffness=\"" << deformable.edgeStiffness << "\" damping=\""
           << deformable.edgeDamping << "\"/>\n";
       if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
         xml << indent << "  <elasticity young=\"" << deformable.young

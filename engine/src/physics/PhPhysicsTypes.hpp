@@ -428,6 +428,8 @@ struct PH_API PhPhysicsDeformableDesc {
       PhPhysicsDeformableSelfCollision::Automatic;
 
   PhPhysicsDeformableEquality equality = PhPhysicsDeformableEquality::None;
+  std::array<float, 2> edgeSolref{{0.02f, 1.0f}};
+  std::array<float, 5> edgeSolimp{{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}};
   float edgeStiffness = 0.0f;
   float edgeDamping = 0.0f;
   float young = 0.0f;

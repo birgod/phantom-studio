@@ -69,6 +69,10 @@ public:
 
   PhPhysicsDeformableEquality getEquality() const;
   void setEquality(PhPhysicsDeformableEquality equality);
+  std::array<float, 2> getEdgeSolref() const;
+  void setEdgeSolref(const std::array<float, 2> &value);
+  std::array<float, 5> getEdgeSolimp() const;
+  void setEdgeSolimp(const std::array<float, 5> &value);
   float getEdgeStiffness() const;
   void setEdgeStiffness(float stiffness);
   float getEdgeDamping() const;

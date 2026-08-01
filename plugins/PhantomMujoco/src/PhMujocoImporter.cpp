@@ -1874,6 +1874,21 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));
     deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));
+    for (int equality = 0; equality < model->neq; ++equality) {
+      if ((model->eq_type[equality] != mjEQ_FLEX &&
+           model->eq_type[equality] != mjEQ_FLEXVERT) ||
+          model->eq_obj1id[equality] != f)
+        continue;
+      deformable->setEdgeSolref(
+          {static_cast<float>(model->eq_solref[mjNREF * equality]),
+           static_cast<float>(model->eq_solref[mjNREF * equality + 1])});
+      std::array<float, 5> edgeSolimp{};
+      for (int i = 0; i < mjNIMP; ++i)
+        edgeSolimp[static_cast<size_t>(i)] =
+            static_cast<float>(model->eq_solimp[mjNIMP * equality + i]);
+      deformable->setEdgeSolimp(edgeSolimp);
+      break;
+    }
     deformable->setEdgeStiffness(
         static_cast<float>(model->flex_edgestiffness[f]));
     deformable->setEdgeDamping(static_cast<float>(model->flex_edgedamping[f]));

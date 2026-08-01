@@ -542,7 +542,8 @@ struct PhJoltWorld::Impl {
             deformable.equality != PhPhysicsDeformableEquality::None));
       const bool directShapeMatchedVolume =
           shapeMatchedVolume &&
-          deformable.dof == PhPhysicsDeformableDof::Vertex;
+          (deformable.dof == PhPhysicsDeformableDof::Vertex ||
+           deformable.dof == PhPhysicsDeformableDof::Radial);
       const int elementSize = deformable.dimension == 1
                                   ? 2
                                   : (deformable.dimension == 2

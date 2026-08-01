@@ -246,6 +246,22 @@ void PhDeformableComponent3d::setContactSolimp(
   notifyPropertyChanged("contactSolimp");
 }
 
+std::array<float, 2> PhDeformableComponent3d::getEdgeSolref() const {
+  return _impl->desc.edgeSolref;
+}
+void PhDeformableComponent3d::setEdgeSolref(const std::array<float, 2> &value) {
+  _impl->desc.edgeSolref = value;
+  notifyPropertyChanged("edgeSolref");
+}
+
+std::array<float, 5> PhDeformableComponent3d::getEdgeSolimp() const {
+  return _impl->desc.edgeSolimp;
+}
+void PhDeformableComponent3d::setEdgeSolimp(const std::array<float, 5> &value) {
+  _impl->desc.edgeSolimp = value;
+  notifyPropertyChanged("edgeSolimp");
+}
+
 PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
   PhPhysicsDeformableDesc result = _impl->desc;
   result.deformableId = getId();
@@ -608,6 +624,30 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setSelfCollision)
       .property("equality", &PhDeformableComponent3d::getEquality,
                 &PhDeformableComponent3d::setEquality)
+      .property(
+          "edgeSolref",
+          [](const PhDeformableComponent3d &c) {
+            const auto value = c.getEdgeSolref();
+            return std::vector<float>(value.begin(), value.end());
+          },
+          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
+            auto result = c.getEdgeSolref();
+            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
+              result[i] = value[i];
+            c.setEdgeSolref(result);
+          })
+      .property(
+          "edgeSolimp",
+          [](const PhDeformableComponent3d &c) {
+            const auto value = c.getEdgeSolimp();
+            return std::vector<float>(value.begin(), value.end());
+          },
+          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
+            auto result = c.getEdgeSolimp();
+            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
+              result[i] = value[i];
+            c.setEdgeSolimp(result);
+          })
       .property("edgeStiffness", &PhDeformableComponent3d::getEdgeStiffness,
                 &PhDeformableComponent3d::setEdgeStiffness)
       .property("edgeDamping", &PhDeformableComponent3d::getEdgeDamping,
