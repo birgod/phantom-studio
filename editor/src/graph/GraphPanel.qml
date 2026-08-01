@@ -116,15 +116,9 @@ Rectangle {
         rev++
     }
 
-    // Friendly display name: split camelCase / letter-digit boundaries and
-    // capitalize, e.g. "frameRate" -> "Frame Rate". Matches PropertyField.
-    function humanizeName(s) {
-        if (!s)
-            return ""
-        var out = s.replace(/([a-z])([A-Z])/g, "$1 $2")
-                   .replace(/([A-Za-z])([0-9])/g, "$1 $2")
-        return out.charAt(0).toUpperCase() + out.slice(1)
-    }
+    // Friendly display name, by the one rule every panel uses.
+    readonly property PhNaming naming: PhNaming {}
+    function humanizeName(s) { return naming.humanize(s) }
 
     function executionPolicyTooltip(policy) {
         if (policy === "onInputChanged")

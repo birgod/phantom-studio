@@ -41,17 +41,10 @@ RowLayout {
     property var codeRun: null
 
     readonly property string pName: prop.name ?? ""
-    // Friendly display name: split camelCase / letter-digit boundaries and
-    // capitalize, e.g. "frameRate" -> "Frame Rate".
-    readonly property string pLabel: humanizeName(prop.label ?? pName)
+    // Friendly display name (PhNaming: "frameRate" -> "Frame Rate").
+    readonly property string pLabel: naming.humanize(prop.label ?? pName)
+    readonly property PhNaming naming: PhNaming {}
 
-    function humanizeName(s) {
-        if (!s)
-            return ""
-        var out = s.replace(/([a-z])([A-Z])/g, "$1 $2")
-                   .replace(/([A-Za-z])([0-9])/g, "$1 $2")
-        return out.charAt(0).toUpperCase() + out.slice(1)
-    }
     readonly property string pType: prop.typeName ?? ""
     readonly property bool pReadonly: prop.readonly ?? false
     readonly property var pMeta: prop.meta ?? {}
