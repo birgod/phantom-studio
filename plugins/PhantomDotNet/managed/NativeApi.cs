@@ -50,7 +50,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<IntPtr, IntPtr> TypeName;
     public delegate* unmanaged<IntPtr, void> FreeString;
     public delegate* unmanaged<IntPtr, void> ReleaseObject;
-    public delegate* unmanaged<IntPtr, NativeValue> CreateObject;
+    public delegate* unmanaged<IntPtr, NativeValue*, int, NativeValue> CreateObject;
     public delegate* unmanaged<int, IntPtr, void> Log;
     public delegate* unmanaged<int, IntPtr, void> Output;
 }
@@ -204,16 +204,41 @@ public static unsafe class Native
     }
 
     /// <summary>
-    /// A new instance of a reflected type, owned by the caller. The only way to
-    /// write a by-value property back: a Vector3f cannot cross the boundary, so
-    /// one is built here and filled through its own properties.
+    /// Builds a new instance of a reflected type and hands back what it takes
+    /// to hold one: where it is, and the ownership that comes with it.
+    ///
+    /// Raw rather than wrapped, because this is what a wrapper's own
+    /// constructor calls -- returning a wrapper here would mean building one to
+    /// build one.
     /// </summary>
-    public static PhEngine.Core.PhObject? CreateObject(string typeName)
+    public static void Create(string typeName, object?[] args, out IntPtr handle,
+                              out IntPtr owner)
     {
-        if (!_ready) return null;
+        handle = IntPtr.Zero;
+        owner = IntPtr.Zero;
+        if (!_ready) return;
         var namePtr = Marshal.StringToCoTaskMemUTF8(typeName);
-        try { return ToManaged(_api.CreateObject(namePtr)) as PhEngine.Core.PhObject; }
-        finally { Marshal.FreeCoTaskMem(namePtr); }
+        var count = args?.Length ?? 0;
+        var native = new NativeValue[count == 0 ? 1 : count];
+        var owned = new IntPtr[native.Length][];
+        try
+        {
+            for (var i = 0; i < count; i++)
+                native[i] = ToNative(args![i], out owned[i]);
+            NativeValue created;
+            fixed (NativeValue* first = native)
+                created = _api.CreateObject(namePtr, first, count);
+            if ((ValueType)created.Type != ValueType.Object) return;
+            if (created.TypeName != IntPtr.Zero) _api.FreeString(created.TypeName);
+            handle = created.Object;
+            owner = created.Owner;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(namePtr);
+            foreach (var ptrs in owned)
+                Release(ptrs);
+        }
     }
 
     /// <summary>Lets go of a value the engine handed over with ownership.</summary>
@@ -291,7 +316,7 @@ public static unsafe class Native
                 // type, so a value written back without one could only ever be
                 // read as a PhObject.
                 var typeName = Marshal.StringToCoTaskMemUTF8(
-                    Wrappers.EngineNameOf(o.GetType()));
+                    o.EngineType);
                 owned = new[] { typeName };
                 return new NativeValue
                 {

@@ -6,6 +6,7 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
+      .params({"x", "y", "z", "w"})
       .property(
           "w", [](const PhQuaternionf &q) { return q.w(); },
           [](PhQuaternionf &q, float val) { q.w() = val; })

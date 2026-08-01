@@ -308,7 +308,10 @@ public class Deferred : Component3d
   EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed),
             std::chrono::milliseconds(200));
 
-  for (int i = 0; i < 600 && !domain->prepareBuild(false); ++i)
+  // Generous, because this waits on a real compiler: what is being tested is
+  // that the call above returned without waiting, not how fast MSBuild is on
+  // whatever machine this runs on.
+  for (int i = 0; i < 6000 && !domain->prepareBuild(false); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
   ASSERT_TRUE(domain->prepareBuild(false));
@@ -793,4 +796,77 @@ public class Mover : Component3d
 
   fs::remove(file);
   domain->unloadModule("scripts/Mover");
+}
+
+// `new Vector2f()` has to produce a real engine value, not an empty wrapper.
+//
+// An empty one is the worst kind of wrong: it accepts every write and answers
+// every read with the type's zero, so a script that sets a field and reads it
+// back sees 0 with nothing to suggest why.
+TEST_F(PhantomDotNetTest, AValueTypeCanBeConstructedAndKeepsWhatIsWrittenToIt) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Math;
+using PhEngine.Scene3d;
+
+public class Holder : Component3d
+{
+    private Vector2f _vec = new Vector2f();
+    private Vector2f _made = new Vector2f(1.0, 2.0);
+
+    public double Roundtrip(double x)
+    {
+        _vec.X = x;
+        return _vec.X;
+    }
+
+    public double MadeY() => _made.Y;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Holder.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Holder";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  auto instance = domain->instantiate("Holder", nullptr);
+  ASSERT_NE(instance, nullptr);
+
+  // Float, not double: PhVector2f holds floats, and the boundary carrying
+  // doubles does not change what the engine stores.
+  const PhVariant args[] = {PhVariant(4.3)};
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(instance->call("Roundtrip", args).toDouble()), 4.3f);
+
+  // The type's own constructors come across too, so a value can be built the
+  // way C# expects rather than made empty and filled field by field.
+  EXPECT_DOUBLE_EQ(instance->call("MadeY", {}).toDouble(), 2.0);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Holder");
+}
+
+// ...and the shape that cannot be made honest is not offered at all. A node
+// belongs to a scene; `new Node3d()` could only ever wrap nothing.
+TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
+  const std::string scene3d =
+      PhScriptStubGenerator::generateCSharpModule("Scene3d");
+  EXPECT_EQ(scene3d.find("public Node3d() "), std::string::npos);
+  // The bases a script extends keep theirs: the host sets the handle right
+  // after building one.
+  EXPECT_NE(scene3d.find("public Component3d() { }"), std::string::npos);
+
+  // A value builds one, and does so through a type of its own rather than a
+  // bare string: PhImage has a constructor taking a string, and the two forms
+  // would otherwise be the same signature.
+  const std::string math = PhScriptStubGenerator::generateCSharpModule("Math");
+  EXPECT_NE(math.find("public Vector2f() : base(new "
+                      "global::PhEngine.DotNet.EngineTypeName(\"Vector2f\"))"),
+            std::string::npos);
+  // ...including the ones it actually declares.
+  EXPECT_NE(math.find("public Vector3f(double x, double y, double z)"),
+            std::string::npos);
 }

@@ -6,6 +6,7 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
+      .params({"x", "y", "width", "height"})
       .property(
           "position", [](const PhRectf &r) { return r.position; },
           [](PhRectf &r, const PhVector2f &v) { r.position = v; })

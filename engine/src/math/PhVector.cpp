@@ -6,6 +6,7 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float>()
+      .params({"x", "y"})
       .property(
           "x", [](const PhVector2f &v) { return v.x(); },
           [](PhVector2f &v, float val) { v.x() = val; })
@@ -26,6 +27,7 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float, float>()
+      .params({"x", "y", "z"})
       .property(
           "x", [](const PhVector3f &v) { return v.x(); },
           [](PhVector3f &v, float val) { v.x() = val; })
@@ -50,6 +52,7 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
+      .params({"x", "y", "z", "w"})
       .property(
           "x", [](const PhVector4f &v) { return v.x(); },
           [](PhVector4f &v, float val) { v.x() = val; })

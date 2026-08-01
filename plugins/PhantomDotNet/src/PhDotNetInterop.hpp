@@ -74,11 +74,11 @@ struct PhDotNetHostApi {
   // Lets go of a value handed over with ownership (PhDotNetValue::owner).
   void (*releaseObject)(void *owner);
 
-  // A new instance of a reflected type, owned by the caller. This is how a
-  // script writes a by-value property back: there is no way to hand a
-  // Vector3f across a C ABI, so one is built here, filled through
-  // setProperty, and passed as an object.
-  PhDotNetValue (*createObject)(const char *typeName);
+  // A new instance of a reflected type, owned by the caller. What `new
+  // Vector2f(1, 2)` runs; the arguments pick among the type's constructors the
+  // same way any other overload is resolved.
+  PhDotNetValue (*createObject)(const char *typeName, const PhDotNetValue *args,
+                                int32_t argCount);
 
   // Diagnostics, so managed code reports through the engine's log rather than
   // stdout. One call, one entry.

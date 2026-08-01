@@ -87,6 +87,11 @@ public static class ScriptLoader
         {
             if (type.IsAbstract || !type.IsClass)
                 continue;
+            // The generated engine API is in this assembly and derives from the
+            // same bases a script does, so deriving from Component3d no longer
+            // means "written by the user". Only the mark tells them apart.
+            if (Wrappers.IsEngineType(type))
+                continue;
 
             var baseName = EngineBaseOf(type);
             if (baseName is null)

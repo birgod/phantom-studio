@@ -198,7 +198,8 @@ void apiReleaseObject(void *owner) {
   delete static_cast<std::shared_ptr<void> *>(owner);
 }
 
-PhDotNetValue apiCreateObject(const char *typeName) {
+PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
+                              int32_t argCount) {
   PhDotNetValue out{};
   out.type = PhDotNetValue_Null;
   PhTypeInfo *type =
@@ -207,7 +208,26 @@ PhDotNetValue apiCreateObject(const char *typeName) {
     PH_LOG_ERROR("DotNet: cannot construct '{}'", typeName ? typeName : "");
     return out;
   }
-  return toInterop(type->create());
+
+  std::vector<PhVariant> converted;
+  converted.reserve(argCount > 0 ? size_t(argCount) : 0);
+  for (int32_t i = 0; i < argCount; ++i)
+    converted.push_back(fromInterop(args[i]));
+
+  const PhVariant created = type->create(converted);
+  auto shared = created.getObjectRef();
+  if (!shared)
+    return out;
+
+  // Always with ownership, unlike a value merely being read: the caller asked
+  // for this object to exist, so nothing else is holding it and letting go is
+  // its job. (A shared_ptr makes that safe even if the object is handed to the
+  // engine afterwards -- releasing then only decrements.)
+  out.type = PhDotNetValue_Object;
+  out.object = shared.get();
+  out.typeName = duplicate(type->getName());
+  out.owner = new std::shared_ptr<void>(std::move(shared));
+  return out;
 }
 
 // Everything a C# script prints, assembled into lines.

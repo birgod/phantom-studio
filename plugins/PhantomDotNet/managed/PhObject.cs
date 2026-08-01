@@ -38,6 +38,23 @@ public class PhObject
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Builds a real engine object of the named type and takes ownership of it.
+    ///
+    /// What `new Vector2f()` runs. Without it the wrapper would be an empty
+    /// shell: writes would go nowhere and reads would come back as the type's
+    /// zero, which looks exactly like a value that happens to be zero.
+    /// </summary>
+    protected PhObject(DotNet.EngineTypeName engineType, params object?[] args)
+    {
+        DotNet.Native.Create(engineType.Name, args, out var handle,
+                             out var owner);
+        Handle = handle;
+        Owner = owner;
+        if (owner == IntPtr.Zero)
+            GC.SuppressFinalize(this);
+    }
+
     ~PhObject()
     {
         // Only ever reached for an owned value, and letting go of one touches
@@ -52,7 +69,11 @@ public class PhObject
     // What the engine calls this class. Sent with every access, because not
     // everything reachable is a PhObject: a Vector3f is a plain value the
     // engine has to be told the type of, having no vtable to ask.
-    internal string EngineType => DotNet.Wrappers.EngineNameOf(GetType());
+    // A script class has no mark of its own, and does not need one: the host
+    // registers it under exactly this name, so what C# calls it is what the
+    // engine calls it.
+    internal string EngineType =>
+        DotNet.Wrappers.EngineNameOf(GetType()) ?? GetType().Name;
 
     public string Name
     {

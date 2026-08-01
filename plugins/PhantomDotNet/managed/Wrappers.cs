@@ -31,17 +31,8 @@ public static class Wrappers
             return;
 
         foreach (var type in assembly.GetTypes())
-        {
-            if (!type.IsClass || type.IsAbstract || !typeof(PhObject).IsAssignableFrom(type))
-                continue;
-            // Only what can actually be built from a handle. A user's script
-            // class has no such constructor and has no business being one.
-            if (type.GetConstructor(new[] { typeof(IntPtr) }) is null)
-                continue;
-            // The reflected name, which is the C# name except where the
-            // generator had to avoid a collision (see PhScriptStubGenerator).
-            _byName[EngineNameOf(type)] = type;
-        }
+            if (IsEngineType(type))
+                _byName[EngineNameOf(type)!] = type;
     }
 
     /// <summary>
@@ -96,11 +87,20 @@ public static class Wrappers
     }
 
     /// <summary>
-    /// The engine's name for a generated class. They are the same except where
-    /// the generator had to rename one to keep it usable from C#.
+    /// Whether this class is part of the generated engine API rather than a
+    /// script. The bases a script extends are generated too, so "derives from
+    /// Component3d" does not tell the two apart -- only the mark does.
     /// </summary>
-    public static string EngineNameOf(Type type) =>
-        type.GetCustomAttribute<EngineTypeAttribute>()?.Name ?? type.Name;
+    public static bool IsEngineType(Type type) =>
+        EngineNameOf(type) is not null;
+
+    /// <summary>
+    /// The engine's name for a generated class, or null for anything else.
+    /// It matches the C# name except where the generator had to rename one to
+    /// keep it usable from C#.
+    /// </summary>
+    public static string? EngineNameOf(Type type) =>
+        type.GetCustomAttribute<EngineTypeAttribute>()?.Name;
 }
 
 /// <summary>
@@ -117,4 +117,17 @@ public sealed class EngineTypeAttribute : Attribute
 {
     public string Name { get; }
     public EngineTypeAttribute(string name) => Name = name;
+}
+
+/// <summary>
+/// Names the engine type a constructor should build.
+///
+/// A type of its own rather than a plain string, so the constructing
+/// constructor can never collide with a reflected one that happens to take a
+/// string -- PhImage has exactly that shape.
+/// </summary>
+public readonly struct EngineTypeName
+{
+    public readonly string Name;
+    public EngineTypeName(string name) => Name = name;
 }

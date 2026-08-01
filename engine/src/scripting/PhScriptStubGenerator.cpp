@@ -2,6 +2,7 @@
 
 #include "PhBaseClassInfo.hpp"
 #include "PhConstantInfo.hpp"
+#include "PhConstructorInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -477,6 +478,15 @@ std::string qualified(const PhTypeInfo *type) {
          csharpTypeName(type->getName());
 }
 
+// Whether this is one of the engine's own objects rather than a plain value.
+// Decides who builds one, who owns it, and how it crosses the bridge.
+bool derivesFromObject(const PhTypeInfo *type) {
+  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  return type && root &&
+         (type == root ||
+          PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
+}
+
 // The single base the generated class derives from. Reflection allows several;
 // C# does not, so the first is the chain and anything further up is reached
 // through it -- which also means only that chain's members are inherited.
@@ -621,13 +631,79 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
 
   out << "/// <summary>The engine's " << type->getName()
       << ", generated from its reflection data.</summary>\n";
-  if (name != type->getName())
-    out << "[global::PhEngine.DotNet.EngineType(\"" << type->getName()
-        << "\")]\n";
+  // On every class, not only the renamed ones. It says both what the engine
+  // calls this and that it is the engine's rather than a script's -- and the
+  // second matters as much: the bases a script extends are generated too, so
+  // without a mark the loader would take every generated component for a
+  // script class.
+  out << "[global::PhEngine.DotNet.EngineType(\"" << type->getName()
+      << "\")]\n";
   out << "public class " << name << " : " << base << "\n{\n";
-  out << "    public " << name << "() { }\n";
+
+  // What `new X()` should mean depends on what X is, and getting it wrong is
+  // silent: an empty wrapper accepts every write and answers every read with a
+  // zero.
+  //
+  //   a value (Vector2f)  -- public, and builds one. Values are things a
+  //                          script makes.
+  //   a script base       -- public and empty, because the host sets the
+  //                          handle straight afterwards; building an object
+  //                          here would orphan it.
+  //   anything else       -- protected, so the chain still works but a script
+  //                          cannot call it. A Node3d comes from the engine,
+  //                          and `new Node3d()` could only wrap nothing.
+  const std::string engineName =
+      "new global::PhEngine.DotNet.EngineTypeName(\"" + type->getName() + "\")";
+
+  if (!derivesFromObject(type))
+    out << "    public " << name << "() : base(" << engineName << ") { }\n";
+  else
+    out << "    "
+        << (scriptHooks().contains(type->getName()) ? "public" : "protected")
+        << " " << name << "() { }\n";
   out << "    public " << name
       << "(global::System.IntPtr handle) : base(handle) { }\n";
+  // Forwarded so a value type deriving from another can still build one: the
+  // chain has to reach PhObject's constructing form through every link.
+  out << "    protected " << name
+      << "(global::PhEngine.DotNet.EngineTypeName engineType, params "
+         "object?[] args) : base(engineType, args) { }\n";
+
+  // The type's own constructors, so a value can be built the way C# expects.
+  // Only for values: an engine object is not something `new` can produce, so
+  // offering its constructors would only mislead.
+  if (!derivesFromObject(type)) {
+    std::set<std::string> signatures;
+    for (const PhConstructorInfo &ctor : type->getConstructors()) {
+      if (ctor.getParameters().empty())
+        continue; // already emitted just above
+
+      std::string parameters;
+      std::string arguments;
+      size_t index = 0;
+      for (const PhParameterInfo &parameter : ctor.getParameters()) {
+        const CSharpType declared = csharpType(parameter.getType());
+        const std::string parameterName =
+            isEmittableName(parameter.getName())
+                ? csharpIdentifier(parameter.getName())
+                : "arg" + std::to_string(index);
+        if (!parameters.empty()) {
+          parameters += ", ";
+          arguments += ", ";
+        }
+        parameters += declared.name + " " + parameterName;
+        arguments += parameterName;
+        ++index;
+      }
+      // Two constructors can land on the same C# signature -- float and double
+      // both become double -- and that does not compile.
+      if (!signatures.insert(parameters).second)
+        continue;
+
+      out << "    public " << name << "(" << parameters << ") : base("
+          << engineName << ", " << arguments << ") { }\n";
+    }
+  }
 
   const std::set<std::string> inherited = inheritedMembers(type);
   std::set<std::string> emitted;
