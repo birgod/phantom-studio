@@ -27,6 +27,7 @@
 #include <PhMaterial3dPreview.hpp>
 #include <PhMaterial3dResource.hpp>
 #include <PhMath.hpp>
+#include <PhMatrix.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
@@ -2692,6 +2693,43 @@ QString phDeclaredTypeName(const PhPropertyInfo *prop) {
   return QString::fromStdString(type->getName());
 }
 
+// One spelling of a matrix cell, used by both directions of the conversion and
+// by the field that edits them.
+QString phMatrixCellKey(int row, int col) {
+  return QStringLiteral("m%1%2").arg(row).arg(col);
+}
+
+// A square matrix, cell by cell. Written once over the side length rather than
+// three times: nothing about carrying one across depends on how big it is.
+template <typename Matrix, int N>
+QVariantMap phMatrixToMap(const PhVariant &v) {
+  QVariantMap cells;
+  auto ptr = v.getAs<Matrix>();
+  if (!ptr)
+    return cells;
+  for (int row = 0; row < N; ++row)
+    for (int col = 0; col < N; ++col)
+      cells[phMatrixCellKey(row, col)] = (*ptr)(row, col);
+  return cells;
+}
+
+// The edited cells merged onto what is already there, so one cell commits as
+// itself the way one channel of a vector does.
+template <typename Matrix, int N>
+std::shared_ptr<Matrix> phMatrixFromMap(const PhVariant &current,
+                                        const QVariantMap &map) {
+  auto made = std::make_shared<Matrix>();
+  if (auto p = current.getAs<Matrix>())
+    *made = *p;
+  for (int row = 0; row < N; ++row)
+    for (int col = 0; col < N; ++col) {
+      const QString key = phMatrixCellKey(row, col);
+      if (map.contains(key))
+        (*made)(row, col) = map.value(key).toFloat();
+    }
+  return made;
+}
+
 QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
@@ -2728,6 +2766,14 @@ QString phVariantTypeName(const PhVariant &v) {
       return "Vector3i";
     if (ti == typeid(PhVector4i))
       return "Vector4i";
+    if (ti == typeid(PhQuaternionf))
+      return "Quaternionf";
+    if (ti == typeid(PhMatrix2f))
+      return "Matrix2f";
+    if (ti == typeid(PhMatrix3f))
+      return "Matrix3f";
+    if (ti == typeid(PhMatrix4f))
+      return "Matrix4f";
     return "object";
   }
   default:
@@ -2825,6 +2871,24 @@ QVariant phVariantToQVariant(const PhVariant &v) {
         return m;
       }
     }
+    if (ti == typeid(PhQuaternionf)) {
+      if (auto ptr = v.getAs<PhQuaternionf>()) {
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        m["z"] = ptr->z();
+        m["w"] = ptr->w();
+        return m;
+      }
+    }
+    // Keyed per cell rather than a flat list, so an edited cell commits as
+    // itself and the rest is merged from what is already there.
+    if (ti == typeid(PhMatrix2f))
+      return phMatrixToMap<PhMatrix2f, 2>(v);
+    if (ti == typeid(PhMatrix3f))
+      return phMatrixToMap<PhMatrix3f, 3>(v);
+    if (ti == typeid(PhMatrix4f))
+      return phMatrixToMap<PhMatrix4f, 4>(v);
     if (ti == typeid(PhVector2i)) {
       if (auto ptr = v.getAs<PhVector2i>()) {
         QVariantMap m;
@@ -3412,6 +3476,29 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
           map.contains("y") ? map.value("y").toFloat() : c.y(),
           map.contains("z") ? map.value("z").toFloat() : c.z(),
           map.contains("w") ? map.value("w").toFloat() : c.w());
+      return true;
+    }
+    if (ti == typeid(PhQuaternionf)) {
+      PhQuaternionf c;
+      if (auto p = current.getAs<PhQuaternionf>())
+        c = *p;
+      outValue = std::make_shared<PhQuaternionf>(
+          map.contains("x") ? map.value("x").toFloat() : c.x(),
+          map.contains("y") ? map.value("y").toFloat() : c.y(),
+          map.contains("z") ? map.value("z").toFloat() : c.z(),
+          map.contains("w") ? map.value("w").toFloat() : c.w());
+      return true;
+    }
+    if (ti == typeid(PhMatrix2f)) {
+      outValue = phMatrixFromMap<PhMatrix2f, 2>(current, map);
+      return true;
+    }
+    if (ti == typeid(PhMatrix3f)) {
+      outValue = phMatrixFromMap<PhMatrix3f, 3>(current, map);
+      return true;
+    }
+    if (ti == typeid(PhMatrix4f)) {
+      outValue = phMatrixFromMap<PhMatrix4f, 4>(current, map);
       return true;
     }
     if (ti == typeid(PhVector2i)) {

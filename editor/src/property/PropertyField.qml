@@ -110,8 +110,17 @@ RowLayout {
         case "Vector2i": return vec2iEditor
         case "Vector3i": return vec3iEditor
         case "Vector4i": return vec4iEditor
+        case "Quaternionf": return quatEditor
+        case "Matrix2f": case "Matrix3f": case "Matrix4f": return matrixEditor
         }
         return null
+    }
+
+    // Side length from the type's own name: "Matrix3f" is 3x3, and nothing
+    // else has to be told.
+    function matrixSize() {
+        var digit = parseInt(pType.replace(/[^0-9]/g, ""), 10)
+        return Number.isFinite(digit) && digit >= 2 && digit <= 4 ? digit : 4
     }
 
     function readonlyText() {
@@ -132,6 +141,17 @@ RowLayout {
                                       + (v?.z ?? 0) + ", " + (v?.w ?? 0) + ")"
         case "Color": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
                                    + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
+        case "Quaternionf": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
+                                         + (v?.z ?? 0).toFixed(3) + ", " + (v?.w ?? 1).toFixed(3) + ")"
+        // Read-only rows are one line, so the arrangement cannot be shown; the
+        // diagonal is what tells one matrix from another at a glance.
+        case "Matrix2f": case "Matrix3f": case "Matrix4f": {
+            var side = field.matrixSize()
+            var diagonal = []
+            for (var i = 0; i < side; ++i)
+                diagonal.push(Number(v?.["m" + i + i] ?? 0).toFixed(2))
+            return "diag(" + diagonal.join(", ") + ")"
+        }
         case "ref": return prop.valueName ?? "None"
         case "list": return "(" + (prop.value ?? []).length + ")"
         }
@@ -436,6 +456,34 @@ RowLayout {
             onEditBegin: field.editBegin()
             onEditEnd: field.editEnd()
         } }
+
+    // x/y/z/w, not Euler angles. A quaternion in a field is the value itself;
+    // only a transform's rotation is worth showing as angles, and that has its
+    // own row in the panel.
+    Component { id: quatEditor
+        PhVec4Field {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
+            vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 1
+            onXCommit: nx => field.doCommit({x: nx})
+            onYCommit: ny => field.doCommit({y: ny})
+            onZCommit: nz => field.doCommit({z: nz})
+            onWCommit: nw => field.doCommit({w: nw})
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        }
+    }
+
+    Component { id: matrixEditor
+        PhMatrixField {
+            size: field.matrixSize()
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            cells: prop.value ?? ({})
+            onCellCommit: (key, v) => { var m = {}; m[key] = v; field.doCommit(m) }
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        }
+    }
 
     Component { id: vec4Editor
         PhVec4Field {

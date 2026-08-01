@@ -114,6 +114,13 @@ public:
 
   const Scalar &operator()(int row, int col) const { return _data(row, col); }
 
+  // The same access by name, for reflection. operator() is overloaded on
+  // constness and returns a reference, neither of which a registered member
+  // can express -- and without these a matrix is a value nothing outside C++
+  // can read a number out of.
+  Scalar at(int row, int col) const { return _data(row, col); }
+  void setAt(int row, int col, Scalar value) { _data(row, col) = value; }
+
   Scalar &operator()(int index)
     requires IsVector
   {
