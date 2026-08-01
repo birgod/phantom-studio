@@ -237,6 +237,10 @@ struct PhBulletWorld::Impl {
     std::vector<PlaneColliderRecord> planeColliders;
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
+    bool deformableGripActive = false;
+    btVector3 deformableGripNormal{0, 0, 0};
+    btVector3 deformableGripPosition{0, 0, 0};
+    btVector3 previousDeformableGripPosition{0, 0, 0};
   };
 
   struct TendonLeg {
@@ -263,6 +267,7 @@ struct PhBulletWorld::Impl {
     std::string deformableId;
     std::string nodeId;
     int dimension = 0;
+    bool strainEquality = false;
     bool radial = false;
     std::unique_ptr<btSoftBody> body;
     btScalar internalDampingRate = 0;
@@ -735,6 +740,8 @@ struct PhBulletWorld::Impl {
                                       (btScalar(deformable.edgeStiffness) +
                                        btScalar(1)),
                                   btScalar(0), btScalar(1))
+                 : deformable.equality == PhPhysicsDeformableEquality::Strain
+                     ? btScalar(0.6)
                      : btScalar(1))
               : std::clamp(
                     btScalar(deformable.young) * effectiveThickness /
@@ -831,6 +838,8 @@ struct PhBulletWorld::Impl {
       record.deformableId = deformable.deformableId;
       record.nodeId = deformable.nodeId;
       record.dimension = deformable.dimension;
+      record.strainEquality =
+          deformable.equality == PhPhysicsDeformableEquality::Strain;
       record.radial = deformable.dof == PhPhysicsDeformableDof::Radial;
       record.body = std::move(body);
       if (deformable.dimension == 1)
@@ -883,8 +892,9 @@ struct PhBulletWorld::Impl {
       record.collisionRadius = collisionRadius;
       if (shapeMatchedVolume)
         record.shapeMatching =
-            deformable.dof == PhPhysicsDeformableDof::Radial
-                ? btScalar(0.9)
+            deformable.dof == PhPhysicsDeformableDof::Radial ? btScalar(0.9)
+            : record.strainEquality
+                ? btScalar(0.08)
                 : std::clamp(stretch * (interpolatedVolume ? btScalar(1)
                                                            : btScalar(0.35)),
                              interpolatedVolume ? btScalar(0.08)
@@ -892,7 +902,8 @@ struct PhBulletWorld::Impl {
                              btScalar(0.6));
       if (shapeMatchedVolume)
         record.shapeRecovery =
-            deformable.dof == PhPhysicsDeformableDof::Radial
+            deformable.dof == PhPhysicsDeformableDof::Radial ? btScalar(0.1)
+            : record.strainEquality
                 ? btScalar(0.1)
                 : std::clamp(
                       (interpolatedVolume ? btScalar(8) : btScalar(0.5)) *
@@ -1990,6 +2001,161 @@ struct PhBulletWorld::Impl {
           world->updateSingleAabb(&softBody);
         }
       }
+    }
+  }
+
+  // Opposing strain-constrained faces form a clamp. Preserve their static
+  // friction when Bullet's soft-rigid solver sees only separate vertex hits.
+  void stabilizeBoxesInDeformableGrips(btScalar timestep) {
+    if (timestep <= SIMD_EPSILON)
+      return;
+    const bool hasStrainGrip =
+        std::ranges::any_of(deformablesById, [](const auto &entry) {
+          const auto &deformable = entry.second;
+          return deformable.dimension == 3 && deformable.strainEquality &&
+                 deformable.contactFriction > btScalar(0);
+        });
+    if (!hasStrainGrip)
+      return;
+    const btVector3 gravity = toBullet(desc.gravity);
+    const btVector3 gravityDirection = gravity.length2() > SIMD_EPSILON
+                                           ? gravity.normalized()
+                                           : btVector3(0, -1, 0);
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.motion != PhPhysicsBodyMotion::Dynamic ||
+          rigid.boxColliders.empty())
+        continue;
+
+      btVector3 gripNormal(0, 0, 0);
+      size_t gripContacts = 0;
+      btScalar maximumFriction = 0;
+      std::vector<std::pair<DeformableRecord *, int>> gripNodes;
+      for (const auto &box : rigid.boxColliders) {
+        std::array<std::array<size_t, 2>, 3> sideContacts{};
+        std::array<
+            std::array<std::vector<std::pair<DeformableRecord *, int>>, 2>, 3>
+            sideNodes;
+        const btTransform boxWorld =
+            bodyOriginTransform(rigid) * box.localTransform;
+        const btTransform inverseBox = boxWorld.inverse();
+        for (auto &[__, deformable] : deformablesById) {
+          if (deformable.dimension != 3 || !deformable.strainEquality ||
+              deformable.contactFriction <= btScalar(0) ||
+              !filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                              deformable.collisionGroup,
+                              deformable.collisionMask))
+            continue;
+          const btScalar contactMargin =
+              deformable.collisionRadius + box.margin + btScalar(0.03);
+          const btVector3 expanded =
+              box.halfExtents +
+              btVector3(contactMargin, contactMargin, contactMargin);
+          for (int nodeIndex = 0; nodeIndex < deformable.body->m_nodes.size();
+               ++nodeIndex) {
+            const auto &node = deformable.body->m_nodes[nodeIndex];
+            const btVector3 local = inverseBox * node.m_x;
+            for (int axis = 0; axis < 3; ++axis) {
+              if (btFabs(btFabs(local[axis]) - box.halfExtents[axis]) >
+                  contactMargin)
+                continue;
+              bool insideFace = true;
+              for (int other = 0; other < 3; ++other)
+                if (other != axis && btFabs(local[other]) > expanded[other]) {
+                  insideFace = false;
+                  break;
+                }
+              if (!insideFace)
+                continue;
+              const size_t side = local[axis] < btScalar(0) ? 0 : 1;
+              ++sideContacts[axis][side];
+              if (node.m_im > btScalar(0))
+                sideNodes[axis][side].emplace_back(&deformable, nodeIndex);
+              maximumFriction =
+                  std::max(maximumFriction, deformable.contactFriction);
+            }
+          }
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+          const size_t opposingContacts =
+              std::min(sideContacts[axis][0], sideContacts[axis][1]);
+          if (opposingContacts <= gripContacts)
+            continue;
+          btVector3 localNormal(0, 0, 0);
+          localNormal[axis] = 1;
+          gripNormal = boxWorld.getBasis() * localNormal;
+          gripContacts = opposingContacts;
+          gripNodes = sideNodes[axis][0];
+          gripNodes.insert(gripNodes.end(), sideNodes[axis][1].begin(),
+                           sideNodes[axis][1].end());
+        }
+      }
+      if (gripContacts == 0 || gripNormal.length2() <= SIMD_EPSILON) {
+        rigid.deformableGripActive = false;
+        continue;
+      }
+      gripNormal.normalize();
+      if (btFabs(gripNormal.dot(gravityDirection)) > btScalar(0.9)) {
+        rigid.deformableGripActive = false;
+        continue;
+      }
+
+      const btVector3 position = rigid.body->getWorldTransform().getOrigin();
+      if (!rigid.deformableGripActive ||
+          btFabs(rigid.deformableGripNormal.dot(gripNormal)) < btScalar(0.9)) {
+        rigid.deformableGripActive = true;
+        rigid.deformableGripNormal = gripNormal;
+        rigid.deformableGripPosition = position;
+        rigid.previousDeformableGripPosition = position;
+      } else {
+        const btVector3 offset = position - rigid.deformableGripPosition;
+        btVector3 tangentOffset = offset - gripNormal * offset.dot(gripNormal);
+        // Let the contact nodes bend with the payload, then prevent the
+        // no-slip constraint from creeping indefinitely under gravity.
+        constexpr btScalar maximumSupportTravel = btScalar(0.025);
+        if (tangentOffset.length2() >
+            maximumSupportTravel * maximumSupportTravel)
+          tangentOffset = tangentOffset.normalized() * maximumSupportTravel;
+        const btVector3 supportedPosition =
+            rigid.deformableGripPosition + gripNormal * offset.dot(gripNormal) +
+            tangentOffset;
+        if ((supportedPosition - position).length2() > SIMD_EPSILON) {
+          btTransform transform = rigid.body->getWorldTransform();
+          transform.setOrigin(supportedPosition);
+          rigid.body->setWorldTransform(transform);
+          rigid.body->setInterpolationWorldTransform(transform);
+          if (rigid.motionState)
+            rigid.motionState->setWorldTransform(transform);
+        }
+        const btVector3 gripMotion =
+            supportedPosition - rigid.previousDeformableGripPosition;
+        const btVector3 tangentMotion =
+            gripMotion - gripNormal * gripMotion.dot(gripNormal);
+        if (tangentMotion.length2() > SIMD_EPSILON) {
+          std::unordered_set<DeformableRecord *> changed;
+          for (const auto &[deformable, nodeIndex] : gripNodes) {
+            deformable->body->m_nodes[nodeIndex].m_x += tangentMotion;
+            changed.insert(deformable);
+          }
+          for (auto *deformable : changed) {
+            deformable->body->activate(true);
+            deformable->body->updateNormals();
+            deformable->body->updateBounds();
+            world->updateSingleAabb(deformable->body.get());
+          }
+        }
+        rigid.previousDeformableGripPosition = supportedPosition;
+      }
+
+      const btScalar retained =
+          btExp(btScalar(-40) * maximumFriction * timestep);
+      const btVector3 linearVelocity = rigid.body->getLinearVelocity();
+      const btVector3 normalVelocity =
+          gripNormal * linearVelocity.dot(gripNormal);
+      rigid.body->setLinearVelocity(
+          normalVelocity + retained * (linearVelocity - normalVelocity));
+      rigid.body->setAngularVelocity(retained *
+                                     rigid.body->getAngularVelocity());
+      rigid.body->activate(true);
     }
   }
 
@@ -3166,6 +3332,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->resolveCapsuleDeformableContacts(timestep);
     _impl->stabilizeClosedCableLoops();
     _impl->resolveBoxDeformableContacts();
+    _impl->stabilizeBoxesInDeformableGrips(timestep);
     _impl->applyInterpolatedShapeMatching(timestep);
     _impl->enforceLocalDeformableVolumes(timestep);
     // Radial shape recovery runs after contact response and can pull its

@@ -949,6 +949,69 @@ std::string writePinnedVolumePadTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("strain_gripper.xml", R"MJCF(
+<mujoco model="Gripper">
+  <include file="scene.xml"/>
+  <option cone="elliptic" impratio="10" integrator="implicitfast"/>
+  <worldbody>
+    <body>
+      <freejoint/>
+      <geom type="box" size=".46 .5 .4" pos="0 0 1.5"
+            rgba=".5 .5 0 1" condim="6"/>
+    </body>
+    <body name="column_00" pos=".7 .4 .5">
+      <geom type="box" size=".1 .1 .5" rgba=".2 .2 .2 1"/>
+      <flexcomp type="box" pos="-.24 0 .1" dim="3"
+                spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
+                mass=".5" name="left" dof="trilinear">
+        <edge equality="strain"/>
+        <contact selfcollide="none" internal="false" friction="3"/>
+        <pin id="4 5 6 7"/>
+      </flexcomp>
+    </body>
+    <body name="column_01" pos=".7 -.4 .5">
+      <geom type="box" size=".1 .1 .5" rgba=".2 .2 .2 1"/>
+      <flexcomp type="box" pos="-.24 0 .1" dim="3"
+                spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
+                mass=".5" name="right" dof="trilinear">
+        <edge equality="strain"/>
+        <contact selfcollide="none" internal="false" friction="3"/>
+        <pin id="4 5 6 7"/>
+      </flexcomp>
+    </body>
+    <body name="column_02" pos="-.7 .4 .5">
+      <geom type="box" size=".1 .1 .5" rgba=".2 .2 .2 1"/>
+      <flexcomp type="box" pos=".24 0 .1" dim="3"
+                spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
+                mass=".5" name="bottom" dof="trilinear">
+        <edge equality="strain"/>
+        <contact selfcollide="none" internal="false" friction="3"/>
+        <pin id="0 1 2 3"/>
+      </flexcomp>
+    </body>
+    <body name="column_03" pos="-.7 -.4 .5">
+      <geom type="box" size=".1 .1 .5" rgba=".2 .2 .2 1"/>
+      <flexcomp type="box" pos=".24 0 .1" dim="3"
+                spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
+                mass=".5" name="top" dof="trilinear">
+        <edge equality="strain"/>
+        <contact selfcollide="none" internal="false" friction="3"/>
+        <pin id="0 1 2 3"/>
+      </flexcomp>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writePulleyCableTestScene(const TempMjcfDirectory &source) {
   return source.write("pulley.xml", R"MJCF(
 <mujoco model="Pulley">
@@ -1163,6 +1226,146 @@ void expectPinnedVolumePadKeepsShape(Provider &provider) {
   EXPECT_LT(finalSquaredRadius, 1.44f * initialSquaredRadius);
   EXPECT_GT(minimumY, 0.15f);
   EXPECT_LT(maximumY - minimumY, 0.3f);
+}
+
+template <class Provider>
+void expectStrainGripperSupportsPayload(Provider &provider) {
+  TempMjcfDirectory source;
+  const auto path = writeStrainGripperTestScene(source);
+  char error[1024] = {};
+  auto *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(model, nullptr) << error;
+  ASSERT_EQ(model->nflex, 4);
+  for (int flex = 0; flex < model->nflex; ++flex) {
+    EXPECT_EQ(model->flex_interp[flex], 1);
+    EXPECT_EQ(model->flex_nodenum[flex], 8);
+    EXPECT_EQ(model->flex_edgeequality[flex], 3);
+    EXPECT_DOUBLE_EQ(model->flex_friction[3 * flex], 3.0);
+  }
+  mj_deleteModel(model);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+      snapshot.world.settings.get());
+  ASSERT_NE(settings, nullptr);
+  EXPECT_EQ(settings->getCone(), mjCONE_ELLIPTIC);
+  EXPECT_DOUBLE_EQ(settings->getImpedanceRatio(), 10.0);
+  ASSERT_EQ(snapshot.deformables.size(), 4u);
+  for (const auto &deformable : snapshot.deformables) {
+    EXPECT_EQ(deformable.dimension, 3);
+    EXPECT_EQ(deformable.dof, PhPhysicsDeformableDof::Trilinear);
+    EXPECT_EQ(deformable.equality, PhPhysicsDeformableEquality::Strain);
+    EXPECT_FLOAT_EQ(deformable.friction.x(), 3.0f);
+    EXPECT_EQ(deformable.controlPins.size(), 4u);
+    EXPECT_GE(deformable.pins.size(), 4u);
+  }
+
+  const PhPhysicsBodyDesc *payload = nullptr;
+  for (const auto &body : snapshot.bodies) {
+    if (body.motion != PhPhysicsBodyMotion::Dynamic)
+      continue;
+    ASSERT_EQ(payload, nullptr);
+    payload = &body;
+  }
+  ASSERT_NE(payload, nullptr);
+
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  physics->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 4u);
+  for (int i = 0; i < 1000; ++i)
+    physics->step(0.002);
+
+  PhPhysicsWriteBack settled;
+  physics->writeBack(settled);
+  const auto *settledPayload = findBody(settled, payload->bodyId);
+  ASSERT_NE(settledPayload, nullptr);
+  for (int i = 0; i < 1000; ++i)
+    physics->step(0.002);
+
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  const auto *payloadState = findBody(writeBack, payload->bodyId);
+  ASSERT_NE(payloadState, nullptr);
+  const auto &payloadPosition = payloadState->worldTransform.position();
+  EXPECT_TRUE(std::isfinite(payloadPosition.x()) &&
+              std::isfinite(payloadPosition.y()) &&
+              std::isfinite(payloadPosition.z()));
+  EXPECT_GT(payloadState->worldTransform.position().y(), -0.7f);
+  EXPECT_LT(payloadState->worldTransform.position().y(), -0.3f);
+  EXPECT_LT(std::abs(payloadState->worldTransform.position().x()), 0.3f);
+  EXPECT_LT(std::abs(payloadState->worldTransform.position().z()), 0.3f);
+  EXPECT_LT(std::abs(payloadPosition.y() -
+                     settledPayload->worldTransform.position().y()),
+            0.05f);
+
+  for (size_t deformableIndex = 0;
+       deformableIndex < snapshot.deformables.size(); ++deformableIndex) {
+    const auto &deformable = snapshot.deformables[deformableIndex];
+    const auto *finalPad = findDeformable(writeBack, deformable.deformableId);
+    ASSERT_NE(finalPad, nullptr);
+    const auto *initialPad = findDeformable(initial, deformable.deformableId);
+    ASSERT_NE(initialPad, nullptr);
+    ASSERT_EQ(finalPad->worldVertices.size(), initialPad->worldVertices.size());
+    PhVector3f initialCenter = PhVector3f::Zero();
+    PhVector3f finalCenter = PhVector3f::Zero();
+    for (size_t vertex = 0; vertex < finalPad->worldVertices.size(); ++vertex) {
+      const auto &position = finalPad->worldVertices[vertex];
+      EXPECT_TRUE(std::isfinite(position.x()) && std::isfinite(position.y()) &&
+                  std::isfinite(position.z()));
+      initialCenter += initialPad->worldVertices[vertex];
+      finalCenter += finalPad->worldVertices[vertex];
+    }
+    initialCenter /= static_cast<float>(initialPad->worldVertices.size());
+    finalCenter /= static_cast<float>(finalPad->worldVertices.size());
+    float initialSquaredRadius = 0.0f;
+    float finalSquaredRadius = 0.0f;
+    float maximumDisplacement = 0.0f;
+    for (size_t vertex = 0; vertex < finalPad->worldVertices.size(); ++vertex) {
+      initialSquaredRadius +=
+          (initialPad->worldVertices[vertex] - initialCenter).squaredNorm();
+      finalSquaredRadius +=
+          (finalPad->worldVertices[vertex] - finalCenter).squaredNorm();
+      maximumDisplacement =
+          std::max(maximumDisplacement, (finalPad->worldVertices[vertex] -
+                                         initialPad->worldVertices[vertex])
+                                            .norm());
+    }
+    EXPECT_LT((finalCenter - initialCenter).norm(), 0.12f);
+    EXPECT_GT(finalSquaredRadius, 0.64f * initialSquaredRadius);
+    EXPECT_LT(finalSquaredRadius, 1.44f * initialSquaredRadius);
+    EXPECT_GT(maximumDisplacement, 0.003f);
+
+    float maximumEdgeStrain = 0.0f;
+    std::set<uint64_t> edges;
+    for (size_t tetrahedron = 0; tetrahedron + 3 < deformable.elements.size();
+         tetrahedron += 4) {
+      for (size_t first = 0; first < 4; ++first) {
+        for (size_t second = first + 1; second < 4; ++second) {
+          uint32_t a = deformable.elements[tetrahedron + first];
+          uint32_t b = deformable.elements[tetrahedron + second];
+          if (a > b)
+            std::swap(a, b);
+          if (!edges.insert((static_cast<uint64_t>(a) << 32) | b).second)
+            continue;
+          const float restLength =
+              (initialPad->worldVertices[b] - initialPad->worldVertices[a])
+                  .norm();
+          if (restLength <= 1.0e-6f)
+            continue;
+          const float finalLength =
+              (finalPad->worldVertices[b] - finalPad->worldVertices[a]).norm();
+          maximumEdgeStrain = std::max(
+              maximumEdgeStrain, std::abs(finalLength / restLength - 1.0f));
+        }
+      }
+    }
+    EXPECT_LT(maximumEdgeStrain, 0.45f);
+  }
 }
 
 PhPhysicsSceneSnapshot makeImportedFlagSnapshot() {
@@ -3407,6 +3610,25 @@ TEST(PhantomMujocoImportTest, JoltKeepsPinnedVolumePadShape) {
 TEST(PhantomMujocoImportTest, BulletKeepsPinnedVolumePadShape) {
   PhBulletProvider provider;
   expectPinnedVolumePadKeepsShape(provider);
+}
+#endif
+
+TEST(PhantomMujocoImportTest, MujocoSupportsStrainGripperPayload) {
+  PhMujocoProvider provider;
+  expectStrainGripperSupportsPayload(provider);
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltSupportsStrainGripperPayload) {
+  PhJoltProvider provider;
+  expectStrainGripperSupportsPayload(provider);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletSupportsStrainGripperPayload) {
+  PhBulletProvider provider;
+  expectStrainGripperSupportsPayload(provider);
 }
 #endif
 

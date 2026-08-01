@@ -314,6 +314,12 @@ struct PhJoltWorld::Impl {
     float halfSegment = 0.0f;
   };
 
+  struct BoxColliderRecord {
+    JPH::Vec3 localPosition = JPH::Vec3::sZero();
+    JPH::Quat localRotation = JPH::Quat::sIdentity();
+    JPH::Vec3 halfExtents = JPH::Vec3::sZero();
+  };
+
   struct BodyRecord {
     std::string bodyId;
     std::string nodeId;
@@ -329,6 +335,7 @@ struct PhJoltWorld::Impl {
     bool thin = false;
     bool sleepEnabled = true;
     std::vector<CylinderColliderRecord> cylinderColliders;
+    std::vector<BoxColliderRecord> boxColliders;
     JPH::BodyID joltId;
   };
 
@@ -354,6 +361,7 @@ struct PhJoltWorld::Impl {
     std::string nodeId;
     JPH::BodyID joltId;
     int dimension = 0;
+    bool strainEquality = false;
     float collisionRadius = 0.0f;
     float restLength = 0.0f;
     float contactFriction = 0.0f;
@@ -535,23 +543,30 @@ struct PhJoltWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
-      // Coarse stiff interpolation can oscillate locally even when its center
-      // follows the correct trajectory. A weak coherent recovery removes that
-      // non-rigid mode without increasing dense-mesh solver cost.
+      // Interpolated controls need coherent recovery in addition to Jolt's
+      // per-edge constraints. Strain volumes use a direct pass so pinned
+      // corners cannot shear the rendered volume apart.
       const bool stiffInterpolatedVolume =
           deformable.dimension == 3 &&
           deformable.dof == PhPhysicsDeformableDof::Trilinear &&
           deformable.vertices.size() < 1024 && deformable.young >= 5000.0f;
+      const bool strainInterpolatedVolume =
+          deformable.dimension == 3 &&
+          deformable.dof == PhPhysicsDeformableDof::Trilinear &&
+          deformable.equality == PhPhysicsDeformableEquality::Strain;
       const bool shapeMatchedVolume =
           deformable.dimension == 3 &&
           (deformable.dof == PhPhysicsDeformableDof::Radial ||
-           stiffInterpolatedVolume ||
+           strainInterpolatedVolume || stiffInterpolatedVolume ||
            (deformable.vertices.size() >= 256 &&
             deformable.equality != PhPhysicsDeformableEquality::None));
       const bool directShapeMatchedVolume =
           shapeMatchedVolume &&
           (deformable.dof == PhPhysicsDeformableDof::Vertex ||
-           deformable.dof == PhPhysicsDeformableDof::Radial);
+           deformable.dof == PhPhysicsDeformableDof::Radial ||
+           strainInterpolatedVolume);
+      const bool fallCompensatedShapeMatchedVolume =
+          directShapeMatchedVolume && !strainInterpolatedVolume;
       const int elementSize = deformable.dimension == 1
                                   ? 2
                                   : (deformable.dimension == 2
@@ -902,13 +917,13 @@ struct PhJoltWorld::Impl {
       // matching.
       settings.mGravityFactor = deformable.dof == PhPhysicsDeformableDof::Radial
                                     ? 2.0f
-                                : directShapeMatchedVolume ? 4.5f
-                                                           : 1.0f;
+                                : fallCompensatedShapeMatchedVolume ? 4.5f
+                                                                    : 1.0f;
       if (deformable.dimension == 3)
         settings.mMaxLinearVelocity = 20.0f;
       // Highly connected equality constraints can report a near-zero point
       // velocity while the volume is still falling.
-      settings.mAllowSleeping = !directShapeMatchedVolume;
+      settings.mAllowSleeping = !fallCompensatedShapeMatchedVolume;
 
       const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
           settings, JPH::EActivation::Activate);
@@ -973,6 +988,8 @@ struct PhJoltWorld::Impl {
       float shapeMatchingStrength = 0.0f;
       if (deformable.dof == PhPhysicsDeformableDof::Radial)
         shapeMatchingStrength = 0.6f;
+      else if (strainInterpolatedVolume)
+        shapeMatchingStrength = 0.8f;
       else if (stiffInterpolatedVolume)
         shapeMatchingStrength = 0.2f;
       else if (shapeMatchedVolume)
@@ -982,6 +999,7 @@ struct PhJoltWorld::Impl {
           deformable.nodeId,
           bodyId,
           deformable.dimension,
+          deformable.equality == PhPhysicsDeformableEquality::Strain,
           collisionRadius,
           restLength,
           deformable.passiveContact ? 0.0f
@@ -1790,6 +1808,114 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  // Opposing strain-constrained faces form a clamp. Preserve their static
+  // friction when Jolt's soft-rigid solver sees only separate vertex hits.
+  void stabilizeBoxesInDeformableGrips(float timestep) {
+    if (timestep <= 0.0f)
+      return;
+    const bool hasStrainGrip =
+        std::ranges::any_of(deformablesById, [](const auto &entry) {
+          const auto &deformable = entry.second;
+          return deformable.dimension == 3 && deformable.strainEquality &&
+                 deformable.contactFriction > 0.0f;
+        });
+    if (!hasStrainGrip)
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyLock = physics.GetBodyLockInterface();
+    const JPH::Vec3 gravity = toJolt(desc.gravity);
+    const JPH::Vec3 gravityDirection =
+        gravity.NormalizedOr(JPH::Vec3::sAxisY());
+    for (const auto &[_, rigid] : bodiesById) {
+      if (rigid.motion != PhPhysicsBodyMotion::Dynamic ||
+          rigid.boxColliders.empty())
+        continue;
+
+      JPH::RVec3 rigidPosition;
+      JPH::Quat rigidRotation;
+      bodyInterface.GetPositionAndRotation(rigid.joltId, rigidPosition,
+                                           rigidRotation);
+      JPH::Vec3 gripNormal = JPH::Vec3::sZero();
+      size_t gripContacts = 0;
+      float maximumFriction = 0.0f;
+      for (const auto &box : rigid.boxColliders) {
+        std::array<std::array<size_t, 2>, 3> sideContacts{};
+        const JPH::RVec3 boxCenter =
+            rigidPosition + rigidRotation * box.localPosition;
+        const JPH::Quat boxRotation = rigidRotation * box.localRotation;
+        const JPH::Quat inverseBoxRotation = boxRotation.Conjugated();
+        for (const auto &[__, deformable] : deformablesById) {
+          if (deformable.dimension != 3 || !deformable.strainEquality ||
+              deformable.contactFriction <= 0.0f)
+            continue;
+          JPH::BodyLockRead lock(bodyLock, deformable.joltId);
+          if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+            continue;
+          const auto *motion =
+              static_cast<const JPH::SoftBodyMotionProperties *>(
+                  lock.GetBody().GetMotionProperties());
+          if (!motion)
+            continue;
+          const JPH::RMat44 softTransform =
+              lock.GetBody().GetCenterOfMassTransform();
+          const float margin = deformable.collisionRadius + 0.03f;
+          for (const auto &vertex : motion->GetVertices()) {
+            const JPH::RVec3 worldPosition = softTransform * vertex.mPosition;
+            const JPH::Vec3 localPosition =
+                inverseBoxRotation * JPH::Vec3(worldPosition - boxCenter);
+            for (uint32_t axis = 0; axis < 3; ++axis) {
+              if (std::abs(std::abs(localPosition[axis]) -
+                           box.halfExtents[axis]) > margin)
+                continue;
+              bool insideFace = true;
+              for (uint32_t other = 0; other < 3; ++other)
+                if (other != axis && std::abs(localPosition[other]) >
+                                         box.halfExtents[other] + margin) {
+                  insideFace = false;
+                  break;
+                }
+              if (!insideFace)
+                continue;
+              const size_t side = localPosition[axis] < 0.0f ? 0 : 1;
+              ++sideContacts[axis][side];
+              maximumFriction =
+                  std::max(maximumFriction, deformable.contactFriction);
+            }
+          }
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+          const size_t opposingContacts =
+              std::min(sideContacts[axis][0], sideContacts[axis][1]);
+          if (opposingContacts <= gripContacts)
+            continue;
+          const JPH::Vec3 localAxis = axis == 0   ? JPH::Vec3::sAxisX()
+                                      : axis == 1 ? JPH::Vec3::sAxisY()
+                                                  : JPH::Vec3::sAxisZ();
+          gripContacts = opposingContacts;
+          gripNormal = boxRotation * localAxis;
+        }
+      }
+      if (gripContacts == 0)
+        continue;
+      if (std::abs(gripNormal.Dot(gravityDirection)) > 0.9f)
+        continue;
+
+      JPH::Vec3 linearVelocity;
+      JPH::Vec3 angularVelocity;
+      bodyInterface.GetLinearAndAngularVelocity(rigid.joltId, linearVelocity,
+                                                angularVelocity);
+      const float retained = std::exp(-400.0f * maximumFriction * timestep);
+      const JPH::Vec3 normalVelocity =
+          gripNormal * linearVelocity.Dot(gripNormal);
+      linearVelocity =
+          normalVelocity + retained * (linearVelocity - normalVelocity);
+      angularVelocity *= retained;
+      bodyInterface.SetLinearAndAngularVelocity(rigid.joltId, linearVelocity,
+                                                angularVelocity);
+      bodyInterface.ActivateBody(rigid.joltId);
+    }
+  }
+
   void applyDeformableFluidDrag(float timestep) {
     auto &bodyInterface = physics.GetBodyInterface();
     auto &bodyLock = physics.GetBodyLockInterface();
@@ -2497,9 +2623,22 @@ struct PhJoltWorld::Impl {
       if (colliderIt != collidersByBodyId.end()) {
         for (const auto &collider : colliderIt->second) {
           const auto shapeIt = shapesById.find(collider.shapeId);
-          if (collider.trigger || shapeIt == shapesById.end() ||
-              (shapeIt->second.type != PhCollisionShapeType::Capsule &&
-               shapeIt->second.type != PhCollisionShapeType::Cylinder))
+          if (collider.trigger || shapeIt == shapesById.end())
+            continue;
+          if (shapeIt->second.type == PhCollisionShapeType::Box) {
+            const PhVector3f absoluteScale{
+                std::abs(collider.localTransform.scale().x()),
+                std::abs(collider.localTransform.scale().y()),
+                std::abs(collider.localTransform.scale().z())};
+            record.boxColliders.push_back(
+                {toJolt(collider.localTransform.position()),
+                 toJolt(collider.localTransform.rotation()),
+                 toJolt(
+                     shapeIt->second.halfExtents.cwiseProduct(absoluteScale))});
+            continue;
+          }
+          if (shapeIt->second.type != PhCollisionShapeType::Capsule &&
+              shapeIt->second.type != PhCollisionShapeType::Cylinder)
             continue;
           const float radius = positive(shapeIt->second.radius, 0.001f);
           const float halfSegment =
@@ -3407,6 +3546,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->applyInterpolatedShapeMatching(timestep, true);
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->stabilizeBoxesInDeformableGrips(timestep);
     _impl->stabilizeDirectShapeMatchedVolumesOnContact(timestep);
     _impl->dampDirectShapeMatchedVolumesAtStaticObstacles(timestep);
     _impl->applyInterpolatedShapeMatching(timestep, true);

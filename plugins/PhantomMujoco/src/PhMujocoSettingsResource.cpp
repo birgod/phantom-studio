@@ -6,6 +6,8 @@
 struct PhMujocoSettingsResource::Impl {
   int integrator = mjINT_IMPLICITFAST;
   int solver = mjSOL_NEWTON;
+  int cone = mjCONE_PYRAMIDAL;
+  double impedanceRatio = 1.0;
   int iterations = 100;
   double tolerance = 1e-8;
   double timestep = 0.002;
@@ -36,6 +38,28 @@ void PhMujocoSettingsResource::setSolver(int solver) {
     return;
   _impl->solver = solver;
   notifyPropertyChanged("solver");
+}
+
+int PhMujocoSettingsResource::getCone() const { return _impl->cone; }
+
+void PhMujocoSettingsResource::setCone(int cone) {
+  cone = std::clamp(cone, 0, static_cast<int>(mjCONE_ELLIPTIC));
+  if (_impl->cone == cone)
+    return;
+  _impl->cone = cone;
+  notifyPropertyChanged("cone");
+}
+
+double PhMujocoSettingsResource::getImpedanceRatio() const {
+  return _impl->impedanceRatio;
+}
+
+void PhMujocoSettingsResource::setImpedanceRatio(double ratio) {
+  ratio = std::max(0.0, ratio);
+  if (_impl->impedanceRatio == ratio)
+    return;
+  _impl->impedanceRatio = ratio;
+  notifyPropertyChanged("impedanceRatio");
 }
 
 int PhMujocoSettingsResource::getIterations() const {
@@ -82,6 +106,10 @@ PH_REGISTRATION {
                 &PhMujocoSettingsResource::setIntegrator)
       .property("solver", &PhMujocoSettingsResource::getSolver,
                 &PhMujocoSettingsResource::setSolver)
+      .property("cone", &PhMujocoSettingsResource::getCone,
+                &PhMujocoSettingsResource::setCone)
+      .property("impedanceRatio", &PhMujocoSettingsResource::getImpedanceRatio,
+                &PhMujocoSettingsResource::setImpedanceRatio)
       .property("iterations", &PhMujocoSettingsResource::getIterations,
                 &PhMujocoSettingsResource::setIterations)
       .property("tolerance", &PhMujocoSettingsResource::getTolerance,

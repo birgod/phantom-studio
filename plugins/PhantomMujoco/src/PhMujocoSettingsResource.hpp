@@ -29,6 +29,13 @@ public:
   int getSolver() const;
   void setSolver(int solver);
 
+  // mjtCone: 0 pyramidal, 1 elliptic.
+  int getCone() const;
+  void setCone(int cone);
+
+  double getImpedanceRatio() const;
+  void setImpedanceRatio(double ratio);
+
   int getIterations() const;
   void setIterations(int iterations);
 

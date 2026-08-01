@@ -1060,6 +1060,8 @@ PhNode3d *importMujocoScene(const std::string &path,
   auto worldSettings = std::make_shared<PhMujocoSettingsResource>();
   worldSettings->setIntegrator(model->opt.integrator);
   worldSettings->setSolver(model->opt.solver);
+  worldSettings->setCone(model->opt.cone);
+  worldSettings->setImpedanceRatio(model->opt.impratio);
   worldSettings->setIterations(model->opt.iterations);
   worldSettings->setTolerance(model->opt.tolerance);
   worldSettings->setTimestep(model->opt.timestep);

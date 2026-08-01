@@ -28,6 +28,8 @@ void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
     return;
   model.opt.integrator = settings->getIntegrator();
   model.opt.solver = settings->getSolver();
+  model.opt.cone = settings->getCone();
+  model.opt.impratio = settings->getImpedanceRatio();
   model.opt.iterations = settings->getIterations();
   model.opt.tolerance = settings->getTolerance();
   model.opt.timestep = settings->getTimestep();
@@ -808,6 +810,10 @@ struct PhMujocoWorld::Impl {
                        std::vector<const PhPhysicsDeformableDesc *>>
         radialDeformablesByBody;
     std::unordered_map<std::string, uint32_t> radialHostVertexByDeformable;
+    std::unordered_map<std::string,
+                       std::vector<const PhPhysicsDeformableDesc *>>
+        controlPinnedDeformablesByBody;
+    std::unordered_map<std::string, std::string> controlPinHostByDeformable;
     for (const auto &deformable : snapshot.deformables) {
       const int elementSize = std::clamp(deformable.dimension, 1, 3) + 1;
       if (deformable.vertices.empty() ||
@@ -824,6 +830,18 @@ struct PhMujocoWorld::Impl {
         if (host != deformable.pins.end()) {
           radialDeformablesByBody[host->bodyId].push_back(&deformable);
           radialHostVertexByDeformable[deformable.deformableId] = host->vertex;
+        }
+      }
+      if (!deformable.controlPins.empty()) {
+        const std::string &hostId = deformable.controlPins.front().bodyId;
+        const bool commonHost =
+            !hostId.empty() && bodyById.count(hostId) > 0 &&
+            std::ranges::all_of(deformable.controlPins, [&](const auto &pin) {
+              return pin.bodyId == hostId;
+            });
+        if (commonHost) {
+          controlPinnedDeformablesByBody[hostId].push_back(&deformable);
+          controlPinHostByDeformable[deformable.deformableId] = hostId;
         }
       }
     }
@@ -846,11 +864,26 @@ struct PhMujocoWorld::Impl {
         const PhVector4f point(toHost * world);
         points.push_back(toMujoco({point.x(), point.y(), point.z()}));
       }
+      float emittedMass = deformable.mass;
+      const size_t controlPointCount =
+          deformable.dof == PhPhysicsDeformableDof::Trilinear   ? 8
+          : deformable.dof == PhPhysicsDeformableDof::Quadratic ? 27
+                                                                : 0;
+      if (controlPointCount > 0 && !deformable.controlPins.empty()) {
+        std::unordered_set<uint32_t> pinnedControlPoints;
+        for (const auto &pin : deformable.controlPins)
+          if (pin.controlPoint < controlPointCount)
+            pinnedControlPoints.insert(pin.controlPoint);
+        if (pinnedControlPoints.size() < controlPointCount)
+          emittedMass *= static_cast<float>(controlPointCount) /
+                         static_cast<float>(controlPointCount -
+                                            pinnedControlPoints.size());
+      }
       xml << indent << "<flexcomp name=\"" << xmlEscape(nameIt->second)
           << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
           << deformableDofName(deformable.dof) << "\" radius=\""
           << std::setprecision(9) << std::max(0.0f, deformable.radius)
-          << "\" mass=\"" << std::max(0.000001f, deformable.mass) << "\"";
+          << "\" mass=\"" << std::max(0.000001f, emittedMass) << "\"";
       xml << " point=\"";
       for (size_t i = 0; i < points.size(); ++i) {
         if (i)
@@ -890,12 +923,17 @@ struct PhMujocoWorld::Impl {
             << deformable.elasticDamping << "\" elastic2d=\""
             << elastic2dName(deformable.elastic2d) << "\"/>\n";
       }
+      if (host)
+        for (const auto &pin : deformable.controlPins)
+          if (pin.bodyId == host->bodyId)
+            xml << indent << "  <pin id=\"" << pin.controlPoint << "\"/>\n";
       xml << indent << "</flexcomp>\n";
     };
 
     for (const auto &deformable : snapshot.deformables) {
       if (!deformableNamesById.count(deformable.deformableId) ||
-          radialHostVertexByDeformable.count(deformable.deformableId))
+          radialHostVertexByDeformable.count(deformable.deformableId) ||
+          controlPinHostByDeformable.count(deformable.deformableId))
         continue;
       emitDeformable(deformable, nullptr, "    ");
     }
@@ -998,6 +1036,11 @@ struct PhMujocoWorld::Impl {
               flexes != radialDeformablesByBody.end())
             for (const auto *deformable : flexes->second)
               emitDeformable(*deformable, &body, indent + "  ");
+          if (const auto flexes =
+                  controlPinnedDeformablesByBody.find(body.bodyId);
+              flexes != controlPinnedDeformablesByBody.end())
+            for (const auto *deformable : flexes->second)
+              emitDeformable(*deformable, &body, indent + "  ");
 
           if (auto sit = sitesByBody.find(body.bodyId);
               sit != sitesByBody.end())
@@ -1039,6 +1082,8 @@ struct PhMujocoWorld::Impl {
     for (const auto &deformable : snapshot.deformables) {
       const auto name = deformableNamesById.find(deformable.deformableId);
       if (name == deformableNamesById.end())
+        continue;
+      if (controlPinHostByDeformable.count(deformable.deformableId))
         continue;
       for (const auto &pin : deformable.controlPins) {
         const std::string control =
