@@ -510,6 +510,12 @@ struct PhMujocoWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    denseEqualityVolume =
+        std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
+          return deformable.dimension == 3 &&
+                 deformable.vertices.size() >= 256 &&
+                 deformable.equality != PhPhysicsDeformableEquality::None;
+        });
     shapesById.clear();
     materialsById.clear();
     collidersByBodyId.clear();
@@ -1456,6 +1462,7 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<mjtNum> authoredDofDamping;
+  bool denseEqualityVolume = false;
   std::string topology;
 
   const char *actuatorTypeName(PhPhysicsActuatorType t) const {
@@ -1537,9 +1544,13 @@ void PhMujocoWorld::step(double fixedDt) {
   // integration of stiff systems (e.g. buoyant balloons on limited tendons)
   // explodes at a coarse dt, so integrate at a bounded internal timestep near
   // MuJoCo's own default and take as many substeps as needed to cover the
-  // frame. An explicit substep request only ever raises the count.
+  // frame. Dense edge-equality volumes are already shape constrained, so they
+  // can use 2 ms without changing their topology.
+  const double timestepLimit =
+      _impl->denseEqualityVolume ? std::max(0.002, maximumTimestep(_impl->desc))
+                                 : maximumTimestep(_impl->desc);
   const int substeps =
-      phPhysicsSubstepCount(_impl->desc, fixedDt, maximumTimestep(_impl->desc));
+      phPhysicsSubstepCount(_impl->desc, fixedDt, timestepLimit);
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i)
     mj_step(_impl->model, _impl->data);

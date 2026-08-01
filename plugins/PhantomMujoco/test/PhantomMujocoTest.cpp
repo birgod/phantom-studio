@@ -423,6 +423,37 @@ std::string writeRadialSoftBoxTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  return source.write("full_flex_sphere.xml", R"MJCF(
+<mujoco model="Full-flex sphere">
+  <include file="scene.xml"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <size memory="10M"/>
+  <visual>
+    <map stiffness="500"/>
+  </visual>
+  <worldbody>
+    <geom type="box" pos="1.5 0 .25" size=".5 2 .25"/>
+    <geom type="box" pos="0 0 .25" size="2 2 .05" euler="0 15 0"/>
+    <flexcomp type="ellipsoid" count="8 8 8" spacing=".07 .07 .07"
+              pos="-.5 0 1" dim="3" radius=".001" rgba="0 .7 .7 1"
+              mass="5" name="slow">
+      <edge equality="true"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF");
+}
+
 std::string writeFlagTestScene(const TempMjcfDirectory &source) {
   return source.write("flag.xml", R"MJCF(
 <mujoco model="Flag">
@@ -5140,6 +5171,136 @@ TEST(PhantomMujocoImportTest, RadialSoftBoxFallsStablyAcrossBackends) {
       EXPECT_GT(settledExtent[axis], 0.7f * initialExtent[axis]);
       EXPECT_LT(settledExtent[axis], 1.6f * initialExtent[axis]);
     }
+  };
+
+  PhMujocoProvider mujoco;
+  PhJoltProvider jolt;
+  PhBulletProvider bullet;
+  simulate(mujoco);
+  simulate(jolt);
+  simulate(bullet);
+}
+
+TEST(PhantomMujocoImportTest,
+     FullFlexSphereRollsWithoutLosingItsSurfaceAcrossBackends) {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  auto *root = importMujocoScene(writeFullFlexSphereTestScene(source));
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  const auto &sphere = snapshot.deformables[0];
+  ASSERT_EQ(sphere.dimension, 3);
+  ASSERT_EQ(sphere.equality, PhPhysicsDeformableEquality::Edge);
+  ASSERT_GT(sphere.vertices.size(), 100u);
+
+  std::set<std::pair<uint32_t, uint32_t>> uniqueEdges;
+  const auto surface = phPhysicsDeformableSurfaceTriangles(sphere);
+  for (size_t triangle = 0; triangle < surface.size(); triangle += 3) {
+    for (size_t edge = 0; edge < 3; ++edge) {
+      const uint32_t a = surface[triangle + edge];
+      const uint32_t b = surface[triangle + (edge + 1) % 3];
+      uniqueEdges.emplace(std::min(a, b), std::max(a, b));
+    }
+  }
+  ASSERT_FALSE(uniqueEdges.empty());
+
+  const auto simulate = [&](auto &provider) {
+    SCOPED_TRACE(provider.name());
+    auto physics = provider.createWorld(snapshot.world);
+    ASSERT_NE(physics, nullptr);
+    physics->rebuild(snapshot);
+    const auto rampHeight = [&](float x) {
+      PhPhysicsRaycastQuery query;
+      query.origin = {x, 2.0f, 0.0f};
+      query.direction = {0.0f, -1.0f, 0.0f};
+      query.distance = 4.0f;
+      const auto hit = physics->raycast(query);
+      EXPECT_TRUE(hit.hit);
+      return hit.closest.position.y();
+    };
+    EXPECT_GT(rampHeight(-1.0f), rampHeight(0.8f));
+    PhPhysicsWriteBack initial;
+    physics->writeBack(initial);
+    const auto *initialSphere = findDeformable(initial, sphere.deformableId);
+    ASSERT_NE(initialSphere, nullptr);
+    const DeformableBounds initialBounds = deformableBounds(*initialSphere);
+    const PhVector3f initialExtent =
+        initialBounds.maximum - initialBounds.minimum;
+    std::vector<float> restEdgeLengths;
+    restEdgeLengths.reserve(uniqueEdges.size());
+    for (const auto &[a, b] : uniqueEdges)
+      restEdgeLengths.push_back(
+          (initialSphere->worldVertices[a] - initialSphere->worldVertices[b])
+              .norm());
+
+    float lowestCenter = initialBounds.center.y();
+    float maximumSurfaceEdgeStrain = 0.0f;
+    float minimumExtentRatio = 1.0f;
+    float maximumExtentRatio = 1.0f;
+    float maximumDownhillTravel = 0.0f;
+    float maximumUphillTravel = 0.0f;
+    float maximumDownhillSpeed = 0.0f;
+    float maximumLateralTravel = 0.0f;
+    float maximumPostStopTravel = 0.0f;
+    bool reachedStop = false;
+    PhVector3f stopCenter = initialBounds.center;
+    PhVector3f previousCenter = initialBounds.center;
+    for (int frame = 0; frame < 720; ++frame) {
+      physics->syncFromScene(snapshot);
+      physics->step(1.0 / 120.0);
+      PhPhysicsWriteBack sample;
+      physics->writeBack(sample);
+      const auto *current = findDeformable(sample, sphere.deformableId);
+      ASSERT_NE(current, nullptr);
+      const DeformableBounds bounds = deformableBounds(*current);
+      lowestCenter = std::min(lowestCenter, bounds.center.y());
+      maximumDownhillSpeed =
+          std::max(maximumDownhillSpeed,
+                   (bounds.center.x() - previousCenter.x()) * 120.0f);
+      previousCenter = bounds.center;
+      const float xTravel = bounds.center.x() - initialBounds.center.x();
+      maximumDownhillTravel = std::max(maximumDownhillTravel, xTravel);
+      maximumUphillTravel = std::max(maximumUphillTravel, -xTravel);
+      maximumLateralTravel =
+          std::max(maximumLateralTravel,
+                   std::abs(bounds.center.z() - initialBounds.center.z()));
+      if (!reachedStop && xTravel > 0.8f) {
+        reachedStop = true;
+        stopCenter = bounds.center;
+      } else if (reachedStop) {
+        const PhVector2f postStopTravel{bounds.center.x() - stopCenter.x(),
+                                        bounds.center.z() - stopCenter.z()};
+        maximumPostStopTravel =
+            std::max(maximumPostStopTravel, postStopTravel.norm());
+      }
+      const PhVector3f extent = bounds.maximum - bounds.minimum;
+      const PhVector3f extentRatio = extent.cwiseQuotient(initialExtent);
+      minimumExtentRatio = std::min(minimumExtentRatio, extentRatio.minCoeff());
+      maximumExtentRatio = std::max(maximumExtentRatio, extentRatio.maxCoeff());
+      size_t edge = 0;
+      for (const auto &[a, b] : uniqueEdges) {
+        const float length =
+            (current->worldVertices[a] - current->worldVertices[b]).norm();
+        maximumSurfaceEdgeStrain =
+            std::max(maximumSurfaceEdgeStrain,
+                     std::abs(length / restEdgeLengths[edge] - 1.0f));
+        ++edge;
+      }
+    }
+
+    EXPECT_LT(lowestCenter, initialBounds.center.y() - 0.25f);
+    EXPECT_GT(maximumDownhillTravel, 0.1f);
+    EXPECT_LT(maximumDownhillTravel, 1.5f);
+    EXPECT_LT(maximumUphillTravel, 0.05f);
+    EXPECT_LT(maximumDownhillSpeed, 3.0f);
+    EXPECT_TRUE(reachedStop);
+    EXPECT_LT(maximumLateralTravel, 0.3f);
+    EXPECT_LT(maximumPostStopTravel, 0.6f);
+    EXPECT_GT(minimumExtentRatio, 0.9f);
+    EXPECT_LT(maximumExtentRatio, 1.1f);
+    EXPECT_LT(maximumSurfaceEdgeStrain, 0.2f);
   };
 
   PhMujocoProvider mujoco;

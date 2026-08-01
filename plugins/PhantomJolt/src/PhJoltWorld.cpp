@@ -337,6 +337,12 @@ struct PhJoltWorld::Impl {
     JPH::Vec3 normal;
   };
 
+  struct StaticBoxSurface {
+    JPH::RVec3 center;
+    JPH::Quat rotation;
+    JPH::Vec3 halfExtents;
+  };
+
   struct DeformableRecord {
     struct Pin {
       uint32_t vertex = 0;
@@ -356,7 +362,13 @@ struct PhJoltWorld::Impl {
     std::vector<uint32_t> closedLoop;
     std::vector<Pin> pins;
     float shapeMatching = 0.0f;
+    bool directShapeMatching = false;
     std::vector<JPH::Vec3> restVertices;
+    float restRadius = 0.0f;
+    JPH::Vec3 preSolveCenterVelocity = JPH::Vec3::sZero();
+    JPH::RVec3 preSolveWorldCenter = JPH::RVec3::sZero();
+    JPH::Vec3 obstacleNormal = JPH::Vec3::sZero();
+    float obstacleDampingTime = 0.0f;
   };
 
   struct HingeRecord {
@@ -522,6 +534,14 @@ struct PhJoltWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &deformable : snapshot.deformables) {
+      const bool shapeMatchedVolume =
+          deformable.dimension == 3 &&
+          (deformable.dof == PhPhysicsDeformableDof::Radial ||
+           (deformable.vertices.size() >= 256 &&
+            deformable.equality != PhPhysicsDeformableEquality::None));
+      const bool directShapeMatchedVolume =
+          shapeMatchedVolume &&
+          deformable.dof == PhPhysicsDeformableDof::Vertex;
       const int elementSize = deformable.dimension == 1
                                   ? 2
                                   : (deformable.dimension == 2
@@ -836,8 +856,11 @@ struct PhJoltWorld::Impl {
           shared, toJoltPosition(deformable.worldTransform.position()),
           toJolt(deformable.worldTransform.rotation()), objectLayer);
       settings.mNumIterations =
-          deformable.dimension == 3 && deformable.vertices.size() >= 256 ? 6
-          : deformable.dimension == 3                                    ? 20
+          deformable.dimension == 3 && deformable.vertices.size() >= 256 &&
+                  deformable.equality != PhPhysicsDeformableEquality::None
+              ? 12
+          : deformable.dimension == 3 && deformable.vertices.size() >= 256 ? 6
+          : deformable.dimension == 3                                      ? 20
           : deformable.dof != PhPhysicsDeformableDof::Vertex &&
                   deformable.vertices.size() >= 1024
               ? 8
@@ -862,17 +885,18 @@ struct PhJoltWorld::Impl {
                                ? 0.0f
                                : std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
-      // Shape recovery removes most of the radial star's constraint-induced
-      // velocity loss; only a small compensation remains for source-scale
-      // free fall.
-      settings.mGravityFactor =
-          deformable.dof == PhPhysicsDeformableDof::Radial ? 2.0f : 1.0f;
+      // Shape recovery removes most, but not all, of the velocity loss from a
+      // highly connected equality volume. Keep free fall at source scale
+      // without applying the large per-vertex correction used before shape
+      // matching.
+      settings.mGravityFactor = deformable.dof == PhPhysicsDeformableDof::Radial
+                                    ? 2.0f
+                                    : (shapeMatchedVolume ? 4.5f : 1.0f);
       if (deformable.dimension == 3)
         settings.mMaxLinearVelocity = 20.0f;
-      // Radial constraints can report a near-zero point velocity while the
-      // body is still falling, so keep this small interpolated body awake.
-      settings.mAllowSleeping =
-          deformable.dof != PhPhysicsDeformableDof::Radial;
+      // Highly connected equality constraints can report a near-zero point
+      // velocity while the volume is still falling.
+      settings.mAllowSleeping = !shapeMatchedVolume;
 
       const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
           settings, JPH::EActivation::Activate);
@@ -922,10 +946,17 @@ struct PhJoltWorld::Impl {
         }
       }
       std::vector<JPH::Vec3> restVertices;
-      if (deformable.dof == PhPhysicsDeformableDof::Radial) {
+      float restRadius = 0.0f;
+      if (shapeMatchedVolume) {
         restVertices.reserve(deformable.vertices.size());
         for (const auto &vertex : deformable.vertices)
           restVertices.push_back(toJolt(vertex.cwiseProduct(scale)));
+        JPH::Vec3 restCenter = JPH::Vec3::sZero();
+        for (const JPH::Vec3 &vertex : restVertices)
+          restCenter += vertex;
+        restCenter /= static_cast<float>(restVertices.size());
+        for (const JPH::Vec3 &vertex : restVertices)
+          restRadius = std::max(restRadius, (vertex - restCenter).Length());
       }
       deformablesById[deformable.deformableId] = {
           deformable.deformableId,
@@ -939,17 +970,23 @@ struct PhJoltWorld::Impl {
           deformable.dimension == 1 ? deformable.elements : surfaceElements,
           std::move(closedLoop),
           std::move(pins),
-          deformable.dof == PhPhysicsDeformableDof::Radial ? 0.6f : 0.0f,
-          std::move(restVertices)};
+          deformable.dof == PhPhysicsDeformableDof::Radial
+              ? 0.6f
+              : (shapeMatchedVolume ? 0.9f : 0.0f),
+          directShapeMatchedVolume,
+          std::move(restVertices),
+          restRadius};
     }
   }
 
-  void applyInterpolatedShapeMatching(float timestep) {
+  void applyInterpolatedShapeMatching(float timestep, bool directPass) {
     if (timestep <= 0.0f)
       return;
     auto &bodyLock = physics.GetBodyLockInterface();
-    for (const auto &[_, record] : deformablesById) {
+    for (auto &[_, record] : deformablesById) {
       if (record.shapeMatching <= 0.0f || record.restVertices.empty())
+        continue;
+      if (record.directShapeMatching != directPass)
         continue;
       JPH::BodyLockWrite lock(bodyLock, record.joltId);
       if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
@@ -989,10 +1026,36 @@ struct PhJoltWorld::Impl {
       const Eigen::Matrix3f rotation =
           svd.matrixV() * correction * svd.matrixU().transpose();
 
+      if (record.directShapeMatching) {
+        for (size_t i = 0; i < vertices.size(); ++i) {
+          auto &vertex = vertices[i];
+          if (vertex.mInvMass <= 0.0f)
+            continue;
+          const Eigen::Vector3f target =
+              currentCenter +
+              rotation * (toEigen(record.restVertices[i]) - restCenter);
+          const Eigen::Vector3f position = toEigen(vertex.mPosition);
+          const Eigen::Vector3f corrected =
+              position + record.shapeMatching * (target - position);
+          const JPH::Vec3 correctionDelta =
+              JPH::Vec3(corrected.x(), corrected.y(), corrected.z()) -
+              vertex.mPosition;
+          vertex.mPosition += correctionDelta;
+          vertex.mPreviousPosition += correctionDelta;
+        }
+      }
+
       Eigen::Vector3f centerVelocity = Eigen::Vector3f::Zero();
       for (const auto &vertex : vertices)
         centerVelocity += toEigen(vertex.mVelocity);
       centerVelocity *= inverseCount;
+      if (record.directShapeMatching)
+        record.preSolveCenterVelocity = JPH::Vec3(
+            centerVelocity.x(), centerVelocity.y(), centerVelocity.z());
+      if (record.directShapeMatching)
+        record.preSolveWorldCenter =
+            lock.GetBody().GetCenterOfMassTransform() *
+            JPH::Vec3(currentCenter.x(), currentCenter.y(), currentCenter.z());
       Eigen::Matrix3f inertia = Eigen::Matrix3f::Zero();
       Eigen::Vector3f angularMomentum = Eigen::Vector3f::Zero();
       for (const auto &vertex : vertices) {
@@ -1014,9 +1077,10 @@ struct PhJoltWorld::Impl {
         const Eigen::Vector3f target =
             currentCenter +
             rotation * (toEigen(record.restVertices[i]) - restCenter);
-        const Eigen::Vector3f recovery =
-            record.shapeMatching * (target - toEigen(vertices[i].mPosition)) /
-            timestep;
+        Eigen::Vector3f recovery = Eigen::Vector3f::Zero();
+        if (!record.directShapeMatching)
+          recovery = record.shapeMatching *
+                     (target - toEigen(vertices[i].mPosition)) / timestep;
         recoveryVelocities.push_back(recovery);
         recoveryCenter += recovery;
       }
@@ -1048,6 +1112,266 @@ struct PhJoltWorld::Impl {
         const Eigen::Vector3f velocity =
             rigidVelocity + 0.1f * nonRigidVelocity + recoveryVelocity;
         vertex.mVelocity = JPH::Vec3(velocity.x(), velocity.y(), velocity.z());
+      }
+    }
+  }
+
+  void stabilizeDirectShapeMatchedVolumesOnContact(float timestep) {
+    if (timestep <= 0.0f)
+      return;
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (!record.directShapeMatching)
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+
+      const JPH::Quat inverseRotation =
+          lock.GetBody().GetRotation().Conjugated();
+      const JPH::Vec3 gravity = inverseRotation * toJolt(desc.gravity);
+      if (gravity.LengthSq() <= 1.0e-8f)
+        continue;
+      const JPH::Vec3 up = -gravity.Normalized();
+      const JPH::RMat44 softTransform =
+          lock.GetBody().GetCenterOfMassTransform();
+      JPH::Vec3 supportNormal = JPH::Vec3::sZero();
+      size_t supportContacts = 0;
+      for (const auto &surface : staticBoxSurfaces) {
+        const JPH::Quat inverseSurfaceRotation = surface.rotation.Conjugated();
+        size_t contacts = 0;
+        for (const auto &vertex : motion->GetVertices()) {
+          const JPH::RVec3 worldPosition = softTransform * vertex.mPosition;
+          const JPH::Vec3 localPosition =
+              inverseSurfaceRotation *
+              JPH::Vec3(worldPosition - surface.center);
+          const float topDistance =
+              localPosition.GetY() - surface.halfExtents.GetY();
+          if (std::abs(topDistance) > record.collisionRadius + 0.03f ||
+              std::abs(localPosition.GetX()) >
+                  surface.halfExtents.GetX() + record.collisionRadius ||
+              std::abs(localPosition.GetZ()) >
+                  surface.halfExtents.GetZ() + record.collisionRadius)
+            continue;
+          ++contacts;
+        }
+        const JPH::Vec3 localNormal =
+            inverseRotation * (surface.rotation * JPH::Vec3::sAxisY());
+        if (contacts > supportContacts && localNormal.Dot(up) > 0.25f) {
+          supportContacts = contacts;
+          supportNormal = localNormal;
+        }
+      }
+      if (supportContacts == 0)
+        continue;
+      supportNormal = supportNormal.Normalized();
+
+      const JPH::Vec3 tangentGravity =
+          gravity - supportNormal * gravity.Dot(supportNormal);
+      if (tangentGravity.LengthSq() <= 1.0e-8f)
+        continue;
+      const JPH::Vec3 downhill = tangentGravity.Normalized();
+      const float preSolveDownhill =
+          record.preSolveCenterVelocity.Dot(downhill);
+      if (preSolveDownhill < -0.01f)
+        continue;
+
+      JPH::Vec3 centerVelocity = JPH::Vec3::sZero();
+      float totalMass = 0.0f;
+      for (const auto &vertex : motion->GetVertices()) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const float mass = 1.0f / vertex.mInvMass;
+        centerVelocity += mass * vertex.mVelocity;
+        totalMass += mass;
+      }
+      if (totalMass <= 0.0f)
+        continue;
+      centerVelocity /= totalMass;
+      const float currentDownhill = centerVelocity.Dot(downhill);
+      const float frictionRate = 4.0f * std::max(record.contactFriction, 0.25f);
+      const float retainedSpeed = std::exp(-frictionRate * timestep);
+      const float maximumDownhill =
+          std::sqrt(2.0f * gravity.Length() *
+                    std::max(record.restRadius, record.collisionRadius));
+      const float minimumDownhill =
+          std::min(maximumDownhill, (std::max(0.0f, preSolveDownhill) +
+                                     tangentGravity.Length() * timestep) *
+                                        retainedSpeed);
+      float correctedDownhill = currentDownhill;
+      if (currentDownhill < minimumDownhill)
+        correctedDownhill = minimumDownhill;
+      else if (currentDownhill > maximumDownhill)
+        correctedDownhill = maximumDownhill;
+      else
+        continue;
+      const JPH::Vec3 correction =
+          (correctedDownhill - currentDownhill) * downhill;
+      for (auto &vertex : motion->GetVertices())
+        if (vertex.mInvMass > 0.0f)
+          vertex.mVelocity += correction;
+    }
+  }
+
+  void dampDirectShapeMatchedVolumesAtStaticObstacles(float timestep) {
+    constexpr float obstacleFrictionRate = 400.0f;
+    constexpr float obstacleDampingDuration = 0.25f;
+    if (timestep <= 0.0f)
+      return;
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (auto &[_, record] : deformablesById) {
+      if (!record.directShapeMatching)
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+        continue;
+      auto *motion = static_cast<JPH::SoftBodyMotionProperties *>(
+          lock.GetBody().GetMotionProperties());
+      if (!motion)
+        continue;
+
+      const JPH::Quat inverseRotation =
+          lock.GetBody().GetRotation().Conjugated();
+      const JPH::Vec3 gravity = inverseRotation * toJolt(desc.gravity);
+      if (gravity.LengthSq() <= 1.0e-8f)
+        continue;
+      const JPH::Vec3 up = -gravity.Normalized();
+      const JPH::RMat44 softTransform =
+          lock.GetBody().GetCenterOfMassTransform();
+      JPH::Vec3 obstacleNormal = JPH::Vec3::sZero();
+      size_t obstacleContacts = 0;
+      const float margin = record.collisionRadius + 0.03f;
+      for (const auto &surface : staticBoxSurfaces) {
+        const JPH::Quat inverseSurfaceRotation = surface.rotation.Conjugated();
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+          for (const float sign : {-1.0f, 1.0f}) {
+            const JPH::Vec3 localFaceNormal =
+                axis == 0   ? JPH::Vec3(sign, 0.0f, 0.0f)
+                : axis == 1 ? JPH::Vec3(0.0f, sign, 0.0f)
+                            : JPH::Vec3(0.0f, 0.0f, sign);
+            const JPH::Vec3 localNormal =
+                inverseRotation * (surface.rotation * localFaceNormal);
+            if (std::abs(localNormal.Dot(up)) > 0.5f)
+              continue;
+
+            size_t contacts = 0;
+            for (const auto &vertex : motion->GetVertices()) {
+              const JPH::RVec3 worldPosition = softTransform * vertex.mPosition;
+              const JPH::Vec3 localPosition =
+                  inverseSurfaceRotation *
+                  JPH::Vec3(worldPosition - surface.center);
+              if (std::abs(localPosition[axis] -
+                           sign * surface.halfExtents[axis]) > margin)
+                continue;
+              bool insideFace = true;
+              for (uint32_t other = 0; other < 3; ++other)
+                if (other != axis && std::abs(localPosition[other]) >
+                                         surface.halfExtents[other] + margin) {
+                  insideFace = false;
+                  break;
+                }
+              if (insideFace)
+                ++contacts;
+            }
+            if (contacts > obstacleContacts) {
+              obstacleContacts = contacts;
+              obstacleNormal = localNormal;
+            }
+          }
+        }
+      }
+      if (obstacleContacts > 0) {
+        record.obstacleNormal = obstacleNormal.Normalized();
+        record.obstacleDampingTime = obstacleDampingDuration;
+      } else if (record.obstacleDampingTime <= 0.0f) {
+        continue;
+      }
+      obstacleNormal = record.obstacleNormal;
+      record.obstacleDampingTime =
+          std::max(0.0f, record.obstacleDampingTime - timestep);
+
+      auto &vertices = motion->GetVertices();
+      const auto toEigen = [](JPH::Vec3Arg value) {
+        return Eigen::Vector3f(value.GetX(), value.GetY(), value.GetZ());
+      };
+      Eigen::Vector3f centerPosition = Eigen::Vector3f::Zero();
+      Eigen::Vector3f centerVelocity = Eigen::Vector3f::Zero();
+      float totalMass = 0.0f;
+      for (const auto &vertex : vertices) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const float mass = 1.0f / vertex.mInvMass;
+        centerPosition += mass * toEigen(vertex.mPosition);
+        centerVelocity += mass * toEigen(vertex.mVelocity);
+        totalMass += mass;
+      }
+      if (totalMass <= 0.0f)
+        continue;
+      centerPosition /= totalMass;
+      centerVelocity /= totalMass;
+
+      const float retained =
+          std::exp(-obstacleFrictionRate *
+                   std::max(record.contactFriction, 0.25f) * timestep);
+      const Eigen::Vector3f lateral =
+          toEigen(up.Cross(obstacleNormal).Normalized());
+      const JPH::Vec3 worldLateral =
+          lock.GetBody().GetRotation() *
+          JPH::Vec3(lateral.x(), lateral.y(), lateral.z());
+      const JPH::RVec3 currentWorldCenter =
+          softTransform *
+          JPH::Vec3(centerPosition.x(), centerPosition.y(), centerPosition.z());
+      const float observedLateralTravel =
+          JPH::Vec3(currentWorldCenter - record.preSolveWorldCenter)
+              .Dot(worldLateral);
+      const float expectedLateralTravel =
+          record.preSolveCenterVelocity.Dot(
+              JPH::Vec3(lateral.x(), lateral.y(), lateral.z())) *
+          timestep * retained;
+      const JPH::Vec3 localPositionCorrection =
+          inverseRotation *
+          ((expectedLateralTravel - observedLateralTravel) * worldLateral);
+      for (auto &vertex : vertices) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        vertex.mPosition += localPositionCorrection;
+        vertex.mPreviousPosition += localPositionCorrection;
+      }
+      centerPosition += toEigen(localPositionCorrection);
+
+      Eigen::Matrix3f inertia = Eigen::Matrix3f::Zero();
+      Eigen::Vector3f angularMomentum = Eigen::Vector3f::Zero();
+      for (const auto &vertex : vertices) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const float mass = 1.0f / vertex.mInvMass;
+        const Eigen::Vector3f offset =
+            toEigen(vertex.mPosition) - centerPosition;
+        inertia += mass * (offset.squaredNorm() * Eigen::Matrix3f::Identity() -
+                           offset * offset.transpose());
+        angularMomentum +=
+            mass * offset.cross(toEigen(vertex.mVelocity) - centerVelocity);
+      }
+      Eigen::Vector3f angularVelocity = Eigen::Vector3f::Zero();
+      if (std::abs(inertia.determinant()) > 1.0e-9f)
+        angularVelocity = inertia.inverse() * angularMomentum;
+
+      const Eigen::Vector3f normal = toEigen(obstacleNormal);
+      const Eigen::Vector3f tangentVelocity =
+          centerVelocity - normal * centerVelocity.dot(normal);
+      for (auto &vertex : vertices) {
+        if (vertex.mInvMass <= 0.0f)
+          continue;
+        const Eigen::Vector3f offset =
+            toEigen(vertex.mPosition) - centerPosition;
+        const Eigen::Vector3f damping =
+            (retained - 1.0f) *
+            (tangentVelocity + angularVelocity.cross(offset));
+        vertex.mVelocity += JPH::Vec3(damping.x(), damping.y(), damping.z());
       }
     }
   }
@@ -1926,6 +2250,7 @@ struct PhJoltWorld::Impl {
     materialDescsByJolt.clear();
     collidersByBodyId.clear();
     planeSurfaces.clear();
+    staticBoxSurfaces.clear();
 
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
@@ -1954,14 +2279,22 @@ struct PhJoltWorld::Impl {
         continue;
       for (const auto &collider : colliders->second) {
         const auto shape = shapesById.find(collider.shapeId);
-        if (shape == shapesById.end() ||
-            shape->second.type != PhCollisionShapeType::Plane)
+        if (shape == shapesById.end())
           continue;
         const PhTransformf world =
             body.worldTransform * collider.localTransform;
-        planeSurfaces.push_back(
-            {toJoltPosition(world.position()),
-             toJolt(world.rotation() * PhVector3f::UnitY())});
+        if (shape->second.type == PhCollisionShapeType::Plane) {
+          planeSurfaces.push_back(
+              {toJoltPosition(world.position()),
+               toJolt(world.rotation() * PhVector3f::UnitY())});
+        } else if (shape->second.type == PhCollisionShapeType::Box) {
+          const PhVector3f absoluteScale{std::abs(world.scale().x()),
+                                         std::abs(world.scale().y()),
+                                         std::abs(world.scale().z())};
+          staticBoxSurfaces.push_back(
+              {toJoltPosition(world.position()), toJolt(world.rotation()),
+               toJolt(shape->second.halfExtents.cwiseProduct(absoluteScale))});
+        }
       }
     }
   }
@@ -2964,6 +3297,7 @@ struct PhJoltWorld::Impl {
   std::mutex contactMutex;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<PlaneSurface> planeSurfaces;
+  std::vector<StaticBoxSurface> staticBoxSurfaces;
   std::string topology;
   bool denseVolumetricDeformable = false;
 
@@ -3045,9 +3379,13 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->applyJointMotorForces();
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
+    _impl->applyInterpolatedShapeMatching(timestep, true);
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
-    _impl->applyInterpolatedShapeMatching(timestep);
+    _impl->stabilizeDirectShapeMatchedVolumesOnContact(timestep);
+    _impl->dampDirectShapeMatchedVolumesAtStaticObstacles(timestep);
+    _impl->applyInterpolatedShapeMatching(timestep, true);
+    _impl->applyInterpolatedShapeMatching(timestep, false);
     _impl->stabilizeClosedCablePulleys();
     _impl->stabilizeCompoundJointVelocities();
     _impl->resolveCableCylinderContacts();

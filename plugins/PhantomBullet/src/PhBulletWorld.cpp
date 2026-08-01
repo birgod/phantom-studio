@@ -563,6 +563,11 @@ struct PhBulletWorld::Impl {
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
     auto &worldInfo = world->getWorldInfo();
     for (const auto &deformable : snapshot.deformables) {
+      const bool shapeMatchedVolume =
+          deformable.dimension == 3 &&
+          (deformable.dof != PhPhysicsDeformableDof::Vertex ||
+           (deformable.vertices.size() >= 256 &&
+            deformable.equality != PhPhysicsDeformableEquality::None));
       const int elementSize = deformable.dimension == 1
                                   ? 2
                                   : (deformable.dimension == 2
@@ -769,7 +774,7 @@ struct PhBulletWorld::Impl {
         body->m_cfg.kLF = btScalar(0);
         body->setWindVelocity(toBullet(desc.fluidVelocity));
       }
-      if (deformable.dof != PhPhysicsDeformableDof::Vertex) {
+      if (shapeMatchedVolume) {
         body->m_cfg.kMT = std::clamp(
             stretch * (interpolatedVolume ? btScalar(0.75) : btScalar(0.1)),
             interpolatedVolume ? btScalar(0.04) : btScalar(0.01),
@@ -871,14 +876,14 @@ struct PhBulletWorld::Impl {
             btScalar(record.body->m_nodes.size()) /
             btScalar(positive(deformable.mass, 0.000001f));
       record.collisionRadius = collisionRadius;
-      if (deformable.dof != PhPhysicsDeformableDof::Vertex)
+      if (shapeMatchedVolume)
         record.shapeMatching = std::clamp(
-            stretch * (interpolatedVolume ? btScalar(1) : btScalar(0.5)),
-            interpolatedVolume ? btScalar(0.08) : btScalar(0.05),
-            btScalar(0.6));
-      if (interpolatedVolume)
-        record.shapeRecovery =
-            std::clamp(btScalar(8) * stretch, btScalar(0.25), btScalar(0.75));
+            stretch * (interpolatedVolume ? btScalar(1) : btScalar(0.35)),
+            interpolatedVolume ? btScalar(0.08) : btScalar(0.1), btScalar(0.6));
+      if (shapeMatchedVolume)
+        record.shapeRecovery = std::clamp(
+            (interpolatedVolume ? btScalar(8) : btScalar(0.5)) * stretch,
+            btScalar(0.25), btScalar(0.75));
       record.contactFriction = std::clamp(btScalar(deformable.friction.x()),
                                           btScalar(0), btScalar(1));
       record.collisionGroup = collisionGroup;
