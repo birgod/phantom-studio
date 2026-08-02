@@ -516,18 +516,12 @@ PhEnumInfo *PhScriptType::defineEnum(const PhScriptEnum &declared) {
   std::lock_guard lock(g_mutex);
 
   auto it = g_definedEnums.find(declared.name);
-  if (it != g_definedEnums.end() && it->second != declared.moduleId) {
-    PH_LOG_ERROR("Script enum {} is already declared by module {}",
-                 declared.name, it->second);
+  if (it != g_definedEnums.end() && it->second != declared.moduleId)
     return nullptr;
-  }
 
   PhEnumInfo *info = PhTypeRegistry::registerDynamicEnum(declared.name);
-  if (!info) {
-    PH_LOG_ERROR("Script enum {}: the name is already taken by another type",
-                 declared.name);
+  if (!info)
     return nullptr;
-  }
 
   // Refilled rather than replaced: a reload changes what the enum says, not
   // which enum it is, and a property that named it still names it.
@@ -546,6 +540,12 @@ bool PhScriptType::undefineEnum(const std::string &enumName) {
       return false;
   }
   return PhTypeRegistry::unregisterDynamicType(enumName);
+}
+
+std::string PhScriptType::moduleOfEnum(const std::string &enumName) {
+  std::lock_guard lock(g_mutex);
+  auto it = g_definedEnums.find(enumName);
+  return it == g_definedEnums.end() ? std::string() : it->second;
 }
 
 std::vector<std::string>

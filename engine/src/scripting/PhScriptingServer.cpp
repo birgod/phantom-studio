@@ -17,6 +17,7 @@
 #include <cctype>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -177,6 +178,10 @@ void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
       PhScriptType::undefineEnum(enumName);
     it = _impl->moduleLanguages.erase(it);
   }
+  // A compiled language's enums belong to its assembly rather than to any one
+  // file, so it files them under its own name; nothing above would find them.
+  for (const std::string &enumName : PhScriptType::enumsOfModule(languageName))
+    PhScriptType::undefineEnum(enumName);
 
   _impl->domains.erase(languageName);
   _impl->languageBackends.erase(languageName);
@@ -354,6 +359,15 @@ PhScriptingServer::loadModule(const std::string &languageName,
     }
   };
 
+  // A module id as a person would name it: the file it came from, when there is
+  // one. "asset:76f935b1-6e1b-..." names nothing anybody can go and edit.
+  const auto describeModule = [this, &source](const std::string &moduleId) {
+    if (moduleId == source.id && !source.path.empty())
+      return source.path;
+    const auto it = _impl->modulePaths.find(moduleId);
+    return it == _impl->modulePaths.end() ? moduleId : it->second;
+  };
+
   PhScriptModuleResult result = scriptDomain->loadModule(source);
   if (!result.success) {
     remember(source.id);
@@ -382,11 +396,46 @@ PhScriptingServer::loadModule(const std::string &languageName,
     if (!stillDeclared)
       PhScriptType::undefineEnum(name);
   }
-  for (const PhScriptEnum &declared : result.enums)
-    PhScriptType::defineEnum(declared);
+  std::set<std::string> refused;
+  for (const PhScriptEnum &declared : result.enums) {
+    if (PhScriptType::defineEnum(declared))
+      continue;
+    refused.insert(declared.name);
+    // Said here rather than where it was refused, because naming a module to a
+    // person is this layer's job: it is the one that knows a module id came
+    // from a file.
+    const std::string owner = PhScriptType::moduleOfEnum(declared.name);
+    if (owner.empty())
+      PH_LOG_ERROR("Script enum '{}' in {}: the engine already has a type of "
+                   "that name. Rename it -- an enum is saved and looked up by "
+                   "its name, so there can only be one.",
+                   declared.name, describeModule(result.moduleId));
+    else
+      PH_LOG_ERROR("Script enum '{}' is declared in {} and again in {}. Only "
+                   "the first is used. Rename one -- an enum is saved and "
+                   "looked up by its name, so there can only be one.",
+                   declared.name, describeModule(owner),
+                   describeModule(result.moduleId));
+  }
 
-  for (const PhScriptClass &cls : result.classes)
+  for (PhScriptClass &cls : result.classes) {
+    // A member whose enum was refused must not keep naming it: the panel looks
+    // an enum up by name, and the name belongs to somebody else's now -- so the
+    // row would quietly offer another script's choices. A plain number is the
+    // honest answer, and the error above says why.
+    for (PhScriptProperty &property : cls.properties) {
+      const size_t removed =
+          std::erase_if(property.metadata, [&refused](const auto &entry) {
+            return entry.first == "enum" &&
+                   refused.contains(entry.second.toString());
+          });
+      if (removed > 0)
+        PH_LOG_WARN("Script class {}: '{}' shows a number rather than a list, "
+                    "because the enum it names is another script's",
+                    cls.name, property.name);
+    }
     PhScriptType::define(cls);
+  }
 
   // The build replaced the assembly, so every object of this language died
   // with the old one -- including ones in a scene that is running. Queueing

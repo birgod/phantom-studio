@@ -28,6 +28,12 @@ struct PH_API PhScriptModuleResult {
   std::vector<PhScriptClass> classes;
   // Enums the module declares. Registered before its classes, since a member
   // names one by name.
+  //
+  // Whose they are is the language's to say: an interpreted module owns the
+  // ones in its own file, while a compiled language has one assembly and no
+  // file to attribute them to, so it files them under its own name and reports
+  // them whole with every module. Either way the list is complete for whatever
+  // it says it owns, which is what lets a deleted enum be retracted.
   std::vector<PhScriptEnum> enums;
   std::string diagnostic;
 

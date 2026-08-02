@@ -408,6 +408,61 @@ TEST_F(PhantomPythonTest, ScriptEnumsAreReadTheWayPythonReadsThem) {
   domain->unloadModule("enum_probe");
 }
 
+// An enum's name is how it is saved and how the panel looks its choices up, so
+// two scripts cannot both own one -- the same rule a script class lives by.
+//
+// What matters is what happens to the loser: its member must stop naming the
+// enum, or the row would quietly offer the *other* script's choices, which is
+// the one outcome nobody could debug from what they see.
+TEST_F(PhantomPythonTest, AnEnumNameCanOnlyMeanOneThing) {
+  const auto declare = [](const char *values) {
+    return std::string("from enum import Enum\n"
+                       "from PhEngine.Scene3d import PhComponent3d\n"
+                       "\n"
+                       "class Weather(Enum):\n") +
+           values;
+  };
+
+  PhScriptModuleSource first;
+  first.id = "enum_owner";
+  first.code = declare("    RAIN = 1\n"
+                       "    SUN = 2\n"
+                       "\n"
+                       "class Forecast(PhComponent3d):\n"
+                       "    today: Weather = Weather.SUN\n");
+  ASSERT_TRUE(scriptingServer->loadModule("python", first).success);
+
+  PhScriptModuleSource second;
+  second.id = "enum_clash";
+  second.code = declare("    WET = 1\n"
+                        "    DRY = 2\n"
+                        "\n"
+                        "class Almanac(PhComponent3d):\n"
+                        "    today: Weather = Weather.DRY\n");
+  ASSERT_TRUE(scriptingServer->loadModule("python", second).success);
+
+  // The first declaration keeps the name.
+  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Weather");
+  ASSERT_NE(declared, nullptr);
+  EXPECT_EQ(declared->toString(1), "RAIN");
+
+  PhTypeInfo *forecast = PhTypeRegistry::getTypeByName("Forecast");
+  ASSERT_NE(forecast, nullptr);
+  ASSERT_NE(forecast->getProperty("today"), nullptr);
+  EXPECT_TRUE(forecast->getProperty("today")->hasMetadata("enum"));
+
+  // ...and the second one's member is a plain number rather than a dropdown
+  // showing somebody else's names.
+  PhTypeInfo *almanac = PhTypeRegistry::getTypeByName("Almanac");
+  ASSERT_NE(almanac, nullptr);
+  const PhPropertyInfo *clashing = almanac->getProperty("today");
+  ASSERT_NE(clashing, nullptr);
+  EXPECT_FALSE(clashing->hasMetadata("enum"));
+
+  scriptingServer->unloadModule("python", "enum_clash");
+  scriptingServer->unloadModule("python", "enum_owner");
+}
+
 // A reference, written the way Python writes "nothing yet". There is nothing to
 // build from None: what the member holds is whatever the editor points it at,
 // and the annotation is what says which picker that is.

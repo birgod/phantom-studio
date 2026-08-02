@@ -715,6 +715,11 @@ const std::map<std::string, std::vector<std::string>> &scriptHooks() {
 void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   if (!enumInfo || !isEmittableName(enumInfo->getName()))
     return;
+  // The same mark a generated class carries, and for the same second reason:
+  // it says this enum is the engine's, so the loader does not take it for one
+  // the script declared and register it a second time.
+  out << "[global::PhEngine.DotNet.EngineType(\"" << enumInfo->getName()
+      << "\")]\n";
   // long, because the bridge carries every integer that way and a narrower
   // underlying type would need a cast at each use.
   out << "public enum " << csharpTypeName(enumInfo->getName())

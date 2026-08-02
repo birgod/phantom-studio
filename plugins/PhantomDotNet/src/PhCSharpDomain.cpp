@@ -216,7 +216,10 @@ PhCSharpDomain::loadModule(const PhScriptModuleSource &source) {
   if (!_lastDiagnostic.empty())
     return PhScriptModuleResult::fail(_lastDiagnostic);
 
-  return PhScriptModuleResult::ok(source.id, classesOf(source.id));
+  PhScriptModuleResult result =
+      PhScriptModuleResult::ok(source.id, classesOf(source.id));
+  result.enums = _enums;
+  return result;
 }
 
 bool PhCSharpDomain::unloadModule(const std::string &moduleId) {
@@ -316,6 +319,21 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
   // disappears here too.
   for (auto &[moduleId, classes] : _modules)
     classes.clear();
+
+  // The enums belong to the assembly rather than to any one file, so they are
+  // filed under the language and reported whole with every module -- which is
+  // what lets the server retract one that a script no longer declares.
+  _enums.clear();
+  for (const auto &entry : parsed.value("enums", nlohmann::json::array())) {
+    PhScriptEnum declared;
+    declared.name = entry.value("name", "");
+    declared.moduleId = kLanguageName;
+    for (const auto &value : entry.value("values", nlohmann::json::array()))
+      declared.values.emplace_back(value.value("name", ""),
+                                   value.value("value", int64_t{0}));
+    if (declared.isValid())
+      _enums.push_back(std::move(declared));
+  }
 
   for (const auto &entry : parsed.value("classes", nlohmann::json::array())) {
     PhScriptClass declared;

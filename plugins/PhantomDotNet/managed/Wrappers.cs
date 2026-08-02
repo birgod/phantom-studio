@@ -30,8 +30,10 @@ public static class Wrappers
         if (assembly is null)
             return;
 
+        // Classes only: an enum carries the same mark, but nothing is ever
+        // wrapped as one.
         foreach (var type in assembly.GetTypes())
-            if (IsEngineType(type))
+            if (type.IsClass && IsEngineType(type))
                 _byName[EngineNameOf(type)!] = type;
     }
 
@@ -80,17 +82,18 @@ public static class Wrappers
     }
 
     /// <summary>
-    /// Whether this class is part of the generated engine API rather than a
+    /// Whether this type is part of the generated engine API rather than a
     /// script. The bases a script extends are generated too, so "derives from
-    /// Component3d" does not tell the two apart -- only the mark does.
+    /// Component3d" does not tell the two apart -- only the mark does. Enums
+    /// carry it too, so an engine enum is not taken for a script's own.
     /// </summary>
     public static bool IsEngineType(Type type) =>
         EngineNameOf(type) is not null;
 
     /// <summary>
-    /// The engine's name for a generated class, or null for anything else.
-    /// Never the C# name: every generated class is Ph-prefixed on this side and
-    /// none of them are on the engine's.
+    /// The engine's name for a generated class or enum, or null for anything
+    /// else. Never the C# name: every generated type is Ph-prefixed on this
+    /// side and none of them are on the engine's.
     /// </summary>
     public static string? EngineNameOf(Type type) =>
         type.GetCustomAttribute<EngineTypeAttribute>()?.Name;
@@ -107,7 +110,7 @@ public static class Wrappers
 /// generated class derives from it, so an inherited lookup answered "Object"
 /// for all three hundred of them.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Enum, Inherited = false)]
 public sealed class EngineTypeAttribute : Attribute
 {
     public string Name { get; }

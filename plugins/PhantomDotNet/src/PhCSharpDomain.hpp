@@ -53,6 +53,11 @@ private:
   // Module id -> the classes it declares. Modules with no class of their own
   // are still tracked: they may exist only to be referenced by another.
   std::map<std::string, std::vector<PhScriptClass>> _modules;
+  // Every enum the assembly declares, which belong to no one file: an enum
+  // carries no location in the debug information, and the compilation unit here
+  // is the assembly anyway. They are filed under the language's own name and
+  // reported whole with every module, so one that was deleted is retracted.
+  std::vector<PhScriptEnum> _enums;
   // Last text seen per module, so an unchanged source costs no compile.
   std::map<std::string, size_t> _sourceHashes;
   // Which module a file belongs to, from the ids callers actually use.

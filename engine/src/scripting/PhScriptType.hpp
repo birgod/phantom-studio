@@ -70,9 +70,13 @@ public:
   // of it the same code that serves the engine's own enums.
   //
   // Null when the name is taken by a C++ enum or by an enum from another
-  // module.
+  // module. Silent about which: the caller knows how to name a module to a
+  // person, and moduleOfEnum() says who holds it.
   static PhEnumInfo *defineEnum(const PhScriptEnum &declared);
   static bool undefineEnum(const std::string &enumName);
+  // The module that declared an enum, or empty for a name no script holds --
+  // an engine enum, or one nobody declared at all.
+  static std::string moduleOfEnum(const std::string &enumName);
 
   // Every script type currently registered, and the module each came from.
   static std::vector<PhTypeInfo *> definedTypes();

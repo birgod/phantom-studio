@@ -1003,6 +1003,58 @@ public class Running : PhComponent3d
 //
 // The end-to-end direction is what matters here -- an id set from outside has
 // to arrive in C# as something a script can call Name on.
+// An enum the script declares becomes a reflected one, so the member gets a
+// dropdown instead of a number to guess at -- and the script keeps seeing its
+// own member, not the integer the engine stores.
+TEST_F(PhantomDotNetTest, ScriptEnumsBecomeChoices) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Scene3d;
+
+public enum Season { Spring = 1, Summer = 2, Autumn = 3, Winter = 4 }
+
+public class Calendar : PhComponent3d
+{
+    [Export] public Season Current = Season.Autumn;
+
+    public string Named() => Current.ToString();
+}
+)";
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Calendar Node");
+  ASSERT_NE(node, nullptr);
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
+  ASSERT_NE(declared, nullptr)
+      << "the script's enum did not reach the registry";
+  EXPECT_EQ(declared->getValues().size(), 4u);
+  EXPECT_EQ(declared->toString(3), "Autumn");
+  EXPECT_EQ(declared->fromString("Winter"), 4);
+
+  // Which enum the member holds, said the way a native property says it. This
+  // is what the panel reads to build the dropdown.
+  const PhPropertyInfo *property =
+      component->getTypeInfo()->getProperty("Current");
+  ASSERT_NE(property, nullptr);
+  EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
+  EXPECT_EQ(component->getProperty("Current").toInt64(), 3);
+
+  component->start();
+  // The engine stores a number; the script is handed its own member back.
+  EXPECT_EQ(component->invoke("Named", {}).toString(), "Autumn");
+  EXPECT_TRUE(component->setProperty("Current", int64_t(1)));
+  EXPECT_EQ(component->getProperty("Current").toInt64(), 1);
+  EXPECT_EQ(component->invoke("Named", {}).toString(), "Spring");
+  component->stop();
+}
+
 TEST_F(PhantomDotNetTest, AnExportedObjectMemberReachesTheScriptAsTheObject) {
   const char *code = R"(using PhEngine;
 using PhEngine.Core;

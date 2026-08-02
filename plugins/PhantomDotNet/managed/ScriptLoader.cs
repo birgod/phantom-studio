@@ -120,7 +120,45 @@ public static class ScriptLoader
             });
         }
 
-        return JsonSerializer.Serialize(new { classes });
+        return JsonSerializer.Serialize(new { classes, enums = DeclaredEnums() });
+    }
+
+    /// <summary>
+    /// The enums the scripts declare, so a member typed as one gets a dropdown
+    /// rather than a number to guess at.
+    ///
+    /// Not grouped by file the way classes are: the debug information records
+    /// where *methods* are and an enum has none, so there is no location to
+    /// read. It costs nothing here -- an assembly is what the compiler
+    /// produced, and these are described together with everything else in it.
+    /// </summary>
+    private static List<object> DeclaredEnums()
+    {
+        var enums = new List<object>();
+        foreach (var type in _assembly?.GetTypes() ?? Array.Empty<Type>())
+        {
+            if (!type.IsEnum || Wrappers.IsEngineType(type))
+                continue;
+            try
+            {
+                var values = new List<object>();
+                foreach (var name in Enum.GetNames(type))
+                    values.Add(new
+                    {
+                        name,
+                        value = Convert.ToInt64(Enum.Parse(type, name)),
+                    });
+                enums.Add(new { name = type.Name, values });
+            }
+            catch (OverflowException)
+            {
+                // A ulong enum with a member past long. The engine stores an
+                // enum as a signed integer, and offering choices it could not
+                // hold would be worse than offering none.
+                Native.Log(2, $"{type.Name}: values are out of range");
+            }
+        }
+        return enums;
     }
 
     public static void Unload()
@@ -323,11 +361,15 @@ public static class ScriptLoader
     // handle to something the engine owns, and a number written down here would
     // be meaningless. Those are read back through the defaults object instead,
     // by the side that knows what to do with a handle.
-    private static object? JsonDefault(object? value) =>
-        value is PhObject ||
-        (value is System.Collections.IEnumerable && value is not string)
-            ? null
-            : value;
+    private static object? JsonDefault(object? value) => value switch
+    {
+        PhObject => null,
+        System.Collections.IEnumerable and not string => null,
+        // Said outright rather than left to how the serializer happens to write
+        // an enum: the engine stores the number behind the member.
+        Enum e => Convert.ToInt64(e),
+        _ => value,
+    };
 
     /// <summary>
     /// One throwaway object, purely to read what the class declares its
@@ -368,6 +410,12 @@ public static class ScriptLoader
             meta["elementType"] = TypeName(element);
         if (DictionaryTypesOf(declared) is { } pair)
             meta["keyType"] = TypeName(pair.Key);
+        // Which enum a number is. The value travels as an integer either way --
+        // this is what turns the row into the list of names it stands for, and
+        // it is the shape a graph node's enum port already has. An engine enum
+        // answers with the engine's name, a script's with its own.
+        if (declared.IsEnum)
+            meta["enum"] = Wrappers.EngineNameOf(declared) ?? declared.Name;
         if (export is null)
             return meta;
         if (!double.IsNaN(export.Min)) meta["min"] = export.Min;
@@ -480,6 +528,9 @@ public static class ScriptLoader
     {
         _ when DictionaryTypesOf(type) is not null => "dict",
         _ when ElementTypeOf(type) is not null => "list",
+        // An enum is stored as the number behind its member; which enum it is
+        // rides along as metadata, the way it does for a graph node's port.
+        _ when type.IsEnum => "int",
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",
         _ when type == typeof(float) || type == typeof(double) => "double",
@@ -520,6 +571,10 @@ public static class ScriptLoader
         }
         if (target.IsInstanceOfType(value))
             return value;
+        // The engine holds an enum as a number, so this is where it becomes the
+        // member again -- the script never sees the integer.
+        if (target.IsEnum)
+            return Enum.ToObject(target, Convert.ToInt64(value));
         try
         {
             return Convert.ChangeType(value, target);
