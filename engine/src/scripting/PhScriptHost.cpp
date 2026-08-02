@@ -221,7 +221,7 @@ bool PhScriptHost::attachScript() {
   for (const auto &[name, value] : _impl->values) {
     const PhPropertyInfo *property =
         _impl->type ? _impl->type->getProperty(name) : nullptr;
-    _impl->instance->set(name, property && property->hasMetadata("ref")
+    _impl->instance->set(name, phIsScriptReferenceProperty(property)
                                    ? phResolveScriptReference(value)
                                    : value);
   }

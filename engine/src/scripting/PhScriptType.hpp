@@ -7,6 +7,7 @@
 #include <vector>
 
 class PhTypeInfo;
+class PhPropertyInfo;
 
 // An exported member typed as one of the engine's own objects is a *reference*
 // to one, not a value the script owns. It is stored and serialized as an id --
@@ -20,6 +21,12 @@ class PhTypeInfo;
 // everywhere else, so nothing about it needs rebuilding after a load.
 PH_API bool phIsScriptReferenceType(PhTypeInfo *type);
 PH_API bool phIsScriptResourceType(PhTypeInfo *type);
+
+// Whether a registered property holds object references -- one, or a list of
+// them -- and so has to be resolved before a script is given it. False for a
+// list of resources, which is marked the same way and holds the resources
+// themselves.
+PH_API bool phIsScriptReferenceProperty(const PhPropertyInfo *property);
 
 // The live object an authored id names, as the .NET / Python side wants it.
 // Invalid when nothing answers to that id, which is the honest answer: the

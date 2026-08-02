@@ -46,6 +46,7 @@
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTransform.hpp>
@@ -2601,6 +2602,26 @@ namespace {
 // Map a container's element std::type_info to the editor "kind" string used by
 // the QML list editor. Empty when the element is not a directly-editable scalar
 // (the list then renders read-only). Mirrors phVariantTypeName's scalar set.
+QString scalarElementKind(const std::type_info *t);
+
+// The same answer from a reflected type name, for a container that does not
+// carry its element type in C++.
+QString elementKindByName(const PhVariant &name) {
+  if (!name.isString())
+    return {};
+  const std::string &spelled = name.toString();
+  if (spelled == "bool")
+    return "bool";
+  if (spelled == "int")
+    return "int";
+  if (spelled == "double" || spelled == "float")
+    return "float";
+  if (spelled == "string")
+    return "string";
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(spelled);
+  return type ? scalarElementKind(&type->getTypeInfo()) : QString();
+}
+
 QString scalarElementKind(const std::type_info *t) {
   if (!t)
     return {};
@@ -3020,9 +3041,62 @@ QVariantList objectEditablePropertyNames(const std::string &targetId) {
 
 bool isGraphRef(const PhPropertyInfo *prop) { return prop->hasMetadata("ref"); }
 
+PhObject *objectFromRefVariant(const PhVariant &v);
+
+// Whether a list property holds object ids rather than resources. Both are
+// marked with refElement -- the row is a picker either way -- and which picker
+// it is follows from what the element type turns out to be.
+bool isObjectRefElement(const PhPropertyInfo *prop) {
+  if (!prop || !prop->hasMetadata("refElement"))
+    return false;
+  return phIsScriptReferenceType(PhTypeRegistry::getTypeByName(
+      prop->getMetadata("refElement").toString()));
+}
+
+// The type the picker enumerates for a reference list. A list of scene objects
+// asks for them under the root's name, the way a graph node's target does.
+QString refListTypeName(const PhPropertyInfo *prop) {
+  const std::string named = prop->getMetadata("refElement").toString();
+  return isObjectRefElement(prop) ? QString("Object")
+                                  : QString::fromStdString(named);
+}
+
+// One row of a reference list. A resource list holds the resources; an object
+// list holds their ids, because an object survives neither a save nor the
+// reload that rebuilds it.
+QVariantMap refListElement(const PhVariant &element) {
+  QVariantMap row;
+  if (element.isString()) {
+    const std::string &id = element.toString();
+    row["id"] = QString::fromStdString(id);
+    row["name"] = id.empty() ? QString("None") : objectRefDisplayName(id);
+    return row;
+  }
+  if (auto *object = objectFromRefVariant(element)) {
+    const std::string &id = object->getId();
+    const std::string &name = object->getName();
+    row["id"] = QString::fromStdString(id);
+    row["name"] = QString::fromStdString(name.empty() ? id : name);
+    return row;
+  }
+  row["id"] = QString();
+  row["name"] = QString("None");
+  return row;
+}
+
 // Whether a component's property holds an object id rather than a resource
 // reference. Read from reflection through the snapshot's type name, so it needs
 // neither the live object nor its runtime thread.
+// The same question for a list's elements, answered from the snapshot.
+bool isObjectRefListProperty(const QVariantList &components, int index,
+                             const QString &propName) {
+  if (index < 0 || index >= components.size())
+    return false;
+  auto *type = PhTypeRegistry::getTypeByName(
+      components.at(index).toMap().value("typeName").toString().toStdString());
+  return type && isObjectRefElement(type->getProperty(propName.toStdString()));
+}
+
 bool isObjectRefProperty(const QVariantList &components, int index,
                          const QString &propName) {
   if (index < 0 || index >= components.size())
@@ -3186,24 +3260,18 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 
         if (isRefList) {
           pm["elementKind"] = QString("ref");
-          pm["refTypeName"] = QString::fromStdString(
-              prop->getMetadata("refElement").toString());
-          for (size_t k = 0; k < count; ++k) {
-            QVariantMap e;
-            if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
-              auto *o = static_cast<PhObject *>(sp.get());
-              const std::string &id = o->getId();
-              const std::string &nm = o->getName();
-              e["id"] = QString::fromStdString(id);
-              e["name"] = QString::fromStdString(nm.empty() ? id : nm);
-            } else {
-              e["id"] = QString();
-              e["name"] = QString("None");
-            }
-            elems.append(e);
-          }
+          pm["refTypeName"] = refListTypeName(prop);
+          for (size_t k = 0; k < count; ++k)
+            elems.append(refListElement(ci->getAt(cptr, k)));
         } else {
-          const QString kind = scalarElementKind(ci->getElementTypeId());
+          // A script's list is type-erased -- one container type for every
+          // element type, because the engine has no vector<T> to instantiate
+          // from a name it learns at runtime -- so what it holds is said in the
+          // metadata rather than in the container.
+          const QString kind =
+              prop->hasMetadata("elementType")
+                  ? elementKindByName(prop->getMetadata("elementType"))
+                  : scalarElementKind(ci->getElementTypeId());
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
@@ -3349,24 +3417,18 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
 
         if (isRefList) {
           pm["elementKind"] = QString("ref");
-          pm["refTypeName"] = QString::fromStdString(
-              prop->getMetadata("refElement").toString());
-          for (size_t k = 0; k < count; ++k) {
-            QVariantMap e;
-            if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
-              auto *o = static_cast<PhObject *>(sp.get());
-              const std::string &id = o->getId();
-              const std::string &nm = o->getName();
-              e["id"] = QString::fromStdString(id);
-              e["name"] = QString::fromStdString(nm.empty() ? id : nm);
-            } else {
-              e["id"] = QString();
-              e["name"] = QString("None");
-            }
-            elems.append(e);
-          }
+          pm["refTypeName"] = refListTypeName(prop);
+          for (size_t k = 0; k < count; ++k)
+            elems.append(refListElement(ci->getAt(cptr, k)));
         } else {
-          const QString kind = scalarElementKind(ci->getElementTypeId());
+          // A script's list is type-erased -- one container type for every
+          // element type, because the engine has no vector<T> to instantiate
+          // from a name it learns at runtime -- so what it holds is said in the
+          // metadata rather than in the container.
+          const QString kind =
+              prop->hasMetadata("elementType")
+                  ? elementKindByName(prop->getMetadata("elementType"))
+                  : scalarElementKind(ci->getElementTypeId());
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
@@ -4450,15 +4512,37 @@ makeListResizeEdit(PhObject *comp, std::string propName, bool append,
   if (append) {
     auto *typeInfo = comp->getTypeInfo();
     auto *prop = typeInfo->getProperty(propName);
-    const QString kind = prop && prop->hasMetadata("refElement")
-                             ? QString("ref")
-                             : scalarElementKind(ci->getElementTypeId());
-    ci->pushBack(ptr, defaultElementVariant(kind, ci->getElementTypeId()));
+    // The same three answers the row itself is drawn from, in the same order:
+    // a new element has to be the kind the rows already are, or the list grows
+    // a slot nothing can edit.
+    const QString kind =
+        prop && prop->hasMetadata("refElement") ? QString("ref")
+        : prop && prop->hasMetadata("elementType")
+            ? elementKindByName(prop->getMetadata("elementType"))
+            : scalarElementKind(ci->getElementTypeId());
+    ci->pushBack(ptr,
+                 isObjectRefElement(prop)
+                     ? PhVariant(std::string())
+                     : defaultElementVariant(kind, ci->getElementTypeId()));
   } else {
     if (eraseIndex < 0 || eraseIndex >= static_cast<int>(ci->getSize(ptr)))
       return std::nullopt;
     ci->eraseAt(ptr, static_cast<size_t>(eraseIndex));
   }
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}
+
+// Point one slot of an object-reference list at an id, and commit the list.
+static std::optional<PhScenePropertyEdit>
+makeListStringElementEdit(PhObject *comp, std::string propName, int index,
+                          const std::string &id) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = resolveListProperty(comp, propName, cur, ptr);
+  if (!ci || index < 0 || index >= static_cast<int>(ci->getSize(ptr)))
+    return std::nullopt;
+  ci->setAt(ptr, static_cast<size_t>(index), PhVariant(id));
   return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
                              std::move(cur)};
 }
@@ -4503,6 +4587,29 @@ void PhPropertyModel::setComponentRefListElement(int componentIndex,
                                                  const QString &objectId) {
   if (_nodeId.empty())
     return;
+  // An object slot *is* the id: there is no resource to resolve, and looking
+  // one up would find nothing and drop the edit on the floor.
+  if (isObjectRefListProperty(_componentsSnapshot, componentIndex, propName)) {
+    if (hasSceneId(_sceneId)) {
+      if (auto runtime = runtimeForSceneId(_sceneId)) {
+        const std::string nodeId = _nodeId;
+        runtime->postPropertyEdit(
+            0,
+            [nodeId, componentIndex, propertyName = propName.toStdString(),
+             index, id = objectId.toStdString()](
+                PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+              return makeListStringElementEdit(
+                  getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
+                          componentIndex),
+                  propertyName, index, id);
+            },
+            _cs);
+        refreshAfterRuntimePropertyEdit(runtime,
+                                        [this] { refreshFromLocalEdit(); });
+      }
+    }
+    return;
+  }
   std::shared_ptr<PhResource> resource; // empty id -> null clears the slot
   if (!objectId.isEmpty()) {
     resource = resolveResourceById(objectId);

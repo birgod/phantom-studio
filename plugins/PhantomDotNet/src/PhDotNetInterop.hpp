@@ -25,6 +25,7 @@ enum PhDotNetValueType : int32_t {
   PhDotNetValue_Double,
   PhDotNetValue_String,
   PhDotNetValue_Object,
+  PhDotNetValue_List,
 };
 
 struct PhDotNetValue {
@@ -46,6 +47,14 @@ struct PhDotNetValue {
   // managed finalizer dropping the last reference to one would destroy it on
   // the garbage collector's thread.
   void *owner;
+  // List only: the elements, flat, and how many there are. Each is a value in
+  // its own right, so a list of lists is nothing special.
+  //
+  // The block belongs to whoever produced it and is freed the way its strings
+  // are -- the engine's through freeList, a script's by the managed side once
+  // the call it was made for has returned.
+  const PhDotNetValue *items;
+  int32_t count;
 };
 
 // Lifetime is the caller's problem, as it is in the engine: a script instance
@@ -70,6 +79,10 @@ struct PhDotNetHostApi {
 
   // Frees a string this side produced.
   void (*freeString)(const char *text);
+
+  // Frees a list block this side produced. The elements' own strings are freed
+  // through freeString as they are read, exactly as a lone value's are.
+  void (*freeList)(const PhDotNetValue *items);
 
   // Lets go of a value handed over with ownership (PhDotNetValue::owner).
   void (*releaseObject)(void *owner);
@@ -106,6 +119,14 @@ class PhVariant;
 PhDotNetValue phToDotNetValue(const PhVariant &value);
 PhVariant phFromDotNetValue(const PhDotNetValue &value);
 void phFreeDotNetString(const char *text);
+// A whole value, including the block and strings a list of them owns.
+void phFreeDotNetValue(const PhDotNetValue &value);
+
+// The same, for a value the *managed* side produced: its allocations go back
+// through the bridge that handed them over rather than to this side's
+// allocator. A list block is freed the way its strings are -- the managed side
+// takes both from the same allocator, so one call frees either.
+void phFreeManagedValue(const PhDotNetValue &value);
 
 // An independent copy of a reflected value (a Vector2f), property by property.
 // PhObjects and plain values are returned as they are: the first is owned by

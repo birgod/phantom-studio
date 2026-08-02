@@ -11,6 +11,7 @@ public enum ValueType
     Double,
     String,
     Object,
+    List,
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -25,6 +26,10 @@ public struct NativeValue
     public IntPtr TypeName;
     /// <summary>Object only: non-zero when the value came with ownership.</summary>
     public IntPtr Owner;
+    /// <summary>List only: the elements, flat.</summary>
+    public IntPtr Items;
+    /// <summary>List only: how many.</summary>
+    public int Count;
 
     public static NativeValue Null => new() { Type = (int)ValueType.Null };
     public static NativeValue From(bool value) =>
@@ -49,6 +54,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<IntPtr, IntPtr, IntPtr, NativeValue*, int, NativeValue> CallMethod;
     public delegate* unmanaged<IntPtr, IntPtr> TypeName;
     public delegate* unmanaged<IntPtr, void> FreeString;
+    public delegate* unmanaged<IntPtr, void> FreeList;
     public delegate* unmanaged<IntPtr, void> ReleaseObject;
     public delegate* unmanaged<IntPtr, NativeValue*, int, NativeValue> CreateObject;
     public delegate* unmanaged<int, IntPtr, void> Log;
@@ -263,8 +269,21 @@ public static unsafe class Native
         ValueType.Object => Wrappers.Wrap(value.Object,
                                           Marshal.PtrToStringUTF8(value.TypeName),
                                           value.Owner),
+        // Read, not taken: what the engine passes *in* it also frees, unlike a
+        // value it returns.
+        ValueType.List => ToManagedList(value),
         _ => null,
     };
+
+    private static object?[] ToManagedList(NativeValue value)
+    {
+        var items = new object?[value.Count];
+        var stride = Marshal.SizeOf<NativeValue>();
+        for (var i = 0; i < value.Count; ++i)
+            items[i] = ToManagedValue(
+                Marshal.PtrToStructure<NativeValue>(value.Items + i * stride));
+        return items;
+    }
 
     /// <summary>
     /// Converts a value being returned to the engine. Any string is allocated
@@ -290,13 +309,32 @@ public static unsafe class Native
                 // Takes the ownership with it, if any came: a value the engine
                 // copied for this call is the caller's to release now.
                 return Wrappers.Wrap(value.Object, typeName, value.Owner);
+            case ValueType.List:
+                var items = new object?[value.Count];
+                for (var i = 0; i < value.Count; ++i)
+                    items[i] = ToManaged(Marshal.PtrToStructure<NativeValue>(
+                        value.Items + i * Marshal.SizeOf<NativeValue>()));
+                // Each element freed itself as it was read; the block is the
+                // engine's, like the string of a lone value.
+                if (value.Items != IntPtr.Zero) _api.FreeList(value.Items);
+                return items;
             default: return null;
         }
     }
 
     private static NativeValue ToNative(object? value, out IntPtr[]? owned)
     {
-        owned = null;
+        var allocated = new List<IntPtr>();
+        var native = ToNative(value, allocated);
+        owned = allocated.Count == 0 ? null : allocated.ToArray();
+        return native;
+    }
+
+    // `allocated` collects everything this side owns for the length of the
+    // call, in one list rather than per value: a list's elements allocate too,
+    // and each of them may be a list again.
+    private static NativeValue ToNative(object? value, List<IntPtr> allocated)
+    {
         switch (value)
         {
             case null: return NativeValue.Null;
@@ -308,7 +346,7 @@ public static unsafe class Native
             case Enum e: return NativeValue.From(Convert.ToInt64(e));
             case string s:
                 var text = Marshal.StringToCoTaskMemUTF8(s);
-                owned = new[] { text };
+                allocated.Add(text);
                 return new NativeValue { Type = (int)ValueType.String, Text = text };
             case IntPtr p:
                 return new NativeValue { Type = (int)ValueType.Object, Object = p };
@@ -318,12 +356,31 @@ public static unsafe class Native
                 // read as a PhObject.
                 var typeName = Marshal.StringToCoTaskMemUTF8(
                     o.EngineType);
-                owned = new[] { typeName };
+                allocated.Add(typeName);
                 return new NativeValue
                 {
                     Type = (int)ValueType.Object,
                     Object = o.Handle,
                     TypeName = typeName,
+                };
+            // After string, which is one of these too. An array and a List<T>
+            // are the same thing here: what crosses is the elements.
+            case System.Collections.IEnumerable sequence:
+                var elements = new List<NativeValue>();
+                foreach (var element in sequence)
+                    elements.Add(ToNative(element, allocated));
+                var stride = Marshal.SizeOf<NativeValue>();
+                var block = Marshal.AllocCoTaskMem(
+                    stride * Math.Max(elements.Count, 1));
+                allocated.Add(block);
+                for (var i = 0; i < elements.Count; ++i)
+                    Marshal.StructureToPtr(elements[i], block + i * stride,
+                                           false);
+                return new NativeValue
+                {
+                    Type = (int)ValueType.List,
+                    Items = block,
+                    Count = elements.Count,
                 };
             default:
                 // Rather than guess at a conversion, say so where it can be seen.

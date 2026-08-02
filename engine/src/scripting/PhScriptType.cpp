@@ -6,6 +6,7 @@
 #include "PhMeta.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhParameterInfo.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptInstance.hpp"
@@ -36,6 +37,16 @@ bool phIsScriptReferenceType(PhTypeInfo *type) {
 }
 
 PhVariant phResolveScriptReference(const PhVariant &authored) {
+  // A list of references resolves element by element and keeps its positions:
+  // an id nothing answers to leaves an empty slot rather than a shorter list,
+  // because the script indexes it and the panel numbers its rows.
+  if (auto ids = authored.getAs<std::vector<PhVariant>>()) {
+    auto resolved = std::make_shared<std::vector<PhVariant>>();
+    resolved->reserve(ids->size());
+    for (const PhVariant &id : *ids)
+      resolved->push_back(phResolveScriptReference(id));
+    return PhVariant(std::move(resolved));
+  }
   if (!authored.isString())
     return {};
   PhObject *target = PhObjectRegistry::resolve(authored.toString());
@@ -48,7 +59,31 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
                                type ? &type->getTypeInfo() : &typeid(PhObject));
 }
 
+bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
+  if (!property)
+    return false;
+  if (property->hasMetadata("ref"))
+    return true;
+  // A list of them. Not every ref list is one: a list of resources is marked
+  // the same way and holds the resources themselves, which nothing has to look
+  // up -- and resolving those would replace every element with nothing.
+  if (!property->hasMetadata("refElement"))
+    return false;
+  return phIsScriptReferenceType(PhTypeRegistry::getTypeByName(
+      property->getMetadata("refElement").toString()));
+}
+
 namespace {
+
+// The engine type an exported member's elements are, from what the language
+// backend said beside the list. Null for a list of plain values, and for
+// anything that is not a list.
+PhTypeInfo *elementTypeOf(const PhScriptProperty &property) {
+  for (const auto &[key, value] : property.metadata)
+    if (key == "elementType" && value.isString())
+      return PhTypeRegistry::getTypeByName(value.toString());
+  return nullptr;
+}
 
 struct Defined {
   PhTypeInfo *type = nullptr;
@@ -67,6 +102,21 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
 
   const std::string name = property.name;
   const bool isReference = phIsScriptReferenceType(property.type);
+  // A list is the one member whose value has to exist for the panel and the
+  // archive to have anything to work with: both fill a container in place. An
+  // empty one per call, never a shared one -- filling that would fill it for
+  // every object of the class at once.
+  const bool isList = property.type && property.type->isContainer();
+  // What a list holds, when that is one of the engine's own things. Both kinds
+  // are marked the same way -- the row is a picker either way -- and which
+  // picker it is follows from the type.
+  PhTypeInfo *elementType = isList ? elementTypeOf(property) : nullptr;
+  const bool isReferenceList = phIsScriptReferenceType(elementType);
+  const bool isResourceList = phIsScriptResourceType(elementType);
+  // Authored is the truth for a reference, single or in a list: the instance
+  // holds what the ids resolved to, and asking it would answer "None" for a
+  // target that has not been built yet.
+  const bool authoredIsTruth = isReference || isReferenceList;
 
   // A member typed as one of the engine's objects is a *reference* to one, and
   // is stored as an id -- the same shape a graph node's target has, and for the
@@ -84,6 +134,8 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // browser rather than a list of scene objects.
   else if (phIsScriptResourceType(property.type))
     info.addMetadata(PhMeta::RefType, PhVariant(property.type->getName()));
+  if (isReferenceList || isResourceList)
+    info.addMetadata("refElement", PhVariant(elementType->getName()));
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.
@@ -95,24 +147,34 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // script runs. The instance holds the resolved object, and asking it would
   // answer "None" for a reference whose target has not been built yet, which
   // reads as the reference having been lost.
-  info.setGetter([name, isReference,
+  info.setGetter([name, authoredIsTruth, isReference, isList,
                   fallback = property.defaultValue](void *object) -> PhVariant {
     auto *host = phScriptHostOf(object);
-    if (isReference) {
+    if (authoredIsTruth) {
       const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
-      return authored ? *authored : PhVariant(std::string());
+      if (authored)
+        return *authored;
+      return isReference
+                 ? PhVariant(std::string())
+                 : PhVariant(std::make_shared<std::vector<PhVariant>>());
     }
+    const auto orEmpty = [isList](const PhVariant &value) {
+      return value.isValid() || !isList
+                 ? value
+                 : PhVariant(std::make_shared<std::vector<PhVariant>>());
+    };
     if (!host)
-      return fallback;
+      return orEmpty(fallback);
     if (auto *instance = host->scriptInstance())
-      return instance->get(name);
+      return orEmpty(instance->get(name));
     if (const PhVariant *authored = host->scriptValue(name))
-      return *authored;
-    return fallback;
+      return orEmpty(*authored);
+    return orEmpty(fallback);
   });
 
   if (!property.readOnly) {
-    info.setSetter([name, isReference](void *object, const PhVariant &value) {
+    info.setSetter([name, authoredIsTruth](void *object,
+                                           const PhVariant &value) {
       auto *host = phScriptHostOf(object);
       if (!host)
         return;
@@ -120,8 +182,8 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       // next instance is built from.
       host->setScriptValue(name, value);
       if (auto *instance = host->scriptInstance())
-        instance->set(name,
-                      isReference ? phResolveScriptReference(value) : value);
+        instance->set(name, authoredIsTruth ? phResolveScriptReference(value)
+                                            : value);
     });
   }
 

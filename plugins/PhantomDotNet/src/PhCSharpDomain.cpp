@@ -51,6 +51,11 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
     return PhTypeRegistry::getType<double>();
   if (name == "string")
     return PhTypeRegistry::getType<std::string>();
+  // Every list is the same type: the engine has no vector<T> to instantiate
+  // from a name it learns at runtime, so a list is an ordered run of variants
+  // and what it holds travels beside it, as the member's elementType.
+  if (name == "list")
+    return PhTypeRegistry::getType<std::vector<PhVariant>>();
   return PhTypeRegistry::getTypeByName(name);
 }
 
@@ -75,13 +80,7 @@ PhVariant defaultValueOf(const nlohmann::json &value, PhTypeInfo *type) {
 // the allocator that made them.
 PhVariant takeManaged(PhDotNetValue value) {
   PhVariant result = phFromDotNetValue(value);
-  auto *bridge = phDotNetBridge();
-  if (!bridge)
-    return result;
-  if (value.type == PhDotNetValue_String && value.text)
-    bridge->freeString(const_cast<char *>(value.text));
-  if (value.type == PhDotNetValue_Object && value.typeName)
-    bridge->freeString(const_cast<char *>(value.typeName));
+  phFreeManagedValue(value);
   return result;
 }
 

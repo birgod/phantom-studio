@@ -16,27 +16,16 @@ PhVariant takeManaged(PhDotNetValue value) {
   // one waiting to happen -- and, being a reference rather than a value, it
   // also arrives as a shape the property panel has no editor for.
   PhVariant result = phCopyEngineValue(phFromDotNetValue(value));
-  auto *bridge = phDotNetBridge();
-  if (!bridge)
-    return result;
-  if (value.type == PhDotNetValue_String && value.text)
-    bridge->freeString(const_cast<char *>(value.text));
-  // An object carries its type name across too, and that string was allocated
-  // by the same allocator as any other.
-  if (value.type == PhDotNetValue_Object && value.typeName)
-    bridge->freeString(const_cast<char *>(value.typeName));
+  // Everything it allocated, including a list's block and the strings of every
+  // element in it.
+  phFreeManagedValue(value);
   return result;
 }
 
 // A value this side produced, freed once the call has been made. The object's
 // ownership is not released here: it was handed to the managed side, which
 // holds it for as long as the script keeps the value.
-void releaseNative(const PhDotNetValue &value) {
-  if (value.type == PhDotNetValue_String)
-    phFreeDotNetString(value.text);
-  if (value.type == PhDotNetValue_Object)
-    phFreeDotNetString(value.typeName);
-}
+void releaseNative(const PhDotNetValue &value) { phFreeDotNetValue(value); }
 
 // What crosses to a script: a copy of any reflected value, so the script's own
 // is not the engine's. See phCopyEngineValue.

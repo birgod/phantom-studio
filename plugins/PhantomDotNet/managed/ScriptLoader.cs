@@ -295,7 +295,8 @@ public static class ScriptLoader
                 @default = JsonDefault(defaults is null
                     ? null
                     : field.GetValue(defaults)),
-                meta = MetaOf(field.GetCustomAttribute<ExportAttribute>()),
+                meta = MetaOf(field.GetCustomAttribute<ExportAttribute>(),
+                              field.FieldType),
             });
         }
         foreach (var property in type.GetProperties(BindingFlags.Public |
@@ -311,7 +312,8 @@ public static class ScriptLoader
                 @default = JsonDefault(defaults is null || !property.CanRead
                     ? null
                     : property.GetValue(defaults)),
-                meta = MetaOf(property.GetCustomAttribute<ExportAttribute>()),
+                meta = MetaOf(property.GetCustomAttribute<ExportAttribute>(),
+                              property.PropertyType),
             });
         }
         return members;
@@ -322,7 +324,10 @@ public static class ScriptLoader
     // be meaningless. Those are read back through the defaults object instead,
     // by the side that knows what to do with a handle.
     private static object? JsonDefault(object? value) =>
-        value is PhObject ? null : value;
+        value is PhObject ||
+        (value is System.Collections.IEnumerable && value is not string)
+            ? null
+            : value;
 
     /// <summary>
     /// One throwaway object, purely to read what the class declares its
@@ -351,9 +356,16 @@ public static class ScriptLoader
     // The editor hints an [Export] carries. Only what was actually set is sent:
     // an unset Min is not "no minimum expressed as a number", it is nothing to
     // say, and the panel's own default should stand.
-    private static Dictionary<string, object> MetaOf(ExportAttribute? export)
+    private static Dictionary<string, object> MetaOf(ExportAttribute? export,
+                                                    Type declared)
     {
         var meta = new Dictionary<string, object>();
+        // What a list holds. The engine's list type is type-erased -- there is
+        // no vector<T> it can instantiate from a name it learns at runtime --
+        // so the element type travels beside the value, and it is what decides
+        // the row the panel draws for each element.
+        if (ElementTypeOf(declared) is { } element)
+            meta["elementType"] = TypeName(element);
         if (export is null)
             return meta;
         if (!double.IsNaN(export.Min)) meta["min"] = export.Min;
@@ -433,11 +445,26 @@ public static class ScriptLoader
         return sources;
     }
 
+    // What a sequence holds, or null when the type is not one. An array and a
+    // List<T> are the same thing to the engine: an ordered run of values.
+    private static Type? ElementTypeOf(Type type)
+    {
+        if (type == typeof(string))
+            return null;
+        if (type.IsArray)
+            return type.GetElementType();
+        if (type.IsGenericType &&
+            type.GetGenericTypeDefinition() == typeof(List<>))
+            return type.GetGenericArguments()[0];
+        return null;
+    }
+
     // Engine-side names, so the native side does not have to know C#'s. A
     // generated wrapper answers with the engine type it stands for, which is
     // what lets an exported Vector2f be shown and saved like a native one.
     private static string TypeName(Type type) => type switch
     {
+        _ when ElementTypeOf(type) is not null => "list",
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",
         _ when type == typeof(float) || type == typeof(double) => "double",
@@ -452,6 +479,20 @@ public static class ScriptLoader
     {
         if (value is null)
             return target.IsValueType ? Activator.CreateInstance(target) : null;
+        // Before the instance check: a list arrives as object?[] and the member
+        // may be one too, but an element still has to be narrowed.
+        if (value is object?[] items && ElementTypeOf(target) is { } element)
+        {
+            var built = Array.CreateInstance(element, items.Length);
+            for (var i = 0; i < items.Length; ++i)
+                built.SetValue(Coerce(items[i], element), i);
+            if (target.IsArray)
+                return built;
+            var list = Activator.CreateInstance(target) as System.Collections.IList;
+            foreach (var item in built)
+                list?.Add(item);
+            return list;
+        }
         if (target.IsInstanceOfType(value))
             return value;
         try

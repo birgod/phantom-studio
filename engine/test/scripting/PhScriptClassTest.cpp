@@ -124,6 +124,15 @@ public:
         parts >> property.name >> typeName;
         property.type = PhTypeRegistry::getTypeByName(typeName);
         current.properties.push_back(property);
+      } else if (keyword == "listprop") {
+        // A list, as the .NET bridge describes one: a run of variants whose
+        // element type is said beside it rather than in the container.
+        PhScriptProperty property;
+        std::string elementType;
+        parts >> property.name >> elementType;
+        property.type = PhTypeRegistry::getType<std::vector<PhVariant>>();
+        property.metadata.emplace_back("elementType", PhVariant(elementType));
+        current.properties.push_back(property);
       } else if (keyword == "method") {
         PhScriptMethod method;
         parts >> method.name;
@@ -392,6 +401,106 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   component.stop();
 
   resources->destroy("held-script");
+}
+
+// A list survives a save and a load. The engine has one list type for every
+// element type -- there is no vector<T> to instantiate from a name learned at
+// runtime -- so what it holds is metadata, and the elements carry their own
+// types through the archive.
+TEST_F(PhScriptClassTest, AListPropertyIsSavedAndRestored) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, "class Follower : Component3d\n"
+                               "listprop marks double\n");
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  // Nothing authored yet, and still a list rather than nothing: the panel and
+  // the archive both fill a container in place, so one has to be there.
+  PhVariant empty = component.getProperty("marks");
+  ASSERT_NE(empty.getAs<std::vector<PhVariant>>(), nullptr);
+
+  auto marks = std::make_shared<std::vector<PhVariant>>();
+  marks->push_back(PhVariant(1.5));
+  marks->push_back(PhVariant(2.5));
+  ASSERT_TRUE(component.setProperty("marks", PhVariant(marks)));
+
+  const PhArchive saved =
+      PhReflectionArchive::save(&component, component.getTypeInfo());
+  const PhArchive *written = saved.find("marks");
+  ASSERT_NE(written, nullptr) << "the list was not written";
+  ASSERT_TRUE(written->isArray());
+  ASSERT_EQ(written->size(), 2u);
+
+  PhScriptComponent3d restored;
+  configureEmbedded(restored, "class Follower : Component3d\n"
+                              "listprop marks double\n");
+  ASSERT_TRUE(restored.reloadScript());
+  PhReflectionArchive::load(&restored, restored.getTypeInfo(), saved);
+
+  auto read = restored.getProperty("marks").getAs<std::vector<PhVariant>>();
+  ASSERT_NE(read, nullptr);
+  ASSERT_EQ(read->size(), 2u);
+  EXPECT_DOUBLE_EQ(read->at(1).toDouble(), 2.5);
+}
+
+// A list of object references. Same bargain as a single one -- ids are what a
+// scene file can hold and what survives the targets being rebuilt -- and the
+// script is still handed the objects.
+TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
+  PhScene3d scene;
+  auto *first = scene.createNode("First");
+  auto *second = scene.createNode("Second");
+  auto *node = scene.createNode("Follower Node");
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  configureEmbedded(*component, "class Follower : Component3d\n"
+                                "listprop targets Node3d\n");
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *property = type->getProperty("targets");
+  ASSERT_NE(property, nullptr);
+  // Marked as a list of references, which is what gives the rows a picker and
+  // the row itself a + button. Not marked as a single one.
+  EXPECT_EQ(property->getMetadata("refElement").toString(), "Node3d");
+  EXPECT_FALSE(property->hasMetadata("ref"));
+
+  auto ids = std::make_shared<std::vector<PhVariant>>();
+  ids->push_back(PhVariant(first->getId()));
+  ids->push_back(PhVariant(second->getId()));
+  ASSERT_TRUE(component->setProperty("targets", PhVariant(ids)));
+
+  // Read back as ids: that is what the panel shows and the file keeps.
+  auto stored =
+      component->getProperty("targets").getAs<std::vector<PhVariant>>();
+  ASSERT_NE(stored, nullptr);
+  ASSERT_EQ(stored->size(), 2u);
+  EXPECT_EQ(stored->at(0).toString(), first->getId());
+
+  // Handed over as the objects, in the same positions.
+  component->start();
+  auto *instance = static_cast<FakeInstance *>(component->scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  auto handed = instance->members["targets"].getAs<std::vector<PhVariant>>();
+  ASSERT_NE(handed, nullptr);
+  ASSERT_EQ(handed->size(), 2u);
+  EXPECT_EQ(handed->at(1).getRawPtr(), static_cast<PhObject *>(second));
+
+  // An id nothing answers to leaves the slot empty rather than shortening the
+  // list: the script indexes it and the panel numbers its rows.
+  ids->push_back(PhVariant(std::string("gone")));
+  ASSERT_TRUE(component->setProperty("targets", PhVariant(ids)));
+  handed = instance->members["targets"].getAs<std::vector<PhVariant>>();
+  ASSERT_NE(handed, nullptr);
+  ASSERT_EQ(handed->size(), 3u);
+  EXPECT_FALSE(handed->at(2).isValid());
+
+  component->stop();
 }
 
 TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {

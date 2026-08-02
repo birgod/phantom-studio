@@ -1142,3 +1142,148 @@ public class Unnagged : PhComponent3d
   fs::remove(file);
   domain->unloadModule("scripts/Unnagged");
 }
+
+// Arrays and List<T>, which nothing crossed the bridge as before: a value was
+// one of bool / int / double / string / object and a list was none of those.
+//
+// One engine type for every list -- there is no vector<T> to instantiate from a
+// name learned at runtime -- so what a list holds travels beside it as the
+// member's elementType, which is what the panel draws each row from.
+TEST_F(PhantomDotNetTest, ExportedListsCrossInBothDirections) {
+  const char *code = R"(using System.Collections.Generic;
+using PhEngine;
+using PhEngine.Math;
+using PhEngine.Scene3d;
+
+public class Listed : PhComponent3d
+{
+    [Export] public double[] _sizes = new double[] { 1.0, 2.0, 3.0 };
+    [Export] public List<string> _names = new List<string> { "a", "b" };
+    [Export] public PhVector2f[] _points = new PhVector2f[]
+    {
+        new PhVector2f(1.0, 2.0),
+        new PhVector2f(3.0, 4.0),
+    };
+
+    public double SizeAt(long index) => _sizes[(int)index];
+    public long NameCount() => _names.Count;
+    public double PointY(long index) => _points[(int)index].Y;
+}
+)";
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Listed Node");
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = component->getTypeInfo();
+  ASSERT_NE(type, nullptr);
+
+  // Described as a list of something, not as an untyped handle.
+  const PhPropertyInfo *sizes = type->getProperty("_sizes");
+  ASSERT_NE(sizes, nullptr) << "the exported array was not described";
+  ASSERT_NE(sizes->getType(), nullptr);
+  EXPECT_TRUE(sizes->getType()->isContainer());
+  EXPECT_EQ(sizes->getMetadata("elementType").toString(), "double");
+  EXPECT_EQ(type->getProperty("_names")->getMetadata("elementType").toString(),
+            "string");
+  EXPECT_EQ(type->getProperty("_points")->getMetadata("elementType").toString(),
+            "Vector2f");
+
+  // Coming out: the declared value, element by element.
+  const PhVariant read = component->getProperty("_sizes");
+  auto elements = read.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(elements, nullptr) << "the list did not arrive as a list";
+  ASSERT_EQ(elements->size(), 3u);
+  EXPECT_DOUBLE_EQ(elements->at(1).toDouble(), 2.0);
+
+  // A list of engine values keeps being values, not handles that die with the
+  // call: each element is copied on the way out, like a lone Vector2f.
+  auto points =
+      component->getProperty("_points").getAs<std::vector<PhVariant>>();
+  ASSERT_NE(points, nullptr);
+  ASSERT_EQ(points->size(), 2u);
+  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  ASSERT_NE(vector, nullptr);
+  void *second = points->at(1).getObjectRef().get();
+  ASSERT_NE(second, nullptr);
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(vector->getPropertyValue(second, "y").toDouble()),
+      4.0f);
+
+  // Going in: what the panel writes has to reach the script's own field.
+  auto written = std::make_shared<std::vector<PhVariant>>();
+  written->push_back(PhVariant(7.5));
+  written->push_back(PhVariant(8.5));
+  ASSERT_TRUE(component->setProperty("_sizes", PhVariant(written)));
+
+  component->start();
+  EXPECT_EQ(component->invoke("NameCount", {}).toInteger(), 2);
+  EXPECT_DOUBLE_EQ(
+      component->invoke("SizeAt", {PhVariant(int64_t{1})}).toDouble(), 8.5);
+  EXPECT_DOUBLE_EQ(
+      component->invoke("PointY", {PhVariant(int64_t{0})}).toDouble(), 2.0);
+  component->stop();
+}
+
+// The list the panel could not offer a row for: references to scene objects.
+//
+// Held as ids, like a single reference and for the same reasons, and resolved
+// into the objects on the way to the script -- so what C# sees is a
+// List<PhObject> whose elements answer to Name.
+TEST_F(PhantomDotNetTest, AnExportedObjectListReachesTheScriptAsObjects) {
+  const char *code = R"(using System.Collections.Generic;
+using PhEngine;
+using PhEngine.Core;
+using PhEngine.Scene3d;
+
+public class Gathered : PhComponent3d
+{
+    [Export] public List<PhObject> _objs = new List<PhObject>();
+
+    public long Count() => _objs.Count;
+    public string NameAt(long index) => _objs[(int)index]?.Name ?? "none";
+}
+)";
+
+  PhScene3d scene;
+  auto *first = scene.createNode("First");
+  auto *second = scene.createNode("Second");
+  auto *node = scene.createNode("Gatherer");
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  const PhPropertyInfo *property =
+      component->getTypeInfo()->getProperty("_objs");
+  ASSERT_NE(property, nullptr);
+  // A list of references, which is what the panel draws pickers and a + button
+  // from. Without it the row was read-only and could not grow.
+  EXPECT_EQ(property->getMetadata("refElement").toString(), "Object");
+
+  auto ids = std::make_shared<std::vector<PhVariant>>();
+  ids->push_back(PhVariant(first->getId()));
+  ids->push_back(PhVariant(second->getId()));
+  ASSERT_TRUE(component->setProperty("_objs", PhVariant(ids)));
+
+  component->start();
+  EXPECT_EQ(component->invoke("Count", {}).toInteger(), 2);
+  EXPECT_EQ(component->invoke("NameAt", {PhVariant(int64_t{1})}).toString(),
+            "Second");
+  component->stop();
+}

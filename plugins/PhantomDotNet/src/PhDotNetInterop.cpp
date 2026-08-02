@@ -1,5 +1,8 @@
 #include "PhDotNetInterop.hpp"
 
+#include "PhDotNetBridge.hpp"
+
+#include <PhContainerInfo.hpp>
 #include <PhLog.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
@@ -42,11 +45,39 @@ bool isEngineObject(const PhVariant &value) {
          (type == root || PhTypeRegistry::isDerivedFrom(type, root));
 }
 
+PhDotNetValue toInterop(const PhVariant &value);
+
+// The sequential container a variant is holding, or null for anything else.
+PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
+  ptr = value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
+  PhContainerInfo *info =
+      type && type->isContainer() ? type->getContainerInfo() : nullptr;
+  return info && info->getType() == PhContainerType::Sequential ? info
+                                                                : nullptr;
+}
+
 PhDotNetValue toInterop(const PhVariant &value) {
   PhDotNetValue out{};
   out.type = PhDotNetValue_Null;
   if (!value.isValid() || value.isNull())
     return out;
+
+  // Before the object branch below, which a container would otherwise answer:
+  // it is held by a shared pointer like any other value object. A script wants
+  // the elements, not a handle to something it cannot index.
+  void *container = nullptr;
+  if (PhContainerInfo *elements = sequentialOf(value, container)) {
+    const size_t size = elements->getSize(container);
+    auto *items = size ? new PhDotNetValue[size] : nullptr;
+    for (size_t i = 0; i < size; ++i)
+      items[i] = toInterop(elements->getAt(container, i));
+    out.type = PhDotNetValue_List;
+    out.items = items;
+    out.count = static_cast<int32_t>(size);
+    return out;
+  }
 
   switch (value.getValueType()) {
   case PhVariant::ValueType::BOOL:
@@ -101,6 +132,16 @@ PhVariant fromInterop(const PhDotNetValue &value) {
     return PhVariant(value.number);
   case PhDotNetValue_String:
     return PhVariant(std::string(value.text ? value.text : ""));
+  case PhDotNetValue_List: {
+    // Type-erased on purpose: the elements carry their own types, and the
+    // engine has no vector<T> to instantiate from a name it only learns at
+    // runtime. What a list *is* travels beside it, as the member's metadata.
+    auto items = std::make_shared<std::vector<PhVariant>>();
+    items->reserve(static_cast<size_t>(value.count));
+    for (int32_t i = 0; i < value.count; ++i)
+      items->push_back(fromInterop(value.items[i]));
+    return PhVariant(std::move(items));
+  }
   case PhDotNetValue_Object: {
     if (!value.object)
       return PhVariant();
@@ -195,6 +236,10 @@ const char *apiTypeName(void *object) {
 
 void apiFreeString(const char *text) { delete[] text; }
 
+// Only the block. Each element's own string was freed as the managed side read
+// it, the same way a lone value's is.
+void apiFreeList(const PhDotNetValue *items) { delete[] items; }
+
 void apiReleaseObject(void *owner) {
   delete static_cast<std::shared_ptr<void> *>(owner);
 }
@@ -276,9 +321,51 @@ PhVariant phFromDotNetValue(const PhDotNetValue &value) {
 
 void phFreeDotNetString(const char *text) { delete[] text; }
 
+void phFreeDotNetValue(const PhDotNetValue &value) {
+  if (value.type == PhDotNetValue_String)
+    phFreeDotNetString(value.text);
+  if (value.type == PhDotNetValue_Object)
+    phFreeDotNetString(value.typeName);
+  if (value.type == PhDotNetValue_List) {
+    for (int32_t i = 0; i < value.count; ++i)
+      phFreeDotNetValue(value.items[i]);
+    delete[] value.items;
+  }
+}
+
+void phFreeManagedValue(const PhDotNetValue &value) {
+  auto *bridge = phDotNetBridge();
+  if (!bridge)
+    return;
+  if (value.type == PhDotNetValue_String && value.text)
+    bridge->freeString(const_cast<char *>(value.text));
+  if (value.type == PhDotNetValue_Object && value.typeName)
+    bridge->freeString(const_cast<char *>(value.typeName));
+  if (value.type == PhDotNetValue_List && value.items) {
+    for (int32_t i = 0; i < value.count; ++i)
+      phFreeManagedValue(value.items[i]);
+    bridge->freeString(
+        reinterpret_cast<char *>(const_cast<PhDotNetValue *>(value.items)));
+  }
+}
+
 PhVariant phCopyEngineValue(const PhVariant &value) {
   if (!value.isValid() || isEngineObject(value))
     return value;
+
+  // A list is copied element by element, for the same reason a lone value is:
+  // what arrives from a script points into the script's own objects, and those
+  // are gone by the time the engine reads what it stored.
+  void *container = nullptr;
+  if (PhContainerInfo *elements = sequentialOf(value, container)) {
+    auto copy = std::make_shared<std::vector<PhVariant>>();
+    const size_t size = elements->getSize(container);
+    copy->reserve(size);
+    for (size_t i = 0; i < size; ++i)
+      copy->push_back(phCopyEngineValue(elements->getAt(container, i)));
+    return PhVariant(std::move(copy));
+  }
+
   PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
   const void *source =
       value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
@@ -303,8 +390,8 @@ void phFlushDotNetOutput() { scriptOutput().flush(); }
 
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{
-      apiGetProperty,  apiSetProperty, apiCallMethod,
-      apiTypeName,     apiFreeString,  apiReleaseObject,
-      apiCreateObject, apiLog,         apiOutput};
+      apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
+      apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
+      apiLog,         apiOutput};
   return &api;
 }
