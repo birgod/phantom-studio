@@ -1096,3 +1096,49 @@ public class Keeper : PhComponent3d
             std::string::npos)
       << "nothing tells the author why `new PhResource()` will not compile";
 }
+
+// An exported reference is null until the editor fills it, so writing that is
+// the truth about the member rather than a mistake:
+//
+//     [Export] public PhResource _resource = null;
+//
+// Annotations stay on -- the generated API is written with `?` and a script may
+// write it -- but the warnings that would make every script carry a `?` or a
+// `!` for the compiler's benefit are off. A file that wants them says
+// `#nullable enable` at the top.
+TEST_F(PhantomDotNetTest, ScriptsAreNotNaggedAboutNull) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Core;
+using PhEngine.Resource;
+using PhEngine.Scene3d;
+
+public class Unnagged : PhComponent3d
+{
+    [Export] public PhObject _obj = null;
+    [Export] public PhResource _resource = null;
+    [Export] public PhObject? _spelledOut;
+
+    public void OnStart() { }
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Unnagged.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Unnagged";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  // Both spellings compile, which is the point: neither form is the one the
+  // project insists on.
+  std::ifstream project(projectRoot / "PhantomScripts.csproj");
+  const std::string text((std::istreambuf_iterator<char>(project)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("<Nullable>annotations</Nullable>"), std::string::npos)
+      << "the decision lives in the generated project file";
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Unnagged");
+}
