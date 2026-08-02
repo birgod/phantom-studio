@@ -1,3 +1,4 @@
+#include "PhFakeScriptLanguage.hpp"
 #include <PhAssetServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
@@ -10,7 +11,7 @@
 #include <PhReflectionArchive.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
-#include "PhFakeScriptLanguage.hpp"
+#include <PhScene3dArchive.hpp>
 
 #include <PhScriptClass.hpp>
 #include <PhScriptComponent3d.hpp>
@@ -362,6 +363,101 @@ TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
   ASSERT_NE(read, nullptr);
   ASSERT_EQ(read->size(), 2u);
   EXPECT_DOUBLE_EQ(read->at("second").toDouble(), 2.5);
+}
+
+// A whole scene, saved and read back: the path the editor actually takes.
+//
+// A component's exported values are properties of a type that does not exist
+// until the script behind it is resolved, so what a scene file holds is only
+// worth anything if the class is back before the values are applied.
+TEST_F(PhScriptClassTest, AScriptedComponentKeepsItsValuesAcrossASceneFile) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("saved-follower");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setText("class Follower : Component3d\n"
+                  "prop speed 90\n"
+                  "listprop marks double\n"
+                  "listprop targets Node3d\n"
+                  "dictprop named double\n"
+                  "dictprop places Node3d\n"
+                  "objprop target Node3d\n");
+  ASSERT_FALSE(server->classesOfScript(script).empty());
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Follower Node");
+  ASSERT_NE(node, nullptr);
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Asset);
+  component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  component->setProperty("speed", 33.0);
+  auto marks = std::make_shared<std::vector<PhVariant>>();
+  marks->push_back(PhVariant(1.5));
+  marks->push_back(PhVariant(2.5));
+  component->setProperty("marks", PhVariant(marks));
+
+  auto targets = std::make_shared<std::vector<PhVariant>>();
+  targets->push_back(PhVariant(node->getId()));
+  component->setProperty("targets", PhVariant(targets));
+
+  auto named = std::make_shared<std::map<std::string, PhVariant>>();
+  named->emplace("first", PhVariant(4.5));
+  component->setProperty("named", PhVariant(named));
+
+  auto places = std::make_shared<std::map<std::string, PhVariant>>();
+  places->emplace("home", PhVariant(node->getId()));
+  component->setProperty("places", PhVariant(places));
+
+  component->setProperty("target", node->getId());
+
+  const PhArchive saved = PhScene3dArchive::saveScene(scene);
+
+  PhScene3d restored;
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(restored, saved));
+
+  PhScriptComponent3d *restoredComponent = nullptr;
+  for (auto *child : restored.getRootNode()->getChildren())
+    for (auto *candidate : child->getAllComponents())
+      if (auto *scripted = dynamic_cast<PhScriptComponent3d *>(candidate))
+        restoredComponent = scripted;
+  ASSERT_NE(restoredComponent, nullptr) << "the component did not come back";
+  EXPECT_EQ(restoredComponent->getTypeName(), "Follower")
+      << "the class was not resolved before its values were applied";
+
+  EXPECT_DOUBLE_EQ(restoredComponent->getProperty("speed").toDouble(), 33.0);
+  const PhVariant readMarks = restoredComponent->getProperty("marks");
+  const auto readBack = readMarks.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(readBack, nullptr);
+  ASSERT_EQ(readBack->size(), 2u);
+  EXPECT_DOUBLE_EQ(readBack->at(1).toDouble(), 2.5);
+
+  const PhVariant readTargets = restoredComponent->getProperty("targets");
+  const auto restoredTargets = readTargets.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(restoredTargets, nullptr);
+  EXPECT_EQ(restoredTargets->size(), 1u) << "a list of references was lost";
+
+  const PhVariant readNamed = restoredComponent->getProperty("named");
+  const auto restoredNamed =
+      readNamed.getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(restoredNamed, nullptr);
+  EXPECT_EQ(restoredNamed->size(), 1u) << "a dictionary was lost";
+
+  const PhVariant readPlaces = restoredComponent->getProperty("places");
+  const auto restoredPlaces =
+      readPlaces.getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(restoredPlaces, nullptr);
+  EXPECT_EQ(restoredPlaces->size(), 1u)
+      << "a dictionary of references was lost";
+
+  EXPECT_EQ(restoredComponent->getProperty("target").toString(), node->getId())
+      << "a single reference was lost";
+
+  resources->destroy("saved-follower");
 }
 
 TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {

@@ -57,21 +57,27 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
       void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
       PhTypeInfo *subType =
           ptr ? PhTypeRegistry::getType(&v.getTypeInfo()) : nullptr;
+      // What the file holds for one element. A container of resources holds the
+      // resources and the id is asked of the resolver; a script's container of
+      // object references holds the ids already -- an object is not a resource,
+      // and there is nothing to look up on the way out.
+      const auto elementId = [refs](const PhVariant &element) {
+        if (element.isString())
+          return element.toString();
+        return (refs && *refs) ? refs->idOf(element) : std::string{};
+      };
       if (subType && subType->isContainer()) {
         auto *ci = subType->getContainerInfo();
         if (ci->getType() == PhContainerType::Associative) {
           PhArchive obj = PhArchive::object();
           for (const auto &k : ci->getKeys(ptr))
-            obj[k.toString()] =
-                PhArchive((refs && *refs) ? refs->idOf(ci->getValue(ptr, k))
-                                          : std::string{});
+            obj[k.toString()] = PhArchive(elementId(ci->getValue(ptr, k)));
           return obj;
         }
         PhArchive arr = PhArchive::array();
         const size_t n = ci->getSize(ptr);
         for (size_t i = 0; i < n; ++i)
-          arr.push(PhArchive((refs && *refs) ? refs->idOf(ci->getAt(ptr, i))
-                                             : std::string{}));
+          arr.push(PhArchive(elementId(ci->getAt(ptr, i))));
         return arr;
       }
       return PhArchive::array();
@@ -201,10 +207,25 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     PhTypeInfo *elemType =
         elemMeta.isValid() ? PhTypeRegistry::getTypeByName(elemMeta.toString())
                            : nullptr;
+    // Whether the container can hold an id as it stands. A script's is
+    // type-erased -- one container type for every element type -- and keeps its
+    // object references as ids, which is what survives the target being rebuilt
+    // on the next load.
+    const std::type_info *elementTypeId =
+        ci->getType() == PhContainerType::Associative ? ci->getValueTypeId()
+                                                      : ci->getElementTypeId();
+    const bool keepsIds = elementTypeId && *elementTypeId == typeid(PhVariant);
+
     auto resolveId = [&](const std::string &id) -> PhVariant {
-      if (id.empty() || !(refs && *refs))
-        return {};
-      return refs->resolve(id, elemType);
+      PhVariant resolved = !id.empty() && refs && *refs
+                               ? refs->resolve(id, elemType)
+                               : PhVariant();
+      // Nothing answered to it. In a container that holds ids the id is still
+      // the value -- the target may simply not have been built yet -- and
+      // dropping the element would renumber every row after it.
+      if (!resolved.isValid() && keepsIds)
+        return PhVariant(id);
+      return resolved;
     };
     ci->clear(subPtr);
     if (ci->getType() == PhContainerType::Associative && value.isObject()) {
