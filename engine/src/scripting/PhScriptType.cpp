@@ -103,6 +103,55 @@ struct Defined {
 std::mutex g_mutex;
 std::map<std::string, Defined> g_defined;
 
+// A value the class declares, copied.
+//
+// The default belongs to the class, and the panel edits a container and a value
+// object in place. Handing out the declared one itself would let the first
+// object that is edited edit it for every object of that class that has not
+// been -- including ones created later.
+PhVariant copyScriptDefault(const PhVariant &value) {
+  void *ptr = value.isRawRef()      ? value.getRawPtr()
+              : value.isObjectRef() ? value.getObjectRef().get()
+                                    : nullptr;
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
+  // A number, a string, an id -- or one of the engine's own objects, which a
+  // script never declares as a default and must never be duplicated.
+  if (!type || phIsScriptReferenceType(type) || phIsScriptResourceType(type))
+    return value;
+
+  if (type->isContainer()) {
+    PhContainerInfo *container = type->getContainerInfo();
+    if (container->getType() == PhContainerType::Associative) {
+      auto entries = std::make_shared<std::map<std::string, PhVariant>>();
+      for (const PhVariant &key : container->getKeys(ptr))
+        entries->emplace(key.toString(),
+                         copyScriptDefault(container->getValue(ptr, key)));
+      return PhVariant(std::move(entries));
+    }
+    auto values = std::make_shared<std::vector<PhVariant>>();
+    const size_t size = container->getSize(ptr);
+    values->reserve(size);
+    for (size_t i = 0; i < size; ++i)
+      values->push_back(copyScriptDefault(container->getAt(ptr, i)));
+    return PhVariant(std::move(values));
+  }
+
+  if (type->getConstructorCount() == 0)
+    return value;
+  PhVariant copy = type->create();
+  void *target = copy.getObjectRef().get();
+  if (!target)
+    return value;
+  for (const PhPropertyInfo &property : type->getProperties()) {
+    if (property.isReadOnly())
+      continue;
+    type->trySetPropertyValue(target, property.getName(),
+                              type->getPropertyValue(ptr, property.getName()));
+  }
+  return copy;
+}
+
 // Accessors route through the host's instance. `object` is the pointer the
 // reflection layer carries; hosts list their engine base first, so it is the
 // PhObject subobject and phScriptHostOf can recover the host from it.
@@ -169,6 +218,11 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
       if (authored)
         return *authored;
+      // What the class declares, which for a list of references is rows the
+      // editor is meant to fill in. Skipping it left the row count at zero and
+      // the declared entries nowhere.
+      if (fallback.isValid())
+        return copyScriptDefault(fallback);
       if (isReference)
         return PhVariant(std::string());
       if (isMap)
@@ -183,12 +237,12 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       return PhVariant(std::make_shared<std::vector<PhVariant>>());
     };
     if (!host)
-      return orEmpty(fallback);
+      return orEmpty(copyScriptDefault(fallback));
     if (auto *instance = host->scriptInstance())
       return orEmpty(instance->get(name));
     if (const PhVariant *authored = host->scriptValue(name))
       return orEmpty(*authored);
-    return orEmpty(fallback);
+    return orEmpty(copyScriptDefault(fallback));
   });
 
   if (!property.readOnly) {

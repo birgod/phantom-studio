@@ -46,6 +46,70 @@ std::string engineNameOf(const std::string &pythonName) {
   return pythonName.starts_with("Ph") ? pythonName.substr(2) : pythonName;
 }
 
+// The engine's name for a type a script annotated with. Python's own names for
+// the primitives are not the engine's, and everything else is the vendor prefix
+// away.
+std::string engineTypeNameOf(const std::string &annotated) {
+  static const std::map<std::string, std::string> builtins = {
+      {"float", "double"}, {"int", "int"}, {"bool", "bool"}, {"str", "string"}};
+  const auto it = builtins.find(annotated);
+  return it == builtins.end() ? engineNameOf(annotated) : it->second;
+}
+
+PhVariant valueOfDeclaredType(const std::string &declared,
+                              const py::object &literal, PhTypeInfo *&type);
+
+// What a described container holds, in the engine's spelling. Empty when the
+// annotation said nothing, which is a container of anything.
+std::string elementTypeName(const py::dict &member) {
+  if (!member.contains("elementType"))
+    return {};
+  const std::string annotated = member["elementType"].cast<std::string>();
+  return annotated.empty() ? std::string() : engineTypeNameOf(annotated);
+}
+
+// A list or dict literal, as the engine holds one: a run of variants, or a run
+// of them keyed by text. Elements that are themselves values (a
+// list[PhVector2f] written as pairs of numbers) are built the way a lone one
+// is.
+PhVariant containerOfLiteral(const py::object &literal, bool keyed,
+                             const std::string &elementType) {
+  // A container of object references holds ids, so an element written as None
+  // is an empty id rather than an empty value: the row is a picker with nothing
+  // picked yet, and a null of some other shape is not something it can fill in.
+  const bool references = phIsScriptReferenceType(
+      elementType.empty() ? nullptr
+                          : PhTypeRegistry::getTypeByName(elementType));
+
+  const auto element = [&](const py::object &item) -> PhVariant {
+    if (references)
+      return PhVariant(item.is_none() ? std::string()
+                                      : py::str(item).cast<std::string>());
+    PhTypeInfo *type = nullptr;
+    if (!elementType.empty() && !item.is_none()) {
+      PhVariant built = valueOfDeclaredType(elementType, item, type);
+      if (type)
+        return built;
+    }
+    return PhPythonBindings::toPhVariant(item);
+  };
+
+  if (keyed) {
+    auto entries = std::make_shared<std::map<std::string, PhVariant>>();
+    if (py::isinstance<py::dict>(literal))
+      for (const auto &[key, value] : literal.cast<py::dict>())
+        entries->emplace(py::str(key).cast<std::string>(),
+                         element(py::reinterpret_borrow<py::object>(value)));
+    return PhVariant(std::move(entries));
+  }
+
+  auto values = std::make_shared<std::vector<PhVariant>>();
+  if (py::isinstance<py::list>(literal) || py::isinstance<py::tuple>(literal))
+    for (const py::handle &item : literal)
+      values->push_back(element(py::reinterpret_borrow<py::object>(item)));
+  return PhVariant(std::move(values));
+}
+
 // An engine value written as the numbers that make it:
 //
 //     vec: PhVector2f = [1.0, 2.0]
@@ -119,6 +183,63 @@ def _dotted_name(node):
     return None
 
 
+def _type_name(node):
+    # PhObject | None, Optional[PhObject] -> PhObject. A member the editor
+    # fills in is empty until it does, and saying so is how the annotation
+    # stays true -- so the form a type checker asks for has to be the form
+    # this understands.
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        for side in (node.left, node.right):
+            if isinstance(side, ast.Constant) and side.value is None:
+                continue
+            return _type_name(side)
+        return None
+    if isinstance(node, ast.Subscript) and _dotted_name(node.value) == "Optional":
+        return _type_name(node.slice)
+    return _dotted_name(node)
+
+
+def _element_value(node):
+    # A literal, or a constructor call read as its arguments: the element type
+    # is already known from the annotation, so PhVector2f(1.0, 2.0) is the pair
+    # of numbers and PhVector2f() is none at all. Raises like literal_eval does
+    # when it is neither.
+    if isinstance(node, ast.Call):
+        return [ast.literal_eval(argument) for argument in node.args]
+    return ast.literal_eval(node)
+
+
+def _container_value(node):
+    # [PhVector2f(1, 2), ...] and {"a": PhVector2f(1, 2)} element by element,
+    # because literal_eval takes the whole thing or nothing.
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [_element_value(item) for item in node.elts]
+    if isinstance(node, ast.Dict):
+        return {ast.literal_eval(k): _element_value(v)
+                for k, v in zip(node.keys, node.values)}
+    return _element_value(node)
+
+
+def _container_of(node):
+    # list[float] / dict[str, PhVector2f] -> ("list", "float", None) and
+    # ("dict", "PhVector2f", "str"). What a container holds cannot be read off
+    # the literal: [] is [] and [1.0] could be anything.
+    if not isinstance(node, ast.Subscript):
+        return None
+    kind = _dotted_name(node.value)
+    if kind is None:
+        return None
+    kind = kind.lower()
+    if kind not in ("list", "dict"):
+        return None
+    index = node.slice
+    if kind == "list":
+        return (kind, _type_name(index), None)
+    if isinstance(index, ast.Tuple) and len(index.elts) == 2:
+        return (kind, _type_name(index.elts[1]), _type_name(index.elts[0]))
+    return None
+
+
 def _is_export_call(node):
     # export(...), ph.export(...), PhEngine.export(...) -- the name is what
     # marks it, since the module it came from is a matter of taste.
@@ -162,12 +283,14 @@ def phantom_describe_script(code):
             # anything is left as ordinary script state.
             targets = []
             declared = None
+            container = None
             if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
                 targets = [item.target.id]
                 # vec: PhVector2f = [1.0, 2.0] -- the annotation is what says
                 # which engine type those numbers are. Nothing else could: a
                 # list of two floats is a list of two floats.
-                declared = _dotted_name(item.annotation)
+                declared = _type_name(item.annotation)
+                container = _container_of(item.annotation)
             elif isinstance(item, ast.Assign):
                 targets = [t.id for t in item.targets if isinstance(t, ast.Name)]
             if not targets or item.value is None:
@@ -206,7 +329,11 @@ def phantom_describe_script(code):
                 default = arguments
             else:
                 try:
-                    default = ast.literal_eval(value)
+                    # Element by element when a container was annotated: a list
+                    # of constructed values is not a literal, and taking the
+                    # whole thing or nothing would drop the member.
+                    default = (_container_value(value) if container
+                               else ast.literal_eval(value))
                 except Exception:
                     continue
             for name in targets:
@@ -216,8 +343,14 @@ def phantom_describe_script(code):
                 # name is not one to skip because of how it is spelled.
                 if name.startswith("_") and not explicit:
                     continue
-                properties.append({"name": name, "default": default,
-                                   "type": declared or "", "meta": meta})
+                described = {"name": name, "default": default,
+                             "type": declared or "", "meta": meta}
+                if container:
+                    described["type"] = container[0]
+                    described["elementType"] = container[1] or ""
+                    if container[2]:
+                        described["keyType"] = container[2]
+                properties.append(described)
 
         classes.append({
             "name": node.name,
@@ -385,23 +518,42 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
       py::dict member =
           py::reinterpret_borrow<py::object>(propertyHandle).cast<py::dict>();
       py::object value = member["default"];
+      const std::string declaredType = member.contains("type")
+                                           ? member["type"].cast<std::string>()
+                                           : std::string();
       PhTypeInfo *type = typeOfDefault(value);
       PhVariant defaultValue =
           type ? PhPythonBindings::toPhVariant(value) : PhVariant();
-      // Not a scalar, so the annotation is the only thing that can say what it
-      // is. A member whose type nothing names is left as plain script state.
-      if (!type && member.contains("type")) {
-        const std::string declared = member["type"].cast<std::string>();
-        if (declared.empty()) {
-          // nothing to go on
-        } else if (value.is_none()) {
+
+      std::vector<std::pair<std::string, PhVariant>> declaredMetadata;
+
+      // list[float] / dict[str, PhVector2f]. One engine type serves every
+      // element type -- there is no vector<T> to instantiate from a name learnt
+      // at runtime -- so what it holds travels beside it, exactly as it does
+      // from C#. Which is also why the annotation is the only thing that can
+      // say what a container holds: [] is [], and [1.0] could be anything.
+      const bool isMap = declaredType == "dict";
+      if (declaredType == "list" || isMap) {
+        type = isMap
+                   ? PhTypeRegistry::getType<std::map<std::string, PhVariant>>()
+                   : PhTypeRegistry::getType<std::vector<PhVariant>>();
+        const std::string element = elementTypeName(member);
+        defaultValue = containerOfLiteral(value, isMap, element);
+        declaredMetadata.emplace_back("elementType", PhVariant(element));
+        if (member.contains("keyType"))
+          declaredMetadata.emplace_back(
+              "keyType", PhVariant(engineTypeNameOf(
+                             member["keyType"].cast<std::string>())));
+      } else if (!type && !declaredType.empty()) {
+        // Not a scalar, so the annotation is the only thing that can say what
+        // this is. A member whose type nothing names is left as script state.
+        if (value.is_none())
           // obj: PhObject = None -- a reference, empty for now. There is
           // nothing to build: what the member holds is whatever the editor
           // points it at, and until then the honest value is no value.
-          type = PhTypeRegistry::getTypeByName(engineNameOf(declared));
-        } else {
-          defaultValue = valueOfDeclaredType(declared, value, type);
-        }
+          type = PhTypeRegistry::getTypeByName(engineNameOf(declaredType));
+        else
+          defaultValue = valueOfDeclaredType(declaredType, value, type);
       }
       if (!type)
         continue; // not a kind the editor can show; plain script state
@@ -409,6 +561,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
       property.name = member["name"].cast<std::string>();
       property.type = type;
       property.defaultValue = std::move(defaultValue);
+      property.metadata = std::move(declaredMetadata);
       if (member.contains("meta"))
         for (const auto &[keyHandle, metaHandle] :
              member["meta"].cast<py::dict>())

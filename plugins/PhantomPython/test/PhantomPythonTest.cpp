@@ -347,10 +347,13 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   source.code = "from PhEngine import PhComponent3d\n"
                 "from PhEngine.Core import PhObject\n"
                 "from PhEngine.Resource import PhResource\n"
+                "from typing import Optional\n"
                 "\n"
                 "class Referring(PhComponent3d):\n"
-                "    obj: PhObject = None\n"
-                "    resource: PhResource = None\n"
+                // The form a type checker asks for: a member the editor fills
+                // in is empty until it does, and Python has to be told so.
+                "    obj: PhObject | None = None\n"
+                "    resource: Optional[PhResource] = None\n"
                 "    nothing = None\n";
 
   // Through the server: registering the class as a type is what turns a
@@ -382,6 +385,160 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
 
   PhScriptType::undefine("Referring");
   scriptingServer->unloadModule("python", "reference_probe");
+}
+
+// Containers, annotated the way Python annotates them. What a container holds
+// cannot be read off the literal -- [] is [] and [1.0] could be anything -- so
+// the annotation is the only thing that can say, and it travels beside the
+// value as the element type exactly as it does from C#.
+TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
+  PhScriptModuleSource source;
+  source.id = "container_probe";
+  source.code = "from PhEngine import PhComponent3d\n"
+                "from PhEngine.Core import PhObject\n"
+                "from PhEngine.Math import PhVector2f\n"
+                "\n"
+                "class Held(PhComponent3d):\n"
+                "    marks: list[float] = [1.5, 2.5]\n"
+                "    points: list[PhVector2f] = [[1.0, 2.0]]\n"
+                "    built: list[PhVector2f] = [PhVector2f(3.0, 4.0),\n"
+                "                               PhVector2f()]\n"
+                "    targets: list[PhObject | None] = [None]\n"
+                "    places: dict[str, PhObject | None] = {'a': None}\n"
+                "    scores: dict[str, float] = {'a': 1.0}\n"
+                "    loose = [1.0, 2.0]\n";
+
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Held");
+  ASSERT_NE(type, nullptr);
+
+  const PhPropertyInfo *marks = type->getProperty("marks");
+  ASSERT_NE(marks, nullptr) << "the list was not described";
+  EXPECT_TRUE(marks->getType()->isContainer());
+  EXPECT_EQ(marks->getMetadata("elementType").toString(), "double");
+
+  // The declared values are there, and a list of engine values holds the
+  // values rather than the numbers they were written as.
+  const PhScriptProperty *described =
+      loaded.classes.front().findProperty("points");
+  ASSERT_NE(described, nullptr);
+  const auto points = described->defaultValue.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(points, nullptr);
+  ASSERT_EQ(points->size(), 1u);
+  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  ASSERT_NE(vector, nullptr);
+  void *first = points->front().getObjectRef().get();
+  ASSERT_NE(first, nullptr);
+  EXPECT_DOUBLE_EQ(vector->getPropertyValue(first, "y").toDouble(), 2.0);
+
+  // Elements written as constructor calls are values too, and one with no
+  // arguments is the type's own default rather than a member left out.
+  const auto constructed = loaded.classes.front()
+                               .findProperty("built")
+                               ->defaultValue.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(constructed, nullptr);
+  ASSERT_EQ(constructed->size(), 2u) << "a constructed element was dropped";
+  EXPECT_DOUBLE_EQ(
+      vector->getPropertyValue(constructed->front().getObjectRef().get(), "x")
+          .toDouble(),
+      3.0);
+
+  // A list of references is one, which is what gives the rows a picker. Its
+  // elements are ids: a row with nothing picked yet is an empty one, not a
+  // null of some other shape the picker could not fill in.
+  EXPECT_EQ(type->getProperty("targets")->getMetadata("refElement").toString(),
+            "Object");
+  const auto references = loaded.classes.front()
+                              .findProperty("targets")
+                              ->defaultValue.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(references, nullptr);
+  ASSERT_EQ(references->size(), 1u) << "the declared row was dropped";
+  EXPECT_TRUE(references->front().isString());
+  EXPECT_TRUE(references->front().toString().empty());
+
+  const auto keyed =
+      loaded.classes.front()
+          .findProperty("places")
+          ->defaultValue.getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(keyed, nullptr);
+  ASSERT_EQ(keyed->size(), 1u) << "the declared entry was dropped";
+  EXPECT_TRUE(keyed->at("a").isString());
+
+  // A dictionary says what it maps as well as what it holds.
+  const PhPropertyInfo *scores = type->getProperty("scores");
+  ASSERT_NE(scores, nullptr);
+  EXPECT_EQ(scores->getMetadata("elementType").toString(), "double");
+  EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
+
+  // ...and numbers nothing names stay ordinary script state.
+  EXPECT_EQ(type->getProperty("loose"), nullptr);
+
+  PhScriptType::undefine("Held");
+  scriptingServer->unloadModule("python", "container_probe");
+}
+
+// What the class declares is what a fresh component starts with -- including
+// the rows of a reference container, which are there for the editor to fill in.
+// And it starts with a copy: the default belongs to the class, and the panel
+// edits a container in place.
+TEST_F(PhantomPythonTest, DeclaredContainersReachEveryComponentSeparately) {
+  auto *resourceServer =
+      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resourceServer, nullptr);
+
+  // Asset-backed, because that is the only kind another object can be given:
+  // creating the component by name is what a fresh one on a node is.
+  resourceServer->destroy("python-declared");
+  auto script = resourceServer->create<PhScriptResource>("python-declared");
+  ASSERT_TRUE(script);
+  script->setLanguage("python");
+  script->setText("from PhEngine import PhComponent3d\n"
+                  "from PhEngine.Core import PhObject\n"
+                  "\n"
+                  "class Declared(PhComponent3d):\n"
+                  "    marks: list[float] = [1.5]\n"
+                  "    objs: list[PhObject | None] = [None]\n"
+                  "    places: dict[str, PhObject | None] = {'a': None}\n");
+  ASSERT_FALSE(scriptingServer->classesOfScript(script).empty());
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Declared");
+  ASSERT_NE(type, nullptr);
+
+  PhVariant first = type->create();
+  PhVariant second = type->create();
+  auto *one = static_cast<PhObject *>(first.getObjectRef().get());
+  auto *other = static_cast<PhObject *>(second.getObjectRef().get());
+  ASSERT_NE(one, nullptr);
+  ASSERT_NE(other, nullptr);
+
+  // The declared rows are there rather than an empty list.
+  const auto rowsOf = [](PhObject *object, const char *name) {
+    return object->getProperty(name).getAs<std::vector<PhVariant>>();
+  };
+  ASSERT_NE(rowsOf(one, "objs"), nullptr);
+  EXPECT_EQ(rowsOf(one, "objs")->size(), 1u)
+      << "the declared reference row was dropped";
+  const auto entries =
+      one->getProperty("places").getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(entries, nullptr);
+  EXPECT_EQ(entries->size(), 1u) << "the declared entry was dropped";
+
+  // ...and one component's edits stay its own. The panel writes a whole
+  // container back, so what it started from must not be the class's.
+  auto edited = std::make_shared<std::vector<PhVariant>>();
+  edited->push_back(PhVariant(9.0));
+  edited->push_back(PhVariant(8.0));
+  ASSERT_TRUE(one->setProperty("marks", PhVariant(edited)));
+  ASSERT_NE(rowsOf(other, "marks"), nullptr);
+  EXPECT_EQ(rowsOf(other, "marks")->size(), 1u)
+      << "a component was edited through another one\'s default";
+  EXPECT_DOUBLE_EQ(rowsOf(other, "marks")->front().toDouble(), 1.5);
+
+  PhScriptType::undefine("Declared");
+  resourceServer->destroy("python-declared");
 }
 
 // Editor hints from a script, the same ones a native property declares with
