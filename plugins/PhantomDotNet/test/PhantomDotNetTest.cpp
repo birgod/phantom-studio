@@ -51,7 +51,7 @@ void writeScript(const fs::path &path, const std::string &code) {
 const char *kSpinner = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Spinner : Component3d
+public class Spinner : PhComponent3d
 {
     [Export] public double Speed = 2.5;
     [Export] public string Label = "idle";
@@ -138,7 +138,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   const std::string text((std::istreambuf_iterator<char>(file)),
                          std::istreambuf_iterator<char>());
   // The asset's name is not a C# identifier, so the template has to make one.
-  EXPECT_NE(text.find("public class NewScript : Component3d"),
+  EXPECT_NE(text.find("public class NewScript : PhComponent3d"),
             std::string::npos)
       << text;
 
@@ -287,7 +287,7 @@ TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   const char *code = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Deferred : Component3d
+public class Deferred : PhComponent3d
 {
     [Export] public double Value = 1.0;
 }
@@ -368,7 +368,7 @@ TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
 using PhEngine.Scene3d;
 using Scripts;
 
-public class Amplifier : Component3d
+public class Amplifier : PhComponent3d
 {
     [Export] public double Level = Shared.Gain;
 }
@@ -429,7 +429,7 @@ TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
   const char *code = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Hinted : Component3d
+public class Hinted : PhComponent3d
 {
     [Export(Min = 0.0, Max = 180.0, Widget = "slider", Decimals = 1)]
     public double Speed = 90.0;
@@ -485,7 +485,7 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
   writeScript(source, "using PhEngine;\n"
                       "using PhEngine.Scene3d;\n"
                       "\n"
-                      "public class Typo : Component3d\n"
+                      "public class Typo : PhComponent3d\n"
                       "{\n"
                       "    public oerride void OnStart() { }\n"
                       "}\n");
@@ -523,7 +523,7 @@ TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
   const char *code = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Ticker : Component3d
+public class Ticker : PhComponent3d
 {
     [Export] public double Started = 0.0;
     [Export] public double Ticks = 0.0;
@@ -579,7 +579,7 @@ TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
   const char *code = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Counter : Component3d
+public class Counter : PhComponent3d
 {
     [Export] public double Ticks = 0.0;
 
@@ -611,7 +611,7 @@ public class Counter : Component3d
   writeScript(other, "using PhEngine;\n"
                      "using PhEngine.Scene3d;\n"
                      "\n"
-                     "public class Bystander : Component3d\n"
+                     "public class Bystander : PhComponent3d\n"
                      "{\n"
                      "    [Export] public double Unused = 0.0;\n"
                      "}\n");
@@ -663,17 +663,17 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
 }
 
 // The C# half of the same thing: a script names the module its base comes from,
-// mirroring `from PhEngine.Scene3d import PhComponent3d`.
+// mirroring `from PhEngine.Scene3d import Component3d`.
 TEST_F(PhantomDotNetTest, TypesAreReachableThroughTheirModuleNamespace) {
   const char *code = R"(using PhEngine;
 using PhEngine.Core;
 using PhEngine.Scene3d;
 
-public class Qualified : Component3d
+public class Qualified : PhComponent3d
 {
     [Export] public double Speed = 1.0;
 
-    public Object? Owner => Node;
+    public PhObject? Owner => Node;
 }
 )";
   const fs::path file = projectRoot / "assets" / "scripts" / "Qualified.cs";
@@ -710,13 +710,13 @@ TEST_F(PhantomDotNetTest, GeneratesATypedClassForEveryReflectedType) {
   EXPECT_NE(scene3d.find("namespace PhEngine.Scene3d;"), std::string::npos);
   // A reference property keeps its type, which is what makes the API worth
   // having: untyped, everything reached through one would be untyped too.
-  EXPECT_NE(scene3d.find("global::PhEngine.Math.Vector3f? Position"),
+  EXPECT_NE(scene3d.find("global::PhEngine.Math.PhVector3f? Position"),
             std::string::npos)
       << "Node3d.Position is not typed";
   // The engine's own spelling travels in the call; C#'s is what a script reads.
   EXPECT_NE(scene3d.find("Get(\"position\")"), std::string::npos);
   // Enums come across as their own type rather than a bare integer.
-  EXPECT_NE(scene3d.find("public enum PhysicsJointType : long"),
+  EXPECT_NE(scene3d.find("public enum PhPhysicsJointType : long"),
             std::string::npos);
 
   // A plugin's types are in it too: the API is generated per project, after the
@@ -725,18 +725,22 @@ TEST_F(PhantomDotNetTest, GeneratesATypedClassForEveryReflectedType) {
     EXPECT_FALSE(PhScriptStubGenerator::generateCSharpModule("Mujoco").empty());
 }
 
-// Object is hand-written as PhObject, because a bare `Object` in a script would
-// be ambiguous with System.Object. The two names have to stay tied together or
-// a value crossing back would be read as the wrong type.
-TEST_F(PhantomDotNetTest, RenamesOnlyWhatCSharpCannotSpell) {
-  const std::string core = PhScriptStubGenerator::generateCSharpModule("Core");
-  EXPECT_EQ(core.find("public class Object "), std::string::npos)
-      << "the root is hand-written; generating it would collide";
+// Reflection drops the vendor prefix; C# puts it back. A `using` line drops a
+// whole module's names into a file's scope, where a flat Object, Image or Timer
+// meets System's, another module's, and the script's own -- so the prefix is a
+// rule here rather than a list of the names that happen to collide.
+TEST_F(PhantomDotNetTest, EveryGeneratedTypeCarriesTheVendorPrefix) {
+  const std::string math = PhScriptStubGenerator::generateCSharpModule("Math");
+  EXPECT_NE(math.find("public class PhVector3f "), std::string::npos);
+  EXPECT_EQ(math.find("public class Vector3f "), std::string::npos);
 
-  // Anything renamed says what the engine calls it, so the bridge can still
-  // match the two up.
-  if (core.find("class PhVersion") != std::string::npos)
-    EXPECT_NE(core.find("EngineType(\"Version\")"), std::string::npos);
+  // Only on this side. The engine's own name travels with the class, and
+  // everything the bridge looks up is keyed by that one.
+  EXPECT_NE(math.find("EngineType(\"Vector3f\")"), std::string::npos);
+
+  const std::string core = PhScriptStubGenerator::generateCSharpModule("Core");
+  EXPECT_EQ(core.find("public class PhObject "), std::string::npos)
+      << "the root is hand-written; generating it would collide";
 }
 
 // The one that matters: a script written against the generated API compiles,
@@ -745,13 +749,13 @@ TEST_F(PhantomDotNetTest, AScriptReachesTheEngineThroughTheGeneratedApi) {
   const char *code = R"(using PhEngine;
 using PhEngine.Scene3d;
 
-public class Mover : Component3d
+public class Mover : PhComponent3d
 {
     [Export] public double Reported = 0.0;
 
-    public double ReadX(Node3d node) => node.Position?.X ?? -1.0;
+    public double ReadX(PhNode3d node) => node.Position?.X ?? -1.0;
 
-    public void MoveTo(Node3d node, double x)
+    public void MoveTo(PhNode3d node, double x)
     {
         var position = node.Position;
         if (position is not null)
@@ -761,7 +765,7 @@ public class Mover : Component3d
         }
     }
 
-    public string NameOf(Node3d node) => node.Name;
+    public string NameOf(PhNode3d node) => node.Name;
 }
 )";
   const fs::path file = projectRoot / "assets" / "scripts" / "Mover.cs";
@@ -799,7 +803,7 @@ public class Mover : Component3d
   domain->unloadModule("scripts/Mover");
 }
 
-// `new Vector2f()` has to produce a real engine value, not an empty wrapper.
+// `new PhVector2f()` has to produce a real engine value, not an empty wrapper.
 //
 // An empty one is the worst kind of wrong: it accepts every write and answers
 // every read with the type's zero, so a script that sets a field and reads it
@@ -809,10 +813,10 @@ TEST_F(PhantomDotNetTest, AValueTypeCanBeConstructedAndKeepsWhatIsWrittenToIt) {
 using PhEngine.Math;
 using PhEngine.Scene3d;
 
-public class Holder : Component3d
+public class Holder : PhComponent3d
 {
-    private Vector2f _vec = new Vector2f();
-    private Vector2f _made = new Vector2f(1.0, 2.0);
+    private PhVector2f _vec = new PhVector2f();
+    private PhVector2f _made = new PhVector2f(1.0, 2.0);
 
     public double Roundtrip(double x)
     {
@@ -851,24 +855,24 @@ public class Holder : Component3d
 }
 
 // ...and the shape that cannot be made honest is not offered at all. A node
-// belongs to a scene; `new Node3d()` could only ever wrap nothing.
+// belongs to a scene; `new PhNode3d()` could only ever wrap nothing.
 TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
   const std::string scene3d =
       PhScriptStubGenerator::generateCSharpModule("Scene3d");
-  EXPECT_EQ(scene3d.find("public Node3d() "), std::string::npos);
+  EXPECT_EQ(scene3d.find("public PhNode3d() "), std::string::npos);
   // The bases a script extends keep theirs: the host sets the handle right
   // after building one.
-  EXPECT_NE(scene3d.find("public Component3d() { }"), std::string::npos);
+  EXPECT_NE(scene3d.find("public PhComponent3d() { }"), std::string::npos);
 
   // A value builds one, and does so through a type of its own rather than a
   // bare string: PhImage has a constructor taking a string, and the two forms
   // would otherwise be the same signature.
   const std::string math = PhScriptStubGenerator::generateCSharpModule("Math");
-  EXPECT_NE(math.find("public Vector2f() : base(new "
+  EXPECT_NE(math.find("public PhVector2f() : base(new "
                       "global::PhEngine.DotNet.EngineTypeName(\"Vector2f\"))"),
             std::string::npos);
   // ...including the ones it actually declares.
-  EXPECT_NE(math.find("public Vector3f(double x, double y, double z)"),
+  EXPECT_NE(math.find("public PhVector3f(double x, double y, double z)"),
             std::string::npos);
 }
 
@@ -882,9 +886,9 @@ TEST_F(PhantomDotNetTest, AnExportedEngineValueIsAReflectedProperty) {
 using PhEngine.Math;
 using PhEngine.Scene3d;
 
-public class Placed : Component3d
+public class Placed : PhComponent3d
 {
-    [Export] public Vector2f Offset = new Vector2f(1.0, 2.0);
+    [Export] public PhVector2f Offset = new PhVector2f(1.0, 2.0);
 }
 )";
   const fs::path file = projectRoot / "assets" / "scripts" / "Placed.cs";
@@ -937,9 +941,9 @@ TEST_F(PhantomDotNetTest, AnExportedEngineValueSurvivesLeavingTheScript) {
 using PhEngine.Math;
 using PhEngine.Scene3d;
 
-public class Running : Component3d
+public class Running : PhComponent3d
 {
-    [Export] public Vector2f Offset = new Vector2f(3.0, 4.0);
+    [Export] public PhVector2f Offset = new PhVector2f(3.0, 4.0);
 }
 )";
   const fs::path file = projectRoot / "assets" / "scripts" / "Running.cs";

@@ -103,7 +103,8 @@ bool PhCSharpProject::writeProjectFile() {
   // Always in scope, so a script names only the module it extends.
   //
   // C# does not bring a parent namespace in with a child one: `using
-  // PhEngine.Scene3d;` gives Component3d and nothing else, so [Export] -- which
+  // PhEngine.Scene3d;` gives PhComponent3d and nothing else, so [Export] --
+  // which
   // belongs to no module, being part of how a script declares itself -- would
   // need a second using line in every file. The generated project is ours to
   // set, which is the right place to spend that once.

@@ -89,17 +89,19 @@ public static class Wrappers
 
     /// <summary>
     /// The engine's name for a generated class, or null for anything else.
-    /// It matches the C# name except where the generator had to rename one to
-    /// keep it usable from C#.
+    /// Never the C# name: every generated class is Ph-prefixed on this side and
+    /// none of them are on the engine's.
     /// </summary>
     public static string? EngineNameOf(Type type) =>
         type.GetCustomAttribute<EngineTypeAttribute>()?.Name;
 }
 
 /// <summary>
-/// The reflected name of a generated class, when it could not be used as the
-/// C# name -- `Object` and the handful of others that collide with a type C#
-/// has in scope by default.
+/// The reflected name of a generated class, which is never its C# name: the
+/// generator puts the vendor prefix back on this side, because a `using` line
+/// drops a whole module's names into a file's scope and a flat Object, Image or
+/// Timer would collide with System's, with another module's, or with the
+/// script's own.
 ///
 /// Not inherited, which is not the default: PhObject carries one, and every
 /// generated class derives from it, so an inherited lookup answered "Object"

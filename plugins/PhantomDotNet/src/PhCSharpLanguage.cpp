@@ -43,7 +43,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
          "\n"
          "public class " +
          identifier +
-         " : Component3d\n"
+         " : PhComponent3d\n"
          "{\n"
          "    [Export] public double Speed = 1.0;\n"
          "\n"

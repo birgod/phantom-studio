@@ -402,25 +402,21 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
 
 namespace {
 
-// Reflected names C# cannot use, because it already has that name in scope
-// through the implicit usings every script gets.
+// The C# spelling of a reflected type: the vendor prefix, put back.
 //
-// They keep the vendor prefix the rest gave up, exactly as PhObject does and
-// for the same reason: `Object` in a script would be ambiguous with
-// System.Object, and an ambiguity is worse than a prefix. The engine name is
-// preserved in an attribute so the two sides still agree on what a value is.
-const std::map<std::string, std::string> &csharpRenames() {
-  static const std::map<std::string, std::string> renames = {
-      {"Object", "PhObject"},
-      {"DateTime", "PhDateTime"},
-      {"Version", "PhVersion"},
-  };
-  return renames;
-}
-
+// Reflection drops it deliberately (Vector3f, not PhVector3f) and Python keeps
+// it dropped, because a Python script names what it imports. C# does not: a
+// script writes `using PhEngine.Scene3d;` and every name in that namespace is
+// suddenly in scope beside System's, beside every other module's, and beside
+// the script's own classes. Object, DateTime, Version, Color, Image, Task,
+// Timer -- the collisions are not a handful of special cases to list, they are
+// what a flat name in a `using` file means.
+//
+// So the rule is one rule rather than a table: every generated type is Ph<name>
+// on this side. The engine name travels in an attribute, so nothing about what
+// the two sides call a value changes -- only what a script reads.
 std::string csharpTypeName(const std::string &reflectedName) {
-  auto it = csharpRenames().find(reflectedName);
-  return it == csharpRenames().end() ? reflectedName : it->second;
+  return "Ph" + reflectedName;
 }
 
 // C# keywords, so a member named `object` or `new` does not break the file.
@@ -631,11 +627,11 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
 
   out << "/// <summary>The engine's " << type->getName()
       << ", generated from its reflection data.</summary>\n";
-  // On every class, not only the renamed ones. It says both what the engine
-  // calls this and that it is the engine's rather than a script's -- and the
-  // second matters as much: the bases a script extends are generated too, so
-  // without a mark the loader would take every generated component for a
-  // script class.
+  // It says both what the engine calls this -- which is never the C# name, the
+  // prefix being this side's alone -- and that it is the engine's rather than a
+  // script's. The second matters as much: the bases a script extends are
+  // generated too, so without a mark the loader would take every generated
+  // component for a script class.
   out << "[global::PhEngine.DotNet.EngineType(\"" << type->getName()
       << "\")]\n";
   out << "public class " << name << " : " << base << "\n{\n";
@@ -711,11 +707,9 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   for (const PhPropertyInfo &property : type->getProperties()) {
     if (!isEmittableName(property.getName()))
       continue;
-    // A member may not be spelled like the type that declares it, so the one
-    // name in the engine that would be keeps the engine's own casing.
-    std::string member = pascalCase(property.getName());
-    if (member == name)
-      member = property.getName();
+    // No guard against a member spelled like its own class, which C# forbids:
+    // the class is Ph-prefixed and a member is not, so the two cannot meet.
+    const std::string member = pascalCase(property.getName());
     if (!emitted.insert(member).second)
       continue;
 
@@ -736,9 +730,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   for (const PhMethodInfo &method : type->getMethods()) {
     if (!isEmittableName(method.getName()))
       continue;
-    std::string member = pascalCase(method.getName());
-    if (member == name)
-      member = method.getName();
+    const std::string member = pascalCase(method.getName());
     // Overloads collapse to the first: the generated parameters come from the
     // engine's own types, so two overloads can land on the same C# signature,
     // which does not compile.

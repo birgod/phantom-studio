@@ -263,6 +263,9 @@ public static class ScriptLoader
     // By name rather than by type: those bases are generated from reflection
     // into this very assembly, so there is no compile-time type here to compare
     // against -- and a name is what the engine asks for back anyway.
+    //
+    // The engine's name, not the C# one: the generated class is PhComponent3d
+    // and the type the host registers under is Component3d.
     private static readonly HashSet<string> ScriptBases =
         new() { "Component3d", "Component2d" };
 
@@ -270,8 +273,9 @@ public static class ScriptLoader
     {
         for (var current = type.BaseType; current is not null;
              current = current.BaseType)
-            if (ScriptBases.Contains(current.Name))
-                return current.Name;
+            if (Wrappers.EngineNameOf(current) is { } engineName &&
+                ScriptBases.Contains(engineName))
+                return engineName;
         return null;
     }
 

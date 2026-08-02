@@ -18,10 +18,10 @@ namespace PhEngine.Core;
 [DotNet.EngineType("Object")]
 public class PhObject
 {
-    // Keeps the vendor prefix its reflected name (Object) does not, because a
-    // bare `Object` in a C# file is System.Object as well and every script
-    // would meet the ambiguity. The generated API does the same for the two
-    // other reflected names that collide with what C# has in scope by default.
+    // Keeps the vendor prefix its reflected name (Object) does not, which is
+    // the same rule the generated API follows for every type it emits: a name
+    // brought in by a `using` line shares a file's scope with System's and with
+    // the script's own, and there Ph is what keeps them apart.
     public IntPtr Handle { get; internal set; }
 
     // Non-zero when this object is a copy the engine made for one call -- a
