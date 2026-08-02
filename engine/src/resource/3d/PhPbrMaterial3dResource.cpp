@@ -44,11 +44,20 @@ struct PbrTransformBlock {
 static_assert(sizeof(PbrTransformBlock) == 128,
               "PbrTransformBlock must be 128 bytes");
 
+struct PbrInstancedTransformBlock {
+  float viewProjection[16];
+  float models[PhPbrMaterial3dResource::MaxInstancesPerDraw][16];
+};
+static_assert(sizeof(PbrInstancedTransformBlock) == 2112,
+              "PbrInstancedTransformBlock must stay below SDL's 4 KiB UBO "
+              "section");
+
 struct PhPbrMaterial3dResource::Impl {
   // Non-owning views into the process-wide PBR cache (which owns them and drops
   // them at device teardown). Materials must not extend their lifetime past the
   // GPU device, so these are raw, refreshed by ensurePipeline().
   PhGpuPipeline *pipeline = nullptr;
+  PhGpuPipeline *instancedPipeline = nullptr;
   const PhTextureResource *fallbackTex = nullptr;
 
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -144,6 +153,7 @@ void PhPbrMaterial3dResource::setDoubleSided(bool v) {
   // Cull state selects a different cached pipeline variant; drop the view so
   // the next bind re-resolves it.
   _impl->pipeline = nullptr;
+  _impl->instancedPipeline = nullptr;
   notifyPropertyChanged("doubleSided");
 }
 
@@ -156,6 +166,7 @@ void PhPbrMaterial3dResource::setTransparent(bool v) {
   _impl->transparent = v;
   // Blend/depth state selects a different cached pipeline variant.
   _impl->pipeline = nullptr;
+  _impl->instancedPipeline = nullptr;
   notifyPropertyChanged("transparent");
 }
 
@@ -230,8 +241,8 @@ struct PbrPipelineEntry {
 };
 
 struct PbrPipelineCache {
-  // Key: (doubleSided, transparent, sampleCount).
-  std::map<std::tuple<bool, bool, PhGpuSampleCount>, PbrPipelineEntry>
+  // Key: (doubleSided, transparent, sampleCount, instanced).
+  std::map<std::tuple<bool, bool, PhGpuSampleCount, bool>, PbrPipelineEntry>
       pipelines;
   std::shared_ptr<PhTextureResource> fallbackTex;
   // The server whose teardown this cache is hooked into; null once torn down.
@@ -260,8 +271,10 @@ void ensurePbrTeardownRegistered(PhGpuServer &server) {
 
 } // namespace
 
-bool PhPbrMaterial3dResource::ensurePipeline() {
-  if (_impl->pipeline && _impl->pipeline->isValid())
+bool PhPbrMaterial3dResource::ensurePipeline(bool instanced) {
+  PhGpuPipeline *&activePipeline =
+      instanced ? _impl->instancedPipeline : _impl->pipeline;
+  if (activePipeline && activePipeline->isValid())
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -284,11 +297,14 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
   }
   _impl->fallbackTex = cache.fallbackTex.get();
 
-  const std::tuple<bool, bool, PhGpuSampleCount> key{
-      _impl->doubleSided, _impl->transparent, gs->getMsaaSampleCount()};
+  const std::tuple<bool, bool, PhGpuSampleCount, bool> key{
+      _impl->doubleSided, _impl->transparent, gs->getMsaaSampleCount(),
+      instanced};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
-    const std::string vertPath = "exe://shader/pbr.vert.spv";
+    const std::string vertPath = instanced
+                                     ? "exe://shader/pbr_instanced.vert.spv"
+                                     : "exe://shader/pbr.vert.spv";
     const std::string fragPath = "exe://shader/pbr.frag.spv";
 
     auto gpuShader = device->newShader();
@@ -356,7 +372,7 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
     entry.pipeline = std::move(pipeline);
   }
 
-  _impl->pipeline = entry.pipeline.get();
+  activePipeline = entry.pipeline.get();
   return true;
 }
 
@@ -379,7 +395,7 @@ void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
 
 bool PhPbrMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                    const PhMaterialRenderContext &ctx) {
-  if (!ensurePipeline())
+  if (!ensurePipeline(false))
     return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
@@ -388,6 +404,33 @@ bool PhPbrMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   std::memcpy(tb.model, ctx.modelMatrix.data(), 64);
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
+
+  bindParameters(cb, ctx);
+  return true;
+}
+
+bool PhPbrMaterial3dResource::bindInstanced(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+    std::span<const PhMatrix4f> modelMatrices) {
+  if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw ||
+      !ensurePipeline(true))
+    return false;
+  cb.bindGraphicsPipeline(*_impl->instancedPipeline);
+
+  PbrInstancedTransformBlock tb{};
+  std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
+              sizeof(tb.viewProjection));
+  for (size_t i = 0; i < modelMatrices.size(); ++i)
+    std::memcpy(tb.models[i], modelMatrices[i].data(), sizeof(tb.models[i]));
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  cb.pushVertexUniformData(0, tbData);
+
+  bindParameters(cb, ctx);
+  return true;
+}
+
+void PhPbrMaterial3dResource::bindParameters(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
 
   auto &fb = _impl->fallbackTex;
   bindTex(cb, 0, _impl->albedoMap.shared(), fb);
@@ -442,7 +485,6 @@ bool PhPbrMaterial3dResource::bind(PhGpuCommandBuffer &cb,
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
-  return true;
 }
 
 void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

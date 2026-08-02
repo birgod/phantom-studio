@@ -20,6 +20,7 @@ class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
+class PhMeshRenderBatch3d;
 
 enum class PhScene3dRenderMode {
   Runtime,
@@ -140,7 +141,8 @@ private:
                   const PhVector3f &cameraPosition, PhScene3dRenderMode mode,
                   uint32_t viewportWidth, uint32_t viewportHeight,
                   const std::vector<PhProjectorRenderData> *projectors,
-                  PhRender3dPass pass = PhRender3dPass::Opaque);
+                  PhRender3dPass pass = PhRender3dPass::Opaque,
+                  PhMeshRenderBatch3d *meshBatch = nullptr);
   void renderDepthNode(PhNode3d *node, const PhDepthRender3dContext &context);
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.

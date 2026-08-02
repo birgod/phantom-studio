@@ -8,9 +8,27 @@
 class PhMaterial3dResource;
 class PhGpuCommandBuffer;
 class PhMesh3dResource;
+class PhMeshRendererComponent3d;
+
+// Collects compatible opaque PBR renderers and emits one instanced draw per
+// mesh/material group. Unsupported renderers simply keep their normal path.
+class PH_API PhMeshRenderBatch3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMeshRenderBatch3d();
+  ~PhMeshRenderBatch3d();
+
+  bool add(PhMeshRendererComponent3d &renderer,
+           const PhRender3dContext &context);
+  void flush(const PhRender3dContext &context);
+};
 
 class PH_API PhMeshRendererComponent3d : public PhComponent3d {
 private:
+  friend class PhMeshRenderBatch3d;
   struct Impl;
   std::unique_ptr<Impl> _impl;
 

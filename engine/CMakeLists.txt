@@ -191,6 +191,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES} ${ENGINE_H
 
 # Create single DLL
 add_library(PhEngine SHARED ${ENGINE_SOURCES} ${ENGINE_HEADERS})
+add_dependencies(PhEngine PhEngineShaders)
 
 # DLL export/import definitions
 target_compile_definitions(PhEngine

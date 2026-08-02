@@ -6,6 +6,7 @@
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -394,4 +395,62 @@ TEST_F(PhProjectorRender, MultipleBatchesCompositeInOrder) {
     EXPECT_NEAR(center.g, 1.0f, 0.05f);
     EXPECT_NEAR(center.b, 0.0f, 0.05f);
   }
+}
+
+// Opaque PBR renderers sharing a mesh and material use the instanced path.
+// Keep the first 32 instances on the left and the 33rd on the right. This
+// covers both per-instance transforms and the uniform-block chunk boundary.
+TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
+  PhScene3d scene;
+  auto mesh = PhPrimitiveMesh3d::createBox(0.7f, 0.7f, 0.7f);
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  material->setEmissiveColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  material->setEmissiveStrength(2.0f);
+
+  for (size_t instance = 0;
+       instance < PhPbrMaterial3dResource::MaxInstancesPerDraw + 1;
+       ++instance) {
+    auto *node = new PhNode3d("Instance");
+    node->transform().setPosition(
+        {instance < PhPbrMaterial3dResource::MaxInstancesPerDraw ? -0.75f
+                                                                 : 0.75f,
+         0.0f, 0.0f});
+    auto meshComponent = std::make_shared<PhMeshComponent3d>();
+    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    node->addComponent(std::move(meshComponent));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterials({material});
+    node->addComponent(std::move(renderer));
+    scene.getRootNode()->addChild(node);
+  }
+
+  auto *cameraNode = new PhNode3d("Camera");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  cameraNode->addComponent(camera);
+  cameraNode->transform().setPosition({0.0f, 1.5f, 4.0f});
+  cameraNode->transform().lookAt(PhVector3f::Zero());
+  camera->setPerspective(45.0f, 1.0f, 0.1f, 100.0f);
+  scene.getRootNode()->addChild(cameraNode);
+  scene.setRuntimeCamera(camera.get());
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(128, 128);
+  renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  if (!renderer.render(scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  const PhImage *image = renderer.image();
+  ASSERT_NE(image, nullptr);
+  size_t redPixels[2]{};
+  for (int y = 0; y < image->height(); ++y) {
+    for (int x = 0; x < image->width(); ++x) {
+      const PhColor pixel = image->getPixel(x, y);
+      if (pixel.r > 0.25f && pixel.r > pixel.g * 2.0f &&
+          pixel.r > pixel.b * 2.0f)
+        ++redPixels[x < image->width() / 2 ? 0 : 1];
+    }
+  }
+  EXPECT_GT(redPixels[0], 50u);
+  EXPECT_GT(redPixels[1], 50u);
 }

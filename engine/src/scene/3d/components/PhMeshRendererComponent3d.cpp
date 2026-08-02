@@ -14,12 +14,14 @@
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 // Projectors are shaded in one pass over a batch of up to MAX_PROJECTORS,
@@ -297,6 +299,117 @@ struct PhMeshRendererComponent3d::Impl {
   }
 };
 
+struct PhMeshRenderBatch3d::Impl {
+  struct Key {
+    PhMesh3dResource *mesh = nullptr;
+    PhPbrMaterial3dResource *material = nullptr;
+
+    bool operator==(const Key &) const = default;
+  };
+
+  struct KeyHash {
+    size_t operator()(const Key &key) const {
+      size_t result = std::hash<PhMesh3dResource *>{}(key.mesh);
+      result ^= std::hash<PhPbrMaterial3dResource *>{}(key.material) +
+                0x9e3779b9 + (result << 6) + (result >> 2);
+      return result;
+    }
+  };
+
+  struct Group {
+    Key key;
+    std::vector<PhMatrix4f> modelMatrices;
+  };
+
+  std::vector<Group> groups;
+  std::unordered_map<Key, size_t, KeyHash> groupByKey;
+};
+
+PhMeshRenderBatch3d::PhMeshRenderBatch3d() : _impl(std::make_unique<Impl>()) {}
+
+PhMeshRenderBatch3d::~PhMeshRenderBatch3d() = default;
+
+bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
+                              const PhRender3dContext &context) {
+  if (context.pass != PhRender3dPass::Opaque ||
+      (context.projectors && !context.projectors->empty()) ||
+      renderer._impl->materials.size() != 1)
+    return false;
+
+  auto *mesh = renderer._impl->resolveMesh(renderer);
+  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer._impl->materials.front().get());
+  if (!mesh || !material || material->isTransparent())
+    return false;
+  const auto &subMeshes = mesh->getSubMeshes();
+  if (subMeshes.size() > 1 ||
+      (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
+    return false;
+
+  const Impl::Key key{mesh, material};
+  auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
+  if (inserted)
+    _impl->groups.push_back({key, {}});
+  auto *node = renderer.getNode();
+  _impl->groups[group->second].modelMatrices.push_back(
+      node ? node->getWorldMatrix() : PhMatrix4f::Identity());
+  return true;
+}
+
+void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
+  PhMaterialRenderContext materialContext;
+  materialContext.mvp = PhMatrix4f::Identity();
+  materialContext.modelMatrix = PhMatrix4f::Identity();
+  materialContext.viewProjection = context.viewProjection;
+  materialContext.cameraPosition = context.cameraPosition;
+
+  for (const auto &group : _impl->groups) {
+    auto *mesh = group.key.mesh;
+    auto *material = group.key.material;
+    auto *vertexBuffer = mesh ? mesh->getVertexBuffer() : nullptr;
+    auto *indexBuffer = mesh ? mesh->getIndexBuffer() : nullptr;
+    if (!mesh || !material || !vertexBuffer || !indexBuffer)
+      continue;
+
+    context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
+    context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
+    const auto &subMeshes = mesh->getSubMeshes();
+    const uint32_t indexCount = subMeshes.empty()
+                                    ? mesh->getIndexCount()
+                                    : subMeshes.front().indexCount;
+    const uint32_t firstIndex =
+        subMeshes.empty() ? 0 : subMeshes.front().firstIndex;
+    const int32_t vertexOffset =
+        subMeshes.empty() ? 0 : subMeshes.front().vertexOffset;
+    if (group.modelMatrices.size() == 1) {
+      materialContext.modelMatrix = group.modelMatrices.front();
+      materialContext.mvp =
+          context.viewProjection * group.modelMatrices.front();
+      if (material->bind(context.commandBuffer, materialContext))
+        context.commandBuffer.drawIndexed(indexCount, 1, firstIndex,
+                                          vertexOffset, 0);
+      continue;
+    }
+    for (size_t first = 0; first < group.modelMatrices.size();
+         first += PhPbrMaterial3dResource::MaxInstancesPerDraw) {
+      const size_t count =
+          std::min(PhPbrMaterial3dResource::MaxInstancesPerDraw,
+                   group.modelMatrices.size() - first);
+      const std::span<const PhMatrix4f> instances(
+          group.modelMatrices.data() + first, count);
+      if (!material->bindInstanced(context.commandBuffer, materialContext,
+                                   instances))
+        continue;
+      context.commandBuffer.drawIndexed(indexCount,
+                                        static_cast<uint32_t>(count),
+                                        firstIndex, vertexOffset, 0);
+    }
+  }
+
+  _impl->groups.clear();
+  _impl->groupByKey.clear();
+}
+
 PhMeshRendererComponent3d::PhMeshRendererComponent3d()
     : _impl(std::make_unique<Impl>()) {}
 
@@ -342,6 +455,9 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
 }
 
 void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
+  if (context.meshBatch && context.meshBatch->add(*this, context))
+    return;
+
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   if (!mesh) {
     return;
@@ -355,6 +471,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * modelMatrix;
   ctx.modelMatrix = modelMatrix;
+  ctx.viewProjection = context.viewProjection;
   ctx.cameraPosition = context.cameraPosition;
 
   auto *vb = mesh->getVertexBuffer();

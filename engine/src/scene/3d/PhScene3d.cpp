@@ -15,6 +15,7 @@
 #include "PhJointCouplingComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
@@ -457,9 +458,22 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   std::vector<PhProjectorRenderData> projectors;
   collectProjectors(getRootNode(), mode, projectors);
 
+  PhMeshRenderBatch3d meshBatch;
   renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
-             viewportWidth, viewportHeight, &projectors,
-             PhRender3dPass::Opaque);
+             viewportWidth, viewportHeight, &projectors, PhRender3dPass::Opaque,
+             &meshBatch);
+  PhRender3dContext batchContext{commandBuffer,
+                                 viewProjection,
+                                 cameraPos,
+                                 mode == PhScene3dRenderMode::Editor
+                                     ? PhRender3dMode::Editor
+                                     : PhRender3dMode::Runtime,
+                                 static_cast<float>(viewportWidth),
+                                 static_cast<float>(viewportHeight),
+                                 &projectors,
+                                 PhRender3dPass::Opaque,
+                                 &meshBatch};
+  meshBatch.flush(batchContext);
   renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
              viewportWidth, viewportHeight, &projectors,
              PhRender3dPass::Transparent);
@@ -551,9 +565,20 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
     collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime, projectors);
+    PhMeshRenderBatch3d meshBatch;
     renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
                PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
-               &projectors, PhRender3dPass::Opaque);
+               &projectors, PhRender3dPass::Opaque, &meshBatch);
+    PhRender3dContext batchContext{commandBuffer,
+                                   viewProjection,
+                                   cameraPos,
+                                   PhRender3dMode::Runtime,
+                                   static_cast<float>(rt->getWidth()),
+                                   static_cast<float>(rt->getHeight()),
+                                   &projectors,
+                                   PhRender3dPass::Opaque,
+                                   &meshBatch};
+    meshBatch.flush(batchContext);
     renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
                PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
                &projectors, PhRender3dPass::Transparent);
@@ -567,7 +592,8 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                            PhScene3dRenderMode mode, uint32_t viewportWidth,
                            uint32_t viewportHeight,
                            const std::vector<PhProjectorRenderData> *projectors,
-                           PhRender3dPass pass) {
+                           PhRender3dPass pass,
+                           PhMeshRenderBatch3d *meshBatch) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -583,7 +609,8 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                         static_cast<float>(viewportWidth),
                         static_cast<float>(viewportHeight),
                         projectors,
-                        pass};
+                        pass,
+                        meshBatch};
 
   for (auto *c : node->getAllComponents())
     if (c && c->isEnabled() &&
@@ -594,7 +621,8 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
-               mode, viewportWidth, viewportHeight, projectors, pass);
+               mode, viewportWidth, viewportHeight, projectors, pass,
+               meshBatch);
 }
 
 namespace {

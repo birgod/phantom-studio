@@ -12,6 +12,7 @@ class PhGpuCommandBuffer;
 struct PhMaterialRenderContext {
   PhMatrix4f mvp;
   PhMatrix4f modelMatrix;
+  PhMatrix4f viewProjection;
   PhVector3f cameraPosition;
   // Simple directional light — will migrate to scene lights later
   PhVector3f lightDirection = PhVector3f(0.577f, -0.577f, 0.577f);

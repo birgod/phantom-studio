@@ -5,7 +5,9 @@
 #include "PhMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
+#include <cstddef>
 #include <memory>
+#include <span>
 
 class PhTextureResource;
 class PhGpuPipeline;
@@ -70,12 +72,18 @@ public:
   // PhMaterial interface
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
+  bool bindInstanced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+                     std::span<const PhMatrix4f> modelMatrices);
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
+
+  static constexpr size_t MaxInstancesPerDraw = 32;
 
 protected:
   void onEnable() override;
   void onDisable() override;
 
 private:
-  bool ensurePipeline();
+  bool ensurePipeline(bool instanced = false);
+  void bindParameters(PhGpuCommandBuffer &cb,
+                      const PhMaterialRenderContext &ctx);
 };

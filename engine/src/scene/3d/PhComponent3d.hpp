@@ -14,6 +14,7 @@ class PhGpuCommandBuffer;
 class PhGpuPrimitiveBatch;
 class PhGpuSampler;
 class PhGpuTexture;
+class PhMeshRenderBatch3d;
 
 // Which pass render3d is being driven from. Lets components branch on context
 // (e.g. draw editor-only helpers) without the scene needing per-type knowledge.
@@ -58,6 +59,7 @@ struct PhRender3dContext {
   float viewportHeight = 0.0f;
   const std::vector<PhProjectorRenderData> *projectors = nullptr;
   PhRender3dPass pass = PhRender3dPass::Opaque;
+  PhMeshRenderBatch3d *meshBatch = nullptr;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append
