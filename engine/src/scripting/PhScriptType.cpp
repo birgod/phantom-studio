@@ -4,6 +4,7 @@
 #include "PhEngine.hpp"
 #include "PhLog.hpp"
 #include "PhMeta.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhParameterInfo.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScriptHost.hpp"
@@ -15,6 +16,25 @@
 #include <mutex>
 #include <span>
 #include <vector>
+
+bool phIsScriptReferenceType(PhTypeInfo *type) {
+  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  return type && root &&
+         (type == root || PhTypeRegistry::isDerivedFrom(type, root));
+}
+
+PhVariant phResolveScriptReference(const PhVariant &authored) {
+  if (!authored.isString())
+    return {};
+  PhObject *target = PhObjectRegistry::resolve(authored.toString());
+  if (!target)
+    return {};
+  // The object's own type, not PhObject: it is what tells the .NET bridge which
+  // wrapper class to build, and a member declared as a Node3d only accepts one.
+  PhTypeInfo *type = target->getTypeInfo();
+  return PhVariant::fromRawPtr(target,
+                               type ? &type->getTypeInfo() : &typeid(PhObject));
+}
 
 namespace {
 
@@ -32,29 +52,48 @@ std::map<std::string, Defined> g_defined;
 void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   PhPropertyInfo info;
   info.setName(property.name);
-  info.setType(property.type);
 
   const std::string name = property.name;
+  const bool isReference = phIsScriptReferenceType(property.type);
+
+  // A member typed as one of the engine's objects is a *reference* to one, and
+  // is stored as an id -- the same shape a graph node's target has, and for the
+  // same reasons: a pointer does not survive a save, and it does not survive
+  // the object being rebuilt on the next load either. The panel picker, the
+  // drop target and the serialized form all come from saying so here.
+  info.setType(isReference ? PhTypeRegistry::getType<std::string>()
+                           : property.type);
+  if (isReference)
+    info.addMetadata("ref", PhVariant(std::string("object")));
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.
   // Without the last two, every exported property would read as empty whenever
   // no script is running -- which is most of an object's life, since a script
   // only runs when the scene does.
-  info.setGetter(
-      [name, fallback = property.defaultValue](void *object) -> PhVariant {
-        auto *host = phScriptHostOf(object);
-        if (!host)
-          return fallback;
-        if (auto *instance = host->scriptInstance())
-          return instance->get(name);
-        if (const PhVariant *authored = host->scriptValue(name))
-          return *authored;
-        return fallback;
-      });
+  //
+  // A reference is the exception: what was authored is the truth even while a
+  // script runs. The instance holds the resolved object, and asking it would
+  // answer "None" for a reference whose target has not been built yet, which
+  // reads as the reference having been lost.
+  info.setGetter([name, isReference,
+                  fallback = property.defaultValue](void *object) -> PhVariant {
+    auto *host = phScriptHostOf(object);
+    if (isReference) {
+      const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
+      return authored ? *authored : PhVariant(std::string());
+    }
+    if (!host)
+      return fallback;
+    if (auto *instance = host->scriptInstance())
+      return instance->get(name);
+    if (const PhVariant *authored = host->scriptValue(name))
+      return *authored;
+    return fallback;
+  });
 
   if (!property.readOnly) {
-    info.setSetter([name](void *object, const PhVariant &value) {
+    info.setSetter([name, isReference](void *object, const PhVariant &value) {
       auto *host = phScriptHostOf(object);
       if (!host)
         return;
@@ -62,7 +101,8 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       // next instance is built from.
       host->setScriptValue(name, value);
       if (auto *instance = host->scriptInstance())
-        instance->set(name, value);
+        instance->set(name,
+                      isReference ? phResolveScriptReference(value) : value);
     });
   }
 

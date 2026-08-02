@@ -34,6 +34,7 @@
 //
 //   class <Name> : <Base>
 //   prop <name> <default>
+//   objprop <name> <EngineType>
 //   method <name>
 //
 // which is enough to exercise every engine-side path without depending on a
@@ -114,6 +115,14 @@ public:
         parts >> property.name >> value;
         property.type = PhTypeRegistry::getType<double>();
         property.defaultValue = value;
+        current.properties.push_back(property);
+      } else if (keyword == "objprop") {
+        // A member declared as one of the engine's own objects, which is a
+        // reference rather than a value the script holds.
+        PhScriptProperty property;
+        std::string typeName;
+        parts >> property.name >> typeName;
+        property.type = PhTypeRegistry::getTypeByName(typeName);
         current.properties.push_back(property);
       } else if (keyword == "method") {
         PhScriptMethod method;
@@ -289,6 +298,58 @@ TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 90.0);
   EXPECT_TRUE(component.setProperty("speed", 45.0));
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 45.0);
+}
+
+// A member typed as one of the engine's own objects is a reference to one, and
+// a reference is an id: a pointer survives neither the scene file nor the
+// target being rebuilt on the next load. What the script is handed is still the
+// object -- the id is how it is stored, not how it is used.
+TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Target");
+  auto *other = scene.createNode("Other");
+  auto *node = scene.createNode("Follower Node");
+  ASSERT_NE(target, nullptr);
+  ASSERT_NE(other, nullptr);
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  configureEmbedded(*component, "class Follower : Component3d\n"
+                                "objprop target Node3d\n");
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *property = type->getProperty("target");
+  ASSERT_NE(property, nullptr);
+  // A string carrying the object mark. That pair is the whole thing: the string
+  // is what a scene file can hold, and the mark is what gives the panel a
+  // picker instead of a row it has no editor for.
+  EXPECT_EQ(property->getType(), PhTypeRegistry::getType<std::string>());
+  EXPECT_EQ(property->getMetadata("ref").toString(), "object");
+
+  ASSERT_TRUE(component->setProperty("target", target->getId()));
+  EXPECT_EQ(component->getProperty("target").toString(), target->getId());
+
+  // Resolved when the object is built, not when the value was set: on load the
+  // target may not exist yet.
+  component->start();
+  auto *instance = static_cast<FakeInstance *>(component->scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  const PhVariant &handed = instance->members["target"];
+  ASSERT_TRUE(handed.isRawRef()) << "the script was handed the id itself";
+  EXPECT_EQ(handed.getRawPtr(), static_cast<PhObject *>(target));
+
+  // ...and again when it changes under a running script.
+  ASSERT_TRUE(component->setProperty("target", other->getId()));
+  EXPECT_EQ(instance->members["target"].getRawPtr(),
+            static_cast<PhObject *>(other));
+  // The panel and the scene file still see the id.
+  EXPECT_EQ(component->getProperty("target").toString(), other->getId());
+
+  component->stop();
 }
 
 TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
@@ -543,10 +604,9 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
   const std::string assetModule = "asset:" + script->getId();
 
   // A different definition lands on disk.
-  writeScriptFile("phantom-reload-spinner.fake",
-                  "class Spinner : Component3d\n"
-                  "prop speed 90\n"
-                  "prop radius 4\n");
+  writeScriptFile("phantom-reload-spinner.fake", "class Spinner : Component3d\n"
+                                                 "prop speed 90\n"
+                                                 "prop radius 4\n");
   server->queueReload(assetModule);
 
   EXPECT_EQ(server->processReloads(), 1u);

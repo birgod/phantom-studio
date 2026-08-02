@@ -2,10 +2,23 @@
 
 #include "PhApi.hpp"
 #include "PhScriptClass.hpp"
+#include "PhVariant.hpp"
 #include <string>
 #include <vector>
 
 class PhTypeInfo;
+
+// An exported member typed as one of the engine's own objects is a *reference*
+// to one, not a value the script owns. It is stored and serialized as an id --
+// the shape a graph node's target has -- and resolved to the live object each
+// time an instance is given it. A pointer would survive neither a save nor the
+// object being rebuilt on the next load.
+PH_API bool phIsScriptReferenceType(PhTypeInfo *type);
+
+// The live object an authored id names, as the .NET / Python side wants it.
+// Invalid when nothing answers to that id, which is the honest answer: the
+// target may simply not have been built yet.
+PH_API PhVariant phResolveScriptReference(const PhVariant &authored);
 
 // Turns script classes into reflected types.
 //

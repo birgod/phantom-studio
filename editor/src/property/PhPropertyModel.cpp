@@ -3020,6 +3020,20 @@ QVariantList objectEditablePropertyNames(const std::string &targetId) {
 
 bool isGraphRef(const PhPropertyInfo *prop) { return prop->hasMetadata("ref"); }
 
+// Whether a component's property holds an object id rather than a resource
+// reference. Read from reflection through the snapshot's type name, so it needs
+// neither the live object nor its runtime thread.
+bool isObjectRefProperty(const QVariantList &components, int index,
+                         const QString &propName) {
+  if (index < 0 || index >= components.size())
+    return false;
+  auto *type = PhTypeRegistry::getTypeByName(
+      components.at(index).toMap().value("typeName").toString().toStdString());
+  const auto *prop = type ? type->getProperty(propName.toStdString()) : nullptr;
+  return prop && prop->hasMetadata("ref") &&
+         prop->getMetadata("ref").toString() == "object";
+}
+
 // A graph-node reference property (("ref", ...)) whose value is a bare string.
 // An object ref becomes a scene-object picker; a property ref becomes a name
 // picker over the chosen target's settable properties (objectRefId).
@@ -4610,6 +4624,13 @@ void PhPropertyModel::setRefProperty(int componentIndex,
                                      const QString &objectId) {
   if (_nodeId.empty())
     return;
+  // An object reference (a script's exported PhObject, a graph node's target)
+  // *is* the id: there is no resource to resolve, and looking one up would find
+  // nothing and drop the edit on the floor.
+  if (isObjectRefProperty(_componentsSnapshot, componentIndex, propName)) {
+    setComponentProperty(componentIndex, propName, objectId);
+    return;
+  }
   auto resource = resolveResourceById(objectId);
   if (!objectId.isEmpty() && !resource)
     return;
@@ -4679,6 +4700,10 @@ void PhPropertyModel::setRefProperty2d(int componentIndex,
                                        const QString &objectId) {
   if (_node2dId.empty())
     return;
+  if (isObjectRefProperty(_components2dSnapshot, componentIndex, propName)) {
+    setComponent2dProperty(componentIndex, propName, objectId);
+    return;
+  }
   auto resource = resolveResourceById(objectId);
   if (!objectId.isEmpty() && !resource)
     return;

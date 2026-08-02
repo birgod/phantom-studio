@@ -5,6 +5,7 @@
 #include <PhPropertyInfo.hpp>
 #include <PhScene3d.hpp>
 #include <PhScriptClass.hpp>
+#include <PhScriptComponent3d.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptResource.hpp>
@@ -993,4 +994,55 @@ public class Running : PhComponent3d
 
   fs::remove(file);
   domain->unloadModule("scripts/Running");
+}
+
+// An exported member typed as one of the engine's objects. It is a *reference*,
+// which is a different thing from the value above: the panel gives it a picker,
+// the scene file holds the target's id, and what the script receives is the
+// live object.
+//
+// The end-to-end direction is what matters here -- an id set from outside has
+// to arrive in C# as something a script can call Name on.
+TEST_F(PhantomDotNetTest, AnExportedObjectMemberReachesTheScriptAsTheObject) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Core;
+using PhEngine.Scene3d;
+
+public class Watcher : PhComponent3d
+{
+    [Export] public PhObject? Target;
+
+    public string TargetName() => Target?.Name ?? "none";
+}
+)";
+
+  PhScene3d scene;
+  auto *target = scene.createNode("Watched");
+  auto *node = scene.createNode("Watcher Node");
+  ASSERT_NE(target, nullptr);
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = component->getTypeInfo();
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *property = type->getProperty("Target");
+  ASSERT_NE(property, nullptr) << "the exported object was not described";
+  EXPECT_EQ(property->getMetadata("ref").toString(), "object");
+
+  ASSERT_TRUE(component->setProperty("Target", target->getId()));
+  // Stored as the id: that is what a scene file can hold.
+  EXPECT_EQ(component->getProperty("Target").toString(), target->getId());
+
+  // ...and handed over as the object.
+  component->start();
+  EXPECT_EQ(component->invoke("TargetName", {}).toString(), "Watched")
+      << "the script did not receive the object the id names";
+  component->stop();
 }

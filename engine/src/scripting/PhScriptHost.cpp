@@ -1,6 +1,7 @@
 #include "PhScriptHost.hpp"
 #include "PhEngine.hpp"
 #include "PhObject.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhScriptInstance.hpp"
 #include "PhScriptType.hpp"
 #include "PhScriptingServer.hpp"
@@ -213,8 +214,17 @@ bool PhScriptHost::attachScript() {
 
   // The object starts from what the user authored, not from whatever the class
   // body happens to declare: the scene's values are the ones that were saved.
-  for (const auto &[name, value] : _impl->values)
-    _impl->instance->set(name, value);
+  //
+  // A reference is authored as an id and resolved here rather than when it was
+  // set, which is what makes load order not matter: the target may have been
+  // built after the value was read back from the scene file.
+  for (const auto &[name, value] : _impl->values) {
+    const PhPropertyInfo *property =
+        _impl->type ? _impl->type->getProperty(name) : nullptr;
+    _impl->instance->set(name, property && property->hasMetadata("ref")
+                                   ? phResolveScriptReference(value)
+                                   : value);
+  }
   return true;
 }
 
