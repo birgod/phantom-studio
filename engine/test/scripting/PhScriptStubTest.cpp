@@ -149,6 +149,19 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   std::filesystem::remove_all(root);
 }
 
+// A value has to be constructible in a way a type checker accepts. Python has
+// no implicit conversion, so `vec: PhVector2f = [1.0, 2.0]` cannot be made to
+// check out -- the constructor call is the form that can, and a class that
+// declares no __init__ reads as taking no arguments.
+TEST(PhScriptStubTest, ValuesCanBeConstructedInAWayAcheckerAccepts) {
+  const std::string stubs = PhScriptStubGenerator::generatePython();
+  EXPECT_TRUE(contains(stubs, "def __init__(self, x: float, y: float) -> None"))
+      << "PhVector2f(1.0, 2.0) would not check out";
+  // More than one shape is more than one overload.
+  EXPECT_TRUE(contains(stubs, "@overload"));
+  EXPECT_TRUE(contains(stubs, "from typing import Any, overload"));
+}
+
 TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {
   const auto root = std::filesystem::temp_directory_path() / "phantom-stub-out";
   std::filesystem::remove_all(root);

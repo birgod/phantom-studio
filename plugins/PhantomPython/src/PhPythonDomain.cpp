@@ -5,6 +5,7 @@
 #include <PhLog.hpp>
 #include <PhObject.hpp>
 #include <PhScriptInstance.hpp>
+#include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 
 #include <pybind11/embed.h>
@@ -45,6 +46,37 @@ std::string engineNameOf(const std::string &pythonName) {
   return pythonName.starts_with("Ph") ? pythonName.substr(2) : pythonName;
 }
 
+// An engine value written as the numbers that make it:
+//
+//     vec: PhVector2f = [1.0, 2.0]
+//     vec: PhVector2f = PhVector2f(1.0, 2.0)
+//
+// Both arrive here as the type the script named and the literals it gave. A
+// scalar never comes this way -- a float is a float and needs no annotation to
+// say so -- so this is only asked when the literal cannot be a value on its
+// own.
+PhVariant valueOfDeclaredType(const std::string &declared,
+                              const py::object &literal, PhTypeInfo *&type) {
+  PhTypeInfo *engineType =
+      PhTypeRegistry::getTypeByName(engineNameOf(declared));
+  if (!engineType || engineType->getConstructorCount() == 0)
+    return {};
+
+  std::vector<PhVariant> arguments;
+  if (py::isinstance<py::list>(literal) || py::isinstance<py::tuple>(literal))
+    for (const py::handle &element : literal)
+      arguments.push_back(PhPythonBindings::toPhVariant(
+          py::reinterpret_borrow<py::object>(element)));
+  else
+    arguments.push_back(PhPythonBindings::toPhVariant(literal));
+
+  PhVariant created = engineType->create(arguments);
+  if (!created.isValid())
+    return {};
+  type = engineType;
+  return created;
+}
+
 // The reflected type of an exported member, taken from its default value.
 // Requiring a default is deliberate: it is what the property panel shows before
 // the object runs, and what serialization diffs against.
@@ -75,6 +107,16 @@ py::object describerFunction() {
   globals["__builtins__"] = py::module_::import("builtins");
   py::exec(R"PY(
 import ast
+
+
+def _dotted_name(node):
+    # Foo, PhEngine.Math.Foo -> Foo. Which module a name was imported from is
+    # the script author's business; the engine knows the type by one name.
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
 
 
 def _is_export_call(node):
@@ -119,8 +161,13 @@ def phantom_describe_script(code):
             # editor can show. A name that cannot be evaluated without running
             # anything is left as ordinary script state.
             targets = []
+            declared = None
             if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
                 targets = [item.target.id]
+                # vec: PhVector2f = [1.0, 2.0] -- the annotation is what says
+                # which engine type those numbers are. Nothing else could: a
+                # list of two floats is a list of two floats.
+                declared = _dotted_name(item.annotation)
             elif isinstance(item, ast.Assign):
                 targets = [t.id for t in item.targets if isinstance(t, ast.Name)]
             if not targets or item.value is None:
@@ -144,10 +191,24 @@ def phantom_describe_script(code):
                         pass
                 value = value.args[0]
 
-            try:
-                default = ast.literal_eval(value)
-            except Exception:
-                continue
+            # PhVector2f(1.0, 2.0) says the type and the numbers in one go.
+            # Read, never called: describing a script runs none of it, so the
+            # arguments have to be literals and the name has to be the type.
+            if isinstance(value, ast.Call):
+                called = _dotted_name(value.func)
+                try:
+                    arguments = [ast.literal_eval(a) for a in value.args]
+                except Exception:
+                    continue
+                if not called:
+                    continue
+                declared = called
+                default = arguments
+            else:
+                try:
+                    default = ast.literal_eval(value)
+                except Exception:
+                    continue
             for name in targets:
                 # A leading underscore is Python for "mine", and it is how a
                 # script keeps state the panel has no business showing. Saying
@@ -156,7 +217,7 @@ def phantom_describe_script(code):
                 if name.startswith("_") and not explicit:
                     continue
                 properties.append({"name": name, "default": default,
-                                   "meta": meta})
+                                   "type": declared or "", "meta": meta})
 
         classes.append({
             "name": node.name,
@@ -325,12 +386,21 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
           py::reinterpret_borrow<py::object>(propertyHandle).cast<py::dict>();
       py::object value = member["default"];
       PhTypeInfo *type = typeOfDefault(value);
+      PhVariant defaultValue =
+          type ? PhPythonBindings::toPhVariant(value) : PhVariant();
+      // Not a scalar, so the annotation is the only thing that can say what it
+      // is. A member whose type nothing names is left as plain script state.
+      if (!type && member.contains("type")) {
+        const std::string declared = member["type"].cast<std::string>();
+        if (!declared.empty())
+          defaultValue = valueOfDeclaredType(declared, value, type);
+      }
       if (!type)
         continue; // not a kind the editor can show; plain script state
       PhScriptProperty property;
       property.name = member["name"].cast<std::string>();
       property.type = type;
-      property.defaultValue = PhPythonBindings::toPhVariant(value);
+      property.defaultValue = std::move(defaultValue);
       if (member.contains("meta"))
         for (const auto &[keyHandle, metaHandle] :
              member["meta"].cast<py::dict>())

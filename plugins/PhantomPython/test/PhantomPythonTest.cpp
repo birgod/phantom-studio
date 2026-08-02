@@ -10,6 +10,7 @@
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
+#include <PhScriptComponent3d.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
@@ -268,6 +269,73 @@ TEST_F(PhantomPythonTest,
 
   PhScriptType::undefine("Private");
   domain->unloadModule("private_probe");
+}
+
+// An engine value, written as the numbers that make it. Nothing else could say
+// which type they are: a list of two floats is a list of two floats, so the
+// annotation is what decides -- and the constructor call form says it outright.
+TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "valued_probe";
+  source.code = "from PhEngine import PhComponent3d\n"
+                "from PhEngine.Math import PhVector2f, PhVector3f\n"
+                "\n"
+                "class Valued(PhComponent3d):\n"
+                "    vec2: PhVector2f = [1.0, 2.0]\n"
+                "    vec3: PhVector3f = (1.0, 2.0, 3.0)\n"
+                "    made: PhVector2f = PhVector2f(4.0, 5.0)\n"
+                "    plain: float = 1.0\n"
+                "    loose = [1.0, 2.0]\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  const PhScriptClass &described = loaded.classes.front();
+
+  const auto valueOf = [&](const char *name, const char *member) {
+    const PhScriptProperty *property = described.findProperty(name);
+    EXPECT_NE(property, nullptr) << name << " was not described";
+    if (!property || !property->type)
+      return 0.0;
+    void *value = property->defaultValue.getObjectRef().get();
+    return value ? property->type->getPropertyValue(value, member).toDouble()
+                 : 0.0;
+  };
+
+  ASSERT_NE(described.findProperty("vec2"), nullptr);
+  EXPECT_EQ(described.findProperty("vec2")->type,
+            PhTypeRegistry::getTypeByName("Vector2f"));
+  EXPECT_DOUBLE_EQ(valueOf("vec2", "y"), 2.0);
+  EXPECT_EQ(described.findProperty("vec3")->type,
+            PhTypeRegistry::getTypeByName("Vector3f"));
+  EXPECT_DOUBLE_EQ(valueOf("vec3", "z"), 3.0);
+  // The same thing said the other way.
+  EXPECT_DOUBLE_EQ(valueOf("made", "x"), 4.0);
+
+  // A scalar needs no annotation and is unaffected by one.
+  const PhScriptProperty *plain = described.findProperty("plain");
+  ASSERT_NE(plain, nullptr);
+  EXPECT_EQ(plain->type, PhTypeRegistry::getType<double>());
+
+  // ...and numbers nothing names stay ordinary script state.
+  EXPECT_EQ(described.findProperty("loose"), nullptr);
+
+  // What the script itself sees is the value, not the list it was written as:
+  // `self.vec2.x` has to work before anything has been assigned to it.
+  PhScriptComponent3d host;
+  auto instance = domain->instantiate("Valued", &host);
+  ASSERT_NE(instance, nullptr);
+  const PhVariant live = instance->get("vec2");
+  ASSERT_TRUE(live.isValid());
+  EXPECT_EQ(PhTypeRegistry::getType(&live.getTypeInfo()),
+            PhTypeRegistry::getTypeByName("Vector2f"))
+      << "the script was left holding the literal";
+
+  PhScriptType::undefine("Valued");
+  domain->unloadModule("valued_probe");
 }
 
 // Editor hints from a script, the same ones a native property declares with
