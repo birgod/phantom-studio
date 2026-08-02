@@ -48,12 +48,8 @@ public:
   static void flushOutput();
 
 private:
+  // An enum goes where its type does, and nowhere else.
   static void bindEnum(PhEnumInfo *enumInfo, pybind11::module_ &m);
-  // An enum goes where its type does, and is aliased at the root under the
-  // same rule as a type: reachable without naming a module, unless that would
-  // shadow one.
-  static void placeEnum(PhEnumInfo *enumInfo, pybind11::module_ &target,
-                        pybind11::module_ &root);
   static pybind11::object bindType(PhTypeInfo *typeInfo, pybind11::module_ &m,
                                    std::unordered_set<PhTypeInfo *> &processed);
 };

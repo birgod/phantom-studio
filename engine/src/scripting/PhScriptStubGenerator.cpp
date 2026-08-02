@@ -222,6 +222,126 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
   out << "\n";
 }
 
+// The module a type is bound into. Empty is the package root, which holds only
+// what declares no module.
+std::string moduleNameOf(const PhTypeInfo *type) {
+  PhModuleInfo *module = type ? type->getModule() : nullptr;
+  return module ? module->getName() : std::string();
+}
+
+// An enum's module is the one its own type entry declares, or -- for an inner
+// enum, which has no entry of its own -- the one its owner is in. This is the
+// rule the binding places them by.
+std::string moduleNameOf(const PhEnumInfo *enumInfo) {
+  if (!enumInfo)
+    return {};
+  if (PhTypeInfo *parent = enumInfo->getParentType())
+    return moduleNameOf(parent);
+  return moduleNameOf(PhTypeRegistry::getTypeByName(enumInfo->getName()));
+}
+
+bool belongsTo(PhTypeInfo *type, const std::string &moduleName) {
+  return type && !type->isEnum() && type->getKind() != PhTypeKind::Primitive &&
+         isEmittableName(type->getName()) && moduleNameOf(type) == moduleName;
+}
+
+// This module's classes, ordered so that a base always precedes what derives
+// from it. Python evaluates the bases in a class statement immediately, so a
+// forward reference is not a style problem but an undefined name, and a
+// subclass whose base is undefined loses every inherited member in completion.
+//
+// This is a topological order, not a sort: "a before b when b derives from a"
+// is not transitive across unrelated types, so std::sort yields an arbitrary
+// order that happens to be right for some pairs.
+std::vector<PhTypeInfo *> orderedClassesOf(const std::string &moduleName) {
+  std::vector<PhTypeInfo *> candidates;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+    if (belongsTo(type, moduleName))
+      candidates.push_back(type);
+  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
+
+  std::vector<PhTypeInfo *> ordered;
+  std::set<PhTypeInfo *> visited;
+  const std::function<void(PhTypeInfo *)> visit = [&](PhTypeInfo *type) {
+    // A base in another module is imported, not declared here, so the order
+    // only has to hold among the ones this file writes.
+    if (!belongsTo(type, moduleName) || !visited.insert(type).second)
+      return;
+    for (const PhBaseClassInfo &base : type->getBaseClasses())
+      visit(base.getType());
+    ordered.push_back(type);
+  };
+  for (PhTypeInfo *type : candidates)
+    visit(type);
+  return ordered;
+}
+
+std::vector<PhEnumInfo *> enumsOf(const std::string &moduleName) {
+  std::vector<PhEnumInfo *> result;
+  std::set<std::string> seen;
+  for (PhEnumInfo *enumInfo : PhTypeRegistry::getAllEnums()) {
+    if (!enumInfo || !isEmittableName(enumInfo->getName()) ||
+        moduleNameOf(enumInfo) != moduleName)
+      continue;
+    // Two inner enums in one module can share a short name, and a file cannot
+    // declare the same class twice.
+    if (seen.insert(enumInfo->getName()).second)
+      result.push_back(enumInfo);
+  }
+  std::ranges::sort(result, {}, [](PhEnumInfo *e) { return e->getName(); });
+  return result;
+}
+
+std::string modulePath(const std::string &moduleName) {
+  return moduleName.empty() ? "PhEngine" : "PhEngine." + moduleName;
+}
+
+// Everything one module's stub declares: its enums, its classes, and imports
+// for the bases that live elsewhere.
+//
+// The imports are written without `as`, which in a stub means private: the
+// name is usable as a base here without becoming a second place to import it
+// from. That is the whole point -- a type has one home, and completion offers
+// exactly the import that works at runtime.
+void emitModuleBody(std::ostringstream &out, const std::string &moduleName) {
+  const std::vector<PhTypeInfo *> classes = orderedClassesOf(moduleName);
+
+  std::set<const PhTypeInfo *> declared;
+  std::map<std::string, std::set<std::string>> imports;
+  for (PhTypeInfo *type : classes) {
+    for (const PhBaseClassInfo &base : type->getBaseClasses()) {
+      PhTypeInfo *baseType = base.getType();
+      if (!baseType || baseType->isEnum() ||
+          !isEmittableName(baseType->getName()))
+        continue;
+      const std::string home = moduleNameOf(baseType);
+      if (home == moduleName)
+        continue;
+      imports[modulePath(home)].insert(pythonName(baseType->getName()));
+      declared.insert(baseType);
+    }
+  }
+  for (const auto &[path, names] : imports) {
+    out << "from " << path << " import";
+    bool first = true;
+    for (const std::string &name : names) {
+      out << (first ? " " : ", ") << name;
+      first = false;
+    }
+    out << "\n";
+  }
+  if (!imports.empty())
+    out << "\n";
+
+  for (PhEnumInfo *enumInfo : enumsOf(moduleName))
+    emitEnum(out, enumInfo);
+
+  for (PhTypeInfo *type : classes) {
+    emitClass(out, type, declared);
+    declared.insert(type);
+  }
+}
+
 } // namespace
 
 std::string PhScriptStubGenerator::generatePython() {
@@ -239,50 +359,21 @@ std::string PhScriptStubGenerator::generatePython() {
       << "    min / max / step / decimals / widget.\"\"\"\n"
       << "    ...\n\n";
 
-  // Enums first: a class annotating one has to see it declared.
-  for (PhEnumInfo *enumInfo : PhTypeRegistry::getAllEnums())
-    emitEnum(out, enumInfo);
-
-  // Base classes before their subclasses: Python evaluates the bases in a
-  // class statement immediately, and a forward reference there is not a
-  // stylistic problem but an undefined name, which costs the subclass every
-  // inherited member in completion.
-  //
-  // This is a topological order, not a sort. "a before b when b derives from
-  // a" is not transitive across unrelated types, so handing it to std::sort
-  // yields an arbitrary order that happens to be right for some pairs.
-  std::vector<PhTypeInfo *> candidates;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!type || type->isEnum() || type->getKind() == PhTypeKind::Primitive)
-      continue;
-    candidates.push_back(type);
-  }
-  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
-
-  std::vector<PhTypeInfo *> ordered;
-  std::set<PhTypeInfo *> visited;
-  const std::function<void(PhTypeInfo *)> visit = [&](PhTypeInfo *type) {
-    if (!type || !visited.insert(type).second)
-      return;
-    for (const PhBaseClassInfo &base : type->getBaseClasses())
-      visit(base.getType());
-    ordered.push_back(type);
-  };
-  for (PhTypeInfo *type : candidates)
-    visit(type);
-
-  // Only what is actually declared may appear as a base.
-  std::set<const PhTypeInfo *> declared;
-  for (PhTypeInfo *type : ordered) {
-    emitClass(out, type, declared);
-    if (type && isEmittableName(type->getName()))
-      declared.insert(type);
-  }
+  // Only what declares no module: everything else is written into its own
+  // module's stub, because that is the only place the binding puts it.
+  emitModuleBody(out, "");
 
   // Modules are real submodules at runtime (PhEngine.Math.PI), so they are
   // re-exported rather than flattened. Flattening would have completion offer
   // PhEngine.PI, which does not exist.
-  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
+  //
+  // By name, because the registry's order is whatever the plugins loaded in and
+  // this file is rewritten on every build.
+  std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
+  std::ranges::sort(modules, {}, [](PhModuleInfo *m) {
+    return m ? m->getName() : std::string();
+  });
+  for (PhModuleInfo *module : modules) {
     if (!module || module->getName().empty())
       continue;
     const std::string &path = module->getName();
@@ -302,7 +393,8 @@ std::string
 PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   std::ostringstream out;
   out << "# Generated by Phantom Studio. Do not edit.\n"
-      << "from typing import Any\n\n";
+      << "from enum import IntEnum\n"
+      << "from typing import Any, overload\n\n";
 
   PhModuleInfo *module = PhTypeRegistry::getModule(moduleName);
   if (!module)
@@ -322,22 +414,10 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
     out << "from . import " << child << " as " << child << "\n";
   }
 
-  // The module's types, re-exported from the package root where they are
-  // declared. A stub that omitted them would make the qualified import the
-  // binding accepts look like a mistake to every editor.
-  //
-  // Under the name the binding placed them under, which carries the vendor
-  // prefix: naming the reflected type here would re-export something the
-  // package does not declare, and an editor answers that with no completion at
-  // all rather than with a wrong one.
-  for (PhTypeInfo *type : module->getTypes()) {
-    if (!type || !isEmittableName(type->getName()))
-      continue;
-    // Absolute, because a module may sit at any depth and the package is
-    // always rooted at PhEngine.
-    const std::string spelled = pythonName(type->getName());
-    out << "from PhEngine import " << spelled << " as " << spelled << "\n";
-  }
+  // The module's own types, declared here rather than re-exported from the
+  // root: this file is where the binding puts them, so it is where the stub
+  // has to declare them.
+  emitModuleBody(out, moduleName);
 
   for (const PhConstantInfo &constant : module->getConstants()) {
     if (!isEmittableName(constant.getName()))

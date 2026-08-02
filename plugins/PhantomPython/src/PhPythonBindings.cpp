@@ -591,19 +591,18 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
 // the real type, which is what typeName / isA / property lookup go by.
 py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
   for (PhTypeInfo *type = typeInfo; type != nullptr;) {
-    // Its own module first: a type whose name is also a module's is not at the
-    // root at all, and every other one is there only as an alias.
     py::module_ home = moduleFor(type, module);
     const std::string spelled = pythonName(type->getName());
     if (py::hasattr(home, spelled.c_str()))
       return home.attr(spelled.c_str());
-    if (py::hasattr(module, spelled.c_str()))
-      return module.attr(spelled.c_str());
     const PhBaseClassInfo *base =
         type->getBaseClassCount() > 0 ? type->getBaseClassAt(0) : nullptr;
     type = base ? base->getType() : nullptr;
   }
-  return module.attr("PhObject");
+  // PhObject lives in Core like everything else, so it is reached the same way
+  // rather than off the root.
+  return moduleFor(PhTypeRegistry::getTypeByName("Object"), module)
+      .attr("PhObject");
 }
 
 py::object wrapReflectedObject(PhTypeInfo *typeInfo,
@@ -2284,16 +2283,6 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   m.attr(spelled.c_str()) = enum_class;
 }
 
-void PhPythonBindings::placeEnum(PhEnumInfo *enumInfo, py::module_ &target,
-                                 py::module_ &root) {
-  if (!enumInfo)
-    return;
-  bindEnum(enumInfo, target);
-  const std::string spelled = pythonName(enumInfo->getName());
-  if (!target.is(root))
-    root.attr(spelled.c_str()) = target.attr(spelled.c_str());
-}
-
 py::object
 PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                            std::unordered_set<PhTypeInfo *> &processed) {
@@ -2320,7 +2309,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   processed.insert(typeInfo);
 
   for (auto *enumInfo : typeInfo->getInnerEnums())
-    PhPythonBindings::placeEnum(enumInfo, target, m);
+    PhPythonBindings::bindEnum(enumInfo, target);
 
   py::list bases;
   for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
@@ -2622,12 +2611,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   // would be the same rule written a second time.
   cls.attr("_cpp_type") = py::str(typeInfo->getName());
 
+  // Its module and nowhere else. An alias at the root would give every type two
+  // spellings, and two spellings is two things to keep true: a script says
+  // where a name came from, the same way `using PhEngine.Scene3d;` does on the
+  // C# side.
   target.attr(spelled.c_str()) = cls;
-
-  // Also at the root, where a script that does not care which module a name
-  // came from can reach it. Nothing can be shadowed by this: a module is named
-  // Scene3d and the type in it is PhScene3d.
-  m.attr(spelled.c_str()) = cls;
 
   return cls;
 }
@@ -2713,7 +2701,7 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
     // addType), so the same lookup places it.
     py::module_ target =
         moduleFor(PhTypeRegistry::getTypeByName(enumInfo->getName()), m);
-    PhPythonBindings::placeEnum(enumInfo, target, m);
+    PhPythonBindings::bindEnum(enumInfo, target);
   }
 
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {

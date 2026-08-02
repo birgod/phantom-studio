@@ -1,3 +1,4 @@
+#include <PhModuleInfo.hpp>
 #include <PhScriptStubGenerator.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -16,31 +17,33 @@ bool contains(const std::string &haystack, const std::string &needle) {
   return haystack.find(needle) != std::string::npos;
 }
 
-} // namespace
-
-TEST(PhScriptStubTest, DescribesReflectedClasses) {
-  const std::string stubs = PhScriptStubGenerator::generatePython();
-
-  EXPECT_TRUE(contains(stubs, "from typing import Any"));
-  // A class every build has, with a property and a method from PhObject.
-  EXPECT_TRUE(contains(stubs, "class PhObject"));
-  EXPECT_TRUE(contains(stubs, "def isA(self"));
-  // Types are annotated, not left bare.
-  EXPECT_TRUE(contains(stubs, ": str"));
+std::string trimmed(std::string text) {
+  const size_t start = text.find_first_not_of(" \t");
+  if (start == std::string::npos)
+    return {};
+  return text.substr(start, text.find_last_not_of(" \t") - start + 1);
 }
 
-// Python evaluates a class statement's bases immediately, so a forward
-// reference is an undefined name -- and a subclass whose base is undefined
-// loses every inherited member in completion. The property has to hold for
-// *every* class, not for a sampled pair: the order is a topological one, and a
-// plain sort silently gets most pairs right while breaking others.
-TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
-  const std::string stubs = PhScriptStubGenerator::generatePython();
-
+// Every base a stub names has to be a name that stub has: either declared
+// above, or imported at the top from the module that declares it.
+void checkBaseOrder(const std::string &stub, const std::string &where,
+                    size_t &checked) {
   std::set<std::string> declared;
-  std::istringstream stream(stubs);
-  size_t checked = 0;
+  std::istringstream stream(stub);
   for (std::string line; std::getline(stream, line);) {
+    if (line.starts_with("from ")) {
+      const size_t import = line.find(" import ");
+      if (import == std::string::npos)
+        continue;
+      std::istringstream names(line.substr(import + 8));
+      for (std::string name; std::getline(names, name, ',');) {
+        name = trimmed(name);
+        if (const size_t as = name.find(" as "); as != std::string::npos)
+          name = name.substr(0, as);
+        declared.insert(name);
+      }
+      continue;
+    }
     if (!line.starts_with("class "))
       continue;
 
@@ -50,22 +53,48 @@ TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
 
     if (open != std::string::npos) {
       const size_t close = line.find(')', open);
-      std::string bases = line.substr(open + 1, close - open - 1);
-      std::istringstream baseStream(bases);
-      for (std::string base; std::getline(baseStream, base, ',');) {
-        const size_t start = base.find_first_not_of(" \t");
-        if (start == std::string::npos)
-          continue;
-        base = base.substr(start, base.find_last_not_of(" \t") - start + 1);
-        if (base == "IntEnum")
+      std::istringstream bases(line.substr(open + 1, close - open - 1));
+      for (std::string base; std::getline(bases, base, ',');) {
+        base = trimmed(base);
+        if (base.empty() || base == "IntEnum")
           continue;
         EXPECT_TRUE(declared.contains(base))
-            << "class " << name << " uses base " << base
+            << where << ": class " << name << " uses base " << base
             << " before it is declared";
         ++checked;
       }
     }
     declared.insert(name);
+  }
+}
+
+} // namespace
+
+TEST(PhScriptStubTest, DescribesReflectedClasses) {
+  const std::string core = PhScriptStubGenerator::generatePythonModule("Core");
+
+  EXPECT_TRUE(contains(core, "from typing import Any"));
+  // A class every build has, with a property and a method from PhObject.
+  EXPECT_TRUE(contains(core, "class PhObject"));
+  EXPECT_TRUE(contains(core, "def isA(self"));
+  // Types are annotated, not left bare.
+  EXPECT_TRUE(contains(core, ": str"));
+}
+
+// Python evaluates a class statement's bases immediately, so a forward
+// reference is an undefined name -- and a subclass whose base is undefined
+// loses every inherited member in completion. The property has to hold for
+// *every* class, not for a sampled pair: the order is a topological one, and a
+// plain sort silently gets most pairs right while breaking others.
+TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
+  size_t checked = 0;
+  checkBaseOrder(PhScriptStubGenerator::generatePython(), "__init__", checked);
+  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
+    if (!module || module->getName().empty())
+      continue;
+    checkBaseOrder(
+        PhScriptStubGenerator::generatePythonModule(module->getName()),
+        module->getName(), checked);
   }
 
   // A run that checked nothing would pass vacuously.
@@ -122,29 +151,32 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   };
 
   const std::string init = read(package / "__init__.pyi");
-  // Classes are flat on PhEngine, matching bindAllTypes.
-  EXPECT_TRUE(contains(init, "class PhComponent3d"));
   EXPECT_TRUE(contains(init, "from . import Math as Math"));
-  // ...and constants are not, because at runtime they are not.
+  // The root declares no type that belongs to a module, and no constant:
+  // neither is there at runtime, and a stub that offered them would have
+  // completion write imports the binding rejects.
+  EXPECT_FALSE(contains(init, "class PhComponent3d"));
+  EXPECT_FALSE(contains(init, "class PhVector3f"));
   EXPECT_FALSE(contains(init, "\nPI:"));
 
   const std::string math = read(package / "Math.pyi");
   EXPECT_TRUE(contains(math, "PI: float"));
   EXPECT_TRUE(contains(math, "def deg2rad("));
-  // ...and the module re-exports its own types under the name the binding
-  // placed them under. Naming the reflected type here re-exports something the
-  // package does not declare, and an editor answers that with no completion at
-  // all -- which is how the qualified import a script writes stops working.
-  EXPECT_TRUE(contains(math, "from PhEngine import PhVector3f as PhVector3f"));
-  EXPECT_FALSE(contains(math, "import Vector3f as Vector3f"));
+  // The module declares its own types, under the name the binding placed them
+  // under -- which carries the vendor prefix.
+  EXPECT_TRUE(contains(math, "class PhVector3f"));
+  EXPECT_FALSE(contains(math, "class Vector3f"));
 
-  // A type named after its own module used to need a stand-in class here,
-  // because at the root the module owned that name. With the prefix it is an
-  // ordinary re-export: the module is Scene3d and the type in it is PhScene3d.
+  // A type named after its own module is an ordinary declaration: the module
+  // is Scene3d and the type in it is PhScene3d.
   ASSERT_TRUE(std::filesystem::exists(package / "Scene3d.pyi"));
   const std::string scene3d = read(package / "Scene3d.pyi");
-  EXPECT_TRUE(contains(scene3d, "from PhEngine import PhScene3d as PhScene3d"));
-  EXPECT_FALSE(contains(scene3d, "class Scene3d:"));
+  EXPECT_TRUE(contains(scene3d, "class PhScene3d"));
+  // A base from another module is named, not redeclared, and imported without
+  // `as` so it does not become a second place to import PhScene from.
+  EXPECT_TRUE(contains(scene3d, "from PhEngine.Scene import PhScene"));
+  EXPECT_FALSE(contains(scene3d, "as PhScene"));
+  EXPECT_FALSE(contains(scene3d, "class PhScene:"));
 
   std::filesystem::remove_all(root);
 }
@@ -154,12 +186,12 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
 // check out -- the constructor call is the form that can, and a class that
 // declares no __init__ reads as taking no arguments.
 TEST(PhScriptStubTest, ValuesCanBeConstructedInAWayAcheckerAccepts) {
-  const std::string stubs = PhScriptStubGenerator::generatePython();
-  EXPECT_TRUE(contains(stubs, "def __init__(self, x: float, y: float) -> None"))
+  const std::string math = PhScriptStubGenerator::generatePythonModule("Math");
+  EXPECT_TRUE(contains(math, "def __init__(self, x: float, y: float) -> None"))
       << "PhVector2f(1.0, 2.0) would not check out";
   // More than one shape is more than one overload.
-  EXPECT_TRUE(contains(stubs, "@overload"));
-  EXPECT_TRUE(contains(stubs, "from typing import Any, overload"));
+  EXPECT_TRUE(contains(math, "@overload"));
+  EXPECT_TRUE(contains(math, "from typing import Any, overload"));
 }
 
 TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {
