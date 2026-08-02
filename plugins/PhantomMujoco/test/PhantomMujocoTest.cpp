@@ -50,6 +50,7 @@
 #include <numbers>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 
 namespace {
 
@@ -2666,6 +2667,22 @@ TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
 // Backend-specific tuning reaches the backend without the engine knowing what
 // any of it means, and a world carrying someone else's settings is ignored
 // rather than misread.
+TEST(PhantomMujocoWorldTest, ClampsLargeModelRuntimeSettings) {
+  PhMujocoSettingsResource settings;
+  EXPECT_EQ(settings.getMemoryMegabytes(), 0);
+  EXPECT_EQ(settings.getThreadCount(), 0);
+
+  settings.setMemoryMegabytes(-1);
+  settings.setThreadCount(-1);
+  EXPECT_EQ(settings.getMemoryMegabytes(), 0);
+  EXPECT_EQ(settings.getThreadCount(), 0);
+
+  settings.setMemoryMegabytes(5000);
+  settings.setThreadCount(100);
+  EXPECT_EQ(settings.getMemoryMegabytes(), 4096);
+  EXPECT_EQ(settings.getThreadCount(), 64);
+}
+
 TEST(PhantomMujocoWorldTest, AppliesItsOwnSettingsAndIgnoresForeignOnes) {
   auto settings = std::make_shared<PhMujocoSettingsResource>();
   settings->setIntegrator(1); // RK4
@@ -4597,6 +4614,56 @@ constexpr const char *kOfficialPonchoPath =
 
 constexpr const char *kOfficialHammockPath =
     "/home/buresu/新しいフォルダ/NewProject/assets/hammock/hammock.xml";
+constexpr const char *kOfficialHundredHumanoidsPath =
+    "/home/buresu/Desktop/mujoco-3.7.0/model/humanoid/100_humanoids.xml";
+
+TEST(PhantomMujocoImportTest,
+     ImportsOfficialHundredHumanoidsWithSharedResources) {
+  if (!std::filesystem::exists(kOfficialHundredHumanoidsPath))
+    GTEST_SKIP() << "official 100_humanoids.xml not present";
+
+  PhMujocoContainer3dResource visuals;
+  ASSERT_TRUE(visuals.loadSource(kOfficialHundredHumanoidsPath));
+  std::unordered_set<const PhMesh3dResource *> uniqueMeshes;
+  for (const auto &entry : visuals.getMeshes())
+    uniqueMeshes.insert(entry.mesh.get());
+  std::unordered_set<const PhPbrMaterial3dResource *> uniqueMaterials;
+  for (const auto &entry : visuals.getMaterials())
+    uniqueMaterials.insert(entry.material.get());
+  EXPECT_LE(visuals.getMeshCount(), 16u);
+  EXPECT_EQ(uniqueMeshes.size(), visuals.getMeshCount());
+  EXPECT_LE(visuals.getMaterialCount(), 4u);
+  EXPECT_EQ(uniqueMaterials.size(), visuals.getMaterialCount());
+  EXPECT_NE(visuals.getMesh(PhMujocoContainer3dResource::meshId(1900)),
+            nullptr);
+  EXPECT_NE(visuals.getMaterial(PhMujocoContainer3dResource::materialId(1900)),
+            nullptr);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(kOfficialHundredHumanoidsPath, &visuals);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_EQ(snapshot.bodies.size(), 1301u);
+  EXPECT_EQ(snapshot.colliders.size(), 1901u);
+  EXPECT_EQ(snapshot.joints.size(), 2100u);
+  EXPECT_LE(snapshot.shapes.size(), 16u);
+  EXPECT_LE(snapshot.materials.size(), 4u);
+  const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+      snapshot.world.settings.get());
+  ASSERT_NE(settings, nullptr);
+  EXPECT_GE(settings->getMemoryMegabytes(), 95);
+
+  PhMujocoProvider provider;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+  physics->syncFromScene(snapshot);
+  physics->step(0.005);
+  PhPhysicsWriteBack writeBack;
+  physics->writeBack(writeBack);
+  EXPECT_EQ(writeBack.bodies.size(), 1300u);
+}
 
 TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
   if (!std::filesystem::exists(kOfficialHammockPath))
@@ -5093,6 +5160,7 @@ TEST(PhantomMujocoImportTest, ImportsAndSimulatesVolumetricFloppyGrid) {
       snapshot.world.settings.get());
   ASSERT_NE(settings, nullptr);
   EXPECT_NEAR(settings->getTimestep(), 0.001, 1.0e-9);
+  EXPECT_GE(settings->getMemoryMegabytes(), 95);
 
   PhScene3d reloaded;
   PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
@@ -5102,6 +5170,8 @@ TEST(PhantomMujocoImportTest, ImportsAndSimulatesVolumetricFloppyGrid) {
       reloadedSnapshot.world.settings.get());
   ASSERT_NE(reloadedSettings, nullptr);
   EXPECT_NEAR(reloadedSettings->getTimestep(), 0.001, 1.0e-9);
+  EXPECT_EQ(reloadedSettings->getMemoryMegabytes(),
+            settings->getMemoryMegabytes());
   EXPECT_LT(snapshot.bodies.size(), 10u)
       << "generated volumetric flex particles must not become rigid bodies";
   ASSERT_EQ(snapshot.joints.size(), 1u);

@@ -132,6 +132,12 @@ protected:
   void onEnable() override;
   void onDisable() override;
 
+  // Lookup-only aliases let format importers reuse one published resource for
+  // repeated primitives without assigning multiple global ids to one object.
+  bool addMeshAlias(const std::string &alias, const std::string &meshId);
+  bool addMaterialAlias(const std::string &alias,
+                        const std::string &materialId);
+
   // For subclasses that fill the container from a format the 3D codecs do not
   // cover (a plugin importer, say) instead of going through loadFromFile.
   void markSceneContentsLoaded();

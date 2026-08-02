@@ -11,6 +11,8 @@ struct PhMujocoSettingsResource::Impl {
   int iterations = 100;
   double tolerance = 1e-8;
   double timestep = 0.002;
+  int memoryMegabytes = 0;
+  int threadCount = 0;
 };
 
 PhMujocoSettingsResource::PhMujocoSettingsResource()
@@ -96,6 +98,30 @@ void PhMujocoSettingsResource::setTimestep(double timestep) {
   notifyPropertyChanged("timestep");
 }
 
+int PhMujocoSettingsResource::getMemoryMegabytes() const {
+  return _impl->memoryMegabytes;
+}
+
+void PhMujocoSettingsResource::setMemoryMegabytes(int memoryMegabytes) {
+  memoryMegabytes = std::clamp(memoryMegabytes, 0, 4096);
+  if (_impl->memoryMegabytes == memoryMegabytes)
+    return;
+  _impl->memoryMegabytes = memoryMegabytes;
+  notifyPropertyChanged("memoryMegabytes");
+}
+
+int PhMujocoSettingsResource::getThreadCount() const {
+  return _impl->threadCount;
+}
+
+void PhMujocoSettingsResource::setThreadCount(int threadCount) {
+  threadCount = std::clamp(threadCount, 0, 64);
+  if (_impl->threadCount == threadCount)
+    return;
+  _impl->threadCount = threadCount;
+  notifyPropertyChanged("threadCount");
+}
+
 PH_REGISTRATION {
   PhType<PhMujocoSettingsResource>("MujocoSettingsResource")
       .module("Mujoco")
@@ -115,5 +141,10 @@ PH_REGISTRATION {
       .property("tolerance", &PhMujocoSettingsResource::getTolerance,
                 &PhMujocoSettingsResource::setTolerance)
       .property("timestep", &PhMujocoSettingsResource::getTimestep,
-                &PhMujocoSettingsResource::setTimestep);
+                &PhMujocoSettingsResource::setTimestep)
+      .property("memoryMegabytes",
+                &PhMujocoSettingsResource::getMemoryMegabytes,
+                &PhMujocoSettingsResource::setMemoryMegabytes)
+      .property("threadCount", &PhMujocoSettingsResource::getThreadCount,
+                &PhMujocoSettingsResource::setThreadCount);
 }

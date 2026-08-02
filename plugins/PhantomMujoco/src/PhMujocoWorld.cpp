@@ -12,6 +12,8 @@
 #include <mujoco/mujoco.h>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -41,129 +43,239 @@ double maximumTimestep(const PhPhysicsWorldDesc &desc) {
   return settings ? settings->getTimestep() : 0.002;
 }
 
+int threadCount(const PhPhysicsWorldDesc &desc, const mjModel &model) {
+  const auto *settings =
+      dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
+  if (settings && settings->getThreadCount() > 0)
+    return settings->getThreadCount();
+  const unsigned hardwareThreads = std::thread::hardware_concurrency();
+  if (hardwareThreads < 3 || (model.nv < 512 && model.ngeom < 512))
+    return 1;
+  // MuJoCo's own 100-humanoid benchmark is fastest with two pool threads on
+  // typical desktop CPUs; larger pools lose time to synchronization.
+  return 2;
+}
+
 constexpr const char *cModelName = "phantom_mujoco";
 constexpr const char *cXmlName = "phantom_mujoco.xml";
 
+template <typename T>
+void appendTopologyValue(std::string &out, const T &value) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  out.append(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+void appendTopologyString(std::string &out, const std::string &value) {
+  appendTopologyValue(out, value.size());
+  out.append(value);
+}
+
+void appendTopologyVector(std::string &out, const PhVector3f &value) {
+  for (int axis = 0; axis < 3; ++axis)
+    appendTopologyValue(out, value[axis]);
+}
+
+void appendTopologyRotation(std::string &out, const PhQuaternionf &value) {
+  appendTopologyValue(out, value.w());
+  appendTopologyValue(out, value.x());
+  appendTopologyValue(out, value.y());
+  appendTopologyValue(out, value.z());
+}
+
 std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
-  std::ostringstream stream;
-  for (const auto &shape : snapshot.shapes)
-    stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
-           << shape.halfExtents.transpose() << ':' << shape.radius << ':'
-           << shape.height << ':' << shape.mesh.get() << ';';
-  for (const auto &collider : snapshot.colliders)
-    stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
-           << collider.shapeId << ':' << collider.materialId << ':'
-           << collider.trigger << ':' << collider.layer << ':' << collider.mask
-           << ':' << collider.contactMargin << ':'
-           << collider.localTransform.position().transpose() << ':'
-           << collider.localTransform.rotation().w() << ':'
-           << collider.localTransform.rotation().x() << ':'
-           << collider.localTransform.rotation().y() << ':'
-           << collider.localTransform.rotation().z() << ';';
-  for (const auto &body : snapshot.bodies)
-    stream << 'b' << body.bodyId << ':' << body.nodeId << ':'
-           << static_cast<int>(body.motion) << ':' << body.mass << ':'
-           << body.centerOfMass.transpose() << ':'
-           << body.inertiaDiagonal.transpose() << ':'
-           << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
-           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
-           << body.lockFlags << ':' << body.continuousCollision << ':'
-           << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
-           << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
-           << body.slenderDrag << ':' << body.angularDrag << ':'
-           << body.kuttaLift << ':' << body.magnusLift << ';';
-  for (const auto &joint : snapshot.joints)
-    stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
-           << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
-           << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
-           << ':' << joint.lowerLimit << ':' << joint.upperLimit << ':'
-           << joint.stiffness << ':' << joint.damping << ':' << joint.armature
-           << ':' << joint.frictionLoss << ':' << joint.springReference << ';';
+  std::string out;
+  out.reserve(snapshot.shapes.size() * 64 + snapshot.colliders.size() * 128 +
+              snapshot.bodies.size() * 128 + snapshot.joints.size() * 128);
+  appendTopologyValue(out, snapshot.shapes.size());
+  for (const auto &shape : snapshot.shapes) {
+    appendTopologyString(out, shape.shapeId);
+    appendTopologyValue(out, shape.type);
+    appendTopologyVector(out, shape.halfExtents);
+    appendTopologyValue(out, shape.radius);
+    appendTopologyValue(out, shape.height);
+    appendTopologyValue(out, reinterpret_cast<uintptr_t>(shape.mesh.get()));
+  }
+  appendTopologyValue(out, snapshot.colliders.size());
+  for (const auto &collider : snapshot.colliders) {
+    appendTopologyString(out, collider.colliderId);
+    appendTopologyString(out, collider.bodyId);
+    appendTopologyString(out, collider.shapeId);
+    appendTopologyString(out, collider.materialId);
+    appendTopologyValue(out, collider.trigger);
+    appendTopologyValue(out, collider.layer);
+    appendTopologyValue(out, collider.mask);
+    appendTopologyValue(out, collider.contactMargin);
+    appendTopologyVector(out, collider.localTransform.position());
+    appendTopologyRotation(out, collider.localTransform.rotation());
+  }
+  appendTopologyValue(out, snapshot.bodies.size());
+  for (const auto &body : snapshot.bodies) {
+    appendTopologyString(out, body.bodyId);
+    appendTopologyString(out, body.nodeId);
+    appendTopologyValue(out, body.motion);
+    appendTopologyValue(out, body.mass);
+    appendTopologyVector(out, body.centerOfMass);
+    appendTopologyVector(out, body.inertiaDiagonal);
+    appendTopologyRotation(out, body.inertiaRotation);
+    appendTopologyValue(out, body.lockFlags);
+    appendTopologyValue(out, body.continuousCollision);
+    appendTopologyValue(out, body.sleepEnabled);
+    appendTopologyValue(out, body.fluidModel);
+    appendTopologyValue(out, body.buoyancyScale);
+    appendTopologyValue(out, body.bluntDrag);
+    appendTopologyValue(out, body.slenderDrag);
+    appendTopologyValue(out, body.angularDrag);
+    appendTopologyValue(out, body.kuttaLift);
+    appendTopologyValue(out, body.magnusLift);
+  }
+  appendTopologyValue(out, snapshot.joints.size());
+  for (const auto &joint : snapshot.joints) {
+    appendTopologyString(out, joint.jointId);
+    appendTopologyString(out, joint.bodyId);
+    appendTopologyString(out, joint.connectedBodyId);
+    appendTopologyValue(out, joint.type);
+    appendTopologyVector(out, joint.anchor);
+    appendTopologyVector(out, joint.axis);
+    appendTopologyValue(out, joint.lowerLimit);
+    appendTopologyValue(out, joint.upperLimit);
+    appendTopologyValue(out, joint.stiffness);
+    appendTopologyValue(out, joint.damping);
+    appendTopologyValue(out, joint.armature);
+    appendTopologyValue(out, joint.frictionLoss);
+    appendTopologyValue(out, joint.springReference);
+  }
+  appendTopologyValue(out, snapshot.materials.size());
   for (const auto &material : snapshot.materials) {
-    stream << 'm' << material.materialId << ':' << material.friction << ':'
-           << material.rollingFriction << ':' << material.torsionalFriction
-           << ':' << material.restitution;
-    if (const auto *settings =
-            dynamic_cast<const PhMujocoContactSettingsResource *>(
-                material.settings.get()))
-      stream << ':' << settings->getTimeConstant() << ':'
-             << settings->getDampingRatio() << ':'
-             << settings->getMinImpedance() << ':'
-             << settings->getMaxImpedance() << ':'
-             << settings->getImpedanceWidth() << ':'
-             << settings->getImpedanceMidpoint() << ':'
-             << settings->getImpedancePower() << ':'
-             << settings->getContactDimensions() << ':'
-             << settings->getContactGap();
-    stream << ';';
+    appendTopologyString(out, material.materialId);
+    appendTopologyValue(out, material.friction);
+    appendTopologyValue(out, material.rollingFriction);
+    appendTopologyValue(out, material.torsionalFriction);
+    appendTopologyValue(out, material.restitution);
+    const auto *settings =
+        dynamic_cast<const PhMujocoContactSettingsResource *>(
+            material.settings.get());
+    appendTopologyValue(out, settings != nullptr);
+    if (settings) {
+      appendTopologyValue(out, settings->getTimeConstant());
+      appendTopologyValue(out, settings->getDampingRatio());
+      appendTopologyValue(out, settings->getMinImpedance());
+      appendTopologyValue(out, settings->getMaxImpedance());
+      appendTopologyValue(out, settings->getImpedanceWidth());
+      appendTopologyValue(out, settings->getImpedanceMidpoint());
+      appendTopologyValue(out, settings->getImpedancePower());
+      appendTopologyValue(out, settings->getContactDimensions());
+      appendTopologyValue(out, settings->getContactGap());
+    }
   }
+  appendTopologyValue(out, snapshot.tendons.size());
   for (const auto &tendon : snapshot.tendons) {
-    stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
-           << tendon.maxLength;
-    for (const auto &attachment : tendon.attachments)
-      stream << ':' << attachment.bodyId << ':'
-             << attachment.localAnchor.transpose() << ':'
-             << attachment.pulleyDivisor;
-    for (const auto &term : tendon.jointTerms)
-      stream << ':' << term.jointId << ':' << term.coefficient;
-    stream << ';';
+    appendTopologyString(out, tendon.tendonId);
+    appendTopologyValue(out, tendon.minLength);
+    appendTopologyValue(out, tendon.maxLength);
+    appendTopologyValue(out, tendon.attachments.size());
+    for (const auto &attachment : tendon.attachments) {
+      appendTopologyString(out, attachment.bodyId);
+      appendTopologyVector(out, attachment.localAnchor);
+      appendTopologyValue(out, attachment.pulleyDivisor);
+    }
+    appendTopologyValue(out, tendon.jointTerms.size());
+    for (const auto &term : tendon.jointTerms) {
+      appendTopologyString(out, term.jointId);
+      appendTopologyValue(out, term.coefficient);
+    }
   }
-  for (const auto &actuator : snapshot.actuators)
-    stream << 'a' << actuator.actuatorId << ':'
-           << static_cast<int>(actuator.target) << ':' << actuator.targetId
-           << ':' << static_cast<int>(actuator.type) << ':' << actuator.gear
-           << ':' << actuator.gain << ':' << actuator.damping << ':'
-           << actuator.ctrlMin << ':' << actuator.ctrlMax << ';';
+  appendTopologyValue(out, snapshot.actuators.size());
+  for (const auto &actuator : snapshot.actuators) {
+    appendTopologyString(out, actuator.actuatorId);
+    appendTopologyValue(out, actuator.target);
+    appendTopologyString(out, actuator.targetId);
+    appendTopologyValue(out, actuator.type);
+    appendTopologyValue(out, actuator.gear);
+    appendTopologyValue(out, actuator.gain);
+    appendTopologyValue(out, actuator.damping);
+    appendTopologyValue(out, actuator.ctrlMin);
+    appendTopologyValue(out, actuator.ctrlMax);
+  }
+  appendTopologyValue(out, snapshot.jointCouplings.size());
   for (const auto &coupling : snapshot.jointCouplings) {
-    stream << 'c' << coupling.couplingId << ':' << coupling.jointId1 << ':'
-           << coupling.jointId2;
-    for (float c : coupling.polycoef)
-      stream << ':' << c;
-    stream << ';';
+    appendTopologyString(out, coupling.couplingId);
+    appendTopologyString(out, coupling.jointId1);
+    appendTopologyString(out, coupling.jointId2);
+    for (float coefficient : coupling.polycoef)
+      appendTopologyValue(out, coefficient);
   }
+  appendTopologyValue(out, snapshot.deformables.size());
   for (const auto &deformable : snapshot.deformables) {
-    stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
-           << deformable.dimension << ':' << static_cast<int>(deformable.dof)
-           << ':' << deformable.mass << ':' << deformable.radius << ':'
-           << deformable.layer << ':' << deformable.mask << ':'
-           << deformable.contactDimensions << ':'
-           << deformable.friction.transpose() << ':' << deformable.contactMargin
-           << ':' << deformable.contactGap << ':'
-           << deformable.internalCollision << ':' << deformable.passiveContact
-           << ':' << static_cast<int>(deformable.selfCollision) << ':'
-           << static_cast<int>(deformable.equality) << ':'
-           << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
-           << deformable.young << ':' << deformable.poisson << ':'
-           << deformable.thickness << ':' << deformable.elasticDamping << ':'
-           << static_cast<int>(deformable.elastic2d) << ':'
-           << deformable.worldTransform.position().transpose() << ':'
-           << deformable.worldTransform.rotation().w() << ':'
-           << deformable.worldTransform.rotation().x() << ':'
-           << deformable.worldTransform.rotation().y() << ':'
-           << deformable.worldTransform.rotation().z() << ':'
-           << deformable.worldTransform.scale().transpose() << ':';
+    appendTopologyString(out, deformable.deformableId);
+    appendTopologyString(out, deformable.nodeId);
+    appendTopologyValue(out, deformable.dimension);
+    appendTopologyValue(out, deformable.dof);
+    appendTopologyValue(out, deformable.mass);
+    appendTopologyValue(out, deformable.radius);
+    appendTopologyValue(out, deformable.layer);
+    appendTopologyValue(out, deformable.mask);
+    appendTopologyValue(out, deformable.contactDimensions);
+    appendTopologyVector(out, deformable.friction);
+    appendTopologyValue(out, deformable.contactMargin);
+    appendTopologyValue(out, deformable.contactGap);
+    appendTopologyValue(out, deformable.internalCollision);
+    appendTopologyValue(out, deformable.passiveContact);
+    appendTopologyValue(out, deformable.selfCollision);
+    appendTopologyValue(out, deformable.equality);
+    appendTopologyValue(out, deformable.edgeStiffness);
+    appendTopologyValue(out, deformable.edgeDamping);
+    appendTopologyValue(out, deformable.young);
+    appendTopologyValue(out, deformable.poisson);
+    appendTopologyValue(out, deformable.thickness);
+    appendTopologyValue(out, deformable.elasticDamping);
+    appendTopologyValue(out, deformable.elastic2d);
+    appendTopologyVector(out, deformable.worldTransform.position());
+    appendTopologyRotation(out, deformable.worldTransform.rotation());
+    appendTopologyVector(out, deformable.worldTransform.scale());
     for (float value : deformable.contactSolref)
-      stream << value << ',';
+      appendTopologyValue(out, value);
     for (float value : deformable.contactSolimp)
-      stream << value << ',';
+      appendTopologyValue(out, value);
     for (float value : deformable.edgeSolref)
-      stream << value << ',';
+      appendTopologyValue(out, value);
     for (float value : deformable.edgeSolimp)
-      stream << value << ',';
+      appendTopologyValue(out, value);
+    appendTopologyValue(out, deformable.vertices.size());
     for (const auto &vertex : deformable.vertices)
-      stream << vertex.transpose() << ',';
+      appendTopologyVector(out, vertex);
+    appendTopologyValue(out, deformable.elements.size());
     for (uint32_t element : deformable.elements)
-      stream << element << ',';
-    for (uint32_t fixedVertex : deformable.fixedVertices)
-      stream << 'f' << fixedVertex << ',';
-    for (const auto &pin : deformable.pins)
-      stream << 'p' << pin.vertex << ':' << pin.bodyId << ':'
-             << pin.localAnchor.transpose() << ',';
-    for (const auto &pin : deformable.controlPins)
-      stream << 'c' << pin.controlPoint << ':' << pin.bodyId << ',';
-    stream << ';';
+      appendTopologyValue(out, element);
+    appendTopologyValue(out, deformable.fixedVertices.size());
+    for (uint32_t vertex : deformable.fixedVertices)
+      appendTopologyValue(out, vertex);
+    appendTopologyValue(out, deformable.pins.size());
+    for (const auto &pin : deformable.pins) {
+      appendTopologyValue(out, pin.vertex);
+      appendTopologyString(out, pin.bodyId);
+      appendTopologyVector(out, pin.localAnchor);
+    }
+    appendTopologyValue(out, deformable.controlPins.size());
+    for (const auto &pin : deformable.controlPins) {
+      appendTopologyValue(out, pin.controlPoint);
+      appendTopologyString(out, pin.bodyId);
+    }
   }
-  return stream.str();
+  const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+      snapshot.world.settings.get());
+  appendTopologyValue(out, settings != nullptr);
+  if (settings) {
+    appendTopologyValue(out, settings->getIntegrator());
+    appendTopologyValue(out, settings->getSolver());
+    appendTopologyValue(out, settings->getCone());
+    appendTopologyValue(out, settings->getImpedanceRatio());
+    appendTopologyValue(out, settings->getIterations());
+    appendTopologyValue(out, settings->getTolerance());
+    appendTopologyValue(out, settings->getTimestep());
+    appendTopologyValue(out, settings->getMemoryMegabytes());
+    appendTopologyValue(out, settings->getThreadCount());
+  }
+  return out;
 }
 
 struct GeomRecord {
@@ -503,6 +615,10 @@ struct PhMujocoWorld::Impl {
       mj_deleteData(data);
       data = nullptr;
     }
+    if (threadPool) {
+      mju_threadPoolDestroy(threadPool);
+      threadPool = nullptr;
+    }
     if (model) {
       mj_deleteModel(model);
       model = nullptr;
@@ -750,6 +866,10 @@ struct PhMujocoWorld::Impl {
     std::ostringstream xml;
     xml << "<mujoco model=\"" << cModelName << "\">\n";
     xml << "  <compiler angle=\"radian\" autolimits=\"true\"/>\n";
+    const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+        snapshot.world.settings.get());
+    if (settings && settings->getMemoryMegabytes() > 0)
+      xml << "  <size memory=\"" << settings->getMemoryMegabytes() << "M\"/>\n";
     // The timestep is overridden per-step (see step()). Ambient fluid needs the
     // implicit integrator to stay stable at interactive rates.
     xml << "  <option timestep=\"0.002\" gravity=\""
@@ -1422,6 +1542,12 @@ struct PhMujocoWorld::Impl {
       model = nullptr;
       return;
     }
+    const int workerThreads = threadCount(desc, *model);
+    if (workerThreads > 1) {
+      threadPool = mju_threadPoolCreate(static_cast<size_t>(workerThreads));
+      if (threadPool)
+        mju_bindThreadPool(data, threadPool);
+    }
 
     indexModel(snapshot);
     applyBodyDamping(snapshot);
@@ -1492,6 +1618,7 @@ struct PhMujocoWorld::Impl {
   PhPhysicsWorldDesc desc;
   mjModel *model = nullptr;
   mjData *data = nullptr;
+  mjThreadPool *threadPool = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;

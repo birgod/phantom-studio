@@ -44,4 +44,12 @@ public:
 
   double getTimestep() const;
   void setTimestep(double timestep);
+
+  // mjData arena size. 0 leaves MuJoCo's automatic size in effect.
+  int getMemoryMegabytes() const;
+  void setMemoryMegabytes(int memoryMegabytes);
+
+  // 0 selects an automatic count, 1 disables the internal pool.
+  int getThreadCount() const;
+  void setThreadCount(int threadCount);
 };

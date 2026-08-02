@@ -25,6 +25,8 @@ class PH_API PhNode3d : public PhSceneObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  const std::vector<PhComponent3d *> *
+  componentsOfExactType(std::type_index type) const;
 
 public:
   using ComponentType = PhComponent3d;
@@ -116,6 +118,9 @@ public:
 };
 
 template <typename T> T *PhNode3d::getComponent() const {
+  if (const auto *components = componentsOfExactType(typeid(T));
+      components && !components->empty())
+    return dynamic_cast<T *>(components->front());
   for (auto *component : getAllComponents()) {
     if (auto *derived = dynamic_cast<T *>(component)) {
       return derived;
@@ -126,6 +131,12 @@ template <typename T> T *PhNode3d::getComponent() const {
 
 template <typename T> std::vector<T *> PhNode3d::getComponents() const {
   std::vector<T *> result;
+  if (const auto *components = componentsOfExactType(typeid(T)); components) {
+    result.reserve(components->size());
+    for (auto *component : *components)
+      result.push_back(dynamic_cast<T *>(component));
+    return result;
+  }
   for (auto *component : getAllComponents()) {
     if (auto *derived = dynamic_cast<T *>(component)) {
       result.push_back(derived);

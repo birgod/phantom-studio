@@ -737,17 +737,11 @@ std::vector<PhObject *> PhScene3d::collectObjects() const {
 
 namespace {
 
-// The world a node simulates in: the nearest one at or above it, else the
-// scene default (the first world in the scene), so a single-world scene needs
-// no thought about where the world node sits.
-const PhPhysicsWorldComponent3d *
-worldForNode(const PhNode3d *node,
-             const PhPhysicsWorldComponent3d *sceneDefault) {
-  for (const PhNode3d *n = node; n; n = n->getParent())
-    for (auto *world : n->getComponents<PhPhysicsWorldComponent3d>())
-      if (world && world->isEnabled())
-        return world;
-  return sceneDefault;
+const PhPhysicsWorldComponent3d *worldOnNode(const PhNode3d *node) {
+  for (auto *world : node->getComponents<PhPhysicsWorldComponent3d>())
+    if (world && world->isEnabled())
+      return world;
+  return nullptr;
 }
 
 } // namespace
@@ -784,19 +778,28 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   // the node. A collider carries this owner and states its transform in the
   // body's frame, so a collider on a child (e.g. a geom node under a body)
   // follows edits to its own node instead of being pinned to the body.
-  std::function<void(PhNode3d *, PhRigidBodyComponent3d *, PhNode3d *)> walk =
-      [&](PhNode3d *node, PhRigidBodyComponent3d *inheritedBody,
-          PhNode3d *inheritedBodyNode) {
-        if (!node || !node->isActiveInHierarchy())
+  std::function<void(PhNode3d *, PhRigidBodyComponent3d *, PhNode3d *,
+                     const PhPhysicsWorldComponent3d *)>
+      walk = [&](PhNode3d *node, PhRigidBodyComponent3d *inheritedBody,
+                 PhNode3d *inheritedBodyNode,
+                 const PhPhysicsWorldComponent3d *inheritedWorld) {
+        // The recursive walk has already established that every ancestor is
+        // active, so checking the local bit avoids walking the parent chain for
+        // every node in large replicated scenes.
+        if (!node || !node->isActive())
           return;
         if (node->hasFlag(PhNodeFlag::EditorOnly))
           return;
+        const PhPhysicsWorldComponent3d *nodeWorld = worldOnNode(node);
+        if (!nodeWorld)
+          nodeWorld = inheritedWorld;
         // Another world owns this node; its own snapshot picks it up.
         // Descendants may still belong here, so the walk continues with the
         // same inherited body.
-        if (worldForNode(node, sceneDefault) != world) {
-          for (auto *child : node->getChildren())
-            walk(child, inheritedBody, inheritedBodyNode);
+        if (nodeWorld != world) {
+          for (size_t child = 0; child < node->getChildCount(); ++child)
+            walk(node->getChild(child), inheritedBody, inheritedBodyNode,
+                 nodeWorld);
           return;
         }
 
@@ -1035,12 +1038,14 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             snapshot.deformables.push_back(std::move(desc));
         }
 
-        for (auto *child : node->getChildren())
-          walk(child, owningBody, owningBodyNode);
+        for (size_t child = 0; child < node->getChildCount(); ++child)
+          walk(node->getChild(child), owningBody, owningBodyNode, nodeWorld);
       };
 
-  for (auto *child : getRootNode()->getChildren())
-    walk(child, nullptr, nullptr);
+  if (!getRootNode()->isActive())
+    return snapshot;
+  for (size_t child = 0; child < getRootNode()->getChildCount(); ++child)
+    walk(getRootNode()->getChild(child), nullptr, nullptr, sceneDefault);
   return snapshot;
 }
 

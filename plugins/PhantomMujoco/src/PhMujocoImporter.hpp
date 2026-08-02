@@ -8,7 +8,8 @@ class PhNode3d;
 struct PhDropPayload;
 
 // The visual resources of an MJCF model, published like any other imported
-// model: one mesh + material per renderable geom or flex, under stable ids.
+// model: repeated geoms share mesh/material resources while their stable local
+// ids remain valid lookup aliases; flex visuals remain independently mutable.
 // Going through a container is what lets a saved scene reference this geometry
 // by id and get it back on load -- the MJCF file stays the source of truth and
 // is re-read when the asset is opened, so nothing is duplicated into the scene

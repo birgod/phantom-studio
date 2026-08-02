@@ -244,8 +244,7 @@ std::string PhNode3d::componentConflict(const std::string &typeName) const {
 }
 
 std::string PhNode3d::componentConflict(const PhComponent3d &component) const {
-  return phComponentConflictOn(*this,
-                               component.getTypeInfo());
+  return phComponentConflictOn(*this, component.getTypeInfo());
 }
 
 void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
@@ -436,6 +435,12 @@ PhNode3d::getComponentShared(size_t index) const {
 }
 
 size_t PhNode3d::getComponentCount() const { return _impl->components.size(); }
+
+const std::vector<PhComponent3d *> *
+PhNode3d::componentsOfExactType(std::type_index type) const {
+  const auto it = _impl->componentsByType.find(type);
+  return it == _impl->componentsByType.end() ? nullptr : &it->second;
+}
 
 PhComponent3d *PhNode3d::findComponent(const std::string &typeName) const {
   for (const auto &component : _impl->components) {

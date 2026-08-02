@@ -9,11 +9,17 @@
 #include "PhTextureResource.hpp"
 #include <cctype>
 #include <cstring>
+#include <unordered_map>
 
 struct PhSceneContainer3dResource::Impl {
   std::vector<MeshEntry> meshes;
   std::vector<MaterialEntry> materials;
   std::vector<TextureEntry> textures;
+  std::unordered_map<std::string, std::shared_ptr<PhMesh3dResource>> meshById;
+  std::unordered_map<std::string, std::shared_ptr<PhPbrMaterial3dResource>>
+      materialById;
+  std::unordered_map<std::string, std::shared_ptr<PhTextureResource>>
+      textureById;
   std::vector<CameraEntry> cameras;
   std::vector<LightEntry> lights;
   std::vector<Primitive> primitives;
@@ -34,6 +40,7 @@ bool PhSceneContainer3dResource::addMesh(
     return false;
   }
   _impl->meshes.push_back({id, name, mesh});
+  _impl->meshById[id] = mesh;
   addResource("mesh:" + id, name, "Mesh3dResource", mesh);
   return true;
 }
@@ -45,6 +52,7 @@ bool PhSceneContainer3dResource::addMaterial(
     return false;
   }
   _impl->materials.push_back({id, name, material});
+  _impl->materialById[id] = material;
   addResource("mat:" + id, name, "PbrMaterial3dResource", material);
   return true;
 }
@@ -56,6 +64,7 @@ bool PhSceneContainer3dResource::addTexture(
     return false;
   }
   _impl->textures.push_back({id, name, texture});
+  _impl->textureById[id] = texture;
   addResource("tex:" + id, name, "TextureResource", texture);
   return true;
 }
@@ -151,32 +160,42 @@ void PhSceneContainer3dResource::prepareGpuResources() {
 
 std::shared_ptr<PhMesh3dResource>
 PhSceneContainer3dResource::getMesh(const std::string &id) const {
-  for (const auto &entry : _impl->meshes) {
-    if (entry.id == id) {
-      return entry.mesh;
-    }
-  }
-  return nullptr;
+  const auto it = _impl->meshById.find(id);
+  return it == _impl->meshById.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<PhPbrMaterial3dResource>
 PhSceneContainer3dResource::getMaterial(const std::string &id) const {
-  for (const auto &entry : _impl->materials) {
-    if (entry.id == id) {
-      return entry.material;
-    }
-  }
-  return nullptr;
+  const auto it = _impl->materialById.find(id);
+  return it == _impl->materialById.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<PhTextureResource>
 PhSceneContainer3dResource::getTexture(const std::string &id) const {
-  for (const auto &entry : _impl->textures) {
-    if (entry.id == id) {
-      return entry.texture;
-    }
-  }
-  return nullptr;
+  const auto it = _impl->textureById.find(id);
+  return it == _impl->textureById.end() ? nullptr : it->second;
+}
+
+bool PhSceneContainer3dResource::addMeshAlias(const std::string &alias,
+                                              const std::string &meshId) {
+  if (alias.empty() || _impl->meshById.contains(alias))
+    return false;
+  const auto mesh = _impl->meshById.find(meshId);
+  if (mesh == _impl->meshById.end())
+    return false;
+  _impl->meshById.emplace(alias, mesh->second);
+  return true;
+}
+
+bool PhSceneContainer3dResource::addMaterialAlias(
+    const std::string &alias, const std::string &materialId) {
+  if (alias.empty() || _impl->materialById.contains(alias))
+    return false;
+  const auto material = _impl->materialById.find(materialId);
+  if (material == _impl->materialById.end())
+    return false;
+  _impl->materialById.emplace(alias, material->second);
+  return true;
 }
 
 const PhSceneContainer3dResource::Primitive *
@@ -270,6 +289,9 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->meshes.clear();
   _impl->materials.clear();
   _impl->textures.clear();
+  _impl->meshById.clear();
+  _impl->materialById.clear();
+  _impl->textureById.clear();
   _impl->cameras.clear();
   _impl->lights.clear();
   _impl->primitives.clear();

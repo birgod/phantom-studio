@@ -40,6 +40,7 @@
 #include <mujoco/mujoco.h>
 #include <pugixml.hpp>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -337,6 +338,64 @@ bool looksLikeMjcf(const std::string &path) {
   file.read(head.data(), static_cast<std::streamsize>(head.size()));
   head.resize(static_cast<size_t>(file.gcount()));
   return head.find("<mujoco") != std::string::npos;
+}
+
+int geomAlbedoTexId(const mjModel *model, int geomIndex);
+
+template <typename T> void appendKeyValue(std::string &key, const T &value) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  key.append(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+std::string geomShapeKey(const mjModel *model, int geomIndex) {
+  std::string key;
+  const int type = model->geom_type[geomIndex];
+  appendKeyValue(key, type);
+  if (type == mjGEOM_MESH) {
+    appendKeyValue(key, model->geom_dataid[geomIndex]);
+  } else {
+    for (int axis = 0; axis < 3; ++axis)
+      appendKeyValue(key, model->geom_size[3 * geomIndex + axis]);
+  }
+  return key;
+}
+
+std::string geomVisualMeshKey(const mjModel *model, int geomIndex) {
+  std::string key = geomShapeKey(model, geomIndex);
+  if (model->geom_type[geomIndex] == mjGEOM_MESH)
+    appendKeyValue(key, geomAlbedoTexId(model, geomIndex));
+  return key;
+}
+
+std::string geomVisualMaterialKey(const mjModel *model, int geomIndex) {
+  std::string key;
+  const int material = model->geom_matid[geomIndex];
+  appendKeyValue(key, material);
+  const bool usesMesh = model->geom_type[geomIndex] == mjGEOM_MESH;
+  appendKeyValue(key, usesMesh);
+  appendKeyValue(key, geomAlbedoTexId(model, geomIndex));
+  if (material < 0) {
+    for (int channel = 0; channel < 4; ++channel)
+      appendKeyValue(key, model->geom_rgba[4 * geomIndex + channel]);
+  } else if (model->geom_type[geomIndex] == mjGEOM_PLANE &&
+             model->mat_texuniform[material]) {
+    appendKeyValue(key, model->geom_size[3 * geomIndex]);
+    appendKeyValue(key, model->geom_size[3 * geomIndex + 1]);
+  }
+  return key;
+}
+
+std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
+  std::string key;
+  appendKeyValue(key, model->geom_condim[geomIndex]);
+  appendKeyValue(key, model->geom_gap[geomIndex]);
+  for (int value = 0; value < 3; ++value)
+    appendKeyValue(key, model->geom_friction[3 * geomIndex + value]);
+  for (int value = 0; value < mjNREF; ++value)
+    appendKeyValue(key, model->geom_solref[mjNREF * geomIndex + value]);
+  for (int value = 0; value < mjNIMP; ++value)
+    appendKeyValue(key, model->geom_solimp[mjNIMP * geomIndex + value]);
+  return key;
 }
 
 // Set a node's local pose in place. Never assign a whole PhTransform to a node
@@ -963,27 +1022,60 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     texByMjId.emplace(texId, texture);
     return texture;
   };
+  struct SharedMesh {
+    std::string id;
+    std::shared_ptr<PhMesh3dResource> resource;
+  };
+  struct SharedMaterial {
+    std::string id;
+    std::shared_ptr<PhPbrMaterial3dResource> resource;
+  };
+  std::unordered_map<std::string, SharedMesh> meshBySignature;
+  std::unordered_map<std::string, SharedMaterial> materialBySignature;
   for (int g = 0; g < model->ngeom; ++g) {
     if (!isRenderableGeom(model, g))
       continue; // collision-only geom: no visual resources
     const int geomType = model->geom_type[g];
     const bool isMesh = geomType == mjGEOM_MESH;
     const int textureId = geomAlbedoTexId(model, g);
-    auto mesh =
-        isMesh ? buildMeshFromModel(model, model->geom_dataid[g], textureId)
-               : makeVisualMesh(geomType, model->geom_size + 3 * g);
-    if (!mesh)
-      continue;
-
     const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
     const std::string name =
         geomName ? geomName : ("geom_" + std::to_string(g));
-    addMesh(meshId(g), name, std::move(mesh));
+    const std::string meshSignature = geomVisualMeshKey(model, g);
+    auto meshIt = meshBySignature.find(meshSignature);
+    std::shared_ptr<PhMesh3dResource> mesh =
+        meshIt == meshBySignature.end() ? nullptr : meshIt->second.resource;
+    if (!mesh) {
+      mesh = isMesh
+                 ? buildMeshFromModel(model, model->geom_dataid[g], textureId)
+                 : makeVisualMesh(geomType, model->geom_size + 3 * g);
+      if (mesh) {
+        const std::string id = meshId(g);
+        addMesh(id, name, mesh);
+        meshBySignature.emplace(meshSignature, SharedMesh{id, mesh});
+      }
+    } else {
+      addMeshAlias(meshId(g), meshIt->second.id);
+    }
+    if (!mesh)
+      continue;
 
-    auto material = makeGeomMaterial(model, g);
-    if (auto texture = textureById(geomAlbedoTexId(model, g)))
-      material->setAlbedoMap(std::move(texture));
-    addMaterial(materialId(g), name, std::move(material));
+    const std::string materialSignature = geomVisualMaterialKey(model, g);
+    auto materialIt = materialBySignature.find(materialSignature);
+    std::shared_ptr<PhPbrMaterial3dResource> material =
+        materialIt == materialBySignature.end() ? nullptr
+                                                : materialIt->second.resource;
+    if (!material) {
+      material = makeGeomMaterial(model, g);
+      if (auto texture = textureById(geomAlbedoTexId(model, g)))
+        material->setAlbedoMap(std::move(texture));
+      const std::string id = materialId(g);
+      addMaterial(id, name, material);
+      materialBySignature.emplace(materialSignature,
+                                  SharedMaterial{id, material});
+    } else {
+      addMaterialAlias(materialId(g), materialIt->second.id);
+    }
   }
   for (int f = 0; f < model->nflex; ++f) {
     auto mesh = flexMeshes[static_cast<size_t>(f)];
@@ -1110,6 +1202,10 @@ PhNode3d *importMujocoScene(const std::string &path,
   worldSettings->setIterations(model->opt.iterations);
   worldSettings->setTolerance(model->opt.tolerance);
   worldSettings->setTimestep(model->opt.timestep);
+  constexpr size_t bytesPerMegabyte = 1024 * 1024;
+  worldSettings->setMemoryMegabytes(static_cast<int>(
+      (static_cast<size_t>(model->narena) + bytesPerMegabyte - 1) /
+      bytesPerMegabyte));
   world->setSettings(
       PhSharedRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
   root->addComponent(std::move(world));
@@ -1497,6 +1593,10 @@ PhNode3d *importMujocoScene(const std::string &path,
         std::move(actuator));
   }
 
+  std::unordered_map<std::string, std::shared_ptr<PhCollisionShapeResource>>
+      collisionShapeBySignature;
+  std::unordered_map<std::string, std::shared_ptr<PhPhysicsMaterialResource>>
+      physicsMaterialBySignature;
   for (int g = 0; g < model->ngeom; ++g) {
     const int bodyId = model->geom_bodyid[g];
     PhNode3d *bodyNode = bodyNodes[static_cast<size_t>(bodyId)];
@@ -1520,66 +1620,85 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     // The visual mesh doubles as the collision geometry; fall back to the
     // bounding box when there is none to hand.
-    std::shared_ptr<PhCollisionShapeResource> shape;
-    if (isMesh) {
-      auto collisionMesh =
-          visuals
-              ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
-              : buildMeshFromModel(model, meshId, geomAlbedoTexId(model, g));
-      shape = makeMeshShape(model, meshId, std::move(collisionMesh));
-      if (!shape)
-        shape = makeMeshAabbBox(model, meshId);
-    } else {
-      shape = makeCollisionShape(geomType, size);
-    }
     const bool participatesInContacts =
         model->geom_contype[g] != 0 || model->geom_conaffinity[g] != 0;
-    if (shape && participatesInContacts) {
-      shape->setId("mjshape_" + std::to_string(g));
+    if (participatesInContacts) {
+      const std::string shapeSignature = geomShapeKey(model, g);
+      auto shapeIt = collisionShapeBySignature.find(shapeSignature);
+      std::shared_ptr<PhCollisionShapeResource> shape =
+          shapeIt == collisionShapeBySignature.end() ? nullptr
+                                                     : shapeIt->second;
+      if (!shape) {
+        if (isMesh) {
+          auto collisionMesh =
+              visuals ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
+                      : buildMeshFromModel(model, meshId,
+                                           geomAlbedoTexId(model, g));
+          shape = makeMeshShape(model, meshId, std::move(collisionMesh));
+          if (!shape)
+            shape = makeMeshAabbBox(model, meshId);
+        } else {
+          shape = makeCollisionShape(geomType, size);
+        }
+        if (shape) {
+          shape->setId("mjshape_shared_" +
+                       std::to_string(collisionShapeBySignature.size()));
+          collisionShapeBySignature.emplace(shapeSignature, shape);
+        }
+      }
+      if (!shape)
+        continue;
       auto collider = std::make_shared<PhColliderComponent3d>();
       collider->setId("mjcol_" + std::to_string(g));
-      collider->setShape(
-          PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
+      collider->setShape(PhSharedRef<PhCollisionShapeResource>(shape));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       collider->setLayer(static_cast<uint32_t>(model->geom_contype[g]));
       collider->setMask(static_cast<uint32_t>(model->geom_conaffinity[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
       // balloons).
-      auto material = std::make_shared<PhPhysicsMaterialResource>();
-      material->setId("mjphysmat_" + std::to_string(g));
-      const int contactDimensions = model->geom_condim[g];
-      material->setFriction(
-          contactDimensions >= 3
-              ? static_cast<float>(model->geom_friction[3 * g])
-              : 0.0f);
-      material->setTorsionalFriction(
-          static_cast<float>(model->geom_friction[3 * g + 1]));
-      material->setRollingFriction(
-          static_cast<float>(model->geom_friction[3 * g + 2]));
-      // Contact softness is MuJoCo's own vocabulary, so it travels as backend
-      // settings on the material rather than as engine-level fields.
-      auto contact = std::make_shared<PhMujocoContactSettingsResource>();
-      contact->setTimeConstant(
-          static_cast<float>(model->geom_solref[mjNREF * g]));
-      contact->setDampingRatio(
-          static_cast<float>(model->geom_solref[mjNREF * g + 1]));
-      contact->setMinImpedance(
-          static_cast<float>(model->geom_solimp[mjNIMP * g]));
-      contact->setMaxImpedance(
-          static_cast<float>(model->geom_solimp[mjNIMP * g + 1]));
-      contact->setImpedanceWidth(
-          static_cast<float>(model->geom_solimp[mjNIMP * g + 2]));
-      contact->setImpedanceMidpoint(
-          static_cast<float>(model->geom_solimp[mjNIMP * g + 3]));
-      contact->setImpedancePower(
-          static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
-      contact->setContactDimensions(contactDimensions);
-      contact->setContactGap(static_cast<float>(model->geom_gap[g]));
-      material->setSettings(
-          PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
-      collider->setMaterial(
-          PhSharedRef<PhPhysicsMaterialResource>(std::move(material)));
+      const std::string materialSignature = geomPhysicsMaterialKey(model, g);
+      auto materialIt = physicsMaterialBySignature.find(materialSignature);
+      std::shared_ptr<PhPhysicsMaterialResource> material =
+          materialIt == physicsMaterialBySignature.end() ? nullptr
+                                                         : materialIt->second;
+      if (!material) {
+        material = std::make_shared<PhPhysicsMaterialResource>();
+        material->setId("mjphysmat_shared_" +
+                        std::to_string(physicsMaterialBySignature.size()));
+        const int contactDimensions = model->geom_condim[g];
+        material->setFriction(
+            contactDimensions >= 3
+                ? static_cast<float>(model->geom_friction[3 * g])
+                : 0.0f);
+        material->setTorsionalFriction(
+            static_cast<float>(model->geom_friction[3 * g + 1]));
+        material->setRollingFriction(
+            static_cast<float>(model->geom_friction[3 * g + 2]));
+        // Contact softness is MuJoCo's own vocabulary, so it travels as
+        // backend settings on the material rather than as engine-level fields.
+        auto contact = std::make_shared<PhMujocoContactSettingsResource>();
+        contact->setTimeConstant(
+            static_cast<float>(model->geom_solref[mjNREF * g]));
+        contact->setDampingRatio(
+            static_cast<float>(model->geom_solref[mjNREF * g + 1]));
+        contact->setMinImpedance(
+            static_cast<float>(model->geom_solimp[mjNIMP * g]));
+        contact->setMaxImpedance(
+            static_cast<float>(model->geom_solimp[mjNIMP * g + 1]));
+        contact->setImpedanceWidth(
+            static_cast<float>(model->geom_solimp[mjNIMP * g + 2]));
+        contact->setImpedanceMidpoint(
+            static_cast<float>(model->geom_solimp[mjNIMP * g + 3]));
+        contact->setImpedancePower(
+            static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
+        contact->setContactDimensions(contactDimensions);
+        contact->setContactGap(static_cast<float>(model->geom_gap[g]));
+        material->setSettings(
+            PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
+        physicsMaterialBySignature.emplace(materialSignature, material);
+      }
+      collider->setMaterial(PhSharedRef<PhPhysicsMaterialResource>(material));
       geomNode->addComponent(std::move(collider));
     }
 
