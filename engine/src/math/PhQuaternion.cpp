@@ -6,7 +6,10 @@ PH_REGISTRATION {
       .module("Math")
       .constructor<>()
       .constructor<float, float, float, float>()
-      .params({"x", "y", "z", "w"})
+      // The order the constructor takes them in, which is Eigen's: the real
+      // part first. Naming them x, y, z, w read as the order everything else
+      // uses and quietly built a different rotation.
+      .params({"w", "x", "y", "z"})
       .property(
           "w", [](const PhQuaternionf &q) { return q.w(); },
           [](PhQuaternionf &q, float val) { q.w() = val; })

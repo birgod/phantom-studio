@@ -310,3 +310,75 @@ TEST(ReflectionCoverage, TypeNamesAreDemangled) {
   EXPECT_TRUE(mangled.empty())
       << "Types registered under a mangled or empty name:\n  " << join(mangled);
 }
+
+// A constructor's parameter names have to describe what that constructor
+// actually does with them.
+//
+// Nothing checks this at compile time: `.params({...})` is a list of strings
+// beside a template argument list, and getting the order wrong is invisible
+// from C++. It is not invisible from a script, where the names are the whole
+// interface -- a stub says `__init__(self, x, y, z, w)` and an author who
+// believes it builds a different value than the one they asked for. That is how
+// Quaternionf(0, 0, 0, 1) came back as (0, 0, 1, 0).
+//
+// So: for every type whose constructor names parameters that are also its
+// properties, build one with a distinct number per parameter and read them
+// back. The names are true only if each one lands where it says it does.
+TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
+  std::vector<std::string> lying;
+
+  for (PhTypeInfo *type : sortedTypes()) {
+    for (const PhConstructorInfo &constructor : type->getConstructors()) {
+      const auto &parameters = constructor.getParameters();
+      if (parameters.empty())
+        continue;
+
+      // Only the constructors this can be asked of: every parameter named
+      // after a property that takes a number.
+      std::vector<std::string> names;
+      bool checkable = true;
+      for (const PhParameterInfo &parameter : parameters) {
+        const PhPropertyInfo *property =
+            parameter.getName().empty()
+                ? nullptr
+                : type->getProperty(parameter.getName());
+        PhTypeInfo *held = property ? property->getType() : nullptr;
+        if (!property || property->isReadOnly() ||
+            (held != PhTypeRegistry::getType<float>() &&
+             held != PhTypeRegistry::getType<double>() &&
+             held != PhTypeRegistry::getType<int32_t>() &&
+             held != PhTypeRegistry::getType<int64_t>())) {
+          checkable = false;
+          break;
+        }
+        names.push_back(parameter.getName());
+      }
+      if (!checkable)
+        continue;
+
+      // Distinct, small and exactly representable: 1, 2, 3, ... so a swapped
+      // pair cannot look like a rounding difference.
+      std::vector<PhVariant> arguments;
+      for (size_t i = 0; i < names.size(); ++i)
+        arguments.push_back(PhVariant(static_cast<float>(i + 1)));
+
+      const PhVariant built = type->create(arguments);
+      void *object = built.getObjectRef().get();
+      if (!object)
+        continue; // no such overload after conversion; not this test's business
+
+      for (size_t i = 0; i < names.size(); ++i) {
+        const double actual =
+            type->getPropertyValue(object, names[i]).toDouble();
+        if (actual != static_cast<double>(i + 1))
+          lying.push_back(std::format("{}({}): '{}' got {} instead of {}",
+                                      type->getName(), join(names), names[i],
+                                      actual, i + 1));
+      }
+    }
+  }
+
+  EXPECT_TRUE(lying.empty())
+      << "Constructor parameters that do not land where they are named:\n  "
+      << join(lying);
+}
