@@ -100,17 +100,20 @@ bool PhCSharpProject::writeProjectFile() {
   // declared it, which is how a class reaches the right script asset.
   project += "    <DebugType>portable</DebugType>\n";
   project += "  </PropertyGroup>\n";
-  // Always in scope, so a script names only the module it extends.
+  // The root namespace only, and always: [Export] lives there, and it belongs
+  // to no module -- it is part of how a script declares itself rather than
+  // something the engine reflects. C# does not bring a parent namespace in with
+  // a child one, so `using PhEngine.Scene3d;` would leave every file needing a
+  // second line for it. The generated project is ours to set, which is the
+  // right place to spend that once.
   //
-  // C# does not bring a parent namespace in with a child one: `using
-  // PhEngine.Scene3d;` gives PhComponent3d and nothing else, so [Export] --
-  // which
-  // belongs to no module, being part of how a script declares itself -- would
-  // need a second using line in every file. The generated project is ours to
-  // set, which is the right place to spend that once.
+  // PhEngine.Core is *not* here. It is a module like Math or Scene3d, and a
+  // script that wants PhObject says where it comes from -- the same line it
+  // writes for a Vector3f. Made global it would be the one module a script gets
+  // without asking, and the `using PhEngine.Core;` a person writes would be
+  // reported as unnecessary.
   project += "  <ItemGroup>\n";
   project += "    <Using Include=\"PhEngine\" />\n";
-  project += "    <Using Include=\"PhEngine.Core\" />\n";
   project += "  </ItemGroup>\n";
   project += "  <ItemGroup>\n";
   project += "    <Compile Include=\"" + assets + "/**/*.cs\" />\n";

@@ -690,6 +690,23 @@ public class Qualified : PhComponent3d
   EXPECT_EQ(result.classes.front().name, "Qualified");
   EXPECT_EQ(result.classes.front().baseTypeName, "Component3d");
 
+  // ...and Core is one of those modules rather than a floor everything stands
+  // on. Only [Export] is global, belonging to no module. Take the line away and
+  // PhObject goes with it -- otherwise the `using PhEngine.Core;` above is
+  // decoration, and an editor says so by greying it out.
+  const std::string line = "using PhEngine.Core;\n";
+  std::string without = code;
+  without.erase(without.find(line), line.size());
+  writeScript(file, without);
+  source.code = without;
+  const PhScriptModuleResult missing = domain->loadModule(source);
+  EXPECT_FALSE(missing.success)
+      << "PhObject resolved without naming the module it is in";
+  // For that reason and not another: a compile can fail for anything, and a
+  // test that only asks whether it failed would pass on the wrong error.
+  EXPECT_NE(missing.diagnostic.find("PhObject"), std::string::npos)
+      << missing.diagnostic;
+
   fs::remove(file);
   domain->unloadModule("scripts/Qualified");
 }
