@@ -1,0 +1,251 @@
+#include "PhPropertyEdits.hpp"
+
+#include <PhColor.hpp>
+#include <PhContainerInfo.hpp>
+#include <PhObject.hpp>
+#include <PhPropertyInfo.hpp>
+#include <PhResource.hpp>
+#include <PhScriptType.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <PhVector.hpp>
+
+// Build a default element for a freshly-appended list slot. References append
+// an empty slot (null of the element type); scalars append a zero/identity
+// value.
+PhVariant phDefaultElementVariant(const QString &kind,
+                                  const std::type_info *elemTi) {
+  if (kind == "bool")
+    return PhVariant(false);
+  if (kind == "int")
+    return PhVariant(static_cast<int64_t>(0));
+  if (kind == "float")
+    return PhVariant(0.0f);
+  if (kind == "string")
+    return PhVariant(std::string());
+  if (kind == "Color")
+    return PhVariant(std::make_shared<PhColor>(1.0f, 1.0f, 1.0f, 1.0f));
+  if (kind == "Vector2f")
+    return PhVariant(std::make_shared<PhVector2f>());
+  if (kind == "Vector3f")
+    return PhVariant(std::make_shared<PhVector3f>());
+  if (kind == "Vector4f")
+    return PhVariant(std::make_shared<PhVector4f>());
+  if (kind == "Vector2i")
+    return PhVariant(std::make_shared<PhVector2i>());
+  if (kind == "Vector3i")
+    return PhVariant(std::make_shared<PhVector3i>());
+  if (kind == "Vector4i")
+    return PhVariant(std::make_shared<PhVector4i>());
+  // Reference / unknown element: an empty (null) slot of the element type.
+  return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
+                                  elemTi ? elemTi : &typeid(PhResource));
+}
+
+// The same answer from a reflected type name, for a container that does not
+// carry its element type in C++.
+QString phElementKindByName(const PhVariant &name) {
+  if (!name.isString())
+    return {};
+  const std::string &spelled = name.toString();
+  if (spelled == "bool")
+    return "bool";
+  if (spelled == "int")
+    return "int";
+  if (spelled == "double" || spelled == "float")
+    return "float";
+  if (spelled == "string")
+    return "string";
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(spelled);
+  return type ? phScalarElementKind(&type->getTypeInfo()) : QString();
+}
+
+QString phScalarElementKind(const std::type_info *t) {
+  if (!t)
+    return {};
+  if (*t == typeid(bool))
+    return "bool";
+  if (*t == typeid(float) || *t == typeid(double))
+    return "float";
+  if (*t == typeid(int8_t) || *t == typeid(int16_t) || *t == typeid(int32_t) ||
+      *t == typeid(int64_t) || *t == typeid(uint8_t) ||
+      *t == typeid(uint16_t) || *t == typeid(uint32_t) ||
+      *t == typeid(uint64_t))
+    return "int";
+  if (*t == typeid(std::string))
+    return "string";
+  if (*t == typeid(PhColor))
+    return "Color";
+  if (*t == typeid(PhVector2f))
+    return "Vector2f";
+  if (*t == typeid(PhVector3f))
+    return "Vector3f";
+  if (*t == typeid(PhVector4f))
+    return "Vector4f";
+  if (*t == typeid(PhVector2i))
+    return "Vector2i";
+  if (*t == typeid(PhVector3i))
+    return "Vector3i";
+  if (*t == typeid(PhVector4i))
+    return "Vector4i";
+  return {};
+}
+
+// Whether a list property holds object ids rather than resources. Both are
+// marked with refElement -- the row is a picker either way -- and which picker
+// it is follows from what the element type turns out to be.
+bool phIsObjectRefElement(const PhPropertyInfo *prop) {
+  if (!prop || !prop->hasMetadata("refElement"))
+    return false;
+  return phIsScriptReferenceType(PhTypeRegistry::getTypeByName(
+      prop->getMetadata("refElement").toString()));
+}
+
+// A container's entries in the order the panel draws them. A list numbers its
+// rows, so the index is the whole address; a map names them, and the key is.
+// std::map keeps its keys sorted, so a row does not move under the user
+// between one snapshot and the next.
+std::vector<PhVariant> phContainerKeys(PhContainerInfo *ci, void *ptr) {
+  return ci->getType() == PhContainerType::Associative
+             ? ci->getKeys(ptr)
+             : std::vector<PhVariant>();
+}
+
+// The element at a row, whichever kind of container it is.
+PhVariant phContainerElementAt(PhContainerInfo *ci, void *ptr, size_t row,
+                               const std::vector<PhVariant> &keys) {
+  if (ci->getType() != PhContainerType::Associative)
+    return ci->getAt(ptr, row);
+  return row < keys.size() ? ci->getValue(ptr, keys[row]) : PhVariant();
+}
+
+// Resolve a writable sequential-container property to its live (copied) element
+// store. Shared by the resize/value-edit helpers below.
+PhContainerInfo *phResolveListProperty(PhObject *comp,
+                                       const std::string &propName,
+                                       PhVariant &cur, void *&ptr) {
+  if (!comp)
+    return nullptr;
+  auto *typeInfo = comp->getTypeInfo();
+  if (!typeInfo)
+    return nullptr;
+  auto *prop = typeInfo->getProperty(propName);
+  if (!prop || prop->isReadOnly())
+    return nullptr;
+  cur = prop->getValue(comp);
+  ptr = cur.isRawRef()      ? cur.getRawPtr()
+        : cur.isObjectRef() ? cur.getObjectRef().get()
+                            : nullptr;
+  auto *subType = ptr ? PhTypeRegistry::getType(&cur.getTypeInfo()) : nullptr;
+  if (!subType || !subType->isContainer())
+    return nullptr;
+  auto *ci = subType->getContainerInfo();
+  if (ci->getType() == PhContainerType::Set)
+    return nullptr;
+  return ci;
+}
+
+bool phSetContainerElementAt(PhContainerInfo *ci, void *ptr, int row,
+                             const PhVariant &value) {
+  if (row < 0 || row >= static_cast<int>(ci->getSize(ptr)))
+    return false;
+  if (ci->getType() != PhContainerType::Associative) {
+    ci->setAt(ptr, static_cast<size_t>(row), value);
+    return true;
+  }
+  const std::vector<PhVariant> keys = ci->getKeys(ptr);
+  ci->setValue(ptr, keys[static_cast<size_t>(row)], value);
+  return true;
+}
+
+// A key no entry is under yet. Adding to a map has to invent one -- there is
+// no position to append to -- and it must not land on an entry already there.
+PhVariant phFreshMapKey(PhContainerInfo *ci, void *ptr) {
+  for (int suffix = 1;; ++suffix) {
+    const std::string candidate =
+        suffix == 1 ? "key" : "key" + std::to_string(suffix);
+    if (!ci->hasKey(ptr, PhVariant(candidate)))
+      return PhVariant(candidate);
+  }
+}
+
+std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
+                                                        std::string propName,
+                                                        bool append,
+                                                        int eraseIndex) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  if (!ci)
+    return std::nullopt;
+  const bool keyed = ci->getType() == PhContainerType::Associative;
+  if (append) {
+    auto *typeInfo = comp->getTypeInfo();
+    auto *prop = typeInfo->getProperty(propName);
+    // The same three answers the row itself is drawn from, in the same order:
+    // a new element has to be the kind the rows already are, or the list grows
+    // a slot nothing can edit.
+    const QString kind =
+        prop && prop->hasMetadata("refElement") ? QString("ref")
+        : prop && prop->hasMetadata("elementType")
+            ? phElementKindByName(prop->getMetadata("elementType"))
+            : phScalarElementKind(ci->getElementTypeId());
+    const PhVariant fresh =
+        phIsObjectRefElement(prop)
+            ? PhVariant(std::string())
+            : phDefaultElementVariant(kind, ci->getElementTypeId());
+    // A map has no end to append to, so a new row has to be given a name --
+    // and pushBack is not even wired up on one, which is why this looked like
+    // the button did nothing at all.
+    if (keyed)
+      ci->setValue(ptr, phFreshMapKey(ci, ptr), fresh);
+    else
+      ci->pushBack(ptr, fresh);
+  } else {
+    if (eraseIndex < 0 || eraseIndex >= static_cast<int>(ci->getSize(ptr)))
+      return std::nullopt;
+    if (keyed)
+      ci->eraseKey(ptr, ci->getKeys(ptr)[static_cast<size_t>(eraseIndex)]);
+    else
+      ci->eraseAt(ptr, static_cast<size_t>(eraseIndex));
+  }
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeListStringElementEdit(PhObject *comp, std::string propName, int index,
+                            const std::string &id) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  if (!ci || !phSetContainerElementAt(ci, ptr, index, PhVariant(id)))
+    return std::nullopt;
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}
+
+std::optional<PhScenePropertyEdit> phMakeMapKeyEdit(PhObject *comp,
+                                                    std::string propName,
+                                                    int index,
+                                                    const std::string &key) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  if (!ci || ci->getType() != PhContainerType::Associative)
+    return std::nullopt;
+  const std::vector<PhVariant> keys = ci->getKeys(ptr);
+  if (index < 0 || index >= static_cast<int>(keys.size()) || key.empty())
+    return std::nullopt;
+  const PhVariant &old = keys[static_cast<size_t>(index)];
+  if (old.toString() == key)
+    return std::nullopt;
+  // A name already taken would swallow the entry that has it.
+  if (ci->hasKey(ptr, PhVariant(key)))
+    return std::nullopt;
+  const PhVariant value = ci->getValue(ptr, old);
+  ci->eraseKey(ptr, old);
+  ci->setValue(ptr, PhVariant(key), value);
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}

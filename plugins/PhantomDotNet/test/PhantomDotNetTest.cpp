@@ -1287,3 +1287,84 @@ public class Gathered : PhComponent3d
             "Second");
   component->stop();
 }
+
+// A dictionary, which crosses as a list does -- key, value, key, value in one
+// block -- so everything that walks or frees a list walks or frees a map.
+//
+// Keys travel as text: the engine's map is keyed by string, and what the keys
+// mean is the script's business. Values are whatever the member holds,
+// references included, which is the shape the panel draws a row for.
+TEST_F(PhantomDotNetTest, ExportedDictionariesCrossInBothDirections) {
+  const char *code = R"(using System.Collections.Generic;
+using PhEngine;
+using PhEngine.Core;
+using PhEngine.Scene3d;
+
+public class Mapped : PhComponent3d
+{
+    [Export] public Dictionary<string, double> _scores =
+        new Dictionary<string, double> { { "a", 1.0 }, { "b", 2.0 } };
+    [Export] public Dictionary<string, PhObject> _dict =
+        new Dictionary<string, PhObject>();
+
+    public double ScoreOf(string key) => _scores[key];
+    public long ScoreCount() => _scores.Count;
+    public string NameOf(string key) =>
+        _dict.TryGetValue(key, out var found) ? found?.Name ?? "none" : "missing";
+}
+)";
+
+  PhScene3d scene;
+  auto *target = scene.createNode("Watched");
+  auto *node = scene.createNode("Mapper");
+  ASSERT_NE(target, nullptr);
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = component->getTypeInfo();
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *scores = type->getProperty("_scores");
+  ASSERT_NE(scores, nullptr) << "the exported dictionary was not described";
+  ASSERT_NE(scores->getType(), nullptr);
+  EXPECT_TRUE(scores->getType()->isContainer());
+  EXPECT_EQ(scores->getMetadata("elementType").toString(), "double");
+  EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
+  // A dictionary of references is one: the values are ids, like every other
+  // object reference.
+  EXPECT_EQ(type->getProperty("_dict")->getMetadata("refElement").toString(),
+            "Object");
+
+  // Coming out: the declared entries.
+  auto declared = component->getProperty("_scores")
+                      .getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(declared, nullptr) << "the dictionary did not arrive as one";
+  ASSERT_EQ(declared->size(), 2u);
+  EXPECT_DOUBLE_EQ(declared->at("b").toDouble(), 2.0);
+
+  // Going in: values and keys both.
+  auto written = std::make_shared<std::map<std::string, PhVariant>>();
+  written->emplace("only", PhVariant(9.5));
+  ASSERT_TRUE(component->setProperty("_scores", PhVariant(written)));
+
+  auto references = std::make_shared<std::map<std::string, PhVariant>>();
+  references->emplace("home", PhVariant(target->getId()));
+  ASSERT_TRUE(component->setProperty("_dict", PhVariant(references)));
+
+  component->start();
+  EXPECT_EQ(component->invoke("ScoreCount", {}).toInteger(), 1);
+  EXPECT_DOUBLE_EQ(
+      component->invoke("ScoreOf", {PhVariant(std::string("only"))}).toDouble(),
+      9.5);
+  // The reference resolved on the way in, under the key it was filed under.
+  EXPECT_EQ(
+      component->invoke("NameOf", {PhVariant(std::string("home"))}).toString(),
+      "Watched");
+  component->stop();
+}

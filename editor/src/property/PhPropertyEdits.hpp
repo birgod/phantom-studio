@@ -1,0 +1,78 @@
+#pragma once
+
+#include <PhSceneRuntime.hpp>
+#include <PhVariant.hpp>
+#include <QString>
+#include <optional>
+#include <string>
+#include <vector>
+
+class PhContainerInfo;
+class PhObject;
+class PhPropertyInfo;
+
+// How the panel addresses one row of a container property, and the edits that
+// change one.
+//
+// Separate from PhPropertyModel because this half needs no Qt model, no runtime
+// and no scene -- only an object and its reflection -- which is what makes it
+// the half that can be tested. Every list and dictionary bug so far has been
+// here: a list numbers its rows and a map names them, and code that assumes the
+// first is silently wrong on the second (a map's container has no pushBack, and
+// calling one is not an error, it simply does nothing).
+
+// The keys of an associative container, in the order its rows are drawn. Empty
+// for a list, whose rows are addressed by position.
+std::vector<PhVariant> phContainerKeys(PhContainerInfo *container, void *ptr);
+
+// The element at a row, whichever way its container addresses rows.
+PhVariant phContainerElementAt(PhContainerInfo *container, void *ptr,
+                               size_t row, const std::vector<PhVariant> &keys);
+
+// Write one row. False when there is no such row.
+bool phSetContainerElementAt(PhContainerInfo *container, void *ptr, int row,
+                             const PhVariant &value);
+
+// A key no entry is under yet. Adding to a map has to invent one: there is no
+// position to append to.
+PhVariant phFreshMapKey(PhContainerInfo *container, void *ptr);
+
+// A writable container property, resolved to the live element store. Null when
+// the property is not one, is read-only, or holds a set (which has no rows to
+// address).
+PhContainerInfo *phResolveListProperty(PhObject *object,
+                                       const std::string &propertyName,
+                                       PhVariant &current, void *&ptr);
+
+// Which row editor an element gets, from its C++ type or -- for a type-erased
+// container, which is what a script's list is -- from the name the member
+// carries beside it.
+QString phScalarElementKind(const std::type_info *elementType);
+QString phElementKindByName(const PhVariant &typeName);
+
+// What a newly added row starts as.
+PhVariant phDefaultElementVariant(const QString &kind,
+                                  const std::type_info *elementType);
+
+// Whether a container property's elements are object ids rather than resources.
+// Both are marked with refElement; which picker it is follows from the type.
+bool phIsObjectRefElement(const PhPropertyInfo *property);
+
+// Add a row, or erase one, and commit the whole container.
+std::optional<PhScenePropertyEdit>
+phMakeListResizeEdit(PhObject *object, std::string propertyName, bool append,
+                     int eraseIndex);
+
+// Point one row of an object-reference container at an id.
+std::optional<PhScenePropertyEdit>
+phMakeListStringElementEdit(PhObject *object, std::string propertyName,
+                            int index, const std::string &id);
+
+// Rename one entry of a map, keeping its value. Erase-and-reinsert, because a
+// key is the address rather than a field: there is nothing to write over.
+// Refuses an empty name and one already taken, either of which would lose an
+// entry.
+std::optional<PhScenePropertyEdit> phMakeMapKeyEdit(PhObject *object,
+                                                    std::string propertyName,
+                                                    int index,
+                                                    const std::string &key);

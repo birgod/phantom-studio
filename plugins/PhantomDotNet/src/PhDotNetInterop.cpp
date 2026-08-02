@@ -12,6 +12,7 @@
 #include <PhVariant.hpp>
 
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,15 +48,28 @@ bool isEngineObject(const PhVariant &value) {
 
 PhDotNetValue toInterop(const PhVariant &value);
 
-// The sequential container a variant is holding, or null for anything else.
-PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
-  ptr = value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+// The container a variant is holding, or null for anything else. Asked of every
+// value that crosses, so it has to be safe for a number: one holding a number
+// has no pointer to read and says so by refusing.
+PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
+  ptr = value.isRawRef()      ? value.getRawPtr()
+        : value.isObjectRef() ? value.getObjectRef().get()
+                              : nullptr;
   PhTypeInfo *type =
       ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
-  PhContainerInfo *info =
-      type && type->isContainer() ? type->getContainerInfo() : nullptr;
+  return type && type->isContainer() ? type->getContainerInfo() : nullptr;
+}
+
+PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
+  PhContainerInfo *info = containerOf(value, ptr);
   return info && info->getType() == PhContainerType::Sequential ? info
                                                                 : nullptr;
+}
+
+PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
+  PhContainerInfo *info = containerOf(value, ptr);
+  return info && info->getType() == PhContainerType::Associative ? info
+                                                                 : nullptr;
 }
 
 PhDotNetValue toInterop(const PhVariant &value) {
@@ -76,6 +90,18 @@ PhDotNetValue toInterop(const PhVariant &value) {
     out.type = PhDotNetValue_List;
     out.items = items;
     out.count = static_cast<int32_t>(size);
+    return out;
+  }
+  if (PhContainerInfo *entries = associativeOf(value, container)) {
+    const std::vector<PhVariant> keys = entries->getKeys(container);
+    auto *items = keys.empty() ? nullptr : new PhDotNetValue[keys.size() * 2];
+    for (size_t i = 0; i < keys.size(); ++i) {
+      items[i * 2] = toInterop(keys[i]);
+      items[i * 2 + 1] = toInterop(entries->getValue(container, keys[i]));
+    }
+    out.type = PhDotNetValue_Map;
+    out.items = items;
+    out.count = static_cast<int32_t>(keys.size() * 2);
     return out;
   }
 
@@ -141,6 +167,13 @@ PhVariant fromInterop(const PhDotNetValue &value) {
     for (int32_t i = 0; i < value.count; ++i)
       items->push_back(fromInterop(value.items[i]));
     return PhVariant(std::move(items));
+  }
+  case PhDotNetValue_Map: {
+    auto entries = std::make_shared<std::map<std::string, PhVariant>>();
+    for (int32_t i = 0; i + 1 < value.count; i += 2)
+      entries->emplace(fromInterop(value.items[i]).toString(),
+                       fromInterop(value.items[i + 1]));
+    return PhVariant(std::move(entries));
   }
   case PhDotNetValue_Object: {
     if (!value.object)
@@ -326,7 +359,7 @@ void phFreeDotNetValue(const PhDotNetValue &value) {
     phFreeDotNetString(value.text);
   if (value.type == PhDotNetValue_Object)
     phFreeDotNetString(value.typeName);
-  if (value.type == PhDotNetValue_List) {
+  if (value.type == PhDotNetValue_List || value.type == PhDotNetValue_Map) {
     for (int32_t i = 0; i < value.count; ++i)
       phFreeDotNetValue(value.items[i]);
     delete[] value.items;
@@ -341,7 +374,8 @@ void phFreeManagedValue(const PhDotNetValue &value) {
     bridge->freeString(const_cast<char *>(value.text));
   if (value.type == PhDotNetValue_Object && value.typeName)
     bridge->freeString(const_cast<char *>(value.typeName));
-  if (value.type == PhDotNetValue_List && value.items) {
+  if ((value.type == PhDotNetValue_List || value.type == PhDotNetValue_Map) &&
+      value.items) {
     for (int32_t i = 0; i < value.count; ++i)
       phFreeManagedValue(value.items[i]);
     bridge->freeString(
@@ -363,6 +397,13 @@ PhVariant phCopyEngineValue(const PhVariant &value) {
     copy->reserve(size);
     for (size_t i = 0; i < size; ++i)
       copy->push_back(phCopyEngineValue(elements->getAt(container, i)));
+    return PhVariant(std::move(copy));
+  }
+  if (PhContainerInfo *entries = associativeOf(value, container)) {
+    auto copy = std::make_shared<std::map<std::string, PhVariant>>();
+    for (const PhVariant &key : entries->getKeys(container))
+      copy->emplace(key.toString(),
+                    phCopyEngineValue(entries->getValue(container, key)));
     return PhVariant(std::move(copy));
   }
 

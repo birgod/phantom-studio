@@ -9,6 +9,8 @@
 #include <PhScriptStubGenerator.hpp>
 #include <PhTypeRegistry.hpp>
 
+#include <map>
+
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
@@ -56,6 +58,10 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
   // and what it holds travels beside it, as the member's elementType.
   if (name == "list")
     return PhTypeRegistry::getType<std::vector<PhVariant>>();
+  // Keyed by text for the same reason a list is type-erased: what the keys are
+  // is a property of the script, not of the engine's container.
+  if (name == "dict")
+    return PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
   return PhTypeRegistry::getTypeByName(name);
 }
 

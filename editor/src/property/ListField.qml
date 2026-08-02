@@ -17,6 +17,11 @@ ColumnLayout {
     property string elementKind: ""
     property string refTypeName: ""
     property var elements: []        // [{id,name}] for ref; raw values for scalars
+    // A map is a list whose rows are named rather than numbered. `keys` runs
+    // parallel to `elements`; renaming one is an edit of its own, because the
+    // key is the address of the entry rather than a field in it.
+    property bool keyed: false
+    property var keys: []
     property bool resizable: false
     property var meta: ({})          // property meta (decimals/step/min/max/widget)
     property var revisionKey: 0
@@ -27,6 +32,7 @@ ColumnLayout {
     property var commitElementRef: null     // function(index, objectId)
     property var commitElementAsset: null   // function(index, assetPath)
     property var commitElementValue: null   // function(index, value)
+    property var commitElementKey: null     // function(index, key)
     property var appendElement: null        // function()
     property var removeElement: null        // function(index)
     property var editBegin: function() {}
@@ -47,6 +53,7 @@ ColumnLayout {
     function doAsset(i, p) { Qt.callLater(function() { if (field.commitElementAsset) field.commitElementAsset(i, p) }) }
     function doRemove(i)   { Qt.callLater(function() { if (field.removeElement) field.removeElement(i) }) }
     function doAppend()    { Qt.callLater(function() { if (field.appendElement) field.appendElement() }) }
+    function doKey(i, k)   { Qt.callLater(function() { if (field.commitElementKey) field.commitElementKey(i, k) }) }
 
     Repeater {
         model: field.elements ?? []
@@ -73,8 +80,19 @@ ColumnLayout {
             }
 
             Text {
+                visible: !field.keyed
                 text: "[" + row.index + "]"; color: theme.color.textFaint; font.pixelSize: theme.font.size.small
                 Layout.preferredWidth: 24; verticalAlignment: Text.AlignVCenter
+            }
+            PhTextField {
+                visible: field.keyed
+                enabled: field.commitElementKey !== null
+                text: field.keys[row.index] ?? ""
+                font.pixelSize: theme.font.size.small; color: theme.color.text
+                leftPadding: 3; implicitHeight: 24
+                Layout.preferredWidth: 72
+                background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
+                onEditingFinished: field.doKey(row.index, text)
             }
             Loader {
                 Layout.fillWidth: true

@@ -375,6 +375,10 @@ public:
                                                 const QString &propName,
                                                 int index,
                                                 const QVariant &value);
+  // Renames one entry of a map property. Rows of a list have no name to change.
+  Q_INVOKABLE void setComponentListElementKey(int componentIndex,
+                                              const QString &propName,
+                                              int index, const QString &key);
 
   Q_INVOKABLE void setResourceProperty(const QString &name,
                                        const QVariant &value);

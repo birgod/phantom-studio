@@ -10,6 +10,8 @@
 #include <PhReflectionArchive.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include "PhFakeScriptLanguage.hpp"
+
 #include <PhScriptClass.hpp>
 #include <PhScriptComponent3d.hpp>
 #include <PhScriptDomain.hpp>
@@ -30,186 +32,7 @@
 #include <string>
 #include <thread>
 
-// A stand-in language. It "compiles" a source of the form
-//
-//   class <Name> : <Base>
-//   prop <name> <default>
-//   objprop <name> <EngineType>
-//   method <name>
-//
-// which is enough to exercise every engine-side path without depending on a
-// language plugin -- the same reason Phase 2 tested dynamic types by hand.
 namespace {
-
-class FakeInstance : public PhScriptInstance {
-public:
-  std::map<std::string, PhVariant> members;
-  std::map<std::string, int> callCounts;
-  double lastDelta = 0.0;
-
-  bool hasMember(std::string_view name) const override {
-    const std::string key(name);
-    return members.contains(key) || methods.contains(key);
-  }
-
-  PhVariant get(std::string_view name) const override {
-    auto it = members.find(std::string(name));
-    return it == members.end() ? PhVariant() : it->second;
-  }
-
-  bool set(std::string_view name, const PhVariant &value) override {
-    members[std::string(name)] = value;
-    return true;
-  }
-
-  PhVariant call(std::string_view name,
-                 std::span<const PhVariant> args) override {
-    const std::string key(name);
-    ++callCounts[key];
-    if (key == "on_update" && !args.empty())
-      lastDelta = args.front().toDouble();
-    return {};
-  }
-
-  std::vector<StateEntry> captureState() const override {
-    return {members.begin(), members.end()};
-  }
-
-  void restoreState(std::span<const StateEntry> state) override {
-    for (const auto &[name, value] : state)
-      members[name] = value;
-  }
-
-  std::set<std::string> methods;
-};
-
-class FakeDomain : public PhScriptDomain {
-public:
-  std::map<std::string, std::vector<PhScriptClass>> modules;
-  std::vector<FakeInstance *> instances;
-
-  const std::string &languageName() const override {
-    static const std::string name = "fake";
-    return name;
-  }
-
-  PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override {
-    std::vector<PhScriptClass> classes;
-    PhScriptClass current;
-
-    std::istringstream stream(source.code);
-    for (std::string line; std::getline(stream, line);) {
-      std::istringstream parts(line);
-      std::string keyword;
-      parts >> keyword;
-      if (keyword == "class") {
-        if (current.isValid())
-          classes.push_back(current);
-        current = PhScriptClass{};
-        std::string colon;
-        parts >> current.name >> colon >> current.baseTypeName;
-        current.moduleId = source.id;
-      } else if (keyword == "prop") {
-        PhScriptProperty property;
-        double value = 0.0;
-        parts >> property.name >> value;
-        property.type = PhTypeRegistry::getType<double>();
-        property.defaultValue = value;
-        current.properties.push_back(property);
-      } else if (keyword == "objprop") {
-        // A member declared as one of the engine's own objects, which is a
-        // reference rather than a value the script holds.
-        PhScriptProperty property;
-        std::string typeName;
-        parts >> property.name >> typeName;
-        property.type = PhTypeRegistry::getTypeByName(typeName);
-        current.properties.push_back(property);
-      } else if (keyword == "listprop") {
-        // A list, as the .NET bridge describes one: a run of variants whose
-        // element type is said beside it rather than in the container.
-        PhScriptProperty property;
-        std::string elementType;
-        parts >> property.name >> elementType;
-        property.type = PhTypeRegistry::getType<std::vector<PhVariant>>();
-        property.metadata.emplace_back("elementType", PhVariant(elementType));
-        current.properties.push_back(property);
-      } else if (keyword == "method") {
-        PhScriptMethod method;
-        parts >> method.name;
-        current.methods.push_back(method);
-      } else if (keyword == "error") {
-        return PhScriptModuleResult::fail("deliberate failure");
-      }
-    }
-    if (current.isValid())
-      classes.push_back(current);
-
-    modules[source.id] = classes;
-    return PhScriptModuleResult::ok(source.id, classes);
-  }
-
-  bool unloadModule(const std::string &moduleId) override {
-    return modules.erase(moduleId) > 0;
-  }
-
-  std::vector<std::string> moduleIds() const override {
-    std::vector<std::string> ids;
-    for (const auto &[id, classes] : modules)
-      ids.push_back(id);
-    return ids;
-  }
-
-  std::vector<PhScriptClass>
-  classesOf(const std::string &moduleId) const override {
-    auto it = modules.find(moduleId);
-    return it == modules.end() ? std::vector<PhScriptClass>{} : it->second;
-  }
-
-  std::unique_ptr<PhScriptInstance> instantiate(const std::string &className,
-                                                PhObject *host) override {
-    (void)host;
-    for (const auto &[id, classes] : modules)
-      for (const PhScriptClass &cls : classes)
-        if (cls.name == className) {
-          auto instance = std::make_unique<FakeInstance>();
-          for (const PhScriptProperty &property : cls.properties)
-            instance->members[property.name] = property.defaultValue;
-          for (const PhScriptMethod &method : cls.methods)
-            instance->methods.insert(method.name);
-          instances.push_back(instance.get());
-          return instance;
-        }
-    return nullptr;
-  }
-};
-
-class FakeLanguage : public PhScriptingLanguage {
-public:
-  std::shared_ptr<FakeDomain> lastDomain;
-
-  const std::string &getName() override {
-    static const std::string name = "fake";
-    return name;
-  }
-  const std::string &getExtension() override {
-    static const std::string extension = ".fake";
-    return extension;
-  }
-  PhScriptResult runString(const std::string &) override {
-    return PhScriptResult::ok();
-  }
-  PhScriptLanguageCaps caps() const override {
-    PhScriptLanguageCaps caps;
-    caps.classes = true;
-    caps.imports = true;
-    caps.hotReload = true;
-    return caps;
-  }
-  std::shared_ptr<PhScriptDomain> createDomain() override {
-    lastDomain = std::make_shared<FakeDomain>();
-    return lastDomain;
-  }
-};
 
 const char *kSpinner = "class Spinner : Component3d\n"
                        "prop speed 90\n"
@@ -501,6 +324,44 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   EXPECT_FALSE(handed->at(2).isValid());
 
   component->stop();
+}
+
+// A dictionary is a list whose rows are named, and it survives a save the same
+// way: the engine keys it by text, and the entries carry their own types.
+TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
+  PhScriptComponent3d component;
+  configureEmbedded(component, "class Follower : Component3d\n"
+                               "dictprop marks double\n");
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  // Empty rather than nothing, for the same reason a list is: both the panel
+  // and the archive fill a container in place.
+  const auto initial =
+      component.getProperty("marks").getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(initial, nullptr);
+
+  auto marks = std::make_shared<std::map<std::string, PhVariant>>();
+  marks->emplace("first", PhVariant(1.5));
+  marks->emplace("second", PhVariant(2.5));
+  ASSERT_TRUE(component.setProperty("marks", PhVariant(marks)));
+
+  const PhArchive saved =
+      PhReflectionArchive::save(&component, component.getTypeInfo());
+  const PhArchive *written = saved.find("marks");
+  ASSERT_NE(written, nullptr) << "the dictionary was not written";
+  ASSERT_TRUE(written->isObject()) << "an entry is named, not numbered";
+
+  PhScriptComponent3d restored;
+  configureEmbedded(restored, "class Follower : Component3d\n"
+                              "dictprop marks double\n");
+  ASSERT_TRUE(restored.reloadScript());
+  PhReflectionArchive::load(&restored, restored.getTypeInfo(), saved);
+
+  auto read =
+      restored.getProperty("marks").getAs<std::map<std::string, PhVariant>>();
+  ASSERT_NE(read, nullptr);
+  ASSERT_EQ(read->size(), 2u);
+  EXPECT_DOUBLE_EQ(read->at("second").toDouble(), 2.5);
 }
 
 TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {

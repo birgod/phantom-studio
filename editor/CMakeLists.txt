@@ -149,3 +149,7 @@ if(WIN32)
         PREFIX ""
     )
 endif()
+
+if(ENABLE_TESTING)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)
+endif()

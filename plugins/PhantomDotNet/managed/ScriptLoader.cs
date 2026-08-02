@@ -366,6 +366,8 @@ public static class ScriptLoader
         // the row the panel draws for each element.
         if (ElementTypeOf(declared) is { } element)
             meta["elementType"] = TypeName(element);
+        if (DictionaryTypesOf(declared) is { } pair)
+            meta["keyType"] = TypeName(pair.Key);
         if (export is null)
             return meta;
         if (!double.IsNaN(export.Min)) meta["min"] = export.Min;
@@ -456,7 +458,19 @@ public static class ScriptLoader
         if (type.IsGenericType &&
             type.GetGenericTypeDefinition() == typeof(List<>))
             return type.GetGenericArguments()[0];
-        return null;
+        // A dictionary's element type is what it maps *to*: the keys travel as
+        // text, so the value is the only part the panel has to draw a row for.
+        return DictionaryTypesOf(type)?.Value;
+    }
+
+    // (key, value) for a Dictionary<,>, null for anything else.
+    private static KeyValuePair<Type, Type>? DictionaryTypesOf(Type type)
+    {
+        if (!type.IsGenericType ||
+            type.GetGenericTypeDefinition() != typeof(Dictionary<,>))
+            return null;
+        var arguments = type.GetGenericArguments();
+        return new KeyValuePair<Type, Type>(arguments[0], arguments[1]);
     }
 
     // Engine-side names, so the native side does not have to know C#'s. A
@@ -464,6 +478,7 @@ public static class ScriptLoader
     // what lets an exported Vector2f be shown and saved like a native one.
     private static string TypeName(Type type) => type switch
     {
+        _ when DictionaryTypesOf(type) is not null => "dict",
         _ when ElementTypeOf(type) is not null => "list",
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",
@@ -481,6 +496,16 @@ public static class ScriptLoader
             return target.IsValueType ? Activator.CreateInstance(target) : null;
         // Before the instance check: a list arrives as object?[] and the member
         // may be one too, but an element still has to be narrowed.
+        if (value is System.Collections.IDictionary entries &&
+            DictionaryTypesOf(target) is { } types)
+        {
+            var built = Activator.CreateInstance(target)
+                        as System.Collections.IDictionary;
+            foreach (System.Collections.DictionaryEntry entry in entries)
+                built?.Add(Coerce(entry.Key, types.Key),
+                           Coerce(entry.Value, types.Value));
+            return built;
+        }
         if (value is object?[] items && ElementTypeOf(target) is { } element)
         {
             var built = Array.CreateInstance(element, items.Length);

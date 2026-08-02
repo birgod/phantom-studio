@@ -62,9 +62,9 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
         if (ci->getType() == PhContainerType::Associative) {
           PhArchive obj = PhArchive::object();
           for (const auto &k : ci->getKeys(ptr))
-            obj[k.toString()] = PhArchive(
-                (refs && *refs) ? refs->idOf(ci->getValue(ptr, k))
-                                : std::string{});
+            obj[k.toString()] =
+                PhArchive((refs && *refs) ? refs->idOf(ci->getValue(ptr, k))
+                                          : std::string{});
           return obj;
         }
         PhArchive arr = PhArchive::array();
@@ -238,8 +238,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     // like a collider's collision shape) is instantiated from its declared type
     // and loaded into, otherwise its data would be dropped on load.
     if (!subPtr) {
-      PhTypeInfo *declType =
-          value.find("__type") ? nullptr : prop->getType();
+      PhTypeInfo *declType = value.find("__type") ? nullptr : prop->getType();
       if (declType && !declType->isAbstract() &&
           declType->getConstructorCount() > 0) {
         PhVariant inst = declType->create();
@@ -265,7 +264,10 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       if (ci && ci->getType() == PhContainerType::Associative) {
         ci->clear(subPtr);
         for (const auto &[k, v] : value.members()) {
-          PhVariant vv = scalarToVariant(v);
+          // An entry can be a whole object, exactly as an array's element can:
+          // a map of Vector2f writes tables and has to read them back.
+          PhVariant vv = v.isObject() ? PhReflectionArchive::create(v, refs)
+                                      : scalarToVariant(v);
           if (vv.isValid())
             ci->setValue(subPtr, PhVariant(k), vv);
         }

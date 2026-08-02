@@ -33,6 +33,7 @@ RowLayout {
     property var commitRefListAsset: null    // function(name, index, assetPath)
     // Optional list value + resize hooks (generic array properties).
     property var commitListElementValue: null  // function(name, index, value)
+    property var commitListElementKey: null    // function(name, index, key)
     property var commitListAppend: null        // function(name)
     property var commitListRemove: null        // function(name, index)
     // Optional code completion hook: function(name, code, cursor) -> items.
@@ -558,6 +559,10 @@ RowLayout {
             elementKind: prop.elementKind ?? ""
             refTypeName: prop.refTypeName ?? ""
             elements: prop.value ?? []
+            keyed: prop.keyed === true
+            keys: prop.keys ?? []
+            commitElementKey: field.commitListElementKey !== null
+                ? (i, k) => field.commitListElementKey(pName, i, k) : null
             resizable: prop.resizable === true
             meta: pMeta
             revisionKey: field.revisionKey; objectKey: field.objectKey

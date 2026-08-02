@@ -26,6 +26,7 @@ enum PhDotNetValueType : int32_t {
   PhDotNetValue_String,
   PhDotNetValue_Object,
   PhDotNetValue_List,
+  PhDotNetValue_Map,
 };
 
 struct PhDotNetValue {
@@ -47,8 +48,14 @@ struct PhDotNetValue {
   // managed finalizer dropping the last reference to one would destroy it on
   // the garbage collector's thread.
   void *owner;
-  // List only: the elements, flat, and how many there are. Each is a value in
-  // its own right, so a list of lists is nothing special.
+  // List and Map: the elements, flat, and how many there are. Each is a value
+  // in its own right, so a list of lists is nothing special.
+  //
+  // A map lays its entries out as key, value, key, value -- `count` is how many
+  // values are in the block, not how many entries -- so everything that walks
+  // or frees a list walks or frees a map unchanged. Keys travel as text: the
+  // engine's map is keyed by string, and a script that wants numbers gets them
+  // back through the same conversion any other member does.
   //
   // The block belongs to whoever produced it and is freed the way its strings
   // are -- the engine's through freeList, a script's by the managed side once

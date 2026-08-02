@@ -1,6 +1,7 @@
 #include "PhScriptType.hpp"
 #include "PhAssetServer.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhEngine.hpp"
 #include "PhLog.hpp"
 #include "PhMeta.hpp"
@@ -14,6 +15,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <map>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -45,6 +47,14 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
     resolved->reserve(ids->size());
     for (const PhVariant &id : *ids)
       resolved->push_back(phResolveScriptReference(id));
+    return PhVariant(std::move(resolved));
+  }
+  // ...and a map resolves its values, keeping its keys. Which entry a target
+  // was filed under is the script's business, not the target's.
+  if (auto ids = authored.getAs<std::map<std::string, PhVariant>>()) {
+    auto resolved = std::make_shared<std::map<std::string, PhVariant>>();
+    for (const auto &[key, id] : *ids)
+      resolved->emplace(key, phResolveScriptReference(id));
     return PhVariant(std::move(resolved));
   }
   if (!authored.isString())
@@ -107,6 +117,11 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // empty one per call, never a shared one -- filling that would fill it for
   // every object of the class at once.
   const bool isList = property.type && property.type->isContainer();
+  // A dictionary is a container too, and the one difference that matters here
+  // is what an empty one is.
+  const bool isMap = isList && property.type->getContainerInfo() &&
+                     property.type->getContainerInfo()->getType() ==
+                         PhContainerType::Associative;
   // What a list holds, when that is one of the engine's own things. Both kinds
   // are marked the same way -- the row is a picker either way -- and which
   // picker it is follows from the type.
@@ -147,21 +162,25 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // script runs. The instance holds the resolved object, and asking it would
   // answer "None" for a reference whose target has not been built yet, which
   // reads as the reference having been lost.
-  info.setGetter([name, authoredIsTruth, isReference, isList,
+  info.setGetter([name, authoredIsTruth, isReference, isList, isMap,
                   fallback = property.defaultValue](void *object) -> PhVariant {
     auto *host = phScriptHostOf(object);
     if (authoredIsTruth) {
       const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
       if (authored)
         return *authored;
-      return isReference
-                 ? PhVariant(std::string())
-                 : PhVariant(std::make_shared<std::vector<PhVariant>>());
+      if (isReference)
+        return PhVariant(std::string());
+      if (isMap)
+        return PhVariant(std::make_shared<std::map<std::string, PhVariant>>());
+      return PhVariant(std::make_shared<std::vector<PhVariant>>());
     }
-    const auto orEmpty = [isList](const PhVariant &value) {
-      return value.isValid() || !isList
-                 ? value
-                 : PhVariant(std::make_shared<std::vector<PhVariant>>());
+    const auto orEmpty = [isList, isMap](const PhVariant &value) -> PhVariant {
+      if (value.isValid() || !isList)
+        return value;
+      if (isMap)
+        return PhVariant(std::make_shared<std::map<std::string, PhVariant>>());
+      return PhVariant(std::make_shared<std::vector<PhVariant>>());
     };
     if (!host)
       return orEmpty(fallback);

@@ -12,6 +12,7 @@ public enum ValueType
     String,
     Object,
     List,
+    Map,
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -26,9 +27,9 @@ public struct NativeValue
     public IntPtr TypeName;
     /// <summary>Object only: non-zero when the value came with ownership.</summary>
     public IntPtr Owner;
-    /// <summary>List only: the elements, flat.</summary>
+    /// <summary>List and Map: the elements, flat.</summary>
     public IntPtr Items;
-    /// <summary>List only: how many.</summary>
+    /// <summary>How many values are in Items -- for a map, two per entry.</summary>
     public int Count;
 
     public static NativeValue Null => new() { Type = (int)ValueType.Null };
@@ -272,8 +273,36 @@ public static unsafe class Native
         // Read, not taken: what the engine passes *in* it also frees, unlike a
         // value it returns.
         ValueType.List => ToManagedList(value),
+        ValueType.Map => ToManagedMap(ToManagedList(value)),
         _ => null,
     };
+
+    // key, value, key, value -- one block, so everything that walks a list
+    // walks a map.
+    private static Dictionary<string, object?> ToManagedMap(object?[] flat)
+    {
+        var entries = new Dictionary<string, object?>();
+        for (var i = 0; i + 1 < flat.Length; i += 2)
+            entries[flat[i]?.ToString() ?? string.Empty] = flat[i + 1];
+        return entries;
+    }
+
+    // One flat block of values, owned for the length of the call.
+    private static NativeValue Block(List<NativeValue> values, ValueType type,
+                                     List<IntPtr> allocated)
+    {
+        var stride = Marshal.SizeOf<NativeValue>();
+        var block = Marshal.AllocCoTaskMem(stride * Math.Max(values.Count, 1));
+        allocated.Add(block);
+        for (var i = 0; i < values.Count; ++i)
+            Marshal.StructureToPtr(values[i], block + i * stride, false);
+        return new NativeValue
+        {
+            Type = (int)type,
+            Items = block,
+            Count = values.Count,
+        };
+    }
 
     private static object?[] ToManagedList(NativeValue value)
     {
@@ -309,6 +338,13 @@ public static unsafe class Native
                 // Takes the ownership with it, if any came: a value the engine
                 // copied for this call is the caller's to release now.
                 return Wrappers.Wrap(value.Object, typeName, value.Owner);
+            case ValueType.Map:
+                var flat = new object?[value.Count];
+                for (var i = 0; i < value.Count; ++i)
+                    flat[i] = ToManaged(Marshal.PtrToStructure<NativeValue>(
+                        value.Items + i * Marshal.SizeOf<NativeValue>()));
+                if (value.Items != IntPtr.Zero) _api.FreeList(value.Items);
+                return ToManagedMap(flat);
             case ValueType.List:
                 var items = new object?[value.Count];
                 for (var i = 0; i < value.Count; ++i)
@@ -363,25 +399,23 @@ public static unsafe class Native
                     Object = o.Handle,
                     TypeName = typeName,
                 };
+            // Before IEnumerable, which a dictionary is as well -- of pairs,
+            // which is not what walking it as a sequence would produce.
+            case System.Collections.IDictionary map:
+                var pairs = new List<NativeValue>();
+                foreach (System.Collections.DictionaryEntry entry in map)
+                {
+                    pairs.Add(ToNative(entry.Key?.ToString(), allocated));
+                    pairs.Add(ToNative(entry.Value, allocated));
+                }
+                return Block(pairs, ValueType.Map, allocated);
             // After string, which is one of these too. An array and a List<T>
             // are the same thing here: what crosses is the elements.
             case System.Collections.IEnumerable sequence:
                 var elements = new List<NativeValue>();
                 foreach (var element in sequence)
                     elements.Add(ToNative(element, allocated));
-                var stride = Marshal.SizeOf<NativeValue>();
-                var block = Marshal.AllocCoTaskMem(
-                    stride * Math.Max(elements.Count, 1));
-                allocated.Add(block);
-                for (var i = 0; i < elements.Count; ++i)
-                    Marshal.StructureToPtr(elements[i], block + i * stride,
-                                           false);
-                return new NativeValue
-                {
-                    Type = (int)ValueType.List,
-                    Items = block,
-                    Count = elements.Count,
-                };
+                return Block(elements, ValueType.List, allocated);
             default:
                 // Rather than guess at a conversion, say so where it can be seen.
                 Log(2, $"No native conversion for {value.GetType().Name}");

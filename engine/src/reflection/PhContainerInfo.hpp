@@ -284,8 +284,12 @@ PhContainerInfo PhContainerInfo::createAssociative() {
 
   info.setSetValue([](void *ptr, const PhVariant &key, const PhVariant &value) {
     auto &container = *static_cast<Container *>(ptr);
-    // Mirror sequential push_back: shared_ptr values come back as object refs.
-    if constexpr (PhTypeTraits::SharedPointer<MappedType>) {
+    // Mirror sequential push_back: a variant mapped type takes the value whole
+    // (it is already what a variant holds -- asking it to convert to itself
+    // throws), and shared_ptr values come back as object refs.
+    if constexpr (std::is_same_v<MappedType, PhVariant>) {
+      container[key.getValue<KeyType>()] = value;
+    } else if constexpr (PhTypeTraits::SharedPointer<MappedType>) {
       using E = PhTypeTraits::pointer_element_type_t<MappedType>;
       container[key.getValue<KeyType>()] = value.getAs<E>();
     } else if constexpr (PhContainerValueObject<MappedType>) {
