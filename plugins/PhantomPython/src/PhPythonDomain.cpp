@@ -392,8 +392,16 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
       // is. A member whose type nothing names is left as plain script state.
       if (!type && member.contains("type")) {
         const std::string declared = member["type"].cast<std::string>();
-        if (!declared.empty())
+        if (declared.empty()) {
+          // nothing to go on
+        } else if (value.is_none()) {
+          // obj: PhObject = None -- a reference, empty for now. There is
+          // nothing to build: what the member holds is whatever the editor
+          // points it at, and until then the honest value is no value.
+          type = PhTypeRegistry::getTypeByName(engineNameOf(declared));
+        } else {
           defaultValue = valueOfDeclaredType(declared, value, type);
+        }
       }
       if (!type)
         continue; // not a kind the editor can show; plain script state

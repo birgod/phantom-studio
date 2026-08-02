@@ -338,6 +338,52 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
   domain->unloadModule("valued_probe");
 }
 
+// A reference, written the way Python writes "nothing yet". There is nothing to
+// build from None: what the member holds is whatever the editor points it at,
+// and the annotation is what says which picker that is.
+TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
+  PhScriptModuleSource source;
+  source.id = "reference_probe";
+  source.code = "from PhEngine import PhComponent3d\n"
+                "from PhEngine.Core import PhObject\n"
+                "from PhEngine.Resource import PhResource\n"
+                "\n"
+                "class Referring(PhComponent3d):\n"
+                "    obj: PhObject = None\n"
+                "    resource: PhResource = None\n"
+                "    nothing = None\n";
+
+  // Through the server: registering the class as a type is what turns a
+  // described member into the property this test is about.
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Referring");
+  ASSERT_NE(type, nullptr);
+
+  // An object reference is kept as an id, and says so; that is what gives the
+  // row a scene-object picker.
+  const PhPropertyInfo *object = type->getProperty("obj");
+  ASSERT_NE(object, nullptr) << "the reference was not described";
+  EXPECT_EQ(object->getMetadata("ref").toString(), "object");
+  EXPECT_EQ(object->getType(), PhTypeRegistry::getType<std::string>());
+
+  // A resource is a reference the engine already has a form for: the resource
+  // itself, picked from the assets.
+  const PhPropertyInfo *resource = type->getProperty("resource");
+  ASSERT_NE(resource, nullptr);
+  EXPECT_EQ(resource->getMetadata("refType").toString(), "Resource");
+  EXPECT_FALSE(resource->hasMetadata("ref"));
+
+  // ...and a None that names no type is ordinary script state.
+  EXPECT_EQ(type->getProperty("nothing"), nullptr);
+
+  PhScriptType::undefine("Referring");
+  scriptingServer->unloadModule("python", "reference_probe");
+}
+
 // Editor hints from a script, the same ones a native property declares with
 // .meta(). Read out of the syntax tree, so asking for them still runs nothing.
 TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
