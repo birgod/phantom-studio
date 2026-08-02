@@ -8,6 +8,7 @@
 
 class PhTypeInfo;
 class PhPropertyInfo;
+class PhEnumInfo;
 
 // An exported member typed as one of the engine's own objects is a *reference*
 // to one, not a value the script owns. It is stored and serialized as an id --
@@ -63,10 +64,21 @@ public:
   // Drop a script type. Only removes types this class registered.
   static bool undefine(const std::string &className);
 
+  // Register an enum a script declares, or refill the existing one on a reload.
+  // Once it is in the registry a member marked with its name gets a dropdown,
+  // the AI tools can list the choices and the archive can write a name -- all
+  // of it the same code that serves the engine's own enums.
+  //
+  // Null when the name is taken by a C++ enum or by an enum from another
+  // module.
+  static PhEnumInfo *defineEnum(const PhScriptEnum &declared);
+  static bool undefineEnum(const std::string &enumName);
+
   // Every script type currently registered, and the module each came from.
   static std::vector<PhTypeInfo *> definedTypes();
   static std::string moduleOf(const std::string &className);
   static std::vector<std::string> classesOfModule(const std::string &moduleId);
+  static std::vector<std::string> enumsOfModule(const std::string &moduleId);
 
   // The class description a type was built from, or null for a native type.
   static const PhScriptClass *classOf(const PhTypeInfo *type);

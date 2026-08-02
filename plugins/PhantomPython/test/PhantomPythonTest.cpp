@@ -339,6 +339,75 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
   domain->unloadModule("valued_probe");
 }
 
+// What an enum declaration is read as. auto() counts the way Python counts, and
+// an enum whose members are not numbers is not offered at all -- the engine
+// stores an enum as a number, and a dropdown that could not hold what the
+// script says would be worse than none.
+TEST_F(PhantomPythonTest, ScriptEnumsAreReadTheWayPythonReadsThem) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "enum_probe";
+  source.code = "from enum import Enum, IntEnum, auto\n"
+                "from PhEngine.Scene3d import PhComponent3d\n"
+                "\n"
+                "class Step(Enum):\n"
+                "    FIRST = auto()\n"
+                "    SECOND = auto()\n"
+                "    TENTH = 10\n"
+                "    ELEVENTH = auto()\n"
+                "\n"
+                "class Level(IntEnum):\n"
+                "    LOW = 0\n"
+                "    HIGH = 1\n"
+                "\n"
+                "class Label(Enum):\n"
+                "    RED = \"red\"\n"
+                "\n"
+                "class Probe(PhComponent3d):\n"
+                "    step: Step = Step.TENTH\n"
+                "    level = Level.HIGH\n"
+                "    label: Label = Label.RED\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  ASSERT_EQ(loaded.enums.size(), 2u) << "a string-valued enum was offered";
+  const auto enumNamed = [&loaded](const std::string &name) {
+    return std::ranges::find(loaded.enums, name, &PhScriptEnum::name);
+  };
+  const auto step = enumNamed("Step");
+  ASSERT_NE(step, loaded.enums.end());
+  EXPECT_EQ(step->values,
+            (std::vector<std::pair<std::string, int64_t>>{
+                {"FIRST", 1}, {"SECOND", 2}, {"TENTH", 10}, {"ELEVENTH", 11}}));
+  EXPECT_NE(enumNamed("Level"), loaded.enums.end());
+  EXPECT_EQ(enumNamed("Label"), loaded.enums.end());
+
+  ASSERT_EQ(loaded.classes.size(), 1u) << "an enum was described as a class";
+  const PhScriptClass &described = loaded.classes.front();
+
+  const auto enumOf = [&described](const char *name) {
+    const PhScriptProperty *property = described.findProperty(name);
+    if (!property)
+      return std::string("<missing>");
+    for (const auto &[key, value] : property->metadata)
+      if (key == "enum")
+        return value.toString();
+    return std::string();
+  };
+  EXPECT_EQ(enumOf("step"), "Step");
+  EXPECT_EQ(described.findProperty("step")->defaultValue.toInt64(), 10);
+  // The value names its enum outright, so an annotation is not needed to say
+  // which one it is.
+  EXPECT_EQ(enumOf("level"), "Level");
+  // ...and one the engine cannot store stays ordinary script state.
+  EXPECT_EQ(described.findProperty("label"), nullptr);
+
+  domain->unloadModule("enum_probe");
+}
+
 // A reference, written the way Python writes "nothing yet". There is nothing to
 // build from None: what the member holds is whatever the editor points it at,
 // and the annotation is what says which picker that is.
@@ -2617,6 +2686,57 @@ class Probe(PhComponent2d):
   const PhVariant renamed = component.invoke("rename");
   EXPECT_EQ(renamed.toString(), "Updated By Python");
   EXPECT_EQ(component.getName(), "Updated By Python");
+}
+
+// An enum the script declares becomes a reflected one, so the member gets a
+// dropdown instead of a number to guess at -- and the script keeps seeing its
+// own member, not the integer the engine stores.
+TEST_F(PhantomPythonTest, ScriptEnumsBecomeChoices) {
+  PhScriptComponent2d component;
+  component.setScriptMode(PhScriptSourceMode::Embedded);
+  component.setScriptLanguage("python");
+  component.setScriptCode(R"PY(
+from enum import Enum
+from PhEngine.Scene2d import PhComponent2d
+
+
+class Season(Enum):
+    SPRING = 1
+    SUMMER = 2
+    AUTUMN = 3
+    WINTER = 4
+
+
+class Calendar(PhComponent2d):
+    season: Season = Season.AUTUMN
+
+    def named(self):
+        return self.season.name
+)PY");
+
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
+  ASSERT_NE(declared, nullptr)
+      << "the script's enum did not reach the registry";
+  EXPECT_EQ(declared->getValues().size(), 4u);
+  EXPECT_EQ(declared->toString(3), "AUTUMN");
+  EXPECT_EQ(declared->fromString("WINTER"), 4);
+
+  // Which enum the member holds, said the way a native property says it. This
+  // is the whole point: it is what the panel reads to build the dropdown.
+  const PhPropertyInfo *property =
+      component.getTypeInfo()->getProperty("season");
+  ASSERT_NE(property, nullptr);
+  EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
+  EXPECT_EQ(component.getProperty("season").toInt64(), 3);
+
+  ASSERT_TRUE(component.attachScript()) << component.scriptDiagnostic();
+  // The engine stores a number; the script is handed its own member back.
+  EXPECT_EQ(component.invoke("named").toString(), "AUTUMN");
+  EXPECT_TRUE(component.setProperty("season", int64_t(1)));
+  EXPECT_EQ(component.getProperty("season").toInt64(), 1);
+  EXPECT_EQ(component.invoke("named").toString(), "SPRING");
 }
 
 TEST_F(PhantomPythonTest, ScriptClassCanReachItsOwningNode) {

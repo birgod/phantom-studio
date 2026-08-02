@@ -1,8 +1,8 @@
 #include "PhEnumInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include <algorithm>
-#include <cctype>
 #include <bit>
+#include <cctype>
 #include <ranges>
 #include <unordered_map>
 
@@ -46,6 +46,12 @@ PhEnumValueInfo &PhEnumInfo::addValue(std::string_view name, int64_t value) {
   _impl->valueToIndex[value] = _impl->values.size() - 1;
   _impl->nameToValue[std::string(name)] = value;
   return _impl->values.back();
+}
+
+void PhEnumInfo::clearValues() {
+  _impl->values.clear();
+  _impl->valueToIndex.clear();
+  _impl->nameToValue.clear();
 }
 
 std::string PhEnumInfo::toString(int64_t value) const {

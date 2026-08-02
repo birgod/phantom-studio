@@ -28,8 +28,9 @@ public:
   bool unloadModule(const std::string &moduleId) override;
 
 private:
-  // Read a script's classes out of its syntax tree. Runs none of it.
-  std::vector<PhScriptClass> describeSource(const PhScriptModuleSource &source);
+  // Read a script's classes and enums out of its syntax tree. Runs none of it.
+  std::vector<PhScriptClass> describeSource(const PhScriptModuleSource &source,
+                                            std::vector<PhScriptEnum> &enums);
   // Run a described module, for an instance or an import. Idempotent.
   bool ensureExecuted(const std::string &moduleId);
   // Forget a previous run, so the next one starts from the new code.

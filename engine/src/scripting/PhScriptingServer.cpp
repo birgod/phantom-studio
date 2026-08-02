@@ -173,6 +173,8 @@ void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
     for (const std::string &className :
          PhScriptType::classesOfModule(it->first))
       PhScriptType::undefine(className);
+    for (const std::string &enumName : PhScriptType::enumsOfModule(it->first))
+      PhScriptType::undefineEnum(enumName);
     it = _impl->moduleLanguages.erase(it);
   }
 
@@ -370,6 +372,19 @@ PhScriptingServer::loadModule(const std::string &languageName,
       PhScriptType::undefine(name);
   }
 
+  // Enums first: a member names one, and the panel asks the registry for the
+  // choices by that name.
+  for (const std::string &name : PhScriptType::enumsOfModule(result.moduleId)) {
+    const bool stillDeclared =
+        std::ranges::any_of(result.enums, [&name](const PhScriptEnum &e) {
+          return e.name == name;
+        });
+    if (!stillDeclared)
+      PhScriptType::undefineEnum(name);
+  }
+  for (const PhScriptEnum &declared : result.enums)
+    PhScriptType::defineEnum(declared);
+
   for (const PhScriptClass &cls : result.classes)
     PhScriptType::define(cls);
 
@@ -393,6 +408,8 @@ bool PhScriptingServer::unloadModule(const std::string &languageName,
     return false;
   for (const std::string &name : PhScriptType::classesOfModule(moduleId))
     PhScriptType::undefine(name);
+  for (const std::string &name : PhScriptType::enumsOfModule(moduleId))
+    PhScriptType::undefineEnum(name);
   _impl->moduleLanguages.erase(moduleId);
   return scriptDomain->unloadModule(moduleId);
 }

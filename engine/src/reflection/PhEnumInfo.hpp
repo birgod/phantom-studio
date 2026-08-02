@@ -42,6 +42,10 @@ public:
   PhEnumInfo &operator=(PhEnumInfo &&) noexcept;
 
   PhEnumValueInfo &addValue(std::string_view name, int64_t value);
+  // For an enum whose declaration can change while the engine runs -- a
+  // script's. The info object stays put and is refilled, the way a script
+  // class's type is updated in place rather than swapped.
+  void clearValues();
 
   std::string toString(int64_t value) const;
   int64_t fromString(std::string_view str) const;

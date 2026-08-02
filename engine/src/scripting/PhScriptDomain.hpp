@@ -26,6 +26,9 @@ struct PH_API PhScriptModuleResult {
   bool success = false;
   std::string moduleId;
   std::vector<PhScriptClass> classes;
+  // Enums the module declares. Registered before its classes, since a member
+  // names one by name.
+  std::vector<PhScriptEnum> enums;
   std::string diagnostic;
 
   static PhScriptModuleResult ok(std::string moduleId,

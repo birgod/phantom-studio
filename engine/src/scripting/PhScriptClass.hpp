@@ -30,6 +30,22 @@ struct PH_API PhScriptMethod {
   size_t parameterCount = 0;
 };
 
+// An enum a script declares, so a member typed as one gets a dropdown instead
+// of a number to guess at.
+//
+// The values are integers because that is what the engine stores and what the
+// archive writes. What the script sees is its own member: converting between
+// the two is the language backend's job, the same way it converts everything
+// else it hands over.
+struct PH_API PhScriptEnum {
+  std::string name;
+  // Module that declares it, so a reload knows which enums to replace.
+  std::string moduleId;
+  std::vector<std::pair<std::string, int64_t>> values;
+
+  bool isValid() const { return !name.empty() && !values.empty(); }
+};
+
 // A class defined in a script, described in engine terms. The language produces
 // these; the engine turns them into dynamic reflected types and never looks at
 // the language's own representation.

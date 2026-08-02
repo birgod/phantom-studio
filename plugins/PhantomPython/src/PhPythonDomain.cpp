@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace py = pybind11;
@@ -240,6 +241,50 @@ def _container_of(node):
     return None
 
 
+def _enum_bases(node):
+    # The enum machinery a class asked for. IntEnum and IntFlag are Enum with
+    # int members; StrEnum is not, and falls out below when its values are read.
+    return [b for b in (_dotted_name(base) for base in node.bases)
+            if b in ("Enum", "IntEnum", "Flag", "IntFlag")]
+
+
+def _enum_values(node):
+    # SPRING = 1 / SPRING = auto(). None when a member is not an integer: the
+    # engine stores an enum as a number, and offering a dropdown that could not
+    # hold what the script says would be worse than offering none.
+    values = []
+    following = 1
+    for item in node.body:
+        if not isinstance(item, ast.Assign) or len(item.targets) != 1:
+            continue
+        target = item.targets[0]
+        if not isinstance(target, ast.Name) or target.id.startswith("_"):
+            continue
+        if isinstance(item.value, ast.Call) and _dotted_name(item.value.func) == "auto":
+            value = following
+        else:
+            try:
+                value = ast.literal_eval(item.value)
+            except Exception:
+                return None
+            if not isinstance(value, int):
+                return None
+        values.append({"name": target.id, "value": value})
+        following = value + 1
+    return values
+
+
+def _enum_member(node, enums):
+    # Season.SPRING -> the number behind it. Written this way because it is how
+    # Python spells an enum value, and literal_eval cannot follow a name.
+    if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+        return None
+    for value in enums.get(node.value.id, ()):
+        if value["name"] == node.attr:
+            return value["value"]
+    return None
+
+
 def _is_export_call(node):
     # export(...), ph.export(...), PhEngine.export(...) -- the name is what
     # marks it, since the module it came from is a matter of taste.
@@ -253,9 +298,21 @@ def _is_export_call(node):
 
 
 def phantom_describe_script(code):
+    body = ast.parse(code).body
+
+    # Enums first: a member annotated with one is described as the number
+    # behind its member, and that cannot be read without knowing the enum.
+    enums = {}
+    for node in body:
+        if not isinstance(node, ast.ClassDef) or not _enum_bases(node):
+            continue
+        values = _enum_values(node)
+        if values:
+            enums[node.name] = values
+
     classes = []
-    for node in ast.parse(code).body:
-        if not isinstance(node, ast.ClassDef):
+    for node in body:
+        if not isinstance(node, ast.ClassDef) or _enum_bases(node):
             continue
 
         bases = []
@@ -314,10 +371,19 @@ def phantom_describe_script(code):
                         pass
                 value = value.args[0]
 
+            # test: Season = Season.SPRING -- the number behind the member. The
+            # engine stores an enum as its value; which enum it is comes from
+            # the annotation, and the panel turns it back into a dropdown.
+            member = _enum_member(value, enums)
+            if member is not None:
+                default = member
+                # The enum the member came from, which says it outright --
+                # there is no annotation to disagree with.
+                declared = value.value.id
             # PhVector2f(1.0, 2.0) says the type and the numbers in one go.
             # Read, never called: describing a script runs none of it, so the
             # arguments have to be literals and the name has to be the type.
-            if isinstance(value, ast.Call):
+            elif isinstance(value, ast.Call):
                 called = _dotted_name(value.func)
                 try:
                     arguments = [ast.literal_eval(a) for a in value.args]
@@ -358,11 +424,40 @@ def phantom_describe_script(code):
             "properties": properties,
             "methods": methods,
         })
-    return classes
+    return {
+        "classes": classes,
+        "enums": [{"name": name, "values": values}
+                  for name, values in enums.items()],
+    }
 )PY",
            globals);
   describe = globals["phantom_describe_script"];
   return describe;
+}
+
+// An enum member, which the engine holds as the number behind it. Asked of a
+// live object rather than derived from the description: the description says
+// which enum a member belongs to, but converting is about the value in hand.
+//
+// Imported per call rather than cached: a static py::object outlives the
+// interpreter and decrefs a dead object as the process unwinds. sys.modules
+// already holds enum, so this is a dictionary lookup.
+bool isEnumMember(const py::object &value) {
+  if (value.is_none())
+    return false;
+  return py::isinstance(value, py::module_::import("enum").attr("Enum"));
+}
+
+// Give a member the value the engine holds for it, in the form the script
+// declared it in. An enum is stored as a number; what is already there -- the
+// class attribute, or what this member was last given -- says which enum to
+// build it back into, so nothing has to be carried alongside the value.
+void assignMember(const py::object &self, const std::string &name,
+                  py::object value) {
+  py::object held = py::getattr(self, name.c_str(), py::none());
+  if (isEnumMember(held) && !isEnumMember(value))
+    value = held.attr("__class__")(value);
+  self.attr(name.c_str()) = std::move(value);
 }
 
 // Instance backed by a live Python object. Exported members are ordinary
@@ -388,7 +483,11 @@ public:
     if (!py::hasattr(_self, key.c_str()))
       return {};
     try {
-      return PhPythonBindings::toPhVariant(_self.attr(key.c_str()));
+      py::object held = _self.attr(key.c_str());
+      // What the engine stores for an enum is the number behind the member.
+      if (isEnumMember(held))
+        held = held.attr("value");
+      return PhPythonBindings::toPhVariant(held);
     } catch (const std::exception &e) {
       PH_LOG_ERROR("Script get '{}' failed: {}", key, e.what());
       return {};
@@ -398,8 +497,8 @@ public:
   bool set(std::string_view name, const PhVariant &value) override {
     py::gil_scoped_acquire gil;
     try {
-      _self.attr(std::string(name).c_str()) =
-          PhPythonBindings::toPyObject(value);
+      assignMember(_self, std::string(name),
+                   PhPythonBindings::toPyObject(value));
       return true;
     } catch (const std::exception &e) {
       PH_LOG_ERROR("Script set '{}' failed: {}", std::string(name), e.what());
@@ -495,8 +594,29 @@ static std::string importNameFor(const PhScriptModuleSource &source) {
 // chain is followed here rather than demanding the user name an engine base
 // directly on every class.
 std::vector<PhScriptClass>
-PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
-  py::object described = describerFunction()(py::str(source.code));
+PhPythonDomain::describeSource(const PhScriptModuleSource &source,
+                               std::vector<PhScriptEnum> &enums) {
+  py::dict described =
+      describerFunction()(py::str(source.code)).cast<py::dict>();
+
+  // Read before the classes: a member annotated with one of these is stored as
+  // a number, and only the enum says which one it belongs to.
+  std::set<std::string> enumNames;
+  for (const auto &entryHandle : described["enums"]) {
+    py::dict entry =
+        py::reinterpret_borrow<py::object>(entryHandle).cast<py::dict>();
+    PhScriptEnum declared;
+    declared.name = entry["name"].cast<std::string>();
+    declared.moduleId = source.id;
+    for (const auto &valueHandle : entry["values"]) {
+      py::dict value =
+          py::reinterpret_borrow<py::object>(valueHandle).cast<py::dict>();
+      declared.values.emplace_back(value["name"].cast<std::string>(),
+                                   value["value"].cast<int64_t>());
+    }
+    enumNames.insert(declared.name);
+    enums.push_back(std::move(declared));
+  }
 
   struct Parsed {
     std::vector<std::string> bases;
@@ -504,7 +624,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
   };
   std::vector<Parsed> parsed;
 
-  for (const auto &entryHandle : described) {
+  for (const auto &entryHandle : described["classes"]) {
     py::dict entry =
         py::reinterpret_borrow<py::object>(entryHandle).cast<py::dict>();
     Parsed item;
@@ -533,7 +653,12 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
       // from C#. Which is also why the annotation is the only thing that can
       // say what a container holds: [] is [], and [1.0] could be anything.
       const bool isMap = declaredType == "dict";
-      if (declaredType == "list" || isMap) {
+      if (enumNames.contains(declaredType)) {
+        // Stored as the number the member stands for, marked with the enum it
+        // belongs to. That is the shape a graph node's enum port already has,
+        // so the dropdown, the archive and the AI tools all come for free.
+        declaredMetadata.emplace_back("enum", PhVariant(declaredType));
+      } else if (declaredType == "list" || isMap) {
         type = isMap
                    ? PhTypeRegistry::getType<std::map<std::string, PhVariant>>()
                    : PhTypeRegistry::getType<std::vector<PhVariant>>();
@@ -632,8 +757,9 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   // exported properties and save them without the script ever running: a script
   // runs when the user asks it to, or when the scene it is attached to does.
   std::vector<PhScriptClass> classes;
+  std::vector<PhScriptEnum> enums;
   try {
-    classes = describeSource(source);
+    classes = describeSource(source, enums);
   } catch (const std::exception &e) {
     // The previously loaded module stays; a typo must not take a scene down.
     return PhScriptModuleResult::fail(e.what());
@@ -649,7 +775,9 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   module.source = source;
   module.classes = classes;
   _impl->modules[source.id] = std::move(module);
-  return PhScriptModuleResult::ok(source.id, classes);
+  PhScriptModuleResult result = PhScriptModuleResult::ok(source.id, classes);
+  result.enums = std::move(enums);
+  return result;
 }
 
 // Run the module, for the first time or after an edit.
@@ -854,8 +982,8 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
     std::vector<std::string> exported;
     exported.reserve(described->properties.size());
     for (const PhScriptProperty &property : described->properties) {
-      self.attr(property.name.c_str()) =
-          PhPythonBindings::toPyObject(property.defaultValue);
+      assignMember(self, property.name,
+                   PhPythonBindings::toPyObject(property.defaultValue));
       exported.push_back(property.name);
     }
 

@@ -102,6 +102,10 @@ struct Defined {
 
 std::mutex g_mutex;
 std::map<std::string, Defined> g_defined;
+// enum name -> the module that declared it. The values live on the PhEnumInfo
+// in the registry; this only says whose it is, so a reload can retract what a
+// module no longer declares.
+std::map<std::string, std::string> g_definedEnums;
 
 // A value the class declares, copied.
 //
@@ -503,6 +507,55 @@ bool PhScriptType::undefine(const std::string &className) {
   PhScriptHost::forgetClass(className,
                             "Script class '" + className + "' is gone");
   return PhTypeRegistry::unregisterDynamicType(className);
+}
+
+PhEnumInfo *PhScriptType::defineEnum(const PhScriptEnum &declared) {
+  if (!declared.isValid())
+    return nullptr;
+
+  std::lock_guard lock(g_mutex);
+
+  auto it = g_definedEnums.find(declared.name);
+  if (it != g_definedEnums.end() && it->second != declared.moduleId) {
+    PH_LOG_ERROR("Script enum {} is already declared by module {}",
+                 declared.name, it->second);
+    return nullptr;
+  }
+
+  PhEnumInfo *info = PhTypeRegistry::registerDynamicEnum(declared.name);
+  if (!info) {
+    PH_LOG_ERROR("Script enum {}: the name is already taken by another type",
+                 declared.name);
+    return nullptr;
+  }
+
+  // Refilled rather than replaced: a reload changes what the enum says, not
+  // which enum it is, and a property that named it still names it.
+  info->clearValues();
+  for (const auto &[name, value] : declared.values)
+    info->addValue(name, value);
+
+  g_definedEnums[declared.name] = declared.moduleId;
+  return info;
+}
+
+bool PhScriptType::undefineEnum(const std::string &enumName) {
+  {
+    std::lock_guard lock(g_mutex);
+    if (g_definedEnums.erase(enumName) == 0)
+      return false;
+  }
+  return PhTypeRegistry::unregisterDynamicType(enumName);
+}
+
+std::vector<std::string>
+PhScriptType::enumsOfModule(const std::string &moduleId) {
+  std::lock_guard lock(g_mutex);
+  std::vector<std::string> names;
+  for (const auto &[name, owner] : g_definedEnums)
+    if (owner == moduleId)
+      names.push_back(name);
+  return names;
 }
 
 std::vector<PhTypeInfo *> PhScriptType::definedTypes() {

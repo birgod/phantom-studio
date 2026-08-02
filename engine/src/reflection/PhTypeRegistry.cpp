@@ -329,6 +329,29 @@ PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
   return created;
 }
 
+PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
+  if (name.empty())
+    return nullptr;
+
+  auto &registry = getInstance();
+  std::unique_lock lock(registry._impl->mutex);
+
+  if (auto it = registry._impl->typesByName.find(std::string(name));
+      it != registry._impl->typesByName.end())
+    // Only a dynamic enum of the same name is ours to hand back. Anything else
+    // owning that name is a collision the caller has to hear about.
+    return isDynamicType(it->second) ? it->second->getEnumInfo() : nullptr;
+
+  auto type = std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
+  type->setKind(PhTypeKind::Enum);
+  type->setEnumInfo(PhEnumInfo(name, &typeid(PhDynamicType), &typeid(int64_t)));
+
+  PhTypeInfo *created = type.get();
+  registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
+  registry._impl->typesByName.emplace(std::string(name), created);
+  return created->getEnumInfo();
+}
+
 bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
   auto &registry = getInstance();
   std::unique_lock lock(registry._impl->mutex);

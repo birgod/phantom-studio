@@ -101,6 +101,12 @@ public:
   // class.
   static PhTypeInfo *registerDynamicType(std::string_view name,
                                          PhTypeInfo *base);
+  // The same for an enum a script declares. Values are added by the caller and
+  // may be replaced on a reload; what matters here is that the name resolves,
+  // because that is how a property says which enum it holds and how the panel
+  // finds the choices to offer. Returns the existing one when the name is
+  // already a dynamic enum, null when it is taken by anything else.
+  static PhEnumInfo *registerDynamicEnum(std::string_view name);
   // The caller is responsible for there being no live instances left: their
   // getTypeInfo() would dangle.
   static bool unregisterDynamicType(std::string_view name);
