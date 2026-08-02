@@ -41,6 +41,18 @@ std::map<std::string, py::module_> g_moduleObjects;
 
 // Where a type belongs. The root is only for the handful that declare no
 // module -- containers and the like, which nobody imports by name.
+// The Python spelling of a reflected type or enum: the vendor prefix, put back.
+//
+// Reflection drops it (Vector3f, not PhVector3f) because a module is what says
+// where a type comes from. A script does not read it that way: `from PhEngine
+// import *` and a bare Object, Image or Timer sits beside the builtins and
+// beside whatever the script itself defines. The engine's own name is on the
+// class as `_cpp_type`, so nothing that looks a type up by name has to know
+// about this.
+std::string pythonName(const std::string &reflectedName) {
+  return "Ph" + reflectedName;
+}
+
 py::module_ moduleFor(PhTypeInfo *type, const py::module_ &root) {
   PhModuleInfo *module = type ? type->getModule() : nullptr;
   if (!module)
@@ -582,15 +594,16 @@ py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
     // Its own module first: a type whose name is also a module's is not at the
     // root at all, and every other one is there only as an alias.
     py::module_ home = moduleFor(type, module);
-    if (py::hasattr(home, type->getName().c_str()))
-      return home.attr(type->getName().c_str());
-    if (py::hasattr(module, type->getName().c_str()))
-      return module.attr(type->getName().c_str());
+    const std::string spelled = pythonName(type->getName());
+    if (py::hasattr(home, spelled.c_str()))
+      return home.attr(spelled.c_str());
+    if (py::hasattr(module, spelled.c_str()))
+      return module.attr(spelled.c_str());
     const PhBaseClassInfo *base =
         type->getBaseClassCount() > 0 ? type->getBaseClassAt(0) : nullptr;
     type = base ? base->getType() : nullptr;
   }
-  return module.attr("Object");
+  return module.attr("PhObject");
 }
 
 py::object wrapReflectedObject(PhTypeInfo *typeInfo,
@@ -2243,8 +2256,9 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   if (!enumInfo)
     return;
 
+  const std::string spelled = pythonName(enumInfo->getName());
   try {
-    py::object existing = m.attr(enumInfo->getName().c_str());
+    py::object existing = m.attr(spelled.c_str());
     if (!existing.is_none())
       return;
   } catch (const std::exception &) {
@@ -2257,7 +2271,7 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   }
 
   py::object enum_type = py::module_::import("enum").attr("IntEnum");
-  py::object enum_class = enum_type(enumInfo->getName().c_str(), enum_dict);
+  py::object enum_class = enum_type(spelled.c_str(), enum_dict);
 
   enum_class.attr("to_string") = py::cpp_function(
       [enumInfo](int64_t value) { return enumInfo->toString(value); });
@@ -2265,7 +2279,9 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   enum_class.attr("from_string") = py::cpp_function(
       [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
 
-  m.attr(enumInfo->getName().c_str()) = enum_class;
+  // What the engine calls it, for anything going the other way.
+  enum_class.attr("_cpp_type") = py::str(enumInfo->getName());
+  m.attr(spelled.c_str()) = enum_class;
 }
 
 void PhPythonBindings::placeEnum(PhEnumInfo *enumInfo, py::module_ &target,
@@ -2273,9 +2289,9 @@ void PhPythonBindings::placeEnum(PhEnumInfo *enumInfo, py::module_ &target,
   if (!enumInfo)
     return;
   bindEnum(enumInfo, target);
-  const std::string &name = enumInfo->getName();
-  if (!target.is(root) && !g_moduleObjects.contains(name))
-    root.attr(name.c_str()) = target.attr(name.c_str());
+  const std::string spelled = pythonName(enumInfo->getName());
+  if (!target.is(root))
+    root.attr(spelled.c_str()) = target.attr(spelled.c_str());
 }
 
 py::object
@@ -2289,8 +2305,9 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   // where *it* belongs, so one pass over the registry places everything.
   py::module_ target = moduleFor(typeInfo, m);
 
+  const std::string spelled = pythonName(typeInfo->getName());
   try {
-    py::object existing = target.attr(typeInfo->getName().c_str());
+    py::object existing = target.attr(spelled.c_str());
     if (!existing.is_none()) {
       return existing;
     }
@@ -2599,18 +2616,18 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   }
 
   py::object metaclass = py::module_::import("builtins").attr("type");
-  py::object cls =
-      metaclass(typeInfo->getName().c_str(), py::tuple(bases), class_dict);
+  py::object cls = metaclass(spelled.c_str(), py::tuple(bases), class_dict);
+  // The engine's own name, on the class rather than derived from it: the script
+  // domain asks a base class what it is, and reading a prefix back off a name
+  // would be the same rule written a second time.
+  cls.attr("_cpp_type") = py::str(typeInfo->getName());
 
-  target.attr(typeInfo->getName().c_str()) = cls;
+  target.attr(spelled.c_str()) = cls;
 
   // Also at the root, where a script that does not care which module a name
-  // came from can reach it -- except when that would shadow a module of the
-  // same name. A module is a namespace and a type is one name in it; the
-  // namespace has to stay reachable, so `PhEngine.Scene3d` is always the
-  // module and the type is `PhEngine.Scene3d.Scene3d`.
-  if (!g_moduleObjects.contains(typeInfo->getName()))
-    m.attr(typeInfo->getName().c_str()) = cls;
+  // came from can reach it. Nothing can be shadowed by this: a module is named
+  // Scene3d and the type in it is PhScene3d.
+  m.attr(spelled.c_str()) = cls;
 
   return cls;
 }

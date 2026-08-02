@@ -23,7 +23,7 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
 
   EXPECT_TRUE(contains(stubs, "from typing import Any"));
   // A class every build has, with a property and a method from PhObject.
-  EXPECT_TRUE(contains(stubs, "class Object"));
+  EXPECT_TRUE(contains(stubs, "class PhObject"));
   EXPECT_TRUE(contains(stubs, "def isA(self"));
   // Types are annotated, not left bare.
   EXPECT_TRUE(contains(stubs, ": str"));
@@ -73,7 +73,8 @@ TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
 }
 
 TEST(PhScriptStubTest, IsValidPython) {
-  const auto root = std::filesystem::temp_directory_path() / "phantom-stub-test";
+  const auto root =
+      std::filesystem::temp_directory_path() / "phantom-stub-test";
   std::filesystem::remove_all(root);
   ASSERT_TRUE(PhScriptStubGenerator::writePython(root.string()));
 
@@ -122,7 +123,7 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
 
   const std::string init = read(package / "__init__.pyi");
   // Classes are flat on PhEngine, matching bindAllTypes.
-  EXPECT_TRUE(contains(init, "class Component3d"));
+  EXPECT_TRUE(contains(init, "class PhComponent3d"));
   EXPECT_TRUE(contains(init, "from . import Math as Math"));
   // ...and constants are not, because at runtime they are not.
   EXPECT_FALSE(contains(init, "\nPI:"));
@@ -130,6 +131,20 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   const std::string math = read(package / "Math.pyi");
   EXPECT_TRUE(contains(math, "PI: float"));
   EXPECT_TRUE(contains(math, "def deg2rad("));
+  // ...and the module re-exports its own types under the name the binding
+  // placed them under. Naming the reflected type here re-exports something the
+  // package does not declare, and an editor answers that with no completion at
+  // all -- which is how the qualified import a script writes stops working.
+  EXPECT_TRUE(contains(math, "from PhEngine import PhVector3f as PhVector3f"));
+  EXPECT_FALSE(contains(math, "import Vector3f as Vector3f"));
+
+  // A type named after its own module used to need a stand-in class here,
+  // because at the root the module owned that name. With the prefix it is an
+  // ordinary re-export: the module is Scene3d and the type in it is PhScene3d.
+  ASSERT_TRUE(std::filesystem::exists(package / "Scene3d.pyi"));
+  const std::string scene3d = read(package / "Scene3d.pyi");
+  EXPECT_TRUE(contains(scene3d, "from PhEngine import PhScene3d as PhScene3d"));
+  EXPECT_FALSE(contains(scene3d, "class Scene3d:"));
 
   std::filesystem::remove_all(root);
 }

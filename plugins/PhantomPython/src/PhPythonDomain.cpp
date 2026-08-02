@@ -26,13 +26,23 @@ std::string engineBaseOf(const py::object &cls) {
   for (const py::handle &entry : mro) {
     if (entry.ptr() == cls.ptr())
       continue;
-    if (!py::hasattr(entry, "__name__"))
+    // What the engine calls it, which the binding puts on the class. Never its
+    // Python name: a bound class is PhComponent3d and the type it stands for is
+    // Component3d, and reading the prefix back off would be the naming rule
+    // written a second time, in the one place that must not disagree with it.
+    if (!py::hasattr(entry, "_cpp_type"))
       continue;
-    const std::string name = entry.attr("__name__").cast<std::string>();
+    const std::string name = entry.attr("_cpp_type").cast<std::string>();
     if (PhTypeRegistry::getTypeByName(name))
       return name;
   }
   return {};
+}
+
+// The engine's name for a class a script named. The binding spells every
+// reflected type Ph<name>; a script writes what it sees.
+std::string engineNameOf(const std::string &pythonName) {
+  return pythonName.starts_with("Ph") ? pythonName.substr(2) : pythonName;
 }
 
 // The reflected type of an exported member, taken from its default value.
@@ -381,8 +391,10 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
   }
 
   const std::vector<std::string> &allowed = PhScriptType::allowedBaseTypes();
+  // Read from the source text rather than from a class object, so the name is
+  // as the script wrote it: PhComponent3d, which is Component3d to the engine.
   auto isEngineBase = [&allowed](const std::string &name) {
-    return std::ranges::find(allowed, name) != allowed.end();
+    return std::ranges::find(allowed, engineNameOf(name)) != allowed.end();
   };
 
   // A class extending a sibling gets that sibling's base, following as far as
@@ -397,7 +409,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source) {
         return {};
       for (const std::string &base : it->bases)
         if (isEngineBase(base))
-          return base;
+          return engineNameOf(base); // what the engine registers it under
       if (it->bases.empty())
         return {};
       current = it->bases.front();

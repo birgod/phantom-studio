@@ -21,6 +21,13 @@
 
 namespace {
 
+// The Python spelling of a reflected type or enum: the vendor prefix, put back.
+// The binding places every class and enum under this name, and a stub that said
+// otherwise would flag working code as an error.
+std::string pythonName(const std::string &reflectedName) {
+  return "Ph" + reflectedName;
+}
+
 // Reflected type -> Python annotation. Unknown types annotate as the class
 // name, which is right for everything reflected and harmless otherwise: a
 // stub naming a class it does not declare is only a missing hint.
@@ -60,7 +67,7 @@ std::string pythonType(const PhTypeInfo *type) {
                           std::ranges::all_of(name, [](unsigned char c) {
                             return std::isalnum(c) || c == '_';
                           });
-  return identifier ? name : "Any";
+  return identifier ? pythonName(name) : "Any";
 }
 
 // Python keywords a reflected name could collide with. A stub that does not
@@ -111,7 +118,7 @@ std::string pythonValueType(const PhVariant &value) {
 void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   if (!enumInfo || !isEmittableName(enumInfo->getName()))
     return;
-  out << "class " << enumInfo->getName() << "(IntEnum):\n";
+  out << "class " << pythonName(enumInfo->getName()) << "(IntEnum):\n";
   bool any = false;
   for (const auto &value : enumInfo->getValues()) {
     if (!isEmittableName(value.getName()))
@@ -137,10 +144,10 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
       continue;
     if (!bases.empty())
       bases += ", ";
-    bases += base.getType()->getName();
+    bases += pythonName(base.getType()->getName());
   }
 
-  out << "class " << type->getName();
+  out << "class " << pythonName(type->getName());
   if (!bases.empty())
     out << "(" << bases << ")";
   out << ":\n";
@@ -285,21 +292,17 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   // declared. A stub that omitted them would make the qualified import the
   // binding accepts look like a mistake to every editor.
   //
-  // A type whose name is also a module's is not at the root -- the module owns
-  // that name there -- so it is declared here instead, matching where the
-  // binding actually put it.
+  // Under the name the binding placed them under, which carries the vendor
+  // prefix: naming the reflected type here would re-export something the
+  // package does not declare, and an editor answers that with no completion at
+  // all rather than with a wrong one.
   for (PhTypeInfo *type : module->getTypes()) {
     if (!type || !isEmittableName(type->getName()))
       continue;
-    if (PhTypeRegistry::getModule(type->getName())) {
-      out << "class " << type->getName() << ":\n"
-          << "    def __getattr__(self, name: str) -> Any: ...\n";
-      continue;
-    }
     // Absolute, because a module may sit at any depth and the package is
     // always rooted at PhEngine.
-    out << "from PhEngine import " << type->getName() << " as "
-        << type->getName() << "\n";
+    const std::string spelled = pythonName(type->getName());
+    out << "from PhEngine import " << spelled << " as " << spelled << "\n";
   }
 
   for (const PhConstantInfo &constant : module->getConstants()) {
@@ -631,7 +634,8 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // question: on hover, at the point of the error. The rule below is the right
   // one, but "inaccessible due to its protection level" does not explain it.
   if (derivesFromObject(type) && !scriptHooks().contains(type->getName()))
-    out << "/// <para>Comes from the engine: a script refers to one rather than "
+    out << "/// <para>Comes from the engine: a script refers to one rather "
+           "than "
            "making one. Declare the member and leave it null -- an exported "
            "member of this type is a reference the editor fills in.</para>\n";
   out << "/// </summary>\n";
