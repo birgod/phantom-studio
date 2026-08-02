@@ -60,50 +60,6 @@ PhTypeInfo *typeOfDefault(const py::object &value) {
   return nullptr;
 }
 
-bool isExportedName(const std::string &name) {
-  return !name.empty() && name.front() != '_';
-}
-
-PhScriptClass describeClass(const std::string &name, const py::object &cls,
-                            const std::string &moduleId,
-                            const std::string &baseName) {
-  PhScriptClass described;
-  described.name = name;
-  described.moduleId = moduleId;
-  described.baseTypeName = baseName;
-
-  py::dict members = cls.attr("__dict__").cast<py::dict>();
-  for (const auto &[keyHandle, valueHandle] : members) {
-    const std::string key = py::str(keyHandle).cast<std::string>();
-    if (!isExportedName(key))
-      continue;
-
-    py::object value = py::reinterpret_borrow<py::object>(valueHandle);
-    if (py::isinstance<py::function>(value) || py::hasattr(value, "__call__")) {
-      PhScriptMethod method;
-      method.name = key;
-      const py::object code = py::getattr(value, "__code__", py::none());
-      if (!code.is_none() && py::hasattr(code, "co_argcount")) {
-        const int argc = code.attr("co_argcount").cast<int>();
-        method.parameterCount = argc > 0 ? size_t(argc - 1) : 0; // drop self
-      }
-      described.methods.push_back(method);
-      continue;
-    }
-
-    PhTypeInfo *type = typeOfDefault(value);
-    if (!type)
-      continue; // not a kind the editor can show; left as plain Python state
-
-    PhScriptProperty property;
-    property.name = key;
-    property.type = type;
-    property.defaultValue = PhPythonBindings::toPhVariant(value);
-    described.properties.push_back(property);
-  }
-  return described;
-}
-
 // The classes a script defines, read out of its syntax tree.
 //
 // `ast` is Python's own parser, so this understands exactly the language the
@@ -175,7 +131,8 @@ def phantom_describe_script(code):
             # keywords are literals and the tree already holds them.
             value = item.value
             meta = {}
-            if _is_export_call(value):
+            explicit = _is_export_call(value)
+            if explicit:
                 if not value.args:
                     continue
                 for keyword in value.keywords:
@@ -192,9 +149,14 @@ def phantom_describe_script(code):
             except Exception:
                 continue
             for name in targets:
-                if not name.startswith("_"):
-                    properties.append({"name": name, "default": default,
-                                       "meta": meta})
+                # A leading underscore is Python for "mine", and it is how a
+                # script keeps state the panel has no business showing. Saying
+                # export() outright beats it: a member the author asked for by
+                # name is not one to skip because of how it is spelled.
+                if name.startswith("_") and not explicit:
+                    continue
+                properties.append({"name": name, "default": default,
+                                   "meta": meta})
 
         classes.append({
             "name": node.name,

@@ -236,6 +236,40 @@ TEST_F(PhantomPythonTest, ANewScriptStartsWithAnAttachableClass) {
   EXPECT_EQ(loaded.classes.front().baseTypeName, "Component3d");
 }
 
+// A leading underscore is Python for "mine", and it is how a script keeps state
+// out of the panel. Saying export() outright beats it: a member the author
+// asked for by name is not one to skip because of how it is spelled.
+TEST_F(PhantomPythonTest,
+       AnUnderscoreKeepsAMemberPrivateUnlessItSaysOtherwise) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  PhScriptModuleSource source;
+  source.id = "private_probe";
+  source.code = "from PhEngine import PhComponent3d, export\n"
+                "\n"
+                "class Private(PhComponent3d):\n"
+                "    _flag: bool = False\n"
+                "    _speed: float = export(1.0, min=0.0)\n"
+                "    shown: float = 2.0\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  const PhScriptClass &described = loaded.classes.front();
+
+  EXPECT_EQ(described.findProperty("_flag"), nullptr)
+      << "private state reached the panel";
+  EXPECT_NE(described.findProperty("shown"), nullptr);
+
+  const PhScriptProperty *asked = described.findProperty("_speed");
+  ASSERT_NE(asked, nullptr) << "export() was ignored because of the spelling";
+  EXPECT_DOUBLE_EQ(asked->defaultValue.toDouble(), 1.0);
+
+  PhScriptType::undefine("Private");
+  domain->unloadModule("private_probe");
+}
+
 // Editor hints from a script, the same ones a native property declares with
 // .meta(). Read out of the syntax tree, so asking for them still runs nothing.
 TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
