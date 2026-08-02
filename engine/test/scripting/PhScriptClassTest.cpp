@@ -352,6 +352,48 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   component->stop();
 }
 
+// A resource member is a reference as well, but not the same kind. A resource
+// is held by a shared pointer that outlives the scene graph, so there is
+// nothing to look up again after a load -- and the engine already has a form
+// for that one, which is also what puts assets in the picker instead of scene
+// objects.
+TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto script = resources->create<PhScriptResource>("held-script");
+  ASSERT_TRUE(script);
+
+  PhScriptComponent3d component;
+  configureEmbedded(component, "class Follower : Component3d\n"
+                               "objprop clip ScriptResource\n");
+  ASSERT_TRUE(component.reloadScript()) << component.scriptDiagnostic();
+
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *property = type->getProperty("clip");
+  ASSERT_NE(property, nullptr);
+
+  // The resource's own type, marked the way a native resource reference is.
+  // That pair is what serializes as an id and offers assets in the picker.
+  EXPECT_EQ(property->getType(),
+            PhTypeRegistry::getTypeByName("ScriptResource"));
+  EXPECT_EQ(property->getMetadata("refType").toString(), "ScriptResource");
+  EXPECT_FALSE(property->hasMetadata("ref"))
+      << "a resource is not looked up by id";
+
+  ASSERT_TRUE(component.setProperty("clip", PhVariant(script)));
+  EXPECT_EQ(component.getProperty("clip").getObjectRef().get(), script.get());
+
+  // ...and it is the resource the script is handed, not an id.
+  component.start();
+  auto *instance = static_cast<FakeInstance *>(component.scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  EXPECT_EQ(instance->members["clip"].getObjectRef().get(), script.get());
+  component.stop();
+
+  resources->destroy("held-script");
+}
+
 TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   PhScene3d scene;
   auto *node = scene.createNode("Spinner Node");

@@ -1046,3 +1046,53 @@ public class Watcher : PhComponent3d
       << "the script did not receive the object the id names";
   component->stop();
 }
+
+// A resource member: the other kind of reference. What the panel gives it is an
+// asset picker rather than a list of scene objects, which is a different row --
+// and the difference is decided here, by what the member's type derives from.
+//
+// It also pins the shape a script has to write. An engine object is not
+// something `new` can produce, so a reference is declared and left null; the
+// generated class says as much in its own documentation.
+//
+// That shape is why the class below has no method and no initialiser -- which
+// is also a class with no executable code, and one of those used to load
+// successfully and then not be there.
+TEST_F(PhantomDotNetTest, AnExportedResourceMemberIsAnAssetReference) {
+  const char *code = R"(using PhEngine;
+using PhEngine.Resource;
+using PhEngine.Scene3d;
+
+public class Keeper : PhComponent3d
+{
+    [Export] public PhResource? Clip;
+}
+)";
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Keeper Node");
+  ASSERT_NE(node, nullptr);
+
+  auto *component = dynamic_cast<PhScriptComponent3d *>(
+      node->createComponent("ScriptComponent3d"));
+  ASSERT_NE(component, nullptr);
+  component->setScriptMode(PhScriptSourceMode::Embedded);
+  component->setScriptLanguage("csharp");
+  component->setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+
+  PhTypeInfo *type = component->getTypeInfo();
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *property = type->getProperty("Clip");
+  ASSERT_NE(property, nullptr) << "the exported resource was not described";
+  EXPECT_EQ(property->getMetadata("refType").toString(), "Resource");
+  EXPECT_FALSE(property->hasMetadata("ref"));
+
+  // What a script cannot write, and why the member above has no initialiser.
+  const std::string resource =
+      PhScriptStubGenerator::generateCSharpModule("Resource");
+  EXPECT_NE(resource.find("protected PhResource() { }"), std::string::npos);
+  EXPECT_NE(resource.find("a script refers to one rather than making one"),
+            std::string::npos)
+      << "nothing tells the author why `new PhResource()` will not compile";
+}

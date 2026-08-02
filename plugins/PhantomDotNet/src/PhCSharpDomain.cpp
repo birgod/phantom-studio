@@ -150,6 +150,7 @@ void PhCSharpDomain::stageModule(const PhScriptModuleSource &source) {
   // Remember the module even if it declares nothing: it may exist only to be
   // referenced by another, and forgetting it would drop it from the next build.
   _modules.try_emplace(source.id);
+  _stagingModuleId = source.id;
 }
 
 bool PhCSharpDomain::prepareBuild(bool wait) {
@@ -221,6 +222,9 @@ bool PhCSharpDomain::unloadModule(const std::string &moduleId) {
   _modules.erase(it);
   _sourceHashes.erase(moduleId);
   std::erase_if(_moduleForFile, [&moduleId](const auto &entry) {
+    return entry.second == moduleId;
+  });
+  std::erase_if(_moduleForClass, [&moduleId](const auto &entry) {
     return entry.second == moduleId;
   });
   _project.unstageSource(moduleId);
@@ -313,8 +317,21 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     declared.name = entry.value("name", "");
     declared.baseTypeName = entry.value("baseTypeName", "");
     declared.moduleId = moduleIdForSource(entry.value("sourceFile", ""));
+    // A class with no executable code has no location at all: the debug
+    // information records where *methods* are, and a class that is only
+    // declarations has none. `[Export] public PhResource? Clip;` and nothing
+    // else is exactly that shape, and being filed under no module made it
+    // silently invisible -- the load succeeded and the class was simply not
+    // there. Fall back to where it was filed last, then to what is being
+    // loaded, which for a file with one class is the same answer.
+    if (declared.moduleId.empty()) {
+      const auto known = _moduleForClass.find(declared.name);
+      declared.moduleId =
+          known != _moduleForClass.end() ? known->second : _stagingModuleId;
+    }
     if (!declared.isValid() || declared.moduleId.empty())
       continue;
+    _moduleForClass[declared.name] = declared.moduleId;
 
     const int64_t defaults = entry.value("defaults", int64_t{0});
     for (const auto &member :

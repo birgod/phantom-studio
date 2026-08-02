@@ -17,10 +17,22 @@
 #include <span>
 #include <vector>
 
+namespace {
+
+bool derivesFrom(PhTypeInfo *type, const char *baseName) {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+  return type && base &&
+         (type == base || PhTypeRegistry::isDerivedFrom(type, base));
+}
+
+} // namespace
+
+bool phIsScriptResourceType(PhTypeInfo *type) {
+  return derivesFrom(type, "Resource");
+}
+
 bool phIsScriptReferenceType(PhTypeInfo *type) {
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
-  return type && root &&
-         (type == root || PhTypeRegistry::isDerivedFrom(type, root));
+  return derivesFrom(type, "Object") && !phIsScriptResourceType(type);
 }
 
 PhVariant phResolveScriptReference(const PhVariant &authored) {
@@ -65,6 +77,13 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
                            : property.type);
   if (isReference)
     info.addMetadata("ref", PhVariant(std::string("object")));
+  // A resource is a reference too, but the engine already has a shape for that
+  // one: refType. It keeps the object itself rather than an id, because a
+  // resource is held by a shared pointer that outlives the scene graph -- and
+  // that is what gives the row an asset picker and a drop target from the asset
+  // browser rather than a list of scene objects.
+  else if (phIsScriptResourceType(property.type))
+    info.addMetadata(PhMeta::RefType, PhVariant(property.type->getName()));
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.

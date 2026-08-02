@@ -30,7 +30,11 @@ public class PhObject
     // suppressed entirely for a borrowed object, which is almost all of them.
     internal IntPtr Owner { get; set; }
 
-    public PhObject() { GC.SuppressFinalize(this); }
+    // Protected, like every generated engine object's: `new PhObject()` would
+    // compile to a wrapper around nothing -- every read a null, every write
+    // dropped -- and nothing about it would say so. A script refers to an
+    // object; it does not make one.
+    protected PhObject() { GC.SuppressFinalize(this); }
 
     public PhObject(IntPtr handle)
     {

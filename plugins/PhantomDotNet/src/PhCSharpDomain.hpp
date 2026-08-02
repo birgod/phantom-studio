@@ -57,6 +57,13 @@ private:
   std::map<std::string, size_t> _sourceHashes;
   // Which module a file belongs to, from the ids callers actually use.
   std::map<std::string, std::string> _moduleForFile;
+  // Where a class was filed last time, for the one that has no file: a class
+  // with no executable code carries no location in the debug information, and
+  // being filed nowhere made it silently invisible.
+  std::map<std::string, std::string> _moduleForClass;
+  // The module most recently staged -- the one whoever is asking is asking
+  // about, which is what a class with no location belongs to on its first load.
+  std::string _stagingModuleId;
   std::string _lastDiagnostic;
 
   // The compile, running elsewhere. Only the subprocess is off-thread; reading

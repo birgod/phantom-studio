@@ -626,7 +626,15 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       baseType ? qualified(baseType) : "global::PhEngine.Core.PhObject";
 
   out << "/// <summary>The engine's " << type->getName()
-      << ", generated from its reflection data.</summary>\n";
+      << ", generated from its reflection data.\n";
+  // Why `new X()` does not compile, said where a script author will meet the
+  // question: on hover, at the point of the error. The rule below is the right
+  // one, but "inaccessible due to its protection level" does not explain it.
+  if (derivesFromObject(type) && !scriptHooks().contains(type->getName()))
+    out << "/// <para>Comes from the engine: a script refers to one rather than "
+           "making one. Declare the member and leave it null -- an exported "
+           "member of this type is a reference the editor fills in.</para>\n";
+  out << "/// </summary>\n";
   // It says both what the engine calls this -- which is never the C# name, the
   // prefix being this side's alone -- and that it is the engine's rather than a
   // script's. The second matters as much: the bases a script extends are

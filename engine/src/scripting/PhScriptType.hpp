@@ -13,7 +13,13 @@ class PhTypeInfo;
 // the shape a graph node's target has -- and resolved to the live object each
 // time an instance is given it. A pointer would survive neither a save nor the
 // object being rebuilt on the next load.
+//
+// A resource is the exception, and has its own predicate below: it is a
+// reference as well, but one the engine already has a form for (refType), whose
+// value is the resource itself. A shared pointer is what a resource is held by
+// everywhere else, so nothing about it needs rebuilding after a load.
 PH_API bool phIsScriptReferenceType(PhTypeInfo *type);
+PH_API bool phIsScriptResourceType(PhTypeInfo *type);
 
 // The live object an authored id names, as the .NET / Python side wants it.
 // Invalid when nothing answers to that id, which is the honest answer: the
