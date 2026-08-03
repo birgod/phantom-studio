@@ -2042,7 +2042,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));
     for (int equality = 0; equality < model->neq; ++equality) {
       if ((model->eq_type[equality] != mjEQ_FLEX &&
-           model->eq_type[equality] != mjEQ_FLEXVERT) ||
+           model->eq_type[equality] != mjEQ_FLEXVERT &&
+           model->eq_type[equality] != mjEQ_FLEXSTRAIN) ||
           model->eq_obj1id[equality] != f)
         continue;
       deformable->setEdgeSolref(

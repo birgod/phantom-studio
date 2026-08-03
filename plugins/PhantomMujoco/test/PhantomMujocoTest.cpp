@@ -265,8 +265,7 @@ std::string writeTrilinearTestScene(const TempMjcfDirectory &source) {
     <flexcomp type="mesh" file="bunny.obj" pos="0 0 .1" dim="2"
               euler="90 0 0" radius=".001" rgba="0 .7 .7 1" mass=".05"
               name="softbody" dof="trilinear">
-      <elasticity young="1e3" poisson=".1" damping=".001"
-                  elastic2d="stretch"/>
+      <elasticity young="1e3" poisson=".1" damping=".001"/>
       <contact selfcollide="none" internal="false"/>
     </flexcomp>
   </worldbody>
@@ -301,8 +300,7 @@ std::string writeQuadraticTestScene(const TempMjcfDirectory &source) {
     <flexcomp type="mesh" file="bunny.obj" pos="0 0 -.01" dim="2"
               euler="90 0 0" radius=".002" rgba="0 .7 .7 1" mass=".05"
               name="softbody" dof="quadratic">
-      <elasticity young="1e3" poisson=".1" damping=".0001"
-                  elastic2d="stretch"/>
+      <elasticity young="1e3" poisson=".1" damping=".0001"/>
       <contact selfcollide="none" internal="false"/>
     </flexcomp>
   </worldbody>
@@ -400,8 +398,7 @@ std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
     <flexcomp type="mesh" file="bunny_with_uv.obj" pos="0 0 .1" dim="2"
               euler="90 0 0" radius=".001" material="matsponge" mass=".05"
               name="softbody" dof="trilinear">
-      <elasticity young="1e3" poisson=".1" damping=".001"
-                  elastic2d="stretch"/>
+      <elasticity young="1e3" poisson=".1" damping=".001"/>
       <contact selfcollide="none" internal="false"/>
     </flexcomp>
   </worldbody>
@@ -579,8 +576,6 @@ std::string writeFlagTestScene(const TempMjcfDirectory &source) {
       <flexcomp type="grid" count="9 19 1" spacing=".05 .05 .05"
                 mass="10" name="flag" radius=".001">
         <edge equality="true" damping=".001"/>
-        <elasticity poisson="0" thickness=".01" young="3e6"
-                    elastic2d="none"/>
       </flexcomp>
     </body>
   </worldbody>
@@ -1010,6 +1005,9 @@ std::string writePinnedVolumePadTestScene(const TempMjcfDirectory &source) {
 )MJCF");
 }
 
+// MuJoCo 3.10 instantiates strain equalities per cell, which is softer than the
+// per-flex constraint of earlier versions, so the pads state their
+// solref/solimp instead of relying on the defaults.
 std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
   source.write("scene.xml", R"MJCF(
 <mujoco>
@@ -1033,7 +1031,8 @@ std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
       <flexcomp type="box" pos="-.24 0 .1" dim="3"
                 spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
                 mass=".5" name="left" dof="trilinear">
-        <edge equality="strain"/>
+        <edge equality="strain" solref="-2000 -40"
+              solimp=".95 .999 .0001"/>
         <contact selfcollide="none" internal="false" friction="3"/>
         <pin id="4 5 6 7"/>
       </flexcomp>
@@ -1043,7 +1042,8 @@ std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
       <flexcomp type="box" pos="-.24 0 .1" dim="3"
                 spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
                 mass=".5" name="right" dof="trilinear">
-        <edge equality="strain"/>
+        <edge equality="strain" solref="-2000 -40"
+              solimp=".95 .999 .0001"/>
         <contact selfcollide="none" internal="false" friction="3"/>
         <pin id="4 5 6 7"/>
       </flexcomp>
@@ -1053,7 +1053,8 @@ std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
       <flexcomp type="box" pos=".24 0 .1" dim="3"
                 spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
                 mass=".5" name="bottom" dof="trilinear">
-        <edge equality="strain"/>
+        <edge equality="strain" solref="-2000 -40"
+              solimp=".95 .999 .0001"/>
         <contact selfcollide="none" internal="false" friction="3"/>
         <pin id="0 1 2 3"/>
       </flexcomp>
@@ -1063,7 +1064,8 @@ std::string writeStrainGripperTestScene(const TempMjcfDirectory &source) {
       <flexcomp type="box" pos=".24 0 .1" dim="3"
                 spacing=".03 .01 .01" radius=".001" rgba="0 .7 .7 1"
                 mass=".5" name="top" dof="trilinear">
-        <edge equality="strain"/>
+        <edge equality="strain" solref="-2000 -40"
+              solimp=".95 .999 .0001"/>
         <contact selfcollide="none" internal="false" friction="3"/>
         <pin id="0 1 2 3"/>
       </flexcomp>
@@ -1425,7 +1427,10 @@ void expectStrainGripperSupportsPayload(Provider &provider) {
         }
       }
     }
-    EXPECT_LT(maximumEdgeStrain, 0.45f);
+    // MuJoCo 3.10 gives the authored flex mass to the unpinned node bodies
+    // only, so the pads carry twice the moving mass earlier versions gave them
+    // and stretch further under the same payload.
+    EXPECT_LT(maximumEdgeStrain, 0.55f);
   }
 }
 
@@ -3181,7 +3186,7 @@ TEST(PhantomMujocoImportTest,
   EXPECT_NEAR(deformable->getYoung(), 1000.0f, 1e-3f);
   EXPECT_NEAR(deformable->getPoisson(), 0.1f, 1e-6f);
   EXPECT_NEAR(deformable->getElasticDamping(), 0.001f, 1e-7f);
-  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::Stretch);
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::None);
   EXPECT_EQ(deformable->getSelfCollision(),
             PhPhysicsDeformableSelfCollision::None);
   EXPECT_FALSE(deformable->getInternalCollision());
@@ -5768,7 +5773,7 @@ TEST(PhantomMujocoImportTest,
   EXPECT_NEAR(deformable->getYoung(), 1000.0f, 1e-3f);
   EXPECT_NEAR(deformable->getPoisson(), 0.1f, 1e-6f);
   EXPECT_NEAR(deformable->getElasticDamping(), 0.0001f, 1e-8f);
-  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::Stretch);
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::None);
 
   auto snapshot = scene.buildPhysicsSnapshot();
   ASSERT_EQ(snapshot.deformables.size(), 1u);

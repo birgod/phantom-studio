@@ -615,10 +615,6 @@ struct PhMujocoWorld::Impl {
       mj_deleteData(data);
       data = nullptr;
     }
-    if (threadPool) {
-      mju_threadPoolDestroy(threadPool);
-      threadPool = nullptr;
-    }
     if (model) {
       mj_deleteModel(model);
       model = nullptr;
@@ -1542,12 +1538,10 @@ struct PhMujocoWorld::Impl {
       model = nullptr;
       return;
     }
+    // The pool is owned by mjData and released by mj_deleteData.
     const int workerThreads = threadCount(desc, *model);
-    if (workerThreads > 1) {
-      threadPool = mju_threadPoolCreate(static_cast<size_t>(workerThreads));
-      if (threadPool)
-        mju_bindThreadPool(data, threadPool);
-    }
+    if (workerThreads > 1)
+      mju_threadpool(data, workerThreads);
 
     indexModel(snapshot);
     applyBodyDamping(snapshot);
@@ -1618,7 +1612,6 @@ struct PhMujocoWorld::Impl {
   PhPhysicsWorldDesc desc;
   mjModel *model = nullptr;
   mjData *data = nullptr;
-  mjThreadPool *threadPool = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
