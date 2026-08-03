@@ -1010,6 +1010,82 @@ public class Running : PhComponent3d
 //
 // The end-to-end direction is what matters here -- an id set from outside has
 // to arrive in C# as something a script can call Name on.
+// A staged file is a copy of what is loaded right now, and the whole staged
+// directory compiles. One left behind -- an object that was deleted, a script
+// that became an asset -- belongs to nothing, and the class it declares comes
+// back as a duplicate of whatever replaced it: "the namespace already contains
+// a definition of NewScript1", from a file nobody can see.
+TEST_F(PhantomDotNetTest, AStagedFileFromAPreviousSessionDoesNotCompile) {
+  const fs::path staged =
+      projectRoot / ".phantom" / "csharp" / "src" / "ghost.cs";
+  fs::create_directories(staged.parent_path());
+  writeScript(staged, "using PhantomEngine;\n"
+                      "using PhantomEngine.Scene3d;\n"
+                      "\n"
+                      "public class Ghost : PhComponent3d\n"
+                      "{\n"
+                      "    [Export] public double Left = 1.0;\n"
+                      "}\n");
+
+  const fs::path file = projectRoot / "assets" / "scripts" / "Living.cs";
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Living : PhComponent3d
+{
+    [Export] public double Here = 1.0;
+}
+)";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Living";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+
+  EXPECT_FALSE(fs::exists(staged)) << "the leftover was still compiled";
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Ghost"), nullptr);
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Living");
+}
+
+// `new` says "make one", which is the one thing that cannot happen to a
+// singleton. The generated class says so: the parameterless constructor is
+// private and the instance is named.
+//
+// It reached a script as public by accident rather than by decision -- Engine
+// does not derive from PhObject, so it fell into the "value" branch, where
+// things a script makes live.
+TEST_F(PhantomDotNetTest, ASingletonIsNamedRatherThanBuilt) {
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Builder : PhComponent3d
+{
+    public string Built() => new global::PhantomEngine.PhEngine().TypeName;
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Builder.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Builder";
+  source.code = code;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = domain->loadModule(source);
+  EXPECT_FALSE(result.success) << "a singleton was built with new";
+  // For that reason and not another.
+  EXPECT_NE(result.diagnostic.find("PhEngine"), std::string::npos)
+      << result.diagnostic;
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Builder");
+}
+
 // The generated API gives back the shape C# would have written: the engine's
 // own C++ has getSubsystem<T>(), and the string is only how a *reflected* call
 // can name a type, since nothing carries a template across the boundary.
@@ -1022,7 +1098,7 @@ public class Finder : PhComponent3d
 {
     public string Found()
     {
-        var engine = new global::PhantomEngine.PhEngine();
+        var engine = global::PhantomEngine.PhEngine.Instance;
         var resources = engine.GetSubsystem<PhResourceServer>();
         return resources?.TypeName ?? "none";
     }

@@ -863,6 +863,9 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // silent: an empty wrapper accepts every write and answers every read with a
   // zero.
   //
+  //   a singleton (Engine) -- private, and reached as Instance. `new` says
+  //                          "make one", which is the one thing that cannot
+  //                          happen here.
   //   a value (Vector2f)  -- public, and builds one. Values are things a
   //                          script makes.
   //   a script base       -- public and empty, because the host sets the
@@ -875,7 +878,16 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       "new global::PhantomEngine.DotNet.EngineTypeName(\"" + type->getName() +
       "\")";
 
-  if (!derivesFromObject(type))
+  if (type->isSingleton()) {
+    // A fresh wrapper each time, like every other handle this API hands out --
+    // what is single is the engine object behind it, not the C# object in
+    // front. Caching one would only add a lifetime to reason about.
+    out << "    private " << name << "() : base(" << engineName << ") { }\n";
+    out << "\n    /// <summary>The one " << type->getName()
+        << " there is.</summary>\n";
+    out << "    public static " << name << " Instance => new " << name
+        << "();\n";
+  } else if (!derivesFromObject(type))
     out << "    public " << name << "() : base(" << engineName << ") { }\n";
   else
     out << "    "

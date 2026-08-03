@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <set>
 
 #ifndef PH_DOTNET_MANAGED_DIR
 #define PH_DOTNET_MANAGED_DIR ""
@@ -46,10 +47,14 @@ bool PhCSharpProject::stageSource(const std::string &moduleId,
   PhFile file(path.string());
   if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  return file.write(code);
+  if (!file.write(code))
+    return false;
+  _staged.insert(moduleId);
+  return true;
 }
 
 void PhCSharpProject::unstageSource(const std::string &moduleId) {
+  _staged.erase(moduleId);
   std::error_code ec;
   fs::remove(stagedPathFor(moduleId), ec);
 }
@@ -64,6 +69,22 @@ bool PhCSharpProject::writeProjectFile() {
   // Where this file used to live. Two .csproj in one tree is worse than none:
   // a C# tool finding both asks which to load, or loads the stale one.
   fs::remove(fs::path(_buildRoot) / "PhantomScripts.csproj", ec);
+
+  // Staged files are a copy of what is loaded right now, and the whole
+  // directory compiles. One left from a previous session -- an object that was
+  // deleted, a script that became an asset -- belongs to nothing and would
+  // still compile, which surfaces as the class it declares being defined twice.
+  // Swept here rather than at startup because this is the moment the file list
+  // is decided, and a module staged this session is in the set by then.
+  std::set<fs::path> keep;
+  for (const std::string &moduleId : _staged)
+    keep.insert(fs::path(stagedPathFor(moduleId)));
+  const fs::path stagedRoot = fs::path(_buildRoot) / "src";
+  for (const auto &entry : fs::recursive_directory_iterator(stagedRoot, ec)) {
+    if (entry.is_regular_file(ec) && entry.path().extension() == ".cs" &&
+        !keep.contains(entry.path()))
+      fs::remove(entry.path(), ec);
+  }
 
   // Relative to the .csproj, which now sits at the project root: a generated
   // file full of absolute paths is not one a teammate can check out.

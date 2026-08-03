@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,10 @@ public:
 
 private:
   std::string _dotnet;
+  // Modules whose code lives in an asset rather than on disk, and so is written
+  // out for the compiler. Everything else under the staged directory is from a
+  // session that is over.
+  std::set<std::string> _staged;
   std::string _projectRoot;
   std::string _buildRoot;
   std::string _projectFile;
