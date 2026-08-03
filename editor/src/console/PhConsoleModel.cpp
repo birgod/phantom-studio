@@ -238,6 +238,13 @@ void PhConsoleModel::refreshLanguages() {
       const QString name = QString::fromStdString(info.name);
       if (name.isEmpty() || languages.contains(name))
         continue;
+      // A prompt is for a language that can run a line. A compiled one defines
+      // classes and nothing else, so offering it here would hand the author a
+      // cursor that answers every line with "this language has no expression
+      // evaluation" -- an offer the console cannot keep. Which languages can is
+      // theirs to say, not a list kept here.
+      if (!scripting->languageCaps(info.name).evaluate)
+        continue;
 
       QVariantMap data;
       data.insert(QStringLiteral("name"), name);
