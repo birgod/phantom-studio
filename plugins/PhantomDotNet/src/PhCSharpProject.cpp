@@ -127,7 +127,10 @@ bool PhCSharpProject::writeProjectFile() {
   // A file that wants the full checking says `#nullable enable` at the top and
   // gets it; this is the default, not a removal.
   project += "    <Nullable>annotations</Nullable>\n";
-  project += "    <ImplicitUsings>enable</ImplicitUsings>\n";
+  // Off, like every other using: a script says where each name it uses comes
+  // from. `List<T>` is System.Collections.Generic's, and a file that uses one
+  // without saying so reads as if the engine supplied it.
+  project += "    <ImplicitUsings>disable</ImplicitUsings>\n";
   project += "    <AssemblyName>PhantomScripts</AssemblyName>\n";
   project +=
       "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n";
@@ -135,13 +138,10 @@ bool PhCSharpProject::writeProjectFile() {
   // declared it, which is how a class reaches the right script asset.
   project += "    <DebugType>portable</DebugType>\n";
   project += "  </PropertyGroup>\n";
-  // No global usings of ours, not even the root one [Export] lives in. A script
-  // says where every name it uses comes from, the way the Python side does --
-  // and a `using` the project supplies invisibly is one the author is then told
-  // is unnecessary when they write it, which reads as the line being wrong.
-  //
-  // ImplicitUsings above is .NET's own (System, System.Collections.Generic and
-  // the rest) and stays: that is the language's baseline, not this engine's.
+  // No global usings at all -- not ours, not .NET's. A script says where every
+  // name it uses comes from, the way the Python side does, and a `using` the
+  // project supplies invisibly is one the author is then told is unnecessary
+  // when they write it, which reads as the line being wrong.
   project += "  <ItemGroup>\n";
   project += "    <Compile Include=\"" + assets + "/**/*.cs\" />\n";
   project += "    <Compile Include=\"" + staged + "/**/*.cs\" />\n";

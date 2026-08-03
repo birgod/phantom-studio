@@ -1327,6 +1327,43 @@ public class Unnagged : PhComponent3d
 // One engine type for every list -- there is no vector<T> to instantiate from a
 // name learned at runtime -- so what a list holds travels beside it as the
 // member's elementType, which is what the panel draws each row from.
+// .NET's own names are declared too: ImplicitUsings is off, so a script that
+// uses List<T> says which namespace it came from. Otherwise the one line an
+// author writes is the one an analyzer calls unnecessary -- and a name the
+// project supplies invisibly reads as if the engine had supplied it.
+TEST_F(PhantomDotNetTest, SystemNamespacesAreDeclaredLikeAnyOther) {
+  const char *code = R"(using System.Collections.Generic;
+using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Counter : PhComponent3d
+{
+    [Export] public List<string> _names = new List<string> { "a" };
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Counter.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Counter";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  const std::string line = "using System.Collections.Generic;\n";
+  std::string without = code;
+  without.erase(without.find(line), line.size());
+  writeScript(file, without);
+  source.code = without;
+  const PhScriptModuleResult missing = domain->loadModule(source);
+  EXPECT_FALSE(missing.success) << "List resolved without naming its namespace";
+  EXPECT_NE(missing.diagnostic.find("List"), std::string::npos)
+      << missing.diagnostic;
+
+  fs::remove(file);
+  domain->unloadModule("scripts/Counter");
+}
+
 TEST_F(PhantomDotNetTest, ExportedListsCrossInBothDirections) {
   const char *code = R"(using System.Collections.Generic;
 using PhantomEngine;
