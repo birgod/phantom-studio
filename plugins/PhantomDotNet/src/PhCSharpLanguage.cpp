@@ -39,7 +39,10 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "using PhantomEngine.Scene3d;\n"
+  // The root for [Export], then the module the base class comes from. Both are
+  // written out: nothing is in scope that the file does not say.
+  return "using PhantomEngine;\n"
+         "using PhantomEngine.Scene3d;\n"
          "\n"
          "public class " +
          identifier +

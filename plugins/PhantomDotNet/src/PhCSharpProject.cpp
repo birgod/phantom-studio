@@ -114,21 +114,13 @@ bool PhCSharpProject::writeProjectFile() {
   // declared it, which is how a class reaches the right script asset.
   project += "    <DebugType>portable</DebugType>\n";
   project += "  </PropertyGroup>\n";
-  // The root namespace only, and always: [Export] lives there, and it belongs
-  // to no module -- it is part of how a script declares itself rather than
-  // something the engine reflects. C# does not bring a parent namespace in with
-  // a child one, so `using PhantomEngine.Scene3d;` would leave every file
-  // needing a second line for it. The generated project is ours to set, which
-  // is the right place to spend that once.
+  // No global usings of ours, not even the root one [Export] lives in. A script
+  // says where every name it uses comes from, the way the Python side does --
+  // and a `using` the project supplies invisibly is one the author is then told
+  // is unnecessary when they write it, which reads as the line being wrong.
   //
-  // PhantomEngine.Core is *not* here. It is a module like Math or Scene3d, and
-  // a script that wants PhObject says where it comes from -- the same line it
-  // writes for a Vector3f. Made global it would be the one module a script gets
-  // without asking, and the `using PhantomEngine.Core;` a person writes would
-  // be reported as unnecessary.
-  project += "  <ItemGroup>\n";
-  project += "    <Using Include=\"PhantomEngine\" />\n";
-  project += "  </ItemGroup>\n";
+  // ImplicitUsings above is .NET's own (System, System.Collections.Generic and
+  // the rest) and stays: that is the language's baseline, not this engine's.
   project += "  <ItemGroup>\n";
   project += "    <Compile Include=\"" + assets + "/**/*.cs\" />\n";
   project += "    <Compile Include=\"" + staged + "/**/*.cs\" />\n";
