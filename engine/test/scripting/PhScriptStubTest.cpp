@@ -191,7 +191,36 @@ TEST(PhScriptStubTest, ValuesCanBeConstructedInAWayAcheckerAccepts) {
       << "PhVector2f(1.0, 2.0) would not check out";
   // More than one shape is more than one overload.
   EXPECT_TRUE(contains(math, "@overload"));
-  EXPECT_TRUE(contains(math, "from typing import Any, overload"));
+  EXPECT_TRUE(
+      contains(math, "from typing import Any, Literal, TypeVar, overload"));
+}
+
+// getSubsystem("ResourceServer") hands back a ResourceServer, and the engine
+// has always behaved that way -- but the signature says PhVariant, so a script
+// author was told nothing: no completion on the result, and no way to know
+// which names are even valid. One overload per name says both.
+TEST(PhScriptStubTest, AMethodThatPicksItsReturnTypeByNameSaysWhichNames) {
+  // PhEngine declares no module -- it is what the modules hang off, not one of
+  // them -- so it is written into the package root, which is where
+  // `from PhEngine import PhEngine` looks.
+  const std::string stub = PhScriptStubGenerator::generatePython();
+
+  // The class itself, which needs no overload per name.
+  EXPECT_TRUE(
+      contains(stub, "def getSubsystem(self, typeName: type[_T]) -> _T"))
+      << stub;
+  EXPECT_TRUE(contains(stub, "_T = TypeVar(\"_T\")"));
+  EXPECT_TRUE(contains(stub,
+                       "def getSubsystem(self, typeName: "
+                       "Literal[\"ResourceServer\"]) -> PhResourceServer"))
+      << stub;
+  // The type it names is imported, or it would be an undefined name.
+  EXPECT_TRUE(contains(stub, "from PhEngine.Resource import"));
+  EXPECT_TRUE(contains(stub, "PhResourceServer"));
+  // ...and a name computed at runtime still type-checks.
+  EXPECT_TRUE(contains(stub, "def getSubsystem(self, typeName: str) -> Any"));
+  EXPECT_TRUE(
+      contains(stub, "from typing import Any, Literal, TypeVar, overload"));
 }
 
 TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {

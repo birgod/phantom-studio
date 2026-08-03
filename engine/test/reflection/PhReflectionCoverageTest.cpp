@@ -94,7 +94,12 @@ constexpr std::string_view kEngineModules[] = {
 
 // Class / enum types that belong to no module. Auto-registered entries (a
 // pointer element type nobody declared) land here.
-const std::set<std::string> kModulelessTypes = {};
+//
+// Engine is deliberate rather than a gap: it is declared in engine/src itself,
+// not in a group under it, and it is what the modules hang off. A script says
+// `from PhEngine import PhEngine` -- the one name that needs no module to say
+// where it came from.
+const std::set<std::string> kModulelessTypes = {"Engine"};
 
 // Metadata keys whose value names another reflected type.
 constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};

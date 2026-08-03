@@ -3,6 +3,7 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhConstantInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -48,8 +49,15 @@ std::string pythonType(const PhTypeInfo *type) {
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
 
-  if (type->isContainer())
-    return "list[Any]";
+  // A keyed container is a dict, not a list. Saying list would have a script
+  // hand a sequence to something that only takes a mapping -- which the engine
+  // then rejects at the call, with the annotation having said it was fine.
+  if (type->isContainer()) {
+    const PhContainerInfo *container = type->getContainerInfo();
+    return container && container->getType() == PhContainerType::Associative
+               ? "dict[str, Any]"
+               : "list[Any]";
+  }
 
   // Some reflected entries carry the raw C++ spelling rather than a registered
   // name (std::__cxx11::basic_string<...>). Those are not Python and would
@@ -131,6 +139,30 @@ void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   out << "\n";
 }
 
+// The types a method can hand back when its return is chosen by name --
+// getSubsystem("ResourceServer") gives a ResourceServer. Empty for an ordinary
+// method, which is nearly all of them.
+//
+// Sorted by name: this is a generated file, and the registry's order is
+// whatever the plugins loaded in.
+std::vector<PhTypeInfo *> namedReturnCandidates(const PhMethodInfo &method) {
+  const PhVariant &base = method.getMetadata(PhMeta::ReturnsTypeNamedBy);
+  PhTypeInfo *baseType = base.isString()
+                             ? PhTypeRegistry::getTypeByName(base.toString())
+                             : nullptr;
+  // The name is the first parameter, so there has to be one to write.
+  if (!baseType || method.getParameters().empty() ||
+      !isEmittableName(method.getParameters().front().getName()))
+    return {};
+
+  std::vector<PhTypeInfo *> candidates;
+  for (PhTypeInfo *candidate : PhTypeRegistry::getAllDerivedTypes(baseType))
+    if (candidate && isEmittableName(candidate->getName()))
+      candidates.push_back(candidate);
+  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
+  return candidates;
+}
+
 void emitClass(std::ostringstream &out, PhTypeInfo *type,
                const std::set<const PhTypeInfo *> &declared) {
   if (!type || !isEmittableName(type->getName()))
@@ -203,6 +235,45 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
     // @overload, and the first signature is the useful hint.
     if (!emitted.insert(method.getName()).second)
       continue;
+
+    // A method whose return type is picked by name is written as one overload
+    // per name it accepts. That is what a checker needs to answer both halves:
+    // which names are valid, and what comes back for the one that was written.
+    // The trailing str overload keeps a name computed at runtime working.
+    if (const std::vector<PhTypeInfo *> candidates =
+            namedReturnCandidates(method);
+        !candidates.empty()) {
+      const auto &parameters = method.getParameters();
+      const std::string parameter = parameters.front().getName();
+      // Whatever else the method takes. Only the first parameter names a type;
+      // the rest are ordinary and have to be written or every overload would
+      // have the wrong shape.
+      std::string rest;
+      for (size_t i = 1; i < parameters.size(); ++i) {
+        const std::string name = isEmittableName(parameters[i].getName())
+                                     ? parameters[i].getName()
+                                     : "arg" + std::to_string(i);
+        rest += ", " + name + ": " + pythonType(parameters[i].getType());
+      }
+      // The class itself, which is the form that reads best and needs no
+      // overload per name: what comes back is what was asked for.
+      out << "    @overload\n"
+          << "    def " << method.getName() << "(self, " << parameter
+          << ": type[_T]" << rest << ") -> _T: ...\n";
+      ++members;
+      for (PhTypeInfo *candidate : candidates) {
+        out << "    @overload\n"
+            << "    def " << method.getName() << "(self, " << parameter
+            << ": Literal[\"" << candidate->getName() << "\"]" << rest
+            << ") -> " << pythonName(candidate->getName()) << ": ...\n";
+        ++members;
+      }
+      out << "    @overload\n"
+          << "    def " << method.getName() << "(self, " << parameter << ": str"
+          << rest << ") -> Any: ...\n";
+      ++members;
+      continue;
+    }
 
     out << "    def " << method.getName() << "(self";
     size_t index = 0;
@@ -296,6 +367,16 @@ std::string modulePath(const std::string &moduleName) {
   return moduleName.empty() ? "PhEngine" : "PhEngine." + moduleName;
 }
 
+// Whether this module declares a method whose return type is chosen by name.
+// Those are written with a TypeVar, which has to be declared in the file.
+bool needsTypeVar(const std::vector<PhTypeInfo *> &classes) {
+  for (PhTypeInfo *type : classes)
+    for (const PhMethodInfo &method : type->getMethods())
+      if (!namedReturnCandidates(method).empty())
+        return true;
+  return false;
+}
+
 // Everything one module's stub declares: its enums, its classes, and imports
 // for the bases that live elsewhere.
 //
@@ -308,18 +389,23 @@ void emitModuleBody(std::ostringstream &out, const std::string &moduleName) {
 
   std::set<const PhTypeInfo *> declared;
   std::map<std::string, std::set<std::string>> imports;
+  // A type this file names but does not declare: a base class, or one of the
+  // types a method can hand back when its return is chosen by name.
+  const auto needs = [&](PhTypeInfo *named) {
+    if (!named || named->isEnum() || !isEmittableName(named->getName()))
+      return;
+    const std::string home = moduleNameOf(named);
+    if (home == moduleName)
+      return;
+    imports[modulePath(home)].insert(pythonName(named->getName()));
+    declared.insert(named);
+  };
   for (PhTypeInfo *type : classes) {
-    for (const PhBaseClassInfo &base : type->getBaseClasses()) {
-      PhTypeInfo *baseType = base.getType();
-      if (!baseType || baseType->isEnum() ||
-          !isEmittableName(baseType->getName()))
-        continue;
-      const std::string home = moduleNameOf(baseType);
-      if (home == moduleName)
-        continue;
-      imports[modulePath(home)].insert(pythonName(baseType->getName()));
-      declared.insert(baseType);
-    }
+    for (const PhBaseClassInfo &base : type->getBaseClasses())
+      needs(base.getType());
+    for (const PhMethodInfo &method : type->getMethods())
+      for (PhTypeInfo *candidate : namedReturnCandidates(method))
+        needs(candidate);
   }
   for (const auto &[path, names] : imports) {
     out << "from " << path << " import";
@@ -332,6 +418,9 @@ void emitModuleBody(std::ostringstream &out, const std::string &moduleName) {
   }
   if (!imports.empty())
     out << "\n";
+
+  if (needsTypeVar(classes))
+    out << "_T = TypeVar(\"_T\")\n\n";
 
   for (PhEnumInfo *enumInfo : enumsOf(moduleName))
     emitEnum(out, enumInfo);
@@ -349,7 +438,7 @@ std::string PhScriptStubGenerator::generatePython() {
   out << "# Generated by Phantom Studio from the engine's reflection data.\n"
       << "# Do not edit: rewritten whenever the engine or its plugins change.\n"
       << "from enum import IntEnum\n"
-      << "from typing import Any, overload\n\n";
+      << "from typing import Any, Literal, TypeVar, overload\n\n";
 
   // Hand-written because it is not a reflected function: `export` is part of
   // how a script declares itself, and a stub that omitted it would have every
@@ -394,7 +483,7 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   std::ostringstream out;
   out << "# Generated by Phantom Studio. Do not edit.\n"
       << "from enum import IntEnum\n"
-      << "from typing import Any, overload\n\n";
+      << "from typing import Any, Literal, TypeVar, overload\n\n";
 
   PhModuleInfo *module = PhTypeRegistry::getModule(moduleName);
   if (!module)
@@ -896,6 +985,29 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     // A void method still forwards the call; an invocation is a valid body
     // for one whether or not the thing it calls has a result.
     out << (returns.name == "void" ? call : readAs(returns, call)) << ";\n";
+
+    // A method that picks its return type by name gets the form C# would have
+    // written in the first place. The engine's own C++ has getSubsystem<T>();
+    // the string is only how a *reflected* call can name a type, since nothing
+    // carries a template across the boundary. The class knows the engine's
+    // name for itself, so the two spellings meet here.
+    if (!namedReturnCandidates(method).empty()) {
+      // Everything after the name, which the generic form still takes.
+      const size_t first = parameters.find(',');
+      const std::string rest =
+          first == std::string::npos ? std::string() : parameters.substr(first);
+      const size_t firstArgument = arguments.find(',');
+      const std::string restArguments = firstArgument == std::string::npos
+                                            ? std::string()
+                                            : arguments.substr(firstArgument);
+      out << "\n    public T? " << csharpIdentifier(member) << "<T>("
+          << (rest.empty() ? "" : rest.substr(2))
+          << ") where T : global::PhEngine.Core.PhObject\n"
+          << "        => Invoke(\"" << method.getName()
+          << "\", global::PhEngine.DotNet.Wrappers.EngineNameOf(typeof(T)) ?? "
+             "\"\""
+          << restArguments << ") as T;\n";
+    }
   }
 
   if (auto hooks = scriptHooks().find(type->getName());

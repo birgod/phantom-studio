@@ -440,8 +440,11 @@ std::string PhEngine::getProjectRoot() const {
 }
 
 PH_REGISTRATION {
+  // No module, and the source layout says why: this file is engine/src/, not
+  // engine/src/core/. It is the thing the modules hang off rather than one of
+  // them, so a script reaches it as PhEngine.PhEngine -- the one name that
+  // needs no module to say where it came from.
   PhType<PhEngine>("Engine")
-      .module("Core")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
       .method("finalize", &PhEngine::finalize)
@@ -458,6 +461,10 @@ PH_REGISTRATION {
               static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
                   &PhEngine::getSubsystem))
       .params({"typeName"})
+      // What it hands back is the subsystem the name picks out. The signature
+      // can only say PhVariant, so without this a script author gets no
+      // completion on the result and no idea which names are valid.
+      .meta(PhMeta::ReturnsTypeNamedBy, "Subsystem")
       .type_meta("version", 1.0)
       .type_meta(PhMeta::Description, "Core engine singleton");
 }

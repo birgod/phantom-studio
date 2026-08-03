@@ -63,13 +63,20 @@ public static class Wrappers
 
     private static PhObject Build(IntPtr handle, string? typeName)
     {
+        // Remembered on the object either way: it is what the engine says this
+        // is, and the pointer cannot be asked again -- an object with more than
+        // one base arrives as the pointer the engine stores, not as its PhObject
+        // subobject.
         if (!string.IsNullOrEmpty(typeName) &&
             _byName.TryGetValue(typeName, out var type))
         {
             try
             {
                 if (Activator.CreateInstance(type, handle) is PhObject built)
+                {
+                    built.WrappedType = typeName;
                     return built;
+                }
             }
             catch (Exception e)
             {
@@ -77,8 +84,9 @@ public static class Wrappers
             }
         }
         // A type the generated API does not cover is still reachable by name
-        // through the indexer, which is better than nothing at all.
-        return new PhObject(handle);
+        // through the indexer, which is better than nothing at all -- and with
+        // the name it reaches that type's members rather than PhObject's.
+        return new PhObject(handle) { WrappedType = typeName };
     }
 
     /// <summary>

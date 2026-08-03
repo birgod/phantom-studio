@@ -296,8 +296,7 @@ std::string PhNode2d::componentConflict(const std::string &typeName) const {
 }
 
 std::string PhNode2d::componentConflict(const PhComponent2d &component) const {
-  return phComponentConflictOn(*this,
-                               component.getTypeInfo());
+  return phComponentConflictOn(*this, component.getTypeInfo());
 }
 
 void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
@@ -601,17 +600,22 @@ PH_REGISTRATION {
       .params({"index"})
       .method("createComponent", &PhNode2d::createComponent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("createComponentWithProperties",
               &PhNode2d::createComponentWithProperties)
       .params({"typeName", "properties"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("getComponentCount", &PhNode2d::getComponentCount)
       .method("findComponent", &PhNode2d::findComponent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("findComponents", &PhNode2d::findComponents)
       .params({"typeName"})
       .method("findComponentInChildren", &PhNode2d::findComponentInChildren)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("findComponentInParent", &PhNode2d::findComponentInParent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("getAllComponents", &PhNode2d::getAllComponents);
 }

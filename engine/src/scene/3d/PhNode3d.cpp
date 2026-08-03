@@ -772,18 +772,23 @@ PH_REGISTRATION {
       .params({"index"})
       .method("createComponent", &PhNode3d::createComponent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("createComponentWithProperties",
               &PhNode3d::createComponentWithProperties)
       .params({"typeName", "properties"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("getComponentCount", &PhNode3d::getComponentCount)
       .method("findComponent", &PhNode3d::findComponent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("findComponents", &PhNode3d::findComponents)
       .params({"typeName"})
       .method("findComponentInChildren", &PhNode3d::findComponentInChildren)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("findComponentInParent", &PhNode3d::findComponentInParent)
       .params({"typeName"})
+      .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("getAllComponents", &PhNode3d::getAllComponents);
 }
 

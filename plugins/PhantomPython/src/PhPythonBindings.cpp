@@ -3,6 +3,7 @@
 #include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhLog.hpp>
+#include <PhMeta.hpp>
 #include <PhObject.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhScriptTypes.hpp>
@@ -358,10 +359,28 @@ PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
                                   py::object value,
                                   const std::type_info *expectedType);
 
+// A class stands for the name it carries:
+//
+//     engine.getSubsystem(PhSceneServer)
+//     engine.getSubsystem("SceneServer")
+//
+// say the same thing, and the first says it in the form a checker can follow.
+// Only where the method declared that its first parameter names a type, so an
+// ordinary string parameter is never quietly handed a class.
+py::object asTypeName(const PhMethodInfo *methodInfo, size_t index,
+                      py::object value) {
+  if (index != 0 || !methodInfo ||
+      !methodInfo->hasMetadata(PhMeta::ReturnsTypeNamedBy) ||
+      !PyType_Check(value.ptr()) || !py::hasattr(value, "_cpp_type"))
+    return value;
+  return value.attr("_cpp_type");
+}
+
 std::vector<PhVariant> buildKeywordArguments(
     const std::vector<PhParameterInfo> &parameters, py::args args,
     py::kwargs kwargs, const std::string &callableName,
-    const std::vector<const std::type_info *> *types = nullptr) {
+    const std::vector<const std::type_info *> *types = nullptr,
+    const PhMethodInfo *methodInfo = nullptr) {
   std::vector<PhVariant> result;
   result.reserve(parameters.size());
 
@@ -386,7 +405,8 @@ std::vector<PhVariant> buildKeywordArguments(
       const std::type_info *expectedType =
           types && i < types->size() ? (*types)[i] : nullptr;
       result.push_back(toPhVariantForParameter(
-          &parameters[i], args[i].cast<py::object>(), expectedType));
+          &parameters[i], asTypeName(methodInfo, i, args[i].cast<py::object>()),
+          expectedType));
       continue;
     }
 
@@ -394,7 +414,9 @@ std::vector<PhVariant> buildKeywordArguments(
       const std::type_info *expectedType =
           types && i < types->size() ? (*types)[i] : nullptr;
       result.push_back(toPhVariantForParameter(
-          &parameters[i], kwargs[py::str(parameterName)].cast<py::object>(),
+          &parameters[i],
+          asTypeName(methodInfo, i,
+                     kwargs[py::str(parameterName)].cast<py::object>()),
           expectedType));
       consumedKeywords.insert(parameterName);
       continue;
@@ -444,7 +466,8 @@ std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
       const PhParameterInfo *parameterInfo =
           index < parameters.size() ? &parameters[index] : nullptr;
       result.push_back(toPhVariantForParameter(
-          parameterInfo, arg.cast<py::object>(), expectedType));
+          parameterInfo, asTypeName(methodInfo, index, arg.cast<py::object>()),
+          expectedType));
       ++index;
     }
     return result;
@@ -452,7 +475,7 @@ std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
 
   return buildKeywordArguments(methodInfo->getParameters(), args, kwargs,
                                "Method '" + methodInfo->getName() + "'",
-                               &methodInfo->getParameterTypes());
+                               &methodInfo->getParameterTypes(), methodInfo);
 }
 
 std::vector<PhVariant>

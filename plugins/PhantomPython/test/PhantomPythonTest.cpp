@@ -1045,8 +1045,8 @@ assert "read/write" in property_doc
 TEST_F(PhantomPythonTest, SingletonBehavior) {
   scriptingServer->runString(R"(
 import PhEngine
-engine1 = PhEngine.Core.PhEngine()
-engine2 = PhEngine.Core.PhEngine()
+engine1 = PhEngine.PhEngine()
+engine2 = PhEngine.PhEngine()
 print(f"Singleton check: {engine1 is engine2}")
 assert engine1 is engine2, "Singleton failed"
 )",
@@ -1139,7 +1139,7 @@ except RuntimeError as e:
 TEST_F(PhantomPythonTest, CallMethods) {
   scriptingServer->runString(R"(
 import PhEngine
-engine = PhEngine.Core.PhEngine()
+engine = PhEngine.PhEngine()
 methods = [m for m in dir(engine) if not m.startswith('_') and callable(getattr(engine, m))]
 print(f"Available methods: {methods}")
 assert 'initialize' in methods
@@ -1254,7 +1254,7 @@ TEST_F(PhantomPythonTest, ScriptingServerLanguageLookupIsPythonAccessible) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-scripting = PhEngine.Core.PhEngine().getSubsystem("ScriptingServer")
+scripting = PhEngine.PhEngine().getSubsystem("ScriptingServer")
 assert scripting is not None
 assert scripting.hasLanguage("python")
 assert scripting.getLanguageForExtension(".py") == "python"
@@ -1278,6 +1278,47 @@ assert {"name", "extension"}.issubset(info_properties)
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
+// A subsystem asked for by its class rather than by a string. The string is how
+// a *reflected* call names a type -- nothing carries a C++ template across the
+// boundary -- but a script has the class right there, and saying it that way is
+// what lets a checker follow the result.
+TEST_F(PhantomPythonTest, ASubsystemCanBeAskedForByItsClass) {
+  const PhScriptResult result = scriptingServer->runString(R"PY(
+from PhEngine import PhEngine
+from PhEngine.Scene import PhSceneServer
+
+engine = PhEngine()
+by_class = engine.getSubsystem(PhSceneServer)
+by_name = engine.getSubsystem("SceneServer")
+assert by_class is not None
+assert type(by_class).__name__ == "PhSceneServer", type(by_class).__name__
+# The same subsystem either way.
+assert by_class.id == by_name.id
+assert engine.getSubsystem(typeName=PhSceneServer).id == by_name.id
+)PY",
+                                                           "python");
+  EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+}
+
+// The same rule on a method that is not getSubsystem, and one that takes more
+// than the name: nothing about it is particular to the engine singleton.
+TEST_F(PhantomPythonTest, AComponentCanBeAskedForByItsClass) {
+  const PhScriptResult result = scriptingServer->runString(R"PY(
+from PhEngine.Scene3d import PhScene3d, PhMeshComponent3d
+
+scene = PhScene3d()
+node = scene.createNode("Named")
+made = node.createComponent(PhMeshComponent3d)
+assert type(made).__name__ == "PhMeshComponent3d", type(made).__name__
+assert node.findComponent(PhMeshComponent3d).id == made.id
+# The parameters after the name come along unchanged.
+also = node.createComponentWithProperties(PhMeshComponent3d, {})
+assert type(also).__name__ == "PhMeshComponent3d", type(also).__name__
+)PY",
+                                                           "python");
+  EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+}
+
 TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
   auto *resourceServer =
       PhEngine::getInstance().getSubsystem<PhResourceServer>();
@@ -1293,7 +1334,7 @@ TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhEngine
 
-engine = PhEngine.Core.PhEngine()
+engine = PhEngine.PhEngine()
 subsystems = engine.getSubsystemTypeNames()
 assert len(subsystems) <= engine.getSubsystemCount()
 assert "ResourceServer" in subsystems
@@ -1366,7 +1407,7 @@ TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
       scriptingServer->runStringWithContext(R"PY(
 import PhEngine
 
-asset_server = PhEngine.Core.PhEngine().getSubsystem("AssetServer")
+asset_server = PhEngine.PhEngine().getSubsystem("AssetServer")
 paths = asset_server.assetPaths()
 assert assetPath in paths
 typed_paths = asset_server.assetPathsOfType("ScriptResource")
@@ -1435,7 +1476,7 @@ TEST_F(PhantomPythonTest,
       scriptingServer->runStringWithContext(R"PY(
 import PhEngine
 
-engine = PhEngine.Core.PhEngine()
+engine = PhEngine.PhEngine()
 asset_server = engine.getSubsystem("AssetServer")
 resource_server = engine.getSubsystem("ResourceServer")
 
@@ -1987,10 +2028,10 @@ assert "sourcePath" in properties
 assert "loadSource" in methods
 assert "saveSource" in methods
 
-asset_server = PhEngine.Core.PhEngine().getSubsystem("AssetServer")
+asset_server = PhEngine.PhEngine().getSubsystem("AssetServer")
 assert "TextResource" in asset_server.availableAssetTypes()
 
-resource_server = PhEngine.Core.PhEngine().getSubsystem("ResourceServer")
+resource_server = PhEngine.PhEngine().getSubsystem("ResourceServer")
 resource_server.destroy("python-reflected-text-resource")
 created = resource_server.create("TextResource", "python-reflected-text-resource")
 assert created is not None

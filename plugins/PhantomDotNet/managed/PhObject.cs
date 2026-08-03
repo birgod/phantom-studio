@@ -68,7 +68,17 @@ public class PhObject
             DotNet.Native.ReleaseObject(Owner);
     }
 
-    public string TypeName => DotNet.Native.TypeName(Handle);
+    // What the engine said this was when it handed it over. Null for an object
+    // the script built itself, which knows what it is from its own class.
+    //
+    // Kept because the pointer alone cannot answer: an engine object with more
+    // than one base (a subsystem is a PhSubsystem *and* a PhObject) arrives as
+    // the pointer the engine stores, and reading a PhObject out of that lands
+    // on the wrong subobject. The name travelled beside it for exactly this
+    // reason -- it is also what decides which class wraps it.
+    internal string? WrappedType { get; set; }
+
+    public string TypeName => WrappedType ?? DotNet.Native.TypeName(Handle);
 
     // What the engine calls this class. Sent with every access, because not
     // everything reachable is a PhObject: a Vector3f is a plain value the
@@ -77,7 +87,7 @@ public class PhObject
     // registers it under exactly this name, so what C# calls it is what the
     // engine calls it.
     internal string EngineType =>
-        DotNet.Wrappers.EngineNameOf(GetType()) ?? GetType().Name;
+        WrappedType ?? DotNet.Wrappers.EngineNameOf(GetType()) ?? GetType().Name;
 
     public string Name
     {

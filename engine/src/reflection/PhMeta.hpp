@@ -104,4 +104,12 @@ inline constexpr std::string_view SettingsPage = "settingsPage";
 // tools, and never written into a committed (Project scope) file.
 inline constexpr std::string_view Secret = "secret";
 
+// Method-level. This method returns whatever type its first parameter names,
+// among the ones deriving from the type named here ("Subsystem"). The engine
+// already behaves that way -- getSubsystem("ResourceServer") hands back a
+// ResourceServer -- but the signature says PhVariant, so a script author is
+// told nothing: no completion on the result, and no completion on the name
+// either. Saying it here is what lets a binding write the shape out.
+inline constexpr std::string_view ReturnsTypeNamedBy = "returnsTypeNamedBy";
+
 } // namespace PhMeta
