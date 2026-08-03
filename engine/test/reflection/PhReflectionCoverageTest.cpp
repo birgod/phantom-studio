@@ -97,8 +97,8 @@ constexpr std::string_view kEngineModules[] = {
 //
 // Engine is deliberate rather than a gap: it is declared in engine/src itself,
 // not in a group under it, and it is what the modules hang off. A script says
-// `from PhEngine import PhEngine` -- the one name that needs no module to say
-// where it came from.
+// `from PhantomEngine import PhEngine` -- the one name that needs no module to
+// say where it came from.
 const std::set<std::string> kModulelessTypes = {"Engine"};
 
 // Metadata keys whose value names another reflected type.

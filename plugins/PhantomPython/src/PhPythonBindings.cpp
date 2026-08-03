@@ -45,11 +45,11 @@ std::map<std::string, py::module_> g_moduleObjects;
 // The Python spelling of a reflected type or enum: the vendor prefix, put back.
 //
 // Reflection drops it (Vector3f, not PhVector3f) because a module is what says
-// where a type comes from. A script does not read it that way: `from PhEngine
-// import *` and a bare Object, Image or Timer sits beside the builtins and
-// beside whatever the script itself defines. The engine's own name is on the
-// class as `_cpp_type`, so nothing that looks a type up by name has to know
-// about this.
+// where a type comes from. A script does not read it that way: `from
+// PhantomEngine import *` and a bare Object, Image or Timer sits beside the
+// builtins and beside whatever the script itself defines. The engine's own name
+// is on the class as `_cpp_type`, so nothing that looks a type up by name has
+// to know about this.
 std::string pythonName(const std::string &reflectedName) {
   return "Ph" + reflectedName;
 }
@@ -147,8 +147,8 @@ std::string pythonScopeName(const PhScriptContext *context) {
 }
 
 void ensureDefaultGlobals(py::dict globals) {
-  py::str engineName("PhEngine");
-  py::module_ engine = py::module_::import("PhEngine");
+  py::str engineName("PhantomEngine");
+  py::module_ engine = py::module_::import("PhantomEngine");
   PhPythonBindings::bindAllTypes(engine);
   if (!globals.contains(engineName))
     globals[engineName] = engine;
@@ -609,7 +609,7 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
 }
 
 // The Python class that stands in for a reflected type. Script classes have no
-// class in PhEngine -- theirs lives in the script's own module -- so the
+// class in PhantomEngine -- theirs lives in the script's own module -- so the
 // wrapper is the nearest bound ancestor. The reported `_cpp_type` still names
 // the real type, which is what typeName / isA / property lookup go by.
 py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
@@ -633,7 +633,7 @@ py::object wrapReflectedObject(PhTypeInfo *typeInfo,
   if (!typeInfo || !object)
     return py::none();
 
-  py::module_ module = py::module_::import("PhEngine");
+  py::module_ module = py::module_::import("PhantomEngine");
   py::object pyClass = boundClassFor(module, typeInfo);
   py::object instance = py::reinterpret_steal<py::object>(
       PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
@@ -668,7 +668,7 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
     }
   }
 
-  py::module_ module = py::module_::import("PhEngine");
+  py::module_ module = py::module_::import("PhantomEngine");
   py::object pyClass = boundClassFor(module, typeInfo);
   py::object instance = py::reinterpret_steal<py::object>(
       PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
@@ -790,7 +790,7 @@ std::string reflectedObjectRepr(PhTypeInfo *typeInfo,
   } catch (const std::exception &) {
   }
 
-  std::string text = "<PhEngine." + typeName;
+  std::string text = "<PhantomEngine." + typeName;
   const std::string name = optionalAttributeText(object, "name");
   if (!name.empty())
     text += " name='" + name + "'";
@@ -1975,8 +1975,8 @@ PhPythonBindings::completeWithContext(const std::string &code, int64_t cursor,
     const size_t replacementEnd = clampCursor(code, cursor);
 
     py::dict globals = globalsForScope(pythonScopeName(&context));
-    if (!globals.contains(py::str("PhEngine"))) {
-      globals["PhEngine"] = py::module_::import("PhEngine");
+    if (!globals.contains(py::str("PhantomEngine"))) {
+      globals["PhantomEngine"] = py::module_::import("PhantomEngine");
     }
 
     py::object completer =
@@ -2351,8 +2351,9 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   py::dict class_dict;
   class_dict["__module__"] =
-      typeInfo->getModule() ? "PhEngine." + typeInfo->getModule()->getName()
-                            : std::string("PhEngine");
+      typeInfo->getModule()
+          ? "PhantomEngine." + typeInfo->getModule()->getName()
+          : std::string("PhantomEngine");
   class_dict["__doc__"] = typeDoc(typeInfo);
   py::dict reprGlobals;
   reprGlobals["__phantom_repr_invoke"] =
@@ -2636,8 +2637,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   // Its module and nowhere else. An alias at the root would give every type two
   // spellings, and two spellings is two things to keep true: a script says
-  // where a name came from, the same way `using PhEngine.Scene3d;` does on the
-  // C# side.
+  // where a name came from, the same way `using PhantomEngine.Scene3d;` does on
+  // the C# side.
   target.attr(spelled.c_str()) = cls;
 
   return cls;
@@ -2645,7 +2646,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
 void PhPythonBindings::initializeModule() {
   try {
-    py::module_::import("PhEngine");
+    py::module_::import("PhantomEngine");
   } catch (const std::exception &) {
   }
 }
@@ -2660,7 +2661,7 @@ void PhPythonBindings::flushOutput() { g_output.flush(); }
 
 void PhPythonBindings::installOutputStreams() {
   try {
-    py::module_ engine = py::module_::import("PhEngine");
+    py::module_ engine = py::module_::import("PhantomEngine");
     engine.def("phantom_write_output", [](int stream, const std::string &text) {
       g_output.write(stream == 1 ? PhScriptOutput::Stream::Error
                                  : PhScriptOutput::Stream::Out,
@@ -2672,7 +2673,7 @@ void PhPythonBindings::installOutputStreams() {
     // with it beyond write/flush (isatty, encoding) has to answer too.
     py::exec(R"(
 import sys
-import PhEngine
+import PhantomEngine
 
 
 class _PhantomScriptStream:
@@ -2682,7 +2683,7 @@ class _PhantomScriptStream:
         self.errors = "replace"
 
     def write(self, text):
-        PhEngine.phantom_write_output(self._stream, text)
+        PhantomEngine.phantom_write_output(self._stream, text)
         return len(text)
 
     def writelines(self, lines):
@@ -2690,7 +2691,7 @@ class _PhantomScriptStream:
             self.write(line)
 
     def flush(self):
-        PhEngine.phantom_flush_output()
+        PhantomEngine.phantom_flush_output()
 
     def isatty(self):
         return False
@@ -2740,15 +2741,15 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
 }
 
 // Projects reflected modules onto Python submodules: a type declared in Scene3d
-// is PhEngine.Scene3d.PhComponent3d, a constant in Math is PhEngine.Math.PI, a
-// free function PhEngine.Math.deg2rad(x).
+// is PhantomEngine.Scene3d.PhComponent3d, a constant in Math is
+// PhantomEngine.Math.PI, a free function PhantomEngine.Math.deg2rad(x).
 //
-// A type lives in its module and nowhere else -- there is no flat PhEngine.X --
+// A type lives in its module and nowhere else -- no flat PhantomEngine.X --
 // so a script always says where a name came from, and a module name can never
 // be shadowed by a type of the same name. Module names carry no vendor prefix,
-// so the PhEngine module is the only namespace this layer adds. Free functions
-// are static PhMethodInfo, so the existing method-call path handles them
-// unchanged.
+// so the PhantomEngine module is the only namespace this layer adds. Free
+// functions are static PhMethodInfo, so the existing method-call path handles
+// them unchanged.
 void PhPythonBindings::bindAllModules(py::module_ &m) {
   std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
   // Parents before children, so a submodule always has somewhere to attach.
@@ -2795,7 +2796,7 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
   }
 }
 
-PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
+PYBIND11_EMBEDDED_MODULE(PhantomEngine, m) {
   m.doc() = "PhantomStudio Engine Python bindings";
 
   // Modules first: a type is bound into its own module, which has to exist by

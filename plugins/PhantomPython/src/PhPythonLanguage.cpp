@@ -91,7 +91,7 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "from PhEngine.Scene3d import PhComponent3d\n"
+  return "from PhantomEngine.Scene3d import PhComponent3d\n"
          "\n"
          "\n"
          "class " +

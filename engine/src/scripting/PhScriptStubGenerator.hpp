@@ -17,20 +17,20 @@ public:
   static std::string generatePython();
 
   // One module's .pyi: its constants and free functions. Classes are not here
-  // -- the binding puts them all on PhEngine itself, and a stub that says
+  // -- the binding puts them all on PhantomEngine itself, and a stub that says
   // otherwise would flag working code as an error.
   static std::string generatePythonModule(const std::string &moduleName);
 
   // Write the stubs where the tooling expects them, as a stub *package*:
   //
-  //   <projectRoot>/.phantom/stubs/PhEngine/__init__.pyi
-  //   <projectRoot>/.phantom/stubs/PhEngine/Math.pyi
+  //   <projectRoot>/.phantom/stubs/PhantomEngine/__init__.pyi
+  //   <projectRoot>/.phantom/stubs/PhantomEngine/Math.pyi
   //   ...
   //
   // A package rather than a single file because the runtime has submodules
-  // (PhEngine.Math.PI), and only a package can describe that shape. It lands
-  // under .phantom with the rest of the project's machine-managed state, not
-  // in the asset tree.
+  // (PhantomEngine.Math.PI), and only a package can describe that shape. It
+  // lands under .phantom with the rest of the project's machine-managed state,
+  // not in the asset tree.
   static bool writePython(const std::string &projectRoot);
 
   // The stub package directory writePython() fills.
@@ -49,8 +49,8 @@ public:
   static std::string generateCSharpModule(const std::string &moduleName);
 
   // One file per engine module under <projectRoot>/.phantom/csharp/api/,
-  // namespaced PhEngine.<Module>. Beside the build rather than in the asset
-  // tree: it is machine-managed, like the Python stubs.
+  // namespaced PhantomEngine.<Module>. Beside the build rather than in the
+  // asset tree: it is machine-managed, like the Python stubs.
   static bool writeCSharp(const std::string &projectRoot);
 
   // The directory writeCSharp() fills.

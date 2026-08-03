@@ -131,8 +131,8 @@ TEST(PhScriptStubTest, IsValidPython) {
 }
 
 // The stub has to describe the runtime shape, not a convenient flattening of
-// it: constants live on their module, so completion must offer PhEngine.Math.PI
-// and not PhEngine.PI.
+// it: constants live on their module, so completion must offer
+// PhantomEngine.Math.PI and not PhantomEngine.PI.
 TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   const auto root = std::filesystem::temp_directory_path() / "phantom-stub-mod";
   std::filesystem::remove_all(root);
@@ -174,7 +174,7 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   EXPECT_TRUE(contains(scene3d, "class PhScene3d"));
   // A base from another module is named, not redeclared, and imported without
   // `as` so it does not become a second place to import PhScene from.
-  EXPECT_TRUE(contains(scene3d, "from PhEngine.Scene import PhScene"));
+  EXPECT_TRUE(contains(scene3d, "from PhantomEngine.Scene import PhScene"));
   EXPECT_FALSE(contains(scene3d, "as PhScene"));
   EXPECT_FALSE(contains(scene3d, "class PhScene:"));
 
@@ -200,9 +200,9 @@ TEST(PhScriptStubTest, ValuesCanBeConstructedInAWayAcheckerAccepts) {
 // author was told nothing: no completion on the result, and no way to know
 // which names are even valid. One overload per name says both.
 TEST(PhScriptStubTest, AMethodThatPicksItsReturnTypeByNameSaysWhichNames) {
-  // PhEngine declares no module -- it is what the modules hang off, not one of
-  // them -- so it is written into the package root, which is where
-  // `from PhEngine import PhEngine` looks.
+  // PhantomEngine declares no module -- it is what the modules hang off, not
+  // one of them -- so it is written into the package root, which is where `from
+  // PhantomEngine import PhEngine` looks.
   const std::string stub = PhScriptStubGenerator::generatePython();
 
   // The class itself, which needs no overload per name.
@@ -215,7 +215,7 @@ TEST(PhScriptStubTest, AMethodThatPicksItsReturnTypeByNameSaysWhichNames) {
                        "Literal[\"ResourceServer\"]) -> PhResourceServer"))
       << stub;
   // The type it names is imported, or it would be an undefined name.
-  EXPECT_TRUE(contains(stub, "from PhEngine.Resource import"));
+  EXPECT_TRUE(contains(stub, "from PhantomEngine.Resource import"));
   EXPECT_TRUE(contains(stub, "PhResourceServer"));
   // ...and a name computed at runtime still type-checks.
   EXPECT_TRUE(contains(stub, "def getSubsystem(self, typeName: str) -> Any"));

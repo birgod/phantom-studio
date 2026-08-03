@@ -1,4 +1,4 @@
-namespace PhEngine.Core;
+namespace PhantomEngine.Core;
 
 /// <summary>
 /// A native PhObject, seen from C#.
@@ -13,7 +13,7 @@ namespace PhEngine.Core;
 /// The namespace mirrors the engine's reflection module, so a script names
 /// where a type comes from the same way it does in Python:
 ///
-///     using PhEngine.Core;   ==   from PhEngine.Core import PhObject
+///     using PhantomEngine.Core;   ==   from PhantomEngine.Core import PhObject
 /// </summary>
 [DotNet.EngineType("Object")]
 public class PhObject

@@ -1,4 +1,4 @@
-namespace PhEngine;
+namespace PhantomEngine;
 
 /// <summary>
 /// Marks a field or property the editor should show and serialize, the way

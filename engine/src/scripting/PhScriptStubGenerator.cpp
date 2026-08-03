@@ -364,7 +364,7 @@ std::vector<PhEnumInfo *> enumsOf(const std::string &moduleName) {
 }
 
 std::string modulePath(const std::string &moduleName) {
-  return moduleName.empty() ? "PhEngine" : "PhEngine." + moduleName;
+  return moduleName.empty() ? "PhantomEngine" : "PhantomEngine." + moduleName;
 }
 
 // Whether this module declares a method whose return type is chosen by name.
@@ -452,9 +452,10 @@ std::string PhScriptStubGenerator::generatePython() {
   // module's stub, because that is the only place the binding puts it.
   emitModuleBody(out, "");
 
-  // Modules are real submodules at runtime (PhEngine.Math.PI), so they are
+  // Modules are real submodules at runtime (PhantomEngine.Math.PI), so they
   // re-exported rather than flattened. Flattening would have completion offer
-  // PhEngine.PI, which does not exist.
+  // are re-exported rather than flattened. Flattening would have completion
+  // offer PhantomEngine.PI, which does not exist.
   //
   // By name, because the registry's order is whatever the plugins loaded in and
   // this file is rewritten on every build.
@@ -538,7 +539,8 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
 std::string
 PhScriptStubGenerator::pythonStubPath(const std::string &projectRoot) {
   namespace fs = std::filesystem;
-  return (fs::path(projectRoot) / ".phantom" / "stubs" / "PhEngine").string();
+  return (fs::path(projectRoot) / ".phantom" / "stubs" / "PhantomEngine")
+      .string();
 }
 
 namespace {
@@ -563,10 +565,10 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
 
   // Start clean. A type or module that no longer exists must not keep
   // answering completions, and an older layout left in place (the single
-  // PhEngine.pyi this used to write) would shadow the package.
+  // PhantomEngine.pyi this used to write) would shadow the package.
   std::error_code ec;
   fs::remove_all(package, ec);
-  fs::remove(package.parent_path() / "PhEngine.pyi", ec);
+  fs::remove(package.parent_path() / "PhantomEngine.pyi", ec);
 
   if (!writeStubFile(package / "__init__.pyi", generatePython()))
     return false;
@@ -612,7 +614,7 @@ namespace {
 //
 // Reflection drops it deliberately (Vector3f, not PhVector3f) and Python keeps
 // it dropped, because a Python script names what it imports. C# does not: a
-// script writes `using PhEngine.Scene3d;` and every name in that namespace is
+// script writes `using PhantomEngine.Scene3d;` and every name in that
 // suddenly in scope beside System's, beside every other module's, and beside
 // the script's own classes. Object, DateTime, Version, Color, Image, Task,
 // Timer -- the collisions are not a handful of special cases to list, they are
@@ -669,8 +671,9 @@ std::string pascalCase(const std::string &name) {
 // would compile to a type that is not there.
 std::string csharpNamespace(const PhTypeInfo *type) {
   PhModuleInfo *module = type ? type->getModule() : nullptr;
-  return module && !module->getName().empty() ? "PhEngine." + module->getName()
-                                              : std::string("PhEngine");
+  return module && !module->getName().empty()
+             ? "PhantomEngine." + module->getName()
+             : std::string("PhantomEngine");
 }
 
 std::string qualified(const PhTypeInfo *type) {
@@ -710,24 +713,24 @@ struct CSharpType {
 
 CSharpType csharpType(PhTypeInfo *type) {
   static const std::map<std::string, CSharpType> primitives = {
-      {"bool", {"bool", "global::PhEngine.DotNet.Value.ToBool"}},
-      {"char", {"string", "global::PhEngine.DotNet.Value.ToText"}},
-      {"int8_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"int16_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"int32_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"int64_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"uint8_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"uint16_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"uint32_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"uint64_t", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"int", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"unsigned int", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"long", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"unsigned long", {"long", "global::PhEngine.DotNet.Value.ToLong"}},
-      {"float", {"double", "global::PhEngine.DotNet.Value.ToDouble"}},
-      {"double", {"double", "global::PhEngine.DotNet.Value.ToDouble"}},
-      {"std::string", {"string", "global::PhEngine.DotNet.Value.ToText"}},
-      {"string", {"string", "global::PhEngine.DotNet.Value.ToText"}},
+      {"bool", {"bool", "global::PhantomEngine.DotNet.Value.ToBool"}},
+      {"char", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
+      {"int8_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"int16_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"int32_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"int64_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"uint8_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"uint16_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"uint32_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"uint64_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"int", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"unsigned int", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"long", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"unsigned long", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"float", {"double", "global::PhantomEngine.DotNet.Value.ToDouble"}},
+      {"double", {"double", "global::PhantomEngine.DotNet.Value.ToDouble"}},
+      {"std::string", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
+      {"string", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
   };
 
   if (!type)
@@ -741,10 +744,10 @@ CSharpType csharpType(PhTypeInfo *type) {
   // name, and a string is much the commonest. Left as object? it would make
   // every method taking a name untyped, which is most of them.
   if (name.find("basic_string") != std::string::npos)
-    return {"string", "global::PhEngine.DotNet.Value.ToText"};
+    return {"string", "global::PhantomEngine.DotNet.Value.ToText"};
   if (type->isEnum())
-    return {qualified(type),
-            "global::PhEngine.DotNet.Value.ToEnum<" + qualified(type) + ">"};
+    return {qualified(type), "global::PhantomEngine.DotNet.Value.ToEnum<" +
+                                 qualified(type) + ">"};
   // A container crosses as a handle to the container itself, which nothing on
   // this side can iterate yet. Left as object? rather than promised.
   if (type->isContainer() || !isEmittableName(name))
@@ -807,7 +810,7 @@ void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   // The same mark a generated class carries, and for the same second reason:
   // it says this enum is the engine's, so the loader does not take it for one
   // the script declared and register it a second time.
-  out << "[global::PhEngine.DotNet.EngineType(\"" << enumInfo->getName()
+  out << "[global::PhantomEngine.DotNet.EngineType(\"" << enumInfo->getName()
       << "\")]\n";
   // long, because the bridge carries every integer that way and a narrower
   // underlying type would need a cast at each use.
@@ -834,7 +837,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
 
   const PhTypeInfo *baseType = csharpBaseOf(type);
   const std::string base =
-      baseType ? qualified(baseType) : "global::PhEngine.Core.PhObject";
+      baseType ? qualified(baseType) : "global::PhantomEngine.Core.PhObject";
 
   out << "/// <summary>The engine's " << type->getName()
       << ", generated from its reflection data.\n";
@@ -852,7 +855,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // script's. The second matters as much: the bases a script extends are
   // generated too, so without a mark the loader would take every generated
   // component for a script class.
-  out << "[global::PhEngine.DotNet.EngineType(\"" << type->getName()
+  out << "[global::PhantomEngine.DotNet.EngineType(\"" << type->getName()
       << "\")]\n";
   out << "public class " << name << " : " << base << "\n{\n";
 
@@ -869,7 +872,8 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   //                          cannot call it. A Node3d comes from the engine,
   //                          and `new Node3d()` could only wrap nothing.
   const std::string engineName =
-      "new global::PhEngine.DotNet.EngineTypeName(\"" + type->getName() + "\")";
+      "new global::PhantomEngine.DotNet.EngineTypeName(\"" + type->getName() +
+      "\")";
 
   if (!derivesFromObject(type))
     out << "    public " << name << "() : base(" << engineName << ") { }\n";
@@ -882,7 +886,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // Forwarded so a value type deriving from another can still build one: the
   // chain has to reach PhObject's constructing form through every link.
   out << "    protected " << name
-      << "(global::PhEngine.DotNet.EngineTypeName engineType, params "
+      << "(global::PhantomEngine.DotNet.EngineTypeName engineType, params "
          "object?[] args) : base(engineType, args) { }\n";
 
   // The type's own constructors, so a value can be built the way C# expects.
@@ -1002,9 +1006,10 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
                                             : arguments.substr(firstArgument);
       out << "\n    public T? " << csharpIdentifier(member) << "<T>("
           << (rest.empty() ? "" : rest.substr(2))
-          << ") where T : global::PhEngine.Core.PhObject\n"
+          << ") where T : global::PhantomEngine.Core.PhObject\n"
           << "        => Invoke(\"" << method.getName()
-          << "\", global::PhEngine.DotNet.Wrappers.EngineNameOf(typeof(T)) ?? "
+          << "\", "
+             "global::PhantomEngine.DotNet.Wrappers.EngineNameOf(typeof(T)) ?? "
              "\"\""
           << restArguments << ") as T;\n";
     }
@@ -1051,8 +1056,8 @@ PhScriptStubGenerator::generateCSharpModule(const std::string &moduleName) {
       << "// Do not edit: rewritten whenever the engine or its plugins "
          "change.\n"
       << "#nullable enable\n\n"
-      << "namespace PhEngine" << (moduleName.empty() ? "" : "." + moduleName)
-      << ";\n\n";
+      << "namespace PhantomEngine"
+      << (moduleName.empty() ? "" : "." + moduleName) << ";\n\n";
 
   const auto grouped = typesByModule();
   const auto it = grouped.find(moduleName);
@@ -1092,8 +1097,8 @@ bool PhScriptStubGenerator::writeCSharp(const std::string &projectRoot) {
     if (!module.empty() && !isEmittableName(module))
       continue;
     // "Scene.Graph" is a namespace either way; the file is named flat. The
-    // module-less types land in PhEngine.g.cs, at the root namespace.
-    const std::string file = module.empty() ? "PhEngine" : module;
+    // module-less types land in PhantomEngine.g.cs, at the root namespace.
+    const std::string file = module.empty() ? "PhantomEngine" : module;
     if (!writeStubFile(directory / (file + ".g.cs"),
                        generateCSharpModule(module)))
       return false;

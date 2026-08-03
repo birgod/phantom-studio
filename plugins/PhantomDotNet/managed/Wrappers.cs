@@ -1,7 +1,7 @@
 using System.Reflection;
-using PhEngine.Core;
+using PhantomEngine.Core;
 
-namespace PhEngine.DotNet;
+namespace PhantomEngine.DotNet;
 
 /// <summary>
 /// Reflected type name -> the generated C# class for it.

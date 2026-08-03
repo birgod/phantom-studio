@@ -117,17 +117,17 @@ bool PhCSharpProject::writeProjectFile() {
   // The root namespace only, and always: [Export] lives there, and it belongs
   // to no module -- it is part of how a script declares itself rather than
   // something the engine reflects. C# does not bring a parent namespace in with
-  // a child one, so `using PhEngine.Scene3d;` would leave every file needing a
-  // second line for it. The generated project is ours to set, which is the
-  // right place to spend that once.
+  // a child one, so `using PhantomEngine.Scene3d;` would leave every file
+  // needing a second line for it. The generated project is ours to set, which
+  // is the right place to spend that once.
   //
-  // PhEngine.Core is *not* here. It is a module like Math or Scene3d, and a
-  // script that wants PhObject says where it comes from -- the same line it
+  // PhantomEngine.Core is *not* here. It is a module like Math or Scene3d, and
+  // a script that wants PhObject says where it comes from -- the same line it
   // writes for a Vector3f. Made global it would be the one module a script gets
-  // without asking, and the `using PhEngine.Core;` a person writes would be
-  // reported as unnecessary.
+  // without asking, and the `using PhantomEngine.Core;` a person writes would
+  // be reported as unnecessary.
   project += "  <ItemGroup>\n";
-  project += "    <Using Include=\"PhEngine\" />\n";
+  project += "    <Using Include=\"PhantomEngine\" />\n";
   project += "  </ItemGroup>\n";
   project += "  <ItemGroup>\n";
   project += "    <Compile Include=\"" + assets + "/**/*.cs\" />\n";

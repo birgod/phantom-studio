@@ -39,7 +39,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "using PhEngine.Scene3d;\n"
+  return "using PhantomEngine.Scene3d;\n"
          "\n"
          "public class " +
          identifier +

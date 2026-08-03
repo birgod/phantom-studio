@@ -284,9 +284,9 @@ PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
   PhTypeInfo *type =
       typeName ? PhTypeRegistry::getTypeByName(typeName) : nullptr;
   // A singleton declares no constructor and is still reachable by name: what
-  // comes back is the one instance. `new PhEngine()` on the script side is how
-  // a script says "the engine", and refusing it left the generated class with
-  // no way to be reached at all.
+  // comes back is the one instance. `new PhantomEngine.PhEngine()` on the
+  // script side is a script says "the engine", and refusing it left the
+  // generated class with no way to be reached at all.
   if (!type || (type->getConstructorCount() == 0 && !type->isSingleton())) {
     PH_LOG_ERROR("DotNet: cannot construct '{}'", typeName ? typeName : "");
     return out;

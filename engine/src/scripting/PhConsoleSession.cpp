@@ -51,7 +51,7 @@ struct PhConsoleSession::Impl {
     if (!prelude.empty())
       return prelude;
     if (language == "python")
-      return "import PhEngine\n";
+      return "import PhantomEngine\n";
     return {};
   }
 

@@ -8,10 +8,10 @@ namespace {
 
 PhDotNetBridge *g_bridge = nullptr;
 
-// Assembly-qualified: the namespace a script types (PhEngine) and the assembly
-// name (PhantomDotNet) are different things, and this is the one place both
-// have to be spelled out.
-const char *kBridgeType = "PhEngine.DotNet.Bridge, PhantomDotNet";
+// Assembly-qualified: the namespace a script types (PhantomEngine) and the
+// assembly name (PhantomDotNet) are different things, and this is the one place
+// both have to be spelled out.
+const char *kBridgeType = "PhantomEngine.DotNet.Bridge, PhantomDotNet";
 
 } // namespace
 

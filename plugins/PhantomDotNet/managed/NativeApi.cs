@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace PhEngine.DotNet;
+namespace PhantomEngine.DotNet;
 
 /// <summary>The C-ABI face of PhVariant.</summary>
 public enum ValueType
@@ -386,7 +386,7 @@ public static unsafe class Native
                 return new NativeValue { Type = (int)ValueType.String, Text = text };
             case IntPtr p:
                 return new NativeValue { Type = (int)ValueType.Object, Object = p };
-            case PhEngine.Core.PhObject o:
+            case PhantomEngine.Core.PhObject o:
                 // The name goes with it: the engine keys its own casts off the
                 // type, so a value written back without one could only ever be
                 // read as a PhObject.

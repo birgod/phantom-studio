@@ -175,7 +175,7 @@ import ast
 
 
 def _dotted_name(node):
-    # Foo, PhEngine.Math.Foo -> Foo. Which module a name was imported from is
+    # Foo, PhantomEngine.Math.Foo -> Foo. Which module a name was imported from is
     # the script author's business; the engine knows the type by one name.
     if isinstance(node, ast.Name):
         return node.id
@@ -286,7 +286,7 @@ def _enum_member(node, enums):
 
 
 def _is_export_call(node):
-    # export(...), ph.export(...), PhEngine.export(...) -- the name is what
+    # export(...), ph.export(...), PhantomEngine.export(...) -- the name is what
     # marks it, since the module it came from is a matter of taste.
     if not isinstance(node, ast.Call):
         return False
@@ -320,7 +320,7 @@ def phantom_describe_script(code):
             if isinstance(base, ast.Name):
                 bases.append(base.id)
             elif isinstance(base, ast.Attribute):
-                bases.append(base.attr)   # PhEngine.PhComponent3d -> PhComponent3d
+                bases.append(base.attr)   # PhantomEngine.PhComponent3d -> PhComponent3d
 
         properties = []
         methods = []

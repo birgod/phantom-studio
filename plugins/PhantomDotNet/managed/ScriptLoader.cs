@@ -4,10 +4,10 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Text.Json;
-using PhEngine;
-using PhEngine.Core;
+using PhantomEngine;
+using PhantomEngine.Core;
 
-namespace PhEngine.DotNet;
+namespace PhantomEngine.DotNet;
 
 /// <summary>
 /// Loads the project's compiled scripts and describes what is in them.

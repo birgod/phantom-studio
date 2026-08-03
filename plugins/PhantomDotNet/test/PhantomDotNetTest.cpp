@@ -49,8 +49,8 @@ void writeScript(const fs::path &path, const std::string &code) {
   file << code;
 }
 
-const char *kSpinner = R"(using PhEngine;
-using PhEngine.Scene3d;
+const char *kSpinner = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Spinner : PhComponent3d
 {
@@ -285,8 +285,8 @@ TEST_F(PhantomDotNetTest, CarriesExportedStateAcrossAReload) {
 TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   // What a save costs the editor: the poll that notices it must not wait on a
   // compiler, and the change lands on the frame the build finishes.
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Deferred : PhComponent3d
 {
@@ -365,8 +365,8 @@ TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
               "namespace Scripts { public static class Shared "
               "{ public static double Gain => 3.0; } }\n");
 
-  const char *user = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *user = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 using Scripts;
 
 public class Amplifier : PhComponent3d
@@ -427,8 +427,8 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
 // The same editor hints from C#, where they are attribute arguments -- pure
 // metadata, so reading them needs no code to run.
 TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Hinted : PhComponent3d
 {
@@ -483,8 +483,8 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
   const fs::path source = projectRoot / "assets" / "Typo.cs";
 
   // "oerride" -- the kind of thing that actually happens.
-  writeScript(source, "using PhEngine;\n"
-                      "using PhEngine.Scene3d;\n"
+  writeScript(source, "using PhantomEngine;\n"
+                      "using PhantomEngine.Scene3d;\n"
                       "\n"
                       "public class Typo : PhComponent3d\n"
                       "{\n"
@@ -521,8 +521,8 @@ TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
 // OnUpdate. Both have to arrive, and a script that declares them without
 // `override` -- which is what anyone writes first -- has to work too.
 TEST_F(PhantomDotNetTest, LifecycleHooksReachAScriptWrittenTheCSharpWay) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Ticker : PhComponent3d
 {
@@ -577,8 +577,8 @@ public class Ticker : PhComponent3d
 // object goes with it. An object that was running has to notice: a call that
 // quietly does nothing looks exactly like a script whose hook is empty.
 TEST_F(PhantomDotNetTest, ARebuildDoesNotLeaveLiveObjectsSilentlyDead) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Counter : PhComponent3d
 {
@@ -609,8 +609,8 @@ public class Counter : PhComponent3d
 
   // Something else in the project changes, which rebuilds the whole assembly.
   const fs::path other = projectRoot / "assets" / "scripts" / "Bystander.cs";
-  writeScript(other, "using PhEngine;\n"
-                     "using PhEngine.Scene3d;\n"
+  writeScript(other, "using PhantomEngine;\n"
+                     "using PhantomEngine.Scene3d;\n"
                      "\n"
                      "public class Bystander : PhComponent3d\n"
                      "{\n"
@@ -664,11 +664,11 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
 }
 
 // The C# half of the same thing: a script names the module its base comes from,
-// mirroring `from PhEngine.Scene3d import Component3d`.
+// mirroring `from PhantomEngine.Scene3d import Component3d`.
 TEST_F(PhantomDotNetTest, TypesAreReachableThroughTheirModuleNamespace) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Core;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
 
 public class Qualified : PhComponent3d
 {
@@ -693,9 +693,9 @@ public class Qualified : PhComponent3d
 
   // ...and Core is one of those modules rather than a floor everything stands
   // on. Only [Export] is global, belonging to no module. Take the line away and
-  // PhObject goes with it -- otherwise the `using PhEngine.Core;` above is
+  // PhObject goes with it -- otherwise the `using PhantomEngine.Core;` above is
   // decoration, and an editor says so by greying it out.
-  const std::string line = "using PhEngine.Core;\n";
+  const std::string line = "using PhantomEngine.Core;\n";
   std::string without = code;
   without.erase(without.find(line), line.size());
   writeScript(file, without);
@@ -725,10 +725,11 @@ TEST_F(PhantomDotNetTest, GeneratesATypedClassForEveryReflectedType) {
   const std::string scene3d =
       PhScriptStubGenerator::generateCSharpModule("Scene3d");
 
-  EXPECT_NE(scene3d.find("namespace PhEngine.Scene3d;"), std::string::npos);
+  EXPECT_NE(scene3d.find("namespace PhantomEngine.Scene3d;"),
+            std::string::npos);
   // A reference property keeps its type, which is what makes the API worth
   // having: untyped, everything reached through one would be untyped too.
-  EXPECT_NE(scene3d.find("global::PhEngine.Math.PhVector3f? Position"),
+  EXPECT_NE(scene3d.find("global::PhantomEngine.Math.PhVector3f? Position"),
             std::string::npos)
       << "Node3d.Position is not typed";
   // The engine's own spelling travels in the call; C#'s is what a script reads.
@@ -764,8 +765,8 @@ TEST_F(PhantomDotNetTest, EveryGeneratedTypeCarriesTheVendorPrefix) {
 // The one that matters: a script written against the generated API compiles,
 // runs, and moves real values in and out of a real engine object.
 TEST_F(PhantomDotNetTest, AScriptReachesTheEngineThroughTheGeneratedApi) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public class Mover : PhComponent3d
 {
@@ -827,9 +828,9 @@ public class Mover : PhComponent3d
 // every read with the type's zero, so a script that sets a field and reads it
 // back sees 0 with nothing to suggest why.
 TEST_F(PhantomDotNetTest, AValueTypeCanBeConstructedAndKeepsWhatIsWrittenToIt) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Math;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Math;
+using PhantomEngine.Scene3d;
 
 public class Holder : PhComponent3d
 {
@@ -886,9 +887,10 @@ TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
   // bare string: PhImage has a constructor taking a string, and the two forms
   // would otherwise be the same signature.
   const std::string math = PhScriptStubGenerator::generateCSharpModule("Math");
-  EXPECT_NE(math.find("public PhVector2f() : base(new "
-                      "global::PhEngine.DotNet.EngineTypeName(\"Vector2f\"))"),
-            std::string::npos);
+  EXPECT_NE(
+      math.find("public PhVector2f() : base(new "
+                "global::PhantomEngine.DotNet.EngineTypeName(\"Vector2f\"))"),
+      std::string::npos);
   // ...including the ones it actually declares.
   EXPECT_NE(math.find("public PhVector3f(double x, double y, double z)"),
             std::string::npos);
@@ -900,9 +902,9 @@ TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
 // Everything downstream -- the editor field, serialization, undo, the AI tools
 // -- works from the reflected type, so getting that right is the whole job.
 TEST_F(PhantomDotNetTest, AnExportedEngineValueIsAReflectedProperty) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Math;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Math;
+using PhantomEngine.Scene3d;
 
 public class Placed : PhComponent3d
 {
@@ -955,9 +957,9 @@ public class Placed : PhComponent3d
 // what it reads into a snapshot that outlives the call and crosses threads, so
 // it has to be a value, not a reference.
 TEST_F(PhantomDotNetTest, AnExportedEngineValueSurvivesLeavingTheScript) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Math;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Math;
+using PhantomEngine.Scene3d;
 
 public class Running : PhComponent3d
 {
@@ -1007,15 +1009,15 @@ public class Running : PhComponent3d
 // own C++ has getSubsystem<T>(), and the string is only how a *reflected* call
 // can name a type, since nothing carries a template across the boundary.
 TEST_F(PhantomDotNetTest, ASubsystemCanBeAskedForByItsType) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Resource;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Resource;
+using PhantomEngine.Scene3d;
 
 public class Finder : PhComponent3d
 {
     public string Found()
     {
-        var engine = new global::PhEngine.PhEngine();
+        var engine = new global::PhantomEngine.PhEngine();
         var resources = engine.GetSubsystem<PhResourceServer>();
         return resources?.TypeName ?? "none";
     }
@@ -1050,8 +1052,8 @@ public class Finder : PhComponent3d
 // dropdown instead of a number to guess at -- and the script keeps seeing its
 // own member, not the integer the engine stores.
 TEST_F(PhantomDotNetTest, ScriptEnumsBecomeChoices) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
 
 public enum Season { Spring = 1, Summer = 2, Autumn = 3, Winter = 4 }
 
@@ -1099,9 +1101,9 @@ public class Calendar : PhComponent3d
 }
 
 TEST_F(PhantomDotNetTest, AnExportedObjectMemberReachesTheScriptAsTheObject) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Core;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
 
 public class Watcher : PhComponent3d
 {
@@ -1154,9 +1156,9 @@ public class Watcher : PhComponent3d
 // is also a class with no executable code, and one of those used to load
 // successfully and then not be there.
 TEST_F(PhantomDotNetTest, AnExportedResourceMemberIsAnAssetReference) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Resource;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Resource;
+using PhantomEngine.Scene3d;
 
 public class Keeper : PhComponent3d
 {
@@ -1202,10 +1204,10 @@ public class Keeper : PhComponent3d
 // `!` for the compiler's benefit are off. A file that wants them says
 // `#nullable enable` at the top.
 TEST_F(PhantomDotNetTest, ScriptsAreNotNaggedAboutNull) {
-  const char *code = R"(using PhEngine;
-using PhEngine.Core;
-using PhEngine.Resource;
-using PhEngine.Scene3d;
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Resource;
+using PhantomEngine.Scene3d;
 
 public class Unnagged : PhComponent3d
 {
@@ -1246,9 +1248,9 @@ public class Unnagged : PhComponent3d
 // member's elementType, which is what the panel draws each row from.
 TEST_F(PhantomDotNetTest, ExportedListsCrossInBothDirections) {
   const char *code = R"(using System.Collections.Generic;
-using PhEngine;
-using PhEngine.Math;
-using PhEngine.Scene3d;
+using PhantomEngine;
+using PhantomEngine.Math;
+using PhantomEngine.Scene3d;
 
 public class Listed : PhComponent3d
 {
@@ -1335,9 +1337,9 @@ public class Listed : PhComponent3d
 // List<PhObject> whose elements answer to Name.
 TEST_F(PhantomDotNetTest, AnExportedObjectListReachesTheScriptAsObjects) {
   const char *code = R"(using System.Collections.Generic;
-using PhEngine;
-using PhEngine.Core;
-using PhEngine.Scene3d;
+using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
 
 public class Gathered : PhComponent3d
 {
@@ -1391,9 +1393,9 @@ public class Gathered : PhComponent3d
 // references included, which is the shape the panel draws a row for.
 TEST_F(PhantomDotNetTest, ExportedDictionariesCrossInBothDirections) {
   const char *code = R"(using System.Collections.Generic;
-using PhEngine;
-using PhEngine.Core;
-using PhEngine.Scene3d;
+using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
 
 public class Mapped : PhComponent3d
 {

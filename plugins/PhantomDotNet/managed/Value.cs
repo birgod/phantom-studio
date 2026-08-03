@@ -1,4 +1,4 @@
-namespace PhEngine.DotNet;
+namespace PhantomEngine.DotNet;
 
 /// <summary>
 /// Narrowing for the generated API.
