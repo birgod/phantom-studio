@@ -154,9 +154,11 @@ public:
   void pollWatchedFiles();
 
   // The starting contents for a new script of this language, named for the
-  // asset. Empty when the language has nothing to offer or is not registered.
+  // asset and extending `baseTypeName`. Empty when the language has nothing to
+  // offer or is not registered.
   std::string getSourceTemplate(const std::string &languageName,
-                                const std::string &className) const;
+                                const std::string &className,
+                                const std::string &baseTypeName) const;
 
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;

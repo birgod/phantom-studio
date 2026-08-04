@@ -30,7 +30,8 @@ struct PhScriptHost::Impl {
   std::map<std::string, PhVariant, std::less<>> values;
 };
 
-PhScriptHost::PhScriptHost() : _impl(std::make_unique<Impl>()) {
+PhScriptHost::PhScriptHost(PhObject &owner)
+    : _owner(&owner), _impl(std::make_unique<Impl>()) {
   std::lock_guard lock(g_hostsMutex);
   g_hosts.insert(this);
 }
@@ -275,8 +276,14 @@ PhVariant PhScriptHost::callScript(std::string_view method,
 }
 
 PhScriptHost *phScriptHostOf(void *object) {
-  // The reflection layer moves objects as void*; hosts declare their engine
-  // base first, so this is the PhObject subobject and the cross-cast to the
-  // mixin is a dynamic_cast away.
-  return dynamic_cast<PhScriptHost *>(static_cast<PhObject *>(object));
+  // The reflection layer moves objects as void*, and this is the PhObject
+  // subobject.
+  auto *owner = static_cast<PhObject *>(object);
+  if (!owner)
+    return nullptr;
+  // The object's own host, which any object may have.
+  if (PhScriptHost *host = owner->scriptHost())
+    return host;
+  // The classes that still inherit a host instead of holding one.
+  return dynamic_cast<PhScriptHost *>(owner);
 }

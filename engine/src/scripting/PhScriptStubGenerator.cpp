@@ -9,6 +9,8 @@
 #include "PhFilePath.hpp"
 #include "PhModuleInfo.hpp"
 #include "PhParameterInfo.hpp"
+#include "PhScriptNaming.hpp"
+#include "PhScriptType.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
@@ -88,6 +90,13 @@ bool isPythonKeyword(const std::string &name) {
       "in",     "is",     "lambda", "not",      "or",     "pass",   "raise",
       "return", "try",    "while",  "with",     "yield"};
   return keywords.contains(name);
+}
+
+// A member as Python spells it. Types, enum values and module constants keep
+// the engine's spelling -- PI would become `pi`, and an enum value would stop
+// looking like the constant it is.
+std::string pythonMember(const std::string &name) {
+  return PhScriptNaming::snakeCase(name);
 }
 
 bool isEmittableName(const std::string &name) {
@@ -222,7 +231,7 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
   for (const PhPropertyInfo &property : type->getProperties()) {
     if (!isEmittableName(property.getName()))
       continue;
-    out << "    " << property.getName() << ": "
+    out << "    " << pythonMember(property.getName()) << ": "
         << pythonType(property.getType()) << "\n";
     ++members;
   }
@@ -244,42 +253,42 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
             namedReturnCandidates(method);
         !candidates.empty()) {
       const auto &parameters = method.getParameters();
-      const std::string parameter = parameters.front().getName();
+      const std::string parameter = pythonMember(parameters.front().getName());
       // Whatever else the method takes. Only the first parameter names a type;
       // the rest are ordinary and have to be written or every overload would
       // have the wrong shape.
       std::string rest;
       for (size_t i = 1; i < parameters.size(); ++i) {
         const std::string name = isEmittableName(parameters[i].getName())
-                                     ? parameters[i].getName()
+                                     ? pythonMember(parameters[i].getName())
                                      : "arg" + std::to_string(i);
         rest += ", " + name + ": " + pythonType(parameters[i].getType());
       }
       // The class itself, which is the form that reads best and needs no
       // overload per name: what comes back is what was asked for.
       out << "    @overload\n"
-          << "    def " << method.getName() << "(self, " << parameter
-          << ": type[_T]" << rest << ") -> _T: ...\n";
+          << "    def " << pythonMember(method.getName()) << "(self, "
+          << parameter << ": type[_T]" << rest << ") -> _T: ...\n";
       ++members;
       for (PhTypeInfo *candidate : candidates) {
         out << "    @overload\n"
-            << "    def " << method.getName() << "(self, " << parameter
-            << ": Literal[\"" << candidate->getName() << "\"]" << rest
-            << ") -> " << pythonName(candidate->getName()) << ": ...\n";
+            << "    def " << pythonMember(method.getName()) << "(self, "
+            << parameter << ": Literal[\"" << candidate->getName() << "\"]"
+            << rest << ") -> " << pythonName(candidate->getName()) << ": ...\n";
         ++members;
       }
       out << "    @overload\n"
-          << "    def " << method.getName() << "(self, " << parameter << ": str"
-          << rest << ") -> Any: ...\n";
+          << "    def " << pythonMember(method.getName()) << "(self, "
+          << parameter << ": str" << rest << ") -> Any: ...\n";
       ++members;
       continue;
     }
 
-    out << "    def " << method.getName() << "(self";
+    out << "    def " << pythonMember(method.getName()) << "(self";
     size_t index = 0;
     for (const PhParameterInfo &parameter : method.getParameters()) {
       const std::string name = isEmittableName(parameter.getName())
-                                   ? parameter.getName()
+                                   ? pythonMember(parameter.getName())
                                    : "arg" + std::to_string(index);
       out << ", " << name << ": " << pythonType(parameter.getType());
       ++index;
@@ -519,7 +528,7 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   for (const PhMethodInfo &function : module->getFunctions()) {
     if (!isEmittableName(function.getName()))
       continue;
-    out << "def " << function.getName() << "(";
+    out << "def " << pythonMember(function.getName()) << "(";
     size_t index = 0;
     for (const PhParameterInfo &parameter : function.getParameters()) {
       if (index > 0)
@@ -664,6 +673,13 @@ std::string pascalCase(const std::string &name) {
   return out;
 }
 
+// on_start -> OnStart. Shared with the loader that looks the method up again
+// at runtime, so the name the API declares and the name the engine finds
+// cannot drift apart.
+std::string hookName(const std::string &name) {
+  return PhScriptNaming::pascalCase(name);
+}
+
 // Where a type lives, fully qualified, so nothing in the generated file
 // depends on what happens to be in scope.
 // The namespace a type is generated into. A type that declares no module lives
@@ -785,23 +801,38 @@ std::set<std::string> inheritedMembers(const PhTypeInfo *type) {
   return names;
 }
 
-// The lifecycle a scripted object may override. Not reflected -- they are C++
-// virtuals, not registered members -- so the bases the engine lets a script
-// extend carry them by hand, the way the Python stub hand-writes `export`.
-const std::map<std::string, std::vector<std::string>> &scriptHooks() {
-  static const std::map<std::string, std::vector<std::string>> hooks = {
-      {"Component3d",
-       {"public virtual void OnStart() { }",
-        "public virtual void OnUpdate(double deltaTime) { }",
-        "public virtual void OnStop() { }", "public virtual void OnLoad() { }",
-        "public virtual void OnUnload() { }"}},
-      {"Component2d",
-       {"public virtual void OnStart() { }",
-        "public virtual void OnUpdate(double deltaTime) { }",
-        "public virtual void OnStop() { }", "public virtual void OnLoad() { }",
-        "public virtual void OnUnload() { }"}},
-  };
-  return hooks;
+// The hooks a script extending `baseName` may implement, as its host declared
+// them. Empty when nothing hosts that type, which is also what says a script
+// cannot extend it.
+const std::vector<PhScriptHookInfo> &scriptHooks(const std::string &baseName) {
+  return PhScriptType::hooksFor(baseName);
+}
+
+// The hooks to declare on this class, as opposed to the ones it inherits.
+//
+// Three cases, and getting any of them wrong is a compiler error rather than a
+// quiet one: a subclass repeating a base's hook hides it (CS0114), and a class
+// declaring one twice does not compile at all (CS0111).
+const std::vector<PhScriptHookInfo> &hooksDeclaredOn(PhTypeInfo *type) {
+  static const std::vector<PhScriptHookInfo> none;
+  if (!type)
+    return none;
+  // A host declares hooks for the base it runs; they belong on that base, and
+  // this class inherits them from it. A type that hosts its own scripts is not
+  // that case -- it is the base.
+  if (!type->getScriptHostFor().empty() &&
+      type->getScriptHostFor() != type->getName())
+    return none;
+  // A type that declares its own.
+  if (!type->getScriptHooks().empty())
+    return type->getScriptHooks();
+  // A base whose hooks are declared by a host of its own.
+  PhTypeInfo *host = PhScriptType::hostTypeInfoFor(type->getName());
+  return host && host != type ? host->getScriptHooks() : none;
+}
+
+bool isScriptBase(const std::string &baseName) {
+  return PhScriptType::hostTypeInfoFor(baseName) != nullptr;
 }
 
 void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
@@ -844,7 +875,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // Why `new X()` does not compile, said where a script author will meet the
   // question: on hover, at the point of the error. The rule below is the right
   // one, but "inaccessible due to its protection level" does not explain it.
-  if (derivesFromObject(type) && !scriptHooks().contains(type->getName()))
+  if (derivesFromObject(type) && !isScriptBase(type->getName()))
     out << "/// <para>Comes from the engine: a script refers to one rather "
            "than "
            "making one. Declare the member and leave it null -- an exported "
@@ -857,7 +888,13 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // component for a script class.
   out << "[global::PhantomEngine.DotNet.EngineType(\"" << type->getName()
       << "\")]\n";
-  out << "public class " << name << " : " << base << "\n{\n";
+  // A base with a required hook has no complete behaviour of its own, so C#
+  // says so too: the script that supplies the hook is the first concrete class.
+  const bool hasRequiredHook =
+      std::ranges::any_of(hooksDeclaredOn(type),
+                          [](const PhScriptHookInfo &h) { return h.required; });
+  out << "public " << (hasRequiredHook ? "abstract " : "") << "class " << name
+      << " : " << base << "\n{\n";
 
   // What `new X()` should mean depends on what X is, and getting it wrong is
   // silent: an empty wrapper accepts every write and answers every read with a
@@ -890,8 +927,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   } else if (!derivesFromObject(type))
     out << "    public " << name << "() : base(" << engineName << ") { }\n";
   else
-    out << "    "
-        << (scriptHooks().contains(type->getName()) ? "public" : "protected")
+    out << "    " << (isScriptBase(type->getName()) ? "public" : "protected")
         << " " << name << "() { }\n";
   out << "    public " << name
       << "(global::System.IntPtr handle) : base(handle) { }\n";
@@ -939,6 +975,11 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
 
   const std::set<std::string> inherited = inheritedMembers(type);
   std::set<std::string> emitted;
+  // An extension point is a reflected method as well, and is emitted above as
+  // the virtual a script overrides. Emitting it again here would declare the
+  // same member twice.
+  for (const PhScriptHookInfo &hook : hooksDeclaredOn(type))
+    emitted.insert(pascalCase(hook.signature.getName()));
 
   for (const PhPropertyInfo &property : type->getProperties()) {
     if (!isEmittableName(property.getName()))
@@ -1027,11 +1068,35 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     }
   }
 
-  if (auto hooks = scriptHooks().find(type->getName());
-      hooks != scriptHooks().end()) {
+  // The lifecycle a script may implement, from the host that forwards it.
+  //
+  // `protected`, mirroring the C++ virtuals they stand for: OnUpdate is
+  // something the object implements, not something another script calls on it.
+  // A required hook is `abstract`, so leaving it out is a compile error here
+  // rather than a call that silently does nothing at runtime.
+  if (const std::vector<PhScriptHookInfo> &hooks = hooksDeclaredOn(type);
+      !hooks.empty()) {
     out << "\n";
-    for (const std::string &hook : hooks->second)
-      out << "    " << hook << "\n";
+    for (const PhScriptHookInfo &hook : hooks) {
+      std::string parameters;
+      size_t index = 0;
+      for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+        if (!parameters.empty())
+          parameters += ", ";
+        parameters += csharpType(parameter.getType()).name + " " +
+                      (isEmittableName(parameter.getName())
+                           ? csharpIdentifier(parameter.getName())
+                           : "arg" + std::to_string(index));
+        ++index;
+      }
+      const std::string returns =
+          hook.signature.getReturnType()
+              ? csharpType(hook.signature.getReturnType()).name
+              : "void";
+      out << "    protected " << (hook.required ? "abstract" : "virtual") << " "
+          << returns << " " << hookName(hook.signature.getName()) << "("
+          << parameters << ")" << (hook.required ? ";" : " { }") << "\n";
+    }
   }
 
   out << "}\n\n";

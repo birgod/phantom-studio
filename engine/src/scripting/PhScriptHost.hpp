@@ -13,21 +13,20 @@ class PhObject;
 class PhScriptInstance;
 class PhTypeInfo;
 
-// The native side of a scripted object: it owns the script instance, reports
-// the script's type as its own, and forwards lifecycle calls.
+// The script side of an object: it owns the script instance, the class binding
+// and the authored values, and forwards lifecycle hooks to the script.
 //
-// Hosts derive from it alongside their engine base
-// (`class PhScriptComponent3d : public PhComponent3d, public PhScriptHost`),
-// and must list the engine base FIRST: the reflection layer passes objects
-// around as void*, and the dynamic type's accessors recover the object through
-// its PhObject subobject.
+// Held by the PhObject it belongs to, not inherited from -- which is what lets
+// any object be scripted rather than only the few that were given a host class
+// of their own. Created on demand: an object that never gets a script never
+// pays for one.
 class PH_API PhScriptHost {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhScriptHost();
+  explicit PhScriptHost(PhObject &owner);
   virtual ~PhScriptHost();
 
   PhScriptHost(const PhScriptHost &) = delete;
@@ -136,10 +135,14 @@ protected:
   PhVariant callScript(std::string_view method,
                        std::span<const PhVariant> args = {});
 
-  // The object this host is a part of. Implemented by the concrete host as
-  // `return this;` so the mixin can reach the PhObject side of a class it
-  // knows nothing about.
-  virtual PhObject *scriptOwner() = 0;
+private:
+  // The object this host belongs to, given at construction rather than
+  // recovered by a cast: a host is something an object *has*, and any PhObject
+  // may have one, so there is no base class to cast back to.
+  PhObject *_owner = nullptr;
+
+protected:
+  PhObject *scriptOwner() { return _owner; }
 };
 
 // Recover the host from an object pointer handed around by the reflection

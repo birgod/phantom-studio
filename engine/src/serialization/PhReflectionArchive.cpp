@@ -2,6 +2,7 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhMeta.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -130,7 +131,21 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
       continue; // read-only / computed state is not persisted
     if (prop->hasMetadata("transient"))
       continue; // writable runtime state explicitly excluded from persistence
-    PhArchive value = valueToArchive(prop->getValue(obj), prop, refs);
+    const PhVariant held = prop->getValue(obj);
+    // A value that says it is still unset is left out entirely. The property
+    // exists on every object of the type; writing it regardless would put an
+    // entry nobody filled into every object's file.
+    if (const PhVariant &omit = prop->getMetadata(PhMeta::OmitWhen);
+        omit.isString()) {
+      PhTypeInfo *valueType = prop->getType();
+      void *value = held.isRawRef()      ? held.getRawPtr()
+                    : held.isObjectRef() ? held.getObjectRef().get()
+                                         : nullptr;
+      if (valueType && value &&
+          valueType->getPropertyValue(value, omit.toString()).toBool())
+        continue;
+    }
+    PhArchive value = valueToArchive(held, prop, refs);
     if (!value.isNull())
       node[prop->getName()] = std::move(value);
   }

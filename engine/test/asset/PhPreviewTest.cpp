@@ -43,7 +43,16 @@ protected:
   PhPreviewServer _server;
 
   void SetUp() override {
-    _dir = fs::temp_directory_path() / "ph_thumbnail_test";
+    // Named for the case, which ctest runs as its own process: SetUp clears
+    // this directory, so a path shared with another case meant that under -j
+    // one of them wiped the thumbnails the other was in the middle of
+    // counting. The name is unique by construction, where a clock-derived one
+    // is only unique if the two did not start in the same millisecond.
+    _dir =
+        fs::temp_directory_path() /
+        ("ph_thumbnail_test-" +
+         std::string(
+             ::testing::UnitTest::GetInstance()->current_test_info()->name()));
     fs::remove_all(_dir);
     fs::create_directories(_dir);
     PhFilePath::setCacheRoot(_dir / "cache");

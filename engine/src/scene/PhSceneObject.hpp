@@ -49,14 +49,20 @@ public:
   virtual void lateUpdate(double deltaTime);
   virtual bool onEvent(const PhEvent &event);
 
-protected:
+  // --- Extension points -----------------------------------------------------
+  //
+  // Public because a script overrides them, and reflection cannot register a
+  // member it may not name. Calling one from outside is allowed but pointless:
+  // the driver above (load / start / update) is what an owner uses.
   virtual void onLoad();
   virtual void onUnload();
   virtual void onStart();
   virtual void onStop();
+  virtual void onUpdate(double deltaTime);
+
+protected:
   virtual void onEnable();
   virtual void onDisable();
-  virtual void onUpdate(double deltaTime);
   virtual void onLateUpdate(double deltaTime);
 
   void setStarted(bool started);

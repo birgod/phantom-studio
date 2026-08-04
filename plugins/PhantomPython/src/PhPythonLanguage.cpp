@@ -3,6 +3,7 @@
 #include "PhPythonBindings.hpp"
 #include "PhPythonDomain.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptType.hpp"
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -71,7 +72,28 @@ std::vector<std::string> PhPythonLanguage::getExtensions() {
 
 std::string PhPythonLanguage::getDisplayName() { return "Python"; }
 
-std::string PhPythonLanguage::getSourceTemplate(const std::string &className) {
+namespace {
+
+// deltaTime -> delta_time. Hook parameters are declared in the engine's own
+// spelling; a Python file that used it would read as a transcription.
+std::string snakeCase(const std::string &name) {
+  std::string out;
+  for (const char ch : name) {
+    if (std::isupper(static_cast<unsigned char>(ch))) {
+      if (!out.empty())
+        out.push_back('_');
+      out.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
+    } else {
+      out.push_back(ch);
+    }
+  }
+  return out;
+}
+
+} // namespace
+
+std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
+                                                const std::string &baseType) {
   // An empty .py is a valid module that declares nothing, so a new script made
   // from it could never be attached to anything -- the class has to be there
   // from the start. The name comes from the asset and arrives as a person would
@@ -91,19 +113,37 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className) {
       std::isdigit(static_cast<unsigned char>(identifier.front())))
     identifier.insert(identifier.begin(), '_');
 
-  return "from PhantomEngine.Scene3d import PhComponent3d\n"
-         "\n"
-         "\n"
-         "class " +
-         identifier +
-         "(PhComponent3d):\n"
-         "    speed: float = 1.0\n"
-         "\n"
-         "    def on_start(self):\n"
-         "        pass\n"
-         "\n"
-         "    def on_update(self, delta):\n"
-         "        pass\n";
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+  if (!base)
+    return {};
+  const std::string baseName = "Ph" + baseType;
+  const std::string module =
+      base->getModule() ? base->getModule()->getName() : std::string();
+
+  std::string out = "from PhantomEngine." + module + " import " + baseName +
+                    "\n"
+                    "\n"
+                    "\n"
+                    "class " +
+                    identifier + "(" + baseName +
+                    "):\n"
+                    "    speed: float = 1.0\n";
+
+  // The hooks the host for this base declares -- not a list kept here, so a
+  // base the engine grows later starts its scripts off with the right skeleton
+  // without this file changing.
+  for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
+    out += "\n    def " + hook.signature.getName() + "(self";
+    size_t index = 0;
+    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+      out +=
+          ", " + (parameter.getName().empty() ? "arg" + std::to_string(index)
+                                              : snakeCase(parameter.getName()));
+      ++index;
+    }
+    out += "):\n        pass\n";
+  }
+  return out;
 }
 
 PhScriptLanguageCaps PhPythonLanguage::caps() const {

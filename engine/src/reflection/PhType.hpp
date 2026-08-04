@@ -275,6 +275,7 @@ public:
     return _type.name(std::forward<Args>(args)...);                            \
   }
     PH_SCOPE_FORWARD(method)
+    PH_SCOPE_FORWARD(virtual_method)
     PH_SCOPE_FORWARD(static_method)
     PH_SCOPE_FORWARD(property)
     PH_SCOPE_FORWARD(readonly_property)
@@ -282,11 +283,16 @@ public:
     PH_SCOPE_FORWARD(module)
     PH_SCOPE_FORWARD(type_meta)
     PH_SCOPE_FORWARD(singleton_instance)
+    PH_SCOPE_FORWARD(script_host_for)
 #undef PH_SCOPE_FORWARD
 
     // Explicit template arguments cannot be forwarded variadically.
     template <typename... Args> decltype(auto) constructor() {
       return _type.template constructor<Args...>();
+    }
+    template <typename Signature, typename... Args>
+    decltype(auto) script_hook(Args &&...args) {
+      return _type.template script_hook<Signature>(std::forward<Args>(args)...);
     }
     template <typename Base> PhType &base_class() {
       return _type.template base_class<Base>();
@@ -409,6 +415,34 @@ public:
     if constexpr (std::is_abstract_v<T>) {
       _typeInfo->setAbstract(true);
     }
+  }
+
+  // This type runs scripts written against `baseTypeName`.
+  //
+  // The pair is what lets a caller holding only a base name find something that
+  // can actually run it, and what lets the generated API know which of its
+  // classes a script is allowed to extend.
+  PhType &script_host_for(std::string_view baseTypeName) {
+    _typeInfo->setScriptHostFor(std::string(baseTypeName));
+    return *this;
+  }
+
+  // A hook this host forwards to the script, spelled as the signature the
+  // script implements: `script_hook<void(double)>("on_update")`.
+  //
+  // Written as types rather than a member pointer because the C++ side of the
+  // call is the host's own -- there is no member to point at, and the hooks
+  // that do mirror a virtual are usually protected, which a registration at
+  // namespace scope could not name anyway.
+  template <typename Signature>
+  CallableScope script_hook(std::string_view name, bool required = false) {
+    PhMethodInfo hook =
+        PhReflectionDetail::HookSignature<Signature>::make(name);
+    _typeInfo->addScriptHook(std::move(hook), required);
+    return CallableScope(
+        *this,
+        &_typeInfo->getScriptHookAt(_typeInfo->getScriptHooks().size() - 1)
+             ->signature);
   }
 
   template <typename... Args> CallableScope constructor() {
@@ -610,6 +644,39 @@ public:
 
     _typeInfo->addProperty(std::move(propInfo));
     return lastPropertyScope();
+  }
+
+  // virtual_method() — a method a script may override.
+  //
+  // An ordinary reflected method, marked as an extension point. The mark is
+  // what the generated APIs turn into a `virtual` a script can override and
+  // what the new-script templates start a file with; the engine's own virtual
+  // is the other half, and calls phCallScriptHook() before doing its own work.
+  //
+  // Being virtual in C++ is not enough to be one of these. `setGraph` is
+  // virtual and nothing forwards it; an extension point exists where the
+  // engine chose to hand over, and that choice is a public contract -- changing
+  // the signature of one breaks every script that overrode it.
+  template <typename RetType, typename... Args>
+  CallableScope virtual_method(std::string_view name,
+                               RetType (T::*methodPtr)(Args...),
+                               bool required = false) {
+    CallableScope scope = method(name, methodPtr);
+    _typeInfo->addScriptHook(
+        PhReflectionDetail::HookSignature<RetType(Args...)>::make(name),
+        required);
+    return scope;
+  }
+
+  template <typename RetType, typename... Args>
+  CallableScope virtual_method(std::string_view name,
+                               RetType (T::*methodPtr)(Args...) const,
+                               bool required = false) {
+    CallableScope scope = method(name, methodPtr);
+    _typeInfo->addScriptHook(
+        PhReflectionDetail::HookSignature<RetType(Args...)>::make(name),
+        required);
+    return scope;
   }
 
   // method() — non-const member function

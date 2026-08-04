@@ -1,6 +1,7 @@
 #include "PhGraphNode.hpp"
 #include "PhMath.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptHook.hpp"
 #include <algorithm>
 
 struct PhGraphNode::Impl {
@@ -195,7 +196,9 @@ void PhGraphNode::setGraph(PhGraphScene *graph) { _impl->graph = graph; }
 PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
 void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
 
-void PhGraphNode::process() {}
+// The node's evaluation. Nothing by itself -- a node kind does the work, and a
+// script may do it instead of writing a C++ node at all.
+void PhGraphNode::process() { phCallScriptHook(this, "process"); }
 
 bool PhGraphNode::needsGraphTick() const { return false; }
 
@@ -204,7 +207,10 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .constructor<const std::string &>()
+      .script_host_for("GraphNode")
       .base_class<PhSceneObject>()
+      // A script may evaluate the node instead of a C++ kind doing it.
+      .virtual_method("process", &PhGraphNode::process)
       .property(
           "position", [](const PhGraphNode &n) { return n.position(); },
           [](PhGraphNode &n, const PhVector2f &v) { n.setPosition(v); })

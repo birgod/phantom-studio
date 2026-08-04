@@ -33,6 +33,13 @@ bool PhComponent2d::hasFlag(PhComponentFlag flag) const {
 PH_REGISTRATION {
   PhType<PhComponent2d>("Component2d")
       .module("Scene2d")
+      // See PhComponent3d: a scripted component is one of these with a script
+      // in its slot.
+      .constructor<>()
+      // How it reads in Add Component: what you are adding is a script.
+      .type_meta(PhMeta::NodePreset, "Script")
+      .type_meta(PhMeta::PresetCategory, "2D")
+      .script_host_for("Component2d")
       .base_class<PhSceneObject>()
       .readonly_property("node", &PhComponent2d::getNode)
       .method("getNode", &PhComponent2d::getNode);

@@ -807,12 +807,26 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
 
 std::string
 PhScriptingServer::getSourceTemplate(const std::string &languageName,
-                                     const std::string &className) const {
+                                     const std::string &className,
+                                     const std::string &baseTypeName) const {
   auto it = _impl->languageBackends.find(languageName);
   if (it == _impl->languageBackends.end())
     return {};
   auto backend = it->second.lock();
-  return backend ? backend->getSourceTemplate(className) : std::string{};
+  if (!backend)
+    return {};
+
+  // A caller with no opinion gets a 3D component, because that is what "a
+  // script" means to most people opening a fresh project. Stated once, here,
+  // rather than repeated as a default argument in every language backend.
+  std::string base = baseTypeName;
+  if (base.empty()) {
+    const std::vector<std::string> allowed = PhScriptType::allowedBaseTypes();
+    base = std::ranges::find(allowed, "Component3d") != allowed.end()
+               ? "Component3d"
+               : (allowed.empty() ? std::string{} : allowed.front());
+  }
+  return backend->getSourceTemplate(className, base);
 }
 
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {

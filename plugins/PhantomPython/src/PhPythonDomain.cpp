@@ -1,5 +1,6 @@
 #include "PhPythonDomain.hpp"
 #include "PhPythonBindings.hpp"
+#include <PhScriptNaming.hpp>
 #include <PhScriptType.hpp>
 
 #include <PhLog.hpp>
@@ -462,6 +463,25 @@ void assignMember(const py::object &self, const std::string &name,
 
 // Instance backed by a live Python object. Exported members are ordinary
 // attributes, so reading one is an attribute lookup and nothing more.
+// The attribute a script actually declared, for a name the engine asked for.
+//
+// The engine names its members in camelCase and each language spells them its
+// own way, so a hook it calls `onUpdate` is `on_update` in a Python file. The
+// engine's own spelling is tried first: a script is free to use it, and the
+// hooks predating this convention are already snake either way.
+//
+// Empty when the script has neither, which is how an unimplemented hook is
+// told apart from one that failed.
+std::string pythonMemberName(const py::object &self, std::string_view name) {
+  const std::string asked(name);
+  if (py::hasattr(self, asked.c_str()))
+    return asked;
+  const std::string spelled = PhScriptNaming::snakeCase(asked);
+  if (spelled != asked && py::hasattr(self, spelled.c_str()))
+    return spelled;
+  return {};
+}
+
 class PhPythonInstance : public PhScriptInstance {
 public:
   PhPythonInstance(py::object self, std::vector<std::string> exported)
@@ -474,13 +494,13 @@ public:
 
   bool hasMember(std::string_view name) const override {
     py::gil_scoped_acquire gil;
-    return py::hasattr(_self, std::string(name).c_str());
+    return !pythonMemberName(_self, name).empty();
   }
 
   PhVariant get(std::string_view name) const override {
     py::gil_scoped_acquire gil;
-    const std::string key(name);
-    if (!py::hasattr(_self, key.c_str()))
+    const std::string key = pythonMemberName(_self, name);
+    if (key.empty())
       return {};
     try {
       py::object held = _self.attr(key.c_str());
@@ -497,8 +517,12 @@ public:
   bool set(std::string_view name, const PhVariant &value) override {
     py::gil_scoped_acquire gil;
     try {
-      assignMember(_self, std::string(name),
-                   PhPythonBindings::toPyObject(value));
+      // A member the script has not declared yet is created under the spelling
+      // its own language uses.
+      std::string key = pythonMemberName(_self, name);
+      if (key.empty())
+        key = PhScriptNaming::snakeCase(name);
+      assignMember(_self, key, PhPythonBindings::toPyObject(value));
       return true;
     } catch (const std::exception &e) {
       PH_LOG_ERROR("Script set '{}' failed: {}", std::string(name), e.what());
@@ -509,8 +533,8 @@ public:
   PhVariant call(std::string_view name,
                  std::span<const PhVariant> args) override {
     py::gil_scoped_acquire gil;
-    const std::string key(name);
-    if (!py::hasattr(_self, key.c_str()))
+    const std::string key = pythonMemberName(_self, name);
+    if (key.empty())
       return {};
     try {
       py::tuple arguments(args.size());

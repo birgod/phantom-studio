@@ -5,11 +5,13 @@
 #include <PhPropertyInfo.hpp>
 #include <PhScene3d.hpp>
 #include <PhScriptClass.hpp>
-#include <PhScriptComponent3d.hpp>
+#include <PhComponent3d.hpp>
+#include <PhScriptHost.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptStubGenerator.hpp>
+#include <PhScriptType.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -156,6 +158,63 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   fs::remove(source);
   fs::remove(assetPath);
   domain->unloadModule("New Script");
+}
+
+// Every base the engine hosts, in C#, from the template the editor writes.
+//
+// GraphNode could not be extended from C# at all: the generator kept its own
+// list of which types a script may extend, that list had two entries, and a
+// type missing from it got a protected constructor and no lifecycle methods --
+// so `: PhGraphNode` was CS0122 and there was nothing to override anyway. The
+// hosts declare their own hooks now, and this walks whatever they declare.
+TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryHostedBase) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
+  ASSERT_FALSE(bases.empty());
+  for (const char *shipped : {"Component2d", "Component3d", "GraphNode"})
+    EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
+
+  for (const std::string &base : bases) {
+    const std::string name = "New " + base;
+    const fs::path assetPath = projectRoot / "assets" / (name + ".asset");
+    ASSERT_TRUE(
+        assets->createAsset("ScriptResource", assetPath.string(), ".cs", base))
+        << base;
+
+    const fs::path source = projectRoot / "assets" / (name + ".cs");
+    ASSERT_TRUE(fs::exists(source)) << base;
+    std::ifstream file(source);
+    const std::string text((std::istreambuf_iterator<char>(file)),
+                           std::istreambuf_iterator<char>());
+    EXPECT_NE(text.find(" : Ph" + base), std::string::npos) << text;
+
+    PhScriptModuleSource module;
+    module.id = name;
+    module.code = text;
+    module.path = source.string();
+    const PhScriptModuleResult result = domain->loadModule(module);
+    // Not just "it compiled": a warning-free build is the point of the
+    // template writing `protected override` instead of `public void`, which
+    // the compiler reports as CS0114.
+    ASSERT_TRUE(result.success) << base << ": " << result.diagnostic;
+    EXPECT_EQ(result.diagnostic.find("CS0114"), std::string::npos)
+        << base << ": " << result.diagnostic;
+    ASSERT_EQ(result.classes.size(), 1u) << text;
+    EXPECT_EQ(result.classes.front().baseTypeName, base) << text;
+
+    // And the hooks the host forwards are the ones the class arrived with, so
+    // the author's overrides are the methods that will actually run.
+    for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base))
+      EXPECT_TRUE(result.classes.front().hasMethod(hook.signature.getName()))
+          << base << " lost " << hook.signature.getName() << ":\n"
+          << text;
+
+    fs::remove(source);
+    fs::remove(assetPath);
+    domain->unloadModule(name);
+  }
 }
 
 TEST_F(PhantomDotNetTest, CompilesAScriptAndDescribesItsClass) {
@@ -347,11 +406,11 @@ TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
   ASSERT_NE(type, nullptr) << "the class never became a reflected type";
 
-  // It has to be the host type the engine can actually put on a node, not the
-  // base the script named.
-  PhTypeInfo *host = PhTypeRegistry::getTypeByName("ScriptComponent3d");
-  ASSERT_NE(host, nullptr);
-  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, host));
+  // The base the script named, which is also what an object of the class is:
+  // there is no separate class for a component that carries a script.
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Component3d");
+  ASSERT_NE(base, nullptr);
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
 
   // The exported members are what the property panel and serialization see.
   EXPECT_NE(type->getProperty("Speed"), nullptr);
@@ -1115,13 +1174,13 @@ public class Finder : PhComponent3d
   PhScene3d scene;
   auto *node = scene.createNode("Finder Node");
   ASSERT_NE(node, nullptr);
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   component->start();
   EXPECT_EQ(component->invoke("Found", {}).toString(), "ResourceServer");
@@ -1149,13 +1208,13 @@ public class Calendar : PhComponent3d
   PhScene3d scene;
   auto *node = scene.createNode("Calendar Node");
   ASSERT_NE(node, nullptr);
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
   ASSERT_NE(declared, nullptr)
@@ -1200,13 +1259,13 @@ public class Watcher : PhComponent3d
   ASSERT_NE(target, nullptr);
   ASSERT_NE(node, nullptr);
 
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   PhTypeInfo *type = component->getTypeInfo();
   ASSERT_NE(type, nullptr);
@@ -1251,13 +1310,13 @@ public class Keeper : PhComponent3d
   auto *node = scene.createNode("Keeper Node");
   ASSERT_NE(node, nullptr);
 
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   PhTypeInfo *type = component->getTypeInfo();
   ASSERT_NE(type, nullptr);
@@ -1390,13 +1449,13 @@ public class Listed : PhComponent3d
   auto *node = scene.createNode("Listed Node");
   ASSERT_NE(node, nullptr);
 
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   PhTypeInfo *type = component->getTypeInfo();
   ASSERT_NE(type, nullptr);
@@ -1476,13 +1535,13 @@ public class Gathered : PhComponent3d
   ASSERT_NE(second, nullptr);
   ASSERT_NE(node, nullptr);
 
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   const PhPropertyInfo *property =
       component->getTypeInfo()->getProperty("_objs");
@@ -1535,13 +1594,13 @@ public class Mapped : PhComponent3d
   ASSERT_NE(target, nullptr);
   ASSERT_NE(node, nullptr);
 
-  auto *component = dynamic_cast<PhScriptComponent3d *>(
-      node->createComponent("ScriptComponent3d"));
+  auto *component = dynamic_cast<PhComponent3d *>(
+      node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->setScriptMode(PhScriptSourceMode::Embedded);
-  component->setScriptLanguage("csharp");
-  component->setScriptCode(code);
-  ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
 
   PhTypeInfo *type = component->getTypeInfo();
   ASSERT_NE(type, nullptr);

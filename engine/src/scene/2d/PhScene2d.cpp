@@ -73,6 +73,11 @@ componentTypeNamesForBase(const std::string &baseName) {
   auto *base = PhTypeRegistry::getTypeByName(baseName);
   if (!base)
     return names;
+  // The base itself, when it can be built: a component that runs a script is
+  // one of these with a script in its slot, and there is no separate class for
+  // it to appear as.
+  if (isConstructibleComponentType(base, base))
+    names.push_back(base->getName());
   for (auto *type : PhTypeRegistry::getAllDerivedTypes(base))
     if (isConstructibleComponentType(type, base))
       names.push_back(type->getName());

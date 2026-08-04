@@ -33,6 +33,21 @@ struct PH_API PhCreateResult {
   static PhCreateResult fail(std::string diagnostic);
 };
 
+// A lifecycle entry point a script class may implement.
+//
+// Not a callable method: nothing invokes it through reflection, because the
+// object that runs it is the script, not the C++ side. What is recorded is the
+// contract -- the name the host calls, the signature, and whether leaving it
+// out is allowed -- which is what the generated APIs, the new-script templates
+// and the define-time check are all built from.
+struct PH_API PhScriptHookInfo {
+  PhMethodInfo signature;
+  // Pure virtual in C++: there is no base implementation to fall back to, so a
+  // script class that does not provide it is rejected when it is defined,
+  // rather than silently doing nothing at the point it was meant to act.
+  bool required = false;
+};
+
 template <typename T>
 concept PhVariantContainer = requires(T t) {
   requires std::ranges::contiguous_range<T>;
@@ -201,6 +216,21 @@ public:
 
   PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
                            std::span<const PhVariant> args);
+
+  // --- Script extension points --------------------------------------------
+  //
+  // A type that hosts scripts names the base a script writes
+  // (`ScriptComponent3d` hosts `Component3d`) and lists the hooks it forwards.
+  // Everything downstream is derived from this: which bases a script may
+  // extend, the virtuals the generated C#/Python API declares, the skeleton a
+  // new script starts from. Declared where the host is registered, next to the
+  // callScript() calls it describes, so a reader sees both at once.
+  void setScriptHostFor(std::string baseTypeName);
+  const std::string &getScriptHostFor() const;
+
+  void addScriptHook(PhMethodInfo &&signature, bool required);
+  const std::vector<PhScriptHookInfo> &getScriptHooks() const;
+  PhScriptHookInfo *getScriptHookAt(size_t index);
 
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *getSignal(std::string_view name);

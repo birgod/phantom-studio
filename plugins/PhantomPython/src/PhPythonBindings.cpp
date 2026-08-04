@@ -5,6 +5,7 @@
 #include <PhLog.hpp>
 #include <PhMeta.hpp>
 #include <PhObject.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhScriptTypes.hpp>
 #include <PhSignalInfo.hpp>
@@ -30,6 +31,19 @@ namespace py = pybind11;
 using namespace py::literals;
 
 namespace {
+
+// A reflected name against the name a script actually wrote.
+//
+// The engine's own spelling always matches, so a tool or a saved expression
+// holding one keeps working; so does the Python spelling, which is what the
+// stub told the author to write. Compared rather than converted back, because
+// snakeCase is one-way -- `to_rgba8` cannot be turned into `toRGBA8`.
+bool matchesMemberName(const std::string &engineName,
+                       const std::string &written) {
+  return engineName == written ||
+         PhScriptNaming::snakeCase(engineName) == written;
+}
+
 PyThreadState *g_mainThreadState = nullptr;
 
 // The Python submodule for each reflected module, built before any type is
@@ -392,7 +406,10 @@ std::vector<PhVariant> buildKeywordArguments(
 
   std::unordered_set<std::string> consumedKeywords;
   for (size_t i = 0; i < parameters.size(); ++i) {
-    const std::string &parameterName = parameters[i].getName();
+    // The Python spelling, because that is what the stub told the author to
+    // write and what every other member of this API answers to.
+    const std::string parameterName =
+        PhScriptNaming::snakeCase(parameters[i].getName());
     const bool hasKeyword =
         !parameterName.empty() && kwargs.contains(py::str(parameterName));
 
@@ -434,7 +451,7 @@ std::vector<PhVariant> buildKeywordArguments(
     std::string key = py::str(item.first);
     bool known = false;
     for (const auto &parameter : parameters) {
-      if (parameter.getName() == key) {
+      if (matchesMemberName(parameter.getName(), key)) {
         known = true;
         break;
       }
@@ -807,8 +824,10 @@ std::string reflectedObjectRepr(PhTypeInfo *typeInfo,
 }
 
 std::string parameterName(const PhParameterInfo &parameter, size_t index) {
+  // The Python spelling, because this is what a signature offers an author to
+  // type -- as a keyword argument, it is the name that has to work.
   if (!parameter.getName().empty())
-    return parameter.getName();
+    return PhScriptNaming::snakeCase(parameter.getName());
   return "arg" + std::to_string(index);
 }
 
@@ -868,7 +887,8 @@ std::string constructorSignature(const PhTypeInfo *typeInfo,
 std::string methodDoc(const PhMethodInfo *methodInfo, bool includeSelf) {
   if (!methodInfo)
     return {};
-  return signatureText(methodInfo->getName(), methodInfo->getParameters(),
+  return signatureText(PhScriptNaming::snakeCase(methodInfo->getName()),
+                       methodInfo->getParameters(),
                        methodInfo->getReturnTypeId(), includeSelf) +
          "\n\nReflected " +
          std::string(methodInfo->isStatic() ? "static" : "instance") +
@@ -907,7 +927,8 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
     for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
       const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
       if (propertyInfo) {
-        text += "\n  " + propertyInfo->getName() + ": " +
+        text += "\n  " + PhScriptNaming::snakeCase(propertyInfo->getName()) +
+                ": " +
                 (propertyInfo->getType() ? propertyInfo->getType()->getName()
                                          : std::string("<unknown>"));
       }
@@ -919,9 +940,10 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
     for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
       const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
       if (methodInfo) {
-        text += "\n  " + signatureText(methodInfo->getName(),
-                                       methodInfo->getParameters(),
-                                       methodInfo->getReturnTypeId(), false);
+        text += "\n  " +
+                signatureText(PhScriptNaming::snakeCase(methodInfo->getName()),
+                              methodInfo->getParameters(),
+                              methodInfo->getReturnTypeId(), false);
       }
     }
   }
@@ -934,7 +956,8 @@ const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo);
 
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
-  result["name"] = parameter.getName();
+  // The Python spelling: a script reads these to build a call.
+  result["name"] = PhScriptNaming::snakeCase(parameter.getName());
   result["type"] = reflectedTypeName(parameter.getTypeId());
   result["pythonType"] = pythonTypeName(parameter.getTypeId());
   result["hasDefault"] = parameter.hasDefaultValue();
@@ -1051,7 +1074,7 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
   if (!propertyInfo)
     return result;
 
-  result["name"] = propertyInfo->getName();
+  result["name"] = PhScriptNaming::snakeCase(propertyInfo->getName());
   result["declaringType"] = declaringType ? declaringType->getName() : "";
   result["type"] = propertyInfo->getType() ? propertyInfo->getType()->getName()
                                            : "<unknown>";
@@ -1090,7 +1113,7 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
   if (!methodInfo)
     return result;
 
-  result["name"] = methodInfo->getName();
+  result["name"] = PhScriptNaming::snakeCase(methodInfo->getName());
   result["declaringType"] = declaringType ? declaringType->getName() : "";
   result["returnType"] = reflectedTypeName(methodInfo->getReturnTypeId());
   result["pythonReturnType"] = pythonTypeName(methodInfo->getReturnTypeId());
@@ -1122,7 +1145,7 @@ py::dict describeSignal(const PhSignalInfo *signalInfo,
   if (!signalInfo)
     return result;
 
-  result["name"] = signalInfo->getName();
+  result["name"] = PhScriptNaming::snakeCase(signalInfo->getName());
   result["declaringType"] = declaringType ? declaringType->getName() : "";
   result["eventType"] = reflectedTypeName(signalInfo->getEventTypeId());
   result["pythonEventType"] = pythonTypeName(signalInfo->getEventTypeId());
@@ -1234,18 +1257,57 @@ py::list sortedNameList(const std::set<std::string> &names) {
   return result;
 }
 
+// Every member of a type and its bases, in the engine's spelling.
+std::set<std::string> engineMemberNames(PhTypeInfo *typeInfo) {
+  std::set<std::string> names;
+  std::unordered_set<PhTypeInfo *> visited;
+  collectPropertyNames(typeInfo, names, visited);
+  visited.clear();
+  collectMethodNames(typeInfo, names, visited);
+  return names;
+}
+
+std::set<std::string> pythonNames(const std::set<std::string> &engineNames) {
+  std::set<std::string> names;
+  for (const std::string &name : engineNames)
+    names.insert(PhScriptNaming::snakeCase(name));
+  return names;
+}
+
+// A name as a script wrote it, back to the engine's own spelling.
+//
+// Exact first, so the engine's own name always works -- an editor tool or a
+// saved expression may hold one. Then by conversion, which is how a script
+// that wrote `get_node` reaches `getNode`. Searched rather than inverted,
+// because snakeCase is one-way: `to_rgba8` cannot be turned back into
+// `toRGBA8`.
+//
+// Unresolved names are returned unchanged, so the caller reports "no such
+// member" naming what the script actually wrote.
+std::string engineMemberName(PhTypeInfo *typeInfo, const std::string &name) {
+  if (!typeInfo)
+    return name;
+  const std::set<std::string> names = engineMemberNames(typeInfo);
+  if (names.contains(name))
+    return name;
+  for (const std::string &candidate : names)
+    if (PhScriptNaming::snakeCase(candidate) == name)
+      return candidate;
+  return name;
+}
+
 py::list reflectedPropertyNames(PhTypeInfo *typeInfo) {
   std::set<std::string> names;
   std::unordered_set<PhTypeInfo *> visited;
   collectPropertyNames(typeInfo, names, visited);
-  return sortedNameList(names);
+  return sortedNameList(pythonNames(names));
 }
 
 py::list reflectedMethodNames(PhTypeInfo *typeInfo) {
   std::set<std::string> names;
   std::unordered_set<PhTypeInfo *> visited;
   collectMethodNames(typeInfo, names, visited);
-  return sortedNameList(names);
+  return sortedNameList(pythonNames(names));
 }
 
 py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
@@ -1381,7 +1443,7 @@ const PhPropertyInfo *findPropertyInfo(PhTypeInfo *typeInfo,
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
-    if (propertyInfo && propertyInfo->getName() == name) {
+    if (propertyInfo && matchesMemberName(propertyInfo->getName(), name)) {
       if (declaringType)
         *declaringType = typeInfo;
       return propertyInfo;
@@ -1407,7 +1469,7 @@ const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
 
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (methodInfo && methodInfo->getName() == name) {
+    if (methodInfo && matchesMemberName(methodInfo->getName(), name)) {
       if (declaringType)
         *declaringType = typeInfo;
       return methodInfo;
@@ -1465,8 +1527,8 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  PhPropertyInfo *propertyInfo =
-      typeInfo->findProperty(name, ptr, &adjustedPtr);
+  PhPropertyInfo *propertyInfo = typeInfo->findProperty(
+      engineMemberName(typeInfo, name), ptr, &adjustedPtr);
   if (!propertyInfo) {
     throw std::runtime_error("Type '" + typeInfo->getName() +
                              "' has no property '" + name + "'");
@@ -1487,8 +1549,8 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  PhPropertyInfo *propertyInfo =
-      typeInfo->findProperty(name, ptr, &adjustedPtr);
+  PhPropertyInfo *propertyInfo = typeInfo->findProperty(
+      engineMemberName(typeInfo, name), ptr, &adjustedPtr);
   if (!propertyInfo) {
     throw std::runtime_error("Type '" + typeInfo->getName() +
                              "' has no property '" + name + "'");
@@ -1508,7 +1570,8 @@ bool hasReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  return typeInfo->findProperty(name, ptr, &adjustedPtr) != nullptr;
+  return typeInfo->findProperty(engineMemberName(typeInfo, name), ptr,
+                                &adjustedPtr) != nullptr;
 }
 
 py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
@@ -1521,8 +1584,8 @@ py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  const PhMethodInfo *methodInfo =
-      findMethodInfo(typeInfo, name, ptr, &adjustedPtr);
+  const PhMethodInfo *methodInfo = findMethodInfo(
+      typeInfo, engineMemberName(typeInfo, name), ptr, &adjustedPtr);
   if (!methodInfo) {
     throw std::runtime_error("Type '" + typeInfo->getName() +
                              "' has no method '" + name + "'");
@@ -1542,7 +1605,8 @@ bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  return findMethodInfo(typeInfo, name, ptr, &adjustedPtr) != nullptr;
+  return findMethodInfo(typeInfo, engineMemberName(typeInfo, name), ptr,
+                        &adjustedPtr) != nullptr;
 }
 
 py::object createReflectedObject(const std::string &name, py::args args,
@@ -1574,16 +1638,17 @@ void collectMemberNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
     return;
   visited.insert(typeInfo);
 
+  // The Python spelling, because dir() answers what a script may write.
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
     if (propertyInfo)
-      names.insert(propertyInfo->getName());
+      names.insert(PhScriptNaming::snakeCase(propertyInfo->getName()));
   }
 
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
     if (methodInfo)
-      names.insert(methodInfo->getName());
+      names.insert(PhScriptNaming::snakeCase(methodInfo->getName()));
   }
 
   for (auto *enumInfo : typeInfo->getInnerEnums()) {
@@ -1799,7 +1864,8 @@ std::string reflectedCompletionDetail(const std::string &expression,
       reflectedCompletionMember(expression, globals);
   if (member.methodInfo) {
     return signatureText(
-        member.methodInfo->getName(), member.methodInfo->getParameters(),
+        PhScriptNaming::snakeCase(member.methodInfo->getName()),
+        member.methodInfo->getParameters(),
         member.methodInfo->getReturnTypeId(), !member.methodInfo->isStatic());
   }
 
@@ -2450,7 +2516,10 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     if (!propInfo)
       continue;
 
-    auto prop_name = propInfo->getName();
+    // The Python spelling. Types, enum values and module constants keep
+    // theirs -- PI would become `pi` and an enum value unrecognisable.
+    const std::string prop_name =
+        PhScriptNaming::snakeCase(propInfo->getName());
 
     auto getter =
         py::cpp_function([typeInfo, propInfo](py::object self) -> py::object {
@@ -2570,10 +2639,16 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       genericReflectionGlobals["__phantom_has_property"];
   class_dict["call"] = genericReflectionGlobals["__phantom_call"];
   class_dict["has_method"] = genericReflectionGlobals["__phantom_has_method"];
+  // Properties, not methods: these shadow the reflected `propertyNames` and
+  // `methodNames`, which are declared with readonly_property, and a member
+  // that answers to the same name has to answer in the same shape. They exist
+  // at all because they take the name a script wrote -- `type_name` -- where
+  // the reflected pair look up the engine's own spelling.
+  py::object property_func = py::module_::import("builtins").attr("property");
   class_dict["property_names"] =
-      genericReflectionGlobals["__phantom_property_names"];
+      property_func(genericReflectionGlobals["__phantom_property_names"]);
   class_dict["method_names"] =
-      genericReflectionGlobals["__phantom_method_names"];
+      property_func(genericReflectionGlobals["__phantom_method_names"]);
 
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
@@ -2596,7 +2671,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
       py::object staticmethod_func =
           py::module_::import("builtins").attr("staticmethod");
-      class_dict[methodInfo->getName().c_str()] = staticmethod_func(method);
+      class_dict[PhScriptNaming::snakeCase(methodInfo->getName()).c_str()] =
+          staticmethod_func(method);
     } else {
       py::dict methodGlobals;
       methodGlobals["__phantom_invoke"] = py::cpp_function(
@@ -2624,7 +2700,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       method.attr("__doc__") = methodDoc(methodInfo, true);
       method.attr("__text_signature__") =
           textSignature(methodInfo->getParameters(), true);
-      class_dict[methodInfo->getName().c_str()] = method;
+      class_dict[PhScriptNaming::snakeCase(methodInfo->getName()).c_str()] =
+          method;
     }
   }
 
@@ -2786,7 +2863,7 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
     for (const PhMethodInfo &function : module->getFunctions()) {
       const PhMethodInfo *info = module->getFunction(function.getName());
       target.def(
-          function.getName().c_str(),
+          PhScriptNaming::snakeCase(function.getName()).c_str(),
           [info](py::args args, py::kwargs kwargs) -> py::object {
             return callReflectedMethod(
                 info, nullptr, buildMethodArguments(info, args, kwargs));

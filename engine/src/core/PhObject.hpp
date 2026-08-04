@@ -12,6 +12,7 @@
 #include <vector>
 
 class PhObject;
+class PhScriptHost;
 class PhTypeInfo;
 
 struct PH_API PhPropertyChangeEvent {
@@ -42,6 +43,26 @@ public:
 
   const std::string &getId() const;
   void setId(std::string id);
+
+  // --- Script ---------------------------------------------------------------
+  //
+  // Any object can run a script. The host is created the first time one is
+  // asked for and holds everything about it -- the source, the class binding,
+  // the instance, the authored values -- so an object that is never scripted
+  // carries one pointer and nothing else.
+  //
+  // This is what makes `getTypeInfo()` below able to answer with a type that
+  // has no C++ class: the script's.
+  PhScriptHost *scriptHost() const;
+  PhScriptHost &ensureScriptHost();
+  bool hasScript() const;
+
+  // Rebind the script after its source changed.
+  //
+  // Only the class binding, unless something is already running: pointing an
+  // object at a different script must not start executing it. False when there
+  // is no script, or when the class is unknown -- scriptDiagnostic says why.
+  bool reloadScript();
 
   int64_t getRuntimeId() const;
 

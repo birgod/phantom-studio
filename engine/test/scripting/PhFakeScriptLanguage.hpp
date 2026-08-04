@@ -50,7 +50,7 @@ public:
                  std::span<const PhVariant> args) override {
     const std::string key(name);
     ++callCounts[key];
-    if (key == "on_update" && !args.empty())
+    if ((key == "on_update" || key == "onUpdate") && !args.empty())
       lastDelta = args.front().toDouble();
     return {};
   }

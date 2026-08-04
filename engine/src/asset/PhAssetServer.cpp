@@ -81,13 +81,15 @@ bool createsSourceFile(const std::string &typeName) {
 // and it is the language backend that says it: an empty .cs declares no class
 // and so could never be attached to anything.
 std::string sourceFileTemplate(const std::string &extension,
-                               const std::string &assetName) {
+                               const std::string &assetName,
+                               const std::string &baseTypeName) {
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!scripting)
     return {};
   const std::string language = scripting->getLanguageForExtension(extension);
-  return language.empty() ? std::string{}
-                          : scripting->getSourceTemplate(language, assetName);
+  return language.empty()
+             ? std::string{}
+             : scripting->getSourceTemplate(language, assetName, baseTypeName);
 }
 
 bool isSceneType(const std::string &typeName) {
@@ -486,7 +488,8 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
 
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath,
-                                const std::string &sourceExtension) {
+                                const std::string &sourceExtension,
+                                const std::string &baseTypeName) {
   if (refuseReadOnly(assetPath, "create an asset in"))
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
@@ -533,7 +536,8 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
-    if (!file.write(sourceFileTemplate(extension, asset.originalName)))
+    if (!file.write(
+            sourceFileTemplate(extension, asset.originalName, baseTypeName)))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten

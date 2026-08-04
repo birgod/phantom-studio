@@ -39,7 +39,13 @@ public:
   // Belongs to the backend because only it knows what an empty script has to
   // say to be worth anything -- C# needs a class before it does nothing at all,
   // where Python is happy empty. `className` is the asset's name.
-  virtual std::string getSourceTemplate(const std::string &className);
+  //
+  // `baseTypeName` is the engine type the class extends ("Component3d",
+  // "GraphNode"). The hooks it starts with are not written here: they come from
+  // whatever the host for that base declared, so a new base needs no change in
+  // any language backend.
+  virtual std::string getSourceTemplate(const std::string &className,
+                                        const std::string &baseTypeName);
 
   // Defaults describe the interpreter this interface used to assume, so an
   // existing evaluate-only backend keeps working without saying anything.

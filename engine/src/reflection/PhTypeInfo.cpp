@@ -71,6 +71,9 @@ struct PhTypeInfo::Impl {
   bool isMoveConstructible = false;
   bool isAbstract = false;
 
+  std::string scriptHostFor;
+  std::vector<PhScriptHookInfo> scriptHooks;
+
   template <typename T>
   static T *lookup(std::vector<T> &items, const PhStringMap<size_t> &index,
                    std::string_view name) {
@@ -556,6 +559,27 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
     }
   }
   return nullptr;
+}
+
+void PhTypeInfo::setScriptHostFor(std::string baseTypeName) {
+  _impl->scriptHostFor = std::move(baseTypeName);
+}
+
+const std::string &PhTypeInfo::getScriptHostFor() const {
+  return _impl->scriptHostFor;
+}
+
+void PhTypeInfo::addScriptHook(PhMethodInfo &&signature, bool required) {
+  _impl->scriptHooks.push_back({std::move(signature), required});
+}
+
+const std::vector<PhScriptHookInfo> &PhTypeInfo::getScriptHooks() const {
+  return _impl->scriptHooks;
+}
+
+PhScriptHookInfo *PhTypeInfo::getScriptHookAt(size_t index) {
+  return index < _impl->scriptHooks.size() ? &_impl->scriptHooks[index]
+                                           : nullptr;
 }
 
 void PhTypeInfo::addSignal(PhSignalInfo &&signal) {

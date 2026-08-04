@@ -2,6 +2,7 @@
 #include "PhObjectRegistry.hpp"
 #include "PhRandom.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptHost.hpp"
 #include <atomic>
 #include <format>
 #include <stdexcept>
@@ -101,6 +102,8 @@ struct PhObject::Impl {
   std::atomic<uint64_t> revision{0};
   PhSignal<PhPropertyChangeEvent> propertyChanged;
   std::shared_ptr<std::atomic<PhObject *>> selfPtr;
+  // Null until something scripts this object, which is nearly always.
+  std::unique_ptr<PhScriptHost> script;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -169,7 +172,38 @@ int64_t PhObject::getRuntimeId() const { return _impl->runtimeId; }
 
 // The C++ type is the answer for every ordinary object. Instances whose type is
 // defined outside C++ (a script class) override this to name that type instead.
+PhScriptHost *PhObject::scriptHost() const { return _impl->script.get(); }
+
+PhScriptHost &PhObject::ensureScriptHost() {
+  if (!_impl->script)
+    _impl->script = std::make_unique<PhScriptHost>(*this);
+  return *_impl->script;
+}
+
+bool PhObject::hasScript() const {
+  return _impl->script && _impl->script->scriptType() != nullptr;
+}
+
+bool PhObject::reloadScript() {
+  PhScriptHost *host = _impl->script.get();
+  if (!host)
+    return false;
+  const bool attached =
+      host->scriptInstance() ? host->attachScript() : host->resolveScriptClass();
+  // The type may have changed, so anything showing this object has to look
+  // again.
+  notifyPropertyChanged();
+  return attached;
+}
+
 PhTypeInfo *PhObject::getTypeInfo() const {
+  // A scripted object *is* its script class: the exported members are its
+  // properties, and everything reflection-driven -- serialization, the property
+  // panel, the AI tools, the bindings -- follows from here without knowing that
+  // scripts exist.
+  if (_impl->script)
+    if (PhTypeInfo *scripted = _impl->script->scriptType())
+      return scripted;
   return PhTypeRegistry::getType(&typeid(*this));
 }
 
@@ -378,6 +412,31 @@ PH_REGISTRATION {
       .readonly_property("methodNames", &PhObject::getMethodNames)
       .meta(PhMeta::EditorVisible, false)
       .property("name", &PhObject::getName, &PhObject::setName)
+      // Where this object's script comes from, if it has one. On PhObject
+      // because any object can run a script -- the alternative was a class per
+      // kind of scriptable thing, each republishing the same five fields.
+      //
+      // Not a row in the panel: it shows a Script section when there is one,
+      // which is a different shape from a value object's rows.
+      .property(
+          "script",
+          [](const PhObject &o) {
+            PhScriptHost *host = o.scriptHost();
+            return host ? host->scriptSource() : PhScriptSource{};
+          },
+          [](PhObject &o, const PhScriptSource &source) {
+            o.ensureScriptHost().setScriptSource(source);
+          })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::OmitWhen, "empty")
+      .readonly_property("scriptDiagnostic",
+                         [](const PhObject &o) {
+                           PhScriptHost *host = o.scriptHost();
+                           return host ? host->scriptDiagnostic()
+                                       : std::string();
+                         })
+      .meta(PhMeta::EditorVisible, false)
+      .method("reloadScript", &PhObject::reloadScript)
       .method("isA", &PhObject::isA)
       .params({"typeName"})
       .method("hasProperty", &PhObject::hasProperty)

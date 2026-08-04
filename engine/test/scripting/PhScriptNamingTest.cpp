@@ -1,0 +1,127 @@
+#include <PhModuleInfo.hpp>
+#include <PhPropertyInfo.hpp>
+#include <PhScriptNaming.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+// What a reflected name looks like in each language.
+//
+// The conversion is not decorative: the binding exposes a member under the
+// converted name, the stub describes it under that name, and the lookup that
+// finds it again has to agree with both. Getting a run of capitals wrong turns
+// toRGBA8 into to_r_g_b_a8, which is a name nobody would guess and a member
+// nobody would find.
+namespace {
+
+using PhScriptNaming::pascalCase;
+using PhScriptNaming::snakeCase;
+
+TEST(PhScriptNamingTest, PythonSpellsMembersWithUnderscores) {
+  EXPECT_EQ(snakeCase("getNode"), "get_node");
+  EXPECT_EQ(snakeCase("onUpdate"), "on_update");
+  EXPECT_EQ(snakeCase("deltaTime"), "delta_time");
+  EXPECT_EQ(snakeCase("collectObjects"), "collect_objects");
+  // Already snake, or a single word: unchanged.
+  EXPECT_EQ(snakeCase("load"), "load");
+  EXPECT_EQ(snakeCase("on_update"), "on_update");
+}
+
+TEST(PhScriptNamingTest, ARunOfCapitalsIsOneWord) {
+  // The case this test exists for.
+  EXPECT_EQ(snakeCase("toRGBA8"), "to_rgba8");
+  EXPECT_EQ(snakeCase("getAIServer"), "get_ai_server");
+  // A digit belongs to the word it follows, so 3d does not become 3_d.
+  EXPECT_EQ(snakeCase("toIso8601"), "to_iso8601");
+  EXPECT_EQ(snakeCase("render3d"), "render3d");
+  EXPECT_EQ(snakeCase("hasFileImporter3d"), "has_file_importer3d");
+}
+
+TEST(PhScriptNamingTest, CSharpSpellsMembersInPascal) {
+  EXPECT_EQ(pascalCase("getNode"), "GetNode");
+  // The engine's hooks are historically snake; both spellings arrive at the
+  // same C# member.
+  EXPECT_EQ(pascalCase("on_update"), "OnUpdate");
+  EXPECT_EQ(pascalCase("onUpdate"), "OnUpdate");
+}
+
+// Two engine names must never land on one Python name: the second would
+// silently shadow the first, and a script calling it would reach the wrong
+// member with no error anywhere.
+TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
+  // Names the Python binding adds to every class itself. They are the generic
+  // escape hatches, and they took these spellings before reflected members had
+  // them -- `propertyNames` now converts to `property_names`, which is one of
+  // these. A collision means whichever is written last wins and the other
+  // becomes unreachable, so they are checked alongside the reflected ones.
+  //
+  // The four that do collide are deliberate: the helper takes the name a
+  // script wrote (`type_name`) where the reflected member looks up the
+  // engine's own, and the helper is bound in the same shape as the member it
+  // stands in for. Listed so that a fifth cannot appear unnoticed.
+  static const std::set<std::string> bindingHelpers = {
+      "call",           "get_property",  "has_method",
+      "has_property",   "method_names",  "property_names",
+      "set_property",
+  };
+  static const std::set<std::string> knownShadowed = {
+      "getProperty", "setProperty", "propertyNames", "methodNames",
+      "hasProperty", "hasMethod",
+  };
+
+  std::map<std::string, std::vector<std::string>> byPythonName;
+  size_t checked = 0;
+
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!type)
+      continue;
+    // Per type, because shadowing is only possible within one namespace.
+    std::map<std::string, std::vector<std::string>> here;
+    for (const PhPropertyInfo &property : type->getProperties()) {
+      if (knownShadowed.contains(property.getName()))
+        continue;
+      here[snakeCase(property.getName())].push_back(property.getName());
+    }
+    for (const PhMethodInfo &method : type->getMethods()) {
+      if (knownShadowed.contains(method.getName()))
+        continue;
+      here[snakeCase(method.getName())].push_back(method.getName());
+    }
+
+    for (const auto &[python, engine] : here)
+      if (bindingHelpers.contains(python))
+        byPythonName[type->getName() + "." + python] = {
+            engine.front(), "(shadows a binding helper)"};
+
+    for (auto &[python, engine] : here) {
+      ++checked;
+      // Overloads share a name legitimately -- they are one member.
+      std::vector<std::string> distinct = engine;
+      std::ranges::sort(distinct);
+      distinct.erase(std::unique(distinct.begin(), distinct.end()),
+                     distinct.end());
+      if (distinct.size() > 1)
+        byPythonName[type->getName() + "." + python] = distinct;
+    }
+  }
+
+  EXPECT_GT(checked, 0u) << "no reflected members found -- did the registry "
+                            "fail to populate?";
+  EXPECT_TRUE(byPythonName.empty()) << [&] {
+    std::string s = "\n  ";
+    for (const auto &[python, engine] : byPythonName) {
+      s += python + " <- ";
+      for (const auto &name : engine)
+        s += name + " ";
+      s += "\n  ";
+    }
+    return s;
+  }();
+}
+
+} // namespace

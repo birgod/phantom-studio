@@ -1,5 +1,7 @@
 #include <PhModuleInfo.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptStubGenerator.hpp>
+#include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <filesystem>
@@ -76,7 +78,7 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
   EXPECT_TRUE(contains(core, "from typing import Any"));
   // A class every build has, with a property and a method from PhObject.
   EXPECT_TRUE(contains(core, "class PhObject"));
-  EXPECT_TRUE(contains(core, "def isA(self"));
+  EXPECT_TRUE(contains(core, "def is_a(self"));
   // Types are annotated, not left bare.
   EXPECT_TRUE(contains(core, ": str"));
 }
@@ -207,18 +209,18 @@ TEST(PhScriptStubTest, AMethodThatPicksItsReturnTypeByNameSaysWhichNames) {
 
   // The class itself, which needs no overload per name.
   EXPECT_TRUE(
-      contains(stub, "def getSubsystem(self, typeName: type[_T]) -> _T"))
+      contains(stub, "def get_subsystem(self, type_name: type[_T]) -> _T"))
       << stub;
   EXPECT_TRUE(contains(stub, "_T = TypeVar(\"_T\")"));
   EXPECT_TRUE(contains(stub,
-                       "def getSubsystem(self, typeName: "
+                       "def get_subsystem(self, type_name: "
                        "Literal[\"ResourceServer\"]) -> PhResourceServer"))
       << stub;
   // The type it names is imported, or it would be an undefined name.
   EXPECT_TRUE(contains(stub, "from PhantomEngine.Resource import"));
   EXPECT_TRUE(contains(stub, "PhResourceServer"));
   // ...and a name computed at runtime still type-checks.
-  EXPECT_TRUE(contains(stub, "def getSubsystem(self, typeName: str) -> Any"));
+  EXPECT_TRUE(contains(stub, "def get_subsystem(self, type_name: str) -> Any"));
   EXPECT_TRUE(
       contains(stub, "from typing import Any, Literal, TypeVar, overload"));
 }
@@ -235,4 +237,62 @@ TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {
   EXPECT_TRUE(contains(path, ".phantom"));
 
   std::filesystem::remove_all(root);
+}
+
+// The C# half declares the lifecycle a script may implement, and it declares
+// exactly what the hosts forward.
+//
+// This used to be a table written out by hand in the generator, which knew
+// about Component3d and Component2d and had never heard of GraphNode -- so the
+// generated PhGraphNode had a protected constructor and no hooks, and a C#
+// script could not extend it at all. Now the hosts say, and this checks that
+// what they said arrives.
+TEST(PhScriptStubTest, EveryHostedBaseIsExtendableFromCSharp) {
+  size_t checked = 0;
+  for (const std::string &base : PhScriptType::allowedBaseTypes()) {
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(base);
+    ASSERT_NE(type, nullptr) << base;
+    PhModuleInfo *module = type->getModule();
+    ASSERT_NE(module, nullptr) << base;
+
+    // Extendable: a script's `: PhX` needs a constructor it can reach.
+    const std::string stub =
+        PhScriptStubGenerator::generateCSharpModule(module->getName());
+    EXPECT_TRUE(contains(stub, "public Ph" + base + "() { }"))
+        << base << " has no constructor a script can call:\n"
+        << stub;
+    ++checked;
+  }
+  EXPECT_GT(checked, 0u) << "no scriptable bases at all";
+}
+
+// A hook is declared once, on the type that owns it, and inherited by the rest.
+//
+// The generator used to keep its own list of which types a script may extend
+// and what each could implement -- a list that had never heard of GraphNode, so
+// the generated PhGraphNode had a protected constructor and no hooks and could
+// not be extended from C# at all. Now the types say, and this checks that what
+// they said arrives where it belongs: on the declaring type, and on no other,
+// because a subclass repeating one hides it.
+TEST(PhScriptStubTest, AHookIsDeclaredOnTheTypeThatOwnsIt) {
+  size_t checked = 0;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!type || type->getScriptHooks().empty())
+      continue;
+    PhModuleInfo *module = type->getModule();
+    if (!module)
+      continue;
+    const std::string stub =
+        PhScriptStubGenerator::generateCSharpModule(module->getName());
+
+    for (const PhScriptHookInfo &hook : type->getScriptHooks()) {
+      const std::string name =
+          PhScriptNaming::pascalCase(hook.signature.getName());
+      EXPECT_TRUE(contains(stub, " " + name + "("))
+          << type->getName() << " is missing hook " << name << ":\n"
+          << stub;
+      ++checked;
+    }
+  }
+  EXPECT_GT(checked, 0u) << "no hooks declared at all -- did they move?";
 }

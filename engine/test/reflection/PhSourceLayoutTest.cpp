@@ -9,11 +9,15 @@
 // is where a file sits, which reflection cannot see.
 
 #include <PhMeta.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <map>
 #include <regex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -94,13 +98,13 @@ TEST(PhSourceLayoutTest, SceneModulesCarryTheSceneName) {
       ++checked;
       if (module.starts_with("Scene") || isEngineGroup(module))
         continue;
-      stray.push_back(
-          fs::relative(entry.path(), sceneDir).generic_string() +
-          ": declares module \"" + module + "\"");
+      stray.push_back(fs::relative(entry.path(), sceneDir).generic_string() +
+                      ": declares module \"" + module + "\"");
     }
   }
 
-  EXPECT_GT(checked, 0u) << "no module declarations found -- did the tree move?";
+  EXPECT_GT(checked, 0u)
+      << "no module declarations found -- did the tree move?";
   EXPECT_TRUE(stray.empty())
       << "modules under scene/ that neither carry the Scene name nor belong to "
          "another engine/src group:\n  "
@@ -110,6 +114,66 @@ TEST(PhSourceLayoutTest, SceneModulesCarryTheSceneName) {
              s += n + "\n  ";
            return s;
          }();
+}
+
+// A declared hook is one something really calls, and every call is declared.
+//
+// The two used to be written twice and drifted: the C# API offered Component3d
+// an OnLoad() that nothing ever called, so an author could implement it and
+// wait forever, while the graph's process() was called and appeared in no API
+// at all. The declaration is what the generated APIs and the new-script
+// templates are built from -- this is what keeps it honest about the C++.
+//
+// By name across engine/src rather than per type: a hook is declared on the
+// type that owns it and called either there or by whatever runs the script for
+// it, and pinning down which file that is proved to be the part that changes.
+// A name declared and never called, or called and never declared, is the
+// failure worth catching either way.
+TEST(PhSourceLayoutTest, DeclaredHooksAreTheHooksSomethingCalls) {
+  const fs::path engineSrc(PH_ENGINE_SOURCE_DIR);
+  ASSERT_TRUE(fs::is_directory(engineSrc)) << engineSrc;
+
+  static const std::regex re(
+      R"RX((?:callScript|phCallScriptHook)\(\s*(?:this,\s*)?"([^"]+)")RX");
+  std::set<std::string> called;
+  for (const auto &entry : fs::recursive_directory_iterator(engineSrc)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
+      continue;
+    std::ifstream in(entry.path());
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    for (auto m = std::sregex_iterator(text.begin(), text.end(), re);
+         m != std::sregex_iterator(); ++m)
+      called.insert((*m)[1].str());
+  }
+
+  std::map<std::string, std::string> declared; // hook -> declaring type
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!type)
+      continue;
+    for (const PhScriptHookInfo &hook : type->getScriptHooks())
+      declared.emplace(hook.signature.getName(), type->getName());
+  }
+
+  std::vector<std::string> problems;
+  for (const auto &[name, owner] : declared)
+    if (!called.contains(name))
+      problems.push_back(owner + " declares " + name +
+                         "() and nothing calls it");
+  for (const std::string &name : called)
+    if (!declared.contains(name))
+      problems.push_back(name +
+                         "() is called but declared nowhere -- no generated "
+                         "API offers it and no template starts with it");
+
+  EXPECT_FALSE(declared.empty()) << "no hooks declared -- did they move?";
+  EXPECT_FALSE(called.empty()) << "no hook calls found -- did they move?";
+  EXPECT_TRUE(problems.empty()) << [&] {
+    std::string s = "\n  ";
+    for (const auto &p : problems)
+      s += p + "\n  ";
+    return s;
+  }();
 }
 
 TEST(PhSourceLayoutTest, GraphNodesSitInTheirCategoryFolder) {

@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhScriptClass.hpp"
+#include "PhTypeInfo.hpp"
 #include "PhVariant.hpp"
 #include <string>
 #include <vector>
@@ -46,12 +47,21 @@ public:
   // subclasses. Each one is paired with the host that runs it, and the match
   // must be exact because the object physically *is* that host: a script
   // claiming to extend PhMeshComponent3d would not be one.
-  static const std::vector<std::string> &allowedBaseTypes();
+  //
+  // Built from the registry each call, because plugins bring hosts with them.
+  static std::vector<std::string> allowedBaseTypes();
   static bool isAllowedBase(const std::string &typeName);
   // The host type that carries a script extending `declaredBase`, and the type
   // a script class actually derives from in the registry. Empty when the base
   // is not scriptable.
   static std::string hostTypeFor(const std::string &declaredBase);
+  // The same host as reflection knows it, for callers that need the hooks it
+  // declares rather than just its name.
+  static PhTypeInfo *hostTypeInfoFor(const std::string &declaredBase);
+  // What a script extending `declaredBase` may implement. Empty when the base
+  // is not scriptable, which is the same answer as "it has no hooks".
+  static const std::vector<PhScriptHookInfo> &
+  hooksFor(const std::string &declaredBase);
 
   // Register `cls` as a dynamic type, or update the existing one in place when
   // the class is being reloaded. In-place is deliberate: a live scene holds

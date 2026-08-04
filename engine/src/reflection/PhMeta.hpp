@@ -112,4 +112,13 @@ inline constexpr std::string_view Secret = "secret";
 // either. Saying it here is what lets a binding write the shape out.
 inline constexpr std::string_view ReturnsTypeNamedBy = "returnsTypeNamedBy";
 
+// Property-level. Names a readonly bool on the property's own type that says
+// the value is still unset; serialization then leaves it out.
+//
+// For a property every object carries whether or not it is used -- the script
+// slot -- where writing it regardless would put a table nobody filled into
+// every entry of every scene file. It is the value that answers, not a
+// comparison here: what "unset" means belongs to the type that has to know it.
+inline constexpr std::string_view OmitWhen = "omitWhen";
+
 } // namespace PhMeta

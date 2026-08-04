@@ -274,6 +274,12 @@ public static class ScriptLoader
     private const BindingFlags Members =
         BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy;
 
+    // Hooks are protected, mirroring the C++ virtuals they stand for: a script
+    // implements one for the engine to call, not for another script to call on
+    // it. Data stays public-only -- an exported member is one the author wrote
+    // out, not one reflection went looking for.
+    private const BindingFlags Hooks = Members | BindingFlags.NonPublic;
+
     private static FieldInfo? MemberField(Type type, string name) =>
         type.GetField(name, Members);
 
@@ -281,7 +287,7 @@ public static class ScriptLoader
         type.GetProperty(name, Members);
 
     private static MethodInfo? MemberMethod(Type type, string name) =>
-        type.GetMethod(name, Members) ?? type.GetMethod(Pascal(name), Members);
+        type.GetMethod(name, Hooks) ?? type.GetMethod(Pascal(name), Hooks);
 
     // The engine names its lifecycle hooks on_start / on_update, which is what
     // its first language happened to call them. C# writes OnStart, and a script
@@ -289,30 +295,46 @@ public static class ScriptLoader
     // the translation lives here rather than in anybody's source.
     private static string Pascal(string name)
     {
-        if (!name.Contains('_'))
+        if (name.Length == 0)
             return name;
+        // camelCase is the engine's own spelling for everything it reflects,
+        // and snake is what its hooks were named before that was settled. Both
+        // have to arrive at the same C# member.
+        if (!name.Contains('_'))
+            return char.ToUpperInvariant(name[0]) + name[1..];
         var parts = name.Split('_', StringSplitOptions.RemoveEmptyEntries);
         return string.Concat(parts.Select(part =>
             char.ToUpperInvariant(part[0]) + part[1..]));
     }
 
-    // The first base that is one of the engine's own script bases.
+    // The way back, for describing a class rather than calling into one.
     //
-    // By name rather than by type: those bases are generated from reflection
-    // into this very assembly, so there is no compile-time type here to compare
-    // against -- and a name is what the engine asks for back anyway.
-    //
-    // The engine's name, not the C# one: the generated class is PhComponent3d
-    // and the type the host registers under is Component3d.
-    private static readonly HashSet<string> ScriptBases =
-        new() { "Component3d", "Component2d" };
+    // What the engine receives is "described in engine terms", and a hook it
+    // asks for as onLoad has to come back under that name or it reads as
+    // absent -- which is how a class would be told it had not implemented
+    // something it plainly had. The engine names its members in camelCase, so
+    // that is what an override is reported as.
+    private static string Camel(string name) =>
+        name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
 
+    // The nearest engine type this class derives from, under the engine's own
+    // name: the generated class is PhComponent3d, the type the host registers
+    // under is Component3d.
+    //
+    // Which of those the engine is willing to run is not decided here. This
+    // side used to keep its own set of "script bases", which is a copy of a
+    // fact the engine owns -- and a copy that had never heard of GraphNode, so
+    // a script extending one was not reported as a class at all and simply went
+    // missing. Reporting what the class says and letting the engine judge it
+    // turns that silence into the engine's own diagnostic.
+    //
+    // Null when nothing in the chain is an engine type, which is a plain helper
+    // class and not a script class.
     private static string? EngineBaseOf(Type type)
     {
         for (var current = type.BaseType; current is not null;
              current = current.BaseType)
-            if (Wrappers.EngineNameOf(current) is { } engineName &&
-                ScriptBases.Contains(engineName))
+            if (Wrappers.EngineNameOf(current) is { } engineName)
                 return engineName;
         return null;
     }
@@ -430,14 +452,25 @@ public static class ScriptLoader
     {
         var methods = new List<object>();
         foreach (var method in type.GetMethods(BindingFlags.Public |
+                                               BindingFlags.NonPublic |
                                                BindingFlags.Instance |
                                                BindingFlags.DeclaredOnly))
         {
             if (method.IsSpecialName)
                 continue; // property accessors
+            // A non-public method is only the engine's business when it
+            // overrides something the engine declared -- that is a lifecycle
+            // hook, and the engine has to see it to know the class implements
+            // it. Anything else private is the script's own affair.
+            if (!method.IsPublic && method.GetBaseDefinition() == method)
+                continue;
+            // An override implements something the engine declared, so it is
+            // reported under the engine's name. A method of the script's own is
+            // reported as written -- there is no engine name for it.
+            var isOverride = method.GetBaseDefinition() != method;
             methods.Add(new
             {
-                name = method.Name,
+                name = isOverride ? Camel(method.Name) : method.Name,
                 parameterCount = method.GetParameters().Length,
             });
         }

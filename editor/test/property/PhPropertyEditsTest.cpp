@@ -4,7 +4,8 @@
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
 #include <PhPropertyInfo.hpp>
-#include <PhScriptComponent3d.hpp>
+#include <PhComponent3d.hpp>
+#include <PhScriptHost.hpp>
 #include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -49,12 +50,12 @@ protected:
   // A component carrying one exported member of the given shape. The fake
   // language is the shortest way to a reflected type with a container on it.
   void declare(const char *members) {
-    component = std::make_unique<PhScriptComponent3d>();
-    component->setScriptMode(PhScriptSourceMode::Embedded);
-    component->setScriptLanguage("fake");
-    component->setScriptCode(std::string("class Holder : Component3d\n") +
+    component = std::make_unique<PhComponent3d>();
+    component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+    component->ensureScriptHost().setScriptLanguage("fake");
+    component->ensureScriptHost().setScriptCode(std::string("class Holder : Component3d\n") +
                              members);
-    ASSERT_TRUE(component->reloadScript()) << component->scriptDiagnostic();
+    ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
   }
 
   // What the panel would draw the rows from.
@@ -74,7 +75,7 @@ protected:
 
   PhScriptingServer *server = nullptr;
   std::shared_ptr<FakeLanguage> language;
-  std::unique_ptr<PhScriptComponent3d> component;
+  std::unique_ptr<PhComponent3d> component;
 };
 
 TEST_F(PhPropertyEditsTest, AddingToAListAppendsAnElementOfItsOwnKind) {

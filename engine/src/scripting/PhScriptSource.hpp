@@ -23,6 +23,18 @@ struct PH_API PhScriptSource {
   // which is how a single-class file needs no ceremony.
   std::string className;
 
+  PhScriptSource() = default;
+  PhScriptSource(PhScriptSource &&) = default;
+  PhScriptSource &operator=(PhScriptSource &&) = default;
+
+  // Copyable, which the reference inside is not: a PhResourceRef holds an
+  // active claim on the resource that has to be released exactly once, so it
+  // cannot be copied without deciding whether the copy claims it too. It does
+  // not -- a copy points at the same script and claims nothing, which is what
+  // reading this value out of an object and handing it around means.
+  PhScriptSource(const PhScriptSource &other);
+  PhScriptSource &operator=(const PhScriptSource &other);
+
   // Module id inside the language's domain. Asset-backed scripts get theirs
   // from the asset path so imports between assets line up with the file tree;
   // embedded ones get one derived from the owning object's id.

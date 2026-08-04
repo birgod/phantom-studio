@@ -78,6 +78,27 @@ inline std::vector<PhParameterInfo> makeParameterInfos() {
   return parameters;
 }
 
+// A callable described by a function type rather than by a pointer to one.
+//
+// For contracts the engine states but does not itself implement -- a script
+// hook is answered by the script, so there is nothing here to invoke. The
+// resulting PhMethodInfo carries the signature and no invoker.
+template <typename Signature> struct HookSignature;
+
+template <typename Ret, typename... Args> struct HookSignature<Ret(Args...)> {
+  static PhMethodInfo make(std::string_view name) {
+    registerContainerArgs<Args...>();
+    PhMethodInfo info;
+    info.setName(std::string(name));
+    info.setReturnTypeId(
+        &typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Ret>>));
+    info.setConst(false);
+    info.setStatic(false);
+    info.setParameters(makeParameterInfos<Args...>());
+    return info;
+  }
+};
+
 template <typename TargetType>
 inline decltype(auto) getArgumentFromVariant(const PhVariant &v) {
   using DecayedType = std::decay_t<TargetType>;

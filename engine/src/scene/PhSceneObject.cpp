@@ -1,5 +1,6 @@
 #include "PhSceneObject.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptHook.hpp"
 #include <atomic>
 
 struct PhSceneObject::Impl {
@@ -55,10 +56,23 @@ bool PhSceneObject::isLoaded() const { return _impl->loaded; }
 
 bool PhSceneObject::isStarted() const { return _impl->started; }
 
+// When a script exists and when it runs.
+//
+// Loading binds the class and nothing more: an object being edited needs its
+// type, its exported members and its saved values, and none of that requires
+// running anything. Starting is where the script first executes, and stopping
+// throws the instance away -- the authored values stay on the object, so
+// whatever the script did to them while playing is discarded. That is what
+// makes playing a scene non-destructive.
+//
+// This used to belong to a class written per kind of scriptable object. It is
+// the scene's own lifecycle, so it belongs to the scene object.
 void PhSceneObject::load() {
   if (_impl->loaded)
     return;
   _impl->loaded = true;
+  if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
+    host->resolveScriptClass();
   onLoad();
 }
 
@@ -66,6 +80,8 @@ void PhSceneObject::unload() {
   if (!_impl->loaded)
     return;
   onUnload();
+  if (PhScriptHost *host = scriptHost())
+    host->detachScript();
   _impl->loaded = false;
 }
 
@@ -75,6 +91,8 @@ void PhSceneObject::start() {
   }
 
   _impl->started = true;
+  if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
+    host->attachScript();
   onStart();
 
   if (isEnabled()) {
@@ -92,6 +110,8 @@ void PhSceneObject::stop() {
   }
 
   onStop();
+  if (PhScriptHost *host = scriptHost())
+    host->releaseScriptInstance();
   _impl->started = false;
 }
 
@@ -111,13 +131,18 @@ void PhSceneObject::lateUpdate(double deltaTime) {
 
 bool PhSceneObject::onEvent(const PhEvent &) { return false; }
 
-void PhSceneObject::onLoad() {}
-void PhSceneObject::onUnload() {}
-void PhSceneObject::onStart() {}
-void PhSceneObject::onStop() {}
+// The engine's own behaviour is nothing, so a script's override is the whole
+// body. Types that do something here call phCallScriptHook first and return if
+// it handled the call.
+void PhSceneObject::onLoad() { phCallScriptHook(this, "onLoad"); }
+void PhSceneObject::onUnload() { phCallScriptHook(this, "onUnload"); }
+void PhSceneObject::onStart() { phCallScriptHook(this, "onStart"); }
+void PhSceneObject::onStop() { phCallScriptHook(this, "onStop"); }
+void PhSceneObject::onUpdate(double deltaTime) {
+  phCallScriptHook(this, "onUpdate", deltaTime);
+}
 void PhSceneObject::onEnable() {}
 void PhSceneObject::onDisable() {}
-void PhSceneObject::onUpdate(double) {}
 void PhSceneObject::onLateUpdate(double) {}
 
 void PhSceneObject::setStarted(bool started) { _impl->started = started; }
@@ -136,7 +161,21 @@ PH_REGISTRATION {
       .readonly_property("started", &PhSceneObject::isStarted)
       .meta(PhMeta::EditorVisible, false)
       .method("load", &PhSceneObject::load)
-      .method("unload", &PhSceneObject::unload);
+      .method("unload", &PhSceneObject::unload)
+      // What a script extending any scene object may implement. Declared here
+      // rather than on each kind of object: the lifecycle belongs to this
+      // class, so nodes, components and graph nodes all get it at once.
+      //
+      // Additive, as in Godot and Unity: the engine does its own work and the
+      // script is called as well. An extension point that answers a question
+      // rather than being told something -- pick(), drawsInPass() -- is the
+      // other kind, and replaces the engine's answer when the script has one.
+      .virtual_method("onLoad", &PhSceneObject::onLoad)
+      .virtual_method("onUnload", &PhSceneObject::onUnload)
+      .virtual_method("onStart", &PhSceneObject::onStart)
+      .virtual_method("onStop", &PhSceneObject::onStop)
+      .virtual_method("onUpdate", &PhSceneObject::onUpdate)
+      .params({"deltaTime"});
 }
 
 PH_REGISTRATION {

@@ -21,8 +21,9 @@
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
-#include "PhScriptComponent2d.hpp"
-#include "PhScriptComponent3d.hpp"
+#include "PhComponent2d.hpp"
+#include "PhComponent3d.hpp"
+#include "PhScriptHost.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSpriteComponent2d.hpp"
@@ -246,17 +247,22 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     const std::string name =
         className->empty() ? script->getName() : *className;
 
+    // An ordinary component with a script in its slot. There is no scripted
+    // component class to make: any object can hold one.
+    const auto attach = [&](PhObject &object) {
+      PhScriptHost &host = object.ensureScriptHost();
+      host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+      host.setScriptClass(*className);
+      object.setName(name);
+    };
+
     if (target == PhDropTarget::Component3d) {
-      auto component = std::make_shared<PhScriptComponent3d>();
-      component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
-      component->setScriptClass(*className);
-      component->setName(name);
+      auto component = std::make_shared<PhComponent3d>();
+      attach(*component);
       outcome.component3d = std::move(component);
     } else {
-      auto component = std::make_shared<PhScriptComponent2d>();
-      component->setScriptAsset(PhSharedRef<PhScriptResource>(script));
-      component->setScriptClass(*className);
-      component->setName(name);
+      auto component = std::make_shared<PhComponent2d>();
+      attach(*component);
       outcome.component2d = std::move(component);
     }
     return outcome;
