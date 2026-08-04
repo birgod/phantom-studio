@@ -72,7 +72,7 @@ void PhDebounceNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhDebounceNode>("DebounceNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

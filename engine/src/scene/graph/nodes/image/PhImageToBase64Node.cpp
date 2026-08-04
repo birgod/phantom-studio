@@ -77,7 +77,7 @@ void PhImageToBase64Node::process() {
 
 PH_REGISTRATION {
   PhType<PhImageToBase64Node>("ImageToBase64Node")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

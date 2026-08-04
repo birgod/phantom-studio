@@ -134,7 +134,7 @@ void PhSerialReadNode::process() {
 
 PH_REGISTRATION {
   PhType<PhSerialReadNode>("SerialReadNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")

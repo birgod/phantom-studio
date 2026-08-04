@@ -79,7 +79,7 @@ void PhTimerNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhTimerNode>("TimerNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")

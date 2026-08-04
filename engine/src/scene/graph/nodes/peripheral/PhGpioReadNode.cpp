@@ -112,7 +112,7 @@ void PhGpioReadNode::process() {
 
 PH_REGISTRATION {
   PhType<PhGpioReadNode>("GpioReadNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")

@@ -64,7 +64,7 @@ void PhOnceNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhOnceNode>("OnceNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

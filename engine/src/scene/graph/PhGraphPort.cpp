@@ -109,7 +109,7 @@ uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
 PH_REGISTRATION {
   PhType<PhGraphPort>("GraphPort")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhObject>()
       .property(
@@ -147,12 +147,12 @@ PH_REGISTRATION {
   // Ports are described by scene_objects over MCP, so their direction and kind
   // need names rather than raw integers.
   PhEnum<PhGraphPortDirection>("GraphPortDirection")
-      .module("Graph")
+      .module("SceneGraph")
       .value("Input", PhGraphPortDirection::Input)
       .value("Output", PhGraphPortDirection::Output);
 
   PhEnum<PhGraphPortKind>("GraphPortKind")
-      .module("Graph")
+      .module("SceneGraph")
       .value("Data", PhGraphPortKind::Data)
       .value("Exec", PhGraphPortKind::Exec);
 }

@@ -25,7 +25,7 @@ void PhVec2Node::process() {
 
 PH_REGISTRATION {
   PhType<PhVec2Node>("Vec2Node")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math");

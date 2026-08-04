@@ -44,7 +44,7 @@ void PhAudioGainNode::process() {
 
 PH_REGISTRATION {
   PhType<PhAudioGainNode>("AudioGainNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")

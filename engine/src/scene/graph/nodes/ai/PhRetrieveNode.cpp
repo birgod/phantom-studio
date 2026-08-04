@@ -209,7 +209,7 @@ void PhRetrieveNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhRetrieveNode>("RetrieveNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")

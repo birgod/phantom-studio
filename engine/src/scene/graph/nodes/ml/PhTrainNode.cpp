@@ -191,7 +191,7 @@ void PhTrainNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhTrainNode>("TrainNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "ML")

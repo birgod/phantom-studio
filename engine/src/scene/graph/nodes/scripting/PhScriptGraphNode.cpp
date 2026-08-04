@@ -36,7 +36,7 @@ void PhScriptGraphNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhScriptGraphNode>("ScriptGraphNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scripting")

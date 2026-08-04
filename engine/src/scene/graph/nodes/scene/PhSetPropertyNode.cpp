@@ -134,7 +134,7 @@ void PhSetPropertyNode::publishResult() {
 
 PH_REGISTRATION {
   PhType<PhSetPropertyNode>("SetPropertyNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")

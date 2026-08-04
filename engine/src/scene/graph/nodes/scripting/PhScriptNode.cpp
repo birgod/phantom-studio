@@ -346,7 +346,7 @@ void PhScriptNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhScriptNode>("ScriptNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "Scripting")

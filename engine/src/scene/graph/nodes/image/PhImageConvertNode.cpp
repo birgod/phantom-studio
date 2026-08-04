@@ -37,7 +37,7 @@ void PhImageConvertNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageConvertNode>("ImageConvertNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

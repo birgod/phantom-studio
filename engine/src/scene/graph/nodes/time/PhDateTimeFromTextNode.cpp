@@ -46,7 +46,7 @@ void PhDateTimeFromTextNode::process() {
 
 PH_REGISTRATION {
   PhType<PhDateTimeFromTextNode>("DateTimeFromTextNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")

@@ -42,7 +42,7 @@ void PhTextureSourceNode::process() {
 
 PH_REGISTRATION {
   PhType<PhTextureSourceNode>("TextureSourceNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

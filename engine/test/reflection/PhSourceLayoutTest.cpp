@@ -43,7 +43,74 @@ std::string declaredCategory(const fs::path &cpp) {
   return category;
 }
 
+// Every module a file declares, in declaration order.
+std::vector<std::string> declaredModules(const fs::path &cpp) {
+  std::ifstream in(cpp);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  static const std::regex re(R"RX(\.module\("([^"]+)"\))RX");
+  std::vector<std::string> modules;
+  for (auto it = std::sregex_iterator(text.begin(), text.end(), re);
+       it != std::sregex_iterator(); ++it)
+    modules.push_back((*it)[1].str());
+  return modules;
+}
+
+// Whether engine/src has a directory group by this name -- "Physics" is
+// engine/src/physics.
+bool isEngineGroup(const std::string &module) {
+  std::string dir = module;
+  std::transform(dir.begin(), dir.end(), dir.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  return fs::is_directory(fs::path(PH_ENGINE_SOURCE_DIR) / dir);
+}
+
 } // namespace
+
+// A module under scene/ carries the parent's name.
+//
+// Scene3d / Scene2d / SceneGraph read as one family because the prefix says so.
+// `Graph` used to sit at the root beside `Math`, which left two of three
+// siblings following the rule and one not. Dots would be the other way to group
+// them, but scene/3d cannot be Scene.3d: neither C# nor Python lets an
+// identifier begin with a digit, so nesting would reintroduce the exception it
+// was meant to remove.
+//
+// The escape is a module that names another engine/src group -- the physics
+// components sit under scene/3d/components/physics/ for a person's benefit
+// while belonging to Physics -- and it is checked rather than listed, so
+// nothing has to be added here when a group moves.
+TEST(PhSourceLayoutTest, SceneModulesCarryTheSceneName) {
+  const fs::path sceneDir = fs::path(PH_ENGINE_SOURCE_DIR) / "scene";
+  ASSERT_TRUE(fs::is_directory(sceneDir)) << sceneDir;
+
+  std::vector<std::string> stray;
+  size_t checked = 0;
+
+  for (const auto &entry : fs::recursive_directory_iterator(sceneDir)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
+      continue;
+    for (const std::string &module : declaredModules(entry.path())) {
+      ++checked;
+      if (module.starts_with("Scene") || isEngineGroup(module))
+        continue;
+      stray.push_back(
+          fs::relative(entry.path(), sceneDir).generic_string() +
+          ": declares module \"" + module + "\"");
+    }
+  }
+
+  EXPECT_GT(checked, 0u) << "no module declarations found -- did the tree move?";
+  EXPECT_TRUE(stray.empty())
+      << "modules under scene/ that neither carry the Scene name nor belong to "
+         "another engine/src group:\n  "
+      << [&] {
+           std::string s;
+           for (const auto &n : stray)
+             s += n + "\n  ";
+           return s;
+         }();
+}
 
 TEST(PhSourceLayoutTest, GraphNodesSitInTheirCategoryFolder) {
   ASSERT_TRUE(fs::is_directory(graphNodesDir())) << graphNodesDir();

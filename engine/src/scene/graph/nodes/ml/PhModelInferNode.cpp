@@ -135,7 +135,7 @@ void PhModelInferNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhModelInferNode>("ModelInferNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "ML")

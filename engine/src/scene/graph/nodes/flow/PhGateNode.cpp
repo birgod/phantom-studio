@@ -51,7 +51,7 @@ void PhGateNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhGateNode>("GateNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

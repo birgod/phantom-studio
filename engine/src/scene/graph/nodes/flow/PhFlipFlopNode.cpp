@@ -64,7 +64,7 @@ void PhFlipFlopNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhFlipFlopNode>("FlipFlopNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

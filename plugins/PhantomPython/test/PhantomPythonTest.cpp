@@ -1109,7 +1109,7 @@ TEST_F(PhantomPythonTest, BulkPropertyAccessFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-node = PhantomEngine.Graph.PhGraphNode()
+node = PhantomEngine.SceneGraph.PhGraphNode()
 PhantomEngine.set_properties(node, {
     "name": "Bulk Node",
     "width": 320.0,
@@ -1124,7 +1124,7 @@ assert subset == {"name": "Bulk Node", "width": 320.0}, subset
 tuple_subset = PhantomEngine.get_properties(node, ("name",))
 assert tuple_subset == {"name": "Bulk Node"}, tuple_subset
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 scene_props = PhantomEngine.get_properties(scene)
 assert scene_props["loaded"] is False
 assert scene_props["sceneState"] == PhantomEngine.Scene.PhSceneState.Stopped
@@ -2192,7 +2192,7 @@ TEST_F(PhantomPythonTest, ScriptNodeManualRunApiIsScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-node = PhantomEngine.Graph.PhScriptNode()
+node = PhantomEngine.SceneGraph.PhScriptNode()
 node.language = "python"
 node.script = """
 assert self.id == node.id
@@ -2283,7 +2283,7 @@ TEST_F(PhantomPythonTest, GraphSceneCreatesAndConnectsNodesFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 tick = scene.createNode("TickNode")
 script = scene.createNode("ScriptNode")
 assert tick is not None
@@ -2330,7 +2330,7 @@ state_type = PhantomEngine.describe_type("SceneState")
 assert state_type["enum"] is True
 assert state_type["enumValues"]["Stopped"] == PhantomEngine.Scene.PhSceneState.Stopped
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 script = scene.createNode("ScriptNode")
 assert script is not None
 assert scene.sceneType == PhantomEngine.Scene.PhSceneType.SceneGraph
@@ -2345,11 +2345,11 @@ math = scene.createNode("MathNode")
 assert math is not None
 operation_property = PhantomEngine.describe_property(math, "operation")
 assert operation_property["enumName"] == "MathOperation"
-assert operation_property["enumValues"]["Multiply"] == PhantomEngine.Graph.PhMathOperation.Multiply
+assert operation_property["enumValues"]["Multiply"] == PhantomEngine.SceneGraph.PhMathOperation.Multiply
 math.operation = "Multiply"
-assert math.operation == PhantomEngine.Graph.PhMathOperation.Multiply
+assert math.operation == PhantomEngine.SceneGraph.PhMathOperation.Multiply
 math.set_property("operation", "Divide")
-assert math.operation == PhantomEngine.Graph.PhMathOperation.Divide
+assert math.operation == PhantomEngine.SceneGraph.PhMathOperation.Divide
 assert scene.loaded is False
 assert not scene.isRunning()
 assert scene.findObjectById(script.id).id == script.id
@@ -2513,7 +2513,7 @@ TEST_F(PhantomPythonTest, GraphSceneListsNodeTypesFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 names = scene.nodeTypeNames
 assert "GraphNode" in names
 assert "ScriptNode" in names
@@ -2546,7 +2546,7 @@ TEST_F(PhantomPythonTest, GraphNodePortsAreEditableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 source = scene.createNode("GraphNode")
 target = scene.createNode("GraphNode")
 source.name = "Source"
@@ -2591,7 +2591,7 @@ TEST_F(PhantomPythonTest, GraphScenePortValuesAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 source = scene.createNode("GraphNode")
 target = scene.createNode("GraphNode")
 source.addDataOutput("payload", "string")
@@ -2624,7 +2624,7 @@ TEST_F(PhantomPythonTest, GraphSceneProcessUntilIdleRunsAsyncScriptNodes) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 script = scene.createNode("ScriptNode")
 script.language = "python"
 script.script = "result = input_trigger + '-done'"
@@ -2646,7 +2646,7 @@ TEST_F(PhantomPythonTest, GraphSceneArchiveRoundTripsFromPython) {
 import os
 import PhantomEngine
 
-scene = PhantomEngine.Graph.PhGraphScene()
+scene = PhantomEngine.SceneGraph.PhGraphScene()
 source = scene.createNode("GraphNode")
 target = scene.createNode("GraphNode")
 source.name = "Source"
@@ -2660,7 +2660,7 @@ text = scene.dumpArchive("json")
 assert "GraphNode" in text
 assert "payload" in text
 
-loaded = PhantomEngine.Graph.PhGraphScene()
+loaded = PhantomEngine.SceneGraph.PhGraphScene()
 assert loaded.loadArchiveText(text, "json")
 assert loaded.nodeCount == 2
 assert loaded.connectionCount == 1
@@ -2671,7 +2671,7 @@ assert loaded_source.findOutput("payload").dataType == "string"
 path = "/tmp/phantom_python_graph.graph"
 try:
     assert scene.saveToFile(path)
-    file_loaded = PhantomEngine.Graph.PhGraphScene()
+    file_loaded = PhantomEngine.SceneGraph.PhGraphScene()
     assert file_loaded.loadFromFile(path)
     assert file_loaded.nodeCount == 2
     assert file_loaded.connectionCount == 1

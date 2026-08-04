@@ -51,7 +51,7 @@ void PhMicrophoneNode::process() {
 
 PH_REGISTRATION {
   PhType<PhMicrophoneNode>("MicrophoneNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")

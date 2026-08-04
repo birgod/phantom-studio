@@ -148,7 +148,7 @@ void PhTcpClientNode::publishSendResult() {
 
 PH_REGISTRATION {
   PhType<PhTcpClientNode>("TcpClientNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")

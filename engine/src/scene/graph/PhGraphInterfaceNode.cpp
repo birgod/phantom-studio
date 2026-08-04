@@ -10,7 +10,7 @@ PhGraphInterfaceNode::PhGraphInterfaceNode(bool outputSide)
 
 PH_REGISTRATION {
   PhType<PhGraphInterfaceNode>("GraphInterfaceNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .property(

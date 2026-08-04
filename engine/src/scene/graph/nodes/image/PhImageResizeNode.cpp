@@ -58,7 +58,7 @@ void PhImageResizeNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageResizeNode>("ImageResizeNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")

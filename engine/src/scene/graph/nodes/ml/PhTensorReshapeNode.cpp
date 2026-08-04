@@ -87,7 +87,7 @@ void PhTensorReshapeNode::process() {
 
 PH_REGISTRATION {
   PhType<PhTensorReshapeNode>("TensorReshapeNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")

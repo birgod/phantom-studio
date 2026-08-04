@@ -29,7 +29,7 @@ void PhSequenceNode::onStart() { _impl->pulseCount = 0; }
 
 PH_REGISTRATION {
   PhType<PhSequenceNode>("SequenceNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

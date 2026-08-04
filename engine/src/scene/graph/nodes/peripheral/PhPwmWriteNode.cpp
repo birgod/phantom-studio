@@ -89,7 +89,7 @@ void PhPwmWriteNode::process() {
 
 PH_REGISTRATION {
   PhType<PhPwmWriteNode>("PwmWriteNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")

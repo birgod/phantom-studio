@@ -69,7 +69,7 @@ void PhThrottleNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhThrottleNode>("ThrottleNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")

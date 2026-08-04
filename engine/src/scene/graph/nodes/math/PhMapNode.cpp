@@ -52,7 +52,7 @@ void PhMapNode::process() {
 
 PH_REGISTRATION {
   PhType<PhMapNode>("MapNode")
-      .module("Graph")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
