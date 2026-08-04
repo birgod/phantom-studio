@@ -665,18 +665,10 @@ std::string csharpIdentifier(const std::string &name) {
 // firstRest -> FirstRest. C# spells members this way and the engine spells them
 // the other; the engine's name still travels in the call, so this is a matter
 // of how a script reads rather than of what is looked up.
+//
+// The same function the loader uses to look the member up again at runtime, so
+// the name this file declares and the name the engine finds cannot drift.
 std::string pascalCase(const std::string &name) {
-  if (name.empty())
-    return name;
-  std::string out = name;
-  out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
-  return out;
-}
-
-// on_start -> OnStart. Shared with the loader that looks the method up again
-// at runtime, so the name the API declares and the name the engine finds
-// cannot drift apart.
-std::string hookName(const std::string &name) {
   return PhScriptNaming::pascalCase(name);
 }
 
@@ -801,38 +793,23 @@ std::set<std::string> inheritedMembers(const PhTypeInfo *type) {
   return names;
 }
 
-// The hooks a script extending `baseName` may implement, as its host declared
-// them. Empty when nothing hosts that type, which is also what says a script
-// cannot extend it.
+// The hooks a script extending `baseName` may implement -- the base's own and
+// its bases'. Empty when a script cannot extend it at all.
 const std::vector<PhScriptHookInfo> &scriptHooks(const std::string &baseName) {
   return PhScriptType::hooksFor(baseName);
 }
 
 // The hooks to declare on this class, as opposed to the ones it inherits.
 //
-// Three cases, and getting any of them wrong is a compiler error rather than a
-// quiet one: a subclass repeating a base's hook hides it (CS0114), and a class
-// declaring one twice does not compile at all (CS0111).
-const std::vector<PhScriptHookInfo> &hooksDeclaredOn(PhTypeInfo *type) {
-  static const std::vector<PhScriptHookInfo> none;
-  if (!type)
-    return none;
-  // A host declares hooks for the base it runs; they belong on that base, and
-  // this class inherits them from it. A type that hosts its own scripts is not
-  // that case -- it is the base.
-  if (!type->getScriptHostFor().empty() &&
-      type->getScriptHostFor() != type->getName())
-    return none;
-  // A type that declares its own.
-  if (!type->getScriptHooks().empty())
-    return type->getScriptHooks();
-  // A base whose hooks are declared by a host of its own.
-  PhTypeInfo *host = PhScriptType::hostTypeInfoFor(type->getName());
-  return host && host != type ? host->getScriptHooks() : none;
+// Its own, and only its own: repeating a base's hook hides it (CS0114), and
+// declaring one twice does not compile at all (CS0111). Both are compiler
+// errors rather than quiet ones, which is why this is worth being exact about.
+std::vector<PhScriptHookInfo> hooksDeclaredOn(PhTypeInfo *type) {
+  return type ? type->getScriptHooks() : std::vector<PhScriptHookInfo>{};
 }
 
 bool isScriptBase(const std::string &baseName) {
-  return PhScriptType::hostTypeInfoFor(baseName) != nullptr;
+  return PhScriptType::isAllowedBase(baseName);
 }
 
 void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
@@ -1094,7 +1071,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
               ? csharpType(hook.signature.getReturnType()).name
               : "void";
       out << "    protected " << (hook.required ? "abstract" : "virtual") << " "
-          << returns << " " << hookName(hook.signature.getName()) << "("
+          << returns << " " << pascalCase(hook.signature.getName()) << "("
           << parameters << ")" << (hook.required ? ";" : " { }") << "\n";
     }
   }

@@ -39,7 +39,7 @@ PH_REGISTRATION {
       // How it reads in Add Component: what you are adding is a script.
       .type_meta(PhMeta::NodePreset, "Script")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .script_host_for("Component2d")
+      .scriptable()
       .base_class<PhSceneObject>()
       .readonly_property("node", &PhComponent2d::getNode)
       .method("getNode", &PhComponent2d::getNode);

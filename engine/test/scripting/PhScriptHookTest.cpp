@@ -16,18 +16,16 @@
 #include <memory>
 #include <string>
 
-// A script overriding an engine virtual, on an object with no host class.
+// A script overriding an engine virtual, on an object of an ordinary type.
 //
-// The three classes that exist to carry a script (ScriptComponent3d and its
-// two siblings) are C++ written by hand for the purpose: they override the
-// virtual and forward it. That is one class per kind of object, so only three
-// kinds could be scripted at all, and only the handful of methods each one
-// remembered to forward.
+// Scripts used to need a class written for them in C++ -- one that overrode the
+// virtual and forwarded it. That was a class per kind of object, so only the
+// three kinds someone had written could be scripted at all, and only the
+// handful of methods each one remembered to forward.
 //
-// Here the engine's own virtual asks whether the object's script implements
-// the hook. Nothing was written for the type in question -- it is an ordinary
-// PhComponent3d, not the PhScriptComponent3d that exists to carry scripts --
-// and the script still runs.
+// Here the engine's own virtual asks whether the object's script implements the
+// hook. Nothing was written for the type in question -- it is a plain
+// PhComponent3d -- and the script still runs.
 namespace {
 
 class PhScriptHookTest : public ::testing::Test {
@@ -96,6 +94,24 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
   EXPECT_TRUE(available.contains("process"));
   EXPECT_TRUE(available.contains("onUpdate"))
       << "a graph node script cannot implement the lifecycle";
+}
+
+// A hook is the method it was declared on, not a copy of it.
+//
+// `.virtual_method("onUpdate", ...).params({"deltaTime"})` names the parameter
+// after the hook has been recorded. A hook that took its own copy of the
+// signature kept the unnamed one, and every new script arrived with
+// `OnUpdate(double arg0)` in it -- the templates read the hook, and the hook is
+// where the name was missing.
+TEST_F(PhScriptHookTest, AHookCarriesTheParameterNamesItWasDeclaredWith) {
+  for (const PhScriptHookInfo &hook : PhScriptType::hooksFor("Component3d")) {
+    if (hook.signature.getName() != "onUpdate")
+      continue;
+    ASSERT_EQ(hook.signature.getParameters().size(), 1u);
+    EXPECT_EQ(hook.signature.getParameters().front().getName(), "deltaTime");
+    return;
+  }
+  FAIL() << "onUpdate is not among the hooks a Component3d script may implement";
 }
 
 TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {

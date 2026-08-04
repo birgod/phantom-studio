@@ -283,16 +283,12 @@ public:
     PH_SCOPE_FORWARD(module)
     PH_SCOPE_FORWARD(type_meta)
     PH_SCOPE_FORWARD(singleton_instance)
-    PH_SCOPE_FORWARD(script_host_for)
+    PH_SCOPE_FORWARD(scriptable)
 #undef PH_SCOPE_FORWARD
 
     // Explicit template arguments cannot be forwarded variadically.
     template <typename... Args> decltype(auto) constructor() {
       return _type.template constructor<Args...>();
-    }
-    template <typename Signature, typename... Args>
-    decltype(auto) script_hook(Args &&...args) {
-      return _type.template script_hook<Signature>(std::forward<Args>(args)...);
     }
     template <typename Base> PhType &base_class() {
       return _type.template base_class<Base>();
@@ -422,27 +418,15 @@ public:
   // The pair is what lets a caller holding only a base name find something that
   // can actually run it, and what lets the generated API know which of its
   // classes a script is allowed to extend.
-  PhType &script_host_for(std::string_view baseTypeName) {
-    _typeInfo->setScriptHostFor(std::string(baseTypeName));
-    return *this;
-  }
-
-  // A hook this host forwards to the script, spelled as the signature the
-  // script implements: `script_hook<void(double)>("on_update")`.
+  // A script may be written against this type: `class Spinner : PhComponent3d`.
   //
-  // Written as types rather than a member pointer because the C++ side of the
-  // call is the host's own -- there is no member to point at, and the hooks
-  // that do mirror a virtual are usually protected, which a registration at
-  // namespace scope could not name anyway.
-  template <typename Signature>
-  CallableScope script_hook(std::string_view name, bool required = false) {
-    PhMethodInfo hook =
-        PhReflectionDetail::HookSignature<Signature>::make(name);
-    _typeInfo->addScriptHook(std::move(hook), required);
-    return CallableScope(
-        *this,
-        &_typeInfo->getScriptHookAt(_typeInfo->getScriptHooks().size() - 1)
-             ->signature);
+  // Separate from declaring hooks, because Component3d declares none and is
+  // still one of these -- it runs the lifecycle SceneObject declares. Opt-in
+  // rather than inherited: every scene type inherits that lifecycle, and taking
+  // it as the qualification would promise far more than the engine has.
+  PhType &scriptable() {
+    _typeInfo->setScriptable(true);
+    return *this;
   }
 
   template <typename... Args> CallableScope constructor() {
@@ -662,9 +646,7 @@ public:
                                RetType (T::*methodPtr)(Args...),
                                bool required = false) {
     CallableScope scope = method(name, methodPtr);
-    _typeInfo->addScriptHook(
-        PhReflectionDetail::HookSignature<RetType(Args...)>::make(name),
-        required);
+    _typeInfo->addScriptHook(std::string(name), required);
     return scope;
   }
 
@@ -673,9 +655,7 @@ public:
                                RetType (T::*methodPtr)(Args...) const,
                                bool required = false) {
     CallableScope scope = method(name, methodPtr);
-    _typeInfo->addScriptHook(
-        PhReflectionDetail::HookSignature<RetType(Args...)>::make(name),
-        required);
+    _typeInfo->addScriptHook(std::string(name), required);
     return scope;
   }
 

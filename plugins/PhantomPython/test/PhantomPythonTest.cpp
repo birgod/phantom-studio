@@ -13,6 +13,7 @@
 #include <PhResourceServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptInstance.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
@@ -270,12 +271,25 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyHostedBase) {
     ASSERT_EQ(loaded.classes.size(), 1u) << code;
     EXPECT_EQ(loaded.classes.front().baseTypeName, base) << code;
 
-    // And the skeleton is the hooks that base's host actually forwards, so the
-    // author starts with the methods that will run and no others.
-    for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base))
-      EXPECT_NE(code.find("def " + hook.signature.getName() + "("),
-                std::string::npos)
-          << base << " is missing " << hook.signature.getName() << ":\n"
+    // And the skeleton is the hooks that base actually offers, so the author
+    // starts with the methods that will run and no others.
+    //
+    // Spelled the way Python spells them, which is the way the binding looks
+    // them up: a template writing `def onUpdate` compiles and loads and defines
+    // a class, and the method simply never runs.
+    for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base)) {
+      const std::string method = PhScriptNaming::snakeCase(
+          hook.signature.getName());
+      EXPECT_NE(code.find("def " + method + "("), std::string::npos)
+          << base << " is missing " << method << ":\n"
+          << code;
+    }
+
+    // The parameters are named too. `def on_update(self, arg0)` is what a hook
+    // that carried a stale copy of its signature produced.
+    if (code.find("def on_update(") != std::string::npos)
+      EXPECT_NE(code.find("def on_update(self, delta_time)"), std::string::npos)
+          << base << ":\n"
           << code;
   }
 }

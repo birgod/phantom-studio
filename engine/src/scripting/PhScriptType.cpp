@@ -300,22 +300,22 @@ void addScriptMethod(PhTypeInfo *type, const PhScriptMethod &method) {
 // in Add Component and can be built by anything that works from a type name
 // (the drop targets, the AI tools, a prefab being restored).
 //
-// What comes out is the host component with its script already pointed at this
-// class -- which is the only way a caller holding just a type name could ever
-// produce a working object.
+// What comes out is an object of the declared base with its script already
+// pointed at this class -- which is the only way a caller holding just a type
+// name could ever produce a working object.
 void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
-  const std::string hostType = PhScriptType::hostTypeFor(cls.baseTypeName);
+  const std::string baseType = cls.baseTypeName;
   const std::string className = cls.name;
   const std::string moduleId = cls.moduleId;
 
   PhConstructorInfo ctor;
-  ctor.setConstruct([hostType, className, moduleId](PhVariant *,
+  ctor.setConstruct([baseType, className, moduleId](PhVariant *,
                                                     size_t) -> PhVariant {
-    PhTypeInfo *host = PhTypeRegistry::getTypeByName(hostType);
-    if (!host || host->getConstructorCount() == 0)
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+    if (!base || base->getConstructorCount() == 0)
       return {};
 
-    PhVariant created = host->create();
+    PhVariant created = base->create();
     // Created, not recovered: the object is an ordinary one of its type and has
     // no script until it is given one, which is what this constructor is for.
     auto *object = static_cast<PhObject *>(created.getObjectRef().get());
@@ -410,14 +410,6 @@ void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
 
 namespace {
 
-// What the user writes -> what actually runs it.
-//
-// Discovered rather than listed: a host says which base it runs where it is
-// registered (`.script_host_for("Component3d")`), so a plugin that brings its
-// own host appears here without this file knowing about it, and a list here
-// could not fall out of step with the hosts that exist.
-//
-// Not cached: types come and go as plugins load.
 // Every extension point a type offers, its bases' included.
 //
 // Inherited on purpose: a script extending Component3d overrides onUpdate,
@@ -442,83 +434,45 @@ const std::vector<PhScriptHookInfo> &declaredHooks(PhTypeInfo *type) {
   return collected;
 }
 
-std::vector<std::pair<std::string, PhTypeInfo *>> hostMap() {
-  std::vector<std::pair<std::string, PhTypeInfo *>> map;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!type || type->getScriptHostFor().empty())
-      continue;
-    map.emplace_back(type->getScriptHostFor(), type);
-  }
-  // By base name, so the order a plugin happened to load in is not the order a
-  // menu shows.
-  std::ranges::sort(map, {}, &std::pair<std::string, PhTypeInfo *>::first);
-  return map;
+// A type a script may be written against: it said so, and an object of it can
+// actually be made -- an abstract base is not something a script class can be.
+//
+// Discovered rather than listed: the mark is written where the type is
+// registered, so a plugin bringing its own scriptable type appears here without
+// this file knowing about it, and no list here can fall out of step.
+//
+// Not cached: types come and go as plugins load.
+bool isScriptableBase(const PhTypeInfo *type) {
+  return type && type->isScriptable() && !type->isAbstract() &&
+         type->getConstructorCount() > 0;
 }
 
 } // namespace
 
 std::vector<std::string> PhScriptType::allowedBaseTypes() {
   std::vector<std::string> names;
-  for (const auto &[declared, host] : hostMap())
-    names.push_back(declared);
-
-  // Every type that declares extension points of its own is scriptable too --
-  // no host class, and none to write. Which is the point: the set is what the
-  // engine chose to make overridable, not what someone remembered to add.
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!type || type->isAbstract() || type->getConstructorCount() == 0)
-      continue;
-    if (type->getScriptHooks().empty() ||
-        std::ranges::find(names, type->getName()) != names.end())
-      continue;
-    names.push_back(type->getName());
-  }
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+    if (isScriptableBase(type))
+      names.push_back(type->getName());
+  // By name, so the order a plugin happened to load in is not the order a menu
+  // shows.
   std::ranges::sort(names);
   return names;
-}
-
-PhTypeInfo *PhScriptType::hostTypeInfoFor(const std::string &declaredBase) {
-  // A class that was given a host of its own.
-  for (const auto &[declared, host] : hostMap())
-    if (declared == declaredBase)
-      return host;
-
-  // Otherwise the base runs its own scripts: an object with a script in its
-  // slot is a PhComponent3d that runs one, not a separate class.
-  //
-  // Declared rather than inherited. Every scene type inherits SceneObject's
-  // lifecycle, and taking that as the qualification would make each of them a
-  // base a script may extend -- a much larger promise than the engine has
-  // made, and one that turns every one of them into something `new` can build.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(declaredBase);
-  if (type && !type->isAbstract() && type->getConstructorCount() > 0 &&
-      !type->getScriptHooks().empty())
-    return type;
-  return nullptr;
-}
-
-std::string PhScriptType::hostTypeFor(const std::string &declaredBase) {
-  PhTypeInfo *host = hostTypeInfoFor(declaredBase);
-  return host ? host->getName() : std::string{};
 }
 
 const std::vector<PhScriptHookInfo> &
 PhScriptType::hooksFor(const std::string &declaredBase) {
   static const std::vector<PhScriptHookInfo> none;
-  PhTypeInfo *host = hostTypeInfoFor(declaredBase);
-  if (!host)
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(declaredBase);
+  if (!isScriptableBase(type))
     return none;
-  // Every extension point reachable from what actually runs the script: its
-  // own, the base it runs, and that base's bases. A host adding one does not
-  // hide the lifecycle every scene object has.
-  return declaredHooks(host);
+  // Every extension point reachable from the base: its own and its bases'. A
+  // type adding one does not hide the lifecycle every scene object has.
+  return declaredHooks(type);
 }
 
 bool PhScriptType::isAllowedBase(const std::string &typeName) {
-  const std::string host = hostTypeFor(typeName);
-  // Both ends have to exist: the declared base, and a host built for it.
-  return !host.empty() && PhTypeRegistry::getTypeByName(typeName) &&
-         PhTypeRegistry::getTypeByName(host);
+  return isScriptableBase(PhTypeRegistry::getTypeByName(typeName));
 }
 
 PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
@@ -561,12 +515,7 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
     return it->second.type;
   }
 
-  // The registry base is the host, not the declared base: the instance really
-  // is a host object, and its own properties (which script, which class) have
-  // to serialize alongside the script's. The declared base is still reached,
-  // one link further up.
-  PhTypeInfo *base =
-      PhTypeRegistry::getTypeByName(hostTypeFor(cls.baseTypeName));
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName(cls.baseTypeName);
   PhTypeInfo *type = PhTypeRegistry::registerDynamicType(cls.name, base);
   if (!type) {
     PH_LOG_ERROR("Script class {}: the name is already taken by another type",

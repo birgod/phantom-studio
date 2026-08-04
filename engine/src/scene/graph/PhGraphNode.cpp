@@ -207,7 +207,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .constructor<const std::string &>()
-      .script_host_for("GraphNode")
+      .scriptable()
       .base_class<PhSceneObject>()
       // A script may evaluate the node instead of a C++ kind doing it.
       .virtual_method("process", &PhGraphNode::process)

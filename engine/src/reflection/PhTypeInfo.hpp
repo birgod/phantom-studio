@@ -35,11 +35,10 @@ struct PH_API PhCreateResult {
 
 // A lifecycle entry point a script class may implement.
 //
-// Not a callable method: nothing invokes it through reflection, because the
-// object that runs it is the script, not the C++ side. What is recorded is the
-// contract -- the name the host calls, the signature, and whether leaving it
-// out is allowed -- which is what the generated APIs, the new-script templates
-// and the define-time check are all built from.
+// The signature is the registered method's own, resolved on read rather than
+// copied when the hook is declared: `.virtual_method(...).params({"deltaTime"})`
+// names the parameter after the hook is recorded, and a copy taken at
+// declaration would keep the unnamed one forever.
 struct PH_API PhScriptHookInfo {
   PhMethodInfo signature;
   // Pure virtual in C++: there is no base implementation to fall back to, so a
@@ -219,18 +218,24 @@ public:
 
   // --- Script extension points --------------------------------------------
   //
-  // A type that hosts scripts names the base a script writes
-  // (`ScriptComponent3d` hosts `Component3d`) and lists the hooks it forwards.
-  // Everything downstream is derived from this: which bases a script may
-  // extend, the virtuals the generated C#/Python API declares, the skeleton a
-  // new script starts from. Declared where the host is registered, next to the
-  // callScript() calls it describes, so a reader sees both at once.
-  void setScriptHostFor(std::string baseTypeName);
-  const std::string &getScriptHostFor() const;
+  // Two separate statements, and they are separate because Component3d makes
+  // them separately: it declares no hook of its own yet is one of the bases a
+  // script is written against, running the lifecycle SceneObject declares.
+  //
+  // `scriptable` is the promise -- a script may extend this type -- and it is
+  // opt-in because inheriting the lifecycle is not the same as offering to be
+  // extended; every scene type inherits it.
+  //
+  // The hooks are the extension points declared here, which `.virtual_method()`
+  // records next to the phCallScriptHook() call it describes. What a script may
+  // implement is those plus its bases'.
+  void setScriptable(bool scriptable);
+  bool isScriptable() const;
 
-  void addScriptHook(PhMethodInfo &&signature, bool required);
-  const std::vector<PhScriptHookInfo> &getScriptHooks() const;
-  PhScriptHookInfo *getScriptHookAt(size_t index);
+  void addScriptHook(std::string name, bool required);
+  // By value: each hook is paired with the method of that name as it stands
+  // now, so what a caller reads is what was registered, params and all.
+  std::vector<PhScriptHookInfo> getScriptHooks() const;
 
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *getSignal(std::string_view name);

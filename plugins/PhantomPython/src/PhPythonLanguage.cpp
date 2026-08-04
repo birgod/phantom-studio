@@ -3,6 +3,7 @@
 #include "PhPythonBindings.hpp"
 #include "PhPythonDomain.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptNaming.hpp"
 #include "PhScriptType.hpp"
 #include <cctype>
 #include <filesystem>
@@ -74,20 +75,15 @@ std::string PhPythonLanguage::getDisplayName() { return "Python"; }
 
 namespace {
 
-// deltaTime -> delta_time. Hook parameters are declared in the engine's own
-// spelling; a Python file that used it would read as a transcription.
+// deltaTime -> delta_time. The engine's own spelling is what a hook is declared
+// in; a Python file using it would read as a transcription.
+//
+// PhScriptNaming, not a rule of its own: the binding, the stubs and this
+// template have to agree on what a member is called, and a second spelling of
+// the same idea is a second thing to keep in step. The one here got toRGBA8
+// wrong (to_r_g_b_a8), which is exactly how that goes.
 std::string snakeCase(const std::string &name) {
-  std::string out;
-  for (const char ch : name) {
-    if (std::isupper(static_cast<unsigned char>(ch))) {
-      if (!out.empty())
-        out.push_back('_');
-      out.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
-    } else {
-      out.push_back(ch);
-    }
-  }
-  return out;
+  return PhScriptNaming::snakeCase(name);
 }
 
 } // namespace
@@ -129,11 +125,15 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
                     "):\n"
                     "    speed: float = 1.0\n";
 
-  // The hooks the host for this base declares -- not a list kept here, so a
-  // base the engine grows later starts its scripts off with the right skeleton
-  // without this file changing.
+  // The hooks this base declares -- not a list kept here, so a base the engine
+  // grows later starts its scripts off with the right skeleton without this
+  // file changing.
+  //
+  // Spelled the way Python spells everything else the engine exposes: a
+  // template writing `onUpdate` would hand the author a method that never runs,
+  // since the name the binding looks up is on_update.
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
-    out += "\n    def " + hook.signature.getName() + "(self";
+    out += "\n    def " + snakeCase(hook.signature.getName()) + "(self";
     size_t index = 0;
     for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
       out +=

@@ -204,11 +204,20 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryHostedBase) {
     ASSERT_EQ(result.classes.size(), 1u) << text;
     EXPECT_EQ(result.classes.front().baseTypeName, base) << text;
 
-    // And the hooks the host forwards are the ones the class arrived with, so
-    // the author's overrides are the methods that will actually run.
+    // And the hooks the base offers are the ones the class arrived with, so the
+    // author's overrides are the methods that will actually run.
     for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base))
       EXPECT_TRUE(result.classes.front().hasMethod(hook.signature.getName()))
           << base << " lost " << hook.signature.getName() << ":\n"
+          << text;
+
+    // Named parameters, not arg0. The template reads them off the hook, and a
+    // hook holding a copy of its signature taken before `.params(...)` ran had
+    // none to give -- so every new script arrived saying `OnUpdate(double
+    // arg0)` while the engine's own method called it deltaTime.
+    if (text.find("void OnUpdate(") != std::string::npos)
+      EXPECT_NE(text.find("void OnUpdate(double deltaTime)"), std::string::npos)
+          << base << ":\n"
           << text;
 
     fs::remove(source);

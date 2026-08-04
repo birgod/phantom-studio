@@ -71,8 +71,10 @@ struct PhTypeInfo::Impl {
   bool isMoveConstructible = false;
   bool isAbstract = false;
 
-  std::string scriptHostFor;
-  std::vector<PhScriptHookInfo> scriptHooks;
+  bool scriptable = false;
+  // Names only. The signature lives with the method they were declared
+  // alongside, and is read from there.
+  std::vector<std::pair<std::string, bool>> scriptHooks;
 
   template <typename T>
   static T *lookup(std::vector<T> &items, const PhStringMap<size_t> &index,
@@ -561,25 +563,27 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
   return nullptr;
 }
 
-void PhTypeInfo::setScriptHostFor(std::string baseTypeName) {
-  _impl->scriptHostFor = std::move(baseTypeName);
+void PhTypeInfo::setScriptable(bool scriptable) {
+  _impl->scriptable = scriptable;
 }
 
-const std::string &PhTypeInfo::getScriptHostFor() const {
-  return _impl->scriptHostFor;
+bool PhTypeInfo::isScriptable() const { return _impl->scriptable; }
+
+void PhTypeInfo::addScriptHook(std::string name, bool required) {
+  _impl->scriptHooks.emplace_back(std::move(name), required);
 }
 
-void PhTypeInfo::addScriptHook(PhMethodInfo &&signature, bool required) {
-  _impl->scriptHooks.push_back({std::move(signature), required});
-}
-
-const std::vector<PhScriptHookInfo> &PhTypeInfo::getScriptHooks() const {
-  return _impl->scriptHooks;
-}
-
-PhScriptHookInfo *PhTypeInfo::getScriptHookAt(size_t index) {
-  return index < _impl->scriptHooks.size() ? &_impl->scriptHooks[index]
-                                           : nullptr;
+std::vector<PhScriptHookInfo> PhTypeInfo::getScriptHooks() const {
+  std::vector<PhScriptHookInfo> hooks;
+  hooks.reserve(_impl->scriptHooks.size());
+  for (const auto &[name, required] : _impl->scriptHooks) {
+    // A hook is always the mark on a method, so one with nothing to read is a
+    // registration that lost its method rather than a hook without a signature.
+    if (const PhMethodInfo *method = const_cast<PhTypeInfo *>(this)->getMethod(
+            name))
+      hooks.push_back({*method, required});
+  }
+  return hooks;
 }
 
 void PhTypeInfo::addSignal(PhSignalInfo &&signal) {
