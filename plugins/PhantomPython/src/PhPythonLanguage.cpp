@@ -116,15 +116,6 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   const std::string module =
       base->getModule() ? base->getModule()->getName() : std::string();
 
-  std::string out = "from PhantomEngine." + module + " import " + baseName +
-                    "\n"
-                    "\n"
-                    "\n"
-                    "class " +
-                    identifier + "(" + baseName +
-                    "):\n"
-                    "    speed: float = 1.0\n";
-
   // The hooks this base declares -- not a list kept here, so a base the engine
   // grows later starts its scripts off with the right skeleton without this
   // file changing.
@@ -132,17 +123,37 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // Spelled the way Python spells everything else the engine exposes: a
   // template writing `onUpdate` would hand the author a method that never runs,
   // since the name the binding looks up is on_update.
+  //
+  // @override because the stubs declare these on the base, so a type checker
+  // reports an undecorated one (basedpyright's reportImplicitOverride). It also
+  // earns its keep: rename a hook and the checker points at the script instead
+  // of leaving a method that silently stops running.
+  std::string hooks;
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
-    out += "\n    def " + snakeCase(hook.signature.getName()) + "(self";
+    hooks += "\n    @override\n    def " + snakeCase(hook.signature.getName()) +
+             "(self";
     size_t index = 0;
     for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
-      out +=
+      hooks +=
           ", " + (parameter.getName().empty() ? "arg" + std::to_string(index)
                                               : snakeCase(parameter.getName()));
       ++index;
     }
-    out += "):\n        pass\n";
+    hooks += "):\n        pass\n";
   }
+
+  std::string out;
+  if (!hooks.empty())
+    out += "from typing import override\n\n";
+  out += "from PhantomEngine." + module + " import " + baseName +
+         "\n"
+         "\n"
+         "\n"
+         "class " +
+         identifier + "(" + baseName +
+         "):\n"
+         "    speed: float = 1.0\n" +
+         hooks;
   return out;
 }
 

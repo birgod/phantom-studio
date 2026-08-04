@@ -285,6 +285,13 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
       EXPECT_NE(code.find("def " + method + "("), std::string::npos)
           << base << " is missing " << method << ":\n"
           << code;
+
+      // Decorated, because the stubs declare the same method on the base and a
+      // type checker reports the undecorated one (reportImplicitOverride).
+      EXPECT_NE(code.find("@override\n    def " + method + "("),
+                std::string::npos)
+          << base << " does not mark " << method << " as an override:\n"
+          << code;
     }
 
     // The parameters are named too. `def on_update(self, arg0)` is what a hook
