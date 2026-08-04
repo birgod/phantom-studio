@@ -3,6 +3,9 @@
 #include "PhApi.hpp"
 #include <string>
 
+class PhMethodInfo;
+class PhTypeInfo;
+
 // Type stubs for the engine API, generated from reflection.
 //
 // This is how a script author gets completion and type checking: the same file
@@ -35,6 +38,19 @@ public:
 
   // The stub package directory writePython() fills.
   static std::string pythonStubPath(const std::string &projectRoot);
+
+  // A reflected type as Python annotates it: `double` -> `float`, `Node3d` ->
+  // `PhNode3d`, nothing reflected -> `Any`.
+  //
+  // Public because the new-script template annotates the hooks it writes, and
+  // those annotations are checked against these stubs -- a second table of the
+  // same mapping is a second thing to keep in step.
+  static std::string pythonAnnotation(const PhTypeInfo *type);
+
+  // What a method answers with, annotated. Its own function because `void` has
+  // no PhTypeInfo to pass: only the type id says the difference between a
+  // method that returns nothing and one returning something unregistered.
+  static std::string pythonReturnAnnotation(const PhMethodInfo &method);
 
   // --- C# -----------------------------------------------------------------
   //

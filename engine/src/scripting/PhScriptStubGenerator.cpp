@@ -31,10 +31,12 @@ std::string pythonName(const std::string &reflectedName) {
   return "Ph" + reflectedName;
 }
 
+} // namespace
+
 // Reflected type -> Python annotation. Unknown types annotate as the class
 // name, which is right for everything reflected and harmless otherwise: a
 // stub naming a class it does not declare is only a missing hint.
-std::string pythonType(const PhTypeInfo *type) {
+std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
   if (!type)
     return "Any";
 
@@ -78,6 +80,25 @@ std::string pythonType(const PhTypeInfo *type) {
                             return std::isalnum(c) || c == '_';
                           });
   return identifier ? pythonName(name) : "Any";
+}
+
+std::string
+PhScriptStubGenerator::pythonReturnAnnotation(const PhMethodInfo &method) {
+  const std::type_info *id = method.getReturnTypeId();
+  if (!id || *id == typeid(void))
+    return "None";
+  return pythonAnnotation(method.getReturnType());
+}
+
+namespace {
+
+// The annotations, as the rest of this file says them.
+std::string pythonType(const PhTypeInfo *type) {
+  return PhScriptStubGenerator::pythonAnnotation(type);
+}
+
+std::string pythonReturn(const PhMethodInfo &method) {
+  return PhScriptStubGenerator::pythonReturnAnnotation(method);
 }
 
 // Python keywords a reflected name could collide with. A stub that does not
@@ -293,7 +314,7 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
       out << ", " << name << ": " << pythonType(parameter.getType());
       ++index;
     }
-    out << ") -> " << pythonType(method.getReturnType()) << ": ...\n";
+    out << ") -> " << pythonReturn(method) << ": ...\n";
     ++members;
   }
 
@@ -539,7 +560,7 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
       out << name << ": " << pythonType(parameter.getType());
       ++index;
     }
-    out << ") -> " << pythonType(function.getReturnType()) << ": ...\n";
+    out << ") -> " << pythonReturn(function) << ": ...\n";
   }
 
   return out.str();

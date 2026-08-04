@@ -16,6 +16,7 @@
 #include <PhScriptNaming.hpp>
 #include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptStubGenerator.hpp>
 #include <PhScriptType.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTextResource.hpp>
@@ -292,12 +293,34 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
                 std::string::npos)
           << base << " does not mark " << method << " as an override:\n"
           << code;
+
+      // And annotated, down to the return type: an unannotated parameter is
+      // reported too (reportMissingParameterType), and the annotations have to
+      // be the ones the stubs use or the checker reports the mismatch instead.
+      for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+        if (parameter.getName().empty())
+          continue;
+        const std::string annotated =
+            PhScriptNaming::snakeCase(parameter.getName()) + ": " +
+            PhScriptStubGenerator::pythonAnnotation(parameter.getType());
+        EXPECT_NE(code.find(annotated), std::string::npos)
+            << base << " does not annotate " << annotated << ":\n"
+            << code;
+      }
+      EXPECT_NE(code.find(") -> " +
+                          PhScriptStubGenerator::pythonReturnAnnotation(
+                              hook.signature) +
+                          ":"),
+                std::string::npos)
+          << base << " does not annotate what " << method << " returns:\n"
+          << code;
     }
 
     // The parameters are named too. `def on_update(self, arg0)` is what a hook
     // that carried a stale copy of its signature produced.
     if (code.find("def on_update(") != std::string::npos)
-      EXPECT_NE(code.find("def on_update(self, delta_time)"), std::string::npos)
+      EXPECT_NE(code.find("def on_update(self, delta_time: float) -> None:"),
+                std::string::npos)
           << base << ":\n"
           << code;
   }

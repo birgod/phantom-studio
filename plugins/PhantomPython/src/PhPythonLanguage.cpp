@@ -4,6 +4,7 @@
 #include "PhPythonDomain.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptNaming.hpp"
+#include "PhScriptStubGenerator.hpp"
 #include "PhScriptType.hpp"
 #include <cctype>
 #include <filesystem>
@@ -128,18 +129,30 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // reports an undecorated one (basedpyright's reportImplicitOverride). It also
   // earns its keep: rename a hook and the checker points at the script instead
   // of leaving a method that silently stops running.
+  //
+  // Annotated for the same reason, and through the stub generator's own
+  // mapping: the annotations are checked against the stubs it writes, so the
+  // two agree by construction rather than by a second table kept in step.
   std::string hooks;
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
     hooks += "\n    @override\n    def " + snakeCase(hook.signature.getName()) +
              "(self";
     size_t index = 0;
     for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
-      hooks +=
-          ", " + (parameter.getName().empty() ? "arg" + std::to_string(index)
-                                              : snakeCase(parameter.getName()));
+      hooks += ", " +
+               (parameter.getName().empty() ? "arg" + std::to_string(index)
+                                            : snakeCase(parameter.getName())) +
+               ": " +
+               PhScriptStubGenerator::pythonAnnotation(parameter.getType());
       ++index;
     }
-    hooks += "):\n        pass\n";
+    const std::string returns =
+        PhScriptStubGenerator::pythonReturnAnnotation(hook.signature);
+    // A hook that answers with a value has no blank answer to write -- C# says
+    // `return default`, Python says outright that the method is not written
+    // yet, and either way the author has to fill it in.
+    hooks += ") -> " + returns + ":\n        " +
+             (returns == "None" ? "pass" : "raise NotImplementedError") + "\n";
   }
 
   std::string out;
