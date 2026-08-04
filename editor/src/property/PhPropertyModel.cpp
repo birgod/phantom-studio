@@ -3974,7 +3974,13 @@ namespace {
 // Returns the asset path, not the class name: what goes on the node is the
 // file, and which class inside it (if any) is settled by the attach -- the same
 // as for a drag from the asset browser.
-QString phCreateScriptAsset(const QString &languageExtension) {
+//
+// `baseTypeName` is the engine class the new script extends. The menu this came
+// from knows it -- Add Component on a 2D node can only take a Component2d -- so
+// it is passed rather than left to the default, which is Component3d and would
+// hand a 2D node a script it cannot attach.
+QString phCreateScriptAsset(const QString &languageExtension,
+                            const QString &baseTypeName) {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!assets)
     return {};
@@ -3999,7 +4005,8 @@ QString phCreateScriptAsset(const QString &languageExtension) {
       dir.absolutePath().toStdString(), name.trimmed().toStdString()));
   const QString assetPath = dir.filePath(base + ".asset");
   if (!assets->createAsset("ScriptResource", assetPath.toStdString(),
-                           languageExtension.toStdString()))
+                           languageExtension.toStdString(),
+                           baseTypeName.toStdString()))
     return {};
 
   // Described here rather than left to the attach, so a template that does not
@@ -4031,14 +4038,15 @@ QList<QPair<QString, QString>> phScriptLanguageChoices() {
 }
 
 template <typename AddFn, typename NotifyFn>
-void phAddNewScriptEntry(QMenu &menu, AddFn add, NotifyFn notify) {
+void phAddNewScriptEntry(QMenu &menu, const QString &baseTypeName, AddFn add,
+                         NotifyFn notify) {
   const auto choices = phScriptLanguageChoices();
   if (choices.isEmpty())
     return;
   menu.addSeparator();
 
-  auto make = [add, notify](const QString &extension) {
-    const QString assetPath = phCreateScriptAsset(extension);
+  auto make = [add, notify, baseTypeName](const QString &extension) {
+    const QString assetPath = phCreateScriptAsset(extension, baseTypeName);
     notify();
     if (!assetPath.isEmpty())
       add(assetPath);
@@ -4092,7 +4100,8 @@ void PhPropertyModel::showAddComponentMenu() {
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, [this](const QString &assetPath) { attachScriptAsset(assetPath); },
+      menu, QStringLiteral("Component3d"),
+      [this](const QString &assetPath) { attachScriptAsset(assetPath); },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
@@ -4105,7 +4114,8 @@ void PhPropertyModel::showAddComponentMenu2d() {
   phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
                          [this](const QString &type) { addComponent2d(type); });
   phAddNewScriptEntry(
-      menu, [this](const QString &assetPath) { attachScriptAsset(assetPath); },
+      menu, QStringLiteral("Component2d"),
+      [this](const QString &assetPath) { attachScriptAsset(assetPath); },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());

@@ -15,6 +15,7 @@
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTypeChain.hpp>
 #include <QAction>
@@ -1008,14 +1009,16 @@ QStringList PhAssetBrowserModel::availableAssetTypes() const {
 
 bool PhAssetBrowserModel::createAsset(const QString &typeName,
                                       const QString &fileName,
-                                      const QString &sourceExtension) {
+                                      const QString &sourceExtension,
+                                      const QString &baseTypeName) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
   const QString assetPath = QDir(_currentNode->absolutePath).filePath(fileName);
   if (!_as->createAsset(typeName.toStdString(), assetPath.toStdString(),
-                        sourceExtension.toStdString())) {
+                        sourceExtension.toStdString(),
+                        baseTypeName.toStdString())) {
     emit importFailed("Failed to create asset: " + fileName);
     return false;
   }
@@ -1178,9 +1181,10 @@ QString PhAssetBrowserModel::createDirForPath(const QString &path) const {
   return node ? node->absolutePath : QString{};
 }
 
-void PhAssetBrowserModel::createAssetInteractive(
-    const QString &typeName, const QString &destDir,
-    const QString &sourceExtension) {
+void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
+                                                 const QString &destDir,
+                                                 const QString &sourceExtension,
+                                                 const QString &baseTypeName) {
   if (!destDir.isEmpty())
     navigateToPath(destDir);
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
@@ -1194,7 +1198,7 @@ void PhAssetBrowserModel::createAssetInteractive(
                                defaultAssetName(typeName).toStdString()));
   const QString newPath =
       QDir(_currentNode->absolutePath).filePath(base + ".asset");
-  if (!createAsset(typeName, base + ".asset", sourceExtension))
+  if (!createAsset(typeName, base + ".asset", sourceExtension, baseTypeName))
     return;
   const int row = rowForChildName(base);
   if (row >= 0) {
@@ -1280,11 +1284,26 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
       // A script type is one type but several languages, and which one a New
       // Script becomes is the user's choice, not the first plugin to register.
       const auto languages = languagesFor(type);
-      if (languages.size() > 1) {
-        for (const auto &[label, extension] : languages)
-          sub->addAction(label, this, [this, type, dir, extension] {
-            createAssetInteractive(type, dir, extension);
-          });
+      if (!languages.empty()) {
+        // And which engine class it extends is the other half of that choice.
+        // Nothing here implies it -- the asset browser is not standing on a
+        // node -- so it is asked rather than defaulted, which is what left
+        // every script a Component3d whatever the author meant.
+        const auto bases = scriptBaseTypes();
+        for (const auto &[label, extension] : languages) {
+          if (bases.empty()) {
+            sub->addAction(label, this, [this, type, dir, extension] {
+              createAssetInteractive(type, dir, extension);
+            });
+            continue;
+          }
+          QMenu *languageMenu = sub->addMenu(label);
+          for (const auto &[baseLabel, baseType] : bases)
+            languageMenu->addAction(
+                baseLabel, this, [this, type, dir, extension, baseType] {
+                  createAssetInteractive(type, dir, extension, baseType);
+                });
+        }
         continue;
       }
       sub->addAction(displayTypeName(type), this,
@@ -1313,6 +1332,37 @@ PhAssetBrowserModel::languagesFor(const QString &typeName) const {
                            QString::fromStdString(info.extension));
   }
   return languages;
+}
+
+// The engine classes a new script can extend, labelled for a menu.
+//
+// From the registry, so a plugin that marks a type of its own scriptable shows
+// up here without this file changing -- and so the menu cannot offer a base
+// that would then be refused when the class is defined.
+std::vector<std::pair<QString, QString>>
+PhAssetBrowserModel::scriptBaseTypes() const {
+  std::vector<std::pair<QString, QString>> bases;
+  for (const std::string &name : PhScriptType::allowedBaseTypes()) {
+    // Not displayTypeName(): that one strips "Component3d" as a suffix, which
+    // is the whole name here and would leave the entry blank.
+    QString label;
+    const QString typeName = QString::fromStdString(name);
+    for (int i = 0; i < typeName.size(); ++i) {
+      const QChar c = typeName[i];
+      if (i > 0) {
+        const QChar previous = typeName[i - 1];
+        if ((previous.isLower() && c.isUpper()) ||
+            (previous.isLetter() && c.isDigit()))
+          label += ' ';
+      }
+      label += c;
+    }
+    // "3d" reads as a word here, not as a spelling: Node 3D.
+    label.replace(QStringLiteral("2d"), QStringLiteral("2D"));
+    label.replace(QStringLiteral("3d"), QStringLiteral("3D"));
+    bases.emplace_back(label, typeName);
+  }
+  return bases;
 }
 
 // The node a context menu is about: a tree path when the tree panel raised it,

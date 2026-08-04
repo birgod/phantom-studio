@@ -240,14 +240,14 @@ TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {
 }
 
 // The C# half declares the lifecycle a script may implement, and it declares
-// exactly what the hosts forward.
+// exactly the extension points the engine offers.
 //
 // This used to be a table written out by hand in the generator, which knew
 // about Component3d and Component2d and had never heard of GraphNode -- so the
 // generated PhGraphNode had a protected constructor and no hooks, and a C#
-// script could not extend it at all. Now the hosts say, and this checks that
-// what they said arrives.
-TEST(PhScriptStubTest, EveryHostedBaseIsExtendableFromCSharp) {
+// script could not extend it at all. The registry says now, and this checks
+// that what it said arrives.
+TEST(PhScriptStubTest, EveryScriptableBaseIsExtendableFromCSharp) {
   size_t checked = 0;
   for (const std::string &base : PhScriptType::allowedBaseTypes()) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(base);

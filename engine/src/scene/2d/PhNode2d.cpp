@@ -469,6 +469,9 @@ void PhNode2d::stop() {
 void PhNode2d::update(double deltaTime) {
   if (!isStarted() || !isEnabled() || !isActiveInHierarchy())
     return;
+  // The node's own turn, before the components it owns. This override does not
+  // call the base, so without this line a script on the node never ticks.
+  onUpdate(deltaTime);
   for (auto &c : _impl->components)
     c->update(deltaTime);
   for (auto *child : _impl->children)
@@ -546,6 +549,7 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()
+      .scriptable()
       .property(
           "active", [](const PhNode2d &n) { return n.isActive(); },
           [](PhNode2d &n, bool v) { n.setActive(v); })

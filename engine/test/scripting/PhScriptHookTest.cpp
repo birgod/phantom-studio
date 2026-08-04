@@ -3,6 +3,7 @@
 #include <PhArchive.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhSceneObject.hpp>
 #include <PhScriptHost.hpp>
@@ -111,7 +112,8 @@ TEST_F(PhScriptHookTest, AHookCarriesTheParameterNamesItWasDeclaredWith) {
     EXPECT_EQ(hook.signature.getParameters().front().getName(), "deltaTime");
     return;
   }
-  FAIL() << "onUpdate is not among the hooks a Component3d script may implement";
+  FAIL()
+      << "onUpdate is not among the hooks a Component3d script may implement";
 }
 
 TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
@@ -141,6 +143,34 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   EXPECT_EQ(instance->callCounts["onUpdate"], 1)
       << "PhSceneObject::onUpdate did not reach the script";
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.25);
+}
+
+// A script on the node itself, not on one of its components.
+//
+// PhNode3d::update() overrides the base and does not call it -- it drives the
+// node's components and children instead. Inheriting the lifecycle is therefore
+// not enough to receive it: an override that does not call through is where a
+// hook stops, and every such override needs the line back.
+TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
+  declare("NodeSpinner", "Node3d");
+
+  auto node = std::make_unique<PhNode3d>();
+  PhScriptHost &host = node->ensureScriptHost();
+  host.setScriptMode(PhScriptSourceMode::Embedded);
+  host.setScriptLanguage("fake");
+  host.setScriptCode("class NodeSpinner : Node3d\nmethod onUpdate\n");
+  host.setScriptClass("NodeSpinner");
+  ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
+
+  node->load();
+  node->start();
+  node->update(0.5);
+
+  auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  EXPECT_EQ(instance->callCounts["onUpdate"], 1)
+      << "PhNode3d::update() skipped the node's own onUpdate";
+  EXPECT_DOUBLE_EQ(instance->lastDelta, 0.5);
 }
 
 TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {

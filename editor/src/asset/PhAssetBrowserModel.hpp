@@ -153,9 +153,11 @@ public:
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   // `sourceExtension` picks the format for a type that offers several (a
-  // script's language); empty takes the type's default.
+  // script's language); empty takes the type's default. `baseTypeName` is the
+  // engine class a new script extends; empty takes the conventional one.
   Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName,
-                               const QString &sourceExtension = {});
+                               const QString &sourceExtension = {},
+                               const QString &baseTypeName = {});
   Q_INVOKABLE bool createFolder(const QString &folderName);
   Q_INVOKABLE bool deleteItem(int row);
   Q_INVOKABLE bool renameItem(int row, const QString &newName);
@@ -166,7 +168,8 @@ public:
   // to its containing folder (see createDirForPath).
   Q_INVOKABLE void createAssetInteractive(const QString &typeName,
                                           const QString &destDir = {},
-                                          const QString &sourceExtension = {});
+                                          const QString &sourceExtension = {},
+                                          const QString &baseTypeName = {});
   Q_INVOKABLE void createFolderInteractive(const QString &destDir = {});
   Q_INVOKABLE void deleteItemInteractive(int row);
   Q_INVOKABLE void importFileInteractive();
@@ -252,6 +255,8 @@ private:
   // every other type.
   std::vector<std::pair<QString, QString>>
   languagesFor(const QString &typeName) const;
+  // Menu label and engine type name per class a new script may extend.
+  std::vector<std::pair<QString, QString>> scriptBaseTypes() const;
   void buildTree(AssetNode *node);
   // Fill a node's icon/colour/badge/flags from its type's declared metadata.
   // Called once per node after assetType/typeName/isDirectory are set.

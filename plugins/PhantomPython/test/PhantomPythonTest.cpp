@@ -240,18 +240,20 @@ TEST_F(PhantomPythonTest, ANewScriptStartsWithAnAttachableClass) {
   EXPECT_EQ(loaded.classes.front().baseTypeName, "Component3d");
 }
 
-// Every base the engine hosts, not just the one the template used to hardcode.
+// Every base a script may extend, not just the one the template used to
+// hardcode.
 //
-// A script extending Component2d or GraphNode was writable by hand and had a
-// working host, but nothing could produce one: the template said PhComponent3d
-// whatever you were making. This is the test that would have caught that, and
-// it grows by itself when a host for a new base is declared.
-TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyHostedBase) {
+// A script extending Component2d or GraphNode was writable by hand, but nothing
+// could produce one: the template said PhComponent3d whatever you were making.
+// This is the test that would have caught that, and it grows by itself when a
+// type is marked scriptable.
+TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
   const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
   ASSERT_FALSE(bases.empty());
-  // The three the engine ships. Named so that losing one is a failure here
+  // The ones the engine ships. Named so that losing one is a failure here
   // rather than a quietly shorter loop.
-  for (const char *shipped : {"Component2d", "Component3d", "GraphNode"})
+  for (const char *shipped :
+       {"Component2d", "Component3d", "GraphNode", "Node2d", "Node3d"})
     EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
 
   auto domain = scriptingServer->domain("python");
@@ -278,8 +280,8 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyHostedBase) {
     // them up: a template writing `def onUpdate` compiles and loads and defines
     // a class, and the method simply never runs.
     for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base)) {
-      const std::string method = PhScriptNaming::snakeCase(
-          hook.signature.getName());
+      const std::string method =
+          PhScriptNaming::snakeCase(hook.signature.getName());
       EXPECT_NE(code.find("def " + method + "("), std::string::npos)
           << base << " is missing " << method << ":\n"
           << code;
@@ -3381,6 +3383,45 @@ _phantom_cleanup(
 //
 // One value on PhObject rather than five fields on a class made to carry them,
 // so a script asks the object what it is running the way anything else does.
+// A script reading the property that says where it came from -- from inside
+// itself, where `self` is an instance of the script's own class rather than of
+// the type the binding was generated for.
+//
+// That is the harder direction. Reading `script` off a plain PhComponent3d only
+// needs the property to be bound; reading it off a scripted instance needs the
+// lookup to keep walking past the dynamic type to the native base that declares
+// it, and a lookup that stopped early would answer None rather than fail.
+TEST_F(PhantomPythonTest, AScriptCanReadTheSourceItCameFrom) {
+  PhComponent2d component;
+  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component.ensureScriptHost().setScriptLanguage("python");
+  component.ensureScriptHost().setScriptCode(R"PY(
+from PhantomEngine.Scene2d import PhComponent2d
+
+class Prober(PhComponent2d):
+    def probe(self):
+        source = self.script
+        assert source is not None, "a running script cannot see its own source"
+        assert source.empty is False
+        assert source.language == "python", source.language
+        assert "class Prober" in source.code
+        # Empty, and correctly so: this is the source as it was written, and it
+        # never named a class -- the file holds one and that is the one that
+        # runs. What the object resolved to is a separate question.
+        assert source.class_name == "", source.class_name
+        return "read"
+)PY");
+  ASSERT_TRUE(component.reloadScript())
+      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(component.ensureScriptHost().attachScript())
+      << component.ensureScriptHost().scriptDiagnostic();
+
+  EXPECT_EQ(component.invoke("probe").toString(), "read");
+  // And the class it did resolve to is on the host, which is where the
+  // difference between "what was authored" and "what is running" lives.
+  EXPECT_EQ(component.ensureScriptHost().scriptClassName(), "Prober");
+}
+
 TEST_F(PhantomPythonTest, TheScriptSourceIsReadableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine

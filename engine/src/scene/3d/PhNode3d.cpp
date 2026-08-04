@@ -542,6 +542,14 @@ void PhNode3d::update(double deltaTime) {
     return;
   }
 
+  // The node's own turn, which the base would have taken had this override
+  // called it. It does not -- it drives components and children instead -- so a
+  // script on the node itself would never tick without this line.
+  //
+  // First, before the components it owns: a node script setting up state its
+  // components read should have run by the time they do.
+  onUpdate(deltaTime);
+
   for (auto &component : _impl->components) {
     if (component->isEnabled()) {
       component->update(deltaTime);
@@ -714,6 +722,7 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()
+      .scriptable()
       .property(
           "position",
           [](const PhNode3d &n) { return n.transform().position(); },
