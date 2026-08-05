@@ -84,7 +84,11 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
                     identifier + " : " + baseName +
                     "\n"
                     "{\n"
-                    "    [Export] public double Speed = 1.0;\n";
+                    // The hints, not a bare [Export]: both export the member,
+                    // and this way the first script an author opens shows where
+                    // the panel's bounds and widget come from.
+                    "    [Export(Min = 0.0, Max = 1.0, Widget = \"slider\")]\n"
+                    "    public double Speed = 1.0;\n";
 
   // `protected override`, not `public`: these mirror the engine's own virtuals,
   // so the generated base declares them protected and overriding one is what

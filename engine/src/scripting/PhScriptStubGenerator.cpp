@@ -473,7 +473,12 @@ std::string PhScriptStubGenerator::generatePython() {
   // Hand-written because it is not a reflected function: `export` is part of
   // how a script declares itself, and a stub that omitted it would have every
   // editor flag a correct script.
-  out << "def export(value: Any, **hints: Any) -> Any:\n"
+  // Generic, and in PEP 695 form rather than a TypeVar: `speed: float =
+  // export(1.0, ...)` is what the new-script template writes, and a checker
+  // told the call returns Any reports the assignment on every script there is.
+  // A file-level TypeVar cannot be used here -- one is already declared further
+  // down when a module needs it, and declaring it twice is its own error.
+  out << "def export[T](value: T, **hints: Any) -> T:\n"
       << "    \"\"\"Declare an exported member, with editor hints such as\n"
       << "    min / max / step / decimals / widget.\"\"\"\n"
       << "    ...\n\n";

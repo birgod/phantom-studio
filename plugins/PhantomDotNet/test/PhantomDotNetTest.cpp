@@ -205,6 +205,18 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
     ASSERT_EQ(result.classes.size(), 1u) << text;
     EXPECT_EQ(result.classes.front().baseTypeName, base) << text;
 
+    // The member it starts with is exported *with hints*, so the panel shows a
+    // 0..1 slider and the author can see where that came from. A bare [Export]
+    // would export too, and teach nothing about the rest.
+    const PhScriptProperty *speed =
+        result.classes.front().findProperty("Speed");
+    ASSERT_NE(speed, nullptr) << text;
+    std::map<std::string, PhVariant> hints(speed->metadata.begin(),
+                                           speed->metadata.end());
+    EXPECT_DOUBLE_EQ(hints["min"].toDouble(), 0.0) << text;
+    EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 1.0) << text;
+    EXPECT_EQ(hints["widget"].toString(), "slider") << text;
+
     // And the hooks the base offers are the ones the class arrived with, so the
     // author's overrides are the methods that will actually run.
     for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base))

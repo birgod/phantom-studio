@@ -274,6 +274,20 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
     ASSERT_EQ(loaded.classes.size(), 1u) << code;
     EXPECT_EQ(loaded.classes.front().baseTypeName, base) << code;
 
+    // The member it starts with is exported *with hints*, so the panel shows a
+    // 0..1 slider and the author can see where that came from. A bare value
+    // would export too, and teach nothing about the rest.
+    const PhScriptProperty *speed =
+        loaded.classes.front().findProperty("speed");
+    ASSERT_NE(speed, nullptr) << code;
+    EXPECT_DOUBLE_EQ(speed->defaultValue.toDouble(), 1.0) << code;
+
+    std::map<std::string, PhVariant> hints(speed->metadata.begin(),
+                                           speed->metadata.end());
+    EXPECT_DOUBLE_EQ(hints["min"].toDouble(), 0.0) << code;
+    EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 1.0) << code;
+    EXPECT_EQ(hints["widget"].toString(), "slider") << code;
+
     // And the skeleton is the hooks that base actually offers, so the author
     // starts with the methods that will run and no others.
     //

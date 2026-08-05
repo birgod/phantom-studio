@@ -155,18 +155,25 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
              (returns == "None" ? "pass" : "raise NotImplementedError") + "\n";
   }
 
+  // The one member is written through export() rather than as a bare value:
+  // both say the same thing to the engine, and this way the first script an
+  // author opens shows where the panel's bounds and widget come from. A bare
+  // `speed: float = 1.0` teaches only that annotating a value exports it.
   std::string out;
   if (!hooks.empty())
     out += "from typing import override\n\n";
-  out += "from PhantomEngine." + module + " import " + baseName +
-         "\n"
-         "\n"
-         "\n"
-         "class " +
-         identifier + "(" + baseName +
-         "):\n"
-         "    speed: float = 1.0\n" +
-         hooks;
+  out +=
+      "from PhantomEngine import export\n"
+      "from PhantomEngine." +
+      module + " import " + baseName +
+      "\n"
+      "\n"
+      "\n"
+      "class " +
+      identifier + "(" + baseName +
+      "):\n"
+      "    speed: float = export(1.0, min=0.0, max=1.0, widget=\"slider\")\n" +
+      hooks;
   return out;
 }
 
