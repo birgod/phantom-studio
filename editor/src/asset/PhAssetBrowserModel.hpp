@@ -150,6 +150,9 @@ public:
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
+  // Friendly default for a freshly created asset: "New " and the label above,
+  // e.g. "PhWebcamTextureResource" -> "New Webcam Texture".
+  Q_INVOKABLE QString defaultAssetName(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   // `sourceExtension` picks the format for a type that offers several (a
@@ -218,10 +221,6 @@ signals:
   void thumbnailReady(const QString &path);
 
 private:
-  // Friendly default for a freshly created asset, e.g.
-  // "PhWebcamTextureResource" -> "New Webcam Texture", scene types -> "New 3D
-  // Scene" / "New Graph".
-  QString defaultAssetName(const QString &typeName) const;
   // GridView row (parent offset included) of the child asset with this base
   // name in the current folder, or -1. Used to focus a new/renamed asset.
   int rowForChildName(const QString &name) const;
@@ -263,8 +262,6 @@ private:
   static void styleNode(AssetNode &node);
   // True when the type (or one of its bases) is a PhScene.
   static bool isSceneType(const QString &typeName);
-  // Coarse scene kind for browser labels: "3D" | "2D" | "Graph" | "".
-  static QString sceneKind(const QString &typeName);
   // Coarse UI kind from the reflected type, e.g. "texture", "material".
   static QString displayCategory(const QString &typeName);
   // Prune the built tree to nodes matching _searchText (keeping ancestors of

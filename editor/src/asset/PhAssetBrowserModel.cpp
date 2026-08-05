@@ -47,6 +47,14 @@ QString assetColor(const char *token) {
 }
 
 QString displayTypeName(QString typeName) {
+  // What kind of scene this is, before the suffix rules below get to it: they
+  // chop a trailing "2d" / "3d", which for Scene2d and Scene3d is the entire
+  // difference between them -- the New menu offered two entries both reading
+  // "Scene". Taken from the type's own PhMeta::SceneKind, so a scene kind a
+  // plugin adds names itself.
+  const QString sceneKind = QString::fromStdString(
+      PhAssetTypes::describe(typeName.toStdString()).sceneKind);
+
   if (typeName.startsWith("Ph"))
     typeName.remove(0, 2);
 
@@ -74,7 +82,13 @@ QString displayTypeName(QString typeName) {
     }
     out += c;
   }
-  return out.isEmpty() ? typeName : out;
+  if (out.isEmpty())
+    out = typeName;
+
+  // GraphScene already says "Graph"; only a kind the words lost is put back.
+  if (!sceneKind.isEmpty() && !out.contains(sceneKind))
+    out = QStringLiteral("%1 %2").arg(sceneKind, out);
+  return out;
 }
 
 // "New Asset" submenu label. The group itself is resolved through the type's
@@ -950,11 +964,6 @@ bool PhAssetBrowserModel::isSceneType(const QString &typeName) {
   return PhAssetTypes::describe(typeName.toStdString()).isScene;
 }
 
-QString PhAssetBrowserModel::sceneKind(const QString &typeName) {
-  return QString::fromStdString(
-      PhAssetTypes::describe(typeName.toStdString()).sceneKind);
-}
-
 QString PhAssetBrowserModel::displayTypeName(const QString &typeName) const {
   return ::displayTypeName(typeName);
 }
@@ -1026,14 +1035,10 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
   return true;
 }
 
+// One wording for the menu entry and the file it creates: the entry that says
+// "3D Scene" makes "New 3D Scene". Scenes used to spell theirs out here as
+// well, which is how the menu came to disagree with the file it wrote.
 QString PhAssetBrowserModel::defaultAssetName(const QString &typeName) const {
-  if (isSceneType(typeName)) {
-    const QString kind = sceneKind(typeName); // "3D" | "2D" | "Graph" | ""
-    if (kind == "Graph")
-      return QStringLiteral("New Graph");
-    return kind.isEmpty() ? QStringLiteral("New Scene")
-                          : QStringLiteral("New %1 Scene").arg(kind);
-  }
   const QString words = displayTypeName(typeName);
   return QStringLiteral("New %1").arg(words.isEmpty() ? QStringLiteral("Asset")
                                                       : words);

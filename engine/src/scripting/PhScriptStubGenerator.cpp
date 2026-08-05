@@ -483,6 +483,27 @@ std::string PhScriptStubGenerator::generatePython() {
       << "    min / max / step / decimals / widget.\"\"\"\n"
       << "    ...\n\n";
 
+  // The pins of a node the graph evaluates, declared where its members are.
+  // Overloaded on whether a default was given: `sum: float = output_port()`
+  // has to type-check as a float, and an argument it does not take cannot say
+  // so.
+  out << "class PhExec:\n"
+      << "    \"\"\"Annotation for an exec pin: it says when to run, not what\n"
+      << "    to run on, and carries no value.\"\"\"\n\n"
+      << "@overload\n"
+      << "def input_port[T](value: T, *, type: str = ...) -> T:\n"
+      << "    \"\"\"Declare an input pin, with the value an unconnected one\n"
+      << "    reads as.\"\"\"\n"
+      << "    ...\n"
+      << "@overload\n"
+      << "def input_port(*, type: str = ...) -> Any: ...\n\n"
+      << "@overload\n"
+      << "def output_port[T](value: T, *, type: str = ...) -> T:\n"
+      << "    \"\"\"Declare an output pin.\"\"\"\n"
+      << "    ...\n"
+      << "@overload\n"
+      << "def output_port(*, type: str = ...) -> Any: ...\n\n";
+
   // Only what declares no module: everything else is written into its own
   // module's stub, because that is the only place the binding puts it.
   emitModuleBody(out, "");

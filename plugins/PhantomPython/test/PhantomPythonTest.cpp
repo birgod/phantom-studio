@@ -14,7 +14,6 @@
 #include <PhScriptHost.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhScriptNaming.hpp>
-#include <PhScriptNode.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptStubGenerator.hpp>
 #include <PhScriptType.hpp>
@@ -91,18 +90,6 @@ protected:
 private:
   std::vector<std::string> _lines;
 };
-
-bool waitForDone(PhScriptNode &node) {
-  for (int i = 0; i < 300; ++i) {
-    node.process();
-    auto outs = node.getOutputs();
-    if (outs.size() > 6 && outs[6]->value().isValid() &&
-        outs[6]->value().toInteger() > 0)
-      return true;
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  return false;
-}
 
 } // namespace
 
@@ -986,7 +973,7 @@ assert PhantomEngine.has_type("ConsoleSession")
 assert not PhantomEngine.has_type("__missing_type__")
 graph_node_types = PhantomEngine.list_types(base="GraphNode", constructible_only=True,
                                        include_abstract=False)
-assert "ScriptNode" in graph_node_types
+assert "MathNode" in graph_node_types
 assert "GraphScene" not in graph_node_types
 constructible_types = PhantomEngine.list_types(constructible_only=True,
                                           include_abstract=False)
@@ -2225,174 +2212,17 @@ except RuntimeError as e:
   EXPECT_TRUE(result.error.empty());
 }
 
-TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
-  PhScriptNode node;
-  node.setLanguage("python");
-  node.setScript(R"PY(
-assert PhantomEngine.has_type("ScriptNode")
-assert self.id == node.id, "self/node"
-assert node.type_name == "ScriptNode", node.type_name
-assert node.name == "Script", node.name
-assert input_trigger == "go", repr(input_trigger)
-assert inputNames[:3] == ["trigger", "code", "language"], repr(inputNames)
-assert inputValues[0] == "go", repr(inputValues)
-assert len(inputValues) >= 3, repr(inputValues)
-assert len(inputRevisions) >= 3, repr(inputRevisions)
-result = inputValues[0] + "-value"
-print('hello from script node')
-)PY");
-  node.start();
-
-  node.getInputs()[0]->setValue("go");
-
-  ASSERT_TRUE(waitForDone(node));
-  auto outs = node.getOutputs();
-  ASSERT_GT(outs.size(), 5u);
-  EXPECT_TRUE(outs[1]->value().toBool()) << outs[4]->value().toString();
-  EXPECT_EQ(outs[2]->value().toString(), "go-value");
-  EXPECT_NE(outs[3]->value().toString().find("hello from script node"),
-            std::string::npos)
-      << outs[4]->value().toString();
-  EXPECT_TRUE(outs[4]->value().toString().empty());
-  EXPECT_TRUE(outs[5]->value().toString().empty())
-      << outs[5]->value().toString();
-
-  PhScriptContext context;
-  context.setValue("node", &node);
-  PhScriptResult reflected = scriptingServer->runStringWithContext(
-      R"PY(
-assert node.last_success is True
-assert node.last_value == "go-value", node.last_value
-assert "hello from script node" in node.last_output
-assert node.last_error == ""
-assert node.last_diagnostic == ""
-assert len(node.inputs) >= 3
-assert len(node.outputs) >= 8
-assert len(node.ports) >= len(node.inputs) + len(node.outputs)
-trigger = node.find_input("trigger")
-value_output = node.find_output("value")
-assert trigger is not None
-assert value_output is not None
-assert value_output.value == "go-value", value_output.value
-assert value_output.revision > 0
-assert value_output.node.id == node.id
-assert value_output.is_output()
-assert value_output.is_data()
-assert not value_output.is_input()
-assert node.find_port_by_name("value").id == value_output.id
-assert node.find_port(value_output.id).name == "value"
-value_output.value = "python-port-write"
-assert value_output.value == "python-port-write"
-)PY",
-      "python", context);
-  ASSERT_TRUE(reflected.success) << reflected.diagnostic;
-  EXPECT_EQ(node.findOutput("value")->value().toString(), "python-port-write");
-
-  node.stop();
-}
-
-TEST_F(PhantomPythonTest, ScriptNodeManualRunApiIsScriptableFromPython) {
-  PhScriptResult result = scriptingServer->runString(R"PY(
-import PhantomEngine
-
-node = PhantomEngine.SceneGraph.PhScriptNode()
-node.language = "python"
-node.script = """
-assert self.id == node.id
-assert input_trigger == "manual"
-result = input_trigger + "-result"
-"""
-node.find_input("trigger").value = "manual"
-
-run_result = node.run()
-assert run_result.success, run_result.diagnostic
-assert run_result.value == "manual-result", run_result.value
-assert node.last_success is True
-assert node.last_result.value == "manual-result"
-assert node.last_value == "manual-result"
-assert node.find_output("value").value == "manual-result"
-
-inline_result = node.run_string("result = node.name + '-inline'")
-assert inline_result.success, inline_result.diagnostic
-assert inline_result.value == "Script-inline", inline_result.value
-assert node.last_output == ""
-assert node.last_diagnostic == ""
-
-context = PhantomEngine.Scripting.PhScriptContext()
-context.set_value("suffix", "ctx")
-context_result = node.run_string_with_context(
-    "assert language == 'python'\nresult = node.name + '-' + suffix",
-    "python",
-    context,
-)
-assert context_result.success, context_result.diagnostic
-assert context_result.value == "Script-ctx", context_result.value
-assert node.last_result.value == "Script-ctx"
-assert node.execute()
-
-def _phantom_cleanup(*names):
-    for name in names:
-        globals().pop(name, None)
-
-_phantom_cleanup(
-    "node", "run_result", "inline_result", "context", "context_result",
-    "_phantom_cleanup")
-)PY",
-                                                     "python");
-
-  ASSERT_TRUE(result.success) << result.diagnostic;
-}
-
-TEST_F(PhantomPythonTest, ScriptNodePublishesPythonCollectionResult) {
-  PhScriptNode node;
-  node.setLanguage("python");
-  node.setScript(R"PY(
-result = {
-    "trigger": input_trigger,
-    "items": [1, "two", 3.5],
-    "tuple": ("x", 2),
-}
-)PY");
-  node.start();
-
-  node.getInputs()[0]->setValue("go");
-
-  ASSERT_TRUE(waitForDone(node));
-  auto outs = node.getOutputs();
-  ASSERT_GT(outs.size(), 5u);
-  EXPECT_TRUE(outs[1]->value().toBool()) << outs[5]->value().toString();
-
-  auto value = outs[2]->value().getAs<std::map<std::string, PhVariant>>();
-  ASSERT_TRUE(value);
-  EXPECT_EQ(value->at("trigger").toString(), "go");
-
-  auto items = value->at("items").getAs<std::vector<PhVariant>>();
-  ASSERT_TRUE(items);
-  ASSERT_EQ(items->size(), 3u);
-  EXPECT_EQ((*items)[0].toInteger(), 1);
-  EXPECT_EQ((*items)[1].toString(), "two");
-  EXPECT_DOUBLE_EQ((*items)[2].toReal(), 3.5);
-
-  auto tuple = value->at("tuple").getAs<std::vector<PhVariant>>();
-  ASSERT_TRUE(tuple);
-  ASSERT_EQ(tuple->size(), 2u);
-  EXPECT_EQ((*tuple)[0].toString(), "x");
-  EXPECT_EQ((*tuple)[1].toInteger(), 2);
-
-  node.stop();
-}
-
 TEST_F(PhantomPythonTest, GraphSceneCreatesAndConnectsNodesFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
 tick = scene.create_node("TickNode")
-script = scene.create_node("ScriptNode")
+script = scene.create_node("OnceNode")
 assert tick is not None
 assert script is not None
 assert tick.type_name == "TickNode", tick.type_name
-assert script.type_name == "ScriptNode", script.type_name
+assert script.type_name == "OnceNode", script.type_name
 assert scene.node_count == 2
 assert len(scene.nodes) == 2
 assert len(scene.all_nodes) == 2
@@ -2400,7 +2230,7 @@ assert scene.find_node(tick.id).id == tick.id
 assert scene.find_node_recursive(script.id).id == script.id
 assert scene.create_node("__missing_node_type__") is None
 
-connection = scene.connect_by_port_names(tick, "tick", script, "trigger")
+connection = scene.connect_by_port_names(tick, "tick", script, "in")
 assert connection is not None
 assert connection.valid
 assert scene.connection_count == 1
@@ -2408,7 +2238,7 @@ assert len(scene.connections) == 1
 assert len(scene.all_connections) == 1
 assert scene.find_connection(connection.id).id == connection.id
 assert connection.from_port.name == "tick"
-assert connection.to_port.name == "trigger"
+assert connection.to_port.name == "in"
 assert connection.from_port.node.id == tick.id
 assert connection.to_port.node.id == script.id
 assert scene.find_port(connection.from_port_id).id == connection.from_port.id
@@ -2434,7 +2264,7 @@ assert state_type["enum"] is True
 assert state_type["enumValues"]["Stopped"] == PhantomEngine.Scene.PhSceneState.Stopped
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-script = scene.create_node("ScriptNode")
+script = scene.create_node("OnceNode")
 assert script is not None
 assert scene.scene_type == PhantomEngine.Scene.PhSceneType.SceneGraph
 assert scene.scene_state == PhantomEngine.Scene.PhSceneState.Stopped
@@ -2621,25 +2451,25 @@ import PhantomEngine
 scene = PhantomEngine.SceneGraph.PhGraphScene()
 names = scene.node_type_names
 assert "GraphNode" in names
-assert "ScriptNode" in names
+assert "MathNode" in names
 assert "TickNode" in names
 assert names == sorted(names), names
 
-script = scene.describe_node_type("ScriptNode")
-assert script["typeName"] == "ScriptNode"
-assert script["category"] == "Scripting"
-assert script["inputCount"] >= 3
-assert script["outputCount"] >= 8
+math = scene.describe_node_type("MathNode")
+assert math["typeName"] == "MathNode"
+assert math["category"] == "Math"
+assert math["inputCount"] >= 2
+assert math["outputCount"] >= 1
 assert any(
-    port["name"] == "value" and port["dataType"] == "any"
-    for port in script["outputs"]
-), script["outputs"]
+    port["name"] == "out" and port["dataType"] == "number"
+    for port in math["outputs"]
+), math["outputs"]
 assert scene.describe_node_type("__missing_node_type__") == {}
 
 catalog = scene.node_type_catalog
 assert len(catalog) >= len(names)
 by_name = {item["typeName"]: item for item in catalog}
-assert by_name["ScriptNode"]["category"] == "Scripting"
+assert by_name["MathNode"]["category"] == "Math"
 assert any(port["kind"] == "exec" for port in by_name["TickNode"]["outputs"])
 )PY",
                                                      "python");
@@ -2725,25 +2555,87 @@ assert scene.get_output_value(source, "missing") is None
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
-TEST_F(PhantomPythonTest, GraphSceneProcessUntilIdleRunsAsyncScriptNodes) {
+// A class in a script file is a node kind: the graph creates it by name, ticks
+// it with everything else, and the values move through the pins it declared.
+// This is what replaced the node that ran a string of code -- one execution
+// model instead of two.
+TEST_F(PhantomPythonTest, AScriptClassIsANodeKindTheGraphRuns) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assetServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomPythonGraphNodeTest";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Suffix.py.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
+                                       PhFilePath::toUtf8(assetPath)));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer->openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(script);
+  script->setLanguage("python");
+  script->setSourcePath(PhFilePath::toUtf8(assets / "Suffix.py"));
+  script->setText(R"PY(
+from PhantomEngine import input_port, output_port
+from PhantomEngine.SceneGraph import PhGraphNode
+
+class Suffix(PhGraphNode):
+    text: str = input_port("")
+    out: str = output_port("")
+
+    def process(self):
+        self.out = self.text + "-done"
+)PY");
+
+  PhScriptModuleSource source;
+  // The asset is the module, which is what lets a node built from nothing but
+  // the type name find the code again.
+  source.id = "asset:" + script->getId();
+  source.code = script->text();
+  // Through the server, not the domain: this is where a described class becomes
+  // a type in the registry, and so a kind the graph can build by name.
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u) << loaded.diagnostic;
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "GraphNode");
+  ASSERT_EQ(loaded.classes.front().ports.size(), 2u);
+  ASSERT_NE(PhTypeRegistry::getTypeByName("Suffix"), nullptr);
+
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-script = scene.create_node("ScriptNode")
-script.language = "python"
-script.script = "result = input_trigger + '-done'"
+node = scene.create_node("Suffix")
+assert node is not None, "the class is not a node kind"
+assert node.type_name == "Suffix", node.type_name
 
-assert scene.set_input_value(script, "trigger", "go")
-ticks = scene.process_until_idle(64, 1)
-assert ticks >= 1, ticks
-assert script.last_success is True, script.last_diagnostic
-assert script.last_value == "go-done", script.last_value
-assert scene.get_output_value(script, "value") == "go-done"
+# The pins it declared, said in the graph's own vocabulary.
+assert node.find_input("text") is not None, [p.name for p in node.ports]
+assert node.find_input("text").data_type == "string"
+assert node.find_output("out").data_type == "string"
+
+scene.load()
+scene.start()
+assert scene.set_input_value(node, "text", "go")
+scene.process_until_idle(64, 1)
+assert scene.get_output_value(node, "out") == "go-done", \
+    scene.get_output_value(node, "out")
+scene.stop()
+scene.unload()
 )PY",
                                                      "python");
 
   ASSERT_TRUE(result.success) << result.diagnostic;
+
+  scriptingServer->unloadModule("python", source.id);
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
 }
 
 TEST_F(PhantomPythonTest, GraphSceneArchiveRoundTripsFromPython) {

@@ -19,6 +19,8 @@
 //   class <Name> : <Base>
 //   prop <name> <default>
 //   objprop <name> <EngineType>
+//   in <name> <EngineType|exec> [default]
+//   out <name> <EngineType|exec> [default]
 //   method <name>
 //
 // which is enough to exercise every engine-side path without depending on a
@@ -127,6 +129,21 @@ public:
             PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
         property.metadata.emplace_back("elementType", PhVariant(elementType));
         current.properties.push_back(property);
+      } else if (keyword == "in" || keyword == "out") {
+        // A pin: `in <name> <type>` / `out <name> <type>`, where the type is
+        // the engine's name for it or "exec" for a trigger.
+        PhScriptPort port;
+        std::string typeName;
+        parts >> port.name >> typeName;
+        port.output = keyword == "out";
+        port.exec = typeName == "exec";
+        if (!port.exec) {
+          port.type = PhTypeRegistry::getTypeByName(typeName);
+          // An optional trailing number is what an unconnected pin reads as.
+          if (double value = 0.0; parts >> value)
+            port.defaultValue = value;
+        }
+        current.ports.push_back(port);
       } else if (keyword == "method") {
         PhScriptMethod method;
         parts >> method.name;

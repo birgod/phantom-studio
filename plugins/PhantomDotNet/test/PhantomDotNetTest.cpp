@@ -1,6 +1,8 @@
 #include <PhAssetServer.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhGraphNode.hpp>
+#include <PhGraphPort.hpp>
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhPropertyInfo.hpp>
@@ -503,6 +505,87 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
   scripting->unloadModule("csharp", "asset:" + script->getId());
   fs::remove(assetPath);
   fs::remove(projectRoot / "assets" / "Rotator.cs");
+}
+
+// A class extending a node kind declares pins, and they are not exports: an
+// export is the object's own state and is saved with the scene, a pin is where
+// a value passes through. The node grows the pins the class declared, and what
+// Process() left on an output member is on the pin when it returns.
+TEST_F(PhantomDotNetTest,
+       AGraphNodeScriptDeclaresPinsAndMovesValuesThroughThem) {
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.SceneGraph;
+
+public class Suffix : PhGraphNode
+{
+    [Input] public string Text = "";
+    [Output] public string Out = "";
+    [Export] public string Tail = "-done";
+
+    protected override void Process()
+    {
+        Out = Text + Tail;
+    }
+}
+)";
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  // Asset-backed, because that is what a node built from nothing but a class
+  // name resolves against: the module id says which asset holds the code.
+  const fs::path assetPath = projectRoot / "assets" / "Suffix.asset";
+  ASSERT_TRUE(assets->createAsset("ScriptResource", assetPath.string(), ".cs"));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(assetPath.string()));
+  ASSERT_NE(script, nullptr);
+  script->setText(code);
+
+  const fs::path file = projectRoot / "assets" / "Suffix.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "asset:" + script->getId();
+  source.code = code;
+  source.path = file.string();
+
+  // Through the server: this is where a described class becomes a type in the
+  // registry, which is what a node bound by class name resolves against.
+  const PhScriptModuleResult result = scripting->loadModule("csharp", source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+
+  const PhScriptClass &cls = result.classes.front();
+  ASSERT_EQ(cls.ports.size(), 2u);
+  EXPECT_EQ(cls.ports[0].name, "Text");
+  EXPECT_FALSE(cls.ports[0].output);
+  EXPECT_TRUE(cls.ports[1].output);
+  // The pin is not among the properties, and the export is not among the pins.
+  EXPECT_EQ(cls.properties.size(), 1u);
+  EXPECT_EQ(cls.properties.front().name, "Tail");
+
+  // Built from the type name, the way the graph's create-node does it.
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Suffix");
+  ASSERT_NE(type, nullptr);
+  PhCreateResult made = type->tryCreate();
+  ASSERT_TRUE(made.success) << made.diagnostic;
+  auto *node = static_cast<PhGraphNode *>(made.value.getObjectRef().get());
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(node->getTypeName(), "Suffix");
+
+  ASSERT_NE(node->findInput("Text"), nullptr);
+  ASSERT_NE(node->findOutput("Out"), nullptr);
+  EXPECT_EQ(node->findInput("Text")->dataType(), "string");
+  EXPECT_EQ(node->getPortCount(), 2u);
+
+  ASSERT_TRUE(node->ensureScriptHost().attachScript())
+      << node->ensureScriptHost().scriptDiagnostic();
+  node->findInput("Text")->setValue(std::string("go"));
+  node->process();
+  EXPECT_EQ(node->findOutput("Out")->value().toString(), "go-done");
+
+  scripting->unloadModule("csharp", source.id);
+  fs::remove(assetPath);
+  fs::remove(file);
 }
 
 // The same editor hints from C#, where they are attribute arguments -- pure

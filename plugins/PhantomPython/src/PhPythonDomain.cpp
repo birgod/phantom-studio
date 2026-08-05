@@ -298,6 +298,21 @@ def _is_export_call(node):
     return False
 
 
+def _port_call(node):
+    # input_port(...) / output_port(...) -- the verb is what makes a member a
+    # pin instead of state. Read like export(), never called: the arguments are
+    # literals and the tree already holds them.
+    if not isinstance(node, ast.Call):
+        return None
+    if isinstance(node.func, ast.Name):
+        name = node.func.id
+    elif isinstance(node.func, ast.Attribute):
+        name = node.func.attr
+    else:
+        return None
+    return name if name in ("input_port", "output_port") else None
+
+
 def phantom_describe_script(code):
     body = ast.parse(code).body
 
@@ -325,6 +340,7 @@ def phantom_describe_script(code):
 
         properties = []
         methods = []
+        ports = []
         for item in node.body:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if item.name.startswith("_"):
@@ -352,6 +368,34 @@ def phantom_describe_script(code):
             elif isinstance(item, ast.Assign):
                 targets = [t.id for t in item.targets if isinstance(t, ast.Name)]
             if not targets or item.value is None:
+                continue
+
+            # a: float = input_port(0.0) -- a pin, not a member the scene
+            # saves. The annotation says what flows through it, the argument
+            # what an unconnected one reads as.
+            direction = _port_call(item.value)
+            if direction:
+                keywords = {}
+                for keyword in item.value.keywords:
+                    if keyword.arg is None:
+                        continue
+                    try:
+                        keywords[keyword.arg] = ast.literal_eval(keyword.value)
+                    except Exception:
+                        pass
+                try:
+                    default = (ast.literal_eval(item.value.args[0])
+                               if item.value.args else None)
+                except Exception:
+                    default = None
+                for name in targets:
+                    ports.append({
+                        "name": name,
+                        "output": direction == "output_port",
+                        "type": declared or "",
+                        "default": default,
+                        "dataType": keywords.get("type", ""),
+                    })
                 continue
 
             # export(90.0, min=0, max=180) says the same thing as a bare value,
@@ -424,6 +468,7 @@ def phantom_describe_script(code):
             "bases": bases,
             "properties": properties,
             "methods": methods,
+            "ports": ports,
         })
     return {
         "classes": classes,
@@ -728,6 +773,32 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
       method.name = member["name"].cast<std::string>();
       method.parameterCount = member["parameterCount"].cast<size_t>();
       item.cls.methods.push_back(std::move(method));
+    }
+
+    // Pins. Unlike a property, a port keeps its place even when nothing names
+    // its type: an annotation the engine has no type for still connects, as
+    // "any", and dropping it would lose the wire the graph was drawn with.
+    for (const auto &portHandle : entry["ports"]) {
+      py::dict member =
+          py::reinterpret_borrow<py::object>(portHandle).cast<py::dict>();
+      PhScriptPort port;
+      port.name = member["name"].cast<std::string>();
+      port.output = member["output"].cast<bool>();
+      port.dataType = member["dataType"].cast<std::string>();
+
+      const std::string declaredType = member["type"].cast<std::string>();
+      port.exec = engineNameOf(declaredType) == "Exec";
+      if (!port.exec) {
+        port.type =
+            PhTypeRegistry::getTypeByName(engineTypeNameOf(declaredType));
+        py::object value = member["default"];
+        if (!value.is_none()) {
+          if (!port.type)
+            port.type = typeOfDefault(value);
+          port.defaultValue = PhPythonBindings::toPhVariant(value);
+        }
+      }
+      item.cls.ports.push_back(std::move(port));
     }
     parsed.push_back(std::move(item));
   }

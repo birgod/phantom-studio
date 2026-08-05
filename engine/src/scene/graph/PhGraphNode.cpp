@@ -1,8 +1,57 @@
 #include "PhGraphNode.hpp"
+#include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
+#include "PhGraphScene.hpp"
+#include "PhGroupNode.hpp"
 #include "PhMath.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptClass.hpp"
 #include "PhScriptHook.hpp"
+#include "PhScriptHost.hpp"
+#include "PhScriptInstance.hpp"
+#include "PhScriptType.hpp"
+#include "PhTypeInfo.hpp"
 #include <algorithm>
+#include <map>
+
+namespace {
+
+// A declared type as the graph names it. The vocabulary is the graph's own
+// ("number" covers every width of number, and a connection is allowed when the
+// words match), so it is spelled here rather than in each language backend --
+// which knows the declared type and nothing about pins.
+//
+// Anything unlisted is "any", which connects to everything: an annotation the
+// graph has no word for should not stop a wire from being drawn.
+std::string portDataTypeOf(const PhTypeInfo *type) {
+  if (!type)
+    return "any";
+  static const std::map<std::string, std::string> words = {
+      {"bool", "bool"},          {"char", "string"},
+      {"int8_t", "number"},      {"int16_t", "number"},
+      {"int32_t", "number"},     {"int64_t", "number"},
+      {"uint8_t", "number"},     {"uint16_t", "number"},
+      {"uint32_t", "number"},    {"uint64_t", "number"},
+      {"int", "number"},         {"unsigned int", "number"},
+      {"long", "number"},        {"unsigned long", "number"},
+      {"float", "number"},       {"double", "number"},
+      {"std::string", "string"}, {"string", "string"},
+      {"Vector2f", "vec2"},      {"Vector3f", "vec3"},
+      {"Image", "image"},        {"Tensor", "tensor"},
+  };
+  const std::string &name = type->getName();
+  if (const auto it = words.find(name); it != words.end())
+    return it->second;
+  // std::string is registered under its demangled spelling, which is neither
+  // "string" nor stable enough to list.
+  return name.find("basic_string") == std::string::npos ? "any" : "string";
+}
+
+const PhScriptClass *scriptClassOf(const PhObject &object) {
+  return PhScriptType::classOf(object.getTypeInfo());
+}
+
+} // namespace
 
 struct PhGraphNode::Impl {
   PhGraphScene *graph = nullptr;
@@ -11,6 +60,9 @@ struct PhGraphNode::Impl {
   float width = 0.0f;
   PhGraphExecutionPolicy executionPolicy = PhGraphExecutionPolicy::EveryFrame;
   std::vector<std::shared_ptr<PhGraphPort>> ports;
+  // Ports the bound script class asked for, by id. Kept so dropping the script
+  // takes its ports with it and leaves a native node's own alone.
+  std::vector<std::string> scriptPortIds;
 };
 
 PhGraphNode::PhGraphNode() : PhGraphNode("Node") {}
@@ -198,7 +250,102 @@ void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
 
 // The node's evaluation. Nothing by itself -- a node kind does the work, and a
 // script may do it instead of writing a C++ node at all.
-void PhGraphNode::process() { phCallScriptHook(this, "process"); }
+//
+// A script's ports are plain members: what arrived on an input port is put on
+// the object before process() runs, and what process() left on an output member
+// is put on the port after. So a script reads and writes them the way it reads
+// and writes anything else, and the graph is what moves the values.
+void PhGraphNode::process() {
+  const PhScriptClass *cls = scriptClassOf(*this);
+  PhScriptHost *host = scriptHost();
+  PhScriptInstance *instance = host ? host->scriptInstance() : nullptr;
+
+  if (cls && instance)
+    for (const PhScriptPort &declared : cls->ports) {
+      if (declared.exec || declared.output)
+        continue;
+      const PhGraphPort *port = findInput(declared.name);
+      if (!port)
+        continue;
+      // An unconnected input has nothing on it, and the member keeps the value
+      // the class declared rather than being cleared to nothing.
+      const PhVariant &value = port->value();
+      instance->set(declared.name,
+                    value.isValid() ? value : declared.defaultValue);
+    }
+
+  phCallScriptHook(this, "process");
+
+  if (cls && instance)
+    for (const PhScriptPort &declared : cls->ports) {
+      if (declared.exec || !declared.output)
+        continue;
+      if (PhGraphPort *port = findOutput(declared.name))
+        port->setValue(instance->get(declared.name));
+    }
+}
+
+void PhGraphNode::onScriptClassChanged() {
+  const PhScriptClass *cls = scriptClassOf(*this);
+
+  std::vector<std::string> syncedIds;
+  for (const PhScriptPort &declared :
+       cls ? cls->ports : std::vector<PhScriptPort>{}) {
+    const auto direction = declared.output ? PhGraphPortDirection::Output
+                                           : PhGraphPortDirection::Input;
+    const auto kind =
+        declared.exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
+    const std::string dataType =
+        declared.exec
+            ? "exec"
+            : (declared.dataType.empty() ? portDataTypeOf(declared.type)
+                                         : declared.dataType);
+
+    // Adopted rather than rebuilt: the port id is what a connection refers to
+    // and what the scene file saved, so a member that kept its name keeps its
+    // wires through a reload -- and through the load that rebuilt the node from
+    // the file in the first place.
+    PhGraphPort *port =
+        declared.output ? findOutput(declared.name) : findInput(declared.name);
+    if (!port)
+      port = declared.output ? addOutput(declared.name, dataType, kind)
+                             : addInput(declared.name, dataType, kind);
+    port->setDirection(direction);
+    port->setKind(kind);
+    port->setDataType(dataType);
+    syncedIds.push_back(port->getId());
+  }
+
+  // What the class no longer declares. For a scripted node that is every other
+  // port -- the class is the whole shape of it. For a node that just lost its
+  // script it is the ones the script had asked for, and a native kind's own
+  // ports stay where its constructor put them.
+  std::vector<PhGraphPort *> stale;
+  for (PhGraphPort *port : getAllPorts()) {
+    if (std::ranges::find(syncedIds, port->getId()) != syncedIds.end())
+      continue;
+    if (cls || std::ranges::find(_impl->scriptPortIds, port->getId()) !=
+                   _impl->scriptPortIds.end())
+      stale.push_back(port);
+  }
+  for (PhGraphPort *port : stale) {
+    if (PhGraphContainer *container = owningContainer())
+      for (PhGraphConnection *conn : container->connectionsForNode(this))
+        if (conn->fromPort() == port || conn->toPort() == port)
+          container->removeConnection(conn);
+    removePort(port);
+  }
+
+  _impl->scriptPortIds = std::move(syncedIds);
+  if (cls || !stale.empty())
+    notifyPropertyChanged("ports");
+}
+
+PhGraphContainer *PhGraphNode::owningContainer() const {
+  if (_impl->parent)
+    return &_impl->parent->container();
+  return _impl->graph ? &_impl->graph->rootContainer() : nullptr;
+}
 
 bool PhGraphNode::needsGraphTick() const { return false; }
 

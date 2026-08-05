@@ -5,6 +5,7 @@
 #include <PhLog.hpp>
 #include <PhMeta.hpp>
 #include <PhObject.hpp>
+#include <PhScriptClass.hpp>
 #include <PhScriptNaming.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhScriptTypes.hpp>
@@ -2903,6 +2904,29 @@ PYBIND11_EMBEDDED_MODULE(PhantomEngine, m) {
                             : py::reinterpret_borrow<py::object>(args[0]);
       },
       "Declare an exported member with editor hints.");
+
+  // Declares a pin on a node the graph evaluates:
+  //
+  //     a: float = input_port(0.0)
+  //     sum: float = output_port()
+  //     trigger: PhExec = input_port()
+  //
+  // The same identity trick as export(), for the same reason: the member is an
+  // ordinary attribute, and the graph moves values through it around process().
+  // Which pins exist is read from the syntax tree.
+  const auto declarePort = [](const py::args &args,
+                              const py::kwargs &) -> py::object {
+    return args.empty() ? py::none()
+                        : py::reinterpret_borrow<py::object>(args[0]);
+  };
+  m.def("input_port", declarePort,
+        "Declare an input pin, with the value an unconnected one reads as.");
+  m.def("output_port", declarePort, "Declare an output pin.");
+
+  // What an exec pin is annotated with. It carries no value -- it says when to
+  // run, not what to run on -- so there is nothing for the class to hold and
+  // nothing for this to be but a name.
+  py::class_<PhScriptExec>(m, "PhExec");
 
   m.def("list_modules", []() {
     std::vector<std::string> names;

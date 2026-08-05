@@ -64,6 +64,15 @@ public:
   // is no script, or when the class is unknown -- scriptDiagnostic says why.
   bool reloadScript();
 
+  // The script class this object is bound to changed: bound, reloaded with a
+  // different shape, or dropped. Objects whose own shape comes from the class
+  // rebuild it here -- a graph node's ports are declared by the script, and a
+  // reload that renames one has to reach the node.
+  //
+  // Not a script hook: this is the engine telling itself, and no script sees
+  // it. Called by PhScriptHost, which is the one place a binding changes.
+  virtual void onScriptClassChanged();
+
   int64_t getRuntimeId() const;
 
   // The reflected type of this instance. Every reflection-driven path --

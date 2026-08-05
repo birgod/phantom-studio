@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhGraphContainer;
 class PhGraphScene;
 class PhGroupNode;
 
@@ -87,4 +88,14 @@ public:
   // Execution hook (foundation: no-op). Override to evaluate the node.
   virtual void process();
   virtual bool needsGraphTick() const;
+
+  // The ports a bound script class declares become the node's ports. A port
+  // that is already there under the same name and direction is kept, id and
+  // connections included, so a reload that changes one member does not rewire
+  // the graph.
+  void onScriptClassChanged() override;
+
+  // The container this node lives in -- the owning group's, or the graph root's
+  // -- or null while the node belongs to neither. Where its connections are.
+  PhGraphContainer *owningContainer() const;
 };

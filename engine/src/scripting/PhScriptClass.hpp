@@ -30,6 +30,39 @@ struct PH_API PhScriptMethod {
   size_t parameterCount = 0;
 };
 
+// What an exec pin is annotated with, in whichever language: a name and
+// nothing else. An exec pin says *when* to run, not what to run on, so there is
+// no value for it to carry and nothing for this to hold.
+//
+// Not reflected: it is a word in the declaration, not a type anything stores.
+// Each backend puts its own spelling of it in front of the author (Python's
+// PhExec, C#'s Exec) and the engine goes by the name.
+struct PhScriptExec {};
+
+// A connection point a script class declares, for a class extending a node
+// kind that has them. The engine's own nodes add theirs in the constructor;
+// a script says it where it says its members, and the node rebuilds its ports
+// whenever the class is bound or reloaded.
+//
+// Separate from PhScriptProperty because the two answer different questions: a
+// property is the object's own state and is saved with the scene, a port is
+// where a value passes through on its way somewhere else and is not.
+struct PH_API PhScriptPort {
+  std::string name;
+  // Resolved reflected type of the value, as for a property. Null for an exec
+  // port, which carries none.
+  PhTypeInfo *type = nullptr;
+  bool output = false;
+  bool exec = false;
+  // What an unconnected input starts as, and what the member reads before the
+  // first evaluation.
+  PhVariant defaultValue;
+  // The graph's own word for the type ("number", "image", ...). Empty means
+  // "derive it from `type`", which is the normal case: a language backend
+  // knows the declared type, not the graph's vocabulary.
+  std::string dataType;
+};
+
 // An enum a script declares, so a member typed as one gets a dropdown instead
 // of a number to guess at.
 //
@@ -59,8 +92,10 @@ struct PH_API PhScriptClass {
   std::string baseTypeName;
   std::vector<PhScriptProperty> properties;
   std::vector<PhScriptMethod> methods;
+  std::vector<PhScriptPort> ports;
 
   bool isValid() const { return !name.empty() && !baseTypeName.empty(); }
   const PhScriptProperty *findProperty(const std::string &name) const;
+  const PhScriptPort *findPort(const std::string &name) const;
   bool hasMethod(const std::string &name) const;
 };

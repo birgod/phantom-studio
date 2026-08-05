@@ -383,6 +383,24 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
       if (!method.name.empty())
         declared.methods.push_back(std::move(method));
     }
+    // Pins. Unlike a property, one whose type nothing here names still counts:
+    // it connects as "any", and dropping it would lose the wire the graph was
+    // drawn with.
+    for (const auto &member : entry.value("ports", nlohmann::json::array())) {
+      PhScriptPort port;
+      port.name = member.value("name", "");
+      if (port.name.empty())
+        continue;
+      port.output = member.value("output", false);
+      port.exec = member.value("exec", false);
+      port.dataType = member.value("dataType", "");
+      if (!port.exec) {
+        port.type = resolveMemberType(member.value("type", ""));
+        if (port.type)
+          port.defaultValue = defaultValueOf(member["default"], port.type);
+      }
+      declared.ports.push_back(std::move(port));
+    }
 
     _modules[declared.moduleId].push_back(std::move(declared));
     if (defaults != 0)

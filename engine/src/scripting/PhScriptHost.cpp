@@ -184,6 +184,7 @@ bool PhScriptHost::resolveScriptClass() {
 
   _impl->className = result.className;
   _impl->type = result.type;
+  owner->onScriptClassChanged();
   return true;
 }
 
@@ -212,6 +213,7 @@ bool PhScriptHost::attachScript() {
   _impl->instance = std::move(result.instance);
   _impl->className = result.className;
   _impl->type = result.type;
+  owner->onScriptClassChanged();
 
   // The object starts from what the user authored, not from whatever the class
   // body happens to declare: the scene's values are the ones that were saved.
@@ -232,10 +234,13 @@ bool PhScriptHost::attachScript() {
 void PhScriptHost::releaseScriptInstance() { _impl->instance.reset(); }
 
 void PhScriptHost::detachScript() {
+  const bool wasBound = _impl->type != nullptr;
   _impl->instance.reset();
   _impl->type = nullptr;
   _impl->className.clear();
   _impl->diagnostic.clear();
+  if (PhObject *owner = wasBound ? scriptOwner() : nullptr)
+    owner->onScriptClassChanged();
 }
 
 const PhVariant *PhScriptHost::scriptValue(std::string_view name) const {

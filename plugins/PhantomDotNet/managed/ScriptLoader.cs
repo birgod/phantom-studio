@@ -116,6 +116,7 @@ public static class ScriptLoader
                 sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
                 properties = ExportedMembers(type, defaults),
                 methods = Methods(type),
+                ports = Pins(type, defaults),
                 defaults = defaultsHandle,
             });
         }
@@ -377,6 +378,52 @@ public static class ScriptLoader
             });
         }
         return members;
+    }
+
+    // The pins of a class the graph evaluates, in declaration order.
+    //
+    // Fields and properties both, like an export: which one a member is is the
+    // author's business, and a pin behaves the same either way.
+    private static List<object> Pins(Type type, object? defaults)
+    {
+        var pins = new List<object>();
+        foreach (var member in type.GetMembers(BindingFlags.Public |
+                                               BindingFlags.Instance |
+                                               BindingFlags.DeclaredOnly))
+        {
+            var input = member.GetCustomAttribute<InputAttribute>();
+            var output = member.GetCustomAttribute<OutputAttribute>();
+            if (input is null && output is null)
+                continue;
+
+            Type? declared = member switch
+            {
+                FieldInfo field => field.FieldType,
+                PropertyInfo property => property.PropertyType,
+                _ => null,
+            };
+            if (declared is null)
+                continue;
+
+            object? value = member switch
+            {
+                FieldInfo field when defaults is not null => field.GetValue(defaults),
+                PropertyInfo property when defaults is not null && property.CanRead
+                    => property.GetValue(defaults),
+                _ => null,
+            };
+
+            pins.Add(new
+            {
+                name = member.Name,
+                output = output is not null,
+                exec = declared == typeof(Exec),
+                type = TypeName(declared),
+                @default = JsonDefault(value),
+                dataType = (input?.Type ?? output?.Type) ?? "",
+            });
+        }
+        return pins;
     }
 
     // A declared default, as JSON can carry it. An engine value cannot: it is a

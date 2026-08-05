@@ -196,6 +196,8 @@ bool PhObject::reloadScript() {
   return attached;
 }
 
+void PhObject::onScriptClassChanged() {}
+
 PhTypeInfo *PhObject::getTypeInfo() const {
   // A scripted object *is* its script class: the exported members are its
   // properties, and everything reflection-driven -- serialization, the property

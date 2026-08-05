@@ -8,6 +8,11 @@ PhScriptClass::findProperty(const std::string &name) const {
   return it == properties.end() ? nullptr : &*it;
 }
 
+const PhScriptPort *PhScriptClass::findPort(const std::string &name) const {
+  auto it = std::ranges::find(ports, name, &PhScriptPort::name);
+  return it == ports.end() ? nullptr : &*it;
+}
+
 bool PhScriptClass::hasMethod(const std::string &name) const {
   return std::ranges::any_of(
       methods, [&name](const PhScriptMethod &m) { return m.name == name; });
@@ -20,6 +25,15 @@ PH_REGISTRATION {
       .property("name", &PhScriptProperty::name)
       .property("defaultValue", &PhScriptProperty::defaultValue)
       .property("readOnly", &PhScriptProperty::readOnly);
+
+  PhType<PhScriptPort>("ScriptPort")
+      .module("Scripting")
+      .constructor<>()
+      .property("name", &PhScriptPort::name)
+      .property("output", &PhScriptPort::output)
+      .property("exec", &PhScriptPort::exec)
+      .property("defaultValue", &PhScriptPort::defaultValue)
+      .property("dataType", &PhScriptPort::dataType);
 
   PhType<PhScriptMethod>("ScriptMethod")
       .module("Scripting")
