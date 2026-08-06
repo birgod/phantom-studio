@@ -29,10 +29,13 @@ struct PH_API PhScriptAttachResult {
 
 class PH_API PhScriptingServer : public PhSubsystem, public PhObject {
 private:
-  // Say what came of a compile, once per distinct outcome. Called for every
-  // load, which is the only place a script is compiled.
+  // Say what came of a *re*compile: the source changed and was built again, or
+  // it failed. Called for every load, which is the only place a script is
+  // compiled; loading unchanged code says nothing, because that is every
+  // start-up and every panel that asks a script what it declares.
   void reportCompile(const std::string &languageName,
                      const std::string &moduleId, const std::string &described,
+                     const std::string &code,
                      const PhScriptModuleResult &result);
 
   struct Impl;

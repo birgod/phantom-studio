@@ -450,6 +450,40 @@ TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
   EXPECT_NE(type->getProperty("Label"), nullptr);
 }
 
+// What the assembly was built from, recorded beside it. The next launch reads
+// this to tell that the file already on disk is still the answer, instead of
+// spending MSBuild's startup to arrive at it again -- and it is a file list,
+// not just timestamps, because a deleted script has to invalidate the build
+// and its absence changes no timestamp.
+TEST_F(PhantomDotNetTest, ABuildRecordsWhatItWasBuiltFrom) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Recorded.cs";
+  writeScript(file, R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Recorded : PhComponent3d
+{
+    [Export] public double Speed = 1.0;
+}
+)");
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Recorded";
+  source.code = "the file on disk is what compiles";
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  const fs::path manifest =
+      projectRoot / ".phantom" / "csharp" / "bin" / "PhantomScripts.inputs";
+  ASSERT_TRUE(fs::exists(manifest));
+  std::ifstream recorded(manifest);
+  const std::string listed((std::istreambuf_iterator<char>(recorded)),
+                           std::istreambuf_iterator<char>());
+  EXPECT_NE(listed.find("Recorded.cs"), std::string::npos) << listed;
+  EXPECT_NE(listed.find("PhantomScripts.csproj"), std::string::npos) << listed;
+
+  fs::remove(file);
+}
+
 TEST_F(PhantomDotNetTest, LetsOneScriptReferenceAnother) {
   // The point of compiling the whole asset tree as one assembly: a script names
   // a type from another script without anyone maintaining a project file.

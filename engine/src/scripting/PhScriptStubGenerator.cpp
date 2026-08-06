@@ -607,10 +607,11 @@ bool writeStubFile(const std::filesystem::path &path,
   std::filesystem::create_directories(path.parent_path(), ec);
   if (ec)
     return false;
-  PhFile file(PhFilePath::toUtf8(path));
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(contents);
+  // Only when it changed. These are regenerated on every start, and a file
+  // rewritten with the same bytes still reads as changed to everything
+  // downstream -- the C# compiler rebuilds the whole assembly, pyright
+  // rescans, the file watcher fires.
+  return PhFile::writeTextIfChanged(PhFilePath::toUtf8(path), contents);
 }
 
 } // namespace

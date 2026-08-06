@@ -487,6 +487,19 @@ bool PhFile::copy(const std::string &from, const std::string &to,
          !ec;
 }
 
+bool PhFile::writeTextIfChanged(const std::string &path,
+                                const std::string &text) {
+  {
+    PhFile existing(path);
+    if (existing.open(ReadOnly | Text) && existing.readAll() == text)
+      return true;
+  }
+  PhFile file(path);
+  if (!file.open(WriteOnly | Truncate | Text))
+    return false;
+  return file.write(text);
+}
+
 bool PhFile::makeDir(const std::string &path) {
   std::error_code ec;
   return std::filesystem::create_directory(PhFilePath::resolve(path), ec) &&

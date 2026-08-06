@@ -159,10 +159,57 @@ bool PhCSharpProject::writeProjectFile() {
   project += "  </ItemGroup>\n";
   project += "</Project>\n";
 
-  PhFile file(_projectFile);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+  // Only when it changed: the .csproj is an input to the build, so rewriting
+  // it identically is enough to make MSBuild recompile everything.
+  return PhFile::writeTextIfChanged(_projectFile, project);
+}
+
+std::string PhCSharpProject::manifestPath() const {
+  return (fs::path(_buildRoot) / "bin" / "PhantomScripts.inputs").string();
+}
+
+std::vector<std::string> PhCSharpProject::buildInputs() const {
+  std::vector<std::string> inputs{_projectFile};
+  const fs::path roots[] = {fs::path(_projectRoot) / "assets",
+                            fs::path(_buildRoot) / "src",
+                            fs::path(_buildRoot) / "api"};
+  for (const fs::path &root : roots) {
+    std::error_code ec;
+    for (const auto &entry : fs::recursive_directory_iterator(root, ec)) {
+      std::error_code fileEc;
+      if (entry.is_regular_file(fileEc) && entry.path().extension() == ".cs")
+        inputs.push_back(entry.path().generic_string());
+    }
+  }
+  std::ranges::sort(inputs);
+  return inputs;
+}
+
+bool PhCSharpProject::isUpToDate() const {
+  std::error_code ec;
+  if (!fs::exists(_assemblyPath, ec))
     return false;
-  return file.write(project);
+  const auto built = fs::last_write_time(_assemblyPath, ec);
+  if (ec)
+    return false;
+
+  // The same files as last time. Timestamps alone cannot say a file was
+  // deleted, and a class whose script is gone must not survive in the
+  // assembly.
+  std::string manifest;
+  for (const std::string &input : buildInputs())
+    manifest += input + "\n";
+  PhFile recorded(manifestPath());
+  if (!recorded.open(PhFile::ReadOnly | PhFile::Text) ||
+      recorded.readAll() != manifest)
+    return false;
+
+  for (const std::string &input : buildInputs()) {
+    const auto changed = fs::last_write_time(input, ec);
+    if (ec || changed > built)
+      return false;
+  }
+  return true;
 }
 
 PhCSharpProject::BuildResult PhCSharpProject::build() {
@@ -235,5 +282,12 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   result.success = true;
   result.assemblyPath = _assemblyPath;
   result.diagnostic.clear();
+
+  // What this assembly was built from, so the next launch can tell that it
+  // still is the answer.
+  std::string manifest;
+  for (const std::string &input : buildInputs())
+    manifest += input + "\n";
+  PhFile::writeTextIfChanged(manifestPath(), manifest);
   return result;
 }

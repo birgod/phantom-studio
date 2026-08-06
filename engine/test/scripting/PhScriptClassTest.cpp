@@ -302,14 +302,16 @@ TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
   std::filesystem::remove_all(root);
 }
 
-// What came of a compile, in the log. Failure was already said; success was
-// not, so a script that had been fixed reported its recovery by going quiet --
-// which reads exactly like nothing having happened.
-TEST_F(PhScriptClassTest, ACompileSaysWhatCameOfItOncePerOutcome) {
+// What came of a *re*compile, in the log.
+//
+// Loading is not news: every start-up loads every script, and the asset browser
+// loads one again whenever a folder is expanded. What the author wants to hear
+// is that the file they just edited was built again, and how it went.
+TEST_F(PhScriptClassTest, OnlyARecompileIsWorthALine) {
   auto sink = installSink();
   // Its own module: what has already been said is remembered per module, and
   // another test in this binary has compiled the fixture's one.
-  const auto sourceOfOwn = [](const char *code) {
+  const auto sourceOfOwn = [](const std::string &code) {
     PhScriptModuleSource source;
     source.id = "test/compile-report";
     source.code = code;
@@ -317,23 +319,34 @@ TEST_F(PhScriptClassTest, ACompileSaysWhatCameOfItOncePerOutcome) {
   };
 
   ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
-  EXPECT_TRUE(sink->mentions({"Compiled", "Spinner"}))
-      << "a compile that worked said nothing";
+  EXPECT_FALSE(sink->mentions({"Recompiled"}))
+      << "loading a script for the first time is not news";
 
-  // The asset browser asks for a script's classes every time a folder is
-  // expanded. Saying the same thing every call would bury the log.
   sink->lines.clear();
   ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
-  EXPECT_FALSE(sink->mentions({"Compiled"})) << "the same outcome repeated";
+  EXPECT_FALSE(sink->mentions({"Recompiled"})) << "nothing was rebuilt";
 
+  // The author edited it.
+  sink->lines.clear();
+  ASSERT_TRUE(server
+                  ->loadModule("fake", sourceOfOwn(std::string(kSpinner) +
+                                                   "prop turn 1\n"))
+                  .success);
+  EXPECT_TRUE(sink->mentions({"Recompiled", "Spinner"}));
+
+  // A failure is news whenever it happens.
   sink->lines.clear();
   EXPECT_FALSE(server->loadModule("fake", sourceOfOwn("error\n")).success);
   EXPECT_TRUE(sink->mentions({"does not compile", "deliberate failure"}));
 
-  // And the way back: fixing it is news too.
+  // And so is the way back -- however it came about. A script can be put right
+  // by an edit to another file, so this does not wait for its own text to
+  // change.
   sink->lines.clear();
+  ASSERT_TRUE(server->loadModule("fake", sourceOfOwn("error\n")).success ==
+              false);
   ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
-  EXPECT_TRUE(sink->mentions({"Compiled", "Spinner"}));
+  EXPECT_TRUE(sink->mentions({"Recompiled", "Spinner"}));
 
   server->unloadModule("fake", "test/compile-report");
 }

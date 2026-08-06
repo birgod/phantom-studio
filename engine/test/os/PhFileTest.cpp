@@ -1,9 +1,11 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -108,6 +110,30 @@ TEST(PhFileTest, NormalizesTextLineEndings) {
   ASSERT_TRUE(file.open("cache://lines.txt", PhFile::ReadOnly | PhFile::Text))
       << file.errorString();
   EXPECT_EQ(file.readAll(), "a\nb\nc\n");
+}
+
+// A generated file rewritten with the same bytes still counts as changed to
+// everything watching it: MSBuild rebuilds the whole assembly, a language
+// server rescans, a file watcher fires. The engine regenerates the script API
+// and the .csproj on every start, so this is the difference between a launch
+// that compiles and one that does not.
+TEST(PhFileTest, WritingTheSameTextLeavesTheFileAlone) {
+  const auto root = tempRoot("phantom-file-unchanged-test");
+  const auto file = root / "generated.txt";
+
+  EXPECT_TRUE(PhFile::writeTextIfChanged(file.string(), "one"));
+  ASSERT_TRUE(fs::exists(file));
+  const auto written = fs::last_write_time(file);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  EXPECT_TRUE(PhFile::writeTextIfChanged(file.string(), "one"));
+  EXPECT_EQ(fs::last_write_time(file), written) << "the file was touched";
+
+  EXPECT_TRUE(PhFile::writeTextIfChanged(file.string(), "two"));
+  EXPECT_NE(fs::last_write_time(file), written);
+  PhFile read(file.string());
+  ASSERT_TRUE(read.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(read.readAll(), "two");
 }
 
 #if defined(__linux__)

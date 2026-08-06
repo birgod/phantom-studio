@@ -38,6 +38,15 @@ public:
   // debounce rather than build per edit.
   BuildResult build();
 
+  // Whether the assembly on disk is already the answer: it exists, it was
+  // built from exactly these files, and none of them has changed since.
+  //
+  // MSBuild works this out too, but only after paying for its own startup --
+  // and that cost lands on every launch of the editor, where nothing has
+  // changed at all. The file list is compared, not just the timestamps, so a
+  // script that was deleted is not still in the assembly.
+  bool isUpToDate() const;
+
   const std::string &assemblyPath() const { return _assemblyPath; }
 
 private:
@@ -50,4 +59,12 @@ private:
   std::string _buildRoot;
   std::string _projectFile;
   std::string _assemblyPath;
+
+  // What the assembly was built from, beside it. Written on a successful
+  // build and read by isUpToDate().
+  std::string manifestPath() const;
+  // Every file the .csproj compiles, plus the .csproj, sorted. Reading the
+  // globs the project file declares rather than a second list of what they
+  // ought to match.
+  std::vector<std::string> buildInputs() const;
 };

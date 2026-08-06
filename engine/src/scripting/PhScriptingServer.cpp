@@ -121,10 +121,14 @@ struct PhScriptingServer::Impl {
   // The last complaint per module, so scriptDiagnostic() can answer "why was
   // that list empty" for any script.
   std::unordered_map<std::string, std::string> lastDiagnostics;
-  // What was last said about a compile, so the same outcome is not repeated on
-  // every expand of the asset browser: keyed per module for an interpreter,
+  // What was last said about a compile, so the same complaint is not repeated
+  // on every expand of the asset browser: keyed per module for an interpreter,
   // per language for a compiler (which builds the whole project at once).
   std::unordered_map<std::string, std::string> lastReportedOutcome;
+  // The source each module was last loaded from. What tells a recompile -- the
+  // author changed the file and it was built again -- from a load, which is
+  // every start-up and every time a panel asks a script what it declares.
+  std::unordered_map<std::string, size_t> lastSourceHash;
   size_t reloadedModuleCount = 0;
   bool initialized = false;
 
@@ -371,7 +375,8 @@ PhScriptingServer::loadModule(const std::string &languageName,
   };
 
   PhScriptModuleResult result = scriptDomain->loadModule(source);
-  reportCompile(languageName, source.id, describeModule(source.id), result);
+  reportCompile(languageName, source.id, describeModule(source.id), source.code,
+                result);
   if (!result.success) {
     remember(source.id);
     return result;
@@ -456,18 +461,17 @@ PhScriptingServer::loadModule(const std::string &languageName,
 void PhScriptingServer::reportCompile(const std::string &languageName,
                                       const std::string &moduleId,
                                       const std::string &described,
+                                      const std::string &code,
                                       const PhScriptModuleResult &result) {
-  // What came of the compile, in one line to compare against the last one. The
-  // asset browser asks for a script's classes every time a folder is expanded,
-  // so saying this every call would bury the log; saying it when the answer
-  // *changes* is the news.
-  std::string outcome;
-  if (!result.success) {
-    outcome = "!" + result.diagnostic;
-  } else {
-    for (const PhScriptClass &declared : result.classes)
-      outcome += (outcome.empty() ? "" : ", ") + declared.name;
-  }
+  // Loading is not news. Every start-up loads every script, and the asset
+  // browser loads one again whenever a folder is expanded -- saying so would
+  // bury the log in lines nobody asked for. What the author wants to hear is
+  // that the file they just edited was built again, and how it went.
+  const size_t hash = std::hash<std::string>{}(code);
+  const auto [source, firstLoad] =
+      _impl->lastSourceHash.try_emplace(moduleId, hash);
+  const bool recompiled = !firstLoad && source->second != hash;
+  source->second = hash;
 
   // A language that builds compiles the whole project at once, so its failure
   // belongs to the project and not to whichever script happened to ask --
@@ -480,11 +484,13 @@ void PhScriptingServer::reportCompile(const std::string &languageName,
   // looking like nothing had changed.
   const std::string key = projectWide ? "language:" + languageName : moduleId;
   std::string &previous = _impl->lastReportedOutcome[key];
-  if (previous == outcome)
-    return;
-  previous = outcome;
+  const bool wasBroken = !previous.empty() && previous.front() == '!';
 
   if (!result.success) {
+    const std::string outcome = "!" + result.diagnostic;
+    if (previous == outcome)
+      return; // the same complaint, already made
+    previous = outcome;
     if (projectWide)
       PH_LOG_ERROR("The project's {} scripts do not compile:\n{}", languageName,
                    result.diagnostic);
@@ -492,12 +498,23 @@ void PhScriptingServer::reportCompile(const std::string &languageName,
       PH_LOG_ERROR("{} does not compile:\n{}", described, result.diagnostic);
     return;
   }
-  // Success is worth a line of its own: a fixed script otherwise reports its
-  // recovery by going quiet, which reads the same as nothing having happened.
-  if (outcome.empty())
-    PH_LOG_INFO("Compiled {}: no classes", described);
+
+  std::string classes;
+  for (const PhScriptClass &declared : result.classes)
+    classes += (classes.empty() ? "" : ", ") + declared.name;
+  previous = classes;
+
+  // Nothing was rebuilt, so there is nothing to report -- unless it was broken
+  // until now, which is worth saying however it came to be fixed: a script can
+  // be put right by an edit to another file, and reporting its recovery by
+  // going quiet reads exactly like nothing having happened.
+  if (!recompiled && !wasBroken)
+    return;
+
+  if (classes.empty())
+    PH_LOG_INFO("Recompiled {}: no classes", described);
   else
-    PH_LOG_INFO("Compiled {}: {}", described, outcome);
+    PH_LOG_INFO("Recompiled {}: {}", described, classes);
 }
 
 bool PhScriptingServer::unloadModule(const std::string &languageName,

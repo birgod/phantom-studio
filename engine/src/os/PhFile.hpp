@@ -67,6 +67,15 @@ public:
   static bool rename(const std::string &from, const std::string &to);
   static bool copy(const std::string &from, const std::string &to,
                    bool overwrite = true);
+  // Write `text`, unless the file already says exactly that.
+  //
+  // A generated file that is rewritten identically still counts as changed to
+  // everything watching it: a compiler rebuilds, a language server rescans, a
+  // file watcher fires. True when the file ends up with the contents, whether
+  // or not anything was written.
+  static bool writeTextIfChanged(const std::string &path,
+                                 const std::string &text);
+
   static bool makeDir(const std::string &path);
   static bool makePath(const std::string &path);
   static std::string resolvePath(const std::string &path);

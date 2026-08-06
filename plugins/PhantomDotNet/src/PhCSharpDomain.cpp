@@ -174,6 +174,18 @@ bool PhCSharpDomain::prepareBuild(bool wait) {
                     PhScriptStubGenerator::csharpApiPath(_projectRoot));
     }
 
+    // Nothing to compile: the assembly on disk was built from exactly these
+    // files and none of them has changed. Building anyway spends MSBuild's own
+    // startup, on every launch of the editor, to arrive at the file that is
+    // already there.
+    if (_project.isUpToDate()) {
+      _dirty = false;
+      std::string diagnostic;
+      if (!describe(_project.assemblyPath(), diagnostic))
+        _lastDiagnostic = diagnostic;
+      return true;
+    }
+
     // Cleared before the compiler starts, not after: an edit arriving mid-build
     // must leave it set so the next call builds again rather than trusting an
     // assembly that predates the edit.
