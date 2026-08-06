@@ -1,5 +1,6 @@
 #include "PhReflection.hpp"
 #include <PhScriptingLanguage.hpp>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -12,6 +13,37 @@ std::string PhScriptingLanguage::getDisplayName() { return getName(); }
 std::string PhScriptingLanguage::getSourceTemplate(const std::string &,
                                                    const std::string &) {
   return {};
+}
+
+std::string PhScriptingLanguage::renameClass(const std::string &code,
+                                             const std::string &from,
+                                             const std::string &to) {
+  if (from.empty() || from == to)
+    return code;
+
+  // Whole words only: `Spinner` in `SpinnerBase` is another name, and a
+  // substring replace would quietly break it.
+  const auto part = [](unsigned char ch) {
+    return std::isalnum(ch) != 0 || ch == '_';
+  };
+
+  std::string out;
+  out.reserve(code.size());
+  for (size_t at = 0; at < code.size();) {
+    const size_t found = code.find(from, at);
+    if (found == std::string::npos) {
+      out.append(code, at, std::string::npos);
+      break;
+    }
+    const size_t end = found + from.size();
+    const bool bounded =
+        (found == 0 || !part(static_cast<unsigned char>(code[found - 1]))) &&
+        (end == code.size() || !part(static_cast<unsigned char>(code[end])));
+    out.append(code, at, found - at);
+    out.append(bounded ? to : from);
+    at = end;
+  }
+  return out;
 }
 
 PhScriptLanguageCaps PhScriptingLanguage::caps() const {

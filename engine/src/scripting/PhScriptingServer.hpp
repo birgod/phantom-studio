@@ -107,6 +107,47 @@ public:
   // Why that list was empty, if it was. Empty when the script is fine.
   std::string scriptDiagnostic(const std::shared_ptr<PhScriptResource> &script);
 
+  // The class that follows the asset when it is renamed, or empty when none
+  // does.
+  //
+  // A file declaring one class: that one, whatever either is currently called.
+  // Requiring the names to match instead would opt a file out for good the
+  // moment they drifted apart -- which is exactly the file someone renames to
+  // put right.
+  //
+  // A file declaring several: only the one wearing the asset's name. The others
+  // are their own thing and nothing here can guess which was meant.
+  std::string
+  classFollowingAsset(const std::shared_ptr<PhScriptResource> &script,
+                      const std::string &assetBaseName);
+
+  // Rename that class to `newClassName`: rewrite the declaration in the file,
+  // re-register the type, and re-point the objects that were running it, which
+  // keeps a scene that is open from losing its scripts.
+  //
+  // Returns why it could not, or empty on success. Refuses a name another type
+  // holds -- the same answer PhScriptType::nameConflict gives, asked before
+  // anything is written.
+  //
+  // The scene, prefab and graph files that name the old class are rewritten
+  // too, so a project keeps working rather than only the scene that happened
+  // to be open (see renameClassInProjectFiles).
+  std::string renameScriptClass(const std::shared_ptr<PhScriptResource> &script,
+                                const std::string &oldClassName,
+                                const std::string &newClassName);
+
+  // Every project file that names `oldClassName` as a type, renamed. Returns
+  // how many files changed.
+  //
+  // Not a text search for the word: the name is replaced only where a file
+  // *says* it is a type -- the `__type` an object is restored through and the
+  // `className` its script slot holds. A blind replace would also rename the
+  // objects called after their script, every string that mentions it and every
+  // comment. Keyed like this it cannot hit anything else, because a class name
+  // is unique across the whole registry -- which is what nameConflict is for.
+  size_t renameClassInProjectFiles(const std::string &oldClassName,
+                                   const std::string &newClassName);
+
   // What a registered language can do. Default-constructed when it is not
   // registered, which reads as "nothing", and that is the safe answer.
   PhScriptLanguageCaps languageCaps(const std::string &languageName) const;

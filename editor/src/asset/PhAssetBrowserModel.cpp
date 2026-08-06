@@ -14,6 +14,7 @@
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptClass.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
@@ -1162,6 +1163,34 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
                         trimmed.toStdString(), oldPath.toStdString()));
   const QString newPath = QFileInfo(oldPath).dir().filePath(base + ".asset");
 
+  // A script's class is named after its asset, so renaming one renames the
+  // other -- and a class name is a namespace shared with the engine's own
+  // types, so the new one has to be free. Asked before the file moves: a
+  // rename that half happened is worse than one that did not.
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  std::shared_ptr<PhScriptResource> script;
+  std::string oldClass;
+  if (!isDirectory && scripting &&
+      PhTypeChain::derivesFrom(n.typeName.toStdString(), "ScriptResource")) {
+    script = std::dynamic_pointer_cast<PhScriptResource>(
+        _as->openAsset(oldPath.toStdString()));
+    oldClass = scripting->classFollowingAsset(script, n.name.toStdString());
+  }
+  const std::string newClass =
+      oldClass.empty() ? std::string()
+                       : PhScriptNaming::classIdentifier(base.toStdString());
+  if (!oldClass.empty() && newClass != oldClass) {
+    if (const std::string conflict =
+            PhScriptType::nameConflict(newClass, "asset:" + script->getId());
+        !conflict.empty()) {
+      PhEditor::getInstance().warn(tr("Rename Script"),
+                                   tr("%1.\n\nPick another name.")
+                                       .arg(QString::fromStdString(conflict)));
+      refresh();
+      return false;
+    }
+  }
+
   const bool ok =
       isDirectory ? _as->renameFolder(oldPath.toStdString(), base.toStdString())
                   : _as->renameAsset(oldPath.toStdString(), base.toStdString());
@@ -1170,6 +1199,18 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
     refresh();
     return false;
   }
+
+  // The file moved; now the class inside it follows. Anything running the old
+  // class is re-pointed rather than left missing, so an open scene keeps its
+  // scripts.
+  if (!oldClass.empty() && newClass != oldClass)
+    if (const std::string failed =
+            scripting->renameScriptClass(script, oldClass, newClass);
+        !failed.empty())
+      PhEditor::getInstance().warn(
+          tr("Rename Script"),
+          tr("The asset was renamed, but its class was not.\n\n%1")
+              .arg(QString::fromStdString(failed)));
 
   refresh();
   if (!isDirectory)

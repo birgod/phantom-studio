@@ -4,6 +4,7 @@
 #include <PhComponent3d.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhFileWatcher.hpp>
 #include <PhNode3d.hpp>
@@ -135,6 +136,206 @@ TEST_F(PhScriptClassTest, ANameAlreadyTakenIsRefusedBeforeItIsUsed) {
 
   // The module that declared it can: that is a reload, not a collision.
   EXPECT_TRUE(PhScriptType::nameConflict("Spinner", moduleId).empty());
+}
+
+// A script's class is named after its asset, so renaming the asset renames the
+// class -- in the file, in the registry, and on the objects that were running
+// it. Leaving the class behind made the rename look like it had worked until
+// something asked what the object was.
+TEST_F(PhScriptClassTest,
+       RenamingAScriptRenamesItsClassAndKeepsObjectsRunning) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+
+  const auto path =
+      std::filesystem::temp_directory_path() / "phantom-rename-class.fake";
+  auto script = resources->create<PhScriptResource>("rename-class");
+  ASSERT_TRUE(script);
+  script->setLanguage("fake");
+  script->setSourcePath(PhFilePath::toUtf8(path));
+  script->setText(kSpinner);
+  ASSERT_TRUE(script->saveSource());
+
+  // The file declares one class, so it is the asset's -- including when the
+  // two names have already drifted apart, which is the file someone renames to
+  // put right.
+  EXPECT_EQ(server->classFollowingAsset(script, "Spinner"), "Spinner");
+  EXPECT_EQ(server->classFollowingAsset(script, "Something Else"), "Spinner");
+
+  PhComponent3d component;
+  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
+  component.ensureScriptHost().setScriptAsset(
+      PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(component.reloadScript())
+      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(component.ensureScriptHost().attachScript());
+  EXPECT_EQ(component.getTypeName(), "Spinner");
+  // What the object had made of itself while running.
+  component.ensureScriptHost().scriptInstance()->set("speed", PhVariant(42.0));
+
+  // A name the engine already holds is refused, and the file is left alone --
+  // a rename that half happened is worse than one that did not.
+  EXPECT_FALSE(
+      server->renameScriptClass(script, "Spinner", "Vector3f").empty());
+  EXPECT_NE(script->text().find("class Spinner"), std::string::npos);
+  EXPECT_EQ(component.getTypeName(), "Spinner");
+
+  EXPECT_EQ(server->renameScriptClass(script, "Spinner", "Twirler"), "");
+  EXPECT_NE(script->text().find("class Twirler"), std::string::npos);
+  EXPECT_NE(PhTypeRegistry::getTypeByName("Twirler"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+
+  // The object was re-pointed rather than left holding a name nothing answers
+  // to, which is what an open scene full of scripts depends on.
+  EXPECT_EQ(component.getTypeName(), "Twirler");
+  EXPECT_FALSE(component.ensureScriptHost().scriptMissing());
+  ASSERT_NE(component.ensureScriptHost().scriptInstance(), nullptr);
+  // Still running, and still itself: the class was recompiled, the object was
+  // not, so its state comes across the way a hot reload carries it.
+  EXPECT_DOUBLE_EQ(
+      component.ensureScriptHost().scriptInstance()->get("speed").toDouble(),
+      42.0);
+
+  PhScriptType::undefine("Twirler");
+  resources->destroy("rename-class");
+  std::filesystem::remove(path);
+}
+
+// The scenes nobody has open hold the class by name, and a rename has to reach
+// them or the project half-works. What it must *not* do is replace the word
+// wherever it appears: an object is named after its script, and a blind pass
+// would rename that, every string mentioning it and every comment.
+TEST_F(PhScriptClassTest,
+       ARenameReachesClosedScenesWithoutRewritingEverything) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomRenameSceneTest";
+  const auto assetsDir = root / "assets";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetsDir);
+  PhFilePath::setAssetsRoot(assetsDir);
+
+  const auto scenePath = assetsDir / "Level.asset";
+  ASSERT_TRUE(assets->createAsset("Scene3d", PhFilePath::toUtf8(scenePath)));
+
+  // A scene as the archive writes one: the class is a type, and the same word
+  // is also the object's name and part of a sentence.
+  const auto dataPath = assetsDir / "Level.scene";
+  const std::string before = R"(name = "Spinner Platform"
+label = "Spinner is the fast one"
+__type = "Spinner"
+
+[script]
+className = "Spinner"
+)";
+  {
+    PhFile file(PhFilePath::toUtf8(dataPath));
+    ASSERT_TRUE(file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text));
+    ASSERT_TRUE(file.write(before));
+  }
+
+  EXPECT_EQ(server->renameClassInProjectFiles("Spinner", "Twirler"), 1u);
+
+  PhFile written(PhFilePath::toUtf8(dataPath));
+  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
+  const std::string after = written.readAll();
+  EXPECT_NE(after.find("__type = \"Twirler\""), std::string::npos) << after;
+  EXPECT_NE(after.find("className = \"Twirler\""), std::string::npos) << after;
+  // Untouched: a name is a name, and a sentence is a sentence.
+  EXPECT_NE(after.find("name = \"Spinner Platform\""), std::string::npos)
+      << after;
+  EXPECT_NE(after.find("label = \"Spinner is the fast one\""),
+            std::string::npos)
+      << after;
+
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
+// The asset browser's own sequence: find the class named after the asset, move
+// the files, then rename the class. Written down because the editor cannot be
+// clicked from here and every step of it depends on the one before.
+TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomBrowserRenameTest";
+  const auto assetsDir = root / "assets";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetsDir);
+  PhFilePath::setAssetsRoot(assetsDir);
+
+  const auto assetPath = assetsDir / "Spinner.asset";
+  ASSERT_TRUE(assets->createAsset("ScriptResource",
+                                  PhFilePath::toUtf8(assetPath), ".fake"));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(script);
+  script->setText(kSpinner);
+  ASSERT_TRUE(script->saveSource());
+
+  // What the browser asks before it touches anything. The asset is called
+  // Spinner here; a file whose class drifted from its asset name is the case
+  // that used to opt itself out for good.
+  const std::string oldClass = server->classFollowingAsset(script, "Spinner");
+  ASSERT_EQ(oldClass, "Spinner");
+
+  ASSERT_TRUE(assets->renameAsset(PhFilePath::toUtf8(assetPath), "Twirler"));
+  EXPECT_EQ(server->renameScriptClass(script, oldClass, "Twirler"), "");
+
+  // The file the rename moved is the one that now declares the new class.
+  const auto renamedPath = assetsDir / "Twirler.fake";
+  ASSERT_TRUE(PhFile::exists(PhFilePath::toUtf8(renamedPath)));
+  PhFile written(PhFilePath::toUtf8(renamedPath));
+  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_NE(written.readAll().find("class Twirler"), std::string::npos);
+  EXPECT_NE(PhTypeRegistry::getTypeByName("Twirler"), nullptr);
+
+  PhScriptType::undefine("Twirler");
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
+// Whole words: `Spinner` inside `SpinnerBase` is a different name.
+TEST_F(PhScriptClassTest, ARenameTouchesTheNameAndNotWordsContainingIt) {
+  const std::string code = "class Spinner : Component3d\n"
+                           "prop SpinnerSpeed 1\n"
+                           "objprop mine Spinner\n";
+  EXPECT_EQ(language->renameClass(code, "Spinner", "Twirler"),
+            "class Twirler : Component3d\n"
+            "prop SpinnerSpeed 1\n"
+            "objprop mine Twirler\n");
+}
+
+// The declaration itself, in the two languages that ship. Nothing about it is
+// special to the default rename -- which is the point: the line a person would
+// otherwise fix by hand is a whole-word occurrence like any other.
+TEST_F(PhScriptClassTest, ARenameRewritesTheDeclarationItself) {
+  EXPECT_EQ(language->renameClass("public class NewScript : PhGraphNode\n"
+                                  "{\n"
+                                  "    [Input] public double Value = 0.0;\n"
+                                  "}\n",
+                                  "NewScript", "Adder"),
+            "public class Adder : PhGraphNode\n"
+            "{\n"
+            "    [Input] public double Value = 0.0;\n"
+            "}\n");
+
+  EXPECT_EQ(language->renameClass("class NewScript(PhGraphNode):\n"
+                                  "    value: float = input_port(0.0)\n",
+                                  "NewScript", "Adder"),
+            "class Adder(PhGraphNode):\n"
+            "    value: float = input_port(0.0)\n");
+
+  // And the base class keeps its name, whatever the class is called.
+  EXPECT_EQ(language->renameClass("class PhGraphNodeUser(PhGraphNode):\n",
+                                  "PhGraphNodeUser", "Adder"),
+            "class Adder(PhGraphNode):\n");
 }
 
 TEST_F(PhScriptClassTest, ScriptsMayOnlyExtendHostedBases) {

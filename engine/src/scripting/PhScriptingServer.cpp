@@ -9,12 +9,14 @@
 #include "PhScriptDomain.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptInstance.hpp"
+#include "PhScriptNaming.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptType.hpp"
 #include "PhScriptingLanguage.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <set>
@@ -576,6 +578,221 @@ std::string PhScriptingServer::scriptDiagnostic(
     return {};
   auto it = _impl->lastDiagnostics.find("asset:" + script->getId());
   return it == _impl->lastDiagnostics.end() ? std::string{} : it->second;
+}
+
+std::string PhScriptingServer::classFollowingAsset(
+    const std::shared_ptr<PhScriptResource> &script,
+    const std::string &assetBaseName) {
+  if (!script)
+    return {};
+  const std::vector<PhScriptClass> classes = classesOfScript(script);
+  if (classes.empty())
+    return {};
+  // One class is the asset's own, whatever the two happen to be called now.
+  if (classes.size() == 1)
+    return classes.front().name;
+
+  const std::string wanted = PhScriptNaming::classIdentifier(assetBaseName);
+  for (const PhScriptClass &declared : classes)
+    if (declared.name == wanted)
+      return declared.name;
+  return {};
+}
+
+namespace {
+
+// `text` with the class named `from` named `to`, but only where the file says
+// the word is a type: `__type = "Spinner"` (or `"__type": "Spinner"`) and the
+// `className` a script slot holds. Everything else it appears in -- an object
+// named after its script, a label, a comment -- means something else.
+//
+// Reads either format because the archive writes TOML for scenes and JSON for
+// graphs, and the two differ only in how a key is quoted and separated.
+std::string phRenameTypeReferences(const std::string &text,
+                                   const std::string &from,
+                                   const std::string &to) {
+  const std::string quoted = "\"" + from + "\"";
+  const auto isKeyChar = [](unsigned char ch) {
+    return std::isalnum(ch) != 0 || ch == '_';
+  };
+
+  std::string out;
+  out.reserve(text.size());
+  size_t at = 0;
+  while (true) {
+    const size_t found = text.find(quoted, at);
+    if (found == std::string::npos) {
+      out.append(text, at, std::string::npos);
+      return out;
+    }
+
+    // Back over the separator to the key that introduced this value.
+    size_t cursor = found;
+    while (cursor > 0 &&
+           std::isspace(static_cast<unsigned char>(text[cursor - 1])))
+      --cursor;
+    const bool assigned =
+        cursor > 0 && (text[cursor - 1] == '=' || text[cursor - 1] == ':');
+    if (assigned) {
+      --cursor;
+      while (cursor > 0 &&
+             std::isspace(static_cast<unsigned char>(text[cursor - 1])))
+        --cursor;
+      if (cursor > 0 && text[cursor - 1] == '"')
+        --cursor; // a JSON key is quoted
+    }
+    const size_t keyEnd = cursor;
+    while (cursor > 0 &&
+           isKeyChar(static_cast<unsigned char>(text[cursor - 1])))
+      --cursor;
+    const std::string key = text.substr(cursor, keyEnd - cursor);
+
+    out.append(text, at, found - at);
+    out.append(assigned && (key == "__type" || key == "className")
+                   ? "\"" + to + "\""
+                   : quoted);
+    at = found + quoted.size();
+  }
+}
+
+// The files a project keeps objects in. A script class can only be named as a
+// type in one of these.
+bool phHoldsObjects(const std::string &path) {
+  for (const char *extension : {".scene", ".prefab", ".graph"})
+    if (path.size() > std::strlen(extension) &&
+        path.compare(path.size() - std::strlen(extension),
+                     std::strlen(extension), extension) == 0)
+      return true;
+  return false;
+}
+
+} // namespace
+
+size_t
+PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
+                                             const std::string &newClassName) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets || oldClassName.empty() || newClassName.empty() ||
+      oldClassName == newClassName)
+    return 0;
+
+  size_t changed = 0;
+  for (const PhAsset *asset : assets->allAssets()) {
+    if (!asset)
+      continue;
+    const std::string path = PhAssetServer::resolveSource(*asset);
+    if (path.empty() || !phHoldsObjects(path) || !PhFile::exists(path))
+      continue;
+
+    PhFile file(path);
+    if (!file.open(PhFile::ReadOnly | PhFile::Text))
+      continue;
+    const std::string text = file.readAll();
+    file.close();
+
+    const std::string renamed =
+        phRenameTypeReferences(text, oldClassName, newClassName);
+    if (renamed == text)
+      continue;
+
+    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) ||
+        !file.write(renamed)) {
+      PH_LOG_WARN("Renaming {} to {}: {} could not be rewritten", oldClassName,
+                  newClassName, path);
+      continue;
+    }
+    file.close();
+    ++changed;
+  }
+  return changed;
+}
+
+std::string PhScriptingServer::renameScriptClass(
+    const std::shared_ptr<PhScriptResource> &script,
+    const std::string &oldClassName, const std::string &newClassName) {
+  if (!script || oldClassName.empty() || newClassName.empty())
+    return "No class to rename";
+  if (oldClassName == newClassName)
+    return {};
+
+  const std::string moduleId = "asset:" + script->getId();
+  if (const std::string conflict =
+          PhScriptType::nameConflict(newClassName, moduleId);
+      !conflict.empty())
+    return conflict;
+
+  const auto backend = _impl->languageBackends.find(script->language());
+  auto language = backend == _impl->languageBackends.end()
+                      ? nullptr
+                      : backend->second.lock();
+  if (!language)
+    return "No backend for '" + script->language() + "'";
+
+  const std::string renamed =
+      language->renameClass(script->text(), oldClassName, newClassName);
+  if (renamed == script->text())
+    return "'" + oldClassName + "' was not found in the file";
+  script->setText(renamed);
+  if (!script->saveSource())
+    return "The file could not be written";
+
+  // The objects running it, taken before the reload: undefining the old class
+  // is what leaves them holding nothing, and afterwards there is no name left
+  // to find them by. Their state comes along for the same reason a hot reload
+  // carries it -- the class was recompiled, the object was not.
+  struct Bound {
+    PhScriptHost *host = nullptr;
+    bool wasLive = false;
+    std::vector<PhScriptInstance::StateEntry> state;
+  };
+  std::vector<Bound> running;
+  for (PhScriptHost *host : PhScriptHost::liveHosts()) {
+    if (!host || host->scriptClassName() != oldClassName)
+      continue;
+    Bound bound{host, false, {}};
+    if (PhScriptInstance *instance = host->scriptInstance()) {
+      bound.wasLive = true;
+      bound.state = instance->captureState();
+    }
+    running.push_back(std::move(bound));
+  }
+
+  PhScriptModuleSource source;
+  source.id = moduleId;
+  source.code = renamed;
+  source.path = script->sourcePath();
+  const PhScriptModuleResult result = loadModule(script->language(), source);
+  if (!result.success)
+    return result.diagnostic;
+
+  // Pointed at the new name rather than left missing: the class did not go
+  // away, it is called something else, and an object that says otherwise turns
+  // an open scene into a screenful of broken scripts.
+  for (Bound &bound : running) {
+    PhScriptSource pointed = bound.host->scriptSource();
+    pointed.className = newClassName;
+    bound.host->setScriptSource(std::move(pointed));
+    // Running before, running after: an object that was executing must not be
+    // quietly stopped by a rename. One that was only bound stays only bound --
+    // a rename is not what starts a script.
+    if (!bound.wasLive) {
+      bound.host->resolveScriptClass();
+      continue;
+    }
+    if (!bound.host->attachScript())
+      continue;
+    if (PhScriptInstance *instance = bound.host->scriptInstance();
+        instance && !bound.state.empty())
+      instance->restoreState(bound.state);
+  }
+
+  // And the scenes nobody has open, which hold the name and nothing else.
+  if (const size_t files =
+          renameClassInProjectFiles(oldClassName, newClassName);
+      files > 0)
+    PH_LOG_INFO("Renamed script class {} to {} in {} project file(s)",
+                oldClassName, newClassName, files);
+  return {};
 }
 
 void PhScriptingServer::watchScriptFile(const std::string &path) {

@@ -47,6 +47,17 @@ public:
   virtual std::string getSourceTemplate(const std::string &className,
                                         const std::string &baseTypeName);
 
+  // The same source with the class called `from` now called `to`, for a script
+  // asset whose name changed and whose class follows it.
+  //
+  // The default renames every whole-word occurrence, which is the declaration
+  // and the class's references to itself -- true in both shipped languages. A
+  // language whose syntax needs more than that says so here rather than having
+  // the caller learn to parse it.
+  virtual std::string renameClass(const std::string &code,
+                                  const std::string &from,
+                                  const std::string &to);
+
   // Defaults describe the interpreter this interface used to assume, so an
   // existing evaluate-only backend keeps working without saying anything.
   virtual PhScriptLanguageCaps caps() const;
