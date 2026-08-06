@@ -261,6 +261,9 @@ nodeHeader = "#3c3c40"
 nodeBorder = "#3f3f46"
 nodeSelected = "#007acc"
 nodeLocked = "#e0b050"
+# A node whose script is gone: the class it ran was deleted or stopped
+# compiling, and the node is kept so undoing that brings it back whole.
+nodeMissing = "#e05252"
 portBorder = "$gray10"
 portCompatible = "$white"
 portLabel = "$gray90"

@@ -286,6 +286,20 @@ void PhGraphNode::process() {
 }
 
 void PhGraphNode::onScriptClassChanged() {
+  // A node whose script went missing keeps everything it had.
+  //
+  // The class is gone but the node is not: its script asset was deleted or its
+  // file stopped compiling, and stripping the pins here would take the wires
+  // with them -- so undoing the delete, or fixing the typo, would give back a
+  // node wired to nothing. The node says it is broken instead (scriptMissing),
+  // and comes back whole when the class does.
+  //
+  // Told apart from a script that was *removed*: that host has no source left
+  // to run, so nothing is missing and the pins were the class's to take.
+  if (const PhScriptHost *host = scriptHost();
+      host && host->scriptMissing() && !_impl->scriptPortIds.empty())
+    return;
+
   const PhScriptClass *cls = scriptClassOf(*this);
 
   std::vector<std::string> syncedIds;

@@ -1,17 +1,21 @@
 #include "PhFakeScriptLanguage.hpp"
 
+#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhScriptHost.hpp>
+#include <PhScriptResource.hpp>
 #include <PhScriptSource.hpp>
 #include <PhScriptType.hpp>
 #include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
 #include <scripting/PhScriptingServer.hpp>
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -149,14 +153,100 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   EXPECT_EQ(scene.getConnections().front()->toPort(), node->findInput("kept"));
 }
 
-// Dropping the script takes its pins with it: they were the class's shape, not
-// the node's.
-TEST_F(PhScriptPortTest, LosingTheScriptLosesThePins) {
+// A node whose class went missing keeps its pins.
+//
+// The class is gone but the node is not: its script asset was deleted, or its
+// file stopped compiling. Taking the pins would take the wires, so undoing the
+// delete would give back a node connected to nothing -- and a graph is mostly
+// its connections.
+TEST_F(PhScriptPortTest, AMissingScriptKeepsThePinsSoItCanComeBack) {
+  PhGraphNode node;
+  bind(node, "in value double\nout result double\n");
+  ASSERT_EQ(node.getPortCount(), 2u);
+  const std::string valueId = node.findInput("value")->getId();
+
+  // What losing the class looks like: the object still says it should be
+  // running a script, and has none.
+  node.ensureScriptHost().detachScript();
+  EXPECT_TRUE(node.ensureScriptHost().scriptMissing());
+  EXPECT_EQ(node.getPortCount(), 2u) << "the wires went with the pins";
+
+  // And the way back leaves the wires where they were, because the pins were
+  // never rebuilt.
+  ASSERT_TRUE(node.reloadScript());
+  EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
+  ASSERT_NE(node.findInput("value"), nullptr);
+  EXPECT_EQ(node.findInput("value")->getId(), valueId);
+}
+
+// Deleting the script asset a node runs. The node stayed in the graph with no
+// pins, no name of its own and no way to tell why -- so it read as an ordinary
+// empty node that could not be got rid of.
+TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomMissingScriptTest";
+  const auto assetsDir = root / "assets";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetsDir);
+  PhFilePath::setAssetsRoot(assetsDir);
+
+  const auto assetPath = assetsDir / "Pins.asset";
+  ASSERT_TRUE(assets->createAsset("ScriptResource",
+                                  PhFilePath::toUtf8(assetPath), ".fake"));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(script);
+  script->setText("class Pins : GraphNode\nmethod process\nin value double\n");
+  ASSERT_TRUE(script->saveSource());
+  ASSERT_FALSE(server->classesOfScript(script).empty());
+
+  PhGraphScene scene;
+  PhGraphNode *source = scene.createNode("GraphNode");
+  ASSERT_NE(source, nullptr);
+  PhGraphPort *out = source->addDataOutput("value", "number");
+
+  auto owned = std::make_shared<PhGraphNode>();
+  PhGraphNode *node = scene.addNode(owned);
+  ASSERT_NE(node, nullptr);
+  node->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
+  node->ensureScriptHost().setScriptAsset(
+      PhSharedRef<PhScriptResource>(script));
+  ASSERT_TRUE(node->reloadScript())
+      << node->ensureScriptHost().scriptDiagnostic();
+  ASSERT_NE(node->findInput("value"), nullptr);
+  ASSERT_NE(scene.connect(out, node->findInput("value")), nullptr);
+  const std::string pinId = node->findInput("value")->getId();
+
+  // The asset goes.
+  EXPECT_TRUE(server->forgetScriptAsset(script->getId()));
+
+  // The node is still there, says what is wrong, and has kept everything the
+  // graph was drawn with.
+  EXPECT_TRUE(node->ensureScriptHost().scriptMissing());
+  EXPECT_FALSE(node->ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_EQ(node->getPortCount(), 1u);
+  EXPECT_EQ(scene.getConnectionCount(), 1u);
+  EXPECT_EQ(node->findInput("value")->getId(), pinId);
+
+  PhScriptType::undefine("Pins");
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
+// Removing the script is not the same as losing it: nothing is missing, and
+// the pins were the class's to take.
+TEST_F(PhScriptPortTest, RemovingTheScriptRemovesThePins) {
   PhGraphNode node;
   bind(node, "in value double\nout result double\n");
   ASSERT_EQ(node.getPortCount(), 2u);
 
+  node.ensureScriptHost().setScriptSource({});
   node.ensureScriptHost().detachScript();
+  EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
   EXPECT_EQ(node.getPortCount(), 0u);
 }
 

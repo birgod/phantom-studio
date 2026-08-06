@@ -35,6 +35,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScriptHost.hpp>
 #include <PhTensor.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
@@ -1189,6 +1190,22 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container,
       const QString type = QString::fromStdString(ti->getName());
       m["type"] = type;
       m["typeLabel"] = nodeTypeLabel(type);
+    }
+
+    // A node whose class is gone -- its script asset was deleted, or the file
+    // stopped compiling. It keeps its place and its wires so that undoing the
+    // delete brings it back whole, which only works if the canvas says the node
+    // is broken rather than drawing it as an ordinary empty one.
+    const PhScriptHost *host = n->scriptHost();
+    m["scriptMissing"] = host && host->scriptMissing();
+    if (host && host->scriptMissing()) {
+      const QString wanted = QString::fromStdString(host->scriptClass());
+      m["typeLabel"] = wanted.isEmpty()
+                           ? QObject::tr("Missing script")
+                           : QObject::tr("Missing script: %1").arg(wanted);
+      m["scriptDiagnostic"] = QString::fromStdString(host->scriptDiagnostic());
+    } else {
+      m["scriptDiagnostic"] = QString();
     }
     // Group / interface-anchor flags let the canvas render a descend
     // affordance and pin the anchors to the view edges.

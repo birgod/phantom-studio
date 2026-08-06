@@ -147,6 +147,9 @@ nodeHeader = "#d4d4dc"
 nodeBorder = "#bcbcc8"
 nodeSelected = "#007acc"
 nodeLocked = "#b07c10"
+# A node whose script is gone: the class it ran was deleted or stopped
+# compiling, and the node is kept so undoing that brings it back whole.
+nodeMissing = "#c0392b"
 portCompatible = "#101010"
 deleteHandle = "#d0d0d6"
 marqueeFill = "#3399ff22"

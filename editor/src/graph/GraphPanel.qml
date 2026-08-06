@@ -860,6 +860,11 @@ Rectangle {
                 required property var modelData
                 property string nodeId: modelData.id
                 readonly property bool locked: modelData.locked === true
+                // Its class is gone -- the script asset was deleted, or the
+                // file stopped compiling. The node keeps its place and its
+                // wires so that undoing that brings it back whole; saying so
+                // here is what stops it reading as an ordinary empty node.
+                readonly property bool scriptMissing: modelData.scriptMissing === true
 
                 // Make this node the current selection. Called from nodeBody and
                 // from each param editor (whose controls consume the press, so
@@ -878,8 +883,9 @@ Rectangle {
                 height: root.nodeHeight(modelData)
                 radius: 6
                 color: theme.color.graph.node
-                border.width: locked ? 1 : 0
-                border.color: theme.color.graph.nodeLocked
+                border.width: (locked || scriptMissing) ? 1 : 0
+                border.color: scriptMissing ? theme.color.graph.nodeMissing
+                                            : theme.color.graph.nodeLocked
 
                 // Bottom layer covering the whole node: press anywhere to
                 // select, drag empty areas to move. Param editors, ports and the
@@ -1077,6 +1083,41 @@ Rectangle {
                             }
                         }
                         Rectangle {
+                            id: missingBadge
+                            visible: nodeRect.scriptMissing
+                            width: 20
+                            height: 18
+                            radius: 3
+                            readonly property color missingColor: theme.color.graph.nodeMissing
+                            color: Qt.rgba(missingColor.r, missingColor.g,
+                                           missingColor.b, 0.14)
+                            border.color: missingColor
+                            border.width: 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            ToolTip.visible: missingHover.containsMouse
+                            ToolTip.delay: 450
+                            ToolTip.text: modelData.scriptDiagnostic
+                                          && modelData.scriptDiagnostic.length > 0
+                                          ? modelData.scriptDiagnostic
+                                          : qsTr("This node's script is missing. Restore the script asset to bring it back.")
+                            Image {
+                                anchors.centerIn: parent
+                                width: 12
+                                height: 12
+                                sourceSize.width: 12
+                                sourceSize.height: 12
+                                smooth: true
+                                source: "image://phicon/alert-triangle?color="
+                                        + encodeURIComponent(missingBadge.missingColor)
+                            }
+                            MouseArea {
+                                id: missingHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
+                        Rectangle {
                             id: asyncBadge
                             readonly property color statusColor:
                                 root.asyncStatusColor(modelData)
@@ -1120,6 +1161,10 @@ Rectangle {
                                             Math.max(0, parent.width
                                                 - policyBadge.width
                                                 - parent.spacing
+                                                - (missingBadge.visible
+                                                   ? missingBadge.width
+                                                     + parent.spacing
+                                                   : 0)
                                                 - (asyncBadge.visible
                                                    ? asyncBadge.width
                                                      + parent.spacing
