@@ -302,26 +302,34 @@ bool PhEditor::confirm(const QString &title, const QString &message) {
          QMessageBox::Yes;
 }
 
+void PhEditor::warn(const QString &title, const QString &message) {
+  QMessageBox::warning(hostWidget(), title, message);
+}
+
 QStringList PhEditor::openFiles(const QString &title, const QString &filter) {
   return QFileDialog::getOpenFileNames(hostWidget(), title, QString(), filter);
 }
 
 // Existing path (file pre-selected) or its directory, falling back to home.
-static QString phPickPathStart(const QString &initial) {
+// `suggestName` keeps a file that does not exist yet, for a save dialog.
+static QString phPickPathStart(const QString &initial, bool suggestName) {
   if (!initial.isEmpty()) {
     const QFileInfo info(QString::fromStdString(
         PhFilePath::resolveString(initial.toStdString())));
     if (info.exists())
       return info.filePath();
+    // A file that is not there yet is the whole point of a save dialog: the
+    // name goes in the field as a suggestion. For anything else it is a path
+    // to nothing, so only the folder survives.
     if (info.dir().exists())
-      return info.dir().path();
+      return suggestName ? info.filePath() : info.dir().path();
   }
   return QDir::homePath();
 }
 
 QString PhEditor::pickPath(const QString &mode, const QString &title,
                            const QString &filter, const QString &initial) {
-  const QString start = phPickPathStart(initial);
+  const QString start = phPickPathStart(initial, mode == "save");
   if (mode == "directory")
     return QFileDialog::getExistingDirectory(hostWidget(), title, start);
   if (mode == "save")

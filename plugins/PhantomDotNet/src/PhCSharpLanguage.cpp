@@ -50,21 +50,9 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   // An empty .cs file declares nothing, so a new C# script has to arrive with a
   // class or it cannot be attached to anything. The name comes from the asset,
   // which arrives as a person would write it ("New Script") and has to be made
-  // into something C# will accept.
-  std::string identifier;
-  bool capitalize = true;
-  for (const char ch : className) {
-    if (std::isalnum(static_cast<unsigned char>(ch))) {
-      identifier +=
-          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
-      capitalize = false;
-    } else {
-      capitalize = true; // a space or a dash starts the next word
-    }
-  }
-  if (identifier.empty() ||
-      std::isdigit(static_cast<unsigned char>(identifier.front())))
-    identifier.insert(identifier.begin(), '_');
+  // into something C# will accept -- through PhScriptNaming, which is also what
+  // the editor asks whether the name is free.
+  const std::string identifier = PhScriptNaming::classIdentifier(className);
 
   PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
   if (!base)

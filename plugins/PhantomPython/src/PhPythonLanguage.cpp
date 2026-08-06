@@ -94,21 +94,10 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // An empty .py is a valid module that declares nothing, so a new script made
   // from it could never be attached to anything -- the class has to be there
   // from the start. The name comes from the asset and arrives as a person would
-  // write it ("New Script"), so it is made into an identifier first.
-  std::string identifier;
-  bool capitalize = true;
-  for (const char ch : className) {
-    if (std::isalnum(static_cast<unsigned char>(ch))) {
-      identifier +=
-          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
-      capitalize = false;
-    } else {
-      capitalize = true; // a space or a dash starts the next word
-    }
-  }
-  if (identifier.empty() ||
-      std::isdigit(static_cast<unsigned char>(identifier.front())))
-    identifier.insert(identifier.begin(), '_');
+  // write it ("New Script"), so it is made into an identifier first -- through
+  // PhScriptNaming, which is also what the editor asks whether the name is
+  // free.
+  const std::string identifier = PhScriptNaming::classIdentifier(className);
 
   PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
   if (!base)

@@ -53,6 +53,18 @@ TEST(PhScriptNamingTest, CSharpSpellsMembersInPascal) {
 // Two engine names must never land on one Python name: the second would
 // silently shadow the first, and a script calling it would reach the wrong
 // member with no error anywhere.
+// The class a new script declares, from the name its asset was given. One rule
+// for both templates and for the editor's "is this name free" check -- a second
+// copy would clear a name the file then fails to register under.
+TEST(PhScriptNamingTest, AnAssetNameBecomesAClassName) {
+  EXPECT_EQ(PhScriptNaming::classIdentifier("NewScript"), "NewScript");
+  EXPECT_EQ(PhScriptNaming::classIdentifier("New Script"), "NewScript");
+  EXPECT_EQ(PhScriptNaming::classIdentifier("my-graph node"), "MyGraphNode");
+  // No language lets a name start with a digit, and an empty name is not one.
+  EXPECT_EQ(PhScriptNaming::classIdentifier("3d Spinner"), "_3dSpinner");
+  EXPECT_EQ(PhScriptNaming::classIdentifier("   "), "_");
+}
+
 TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
   // Names the Python binding adds to every class itself. They are the generic
   // escape hatches, and they took these spellings before reflected members had
@@ -65,13 +77,12 @@ TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
   // engine's own, and the helper is bound in the same shape as the member it
   // stands in for. Listed so that a fifth cannot appear unnoticed.
   static const std::set<std::string> bindingHelpers = {
-      "call",           "get_property",  "has_method",
-      "has_property",   "method_names",  "property_names",
-      "set_property",
+      "call",         "get_property",   "has_method",   "has_property",
+      "method_names", "property_names", "set_property",
   };
   static const std::set<std::string> knownShadowed = {
-      "getProperty", "setProperty", "propertyNames", "methodNames",
-      "hasProperty", "hasMethod",
+      "getProperty", "setProperty", "propertyNames",
+      "methodNames", "hasProperty", "hasMethod",
   };
 
   std::map<std::string, std::vector<std::string>> byPythonName;

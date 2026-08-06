@@ -309,49 +309,51 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
   const std::string moduleId = cls.moduleId;
 
   PhConstructorInfo ctor;
-  ctor.setConstruct([baseType, className, moduleId](PhVariant *,
-                                                    size_t) -> PhVariant {
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
-    if (!base || base->getConstructorCount() == 0)
-      return {};
+  ctor.setConstruct(
+      [baseType, className, moduleId](PhVariant *, size_t) -> PhVariant {
+        PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+        if (!base || base->getConstructorCount() == 0)
+          return {};
 
-    PhVariant created = base->create();
-    // Created, not recovered: the object is an ordinary one of its type and has
-    // no script until it is given one, which is what this constructor is for.
-    auto *object = static_cast<PhObject *>(created.getObjectRef().get());
-    if (!object)
-      return created;
-    PhScriptHost *scriptHost = &object->ensureScriptHost();
+        PhVariant created = base->create();
+        // Created, not recovered: the object is an ordinary one of its type and
+        // has no script until it is given one, which is what this constructor
+        // is for.
+        auto *object = static_cast<PhObject *>(created.getObjectRef().get());
+        if (!object)
+          return created;
+        PhScriptHost *scriptHost = &object->ensureScriptHost();
 
-    PhScriptSource source;
-    source.className = className;
-    // An asset-backed module names the asset that holds it; anything else is
-    // embedded and carries its code with the object already.
-    if (moduleId.starts_with("asset:")) {
-      const std::string assetId = moduleId.substr(6);
-      auto *resources =
-          PhEngine::getInstance().getSubsystem<PhResourceServer>();
-      auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
-                                    resources->getById(assetId))
-                              : nullptr;
-      if (!script)
-        if (auto *assets =
-                PhEngine::getInstance().getSubsystem<PhAssetServer>())
-          script = std::dynamic_pointer_cast<PhScriptResource>(
-              assets->openAssetById(assetId));
-      if (!script) {
-        PH_LOG_WARN("Script class {}: its asset {} could not be opened",
-                    className, assetId);
+        PhScriptSource source;
+        source.className = className;
+        // An asset-backed module names the asset that holds it; anything else
+        // is embedded and carries its code with the object already.
+        if (moduleId.starts_with("asset:")) {
+          const std::string assetId = moduleId.substr(6);
+          auto *resources =
+              PhEngine::getInstance().getSubsystem<PhResourceServer>();
+          auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
+                                        resources->getById(assetId))
+                                  : nullptr;
+          if (!script)
+            if (auto *assets =
+                    PhEngine::getInstance().getSubsystem<PhAssetServer>())
+              script = std::dynamic_pointer_cast<PhScriptResource>(
+                  assets->openAssetById(assetId));
+          if (!script) {
+            PH_LOG_WARN("Script class {}: its asset {} could not be opened",
+                        className, assetId);
+            return created;
+          }
+          source.mode = PhScriptSourceMode::Asset;
+          source.asset.set(script);
+        }
+        scriptHost->setScriptSource(std::move(source));
+        // The class, not an instance: creating a component must not run
+        // anything.
+        scriptHost->resolveScriptClass();
         return created;
-      }
-      source.mode = PhScriptSourceMode::Asset;
-      source.asset.set(script);
-    }
-    scriptHost->setScriptSource(std::move(source));
-    // The class, not an instance: creating a component must not run anything.
-    scriptHost->resolveScriptClass();
-    return created;
-  });
+      });
   type->addConstructor(std::move(ctor));
 }
 
@@ -532,6 +534,24 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
 
   g_defined.emplace(cls.name, Defined{type, cls});
   return type;
+}
+
+std::string PhScriptType::nameConflict(const std::string &className,
+                                       const std::string &moduleId) {
+  if (className.empty())
+    return "A script class needs a name";
+
+  std::lock_guard lock(g_mutex);
+  if (auto it = g_defined.find(className); it != g_defined.end())
+    return it->second.cls.moduleId == moduleId
+               ? std::string()
+               : "'" + className + "' is already declared by " +
+                     it->second.cls.moduleId;
+  // A script type registers in the same namespace as the engine's own, so a
+  // name a C++ type holds is not free either.
+  if (PhTypeRegistry::getTypeByName(className))
+    return "The engine already has a type called '" + className + "'";
+  return {};
 }
 
 bool PhScriptType::undefine(const std::string &className) {

@@ -63,6 +63,17 @@ public:
   // taken by a C++ type or by a class from a different module.
   static PhTypeInfo *define(const PhScriptClass &cls);
 
+  // Why a class of this name could not be registered, in a sentence, or empty
+  // when it could. `moduleId` is the module about to declare it: a module
+  // redeclaring its own class is a reload, not a conflict.
+  //
+  // Asked *before* a file is written. define() refuses the same two things --
+  // a name another module's class holds, and a name the registry holds -- by
+  // reading the same two places; without this the refusal arrives after the
+  // asset exists, as a line in the log.
+  static std::string nameConflict(const std::string &className,
+                                  const std::string &moduleId = {});
+
   // Drop a script type. Only removes types this class registered.
   static bool undefine(const std::string &className);
 

@@ -106,6 +106,9 @@ public:
   Q_INVOKABLE QString promptText(const QString &title, const QString &label,
                                  const QString &initial = QString());
   Q_INVOKABLE bool confirm(const QString &title, const QString &message);
+  // Say why something could not be done. A refusal with no dialog reads as the
+  // menu entry being broken.
+  Q_INVOKABLE void warn(const QString &title, const QString &message);
   Q_INVOKABLE QStringList openFiles(const QString &title,
                                     const QString &filter = QString());
 

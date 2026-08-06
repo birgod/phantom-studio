@@ -4,9 +4,13 @@
 
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhScriptClass.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptType.hpp>
 #include <QDir>
+#include <QFileInfo>
 #include <QMenu>
 #include <scripting/PhScriptingServer.hpp>
 
@@ -25,30 +29,87 @@ QList<QPair<QString, QString>> phScriptLanguageChoices() {
 }
 
 PhNewScript phCreateScriptAsset(const QString &languageExtension,
+                                const QString &languageLabel,
                                 const QString &baseTypeName) {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!assets)
     return {};
-  const QString projectRoot =
-      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
-  if (projectRoot.isEmpty())
+  const QString assetsRoot =
+      QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
+  if (assetsRoot.isEmpty())
     return {};
 
-  const QString name = PhEditor::getInstance().promptText(
-      QObject::tr("New Script"), QObject::tr("Class name:"),
-      QStringLiteral("NewScript"));
-  if (name.trimmed().isEmpty())
+  // Where the file goes and what it is called, asked in one native dialog.
+  //
+  // The routes that come through here have no folder to work from -- Add
+  // Component is standing on a node, the graph on a canvas -- and asking only
+  // for a name meant every script they made landed in assets/scripts whatever
+  // the project's own layout was. The browser opens on the asset tree, so the
+  // answer to "where" is the tree itself rather than a rule written here.
+  //
+  // The name is what the class is called inside the file, and renaming the
+  // asset afterwards does not rewrite that -- another reason to ask now.
+  QString suggestion =
+      QDir(assetsRoot)
+          .filePath(QStringLiteral("NewScript") + languageExtension);
+  QString directory;
+  QString base;
+  // Asked again rather than abandoned when the answer cannot be used: the
+  // dialog comes back with what was typed, which is what a person about to
+  // change one word expects.
+  while (true) {
+    const QString chosen = PhEditor::getInstance().pickPath(
+        QStringLiteral("save"), QObject::tr("New Script"),
+        QStringLiteral("%1 (*%2)")
+            .arg(languageLabel.isEmpty() ? QObject::tr("Script")
+                                         : languageLabel,
+                 languageExtension),
+        suggestion);
+    if (chosen.isEmpty())
+      return {};
+    suggestion = chosen;
+
+    const QFileInfo info(chosen);
+    directory = info.absolutePath();
+
+    // Inside the asset tree, because an asset outside it is not one: nothing
+    // would import it, watch it or find it by id. An absolute answer from
+    // relativeFilePath means another drive, which is as outside as "..".
+    const QString relative = QDir(assetsRoot).relativeFilePath(directory);
+    if (relative.startsWith(QStringLiteral("..")) ||
+        QDir::isAbsolutePath(relative)) {
+      PhEditor::getInstance().warn(
+          QObject::tr("New Script"),
+          QObject::tr("Scripts live under the project's assets folder.\n\n%1")
+              .arg(QDir::toNativeSeparators(assetsRoot)));
+      continue;
+    }
+
+    // The name becomes a class, and a class name is one namespace shared with
+    // the engine's own types and every other script. Asked here because the
+    // refusal would otherwise arrive after the file was written, as a line in
+    // the log and an asset that never loads.
+    base = info.completeBaseName();
+    const std::string className =
+        PhScriptNaming::classIdentifier(base.toStdString());
+    if (const std::string conflict = PhScriptType::nameConflict(className);
+        !conflict.empty()) {
+      PhEditor::getInstance().warn(QObject::tr("New Script"),
+                                   QObject::tr("%1.\n\nPick another name.")
+                                       .arg(QString::fromStdString(conflict)));
+      continue;
+    }
+    break;
+  }
+
+  if (!QDir().mkpath(directory))
     return {};
 
-  // Scripts made this way go where scripts go, so the asset browser shows them
-  // together instead of scattering them at the root.
-  const QDir dir(QDir(projectRoot).filePath("assets/scripts"));
-  if (!dir.exists() && !QDir().mkpath(dir.absolutePath()))
-    return {};
-
-  const QString base = QString::fromStdString(assets->uniqueAssetBaseName(
-      dir.absolutePath().toStdString(), name.trimmed().toStdString()));
-  const QString assetPath = dir.filePath(base + ".asset");
+  // The file name is free of collisions in its folder even though the class
+  // name is: an asset of another type could be sitting on it.
+  base = QString::fromStdString(
+      assets->uniqueAssetBaseName(directory.toStdString(), base.toStdString()));
+  const QString assetPath = QDir(directory).filePath(base + ".asset");
   if (!assets->createAsset("ScriptResource", assetPath.toStdString(),
                            languageExtension.toStdString(),
                            baseTypeName.toStdString()))
@@ -87,8 +148,10 @@ void phAddNewScriptEntry(QMenu &menu, const QString &title,
   if (!menu.isEmpty())
     menu.addSeparator();
 
-  auto make = [made, notify, baseTypeName](const QString &extension) {
-    const PhNewScript created = phCreateScriptAsset(extension, baseTypeName);
+  auto make = [made, notify, baseTypeName](const QString &label,
+                                           const QString &extension) {
+    const PhNewScript created =
+        phCreateScriptAsset(extension, label, baseTypeName);
     if (notify)
       notify();
     if (created.isValid() && made)
@@ -99,11 +162,12 @@ void phAddNewScriptEntry(QMenu &menu, const QString &title,
   if (choices.size() == 1) {
     QObject::connect(menu.addAction(title + QStringLiteral("...")),
                      &QAction::triggered, &menu,
-                     [make, e = choices.front().second] { make(e); });
+                     [make, c = choices.front()] { make(c.first, c.second); });
     return;
   }
   QMenu *sub = menu.addMenu(title);
   for (const auto &[label, extension] : choices)
-    QObject::connect(sub->addAction(label), &QAction::triggered, sub,
-                     [make, extension] { make(extension); });
+    QObject::connect(sub->addAction(label + QStringLiteral("...")),
+                     &QAction::triggered, sub,
+                     [make, label, extension] { make(label, extension); });
 }

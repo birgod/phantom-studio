@@ -27,14 +27,16 @@ struct PhNewScript {
 // the registered backends, so a language a plugin brings appears by itself.
 QList<QPair<QString, QString>> phScriptLanguageChoices();
 
-// Ask for a class name and create the asset under assets/scripts, extending
-// `baseTypeName`. Invalid when the user cancelled or the file could not be
-// written.
+// Ask where the file goes and what it is called -- a native save dialog on the
+// asset tree -- and create the asset there, extending `baseTypeName`. Invalid
+// when the user cancelled, chose somewhere outside the assets folder, or the
+// file could not be written.
 //
 // The name is asked for up front rather than auto-numbered, because it becomes
 // the class name inside the file, and renaming the asset afterwards does not
 // rewrite that.
 PhNewScript phCreateScriptAsset(const QString &languageExtension,
+                                const QString &languageLabel,
                                 const QString &baseTypeName);
 
 // Add the entry to `menu`: one action when the build has a single language, a

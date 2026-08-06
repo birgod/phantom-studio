@@ -32,12 +32,32 @@ std::string pascalCase(std::string_view name) {
       capitalize = true;
       continue;
     }
-    out.push_back(capitalize
-                      ? static_cast<char>(
-                            std::toupper(static_cast<unsigned char>(ch)))
-                      : ch);
+    out.push_back(capitalize ? static_cast<char>(
+                                   std::toupper(static_cast<unsigned char>(ch)))
+                             : ch);
     capitalize = false;
   }
+  return out;
+}
+
+std::string classIdentifier(std::string_view name) {
+  // A name arrives as a person would write it ("New Script", "my-node"), and a
+  // class name is an identifier: the words run together, capitalised, with
+  // everything a language would refuse dropped.
+  std::string out;
+  bool capitalize = true;
+  for (const char ch : name) {
+    if (std::isalnum(static_cast<unsigned char>(ch))) {
+      out +=
+          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
+      capitalize = false;
+    } else {
+      capitalize = true; // a space or a dash starts the next word
+    }
+  }
+  // No language lets a name start with a digit, and an empty one is not a name.
+  if (out.empty() || std::isdigit(static_cast<unsigned char>(out.front())))
+    out.insert(out.begin(), '_');
   return out;
 }
 

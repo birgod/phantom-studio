@@ -39,4 +39,11 @@ PH_API std::string pascalCase(std::string_view name);
 // (PhVector3f), enum values (Linear), module constants (PI). Converting those
 // would turn PI into `pi` and an enum into something no one recognises.
 
+// "New Script" -> NewScript: the class a new script file declares, from the
+// name the asset was given. Every language spells a class the same way here,
+// so a template writing one and the editor checking whether the name is free
+// arrive at the same answer -- which they must, or the check would clear a
+// name the file then fails to register.
+PH_API std::string classIdentifier(std::string_view name);
+
 } // namespace PhScriptNaming
