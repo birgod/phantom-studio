@@ -417,7 +417,7 @@ public static class ScriptLoader
             {
                 name = member.Name,
                 output = output is not null,
-                exec = declared == typeof(Exec),
+                exec = declared == typeof(SceneGraph.PhExec),
                 type = TypeName(declared),
                 @default = JsonDefault(value),
                 dataType = (input?.Type ?? output?.Type) ?? "",

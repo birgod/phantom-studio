@@ -59,6 +59,10 @@ struct PhGraphNode::Impl {
   PhVector2f position{0.0f, 0.0f};
   float width = 0.0f;
   PhGraphExecutionPolicy executionPolicy = PhGraphExecutionPolicy::EveryFrame;
+  // Rises with every exec pulse this node sends. The value carried is the
+  // count, the way every C++ node kind writes one, so a pin that is read as
+  // data says how many times it fired.
+  uint64_t pulse = 0;
   std::vector<std::shared_ptr<PhGraphPort>> ports;
   // Ports the bound script class asked for, by id. Kept so dropping the script
   // takes its ports with it and leaves a native node's own alone.
@@ -248,6 +252,14 @@ void PhGraphNode::setGraph(PhGraphScene *graph) { _impl->graph = graph; }
 PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
 void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
 
+bool PhGraphNode::trigger(const std::string &name) {
+  PhGraphPort *port = findOutput(name);
+  if (!port || !port->isExec())
+    return false;
+  port->setValue(++_impl->pulse);
+  return true;
+}
+
 // The node's evaluation. Nothing by itself -- a node kind does the work, and a
 // script may do it instead of writing a C++ node at all.
 //
@@ -350,6 +362,16 @@ void PhGraphNode::onScriptClassChanged() {
     removePort(port);
   }
 
+  // A class that declares an exec input is asking to be run when something
+  // pulses it, not every frame -- which is what a C++ node kind says in its
+  // constructor. Derived rather than configured, and only from the default: a
+  // policy the author chose is theirs.
+  if (cls && _impl->executionPolicy == PhGraphExecutionPolicy::EveryFrame &&
+      std::ranges::any_of(cls->ports, [](const PhScriptPort &port) {
+        return port.exec && !port.output;
+      }))
+    setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
   _impl->scriptPortIds = std::move(syncedIds);
   if (cls || !stale.empty())
     notifyPropertyChanged("ports");
@@ -407,6 +429,8 @@ PH_REGISTRATION {
       .method("addDataOutput", &PhGraphNode::addDataOutput)
       .params({"name", "dataType"})
       .defaults({"any"})
+      .method("trigger", &PhGraphNode::trigger)
+      .params({"name"})
       .method("addExecInput", &PhGraphNode::addExecInput)
       .params({"name"})
       .method("addExecOutput", &PhGraphNode::addExecOutput)

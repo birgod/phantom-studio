@@ -2568,6 +2568,92 @@ assert scene.get_output_value(source, "missing") is None
 // it with everything else, and the values move through the pins it declared.
 // This is what replaced the node that ran a string of code -- one execution
 // model instead of two.
+// Exec pins, end to end: a script waits to be pulsed, and pulses something
+// else when it is done. Without trigger() the outgoing pin was decoration --
+// declared, drawn, and impossible to fire from the language that declared it.
+TEST_F(PhantomPythonTest, AScriptNodeWaitsForAPulseAndSendsOneOn) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assetServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomPythonExecPinTest";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Relay.py.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
+                                       PhFilePath::toUtf8(assetPath)));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer->openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(script);
+  script->setLanguage("python");
+  script->setSourcePath(PhFilePath::toUtf8(assets / "Relay.py"));
+  script->setText(R"PY(
+from PhantomEngine import input_port, output_port
+from PhantomEngine.SceneGraph import PhGraphNode, PhExec
+
+class Relay(PhGraphNode):
+    go: PhExec = input_port()
+    text: str = input_port("")
+    out: str = output_port("")
+    done: PhExec = output_port()
+
+    def process(self):
+        self.out = self.text + "-relayed"
+        self.trigger("done")
+)PY");
+
+  PhScriptModuleSource source;
+  source.id = "asset:" + script->getId();
+  source.code = script->text();
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  ASSERT_EQ(loaded.classes.front().ports.size(), 4u);
+
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhantomEngine
+
+scene = PhantomEngine.SceneGraph.PhGraphScene()
+tick = scene.create_node("TickNode")
+relay = scene.create_node("Relay")
+sink = scene.create_node("Relay")
+assert relay is not None and sink is not None
+
+# An exec input means "run when pulsed", which the node worked out for itself.
+assert str(relay.execution_policy) != "0", relay.execution_policy
+
+assert scene.connect_by_port_names(tick, "tick", relay, "go") is not None
+assert scene.connect_by_port_names(relay, "done", sink, "go") is not None
+assert scene.connect_by_port_names(relay, "out", sink, "text") is not None
+
+scene.load()
+scene.start()
+assert scene.set_input_value(relay, "text", "go")
+scene.process_until_idle(64, 1)
+
+# The first ran because the tick pulsed it; the second because the first did.
+assert scene.get_output_value(relay, "out") == "go-relayed", \
+    scene.get_output_value(relay, "out")
+assert scene.get_output_value(sink, "out") == "go-relayed-relayed", \
+    scene.get_output_value(sink, "out")
+scene.stop()
+scene.unload()
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+
+  scriptingServer->unloadModule("python", source.id);
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
 TEST_F(PhantomPythonTest, AScriptClassIsANodeKindTheGraphRuns) {
   auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);

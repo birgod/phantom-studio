@@ -631,6 +631,52 @@ public class Suffix : PhGraphNode
   fs::remove(file);
 }
 
+// Exec pins from C#: the same thing the Python side does, in the language that
+// declares them with attributes and a marker type.
+TEST_F(PhantomDotNetTest, ExecPinsWorkFromCSharp) {
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.SceneGraph;
+
+public class Pulser : PhGraphNode
+{
+    [Input] public PhExec Go;
+    [Input] public string Text = "";
+    [Output] public string Out = "";
+    [Output] public PhExec Done;
+
+    protected override void Process()
+    {
+        Out = Text + "-pulsed";
+        Trigger("Done");
+    }
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "Pulser.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Pulser";
+  source.code = code;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+
+  const PhScriptClass &cls = result.classes.front();
+  ASSERT_EQ(cls.ports.size(), 4u);
+  const PhScriptPort *go = cls.findPort("Go");
+  const PhScriptPort *done = cls.findPort("Done");
+  ASSERT_NE(go, nullptr);
+  ASSERT_NE(done, nullptr);
+  EXPECT_TRUE(go->exec) << "Exec was not recognised as an exec pin";
+  EXPECT_FALSE(go->output);
+  EXPECT_TRUE(done->exec);
+  EXPECT_TRUE(done->output);
+
+  fs::remove(file);
+}
+
 // The same editor hints from C#, where they are attribute arguments -- pure
 // metadata, so reading them needs no code to run.
 TEST_F(PhantomDotNetTest, ExportedMembersCarryEditorHints) {

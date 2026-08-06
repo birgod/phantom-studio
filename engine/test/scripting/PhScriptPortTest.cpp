@@ -153,6 +153,46 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   EXPECT_EQ(scene.getConnections().front()->toPort(), node->findInput("kept"));
 }
 
+// An exec output a script declared has to be firable, or it is a pin that can
+// never do anything. A C++ node kind writes a rising pulse on the pin by hand;
+// this is that, named, so a script can say it too.
+TEST_F(PhScriptPortTest, AnExecOutputCanBeFiredByName) {
+  PhGraphNode node;
+  bind(node, "out done exec\nout value double\n");
+
+  const uint64_t before = node.findOutput("done")->revision();
+  EXPECT_TRUE(node.trigger("done"));
+  EXPECT_GT(node.findOutput("done")->revision(), before)
+      << "the executor watches the revision, so a pulse that does not raise it "
+         "reaches nothing";
+
+  // A data pin is not an exec pin, and neither is a name nothing answers to.
+  EXPECT_FALSE(node.trigger("value"));
+  EXPECT_FALSE(node.trigger("nothing"));
+}
+
+// A class with an exec input is asking to be run when something pulses it --
+// which is what every C++ node kind says in its constructor. Left on
+// EveryFrame, the pin would be decoration: the node would run regardless.
+TEST_F(PhScriptPortTest, AnExecInputMakesTheNodeRunOnDemand) {
+  PhGraphNode node;
+  bind(node, "in go exec\n");
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+
+  // A policy the author chose is theirs, not something a reload overrules.
+  node.setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+  ASSERT_TRUE(node.reloadScript());
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::Manual);
+}
+
+// And a class with no exec input leaves the default alone: it has nothing to
+// wait for, so it runs with the rest of the graph.
+TEST_F(PhScriptPortTest, WithoutAnExecInputTheNodeKeepsRunningEveryFrame) {
+  PhGraphNode node;
+  bind(node, "in value double\n");
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
+}
+
 // A node whose class went missing keeps its pins.
 //
 // The class is gone but the node is not: its script asset was deleted, or its

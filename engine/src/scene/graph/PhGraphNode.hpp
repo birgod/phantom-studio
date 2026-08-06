@@ -85,6 +85,17 @@ public:
   PhGroupNode *getParent() const;
   void setParent(PhGroupNode *parent);
 
+  // Fire an exec output: whatever it is wired to runs next.
+  //
+  // What a C++ node kind does by hand -- put a rising pulse on the pin, which
+  // is what the executor watches. Named rather than by index so a script can
+  // say `trigger("done")`, and reflected so anything that can reach a node can
+  // pulse it (the console, a test, the AI tools).
+  //
+  // False when there is no output pin of that name, or it carries data rather
+  // than execution.
+  bool trigger(const std::string &name);
+
   // Execution hook (foundation: no-op). Override to evaluate the node.
   virtual void process();
   virtual bool needsGraphTick() const;

@@ -65,11 +65,3 @@ public sealed class OutputAttribute : Attribute
     /// <summary>The graph's word for what flows through. Unset derives it.</summary>
     public string? Type { get; set; }
 }
-
-/// <summary>
-/// What an exec pin is declared as: it says *when* to run, not what to run on,
-/// so there is no value for the field to hold.
-/// </summary>
-public sealed class Exec
-{
-}

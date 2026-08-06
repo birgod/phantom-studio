@@ -487,10 +487,11 @@ std::string PhScriptStubGenerator::generatePython() {
   // Overloaded on whether a default was given: `sum: float = output_port()`
   // has to type-check as a float, and an argument it does not take cannot say
   // so.
-  out << "class PhExec:\n"
-      << "    \"\"\"Annotation for an exec pin: it says when to run, not what\n"
-      << "    to run on, and carries no value.\"\"\"\n\n"
-      << "@overload\n"
+  //
+  // The verbs are here because they are how a script declares itself, like
+  // export. PhExec is not a verb but a type, so it is declared in SceneGraph
+  // with the rest of the graph's own.
+  out << "@overload\n"
       << "def input_port[T](value: T, *, type: str = ...) -> T:\n"
       << "    \"\"\"Declare an input pin, with the value an unconnected one\n"
       << "    reads as.\"\"\"\n"
@@ -564,6 +565,15 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   // root: this file is where the binding puts them, so it is where the stub
   // has to declare them.
   emitModuleBody(out, moduleName);
+
+  // Not reflected -- it is a word in a declaration, not a type anything stores
+  // -- so it is written here rather than derived. It belongs to the graph: a
+  // pin is the only thing that has one.
+  if (moduleName == "SceneGraph")
+    out << "class PhExec:\n"
+        << "    \"\"\"Annotation for an exec pin: it says when to run, not "
+           "what\n"
+        << "    to run on, and carries no value.\"\"\"\n\n";
 
   for (const PhConstantInfo &constant : module->getConstants()) {
     if (!isEmittableName(constant.getName()))
