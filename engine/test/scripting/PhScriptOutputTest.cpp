@@ -1,33 +1,9 @@
-#include <PhLog.hpp>
+#include "PhLogCapture.hpp"
+
 #include <PhScriptOutput.hpp>
 
 #include <gtest/gtest.h>
-#include <mutex>
-#include <spdlog/sinks/base_sink.h>
 #include <string>
-#include <vector>
-
-namespace {
-
-// Reads what actually reached the log, rather than a stand-in for it.
-class CapturingSink : public spdlog::sinks::base_sink<std::mutex> {
-public:
-  std::vector<std::string> lines;
-
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    lines.emplace_back(msg.payload.data(), msg.payload.size());
-  }
-  void flush_() override {}
-};
-
-std::shared_ptr<CapturingSink> installSink() {
-  auto sink = std::make_shared<CapturingSink>();
-  PhLog::addSink(sink);
-  return sink;
-}
-
-} // namespace
 
 TEST(PhScriptOutputTest, AssemblesFragmentsIntoOneLine) {
   auto sink = installSink();

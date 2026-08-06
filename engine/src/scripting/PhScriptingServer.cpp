@@ -121,10 +121,10 @@ struct PhScriptingServer::Impl {
   // The last complaint per module, so scriptDiagnostic() can answer "why was
   // that list empty" for any script.
   std::unordered_map<std::string, std::string> lastDiagnostics;
-  // What has already been said, so the same complaint is not repeated on every
-  // expand: per module for an interpreter, per language for a compiler.
-  std::unordered_map<std::string, std::string> lastReportedDiagnostics;
-  std::unordered_map<std::string, std::string> lastBuildDiagnostics;
+  // What was last said about a compile, so the same outcome is not repeated on
+  // every expand of the asset browser: keyed per module for an interpreter,
+  // per language for a compiler (which builds the whole project at once).
+  std::unordered_map<std::string, std::string> lastReportedOutcome;
   size_t reloadedModuleCount = 0;
   bool initialized = false;
 
@@ -371,6 +371,7 @@ PhScriptingServer::loadModule(const std::string &languageName,
   };
 
   PhScriptModuleResult result = scriptDomain->loadModule(source);
+  reportCompile(languageName, source.id, describeModule(source.id), result);
   if (!result.success) {
     remember(source.id);
     return result;
@@ -452,6 +453,53 @@ PhScriptingServer::loadModule(const std::string &languageName,
   return result;
 }
 
+void PhScriptingServer::reportCompile(const std::string &languageName,
+                                      const std::string &moduleId,
+                                      const std::string &described,
+                                      const PhScriptModuleResult &result) {
+  // What came of the compile, in one line to compare against the last one. The
+  // asset browser asks for a script's classes every time a folder is expanded,
+  // so saying this every call would bury the log; saying it when the answer
+  // *changes* is the news.
+  std::string outcome;
+  if (!result.success) {
+    outcome = "!" + result.diagnostic;
+  } else {
+    for (const PhScriptClass &declared : result.classes)
+      outcome += (outcome.empty() ? "" : ", ") + declared.name;
+  }
+
+  // A language that builds compiles the whole project at once, so its failure
+  // belongs to the project and not to whichever script happened to ask --
+  // naming this one would point the author at a file that is very likely fine,
+  // and every script in the project would repeat the same wall of text.
+  const bool projectWide =
+      !result.success && languageCaps(languageName).compile;
+  // Keyed on the module that was *asked* for: a failure carries no module id,
+  // so keying on the result's would file it separately and leave the recovery
+  // looking like nothing had changed.
+  const std::string key = projectWide ? "language:" + languageName : moduleId;
+  std::string &previous = _impl->lastReportedOutcome[key];
+  if (previous == outcome)
+    return;
+  previous = outcome;
+
+  if (!result.success) {
+    if (projectWide)
+      PH_LOG_ERROR("The project's {} scripts do not compile:\n{}", languageName,
+                   result.diagnostic);
+    else
+      PH_LOG_ERROR("{} does not compile:\n{}", described, result.diagnostic);
+    return;
+  }
+  // Success is worth a line of its own: a fixed script otherwise reports its
+  // recovery by going quiet, which reads the same as nothing having happened.
+  if (outcome.empty())
+    PH_LOG_INFO("Compiled {}: no classes", described);
+  else
+    PH_LOG_INFO("Compiled {}: {}", described, outcome);
+}
+
 bool PhScriptingServer::unloadModule(const std::string &languageName,
                                      const std::string &moduleId) {
   auto scriptDomain = domain(languageName);
@@ -477,7 +525,7 @@ bool PhScriptingServer::forgetScriptAsset(const std::string &assetId) {
   PhScriptHost::forgetAsset(assetId, "The script asset was deleted");
   _impl->modulePaths.erase(moduleId);
   _impl->lastDiagnostics.erase(moduleId);
-  _impl->lastReportedDiagnostics.erase(moduleId);
+  _impl->lastReportedOutcome.erase(moduleId);
   {
     std::lock_guard lock(_impl->reloadMutex);
     _impl->pendingReloads.erase(moduleId);
@@ -504,37 +552,15 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
   const PhScriptModuleResult result = loadModule(script->language(), source);
   if (result.success) {
     _impl->lastDiagnostics.erase(source.id);
-    _impl->lastReportedDiagnostics.erase(source.id);
-    _impl->lastBuildDiagnostics.erase(script->language());
     return result.classes;
   }
 
-  // Say so, once per distinct complaint. A script that does not compile has no
-  // classes, so every list it should appear in is simply empty -- and silence
-  // there is indistinguishable from "this script defines nothing", which is the
-  // difference between a typo and a design decision.
+  // Kept so scriptDiagnostic() can answer "why was that list empty" for this
+  // script: a script that does not compile has no classes, so every list it
+  // should appear in is simply empty -- and silence there is indistinguishable
+  // from "this script defines nothing", which is the difference between a typo
+  // and a design decision. Saying it in the log is loadModule's job.
   _impl->lastDiagnostics[source.id] = result.diagnostic;
-
-  // A language that builds compiles the whole project at once, so the failure
-  // belongs to the project and not to whichever script happened to ask: naming
-  // this one would point the author at a file that is very likely fine. The
-  // compiler's output names the real ones. Reported once per distinct
-  // complaint rather than once per script, or every script in the project
-  // would repeat the same wall of text.
-  const bool projectWide = languageCaps(script->language()).compile;
-  std::string &previous = projectWide
-                              ? _impl->lastBuildDiagnostics[script->language()]
-                              : _impl->lastReportedDiagnostics[source.id];
-  if (previous == result.diagnostic)
-    return {};
-  previous = result.diagnostic;
-
-  if (projectWide)
-    PH_LOG_ERROR("The project's {} scripts do not compile:\n{}",
-                 script->language(), result.diagnostic);
-  else
-    PH_LOG_ERROR("Script '{}' does not compile:\n{}", script->getName(),
-                 result.diagnostic);
   return {};
 }
 
@@ -893,11 +919,8 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
 
     const PhScriptModuleResult result =
         loadModule(_impl->moduleLanguages[source.id], source);
-    if (!result.success) {
-      PH_LOG_ERROR("Script reload failed for {}: {}", source.id,
-                   result.diagnostic);
-      continue;
-    }
+    if (!result.success)
+      continue; // loadModule said what went wrong
 
     changed.insert(previous.begin(), previous.end());
     for (const PhScriptClass &cls : result.classes)

@@ -29,6 +29,12 @@ struct PH_API PhScriptAttachResult {
 
 class PH_API PhScriptingServer : public PhSubsystem, public PhObject {
 private:
+  // Say what came of a compile, once per distinct outcome. Called for every
+  // load, which is the only place a script is compiled.
+  void reportCompile(const std::string &languageName,
+                     const std::string &moduleId, const std::string &described,
+                     const PhScriptModuleResult &result);
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 

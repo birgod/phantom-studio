@@ -1,4 +1,5 @@
 #include "PhFakeScriptLanguage.hpp"
+#include "PhLogCapture.hpp"
 #include <PhAssetServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
@@ -299,6 +300,42 @@ TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
   PhScriptType::undefine("Twirler");
   PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
+}
+
+// What came of a compile, in the log. Failure was already said; success was
+// not, so a script that had been fixed reported its recovery by going quiet --
+// which reads exactly like nothing having happened.
+TEST_F(PhScriptClassTest, ACompileSaysWhatCameOfItOncePerOutcome) {
+  auto sink = installSink();
+  // Its own module: what has already been said is remembered per module, and
+  // another test in this binary has compiled the fixture's one.
+  const auto sourceOfOwn = [](const char *code) {
+    PhScriptModuleSource source;
+    source.id = "test/compile-report";
+    source.code = code;
+    return source;
+  };
+
+  ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
+  EXPECT_TRUE(sink->mentions({"Compiled", "Spinner"}))
+      << "a compile that worked said nothing";
+
+  // The asset browser asks for a script's classes every time a folder is
+  // expanded. Saying the same thing every call would bury the log.
+  sink->lines.clear();
+  ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
+  EXPECT_FALSE(sink->mentions({"Compiled"})) << "the same outcome repeated";
+
+  sink->lines.clear();
+  EXPECT_FALSE(server->loadModule("fake", sourceOfOwn("error\n")).success);
+  EXPECT_TRUE(sink->mentions({"does not compile", "deliberate failure"}));
+
+  // And the way back: fixing it is news too.
+  sink->lines.clear();
+  ASSERT_TRUE(server->loadModule("fake", sourceOfOwn(kSpinner)).success);
+  EXPECT_TRUE(sink->mentions({"Compiled", "Spinner"}));
+
+  server->unloadModule("fake", "test/compile-report");
 }
 
 // Whole words: `Spinner` inside `SpinnerBase` is a different name.
