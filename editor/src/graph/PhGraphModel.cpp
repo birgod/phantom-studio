@@ -1,5 +1,6 @@
 #include "PhGraphModel.hpp"
 #include "PhLiveImageProvider.hpp"
+#include "PhScriptCreate.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAddGroupSlotCommand.hpp>
@@ -764,6 +765,17 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
         .append(type);
   }
 
+  // A script class *is* a node kind, and PhScriptType files every one of them
+  // under "Script" -- so that submenu is both where the ones already written
+  // appear and where someone goes to write another. The entry that writes one
+  // sits at the top of it for that reason: at the bottom of the outer menu it
+  // read as yet another kind of node beside the user's own classes.
+  //
+  // Listed even when the project has no script node yet, because that is
+  // exactly when someone is looking for how to make the first one.
+  static const QString kScriptCategory = QStringLiteral("Script");
+  byCategory[kScriptCategory];
+
   // Render alphabetically, but keep the catch-all "Other" submenu last.
   auto appendCategory = [&](const QString &category, QStringList types) {
     std::sort(
@@ -771,6 +783,20 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
           return nodeTypeLabel(a).localeAwareCompare(nodeTypeLabel(b)) < 0;
         });
     QMenu *sub = menu.addMenu(category);
+    if (category == kScriptCategory) {
+      phAddNewScriptEntry(
+          *sub, tr("New Script Node"), QStringLiteral("GraphNode"),
+          [this, worldX, worldY](const PhNewScript &script) {
+            // The class the file declared is the node kind. Nothing to add when
+            // the template did not compile: the asset is there with the error
+            // on it, and a node of a type that does not exist cannot be built.
+            if (!script.className.isEmpty())
+              addNode(script.className, worldX, worldY);
+          },
+          [this] { emit assetsChanged(); });
+      if (!types.isEmpty())
+        sub->addSeparator();
+    }
     for (const QString &type : types)
       sub->addAction(nodeTypeLabel(type), this, [this, type, worldX, worldY] {
         addNode(type, worldX, worldY);

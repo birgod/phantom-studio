@@ -207,9 +207,10 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
     ASSERT_EQ(result.classes.size(), 1u) << text;
     EXPECT_EQ(result.classes.front().baseTypeName, base) << text;
 
-    // The member it starts with is exported *with hints*, so the panel shows a
-    // 0..1 slider and the author can see where that came from. A bare [Export]
-    // would export too, and teach nothing about the rest.
+    // A member of each kind the base can have. The export is written *with
+    // hints*, so the panel shows a 0..1 slider and the author can see where
+    // that came from; a graph node also gets pins, which are a different thing
+    // -- a value passing through rather than state the scene saves.
     const PhScriptProperty *speed =
         result.classes.front().findProperty("Speed");
     ASSERT_NE(speed, nullptr) << text;
@@ -218,6 +219,14 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
     EXPECT_DOUBLE_EQ(hints["min"].toDouble(), 0.0) << text;
     EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 1.0) << text;
     EXPECT_EQ(hints["widget"].toString(), "slider") << text;
+
+    if (base == "GraphNode") {
+      ASSERT_EQ(result.classes.front().ports.size(), 2u) << text;
+      EXPECT_FALSE(result.classes.front().ports.front().output) << text;
+      EXPECT_TRUE(result.classes.front().ports.back().output) << text;
+    } else {
+      EXPECT_TRUE(result.classes.front().ports.empty()) << text;
+    }
 
     // And the hooks the base offers are the ones the class arrived with, so the
     // author's overrides are the methods that will actually run.

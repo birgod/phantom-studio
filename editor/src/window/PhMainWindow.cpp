@@ -1209,6 +1209,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
     graphModel->setSceneId(sceneId);
     graphModel->setSelectionModel(_selection);
+    // A script node written from the graph's own menu is a new asset, and the
+    // browser is not the panel that made it.
+    connect(graphModel, &PhGraphModel::assetsChanged, this,
+            [this]() { _assetModel->refresh(); });
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     applyDockIcon(dock, "sitemap");

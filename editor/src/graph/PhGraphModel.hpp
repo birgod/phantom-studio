@@ -139,6 +139,9 @@ signals:
   void selectionChanged(const QString &id);
   // The canvas should center the view on this node (after any navigation).
   void nodeFocusRequested(const QString &id);
+  // A new asset was written from here (a script node's file), so whatever
+  // lists assets should look again.
+  void assetsChanged();
 
 private:
   // Mirror the hub's selection onto the canvas highlight.

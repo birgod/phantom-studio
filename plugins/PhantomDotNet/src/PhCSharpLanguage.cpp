@@ -83,12 +83,24 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
                     "public class " +
                     identifier + " : " + baseName +
                     "\n"
-                    "{\n"
-                    // The hints, not a bare [Export]: both export the member,
-                    // and this way the first script an author opens shows where
-                    // the panel's bounds and widget come from.
-                    "    [Export(Min = 0.0, Max = 1.0, Widget = \"slider\")]\n"
-                    "    public double Speed = 1.0;\n";
+                    "{\n";
+
+  // A member of each kind the base can have, because each is one line and it is
+  // the line the author edits first.
+  //
+  // A graph node gets pins as well as an export -- the two are different things
+  // and the template is where that shows: a pin is where a value passes
+  // through, an export is the node's own state and is saved with the scene. A
+  // node with no pins would also do nothing and connect to nothing.
+  if (baseType == "GraphNode")
+    out += "    [Input] public double Value = 0.0;\n"
+           "    [Output] public double Result = 0.0;\n"
+           "\n";
+  // The export carries its hints rather than being a bare [Export]: both export
+  // the member, and this way the first script an author opens shows where the
+  // panel's bounds and widget come from.
+  out += "    [Export(Min = 0.0, Max = 1.0, Widget = \"slider\")]\n"
+         "    public double Speed = 1.0;\n";
 
   // `protected override`, not `public`: these mirror the engine's own virtuals,
   // so the generated base declares them protected and overriding one is what

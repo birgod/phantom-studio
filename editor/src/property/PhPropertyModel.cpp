@@ -5,6 +5,7 @@
 #include "PhLiveImageProvider.hpp"
 #include "PhPropertyEdits.hpp"
 #include "PhReflectedProperties.hpp"
+#include "PhScriptCreate.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -3963,107 +3964,6 @@ namespace {
 // Builds the Add Component menu from `types`, disabling the entries the node
 // cannot take because a component already on it conflicts (PhComponentRules).
 // `present` are the node's current raw type names, from the snapshot.
-// "New Script..." -- the other half of the two routes a script reaches a node
-// by. This one starts from the component and makes the asset; the other starts
-// from the asset browser and is a drag onto the node.
-//
-// The name is asked for up front rather than auto-numbered, because it becomes
-// the class name inside the file, and renaming the asset afterwards does not
-// rewrite that.
-//
-// Returns the asset path, not the class name: what goes on the node is the
-// file, and which class inside it (if any) is settled by the attach -- the same
-// as for a drag from the asset browser.
-//
-// `baseTypeName` is the engine class the new script extends. The menu this came
-// from knows it -- Add Component on a 2D node can only take a Component2d -- so
-// it is passed rather than left to the default, which is Component3d and would
-// hand a 2D node a script it cannot attach.
-QString phCreateScriptAsset(const QString &languageExtension,
-                            const QString &baseTypeName) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!assets)
-    return {};
-  const QString projectRoot =
-      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
-  if (projectRoot.isEmpty())
-    return {};
-
-  const QString name = PhEditor::getInstance().promptText(
-      QObject::tr("New Script"), QObject::tr("Class name:"),
-      QStringLiteral("NewScript"));
-  if (name.trimmed().isEmpty())
-    return {};
-
-  // Scripts made this way go where scripts go, so the asset browser shows them
-  // together instead of scattering them at the root.
-  const QDir dir(QDir(projectRoot).filePath("assets/scripts"));
-  if (!dir.exists() && !QDir().mkpath(dir.absolutePath()))
-    return {};
-
-  const QString base = QString::fromStdString(assets->uniqueAssetBaseName(
-      dir.absolutePath().toStdString(), name.trimmed().toStdString()));
-  const QString assetPath = dir.filePath(base + ".asset");
-  if (!assets->createAsset("ScriptResource", assetPath.toStdString(),
-                           languageExtension.toStdString(),
-                           baseTypeName.toStdString()))
-    return {};
-
-  // Described here rather than left to the attach, so a template that does not
-  // compile has already said so by the time the component appears. The result
-  // is not checked: the asset exists either way, and a script the compiler
-  // rejected is still what the user asked for -- it goes on the node and shows
-  // the error there, which is where they can do something about it.
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  if (auto script = std::dynamic_pointer_cast<PhScriptResource>(
-          assets->openAsset(assetPath.toStdString()));
-      scripting && script)
-    scripting->classesOfScript(script);
-  return assetPath;
-}
-
-// The languages a new script could be written in, as menu entries.
-QList<QPair<QString, QString>> phScriptLanguageChoices() {
-  QList<QPair<QString, QString>> choices;
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return choices;
-  for (const PhScriptLanguageInfo &info :
-       scripting->getRegisteredLanguageInfos()) {
-    const QString label = QString::fromStdString(
-        info.displayName.empty() ? info.name : info.displayName);
-    choices.append({label, QString::fromStdString(info.extension)});
-  }
-  return choices;
-}
-
-template <typename AddFn, typename NotifyFn>
-void phAddNewScriptEntry(QMenu &menu, const QString &baseTypeName, AddFn add,
-                         NotifyFn notify) {
-  const auto choices = phScriptLanguageChoices();
-  if (choices.isEmpty())
-    return;
-  menu.addSeparator();
-
-  auto make = [add, notify, baseTypeName](const QString &extension) {
-    const QString assetPath = phCreateScriptAsset(extension, baseTypeName);
-    notify();
-    if (!assetPath.isEmpty())
-      add(assetPath);
-  };
-
-  if (choices.size() == 1) {
-    QObject::connect(menu.addAction(QObject::tr("New Script...")),
-                     &QAction::triggered, &menu,
-                     [make, e = choices.front().second] { make(e); });
-    return;
-  }
-  QMenu *sub = menu.addMenu(QObject::tr("New Script"));
-  for (const auto &[label, extension] : choices)
-    QObject::connect(sub->addAction(label), &QAction::triggered, sub,
-                     [make, extension] { make(extension); });
-}
-
 template <typename AddFn>
 void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
                             const QVariantList &present, AddFn add) {
@@ -4100,8 +4000,10 @@ void PhPropertyModel::showAddComponentMenu() {
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, QStringLiteral("Component3d"),
-      [this](const QString &assetPath) { attachScriptAsset(assetPath); },
+      menu, tr("New Script"), QStringLiteral("Component3d"),
+      [this](const PhNewScript &script) {
+        attachScriptAsset(script.assetPath);
+      },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
@@ -4114,8 +4016,10 @@ void PhPropertyModel::showAddComponentMenu2d() {
   phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
                          [this](const QString &type) { addComponent2d(type); });
   phAddNewScriptEntry(
-      menu, QStringLiteral("Component2d"),
-      [this](const QString &assetPath) { attachScriptAsset(assetPath); },
+      menu, tr("New Script"), QStringLiteral("Component2d"),
+      [this](const PhNewScript &script) {
+        attachScriptAsset(script.assetPath);
+      },
       [this] { emit assetsChanged(); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());

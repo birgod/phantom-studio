@@ -155,25 +155,38 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
              (returns == "None" ? "pass" : "raise NotImplementedError") + "\n";
   }
 
-  // The one member is written through export() rather than as a bare value:
-  // both say the same thing to the engine, and this way the first script an
-  // author opens shows where the panel's bounds and widget come from. A bare
-  // `speed: float = 1.0` teaches only that annotating a value exports it.
+  // A member of each kind the base can have, because each is one line and it is
+  // the line the author edits first.
+  //
+  // A graph node gets pins as well as an export -- the two are different things
+  // and the template is where that shows: a pin is where a value passes
+  // through, an export is the node's own state and is saved with the scene. A
+  // node with no pins would also do nothing and connect to nothing.
+  //
+  // The export is written through export() rather than as a bare value: both
+  // say the same thing to the engine, and this way the first script an author
+  // opens shows where the panel's bounds and widget come from. A bare `speed:
+  // float = 1.0` teaches only that annotating a value exports it.
+  const bool graphNode = baseType == "GraphNode";
+  const std::string declarations =
+      graphNode ? "from PhantomEngine import export, input_port, output_port\n"
+                : "from PhantomEngine import export\n";
+  std::string members;
+  if (graphNode)
+    members += "    value: float = input_port(0.0)\n"
+               "    result: float = output_port(0.0)\n";
+  members +=
+      "    speed: float = export(1.0, min=0.0, max=1.0, widget=\"slider\")\n";
+
   std::string out;
   if (!hooks.empty())
     out += "from typing import override\n\n";
-  out +=
-      "from PhantomEngine import export\n"
-      "from PhantomEngine." +
-      module + " import " + baseName +
-      "\n"
-      "\n"
-      "\n"
-      "class " +
-      identifier + "(" + baseName +
-      "):\n"
-      "    speed: float = export(1.0, min=0.0, max=1.0, widget=\"slider\")\n" +
-      hooks;
+  out += declarations + "from PhantomEngine." + module + " import " + baseName +
+         "\n"
+         "\n"
+         "\n"
+         "class " +
+         identifier + "(" + baseName + "):\n" + members + hooks;
   return out;
 }
 
