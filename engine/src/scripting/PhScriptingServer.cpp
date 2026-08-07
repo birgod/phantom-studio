@@ -750,9 +750,61 @@ PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
   return changed;
 }
 
+size_t PhScriptingServer::renameScriptReferences(
+    const std::string &exceptAssetId, const std::string &oldClassName,
+    const std::string &newClassName, const std::string &oldImportName,
+    const std::string &newImportName) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    return 0;
+
+  size_t changed = 0;
+  for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
+    const PhAsset *asset = assets->getByPath(assetPath);
+    if (!asset || asset->id == exceptAssetId)
+      continue;
+    auto other = std::dynamic_pointer_cast<PhScriptResource>(
+        assets->openAsset(assetPath));
+    if (!other)
+      continue;
+    if (!other->isLoaded())
+      other->load();
+
+    const auto backend = _impl->languageBackends.find(other->language());
+    auto language = backend == _impl->languageBackends.end()
+                        ? nullptr
+                        : backend->second.lock();
+    if (!language)
+      continue;
+
+    const std::string before = other->text();
+    std::string after =
+        language->renameClass(before, oldClassName, newClassName);
+    // The name a script is imported by is its asset's, which the rename moved.
+    // Only when it is a word of its own: usually it is the class name again,
+    // and replacing it twice would be replacing what was already replaced.
+    if (!oldImportName.empty() && oldImportName != oldClassName)
+      after = language->renameClass(after, oldImportName, newImportName);
+    if (after == before)
+      continue;
+
+    other->setText(after);
+    if (!other->saveSource()) {
+      PH_LOG_WARN("Renaming {} to {}: {} could not be rewritten", oldClassName,
+                  newClassName, assetPath);
+      continue;
+    }
+    // Its classes are built from text that just changed.
+    queueReload("asset:" + other->getId());
+    ++changed;
+  }
+  return changed;
+}
+
 std::string PhScriptingServer::renameScriptClass(
     const std::shared_ptr<PhScriptResource> &script,
-    const std::string &oldClassName, const std::string &newClassName) {
+    const std::string &oldClassName, const std::string &newClassName,
+    const std::string &oldImportName, const std::string &newImportName) {
   if (!script || oldClassName.empty() || newClassName.empty())
     return "No class to rename";
   if (oldClassName == newClassName)
@@ -835,6 +887,16 @@ std::string PhScriptingServer::renameScriptClass(
       files > 0)
     PH_LOG_INFO("Renamed script class {} to {} in {} project file(s)",
                 oldClassName, newClassName, files);
+
+  // And the other scripts that name it. Left behind, they fail on the next
+  // load -- a Python import that resolves to nothing, a C# type that no longer
+  // exists -- with nothing to say the rename was what did it.
+  if (const size_t scripts =
+          renameScriptReferences(script->getId(), oldClassName, newClassName,
+                                 oldImportName, newImportName);
+      scripts > 0)
+    PH_LOG_INFO("Renamed script class {} to {} in {} other script(s)",
+                oldClassName, newClassName, scripts);
   return {};
 }
 

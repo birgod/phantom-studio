@@ -141,9 +141,29 @@ public:
   // The scene, prefab and graph files that name the old class are rewritten
   // too, so a project keeps working rather than only the scene that happened
   // to be open (see renameClassInProjectFiles).
+  //
+  // `oldImportName` / `newImportName` are the asset's own name before and
+  // after, which is what another script imports it by (`from Spinner import
+  // Spinner`). Empty leaves imports alone, for a rename that moved no file.
   std::string renameScriptClass(const std::shared_ptr<PhScriptResource> &script,
                                 const std::string &oldClassName,
-                                const std::string &newClassName);
+                                const std::string &newClassName,
+                                const std::string &oldImportName = {},
+                                const std::string &newImportName = {});
+
+  // Every *other* script that names this one, rewritten: the class it uses and
+  // the module it imports it from. Returns how many files changed.
+  //
+  // Whole words, through the language's own rename -- the same operation the
+  // declaring file gets. A class name is unique across the registry, so an
+  // identifier that matches one is that class; what this cannot tell apart is
+  // the same word inside a string or a comment, which is the price of not
+  // carrying a parser per language.
+  size_t renameScriptReferences(const std::string &exceptAssetId,
+                                const std::string &oldClassName,
+                                const std::string &newClassName,
+                                const std::string &oldImportName,
+                                const std::string &newImportName);
 
   // Every project file that names `oldClassName` as a type, renamed. Returns
   // how many files changed.

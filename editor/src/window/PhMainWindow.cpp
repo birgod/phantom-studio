@@ -1056,12 +1056,16 @@ void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
   }
 
   auto *model = new PhTextEditorModel(this);
-  // No language server: an embedded script has no file, and every server the
-  // editor speaks to analyses one.
   if (!model->openObjectScript(sceneId, objectId)) {
     delete model;
     return;
   }
+  // The server for this document's language. An embedded script has no file of
+  // its own, so the model writes one under .phantom for the server to read --
+  // set after opening, because the language is only known once it has.
+  const auto server = _lspClients.find(model->language());
+  if (server != _lspClients.end())
+    model->setLspClient(server->second);
 
   auto *dock = _dockManager->createDockWidget(model->title());
   auto *qw = createQuickWidget(/*isolated*/ true);

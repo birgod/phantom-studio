@@ -1205,8 +1205,9 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
   // class is re-pointed rather than left missing, so an open scene keeps its
   // scripts.
   if (!oldClass.empty() && newClass != oldClass)
-    if (const std::string failed =
-            scripting->renameScriptClass(script, oldClass, newClass);
+    if (const std::string failed = scripting->renameScriptClass(
+            script, oldClass, newClass, n.name.toStdString(),
+            base.toStdString());
         !failed.empty())
       PhEditor::getInstance().warn(
           tr("Rename Script"),

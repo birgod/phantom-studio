@@ -16,6 +16,8 @@
 
 #include <PhFilePath.hpp>
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QPointer>
 #include <QVariantMap>
@@ -60,6 +62,11 @@ void PhTextEditorModel::setLspClient(PhLspClient *client) {
 }
 
 QString PhTextEditorModel::sourceFilePath() const {
+  // An embedded script has no file of its own, so it is given one: a language
+  // server analyses a path, and without it this document would be the only one
+  // in the editor with no completion and no diagnostics.
+  if (isObjectScript())
+    return _stagedPath;
   if (!_resource || _resource->sourcePath().empty())
     return {};
   return QString::fromStdString(
@@ -75,7 +82,47 @@ void PhTextEditorModel::openInLsp() {
   _lsp->openDocument(path, languageId, text());
 }
 
-PhTextEditorModel::~PhTextEditorModel() = default;
+PhTextEditorModel::~PhTextEditorModel() {
+  // The staged file belonged to this document, and nothing reads it once the
+  // tab is gone. Left behind, .phantom would fill with the scripts of every
+  // object anyone ever opened.
+  if (_stagedPath.isEmpty())
+    return;
+  if (_lsp)
+    _lsp->closeDocument(_stagedPath);
+  QFile::remove(_stagedPath);
+}
+
+// Under .phantom, beside the rest of the project's machine-managed state: it is
+// a copy for a tool to read, not something the author edits or checks in.
+QString PhTextEditorModel::stageForLsp() const {
+  const QString projectRoot =
+      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+  if (projectRoot.isEmpty() || _objectId.isEmpty())
+    return {};
+
+  QString extension;
+  if (auto *scripting =
+          PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+    for (const PhScriptLanguageInfo &info :
+         scripting->getRegisteredLanguageInfos())
+      if (QString::fromStdString(info.name) == _objectLanguage)
+        extension = QString::fromStdString(info.extension);
+  if (extension.isEmpty())
+    return {};
+
+  const QDir dir(
+      QDir(projectRoot).filePath(QStringLiteral(".phantom/embedded")));
+  if (!dir.exists() && !QDir().mkpath(dir.absolutePath()))
+    return {};
+
+  const QString path = dir.filePath(_objectId + extension);
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    return {};
+  file.write(_buffer.toUtf8());
+  return path;
+}
 
 bool PhTextEditorModel::open(const QString &assetPath) {
   auto *assets = assetServer();
@@ -142,6 +189,7 @@ bool PhTextEditorModel::openObjectScript(const QString &sceneId,
   _objectTitle = title;
   _objectLanguage = language;
   _buffer = code;
+  _stagedPath = stageForLsp();
   _dirty = false;
   _status.clear();
   _statusIsError = false;
@@ -189,6 +237,10 @@ void PhTextEditorModel::setText(const QString &text) {
     _buffer = text;
     emit textChanged();
     setDirty(true);
+    // The server reads the document from here on, not from the file; the file
+    // only had to exist for it to be opened at all.
+    if (_lsp)
+      _lsp->changeDocument(sourceFilePath(), text);
     return;
   }
 

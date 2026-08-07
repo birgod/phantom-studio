@@ -87,6 +87,9 @@ private:
   // which a language server cannot analyse.
   QString sourceFilePath() const;
   bool saveObjectScript();
+  // Write the buffer where a language server can find it, and answer with the
+  // path. Empty when there is nowhere to put it (no project).
+  QString stageForLsp() const;
   void openInLsp();
   void setDirty(bool dirty);
   void setStatus(const QString &status, bool isError);
@@ -99,6 +102,9 @@ private:
   QString _objectTitle;
   QString _objectLanguage;
   QString _buffer;
+  // Where the embedded code is written for a language server to read. A server
+  // analyses a file; this document has none, so it is given one.
+  QString _stagedPath;
   bool _dirty = false;
   bool _statusIsError = false;
   QString _status;

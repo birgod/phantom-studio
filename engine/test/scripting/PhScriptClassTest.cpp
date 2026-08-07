@@ -202,6 +202,69 @@ TEST_F(PhScriptClassTest,
   std::filesystem::remove(path);
 }
 
+// The other scripts that name this one. Left behind, they fail on the next load
+// -- a Python import that resolves to nothing, a C# type that is gone -- with
+// nothing to say the rename was what did it.
+TEST_F(PhScriptClassTest, ARenameReachesTheScriptsThatImportIt) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomRenameImportsTest";
+  const auto assetsDir = root / "assets";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetsDir);
+  PhFilePath::setAssetsRoot(assetsDir);
+
+  const auto makeScript = [&](const char *name, const std::string &code) {
+    const auto path = assetsDir / (std::string(name) + ".asset");
+    EXPECT_TRUE(assets->createAsset("ScriptResource", PhFilePath::toUtf8(path),
+                                    ".fake"));
+    auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+        assets->openAsset(PhFilePath::toUtf8(path)));
+    EXPECT_TRUE(resource);
+    if (resource) {
+      resource->setText(code);
+      EXPECT_TRUE(resource->saveSource());
+    }
+    return resource;
+  };
+
+  auto spinner = makeScript("Spinner", "class Spinner : Component3d\n"
+                                       "prop speed 90\n");
+  // Another script naming it: the class, and the module it comes from --
+  // which is the asset's own name.
+  auto user = makeScript("User", "import Spinner\n"
+                                 "class User : Component3d\n"
+                                 "objprop friend Spinner\n"
+                                 "# Spinner is the fast one\n");
+  ASSERT_TRUE(spinner);
+  ASSERT_TRUE(user);
+  ASSERT_FALSE(server->classesOfScript(spinner).empty());
+
+  EXPECT_EQ(server->renameScriptClass(spinner, "Spinner", "Twirler", "Spinner",
+                                      "Twirler"),
+            "");
+
+  PhFile written(user->sourcePath());
+  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
+  const std::string after = written.readAll();
+  EXPECT_NE(after.find("import Twirler"), std::string::npos) << after;
+  EXPECT_NE(after.find("objprop friend Twirler"), std::string::npos) << after;
+  // Its own class is not the one being renamed.
+  EXPECT_NE(after.find("class User"), std::string::npos) << after;
+  // The known cost of not carrying a parser: a comment saying the word is
+  // rewritten too. Said here so the trade is a decision rather than a surprise.
+  EXPECT_NE(after.find("# Twirler is the fast one"), std::string::npos)
+      << after;
+
+  PhScriptType::undefine("Twirler");
+  PhScriptType::undefine("User");
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
 // The scenes nobody has open hold the class by name, and a rename has to reach
 // them or the project half-works. What it must *not* do is replace the word
 // wherever it appears: an object is named after its script, and a blind pass
