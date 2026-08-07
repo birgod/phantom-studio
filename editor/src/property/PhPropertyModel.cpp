@@ -22,6 +22,7 @@
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhFilePath.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
@@ -36,7 +37,6 @@
 #include <PhObject.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
-#include <PhScriptNaming.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -49,6 +49,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
@@ -2407,25 +2408,131 @@ bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
   return true;
 }
 
+namespace {
+
+// The object a component row stands for. Its id rather than the object: the row
+// was built from a snapshot, and the object belongs to another thread.
+QString phScriptedObjectId(const QVariantList &snapshot, int index) {
+  return snapshot.value(index).toMap().value("objectId").toString();
+}
+
+} // namespace
+
 void PhPropertyModel::editComponentScript(int index) {
-  const QVariantMap entry = _componentsSnapshot.value(index).toMap();
-  const QString objectId = entry.value("objectId").toString();
-  if (objectId.isEmpty())
-    return;
-  emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
+  const QString objectId = phScriptedObjectId(_componentsSnapshot, index);
+  if (!objectId.isEmpty())
+    emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
+}
+
+void PhPropertyModel::editComponent2dScript(int index) {
+  const QString objectId = phScriptedObjectId(_components2dSnapshot, index);
+  if (!objectId.isEmpty())
+    emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
 }
 
 void PhPropertyModel::removeComponentScript(int index) {
-  const QVariantMap entry = _componentsSnapshot.value(index).toMap();
-  const std::string objectId = entry.value("objectId").toString().toStdString();
-  if (objectId.empty())
+  removeObjectScript(phScriptedObjectId(_componentsSnapshot, index), false);
+}
+
+void PhPropertyModel::removeComponent2dScript(int index) {
+  removeObjectScript(phScriptedObjectId(_components2dSnapshot, index), true);
+}
+
+void PhPropertyModel::reassignComponentScript(int index) {
+  reassignObjectScript(phScriptedObjectId(_componentsSnapshot, index), false);
+}
+
+void PhPropertyModel::reassignComponent2dScript(int index) {
+  reassignObjectScript(phScriptedObjectId(_components2dSnapshot, index), true);
+}
+
+// Point the slot at another script.
+//
+// The values authored against the old class stay on the object -- they are its
+// data, not the class's -- so a class that declares the same members finds them
+// again. That is the whole point: a script whose file was deleted is repaired
+// here, where removing the component and adding another would take everything
+// the author had set with it.
+void PhPropertyModel::reassignObjectScript(const QString &objectId, bool is2d) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!assets || !scripting || objectId.isEmpty())
+    return;
+
+  const QString assetsRoot =
+      QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
+  const QString chosen = PhEditor::getInstance().pickPath(
+      QStringLiteral("open"), tr("Reassign Script"), tr("Scripts (*.py *.cs)"),
+      assetsRoot);
+  if (chosen.isEmpty())
+    return;
+
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(chosen.toStdString()));
+  if (!script) {
+    PhEditor::getInstance().warn(
+        tr("Reassign Script"),
+        tr("That file is not a script asset of this project."));
+    return;
+  }
+
+  const std::vector<PhScriptClass> classes = scripting->classesOfScript(script);
+  if (classes.empty()) {
+    const std::string why = scripting->scriptDiagnostic(script);
+    PhEditor::getInstance().warn(
+        tr("Reassign Script"),
+        why.empty() ? tr("That script declares no class the engine can host.")
+                    : QString::fromStdString(why));
+    return;
+  }
+
+  // Which class, when the file publishes more than one. Asked rather than
+  // guessed, the same way a drop asks.
+  std::string className = classes.front().name;
+  if (classes.size() > 1) {
+    QMenu menu(qobject_cast<QWidget *>(parent()));
+    for (const PhScriptClass &cls : classes)
+      menu.addAction(QString::fromStdString(cls.name));
+    QAction *picked = menu.exec(QCursor::pos());
+    if (!picked)
+      return;
+    className = picked->text().toStdString();
+  }
+
+  const std::string id = objectId.toStdString();
+  QPointer<PhPropertyModel> guard(this);
+  postSceneMutationTask(
+      _sceneId,
+      [id, script, className](PhScene &) {
+        PhObject *object = PhObjectRegistry::resolve(id);
+        if (!object)
+          return;
+        PhScriptHost &host = object->ensureScriptHost();
+        host.setScriptMode(PhScriptSourceMode::Asset);
+        host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+        host.setScriptClass(className);
+        object->reloadScript();
+      },
+      [guard, is2d] {
+        if (!guard)
+          return;
+        if (is2d)
+          guard->emitNode2dChanged();
+        else
+          guard->emitNodeChanged();
+      });
+}
+
+void PhPropertyModel::removeObjectScript(const QString &objectId, bool is2d) {
+  const std::string id = objectId.toStdString();
+  if (id.empty())
     return;
 
   QPointer<PhPropertyModel> guard(this);
   postSceneMutationTask(
       _sceneId,
-      [objectId](PhScene &) {
-        PhObject *object = PhObjectRegistry::resolve(objectId);
+      [id](PhScene &) {
+        PhObject *object = PhObjectRegistry::resolve(id);
         if (!object)
           return;
         // The source, not just the instance: the object goes back to being an
@@ -2433,8 +2540,12 @@ void PhPropertyModel::removeComponentScript(int index) {
         object->ensureScriptHost().setScriptSource({});
         object->ensureScriptHost().detachScript();
       },
-      [guard] {
-        if (guard)
+      [guard, is2d] {
+        if (!guard)
+          return;
+        if (is2d)
+          guard->emitNode2dChanged();
+        else
           guard->emitNodeChanged();
       });
 }
@@ -3707,6 +3818,19 @@ QString phObjectError(const PhObject *object) {
 // What the panel says about the script an object runs: enough to see which
 // class it is, whether it lives in an asset or in the object, and whether it
 // is broken.
+// The same, from the readonly directory: a threaded scene is read through that
+// rather than through the live object, and a row only the non-threaded path
+// filled would be a row nobody ever saw.
+void phFillScriptSlot(QVariantMap &m,
+                      const PhSceneObjectDirectoryEntry &entry) {
+  m["scriptClass"] = QString::fromStdString(entry.scriptClass);
+  if (entry.scriptClass.empty())
+    return;
+  m["objectId"] = QString::fromStdString(entry.id);
+  m["scriptEmbedded"] = entry.scriptEmbedded;
+  m["scriptMissing"] = entry.scriptMissing;
+}
+
 void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
   const PhScriptHost *host = object ? object->scriptHost() : nullptr;
   if (!host || host->scriptSource().empty()) {
@@ -3773,6 +3897,7 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
             : QString("Unknown");
     m["error"] = phObjectError(comp);
+    phFillScriptSlot(m, comp);
     m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
 
     list.append(m);
@@ -3799,6 +3924,7 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
             ? QString("Unknown")
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["error"] = QString::fromStdString(entry->error);
+    phFillScriptSlot(m, *entry);
     m["properties"] = phReflectedProperties(*entry);
     list.append(m);
   }
@@ -3823,6 +3949,7 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
             ? QString("Unknown")
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["error"] = QString::fromStdString(entry->error);
+    phFillScriptSlot(m, *entry);
     m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
     list.append(m);
   }

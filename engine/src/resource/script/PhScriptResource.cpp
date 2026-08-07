@@ -64,6 +64,17 @@ std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
   return {};
 }
 
+std::string PhScriptResource::languageOptions() const {
+  std::string joined;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+    for (const std::string &name : server->getRegisteredLanguages()) {
+      if (!joined.empty())
+        joined += '\n';
+      joined += name;
+    }
+  return joined;
+}
+
 PH_REGISTRATION {
   PhType<PhScriptResource>("ScriptResource")
       .module("Resource")
@@ -87,9 +98,18 @@ PH_REGISTRATION {
           [](const PhScriptResource &r) { return r.sourcePath(); },
           [](PhScriptResource &r, const std::string &v) { r.setSourcePath(v); })
       .meta(PhMeta::Widget, "path")
+      // Replaced at runtime with whatever the registered languages claim
+      // (refreshScriptAssetExtensions); this is only what stands before any
+      // language plugin has loaded.
       .meta(PhMeta::PathFilter, "Scripts (*.py *.pyw)")
+      // Chosen from what the build can run, not typed: a language nothing
+      // registers is a script that never loads, and the row said nothing about
+      // which words were allowed. Set from the file's extension when there is a
+      // file (inferLanguageForPath); this is for the rest.
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
+      .meta("options_method", "languageOptions")
+      .method("languageOptions", &PhScriptResource::languageOptions)
       .method("run", &PhScriptResource::run)
       .method("runWithContext", &PhScriptResource::runWithContext)
       .params({"context"})

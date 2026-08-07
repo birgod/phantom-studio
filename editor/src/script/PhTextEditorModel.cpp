@@ -247,16 +247,38 @@ bool PhTextEditorModel::saveObjectScript() {
 
   const std::string id = _objectId.toStdString();
   const std::string code = _buffer.toStdString();
-  QPointer<PhTextEditorModel> guard(this);
-  runtime->postTask([id, code, guard](PhScene &) {
+
+  // Writing the code and rebuilding the class, on the thread that owns the
+  // object. Answers with the diagnostic when the class did not come back.
+  const auto apply = [id, code](bool &ok, std::string &diagnostic) {
     PhObject *object = PhObjectRegistry::resolve(id);
     if (!object)
       return;
     PhScriptHost &host = object->ensureScriptHost();
     host.setScriptMode(PhScriptSourceMode::Embedded);
     host.setScriptCode(code);
-    const bool ok = object->reloadScript();
-    const std::string diagnostic = host.scriptDiagnostic();
+    ok = object->reloadScript();
+    diagnostic = host.scriptDiagnostic();
+  };
+
+  // A scene with a thread of its own answers later, through the event loop. One
+  // driven by the engine has already run by the time the call returns, and
+  // going through a loop that may not be running would leave the save looking
+  // unfinished.
+  if (!runtime->isThreaded()) {
+    bool ok = false;
+    std::string diagnostic;
+    runtime->runTaskSync([&](PhScene &) { apply(ok, diagnostic); });
+    setDirty(false);
+    setStatus(ok ? tr("Saved") : QString::fromStdString(diagnostic), !ok);
+    return true;
+  }
+
+  QPointer<PhTextEditorModel> guard(this);
+  runtime->postTask([apply, guard](PhScene &) {
+    bool ok = false;
+    std::string diagnostic;
+    apply(ok, diagnostic);
     QMetaObject::invokeMethod(
         guard,
         [guard, ok, diagnostic] {
@@ -268,8 +290,6 @@ bool PhTextEditorModel::saveObjectScript() {
         },
         Qt::QueuedConnection);
   });
-  if (!runtime->isThreaded())
-    runtime->flush();
   return true;
 }
 

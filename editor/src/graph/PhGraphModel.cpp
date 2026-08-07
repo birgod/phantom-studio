@@ -5,6 +5,7 @@
 
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAddGroupSlotCommand.hpp>
+#include <PhAssetServer.hpp>
 #include <PhAsyncGraphNode.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
@@ -14,6 +15,7 @@
 #include <PhEditGroupSlotCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhFilePath.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphContainer.hpp>
@@ -39,6 +41,7 @@
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptNaming.hpp>
+#include <PhScriptResource.hpp>
 #include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTensor.hpp>
@@ -748,6 +751,10 @@ void PhGraphModel::showNodeMenu(const QString &id) {
       if (embedded)
         menu.addAction(tr("Edit Script"), this,
                        [this, id] { editNodeScript(id); });
+      QAction *reassign =
+          menu.addAction(tr("Reassign Script..."), this,
+                         [this, id] { reassignNodeScript(id); });
+      reassign->setEnabled(!locked);
       QAction *remove = menu.addAction(tr("Remove Script"), this,
                                        [this, id] { removeNodeScript(id); });
       remove->setEnabled(!locked);
@@ -836,6 +843,60 @@ bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
 void PhGraphModel::editNodeScript(const QString &nodeId) {
   if (!nodeId.isEmpty())
     emit scriptEditRequested(QString::fromStdString(_sceneId), nodeId);
+}
+
+void PhGraphModel::reassignNodeScript(const QString &nodeId) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!assets || !scripting || nodeId.isEmpty())
+    return;
+
+  const QString assetsRoot =
+      QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
+  const QString chosen = PhEditor::getInstance().pickPath(
+      QStringLiteral("open"), tr("Reassign Script"), tr("Scripts (*.py *.cs)"),
+      assetsRoot);
+  if (chosen.isEmpty())
+    return;
+
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assets->openAsset(chosen.toStdString()));
+  const std::vector<PhScriptClass> classes =
+      script ? scripting->classesOfScript(script)
+             : std::vector<PhScriptClass>{};
+  if (classes.empty()) {
+    PhEditor::getInstance().warn(
+        tr("Reassign Script"),
+        tr("That script declares no class the engine can host."));
+    return;
+  }
+
+  // Which class, when the file publishes more than one. Asked rather than
+  // guessed, the same way a drop asks.
+  std::string className = classes.front().name;
+  if (classes.size() > 1) {
+    QMenu menu(qobject_cast<QWidget *>(parent()));
+    for (const PhScriptClass &cls : classes)
+      menu.addAction(QString::fromStdString(cls.name));
+    QAction *picked = menu.exec(QCursor::pos());
+    if (!picked)
+      return;
+    className = picked->text().toStdString();
+  }
+
+  const std::string id = nodeId.toStdString();
+  runSceneTask([id, script, className](PhGraphScene &) {
+    PhObject *object = PhObjectRegistry::resolve(id);
+    if (!object)
+      return;
+    // The values authored against the old class stay: they are the object's
+    // data, not the class's, so a class with the same members finds them.
+    PhScriptHost &host = object->ensureScriptHost();
+    host.setScriptMode(PhScriptSourceMode::Asset);
+    host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+    host.setScriptClass(className);
+    object->reloadScript();
+  });
 }
 
 void PhGraphModel::removeNodeScript(const QString &nodeId) {

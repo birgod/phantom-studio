@@ -396,6 +396,12 @@ public:
 
   Q_INVOKABLE void editComponentScript(int index);
   Q_INVOKABLE void removeComponentScript(int index);
+  Q_INVOKABLE void editComponent2dScript(int index);
+  Q_INVOKABLE void removeComponent2dScript(int index);
+  // Point the slot at another script, keeping the values authored against the
+  // old one. What a missing script needs: removing and re-adding loses them.
+  Q_INVOKABLE void reassignComponentScript(int index);
+  Q_INVOKABLE void reassignComponent2dScript(int index);
 
   Q_INVOKABLE void runScriptResource();
   Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
@@ -523,6 +529,9 @@ private:
   // recreate its delegates mid-gesture, killing the slider's mouse grab (the
   // handle sticks and the value stops following). The final endEdit() refresh
   // re-syncs the whole panel once, after _editGestureActive is cleared.
+  // Take the script off an object, whichever kind of component row asked.
+  void removeObjectScript(const QString &objectId, bool is2d);
+  void reassignObjectScript(const QString &objectId, bool is2d);
   void emitNodeChanged();
   void emitNode2dChanged();
   void emitObjectChanged();

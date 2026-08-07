@@ -76,6 +76,9 @@ public:
                                      const QString &language);
   Q_INVOKABLE void editNodeScript(const QString &nodeId);
   Q_INVOKABLE void removeNodeScript(const QString &nodeId);
+  // Point the slot at another script, keeping the values authored against the
+  // old one. What a node whose script file is gone needs.
+  Q_INVOKABLE void reassignNodeScript(const QString &nodeId);
   // Dissolve a group in the current view, moving its children out.
   Q_INVOKABLE void ungroupNode(const QString &id);
   // Add / remove an interface slot on the currently open group. output=false

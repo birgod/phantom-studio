@@ -19,6 +19,7 @@
 #include "PhScene2d.hpp"
 #include "PhScene3d.hpp"
 #include "PhScriptHost.hpp"
+#include "PhScriptSource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
@@ -284,8 +285,21 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
   entry.propertyOptions = mirroredPropertyOptions(object);
-  if (const auto *host = dynamic_cast<const PhScriptHost *>(&object))
+  // Through scriptHost(), not a cast: a host is something an object *has*, and
+  // has been since any object could be scripted. The cast this used to do never
+  // matched, so nothing broken ever said so here.
+  if (const PhScriptHost *host = object.scriptHost()) {
     entry.error = host->scriptDiagnostic();
+    if (host->scriptMissing() && entry.error.empty())
+      entry.error = "The script is missing";
+    if (!host->scriptSource().empty()) {
+      entry.scriptClass = host->scriptClassName().empty()
+                              ? host->scriptClass()
+                              : host->scriptClassName();
+      entry.scriptEmbedded = host->scriptMode() == PhScriptSourceMode::Embedded;
+      entry.scriptMissing = host->scriptMissing();
+    }
+  }
   entry.unsupportedFeature = unsupportedPhysicsFeature(object);
   entry.unsupportedProperties = unsupportedPhysicsProperties(object);
   entry.resourceReferences = resourceReferences(object);

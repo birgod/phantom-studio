@@ -39,6 +39,15 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // needs it most is the one whose properties are missing -- a scripted
   // component with no class has nothing else to show.
   std::string error;
+  // The script this object runs, if it runs one: the class it reports, and
+  // whether the code is written on the object itself rather than in an asset.
+  //
+  // Carried here because the panel offers "edit" and "remove" from it, and an
+  // embedded script has no asset row to be reached through -- the object is
+  // the only way to it.
+  std::string scriptClass;
+  bool scriptEmbedded = false;
+  bool scriptMissing = false;
   // Set when this object's type needs a physics feature its world's backend
   // does not have (e.g. a tendon under a backend with no constraint solver).
   // Names the feature, so the panel can say why the object is inert.

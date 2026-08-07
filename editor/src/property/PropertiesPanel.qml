@@ -510,6 +510,49 @@ Rectangle {
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
                         }
                     }
+
+                    // The script this component runs, as for a 3D one.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: (modelData.scriptClass ?? "") !== ""
+                        spacing: 6
+                        PhLabel {
+                            text: (modelData.scriptClass ?? "")
+                                  + (modelData.scriptEmbedded === true
+                                     ? qsTr(" (embedded)") : "")
+                            color: modelData.scriptMissing === true
+                                   ? theme.color.error : theme.color.syntax.type
+                            font.pixelSize: theme.font.size.tiny
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        PhToolButton {
+                            visible: modelData.scriptEmbedded === true
+                            text: qsTr("Edit")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            onClicked: propertyModel.editComponent2dScript(
+                                           comp2dDelegate.compIndex)
+                        }
+                        PhToolButton {
+                            // The way back for a script whose file is gone: the
+                            // values authored against it stay on the object.
+                            text: qsTr("Reassign...")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
+                            onClicked: propertyModel.reassignComponent2dScript(
+                                           comp2dDelegate.compIndex)
+                        }
+                        PhToolButton {
+                            text: qsTr("Remove Script")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
+                            onClicked: propertyModel.removeComponent2dScript(
+                                           comp2dDelegate.compIndex)
+                        }
+                    }
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
 
                     Repeater {
@@ -647,6 +690,16 @@ Rectangle {
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
                             onClicked: propertyModel.editComponentScript(
+                                           compDelegate.compIndex)
+                        }
+                        PhToolButton {
+                            // The way back for a script whose file is gone: the
+                            // values authored against it stay on the object.
+                            text: qsTr("Reassign...")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
+                            onClicked: propertyModel.reassignComponentScript(
                                            compDelegate.compIndex)
                         }
                         PhToolButton {
