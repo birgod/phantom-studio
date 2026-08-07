@@ -1,6 +1,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
+#include "PhScriptCreate.hpp"
 #include <PhAsset.hpp>
 #include <PhAssetAction.hpp>
 #include <PhAssetServer.hpp>
@@ -1335,7 +1336,7 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
         // Nothing here implies it -- the asset browser is not standing on a
         // node -- so it is asked rather than defaulted, which is what left
         // every script a Component3d whatever the author meant.
-        const auto bases = scriptBaseTypes();
+        const auto bases = phScriptBaseChoices();
         for (const auto &[label, extension] : languages) {
           if (bases.empty()) {
             sub->addAction(label, this, [this, type, dir, extension] {
@@ -1378,37 +1379,6 @@ PhAssetBrowserModel::languagesFor(const QString &typeName) const {
                            QString::fromStdString(info.extension));
   }
   return languages;
-}
-
-// The engine classes a new script can extend, labelled for a menu.
-//
-// From the registry, so a plugin that marks a type of its own scriptable shows
-// up here without this file changing -- and so the menu cannot offer a base
-// that would then be refused when the class is defined.
-std::vector<std::pair<QString, QString>>
-PhAssetBrowserModel::scriptBaseTypes() const {
-  std::vector<std::pair<QString, QString>> bases;
-  for (const std::string &name : PhScriptType::allowedBaseTypes()) {
-    // Not displayTypeName(): that one strips "Component3d" as a suffix, which
-    // is the whole name here and would leave the entry blank.
-    QString label;
-    const QString typeName = QString::fromStdString(name);
-    for (int i = 0; i < typeName.size(); ++i) {
-      const QChar c = typeName[i];
-      if (i > 0) {
-        const QChar previous = typeName[i - 1];
-        if ((previous.isLower() && c.isUpper()) ||
-            (previous.isLetter() && c.isDigit()))
-          label += ' ';
-      }
-      label += c;
-    }
-    // "3d" reads as a word here, not as a spelling: Node 3D.
-    label.replace(QStringLiteral("2d"), QStringLiteral("2D"));
-    label.replace(QStringLiteral("3d"), QStringLiteral("3D"));
-    bases.emplace_back(label, typeName);
-  }
-  return bases;
 }
 
 // The node a context menu is about: a tree path when the tree panel raised it,

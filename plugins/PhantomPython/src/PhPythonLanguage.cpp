@@ -156,7 +156,10 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // say the same thing to the engine, and this way the first script an author
   // opens shows where the panel's bounds and widget come from. A bare `speed:
   // float = 1.0` teaches only that annotating a value exports it.
-  const bool graphNode = baseType == "GraphNode";
+  PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
+  const bool graphNode =
+      graphNodeType && (base == graphNodeType ||
+                        PhTypeRegistry::isDerivedFrom(base, graphNodeType));
   const std::string declarations =
       graphNode ? "from PhantomEngine import export, input_port, output_port\n"
                 : "from PhantomEngine import export\n";

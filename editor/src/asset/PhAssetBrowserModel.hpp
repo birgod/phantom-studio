@@ -254,8 +254,6 @@ private:
   // every other type.
   std::vector<std::pair<QString, QString>>
   languagesFor(const QString &typeName) const;
-  // Menu label and engine type name per class a new script may extend.
-  std::vector<std::pair<QString, QString>> scriptBaseTypes() const;
   void buildTree(AssetNode *node);
   // Fill a node's icon/colour/badge/flags from its type's declared metadata.
   // Called once per node after assetType/typeName/isDirectory are set.

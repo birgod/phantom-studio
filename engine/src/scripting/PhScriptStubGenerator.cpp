@@ -1128,9 +1128,14 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
           hook.signature.getReturnType()
               ? csharpType(hook.signature.getReturnType()).name
               : "void";
+      // A hook that answers with a value needs a body that answers: an empty
+      // one is CS0161, and this file is generated -- a class that will not
+      // compile takes every script in the project with it.
+      const std::string body =
+          hook.required ? ";" : (returns == "void" ? " { }" : " => default;");
       out << "    protected " << (hook.required ? "abstract" : "virtual") << " "
           << returns << " " << pascalCase(hook.signature.getName()) << "("
-          << parameters << ")" << (hook.required ? ";" : " { }") << "\n";
+          << parameters << ")" << body << "\n";
     }
   }
 

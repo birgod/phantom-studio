@@ -240,8 +240,8 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
   ASSERT_FALSE(bases.empty());
   // The ones the engine ships. Named so that losing one is a failure here
   // rather than a quietly shorter loop.
-  for (const char *shipped :
-       {"Component2d", "Component3d", "GraphNode", "Node2d", "Node3d"})
+  for (const char *shipped : {"Component2d", "Component3d", "GraphNode",
+                              "AsyncGraphNode", "Node2d", "Node3d"})
     EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
 
   auto domain = scriptingServer->domain("python");
@@ -276,7 +276,13 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
     EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 1.0) << code;
     EXPECT_EQ(hints["widget"].toString(), "slider") << code;
 
-    if (base == "GraphNode") {
+    // Pins for the whole graph-node family, not one name: an async node is a
+    // node, and its script declares its pins the same way.
+    PhTypeInfo *graphNode = PhTypeRegistry::getTypeByName("GraphNode");
+    PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(base);
+    if (graphNode && baseType &&
+        (baseType == graphNode ||
+         PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
       ASSERT_EQ(loaded.classes.front().ports.size(), 2u) << code;
       EXPECT_FALSE(loaded.classes.front().ports.front().output) << code;
       EXPECT_TRUE(loaded.classes.front().ports.back().output) << code;
@@ -2568,6 +2574,96 @@ assert scene.get_output_value(source, "missing") is None
 // it with everything else, and the values move through the pins it declared.
 // This is what replaced the node that ran a string of code -- one execution
 // model instead of two.
+// Slow work from a script, off the graph thread. This is what the node that ran
+// a string of code could do and the class-based one could not: a script that
+// takes a moment has to keep the graph ticking while it does.
+TEST_F(PhantomPythonTest, AScriptCanDoItsWorkOffTheGraphThread) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assetServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomPythonAsyncNodeTest";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Slow.py.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("ScriptResource",
+                                       PhFilePath::toUtf8(assetPath)));
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer->openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(script);
+  script->setLanguage("python");
+  script->setSourcePath(PhFilePath::toUtf8(assets / "Slow.py"));
+  script->setText(R"PY(
+import threading
+import time
+
+from PhantomEngine import input_port, output_port
+from PhantomEngine.SceneGraph import PhAsyncGraphNode
+
+class Slow(PhAsyncGraphNode):
+    text: str = input_port("")
+    out: str = output_port("")
+    thread_name: str = output_port("")
+
+    def prepare_job(self):
+        # Graph thread: decide, and read what was snapshotted onto the members.
+        return self.text != ""
+
+    def run_job(self):
+        # Worker thread. Its own members and nothing else.
+        time.sleep(0.05)
+        self.out = self.text + "-slow"
+        self.thread_name = threading.current_thread().name
+)PY");
+
+  PhScriptModuleSource source;
+  source.id = "asset:" + script->getId();
+  source.code = script->text();
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  ASSERT_EQ(loaded.classes.size(), 1u);
+  EXPECT_EQ(loaded.classes.front().baseTypeName, "AsyncGraphNode");
+
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import threading
+import PhantomEngine
+
+scene = PhantomEngine.SceneGraph.PhGraphScene()
+node = scene.create_node("Slow")
+assert node is not None, "an async class is not a node kind"
+
+scene.load()
+scene.start()
+assert scene.set_input_value(node, "text", "go")
+
+# The graph keeps ticking while the job runs -- process_until_idle is what
+# waits for it, rather than the node blocking the frame it started on.
+ticks = scene.process_until_idle(600, 5)
+assert ticks >= 1, ticks
+assert scene.get_output_value(node, "out") == "go-slow", \
+    scene.get_output_value(node, "out")
+
+# And the work really happened somewhere else.
+ran_on = scene.get_output_value(node, "thread_name")
+assert ran_on != threading.current_thread().name, ran_on
+scene.stop()
+scene.unload()
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+
+  scriptingServer->unloadModule("python", source.id);
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+}
+
 // Exec pins, end to end: a script waits to be pulsed, and pulses something
 // else when it is done. Without trigger() the outgoing pin was decoration --
 // declared, drawn, and impossible to fire from the language that declared it.

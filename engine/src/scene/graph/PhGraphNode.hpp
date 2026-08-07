@@ -100,6 +100,18 @@ public:
   virtual void process();
   virtual bool needsGraphTick() const;
 
+protected:
+  // Move this frame's values between the pins and the script's members.
+  //
+  // Two halves because the node kinds sit either side of different work:
+  // process() does both around one call, while an async node fills the members
+  // before launching a job and reads them back when it finishes -- which is
+  // also the native contract ("snapshot inputs into members", "move results to
+  // output ports").
+  void syncScriptInputs();
+  void syncScriptOutputs();
+
+public:
   // The ports a bound script class declares become the node's ports. A port
   // that is already there under the same name and direction is kept, id and
   // connections included, so a reload that changes one member does not rewire

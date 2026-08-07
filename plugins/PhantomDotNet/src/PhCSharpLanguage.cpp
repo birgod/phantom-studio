@@ -80,7 +80,9 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   // and the template is where that shows: a pin is where a value passes
   // through, an export is the node's own state and is saved with the scene. A
   // node with no pins would also do nothing and connect to nothing.
-  if (baseType == "GraphNode")
+  PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
+  if (graphNodeType && (base == graphNodeType ||
+                        PhTypeRegistry::isDerivedFrom(base, graphNodeType)))
     out += "    [Input] public double Value = 0.0;\n"
            "    [Output] public double Result = 0.0;\n"
            "\n";

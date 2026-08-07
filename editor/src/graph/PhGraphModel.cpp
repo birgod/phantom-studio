@@ -785,8 +785,11 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
         });
     QMenu *sub = menu.addMenu(category);
     if (category == kScriptCategory) {
+      // Every node kind a script may extend, not just the plain one: an async
+      // node is written the same way and there was no way to make one.
       phAddNewScriptEntry(
-          *sub, tr("New Script Node"), QStringLiteral("GraphNode"),
+          *sub, tr("New Script Node"),
+          phScriptBaseChoices(QStringLiteral("GraphNode")),
           [this, worldX, worldY](const PhNewScript &script) {
             // The class the file declared is the node kind. Nothing to add when
             // the template did not compile: the asset is there with the error

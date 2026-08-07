@@ -267,34 +267,46 @@ bool PhGraphNode::trigger(const std::string &name) {
 // the object before process() runs, and what process() left on an output member
 // is put on the port after. So a script reads and writes them the way it reads
 // and writes anything else, and the graph is what moves the values.
-void PhGraphNode::process() {
+void PhGraphNode::syncScriptInputs() {
   const PhScriptClass *cls = scriptClassOf(*this);
   PhScriptHost *host = scriptHost();
   PhScriptInstance *instance = host ? host->scriptInstance() : nullptr;
+  if (!cls || !instance)
+    return;
 
-  if (cls && instance)
-    for (const PhScriptPort &declared : cls->ports) {
-      if (declared.exec || declared.output)
-        continue;
-      const PhGraphPort *port = findInput(declared.name);
-      if (!port)
-        continue;
-      // An unconnected input has nothing on it, and the member keeps the value
-      // the class declared rather than being cleared to nothing.
-      const PhVariant &value = port->value();
-      instance->set(declared.name,
-                    value.isValid() ? value : declared.defaultValue);
-    }
+  for (const PhScriptPort &declared : cls->ports) {
+    if (declared.exec || declared.output)
+      continue;
+    const PhGraphPort *port = findInput(declared.name);
+    if (!port)
+      continue;
+    // An unconnected input has nothing on it, and the member keeps the value
+    // the class declared rather than being cleared to nothing.
+    const PhVariant &value = port->value();
+    instance->set(declared.name,
+                  value.isValid() ? value : declared.defaultValue);
+  }
+}
 
+void PhGraphNode::syncScriptOutputs() {
+  const PhScriptClass *cls = scriptClassOf(*this);
+  PhScriptHost *host = scriptHost();
+  PhScriptInstance *instance = host ? host->scriptInstance() : nullptr;
+  if (!cls || !instance)
+    return;
+
+  for (const PhScriptPort &declared : cls->ports) {
+    if (declared.exec || !declared.output)
+      continue;
+    if (PhGraphPort *port = findOutput(declared.name))
+      port->setValue(instance->get(declared.name));
+  }
+}
+
+void PhGraphNode::process() {
+  syncScriptInputs();
   phCallScriptHook(this, "process");
-
-  if (cls && instance)
-    for (const PhScriptPort &declared : cls->ports) {
-      if (declared.exec || !declared.output)
-        continue;
-      if (PhGraphPort *port = findOutput(declared.name))
-        port->setValue(instance->get(declared.name));
-    }
+  syncScriptOutputs();
 }
 
 void PhGraphNode::onScriptClassChanged() {

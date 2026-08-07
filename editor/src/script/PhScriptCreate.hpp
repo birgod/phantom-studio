@@ -39,11 +39,21 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
                                 const QString &languageLabel,
                                 const QString &baseTypeName);
 
-// Add the entry to `menu`: one action when the build has a single language, a
-// submenu of them when it has more. `made` is called with the created script;
-// `notify` after every attempt, so a panel can refresh whatever the dialog
-// covered up.
+// The engine classes a new script may extend, as (label, type name).
+//
+// From PhScriptType, so a type a plugin marks scriptable appears by itself.
+// `derivedFrom` narrows it to one family -- the graph offers the node kinds and
+// nothing else -- and empty means all of them.
+QList<QPair<QString, QString>>
+phScriptBaseChoices(const QString &derivedFrom = QString());
+
+// Add the entry to `menu`: the languages the build has, and the bases the
+// caller offers. A single language or a single base is not a choice, so it does
+// not become a level of menu to open.
+//
+// `made` is called with the created script; `notify` after every attempt, so a
+// panel can refresh whatever the dialog covered up.
 void phAddNewScriptEntry(QMenu &menu, const QString &title,
-                         const QString &baseTypeName,
+                         const QList<QPair<QString, QString>> &bases,
                          std::function<void(const PhNewScript &)> made,
                          std::function<void()> notify = {});

@@ -85,15 +85,24 @@ inline bool phCallScriptHook(PhObject *object, std::string_view hook) {
 
 // The form an engine virtual uses when it returns a value: nothing when the
 // script did not answer, so the caller falls back to its own result.
+template <typename Result>
+std::optional<Result> phCallScriptHookFor(PhObject *object,
+                                          std::string_view hook) {
+  bool handled = false;
+  PhVariant result = PhScriptHook::call(object, hook, {}, handled);
+  if (!handled)
+    return std::nullopt;
+  return result.getValue<Result>();
+}
+
 template <typename Result, typename... Args>
 std::optional<Result> phCallScriptHookFor(PhObject *object,
                                           std::string_view hook,
                                           const Args &...args) {
   const PhVariant packed[] = {PhVariant(args)...};
   bool handled = false;
-  PhVariant result =
-      PhScriptHook::call(object, hook, std::span<const PhVariant>(packed),
-                         handled);
+  PhVariant result = PhScriptHook::call(
+      object, hook, std::span<const PhVariant>(packed), handled);
   if (!handled)
     return std::nullopt;
   return result.getValue<Result>();

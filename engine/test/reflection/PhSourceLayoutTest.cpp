@@ -133,8 +133,11 @@ TEST(PhSourceLayoutTest, DeclaredHooksAreTheHooksSomethingCalls) {
   const fs::path engineSrc(PH_ENGINE_SOURCE_DIR);
   ASSERT_TRUE(fs::is_directory(engineSrc)) << engineSrc;
 
+  // Both forms of the call: the one an engine virtual uses when it returns
+  // nothing, and phCallScriptHookFor<T>, which is what a hook the script
+  // *answers* goes through.
   static const std::regex re(
-      R"RX((?:callScript|phCallScriptHook)\(\s*(?:this,\s*)?"([^"]+)")RX");
+      R"RX((?:callScript|phCallScriptHook(?:For<[^>]*>)?)\(\s*(?:this,\s*)?"([^"]+)")RX");
   std::set<std::string> called;
   for (const auto &entry : fs::recursive_directory_iterator(engineSrc)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp")

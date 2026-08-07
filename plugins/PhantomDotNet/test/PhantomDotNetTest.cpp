@@ -175,8 +175,8 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
 
   const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
   ASSERT_FALSE(bases.empty());
-  for (const char *shipped :
-       {"Component2d", "Component3d", "GraphNode", "Node2d", "Node3d"})
+  for (const char *shipped : {"Component2d", "Component3d", "GraphNode",
+                              "AsyncGraphNode", "Node2d", "Node3d"})
     EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
 
   for (const std::string &base : bases) {
@@ -220,7 +220,13 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
     EXPECT_DOUBLE_EQ(hints["max"].toDouble(), 1.0) << text;
     EXPECT_EQ(hints["widget"].toString(), "slider") << text;
 
-    if (base == "GraphNode") {
+    // Pins for the whole graph-node family, not one name: an async node is a
+    // node, and its script declares its pins the same way.
+    PhTypeInfo *graphNode = PhTypeRegistry::getTypeByName("GraphNode");
+    PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(base);
+    if (graphNode && baseType &&
+        (baseType == graphNode ||
+         PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
       ASSERT_EQ(result.classes.front().ports.size(), 2u) << text;
       EXPECT_FALSE(result.classes.front().ports.front().output) << text;
       EXPECT_TRUE(result.classes.front().ports.back().output) << text;
@@ -628,6 +634,50 @@ public class Suffix : PhGraphNode
 
   scripting->unloadModule("csharp", source.id);
   fs::remove(assetPath);
+  fs::remove(file);
+}
+
+// Slow work from C#, off the graph thread. The managed side is called from a
+// std::async worker here, which is the part worth proving: a runtime that is
+// only ever entered from the thread that started it would fault instead.
+TEST_F(PhantomDotNetTest, AScriptCanDoItsWorkOffTheGraphThread) {
+  const char *code = R"(using System.Threading;
+using PhantomEngine;
+using PhantomEngine.SceneGraph;
+
+public class SlowCs : PhAsyncGraphNode
+{
+    [Input] public string Text = "";
+    [Output] public string Out = "";
+    [Output] public string ThreadName = "";
+
+    protected override bool PrepareJob()
+    {
+        return Text != "";
+    }
+
+    protected override void RunJob()
+    {
+        Thread.Sleep(50);
+        Out = Text + "-slow";
+        ThreadName = Thread.CurrentThread.ManagedThreadId.ToString();
+    }
+}
+)";
+  const fs::path file = projectRoot / "assets" / "scripts" / "SlowCs.cs";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/SlowCs";
+  source.code = code;
+  source.path = file.string();
+
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  EXPECT_EQ(result.classes.front().baseTypeName, "AsyncGraphNode");
+  EXPECT_EQ(result.classes.front().ports.size(), 3u);
+
   fs::remove(file);
 }
 

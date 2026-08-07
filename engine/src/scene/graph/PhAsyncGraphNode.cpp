@@ -1,6 +1,7 @@
 #include "PhAsyncGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptHook.hpp"
 #include <chrono>
 
 PhAsyncGraphNode::~PhAsyncGraphNode() { waitForJob(); }
@@ -54,6 +55,33 @@ bool PhAsyncGraphNode::deferredTriggerPending() const {
   return _hasDeferredTrigger;
 }
 
+// The four hooks, when nothing native overrides them: the object's script is
+// the subclass. The port <-> member moves sit either side of the job, matching
+// what the contract asks a C++ kind to do by hand.
+bool PhAsyncGraphNode::prepareJob() {
+  syncScriptInputs();
+  return phCallScriptHookFor<bool>(this, "prepareJob").value_or(false);
+}
+
+void PhAsyncGraphNode::runJob() {
+  // On a worker thread. Nothing here may touch the scene -- the script's own
+  // members are all it has, which is why the inputs were copied in first.
+  phCallScriptHook(this, "runJob");
+}
+
+void PhAsyncGraphNode::publishResult() {
+  phCallScriptHook(this, "publishResult");
+  syncScriptOutputs();
+}
+
+void PhAsyncGraphNode::onProcessTick() {
+  phCallScriptHook(this, "onProcessTick");
+}
+
+void PhAsyncGraphNode::onAsyncReset() {
+  phCallScriptHook(this, "onAsyncReset");
+}
+
 bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
   return _trigger.detect(value);
 }
@@ -99,7 +127,17 @@ void PhAsyncGraphNode::observeTriggerWhileRunning() {
 PH_REGISTRATION {
   PhType<PhAsyncGraphNode>("AsyncGraphNode")
       .module("SceneGraph")
+      .constructor<>()
+      // A script may be the subclass. Its work runs on a worker thread, which
+      // is the whole point of this base and the one thing it has to be told
+      // about (see the header).
+      .scriptable()
       .base_class<PhGraphNode>()
+      .virtual_method("prepareJob", &PhAsyncGraphNode::prepareJob)
+      .virtual_method("runJob", &PhAsyncGraphNode::runJob)
+      .virtual_method("publishResult", &PhAsyncGraphNode::publishResult)
+      .virtual_method("onProcessTick", &PhAsyncGraphNode::onProcessTick)
+      .virtual_method("onAsyncReset", &PhAsyncGraphNode::onAsyncReset)
       .begin_enum<PhAsyncTriggerPolicy>("AsyncTriggerPolicy")
       .value("IgnoreWhileRunning", PhAsyncTriggerPolicy::IgnoreWhileRunning)
       .value("RunAfterFinish", PhAsyncTriggerPolicy::RunAfterFinish)

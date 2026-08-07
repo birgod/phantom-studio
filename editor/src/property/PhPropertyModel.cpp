@@ -4000,7 +4000,8 @@ void PhPropertyModel::showAddComponentMenu() {
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, tr("New Script"), QStringLiteral("Component3d"),
+      menu, tr("New Script"),
+      phScriptBaseChoices(QStringLiteral("Component3d")),
       [this](const PhNewScript &script) {
         attachScriptAsset(script.assetPath);
       },
@@ -4016,7 +4017,8 @@ void PhPropertyModel::showAddComponentMenu2d() {
   phFillAddComponentMenu(menu, componentTypes2d(), _components2dSnapshot,
                          [this](const QString &type) { addComponent2d(type); });
   phAddNewScriptEntry(
-      menu, tr("New Script"), QStringLiteral("Component2d"),
+      menu, tr("New Script"),
+      phScriptBaseChoices(QStringLiteral("Component2d")),
       [this](const PhNewScript &script) {
         attachScriptAsset(script.assetPath);
       },
