@@ -2844,7 +2844,7 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
   // And the geom's material references it as its albedo map.
   bool anyAlbedo = false;
   for (const auto &m : container->getMaterials())
-    if (m.material && m.material->getAlbedoMap().get())
+    if (m.material && m.material->getBaseColorMap().get())
       anyAlbedo = true;
   EXPECT_TRUE(anyAlbedo);
 }
@@ -2907,7 +2907,7 @@ TEST(PhantomMujocoImportTest, FlattensCubeTexturesAndGeneratesMeshUvs) {
       container->getMaterial(PhMujocoContainer3dResource::materialId(0));
   ASSERT_NE(material, nullptr);
   auto *texture =
-      dynamic_cast<PhImageTextureResource *>(material->getAlbedoMap().get());
+      dynamic_cast<PhImageTextureResource *>(material->getBaseColorMap().get());
   ASSERT_NE(texture, nullptr);
   const auto atlas = texture->getImage();
   ASSERT_NE(atlas, nullptr);
@@ -2954,7 +2954,7 @@ TEST(PhantomMujocoImportTest, FlattensCubeTexturesAndGeneratesMeshUvs) {
   auto *directMaterial = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(directMaterial, nullptr);
-  EXPECT_NE(directMaterial->getAlbedoMap().get(), nullptr);
+  EXPECT_NE(directMaterial->getBaseColorMap().get(), nullptr);
 
   std::filesystem::remove_all(directory);
 }
@@ -3246,7 +3246,7 @@ TEST(PhantomMujocoImportTest,
   auto material =
       container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
   ASSERT_NE(material, nullptr);
-  ASSERT_NE(material->getAlbedoMap().get(), nullptr);
+  ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   EXPECT_EQ(container->getTextureCount(), 1u);
 
   PhScene3d scene;
@@ -3265,7 +3265,7 @@ TEST(PhantomMujocoImportTest,
   auto directMaterial = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
       renderer->getMaterials()[0]);
   ASSERT_NE(directMaterial, nullptr);
-  EXPECT_NE(directMaterial->getAlbedoMap().get(), nullptr);
+  EXPECT_NE(directMaterial->getBaseColorMap().get(), nullptr);
 
   const auto &textureCoordinates = deformable->getTextureCoordinates();
   const auto &elementTextureCoordinates =
@@ -3344,7 +3344,7 @@ TEST(PhantomMujocoImportTest,
   auto material =
       container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
   ASSERT_NE(material, nullptr);
-  ASSERT_NE(material->getAlbedoMap().get(), nullptr);
+  ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   auto texturedMesh =
       container->getMesh(PhMujocoContainer3dResource::flexMeshId(0));
   ASSERT_NE(texturedMesh, nullptr);
@@ -3397,7 +3397,7 @@ TEST(PhantomMujocoImportTest,
   auto importedMaterial = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
       renderer->getMaterials()[0]);
   ASSERT_NE(importedMaterial, nullptr);
-  EXPECT_NE(importedMaterial->getAlbedoMap().get(), nullptr);
+  EXPECT_NE(importedMaterial->getBaseColorMap().get(), nullptr);
   deformable->applyWorldVertices(deformable->getVertices());
   ASSERT_NE(meshComponent->getMesh().get(), nullptr);
   expectVariedUvs(*meshComponent->getMesh().get());
@@ -3772,7 +3772,7 @@ TEST(PhantomMujocoImportTest, ImportsMocapJellyInsideOrientedWalls) {
   auto *groundMaterial = dynamic_cast<PhPbrMaterial3dResource *>(
       groundRenderer->getMaterials()[0].get());
   ASSERT_NE(groundMaterial, nullptr);
-  ASSERT_TRUE(groundMaterial->getAlbedoMap().isValid());
+  ASSERT_TRUE(groundMaterial->getBaseColorMap().isValid());
   EXPECT_TRUE(groundMaterial->getUvScale().isApprox({500.0f, 500.0f}));
 
   const std::array<std::pair<const char *, PhVector3f>, 4> wallNormals{{
@@ -3931,7 +3931,7 @@ TEST(PhantomMujocoImportTest, ImportsDiscFlexPancakeWithAuthoredMaterial) {
   auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
-  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  ASSERT_TRUE(material->getBaseColorMap().isValid());
   EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 
   auto *groundCollider = ground->getComponent<PhColliderComponent3d>();
@@ -4246,7 +4246,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPlateAndMocapCapsule) {
   auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
-  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  ASSERT_TRUE(material->getBaseColorMap().isValid());
   EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 }
 
@@ -4401,7 +4401,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPinchGripperAndCloth) {
   auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
-  ASSERT_TRUE(material->getAlbedoMap().isValid());
+  ASSERT_TRUE(material->getBaseColorMap().isValid());
   EXPECT_TRUE(material->getUvScale().isApprox({500.0f, 500.0f}));
 }
 
@@ -4577,7 +4577,7 @@ TEST(PhantomMujocoImportTest, WeldedMannequinImportsAsOneCompoundBody) {
   auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
-  EXPECT_TRUE(material->getAlbedoMap().isValid());
+  EXPECT_TRUE(material->getBaseColorMap().isValid());
 }
 
 TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
@@ -4699,9 +4699,9 @@ TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
   auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
       renderer->getMaterials()[0].get());
   ASSERT_NE(material, nullptr);
-  EXPECT_TRUE(material->getAlbedoMap().isValid());
+  EXPECT_TRUE(material->getBaseColorMap().isValid());
   auto *hammockTexture =
-      dynamic_cast<PhImageTextureResource *>(material->getAlbedoMap().get());
+      dynamic_cast<PhImageTextureResource *>(material->getBaseColorMap().get());
   ASSERT_NE(hammockTexture, nullptr);
   ASSERT_NE(hammockTexture->getImage(), nullptr);
   EXPECT_TRUE(hammockTexture->getImage()->isValid());
@@ -4726,7 +4726,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
       floorRenderer->getMaterials()[0].get());
   ASSERT_NE(floorMaterial, nullptr);
   auto *floorTexture = dynamic_cast<PhImageTextureResource *>(
-      floorMaterial->getAlbedoMap().get());
+      floorMaterial->getBaseColorMap().get());
   ASSERT_NE(floorTexture, nullptr);
   ASSERT_NE(floorTexture->getImage(), nullptr);
   EXPECT_TRUE(floorTexture->getImage()->isValid());

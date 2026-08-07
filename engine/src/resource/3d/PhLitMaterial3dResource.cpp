@@ -12,9 +12,9 @@
 // PH_SURFACE_LIT (std140, 96 bytes).
 struct LitMaterialBlock {
   float baseColor[4];     // rgb=colour, a=opacity
-  float litParams[4];     // specular, shininess, emissiveStrength
+  float litParams[4];     // specular, shininess, emissionLuminance
   float cameraPos[4];     // xyz=camera world position
-  float emissiveColor[4]; // rgb=emissive
+  float emissionColor[4]; // rgb=emissive
   int32_t flags[4];       // useBaseColor, useNormal, useEmissive
   float uvScaleOffset[4]; // xy=scale, zw=offset
 };
@@ -26,12 +26,12 @@ struct PhLitMaterial3dResource::Impl {
   float specular = 0.2f;
   float shininess = 32.0f;
   PhVector2f uvScale = PhVector2f::Ones();
-  PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  float emissiveStrength = 0.0f;
+  PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  float emissionLuminance = 0.0f;
 
   PhResourceRef<PhTextureResource> baseColorMap;
   PhResourceRef<PhTextureResource> normalMap;
-  PhResourceRef<PhTextureResource> emissiveMap;
+  PhResourceRef<PhTextureResource> emissionColorMap;
   bool active = false;
 };
 
@@ -79,24 +79,24 @@ void PhLitMaterial3dResource::setUvScale(const PhVector2f &s) {
   notifyPropertyChanged("uvScale");
 }
 
-PhColor PhLitMaterial3dResource::getEmissiveColor() const {
-  return _impl->emissiveColor;
+PhColor PhLitMaterial3dResource::getEmissionColor() const {
+  return _impl->emissionColor;
 }
-void PhLitMaterial3dResource::setEmissiveColor(const PhColor &color) {
-  if (_impl->emissiveColor == color)
+void PhLitMaterial3dResource::setEmissionColor(const PhColor &color) {
+  if (_impl->emissionColor == color)
     return;
-  _impl->emissiveColor = color;
-  notifyPropertyChanged("emissiveColor");
+  _impl->emissionColor = color;
+  notifyPropertyChanged("emissionColor");
 }
 
-float PhLitMaterial3dResource::getEmissiveStrength() const {
-  return _impl->emissiveStrength;
+float PhLitMaterial3dResource::getEmissionLuminance() const {
+  return _impl->emissionLuminance;
 }
-void PhLitMaterial3dResource::setEmissiveStrength(float v) {
-  if (_impl->emissiveStrength == v)
+void PhLitMaterial3dResource::setEmissionLuminance(float v) {
+  if (_impl->emissionLuminance == v)
     return;
-  _impl->emissiveStrength = v;
-  notifyPropertyChanged("emissiveStrength");
+  _impl->emissionLuminance = v;
+  notifyPropertyChanged("emissionLuminance");
 }
 
 void PhLitMaterial3dResource::setBaseColorMap(
@@ -114,12 +114,13 @@ void PhLitMaterial3dResource::setNormalMap(PhSharedRef<PhTextureResource> t) {
   _impl->normalMap.setActive(_impl->active);
   notifyPropertyChanged("normalMap");
 }
-void PhLitMaterial3dResource::setEmissiveMap(PhSharedRef<PhTextureResource> t) {
-  if (_impl->emissiveMap.shared() == t.shared())
+void PhLitMaterial3dResource::setEmissionColorMap(
+    PhSharedRef<PhTextureResource> t) {
+  if (_impl->emissionColorMap.shared() == t.shared())
     return;
-  _impl->emissiveMap.set(t.shared());
-  _impl->emissiveMap.setActive(_impl->active);
-  notifyPropertyChanged("emissiveMap");
+  _impl->emissionColorMap.set(t.shared());
+  _impl->emissionColorMap.setActive(_impl->active);
+  notifyPropertyChanged("emissionColorMap");
 }
 
 PhSharedRef<PhTextureResource>
@@ -129,15 +130,16 @@ PhLitMaterial3dResource::getBaseColorMap() const {
 PhSharedRef<PhTextureResource> PhLitMaterial3dResource::getNormalMap() const {
   return _impl->normalMap.shared();
 }
-PhSharedRef<PhTextureResource> PhLitMaterial3dResource::getEmissiveMap() const {
-  return _impl->emissiveMap.shared();
+PhSharedRef<PhTextureResource>
+PhLitMaterial3dResource::getEmissionColorMap() const {
+  return _impl->emissionColorMap.shared();
 }
 
 void PhLitMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   bindTexture(cb, 0, _impl->baseColorMap.shared());
   bindTexture(cb, 1, _impl->normalMap.shared());
-  bindTexture(cb, 2, _impl->emissiveMap.shared());
+  bindTexture(cb, 2, _impl->emissionColorMap.shared());
 
   LitMaterialBlock mb{};
   mb.baseColor[0] = _impl->baseColor.r;
@@ -147,21 +149,21 @@ void PhLitMaterial3dResource::bindParameters(
 
   mb.litParams[0] = _impl->specular;
   mb.litParams[1] = _impl->shininess;
-  mb.litParams[2] = _impl->emissiveStrength;
+  mb.litParams[2] = _impl->emissionLuminance;
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
   mb.cameraPos[2] = ctx.cameraPosition.z();
 
-  mb.emissiveColor[0] = _impl->emissiveColor.r;
-  mb.emissiveColor[1] = _impl->emissiveColor.g;
-  mb.emissiveColor[2] = _impl->emissiveColor.b;
-  mb.emissiveColor[3] = 1.0f;
+  mb.emissionColor[0] = _impl->emissionColor.r;
+  mb.emissionColor[1] = _impl->emissionColor.g;
+  mb.emissionColor[2] = _impl->emissionColor.b;
+  mb.emissionColor[3] = 1.0f;
 
   // The base colour slot always samples; the shared white texture stands in.
   mb.flags[0] = 1;
   mb.flags[1] = _impl->normalMap ? 1 : 0;
-  mb.flags[2] = _impl->emissiveMap ? 1 : 0;
+  mb.flags[2] = _impl->emissionColorMap ? 1 : 0;
 
   mb.uvScaleOffset[0] = _impl->uvScale.x();
   mb.uvScaleOffset[1] = _impl->uvScale.y();
@@ -178,14 +180,14 @@ void PhLitMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);
   _impl->normalMap.setActive(true);
-  _impl->emissiveMap.setActive(true);
+  _impl->emissionColorMap.setActive(true);
 }
 
 void PhLitMaterial3dResource::onDisable() {
   _impl->active = false;
   _impl->baseColorMap.setActive(false);
   _impl->normalMap.setActive(false);
-  _impl->emissiveMap.setActive(false);
+  _impl->emissionColorMap.setActive(false);
 }
 
 PH_REGISTRATION {
@@ -201,15 +203,16 @@ PH_REGISTRATION {
                 &PhLitMaterial3dResource::setShininess)
       .property("uvScale", &PhLitMaterial3dResource::getUvScale,
                 &PhLitMaterial3dResource::setUvScale)
-      .property("emissiveColor", &PhLitMaterial3dResource::getEmissiveColor,
-                &PhLitMaterial3dResource::setEmissiveColor)
-      .property("emissiveStrength",
-                &PhLitMaterial3dResource::getEmissiveStrength,
-                &PhLitMaterial3dResource::setEmissiveStrength)
+      .property("emissionColor", &PhLitMaterial3dResource::getEmissionColor,
+                &PhLitMaterial3dResource::setEmissionColor)
+      .property("emissionLuminance",
+                &PhLitMaterial3dResource::getEmissionLuminance,
+                &PhLitMaterial3dResource::setEmissionLuminance)
       .property("baseColorMap", &PhLitMaterial3dResource::getBaseColorMap,
                 &PhLitMaterial3dResource::setBaseColorMap)
       .property("normalMap", &PhLitMaterial3dResource::getNormalMap,
                 &PhLitMaterial3dResource::setNormalMap)
-      .property("emissiveMap", &PhLitMaterial3dResource::getEmissiveMap,
-                &PhLitMaterial3dResource::setEmissiveMap);
+      .property("emissionColorMap",
+                &PhLitMaterial3dResource::getEmissionColorMap,
+                &PhLitMaterial3dResource::setEmissionColorMap);
 }

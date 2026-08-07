@@ -146,7 +146,8 @@ TEST_F(PhSurfaceMaterialRender, PbrRespondsToSceneLight) {
   SurfaceSceneFixture fixture;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
-  material->setRoughness(1.0f); // spreads the lobe so diffuse carries the pixel
+  material->setSpecularRoughness(
+      1.0f); // spreads the lobe so diffuse carries the pixel
   fixture.use(material);
 
   PhColor center;
@@ -195,7 +196,7 @@ TEST_F(PhSurfaceMaterialRender, PbrSpecularIorDrivesReflectance) {
     SurfaceSceneFixture fixture;
     auto material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    material->setRoughness(0.15f);
+    material->setSpecularRoughness(0.15f);
     material->setSpecularIor(ior);
     fixture.use(material);
     return renderCenter(fixture.scene, out);
@@ -216,7 +217,7 @@ TEST_F(PhSurfaceMaterialRender, PbrSpecularWeightScalesTheLobe) {
     SurfaceSceneFixture fixture;
     auto material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    material->setRoughness(0.15f);
+    material->setSpecularRoughness(0.15f);
     fixture.use(material);
     material->setSpecularWeight(weight);
     return renderCenter(fixture.scene, out);
@@ -239,7 +240,7 @@ TEST_F(PhSurfaceMaterialRender, PbrCoatAddsASecondLobe) {
     SurfaceSceneFixture fixture;
     auto material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    material->setRoughness(1.0f);
+    material->setSpecularRoughness(1.0f);
     fixture.use(material);
     material->setSpecularWeight(0.0f);
     material->setCoatWeight(coat);
@@ -263,8 +264,8 @@ TEST_F(PhSurfaceMaterialRender, PbrMetalTintsItsReflection) {
   SurfaceSceneFixture fixture;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.2f, 0.0f, 1.0f));
-  material->setMetallic(1.0f);
-  material->setRoughness(0.8f);
+  material->setBaseMetalness(1.0f);
+  material->setSpecularRoughness(0.8f);
   fixture.use(material);
 
   PhColor center;

@@ -378,7 +378,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
         const std::string textureName =
             texData.name.empty() ? "Texture " + index : texData.name;
         addTexture(textureId, textureName, texture);
-        material->setAlbedoMap(std::shared_ptr<PhTextureResource>(texture));
+        material->setBaseColorMap(std::shared_ptr<PhTextureResource>(texture));
       }
     }
     const std::string materialName = primitiveData.materialName.empty()

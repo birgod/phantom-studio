@@ -9,14 +9,19 @@
 
 class PhTextureResource;
 
-// Physically-based material. The shading model follows OpenPBR where a
-// real-time evaluation can: the specular lobe is stated by index of refraction,
-// the diffuse lobe has its own roughness, and a coat layer sits over both.
+// Physically-based material following OpenPBR, in both the shading model and
+// the parameter names: `base_metalness` is `baseMetalness`, `specular_ior` is
+// `specularIor`. The engine spells members in camelCase (see AGENTS.md), so the
+// specification's snake_case names transliterate rather than appear verbatim,
+// but the vocabulary and the meaning are OpenPBR's.
 //
-// OpenPBR's parameter *names* are deliberately not adopted -- see AGENTS.md.
-// The glTF spelling (baseColor / metallic / roughness) is what importers and
-// existing scenes speak, and the engine's camelCase convention would rename
-// them anyway, so nothing would end up matching the specification's spelling.
+// What OpenPBR does not define, the engine names in OpenPBR's own vocabulary:
+// ambient occlusion is `geometryOcclusion`, in the `geometry_*` family, because
+// it describes the surface's geometry rather than its substance.
+//
+// Not implemented: base weight, coat colour and darkening, transmission,
+// subsurface, fuzz, thin film and anisotropy. Adding one is adding a parameter
+// and a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -29,24 +34,22 @@ public:
   PhPbrMaterial3dResource(const PhPbrMaterial3dResource &) = delete;
   PhPbrMaterial3dResource &operator=(const PhPbrMaterial3dResource &) = delete;
 
-  // Base layer
+  // Base layer (OpenPBR base_*)
   PhColor getBaseColor() const;
   void setBaseColor(const PhColor &color);
-  float getMetallic() const;
-  void setMetallic(float v);
-  float getRoughness() const;
-  void setRoughness(float v);
-  float getAO() const;
-  void setAO(float v);
-  // Roughness of the diffuse lobe itself (OpenPBR base_diffuse_roughness).
-  // Zero is Lambert; higher values add the flat, dusty retroreflection of
-  // clay or unfinished plaster.
-  float getDiffuseRoughness() const;
-  void setDiffuseRoughness(float v);
+  float getBaseMetalness() const;
+  void setBaseMetalness(float v);
+  // Roughness of the diffuse lobe itself. Zero is Lambert; higher values add
+  // the flat, dusty retroreflection of clay or unfinished plaster.
+  float getBaseDiffuseRoughness() const;
+  void setBaseDiffuseRoughness(float v);
 
-  // Specular lobe. The index of refraction sets normal-incidence reflectance
-  // (1.5 = common dielectric, 1.33 = water, 2.4 = diamond); weight scales it
-  // and colour tints it. Metals ignore all three and reflect the base colour.
+  // Specular lobe (OpenPBR specular_*). The index of refraction sets
+  // normal-incidence reflectance (1.5 = common dielectric, 1.33 = water,
+  // 2.4 = diamond); weight scales it and colour tints it. Metals ignore all
+  // three and reflect the base colour instead.
+  float getSpecularRoughness() const;
+  void setSpecularRoughness(float v);
   float getSpecularWeight() const;
   void setSpecularWeight(float v);
   float getSpecularIor() const;
@@ -54,8 +57,8 @@ public:
   PhColor getSpecularColor() const;
   void setSpecularColor(const PhColor &color);
 
-  // Clear coat: a second smooth lobe over everything else, attenuating what is
-  // below it. Car paint, lacquer, a wet surface.
+  // Coat layer (OpenPBR coat_*): a second smooth lobe over everything else,
+  // attenuating what is below it. Car paint, lacquer, a wet surface.
   float getCoatWeight() const;
   void setCoatWeight(float v);
   float getCoatRoughness() const;
@@ -63,26 +66,39 @@ public:
   float getCoatIor() const;
   void setCoatIor(float v);
 
+  // Emission (OpenPBR emission_*). Luminance is relative here, on the same
+  // footing as a light's intensity, until the renderer carries absolute units.
+  PhColor getEmissionColor() const;
+  void setEmissionColor(const PhColor &color);
+  float getEmissionLuminance() const;
+  void setEmissionLuminance(float v);
+
+  // Ambient occlusion. Not an OpenPBR parameter -- a real-time stand-in for the
+  // shadowing a full light transport would compute -- so it takes OpenPBR's
+  // `geometry_*` naming for attributes that describe the surface's shape.
+  float getGeometryOcclusion() const;
+  void setGeometryOcclusion(float v);
+
+  // Texture coordinate transform. Not a shading parameter: it changes where the
+  // maps are sampled, not what the surface is.
   PhVector2f getUvScale() const;
   void setUvScale(const PhVector2f &scale);
-  PhColor getEmissiveColor() const;
-  void setEmissiveColor(const PhColor &color);
-  float getEmissiveStrength() const;
-  void setEmissiveStrength(float v);
 
-  // Texture maps (all optional). Held as resource references (refType) so they
-  // serialize by id and edit as object references in the property panel.
-  void setAlbedoMap(PhSharedRef<PhTextureResource> tex);
+  // Texture maps (all optional), each named for the parameter it drives. Held
+  // as resource references (refType) so they serialize by id and edit as object
+  // references in the property panel.
+  void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
   void setNormalMap(PhSharedRef<PhTextureResource> tex);
-  void setMetallicRoughnessMap(PhSharedRef<PhTextureResource> tex);
-  void setAOMap(PhSharedRef<PhTextureResource> tex);
-  void setEmissiveMap(PhSharedRef<PhTextureResource> tex);
+  // glTF's packing: green is roughness, blue is metalness.
+  void setMetalnessRoughnessMap(PhSharedRef<PhTextureResource> tex);
+  void setGeometryOcclusionMap(PhSharedRef<PhTextureResource> tex);
+  void setEmissionColorMap(PhSharedRef<PhTextureResource> tex);
 
-  PhSharedRef<PhTextureResource> getAlbedoMap() const;
+  PhSharedRef<PhTextureResource> getBaseColorMap() const;
   PhSharedRef<PhTextureResource> getNormalMap() const;
-  PhSharedRef<PhTextureResource> getMetallicRoughnessMap() const;
-  PhSharedRef<PhTextureResource> getAOMap() const;
-  PhSharedRef<PhTextureResource> getEmissiveMap() const;
+  PhSharedRef<PhTextureResource> getMetalnessRoughnessMap() const;
+  PhSharedRef<PhTextureResource> getGeometryOcclusionMap() const;
+  PhSharedRef<PhTextureResource> getEmissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 

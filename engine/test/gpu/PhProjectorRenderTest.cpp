@@ -405,8 +405,8 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   auto mesh = PhPrimitiveMesh3d::createBox(0.7f, 0.7f, 0.7f);
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  material->setEmissiveColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  material->setEmissiveStrength(2.0f);
+  material->setEmissionColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  material->setEmissionLuminance(2.0f);
 
   for (size_t instance = 0;
        instance < PhPbrMaterial3dResource::MaxInstancesPerDraw + 1;

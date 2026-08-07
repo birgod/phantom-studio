@@ -40,18 +40,18 @@ public:
 
   PhVector2f getUvScale() const;
   void setUvScale(const PhVector2f &scale);
-  PhColor getEmissiveColor() const;
-  void setEmissiveColor(const PhColor &color);
-  float getEmissiveStrength() const;
-  void setEmissiveStrength(float v);
+  PhColor getEmissionColor() const;
+  void setEmissionColor(const PhColor &color);
+  float getEmissionLuminance() const;
+  void setEmissionLuminance(float v);
 
   void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
   void setNormalMap(PhSharedRef<PhTextureResource> tex);
-  void setEmissiveMap(PhSharedRef<PhTextureResource> tex);
+  void setEmissionColorMap(PhSharedRef<PhTextureResource> tex);
 
   PhSharedRef<PhTextureResource> getBaseColorMap() const;
   PhSharedRef<PhTextureResource> getNormalMap() const;
-  PhSharedRef<PhTextureResource> getEmissiveMap() const;
+  PhSharedRef<PhTextureResource> getEmissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 

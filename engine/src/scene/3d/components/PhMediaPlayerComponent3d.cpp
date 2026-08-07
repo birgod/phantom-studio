@@ -143,7 +143,7 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
   _impl->quad->prepareGpuResources();
 
   _impl->material = std::make_shared<PhUnlitMaterial3dResource>();
-  _impl->material->setColorMap(
+  _impl->material->setBaseColorMap(
       std::static_pointer_cast<PhTextureResource>(_impl->frameTexture));
 
   _impl->gpuReady =

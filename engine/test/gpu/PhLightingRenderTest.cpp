@@ -54,8 +54,8 @@ struct LitSceneFixture {
     plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
     material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
-    material->setMetallic(0.0f);
-    material->setRoughness(1.0f);
+    material->setBaseMetalness(0.0f);
+    material->setSpecularRoughness(1.0f);
 
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);

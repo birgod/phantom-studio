@@ -1068,7 +1068,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     if (!material) {
       material = makeGeomMaterial(model, g);
       if (auto texture = textureById(geomAlbedoTexId(model, g)))
-        material->setAlbedoMap(std::move(texture));
+        material->setBaseColorMap(std::move(texture));
       const std::string id = materialId(g);
       addMaterial(id, name, material);
       materialBySignature.emplace(materialSignature,
@@ -1087,7 +1087,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     addMesh(flexMeshId(f), name, std::move(mesh));
     auto material = makeFlexMaterial(model, f);
     if (auto texture = textureById(flexAlbedoTexId(model, f)))
-      material->setAlbedoMap(std::move(texture));
+      material->setBaseColorMap(std::move(texture));
     addMaterial(flexMaterialId(f), name, std::move(material));
   }
   mj_deleteData(data);

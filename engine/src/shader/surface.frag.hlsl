@@ -35,15 +35,15 @@ SamplerState baseColorSmp : register(s0, space2);
 #ifdef PH_SURFACE_SHADED
 Texture2D normalMap : register(t1, space2);
 SamplerState normalSmp : register(s1, space2);
-Texture2D emissiveMap : register(t2, space2);
-SamplerState emissiveSmp : register(s2, space2);
+Texture2D emissionColorMap : register(t2, space2);
+SamplerState emissionColorSmp : register(s2, space2);
 #endif
 
 #ifdef PH_SURFACE_PBR
-Texture2D metallicRoughnessMap : register(t3, space2);
-SamplerState metallicRoughnessSmp : register(s3, space2);
-Texture2D occlusionMap : register(t4, space2);
-SamplerState occlusionSmp : register(s4, space2);
+Texture2D metalnessRoughnessMap : register(t3, space2);
+SamplerState metalnessRoughnessSmp : register(s3, space2);
+Texture2D geometryOcclusionMap : register(t4, space2);
+SamplerState geometryOcclusionSmp : register(s4, space2);
 #endif
 
 // ── Material parameters ───────────────────────────────────────────────────────
@@ -60,10 +60,11 @@ cbuffer MaterialBlock : register(b0, space3)
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 baseColor;     // rgb=colour, a=opacity
-    float4 litParams;     // x=specular, y=shininess, z=emissiveStrength
+    float4 litParams;     // x=specular, y=shininess, z=emissionLuminance
     float4 cameraPos;     // xyz=camera world position
-    float4 emissiveColor; // rgb=emissive
-    int4 flags;           // x=useBaseColorMap, y=useNormalMap, z=useEmissiveMap
+    float4 emissionColor; // rgb=emission
+    int4 flags;           // x=useBaseColorMap, y=useNormalMap,
+                          // z=useEmissionColorMap
     float4 uvScaleOffset; // xy=scale, zw=offset
 };
 #endif
@@ -72,14 +73,17 @@ cbuffer MaterialBlock : register(b0, space3)
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 baseColor;      // rgb=colour, a=opacity
-    float4 pbrParams;      // x=metallic, y=roughness, z=occlusion, w=emissiveStrength
+    float4 surfaceParams;  // x=baseMetalness, y=specularRoughness,
+                           // z=geometryOcclusion, w=emissionLuminance
     float4 cameraPos;      // xyz=camera world position
     int4 flags;            // x=useBaseColorMap, y=useNormalMap,
-                           // z=useMetallicRoughnessMap, w=useOcclusionMap
-    float4 emissiveColor;  // rgb=emissive
-    int4 flags2;           // x=useEmissiveMap
+                           // z=useMetalnessRoughnessMap,
+                           // w=useGeometryOcclusionMap
+    float4 emissionColor;  // rgb=emission
+    int4 flags2;           // x=useEmissionColorMap
     float4 uvScaleOffset;  // xy=scale, zw=offset
-    float4 specularParams; // x=specularWeight, y=specularIor, z=diffuseRoughness
+    float4 specularParams; // x=specularWeight, y=specularIor,
+                           // z=baseDiffuseRoughness
     float4 specularColor;  // rgb=specular tint
     float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor
 };
@@ -124,7 +128,7 @@ float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)
 {
     float3 e = color * strength;
     if (useMap)
-        e *= emissiveMap.Sample(emissiveSmp, uv).rgb;
+        e *= emissionColorMap.Sample(emissionColorSmp, uv).rgb;
     return e;
 }
 
@@ -183,37 +187,37 @@ float4 main(Input input) : SV_Target
     }
 
     float3 ambient = ambientColor.rgb * albedo;
-    float3 emissive = surfaceEmissive(uv, emissiveColor.rgb, litParams.z,
+    float3 emissive = surfaceEmissive(uv, emissionColor.rgb, litParams.z,
                                       flags.z != 0);
     return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
 #endif
 
 #ifdef PH_SURFACE_PBR
-    float metallic = pbrParams.x;
-    float roughness = pbrParams.y;
+    float metalness = surfaceParams.x;
+    float specularRoughness = surfaceParams.y;
     if (flags.z != 0)
     {
         // glTF packing: green is roughness, blue is metalness.
-        float4 mr = metallicRoughnessMap.Sample(metallicRoughnessSmp, uv);
-        metallic *= mr.b;
-        roughness *= mr.g;
+        float4 mr = metalnessRoughnessMap.Sample(metalnessRoughnessSmp, uv);
+        metalness *= mr.b;
+        specularRoughness *= mr.g;
     }
-    roughness = clamp(roughness, 0.03, 1.0);
-    float alphaR = roughness * roughness;
+    specularRoughness = clamp(specularRoughness, 0.03, 1.0);
+    float alphaR = specularRoughness * specularRoughness;
 
-    float occlusion = pbrParams.z;
+    float occlusion = surfaceParams.z;
     if (flags.w != 0)
-        occlusion *= occlusionMap.Sample(occlusionSmp, uv).r;
+        occlusion *= geometryOcclusionMap.Sample(geometryOcclusionSmp, uv).r;
 
     float specularWeight = specularParams.x;
-    float diffuseRoughness = specularParams.z;
+    float baseDiffuseRoughness = specularParams.z;
 
     // Dielectric reflectance from the index of refraction, tinted and scaled by
     // the specular controls; metals reflect their own base colour instead.
     float dielectricF0 = phF0FromIor(max(specularParams.y, 1.0));
     float3 F0 = lerp(dielectricF0 * specularWeight * specularColor.rgb, albedo,
-                     metallic);
-    float3 energy = phEnergyCompensation(F0, NdotV, roughness);
+                     metalness);
+    float3 energy = phEnergyCompensation(F0, NdotV, specularRoughness);
 
     float coatWeight = coatParams.x;
     float coatRoughness = clamp(coatParams.y, 0.03, 1.0);
@@ -244,9 +248,9 @@ float4 main(Input input) : SV_Target
         float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
         float3 specular = D * Vis * F * energy;
 
-        float3 kD = ((float3)1.0 - F) * (1.0 - metallic);
+        float3 kD = ((float3)1.0 - F) * (1.0 - metalness);
         float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
-                                               diffuseRoughness);
+                                               baseDiffuseRoughness);
         float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
 
         float3 contribution = (diffuse + specular) * coatAttenuation;
@@ -266,7 +270,7 @@ float4 main(Input input) : SV_Target
 
     // Flat stand-in until an environment map supplies real irradiance.
     float3 ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
-    float3 emissive = surfaceEmissive(uv, emissiveColor.rgb, pbrParams.w,
+    float3 emissive = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
                                       flags2.x != 0);
     return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
 #endif
