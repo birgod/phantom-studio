@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhEnvironmentMap.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <vector>
@@ -36,6 +37,10 @@ struct PhFrameLighting {
 
   std::vector<PhLightRenderData> lights;
   PhColor ambient = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  // The scene environment, when one is present and resident. Owned by the
+  // component; borrowed for the length of the frame. Null means the flat
+  // `ambient` is all the indirect light there is.
+  const PhEnvironmentRenderData *environment = nullptr;
 };
 
 // std140 layout of the fragment LightBlock, shared by every built-in surface
@@ -48,8 +53,12 @@ struct PhLightUniformBlock {
   float spot[PhFrameLighting::MaxLights][4];
   float ambient[4];
   int32_t count[4];
+  // x=lightingIntensity, y=rotation (radians), z=reflection mip count,
+  // w=1 when an environment is bound
+  float environment[4];
+  float environmentTint[4];
 };
-static_assert(sizeof(PhLightUniformBlock) == 544,
+static_assert(sizeof(PhLightUniformBlock) == 576,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // Fill `out` from `lighting`. A null `lighting` yields the same block a scene

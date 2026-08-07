@@ -18,7 +18,15 @@ cbuffer LightBlock : register(b1, space3)
     float4 lightSpot[PH_MAX_LIGHTS];           // x=cos(outer), y=cos(inner)
     float4 ambientColor;                       // rgb=ambient
     int4 lightCount;                           // x=active lights
+    // x=lighting intensity, y=rotation (radians), z=reflection mip count,
+    // w=1 when an environment is bound
+    float4 environmentParams;
+    float4 environmentTint;                    // rgb=tint * intensity
 };
+
+// Whether the scene has an environment lighting it, as opposed to the flat
+// ambient colour that stands in for one.
+bool phHasEnvironment() { return environmentParams.w > 0.5; }
 
 struct PhLightSample
 {

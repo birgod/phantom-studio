@@ -34,6 +34,9 @@ struct PhGpuColorTargetInfo {
   PhColor clearColor;
   bool clear = true;
   bool store = true;
+  // Which mip level of `texture` to render into. Used to convolve a prefiltered
+  // environment map, where each level holds a different roughness.
+  uint32_t mipLevel = 0;
   // When set, `texture` is an MSAA target that is resolved into this
   // single-sample texture at the end of the pass (store_op = RESOLVE).
   PhGpuTexture *resolveTexture = nullptr;

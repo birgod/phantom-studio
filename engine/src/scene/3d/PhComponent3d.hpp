@@ -134,6 +134,11 @@ public:
     return pass == PhRender3dPass::Opaque;
   }
 
+  // Whether this component's content changes on its own -- a video, a webcam,
+  // a camera feed. A stopped scene renders on demand, so anything that streams
+  // has to say so or its frames never reach the viewport.
+  virtual bool hasLiveContent() const { return false; }
+
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 
   // Hash of everything renderDepth3d would rasterize (geometry identity, its

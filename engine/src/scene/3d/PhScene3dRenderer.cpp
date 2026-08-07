@@ -175,6 +175,12 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
+  // Convolve the environment before anything reads it, and before any pass is
+  // open -- the prefilter needs passes of its own.
+  scene.prepareEnvironment(*commandBuffer,
+                           selectedNodes ? PhScene3dRenderMode::Editor
+                                         : PhScene3dRenderMode::Runtime);
+
   // Render cameras with a target texture before the viewport pass.
   scene.renderTargetTextures(*commandBuffer);
   scene.renderProjectorDepthMaps(*commandBuffer,

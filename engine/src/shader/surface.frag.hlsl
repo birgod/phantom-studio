@@ -14,6 +14,7 @@
 #if defined(PH_SURFACE_LIT) || defined(PH_SURFACE_PBR)
 #define PH_SURFACE_SHADED 1
 #include "brdf.hlsli"
+#include "environment.hlsli"
 #include "lighting.hlsli"
 #endif
 
@@ -44,6 +45,13 @@ Texture2D metalnessRoughnessMap : register(t3, space2);
 SamplerState metalnessRoughnessSmp : register(s3, space2);
 Texture2D geometryOcclusionMap : register(t4, space2);
 SamplerState geometryOcclusionSmp : register(s4, space2);
+
+// Prefiltered scene environment. Bound for every lit material, standing in for
+// the light arriving from directions no light source accounts for.
+Texture2D envIrradianceMap : register(t5, space2);
+SamplerState envIrradianceSmp : register(s5, space2);
+Texture2D envReflectionMap : register(t6, space2);
+SamplerState envReflectionSmp : register(s6, space2);
 #endif
 
 // ── Material parameters ───────────────────────────────────────────────────────
@@ -267,8 +275,51 @@ float4 main(Input input) : SV_Target
         Lo += contribution * light.radiance * NdotL;
     }
 
-    // Flat stand-in until an environment map supplies real irradiance.
-    float3 ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
+    // Indirect light. With an environment bound this is real image-based
+    // lighting: the diffuse half reads the cosine-convolved irradiance for the
+    // surface normal, the specular half reads the reflection prefiltered at
+    // this roughness and weights it by the analytic BRDF response. Without one
+    // it falls back to the flat ambient colour, which is the same term with all
+    // the direction thrown away.
+    float3 ambient;
+    if (phHasEnvironment())
+    {
+        float rotation = environmentParams.y;
+        float3 envScale = environmentTint.rgb * environmentParams.x;
+
+        float2 irradianceUv =
+            phEnvEquirectangularUv(phEnvRotateAboutY(N, rotation));
+        float3 irradiance =
+            envIrradianceMap.SampleLevel(envIrradianceSmp, irradianceUv, 0).rgb *
+            envScale;
+
+        float3 R = reflect(-V, N);
+        float2 reflectionUv =
+            phEnvEquirectangularUv(phEnvRotateAboutY(R, rotation));
+        // Roughness picks the mip: level 0 is the mirror, the last is fully
+        // diffuse. Trilinear filtering blends between them.
+        float mip = specularRoughness * max(environmentParams.z - 1.0, 0.0);
+        float3 prefiltered =
+            envReflectionMap.SampleLevel(envReflectionSmp, reflectionUv, mip).rgb *
+            envScale;
+
+        // Split sum: the prefiltered radiance times the BRDF's response over
+        // the hemisphere. Fresnel here uses the roughness-aware form, so a
+        // rough surface does not gain a rim it should not have.
+        float3 F_ibl = F0 + (max((float3)(1.0 - specularRoughness), F0) - F0) *
+                                pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
+        float2 dfg = phEnvBRDFApprox(NdotV, specularRoughness);
+        float3 specularIBL = prefiltered * (F_ibl * dfg.x + dfg.y);
+
+        float3 kD_ibl = ((float3)1.0 - F_ibl) * (1.0 - metalness);
+        float3 diffuseIBL = kD_ibl * albedo * irradiance;
+
+        ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
+    }
+    else
+    {
+        ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
+    }
     float3 emissive = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
                                       flags2.x != 0);
     return float4(ambient + Lo + emissive, alpha);

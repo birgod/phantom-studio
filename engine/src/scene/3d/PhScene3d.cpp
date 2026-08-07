@@ -6,6 +6,7 @@
 #include "PhComponent3d.hpp"
 #include "PhDeformableComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
+#include "PhEnvironmentComponent3d.hpp"
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
@@ -24,6 +25,7 @@
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include "PhSkyboxRenderer.hpp"
 #include "PhTendonComponent3d.hpp"
 #include "PhTransformGizmoComponent3d.hpp"
 #include <algorithm>
@@ -43,6 +45,11 @@ struct PhScene3d::Impl {
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
 
   PhEditorOverlayRenderer overlayRenderer;
+  PhSkyboxRenderer skyboxRenderer;
+  // The environment resolved for this frame by prepareEnvironment(), valid
+  // until the next call. Empty when the scene has none.
+  PhEnvironmentRenderData frameEnvironment;
+  bool hasFrameEnvironment = false;
 
   std::vector<PhComponent3d *> priorityHandlers;
 
@@ -257,6 +264,32 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
 
   if (out.lights.empty())
     out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
+}
+
+// The scene's environment, or null. First one in document order wins: an
+// environment is the whole surroundings, so a second would have to mean
+// something the renderer has no way to express.
+PhEnvironmentComponent3d *findEnvironment(PhNode3d *node,
+                                          PhScene3dRenderMode mode) {
+  if (!node || !node->isActiveInHierarchy())
+    return nullptr;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return nullptr;
+
+  for (auto *environment : node->getComponents<PhEnvironmentComponent3d>()) {
+    if (!environment || !environment->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        environment->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+    return environment;
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    if (auto *found = findEnvironment(node->getChild(i), mode))
+      return found;
+  return nullptr;
 }
 
 void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
@@ -513,6 +546,42 @@ void PhScene3d::renderProjectorDepthMapsLocked(
   }
 }
 
+void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
+                                   PhScene3dRenderMode mode) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  _impl->hasFrameEnvironment = false;
+  _impl->frameEnvironment = PhEnvironmentRenderData{};
+
+  auto *environment = findEnvironment(getRootNode(), mode);
+  if (!environment)
+    return;
+
+  PhEnvironmentRenderData data;
+  if (!environment->getRenderData(data))
+    return;
+
+  // A live source -- a camera, a video, a webcam -- is a different image every
+  // frame, so its convolutions have to be redone. A still one is convolved
+  // once and then costs nothing.
+  // A source that produces its pixels on the GPU -- a camera's render target --
+  // rewrites the same texture with no version bump and no upload to notice, so
+  // the only honest answer is to redo the convolution every frame it could have
+  // changed. Everything else is caught by the content version.
+  auto texture = environment->getTexture();
+  if (texture && texture->isLive())
+    environment->map().markDirty();
+
+  if (texture)
+    environment->map().update(*texture.get(), data.layout);
+
+  // Re-read: update() is what makes the maps valid.
+  if (!environment->getRenderData(data))
+    return;
+  _impl->frameEnvironment = data;
+  _impl->hasFrameEnvironment = true;
+}
+
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
@@ -527,6 +596,13 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhFrameLighting lighting;
   collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
                   cameraForwardAxis(camera), lighting);
+  if (_impl->hasFrameEnvironment)
+    lighting.environment = &_impl->frameEnvironment;
+
+  // The backdrop goes down first, with depth off, so the geometry covers it.
+  if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
+    _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
+                                 viewProjection, cameraPos);
 
   PhMeshRenderBatch3d meshBatch;
   PhRender3dContext context{commandBuffer,
@@ -668,6 +744,12 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
                     _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
                     lighting);
+    if (_impl->hasFrameEnvironment)
+      lighting.environment = &_impl->frameEnvironment;
+
+    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
+      _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
+                                   viewProjection, cameraPos);
 
     PhMeshRenderBatch3d meshBatch;
     PhRender3dContext context{commandBuffer,
@@ -711,6 +793,26 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
       commandBuffer.endRenderPass();
     }
   }
+}
+
+namespace {
+
+bool nodeHasLiveContent(const PhNode3d *node) {
+  if (!node || !node->isActiveInHierarchy())
+    return false;
+  for (auto *component : node->getAllComponents())
+    if (component && component->isEnabled() && component->hasLiveContent())
+      return true;
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    if (nodeHasLiveContent(node->getChild(i)))
+      return true;
+  return false;
+}
+
+} // namespace
+
+bool PhScene3d::hasLiveContent() const {
+  return nodeHasLiveContent(getRootNode());
 }
 
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {

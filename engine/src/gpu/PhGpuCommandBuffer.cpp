@@ -116,6 +116,7 @@ bool PhGpuCommandBuffer::beginRenderPass(
     dst.clear_color = {src.clearColor.r, src.clearColor.g, src.clearColor.b,
                        src.clearColor.a};
     dst.load_op = src.clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+    dst.mip_level = src.mipLevel;
     dst.cycle = src.cycle;
     dst.cycle_resolve_texture = src.cycleResolveTexture;
     if (src.resolveTexture) {

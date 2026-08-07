@@ -104,8 +104,11 @@ public:
 
 protected:
   const char *fragmentShaderName() const override { return "surface_pbr"; }
-  uint32_t fragmentSamplerCount() const override { return 5; }
+  // Five material maps plus the environment's irradiance and reflection.
+  uint32_t fragmentSamplerCount() const override { return 7; }
   bool usesLighting() const override { return true; }
+  bool usesEnvironment() const override { return true; }
+  uint32_t environmentSamplerSlot() const override { return 5; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;
 

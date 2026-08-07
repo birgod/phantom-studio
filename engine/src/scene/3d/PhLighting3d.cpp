@@ -12,6 +12,17 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
   out.ambient[2] = lighting->ambient.b;
   out.ambient[3] = 1.0f;
 
+  if (const auto *env = lighting->environment) {
+    out.environment[0] = env->lightingIntensity;
+    out.environment[1] = env->rotation;
+    out.environment[2] = static_cast<float>(env->reflectionMipCount);
+    out.environment[3] = 1.0f;
+    out.environmentTint[0] = env->tint.r * env->intensity;
+    out.environmentTint[1] = env->tint.g * env->intensity;
+    out.environmentTint[2] = env->tint.b * env->intensity;
+    out.environmentTint[3] = 1.0f;
+  }
+
   const size_t count =
       std::min(lighting->lights.size(), PhFrameLighting::MaxLights);
   out.count[0] = static_cast<int32_t>(count);

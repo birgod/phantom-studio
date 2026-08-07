@@ -260,12 +260,7 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   cb.pushVertexUniformData(0, tbData);
 
   bindParameters(cb, ctx);
-  if (usesLighting()) {
-    PhLightUniformBlock lb{};
-    phPackLighting(ctx.lighting, lb);
-    PhByteArray lbData(reinterpret_cast<const uint8_t *>(&lb), sizeof(lb));
-    cb.pushFragmentUniformData(1, lbData);
-  }
+  bindSceneLighting(cb, ctx);
   return true;
 }
 
@@ -286,13 +281,42 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   cb.pushVertexUniformData(0, tbData);
 
   bindParameters(cb, ctx);
-  if (usesLighting()) {
-    PhLightUniformBlock lb{};
-    phPackLighting(ctx.lighting, lb);
-    PhByteArray lbData(reinterpret_cast<const uint8_t *>(&lb), sizeof(lb));
-    cb.pushFragmentUniformData(1, lbData);
-  }
+  bindSceneLighting(cb, ctx);
   return true;
+}
+
+void PhSurfaceMaterial3dResource::bindSceneLighting(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  if (!usesLighting())
+    return;
+
+  const PhEnvironmentRenderData *environment =
+      ctx.lighting ? ctx.lighting->environment : nullptr;
+
+  if (usesEnvironment()) {
+    const uint32_t slot = environmentSamplerSlot();
+    if (environment && environment->irradiance && environment->reflection &&
+        environment->mapSampler) {
+      cb.bindFragmentSampler(slot, *environment->irradiance,
+                             *environment->mapSampler);
+      cb.bindFragmentSampler(slot + 1, *environment->reflection,
+                             *environment->mapSampler);
+    } else {
+      // Every declared sampler has to be bound whether or not the shader reads
+      // it, so the white fallback stands in. The block's environment flag is
+      // what actually keeps it out of the shading.
+      bindTexture(cb, slot, nullptr);
+      bindTexture(cb, slot + 1, nullptr);
+    }
+  }
+
+  PhLightUniformBlock lb{};
+  phPackLighting(ctx.lighting, lb);
+  // An environment that has not finished convolving yet must not be read.
+  if (!environment || !environment->irradiance || !environment->reflection)
+    lb.environment[3] = 0.0f;
+  PhByteArray lbData(reinterpret_cast<const uint8_t *>(&lb), sizeof(lb));
+  cb.pushFragmentUniformData(1, lbData);
 }
 
 PH_REGISTRATION {

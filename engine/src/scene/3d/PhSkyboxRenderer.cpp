@@ -1,0 +1,117 @@
+#include "PhSkyboxRenderer.hpp"
+#include "PhByteArray.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhLog.hpp"
+#include "PhPostProcessChain.hpp"
+#include <cstring>
+
+// Fragment uniform block — must match skybox.frag.hlsl SkyboxBlock.
+struct SkyboxBlock {
+  float inverseViewProjection[16];
+  float cameraPos[4];
+  float tint[4];
+  float params[4]; // x=intensity, y=layout, z=rotation (radians)
+};
+static_assert(sizeof(SkyboxBlock) == 112, "SkyboxBlock must be 112 bytes");
+
+struct PhSkyboxRenderer::Impl {
+  std::unique_ptr<PhGpuShader> shader;
+  std::shared_ptr<PhGpuPipeline> pipeline;
+
+  bool ensurePipeline();
+};
+
+bool PhSkyboxRenderer::Impl::ensurePipeline() {
+  if (pipeline && pipeline->isValid())
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto gpuShader = device->newShader();
+  if (!gpuShader->loadVertexBytecodeFromFile(
+          "exe://shader/fullscreen.vert.spv") ||
+      !gpuShader->loadFragmentBytecodeFromFile(
+          "exe://shader/skybox.frag.spv")) {
+    PH_LOG_ERROR("PhSkyboxRenderer: failed to load shaders");
+    return false;
+  }
+  gpuShader->setVertexUniformBufferCount(0);
+  gpuShader->setFragmentSamplerCount(1);
+  gpuShader->setFragmentUniformBufferCount(1);
+  if (!gpuShader->create() || !gpuShader->isValid())
+    return false;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = gpuShader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentFormats = {PhPostProcessChain::HdrFormat};
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  // Covers the frame and never occludes anything: the geometry that follows
+  // draws over it, so there is nothing to test or write.
+  desc.depthTestEnable = false;
+  desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  auto created = device->newPipeline();
+  created->setDescriptor(desc);
+  if (!created->create()) {
+    PH_LOG_ERROR("PhSkyboxRenderer: pipeline create failed");
+    return false;
+  }
+
+  shader = std::move(gpuShader);
+  pipeline = std::move(created);
+  return true;
+}
+
+PhSkyboxRenderer::PhSkyboxRenderer() : _impl(std::make_unique<Impl>()) {}
+PhSkyboxRenderer::~PhSkyboxRenderer() = default;
+
+bool PhSkyboxRenderer::render(PhGpuCommandBuffer &cb,
+                              const PhEnvironmentRenderData &environment,
+                              const PhMatrix4f &viewProjection,
+                              const PhVector3f &cameraPosition) {
+  if (!environment.source || !environment.sourceSampler)
+    return false;
+  if (!_impl->ensurePipeline())
+    return false;
+
+  cb.bindGraphicsPipeline(*_impl->pipeline);
+  cb.bindFragmentSampler(0, *environment.source, *environment.sourceSampler);
+
+  SkyboxBlock block{};
+  const PhMatrix4f inverse = viewProjection.inverse();
+  std::memcpy(block.inverseViewProjection, inverse.data(),
+              sizeof(block.inverseViewProjection));
+  block.cameraPos[0] = cameraPosition.x();
+  block.cameraPos[1] = cameraPosition.y();
+  block.cameraPos[2] = cameraPosition.z();
+  block.tint[0] = environment.tint.r;
+  block.tint[1] = environment.tint.g;
+  block.tint[2] = environment.tint.b;
+  block.tint[3] = 1.0f;
+  block.params[0] = environment.intensity;
+  block.params[1] =
+      static_cast<float>(static_cast<int32_t>(environment.layout));
+  block.params[2] = environment.rotation;
+
+  cb.pushFragmentUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
+  cb.draw(3);
+  return true;
+}
+
+void PhSkyboxRenderer::invalidate() {
+  _impl->pipeline.reset();
+  _impl->shader.reset();
+}

@@ -17,6 +17,7 @@ struct PhMaterialRenderContext {
   PhVector3f cameraPosition;
   // Scene lighting, owned by the caller for the whole view. Null when the
   // caller draws nothing lit; lit materials then bind an empty light block.
+  // The environment, when there is one, hangs off it.
   const PhFrameLighting *lighting = nullptr;
 };
 

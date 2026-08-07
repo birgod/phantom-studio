@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
+#include "PhEnvironmentMap.hpp"
 #include "PhMatrix.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhScene.hpp"
@@ -73,6 +74,12 @@ public:
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
 
+  // Resolve the scene's environment and re-convolve its prefiltered lighting if
+  // the source changed. Opens its own render passes, so it must run before the
+  // scene pass is begun; renderScene then uses what it found.
+  void prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
+                          PhScene3dRenderMode mode);
+
   // Lit geometry, opaque then transparent. Draws into whatever target the
   // caller has bound -- an HDR one, when a post-process chain follows.
   void renderScene(PhGpuCommandBuffer &commandBuffer);
@@ -101,6 +108,10 @@ public:
   // dispatch stops and the result is true.
   // Phase 2: normal depth-first traversal of the root node tree.
   bool dispatchEvent(const PhEvent &event) override;
+
+  // True when any component streams, so the runtime keeps rendering a scene
+  // that is not running.
+  bool hasLiveContent() const override;
 
   // Register a component to receive events before the normal tree traversal.
   // Useful for editor-only components (gizmo) that need guaranteed priority.

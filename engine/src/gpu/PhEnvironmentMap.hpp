@@ -1,0 +1,95 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include <cstdint>
+#include <memory>
+
+class PhGpuCommandBuffer;
+class PhGpuTexture;
+class PhGpuSampler;
+class PhTextureResource;
+
+// How a world direction maps into an environment image. Every layout is a 2D
+// texture, so any PhTextureResource can be an environment -- including a
+// camera's render target or a live video feed.
+enum class PhEnvironmentLayout : int32_t {
+  Equirectangular = 0,
+  // A horizontal cross, 4 columns by 3 rows, which is how cube maps ship as a
+  // single file.
+  CubemapCross = 1,
+  // Angular fisheye of the upper hemisphere, zenith at the centre.
+  Domemaster = 2,
+};
+
+// The environment as the renderer sees it for one frame. Filled by
+// PhEnvironmentComponent3d; read by the background pass and by lit materials.
+struct PhEnvironmentRenderData {
+  // Source image, for drawing the backdrop.
+  PhGpuTexture *source = nullptr;
+  PhGpuSampler *sourceSampler = nullptr;
+  // Prefiltered lighting, both equirectangular whatever the source layout is.
+  PhGpuTexture *irradiance = nullptr;
+  PhGpuTexture *reflection = nullptr;
+  PhGpuSampler *mapSampler = nullptr;
+  uint32_t reflectionMipCount = 1;
+
+  PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
+  PhColor tint = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float intensity = 1.0f;
+  float lightingIntensity = 1.0f;
+  float rotation = 0.0f; // radians, about the world up axis
+  bool showBackground = true;
+};
+
+// Prefiltered lighting derived from an environment image: one small map holding
+// the irradiance arriving at a surface facing each direction, and one mip chain
+// holding the reflection a surface of each roughness would show.
+//
+// Both are stored equirectangular regardless of the source layout, so materials
+// have one sampling path and the layout only matters at prefilter time.
+//
+// Convolving is expensive, so it happens when the source changes rather than
+// every frame -- markDirty() is what says it did.
+class PH_API PhEnvironmentMap {
+public:
+  PhEnvironmentMap();
+  ~PhEnvironmentMap();
+
+  PhEnvironmentMap(const PhEnvironmentMap &) = delete;
+  PhEnvironmentMap &operator=(const PhEnvironmentMap &) = delete;
+
+  // Re-convolve from `source` if anything changed since the last call. Cheap
+  // when nothing is dirty.
+  //
+  // Runs on a command buffer of its own, submitted before it returns, rather
+  // than recording into the frame's. The reflection map is written one mip
+  // level at a time and then sampled across its whole chain by the materials;
+  // expressing that ordering through a separate submission is what guarantees
+  // the writes land first, instead of trusting a hazard tracker to follow
+  // every subresource. Getting this wrong reads uninitialized memory, which
+  // shows up as reflections that are randomly black or speckled while the
+  // backdrop -- which samples the source directly -- looks perfectly fine.
+  //
+  // Takes the resource rather than its GPU texture so it can watch the content
+  // version: a texture that is rewritten in place -- a video frame, a camera's
+  // target -- keeps the same PhGpuTexture, and comparing pointers would never
+  // notice that the pixels it convolved are gone.
+  bool update(PhTextureResource &source, PhEnvironmentLayout layout);
+
+  // Force the next update() to re-convolve, for a source that changes without
+  // saying so.
+  void markDirty();
+
+  PhGpuTexture *irradiance() const;
+  PhGpuTexture *reflection() const;
+  PhGpuSampler *sampler() const;
+  uint32_t reflectionMipCount() const;
+  bool isReady() const;
+
+  void invalidate();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

@@ -66,11 +66,23 @@ protected:
   // Whether the fragment shader includes lighting.hlsli, so the base binds the
   // scene light block at slot 1 and reserves the uniform buffer for it.
   virtual bool usesLighting() const { return false; }
+  // Whether the fragment shader reads the prefiltered environment. The base
+  // binds it at the two sampler slots after the material's own, so a subclass
+  // that says yes counts them in fragmentSamplerCount().
+  virtual bool usesEnvironment() const { return false; }
+  // First of the two environment sampler slots. Only consulted when
+  // usesEnvironment() is true.
+  virtual uint32_t environmentSamplerSlot() const { return 0; }
 
   // Push the per-draw parameter block to fragment slot 0 and bind the textures.
   // Called after the pipeline and the transform block are already bound.
   virtual void bindParameters(PhGpuCommandBuffer &cb,
                               const PhMaterialRenderContext &ctx) = 0;
+
+  // Push the scene light block at fragment slot 1, and bind the prefiltered
+  // environment when this material reads one.
+  void bindSceneLighting(PhGpuCommandBuffer &cb,
+                         const PhMaterialRenderContext &ctx);
 
   // Bind `texture` at fragment sampler `slot`, falling back to the shared white
   // texture when it is absent or not resident yet.

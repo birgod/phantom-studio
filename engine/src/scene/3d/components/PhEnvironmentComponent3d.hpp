@@ -1,0 +1,82 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhComponent3d.hpp"
+#include "PhEnvironmentMap.hpp"
+#include "PhRef.hpp"
+#include <memory>
+
+class PhTextureResource;
+
+// The scene's surroundings: what is behind the geometry, and what light arrives
+// from every direction that no light source accounts for.
+//
+// One per scene, like Godot's WorldEnvironment. The first one found in document
+// order wins; the transform is ignored, since an environment is infinitely far
+// away and has nowhere to be.
+//
+// Any PhTextureResource works as the source, which is the point of keeping
+// every layout two-dimensional: an image, a video, a webcam, or a camera's
+// render target all qualify, so a scene can be lit by a live feed.
+class PH_API PhEnvironmentComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhEnvironmentComponent3d();
+  ~PhEnvironmentComponent3d() override;
+
+  PhEnvironmentComponent3d(const PhEnvironmentComponent3d &) = delete;
+  PhEnvironmentComponent3d &
+  operator=(const PhEnvironmentComponent3d &) = delete;
+
+  void setTexture(PhSharedRef<PhTextureResource> texture);
+  PhSharedRef<PhTextureResource> getTexture() const;
+
+  // How a direction maps into the source image.
+  void setLayout(PhEnvironmentLayout layout);
+  PhEnvironmentLayout getLayout() const;
+
+  // Multiplies the environment everywhere: background, ambient and reflections.
+  void setIntensity(float intensity);
+  float getIntensity() const;
+  void setTint(const PhColor &tint);
+  PhColor getTint() const;
+
+  // Rotation about the world up axis, in degrees. A sky is rarely authored
+  // facing the way the scene wants it.
+  void setRotation(float degrees);
+  float getRotation() const;
+
+  // Draw the environment behind the geometry. Off leaves the clear colour
+  // showing while the environment still lights the scene -- what a product
+  // shot on a plain background wants.
+  void setShowBackground(bool show);
+  bool getShowBackground() const;
+
+  // Scales the environment's contribution to surface lighting, independently of
+  // how bright it is drawn as a backdrop.
+  void setLightingIntensity(float intensity);
+  float getLightingIntensity() const;
+
+  // Resolve this environment for a frame. Returns false when it cannot
+  // contribute (no texture, or nothing resident on the GPU yet).
+  bool getRenderData(PhEnvironmentRenderData &out) const;
+
+  // Prefiltered irradiance and reflection maps derived from the source. Owned
+  // here so they follow the component's lifetime.
+  PhEnvironmentMap &map();
+
+  // A camera, a video or a webcam as the source means a different image every
+  // frame, which the runtime has to keep rendering for.
+  bool hasLiveContent() const override;
+
+protected:
+  // onLoad, not onStart/onEnable: an environment has to be resident whenever
+  // the scene is open, and an editor scene is loaded but stopped. Activating
+  // the reference is what makes the texture upload itself to the GPU.
+  void onLoad() override;
+  void onUnload() override;
+};
