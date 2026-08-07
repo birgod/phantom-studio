@@ -22,11 +22,73 @@ cbuffer LightBlock : register(b1, space3)
     // w=1 when an environment is bound
     float4 environmentParams;
     float4 environmentTint;                    // rgb=tint * intensity
+    float4x4 lightShadowViewProjection[PH_MAX_LIGHTS];
+    // xy=tile origin in uv, z=tile extent, w=1 when the light casts
+    float4 lightShadowTile[PH_MAX_LIGHTS];
+    float4 shadowParams;                       // x=one atlas texel in uv
 };
+
+// Every shadow map this frame, packed into tiles of one texture. Which slot it
+// lands on depends on how many maps the including variant declares before it,
+// so the caller names the registers -- the atlas is always last.
+#if !defined(PH_SHADOW_TEX_REG) || !defined(PH_SHADOW_SMP_REG)
+#error "define PH_SHADOW_TEX_REG / PH_SHADOW_SMP_REG before including lighting.hlsli"
+#endif
+Texture2D shadowAtlasMap : register(PH_SHADOW_TEX_REG, space2);
+SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, space2);
 
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.
 bool phHasEnvironment() { return environmentParams.w > 0.5; }
+
+// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
+// A light with no shadow map returns 1, so the caller multiplies
+// unconditionally.
+float phShadowFactor(int i, float3 worldPos, float NdotL)
+{
+    if (lightShadowTile[i].w < 0.5)
+        return 1.0;
+
+    float4 clip = mul(lightShadowViewProjection[i], float4(worldPos, 1.0));
+    if (clip.w <= 0.0)
+        return 1.0;
+
+    float3 ndc = clip.xyz / clip.w;
+    // Outside what the light's map covers, so nothing is known to occlude it.
+    if (ndc.x < -1.0 || ndc.x > 1.0 || ndc.y < -1.0 || ndc.y > 1.0 ||
+        ndc.z < 0.0 || ndc.z > 1.0)
+        return 1.0;
+
+    float2 tileOrigin = lightShadowTile[i].xy;
+    float tileExtent = lightShadowTile[i].z;
+    float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+
+    // Slope-scaled: a surface the light grazes spans far more depth across one
+    // texel than one it faces, so it needs more room before it shadows itself.
+    // A constant bias big enough for the grazing case detaches every contact
+    // shadow in the scene.
+    float bias = lerp(0.004, 0.0004, saturate(NdotL));
+
+    // 3x3 PCF. Taps are clamped inside the tile: the atlas has other lights'
+    // maps next door, and reading one of those would shadow with the wrong
+    // geometry entirely.
+    float texel = shadowParams.x;
+    float2 tileMin = tileOrigin + texel;
+    float2 tileMax = tileOrigin + tileExtent - texel;
+
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            float2 tap = tileOrigin + uv * tileExtent + float2(x, y) * texel;
+            tap = clamp(tap, tileMin, tileMax);
+            float mapped = shadowAtlasMap.SampleLevel(shadowAtlasSmp, tap, 0).r;
+            lit += (ndc.z - bias) <= mapped ? 1.0 : 0.0;
+        }
+    }
+    return lit / 9.0;
+}
 
 struct PhLightSample
 {

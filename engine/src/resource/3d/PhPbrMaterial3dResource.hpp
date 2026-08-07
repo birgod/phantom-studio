@@ -104,8 +104,9 @@ public:
 
 protected:
   const char *fragmentShaderName() const override { return "surface_pbr"; }
-  // Five material maps plus the environment's irradiance and reflection.
-  uint32_t fragmentSamplerCount() const override { return 7; }
+  // Five material maps, the environment's irradiance and reflection, then the
+  // shadow atlas last.
+  uint32_t fragmentSamplerCount() const override { return 8; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
   uint32_t environmentSamplerSlot() const override { return 5; }

@@ -16,15 +16,18 @@
 #include "PhJointCouplingComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
+#include "PhProjection3d.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include "PhShadowAtlas.hpp"
 #include "PhSkyboxRenderer.hpp"
 #include "PhTendonComponent3d.hpp"
 #include "PhTransformGizmoComponent3d.hpp"
@@ -37,6 +40,16 @@
 #include <unordered_set>
 #include <vector>
 
+// What renderShadowMaps produced for one light, carried to the point where the
+// frame's lighting is assembled.
+struct ShadowAssignment {
+  size_t lightIndex = 0;
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  float tileU = 0.0f;
+  float tileV = 0.0f;
+  float tileExtent = 1.0f;
+};
+
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
   PhCameraComponent3d *runtimeCamera = nullptr;
@@ -46,6 +59,8 @@ struct PhScene3d::Impl {
 
   PhEditorOverlayRenderer overlayRenderer;
   PhSkyboxRenderer skyboxRenderer;
+  PhShadowAtlas shadowAtlas;
+  std::vector<ShadowAssignment> frameShadows;
   // The environment resolved for this frame by prepareEnvironment(), valid
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
@@ -264,6 +279,21 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
 
   if (out.lights.empty())
     out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
+}
+
+// Attach the maps renderShadowMaps rendered to the lights they belong to. The
+// two walk the same list in the same order, so the index is the link.
+void applyShadows(const std::vector<ShadowAssignment> &assignments,
+                  PhFrameLighting &lighting) {
+  for (const auto &assignment : assignments) {
+    if (assignment.lightIndex >= lighting.lights.size())
+      continue;
+    PhLightRenderData &light = lighting.lights[assignment.lightIndex];
+    light.castsShadows = true;
+    light.shadowViewProjection = assignment.viewProjection;
+    light.shadowTile =
+        PhVector3f(assignment.tileU, assignment.tileV, assignment.tileExtent);
+  }
 }
 
 // The scene's environment, or null. First one in document order wins: an
@@ -546,6 +576,209 @@ void PhScene3d::renderProjectorDepthMapsLocked(
   }
 }
 
+namespace {
+
+void expandBounds(const PhNode3d *node, PhAABB &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+
+  for (auto *mesh : node->getComponents<PhMeshComponent3d>()) {
+    if (!mesh || !mesh->isEnabled())
+      continue;
+    auto resource = mesh->getMesh();
+    auto *data = resource.get();
+    if (!data)
+      continue;
+    const PhAABB &local = data->getLocalBounds();
+    if (!local.isValid())
+      continue;
+
+    // All eight corners: a rotated box's world extent is not its transformed
+    // min and max.
+    const PhMatrix4f world = node->getWorldMatrix();
+    for (int corner = 0; corner < 8; ++corner) {
+      const PhVector3f p((corner & 1) ? local.max.x() : local.min.x(),
+                         (corner & 2) ? local.max.y() : local.min.y(),
+                         (corner & 4) ? local.max.z() : local.min.z());
+      const auto w = world * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+      out.expand(PhVector3f(w(0), w(1), w(2)));
+    }
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    expandBounds(node->getChild(i), out);
+}
+
+} // namespace
+
+namespace {
+
+// Where a light looks from, and how far, expressed as world -> clip.
+//
+// A spot has a position and a cone, so it projects like a camera. A directional
+// light has neither: it is a direction and nothing else, so its projection is
+// fitted around whatever the scene contains -- there is no other quantity in
+// the problem to derive one from.
+bool lightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
+                         PhMatrix4f &out) {
+  if (!bounds.isValid())
+    return false;
+
+  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
+  const float radius = (bounds.max - bounds.min).norm() * 0.5f;
+  if (radius <= 0.0f)
+    return false;
+
+  const PhVector3f forward = light.direction.normalized();
+  // Any up that is not the direction itself; the choice only rolls the map.
+  const PhVector3f up = std::abs(forward.y()) > 0.99f
+                            ? PhVector3f(0.0f, 0.0f, 1.0f)
+                            : PhVector3f(0.0f, 1.0f, 0.0f);
+
+  // The light's world matrix, from which the engine's own view convention
+  // follows. Building it the same way a camera node does is what keeps the
+  // shadow lookup and the shading agreeing about which way the light faces.
+  auto viewFrom = [&](const PhVector3f &eye) {
+    PhTransformf transform;
+    transform.setPosition(eye);
+    transform.setRotation(PhQuaternionf::lookAt(forward, up));
+    return PhProjection3d::getGpuViewMatrix(transform.toMatrix());
+  };
+
+  PhProjection3d projection;
+
+  if (light.kind == PhLightKind::Directional) {
+    // Stand off far enough to see the whole scene, and cover twice the radius
+    // in each direction so nothing behind the centre is clipped away.
+    projection.setOrthographic(-radius, radius, -radius, radius, 0.01f,
+                               radius * 4.0f);
+    out = projection.getMatrix() * viewFrom(center - forward * (radius * 2.0f));
+    return true;
+  }
+
+  if (light.kind == PhLightKind::Spot) {
+    const float farPlane = std::max(light.range, 0.01f);
+    // The cone's full angle, widened a little so the map still covers the rim
+    // the falloff lights.
+    const float halfAngle = std::acos(std::clamp(light.cosOuter, -1.0f, 1.0f));
+    const float fovDegrees = std::min(
+        179.0f, 2.0f * halfAngle * (180.0f / std::numbers::pi_v<float>)*1.1f);
+    projection.setPerspective(fovDegrees, 1.0f, farPlane * 0.005f, farPlane);
+    out = projection.getMatrix() * viewFrom(light.position);
+    return true;
+  }
+
+  // A point light needs a map in every direction, which is a cube target the
+  // GPU layer does not offer yet.
+  return false;
+}
+
+} // namespace
+
+PhAABB PhScene3d::computeWorldBounds() const {
+  PhAABB bounds;
+  expandBounds(_impl->rootNode.get(), bounds);
+  return bounds;
+}
+
+void PhScene3d::renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
+                                 PhScene3dRenderMode mode) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  _impl->frameShadows.clear();
+  _impl->shadowAtlas.resetAllocation();
+
+  std::vector<PhLightComponent3d *> components;
+  collectLightComponents(getRootNode(), mode, components);
+
+  bool anyCaster = false;
+  for (auto *light : components)
+    if (light->getCastShadows()) {
+      anyCaster = true;
+      break;
+    }
+  if (!anyCaster)
+    return;
+
+  const PhAABB bounds = computeWorldBounds();
+  if (!bounds.isValid())
+    return;
+  if (!_impl->shadowAtlas.ensureCreated())
+    return;
+
+  // Same order and same filtering the lighting collector uses, so tile N here
+  // is light N there.
+  size_t lightIndex = 0;
+  for (auto *component : components) {
+    if (lightIndex >= PhFrameLighting::MaxLights)
+      break;
+    PhLightRenderData data;
+    if (!component->getRenderData(data))
+      continue;
+    const size_t index = lightIndex++;
+    if (!component->getCastShadows())
+      continue;
+
+    PhMatrix4f viewProjection;
+    if (!lightViewProjection(data, bounds, viewProjection))
+      continue;
+
+    uint32_t tile = 0;
+    if (!_impl->shadowAtlas.allocateTile(tile))
+      break; // out of tiles; the rest light without shadows
+
+    int x = 0;
+    int y = 0;
+    int tileSize = 0;
+    _impl->shadowAtlas.tileViewport(tile, x, y, tileSize);
+
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = _impl->shadowAtlas.colorTexture();
+    colorInfo.clear = tile == 0;
+    colorInfo.store = false;
+
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = _impl->shadowAtlas.depthTexture();
+    depthInfo.clearDepth = 1.0f;
+    // Only the first tile clears: the others would wipe the maps already in
+    // the atlas, since a clear covers the whole attachment and not the
+    // viewport.
+    depthInfo.clearDepthEnabled = tile == 0;
+    depthInfo.storeDepth = true;
+
+    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+      continue;
+
+    PhGpuViewport viewport;
+    viewport.x = static_cast<float>(x);
+    viewport.y = static_cast<float>(y);
+    viewport.w = static_cast<float>(tileSize);
+    viewport.h = static_cast<float>(tileSize);
+    commandBuffer.setViewport(viewport);
+
+    PhGpuScissor scissor;
+    scissor.x = x;
+    scissor.y = y;
+    scissor.w = tileSize;
+    scissor.h = tileSize;
+    commandBuffer.setScissor(scissor);
+
+    PhDepthRender3dContext ctx{commandBuffer, viewProjection,
+                               mode == PhScene3dRenderMode::Editor
+                                   ? PhRender3dMode::Editor
+                                   : PhRender3dMode::Runtime};
+    renderDepthNode(getRootNode(), ctx);
+    commandBuffer.endRenderPass();
+
+    ShadowAssignment assignment;
+    assignment.lightIndex = index;
+    assignment.viewProjection = viewProjection;
+    _impl->shadowAtlas.tileUvRect(tile, assignment.tileU, assignment.tileV,
+                                  assignment.tileExtent);
+    _impl->frameShadows.push_back(assignment);
+  }
+}
+
 void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
                                    PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
@@ -597,6 +830,15 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhFrameLighting lighting;
   collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
                   cameraForwardAxis(camera), lighting);
+  applyShadows(_impl->frameShadows, lighting);
+  if (_impl->shadowAtlas.isValid() && !_impl->frameShadows.empty()) {
+    lighting.shadowAtlas = _impl->shadowAtlas.depthTexture();
+    lighting.shadowSampler = _impl->shadowAtlas.sampler();
+    lighting.shadowTexelSize =
+        _impl->shadowAtlas.size() > 0
+            ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
+            : 0.0f;
+  }
   if (_impl->hasFrameEnvironment)
     lighting.environment = &_impl->frameEnvironment;
 

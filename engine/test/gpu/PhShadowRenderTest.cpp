@@ -1,0 +1,252 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhLightComponent3d.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhPostProcessChain.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// A light that casts renders the scene's depth from its own point of view, and
+// the shading pass looks each surface up in that map to decide whether the
+// light reaches it. None of that is observable from the CPU, so these put a
+// blocker between a light and a floor and check the floor went dark under it.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+class PhShadowRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhShadowRender::_engineReady = false;
+
+// A wide floor with a small blocker hovering over its middle, a light above,
+// and a camera looking down. The centre of the frame is the floor directly
+// under the blocker; the corners are floor the blocker cannot reach.
+struct ShadowSceneFixture {
+  PhScene3d scene;
+  std::vector<std::shared_ptr<void>> keepAlive;
+  PhLightComponent3d *light = nullptr;
+  PhNode3d *blockerNode = nullptr;
+
+  explicit ShadowSceneFixture(PhLightComponent3d::LightType type =
+                                  PhLightComponent3d::LightType::Spot) {
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+    addSurface("Floor", PhPrimitiveMesh3d::createPlane(20.0f, 20.0f),
+               PhVector3f(0.0f, 0.0f, 0.0f));
+    blockerNode =
+        addSurface("Blocker", PhPrimitiveMesh3d::createPlane(2.0f, 2.0f),
+                   PhVector3f(0.0f, 2.0f, 0.0f));
+
+    auto *lightNode = new PhNode3d("Light");
+    scene.getRootNode()->addChild(lightNode);
+    lightNode->transform().setPosition({0.0f, 8.0f, 0.0f});
+    lightNode->transform().lookAt(PhVector3f::Zero());
+    auto lightComponent = std::make_shared<PhLightComponent3d>();
+    lightComponent->setLightType(type);
+    // Bright enough that the floor eight units below still reads clearly: a
+    // spot falls off as 1/d^2, so a value that lights a nearby surface leaves
+    // this one at a tenth of the range and the measurement in the noise.
+    lightComponent->setIntensity(80.0f);
+    lightComponent->setRange(40.0f);
+    lightComponent->setSpotAngle(45.0f);
+    lightComponent->setCastShadows(true);
+    light = lightComponent.get();
+    lightNode->addComponent(std::move(lightComponent));
+
+    // Off to one side and looking down, so the blocker does not sit between the
+    // camera and the patch of floor being measured.
+    auto *cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 7.0f, 7.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+  }
+
+  PhNode3d *addSurface(const char *name, std::shared_ptr<PhMesh3dResource> mesh,
+                       const PhVector3f &position) {
+    keepAlive.push_back(mesh);
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    material->setSpecularRoughness(1.0f);
+    material->setSpecularWeight(0.0f);
+    keepAlive.push_back(material);
+
+    auto *node = new PhNode3d(name);
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition(position);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    node->addComponent(std::move(meshComp));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    node->addComponent(std::move(renderer));
+    return node;
+  }
+};
+
+// Two patches of floor: the one the blocker shades, and one further forward
+// that nothing covers.
+//
+// The points come from rendering the scene and looking (see
+// DISABLED_DumpBrightness below), not from working out the projection: the
+// blocker itself is drawn between them and the camera, and guessing put both
+// samples on the wrong side of it.
+bool sampleFloor(PhScene3d &scene, PhColor &shadowed, PhColor &lit) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(128, 128);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.render(scene))
+    return false;
+  const PhImage *image = renderer.image();
+  if (!image)
+    return false;
+  shadowed = image->getPixel(64, 64);
+  lit = image->getPixel(64, 100);
+  return true;
+}
+
+} // namespace
+
+// A spot light with a blocker in front of it darkens the floor behind it.
+TEST_F(PhShadowRender, SpotLightCastsAShadow) {
+  ShadowSceneFixture fixture;
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.5f)
+      << "the floor under the blocker is as bright as the floor beside it";
+}
+
+// The same for a directional light, which has no position and fits its
+// projection around the scene instead.
+TEST_F(PhShadowRender, DirectionalLightCastsAShadow) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Directional);
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.5f);
+}
+
+// castShadows is what asks for any of this. With it off the light reaches
+// everything, which is how the engine behaved before shadows existed.
+TEST_F(PhShadowRender, CastShadowsOffLeavesTheFloorLit) {
+  ShadowSceneFixture fixture;
+  fixture.light->setCastShadows(false);
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_NEAR(shadowed.r, lit.r, 0.08f)
+      << "something darkened the floor with shadows switched off";
+}
+
+// The map follows the geometry: moving the blocker aside lets the light back
+// through, so the map is re-rendered rather than cached against the first
+// frame.
+TEST_F(PhShadowRender, ShadowFollowsMovedGeometry) {
+  ShadowSceneFixture fixture;
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_LT(shadowed.r, lit.r * 0.5f) << "there was no shadow to begin with";
+
+  fixture.blockerNode->transform().setPosition({40.0f, 2.0f, 0.0f});
+
+  PhColor afterMove;
+  PhColor litAfterMove;
+  ASSERT_TRUE(sampleFloor(fixture.scene, afterMove, litAfterMove));
+  EXPECT_GT(afterMove.r, shadowed.r + 0.05f)
+      << "the shadow stayed where the blocker used to be";
+}
+
+// A surface the light does not reach at all is dark whether or not anything
+// blocks it -- the shadow term must not brighten anything.
+TEST_F(PhShadowRender, ShadowsNeverAddLight) {
+  ShadowSceneFixture fixture;
+  // Point the light away from the scene entirely.
+  auto *lightNode = fixture.light->getNode();
+  ASSERT_NE(lightNode, nullptr);
+  lightNode->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_LT(shadowed.r, 0.1f);
+  EXPECT_LT(lit.r, 0.1f);
+}
+
+// Diagnostic: prints the frame as brightness so sample points can be chosen
+// from what is actually on screen rather than from arithmetic in my head.
+TEST_F(PhShadowRender, DISABLED_DumpBrightness) {
+  for (auto type : {PhLightComponent3d::LightType::Spot,
+                    PhLightComponent3d::LightType::Directional}) {
+    ShadowSceneFixture fixture(type);
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    ASSERT_TRUE(renderer.render(fixture.scene));
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+
+    printf("=== %s ===\n", type == PhLightComponent3d::LightType::Spot
+                               ? "spot"
+                               : "directional");
+    for (int y = 0; y < 128; y += 4) {
+      printf("%3d ", y);
+      for (int x = 0; x < 128; x += 2) {
+        const float v = image->getPixel(x, y).r;
+        printf("%c", v < 0.02f   ? ' '
+                     : v < 0.15f ? '.'
+                     : v < 0.4f  ? '-'
+                     : v < 0.7f  ? '+'
+                                 : '#');
+      }
+      printf("\n");
+    }
+  }
+}

@@ -47,5 +47,17 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
 
     out.spot[i][0] = light.cosOuter;
     out.spot[i][1] = light.cosInner;
+
+    if (light.castsShadows) {
+      std::memcpy(out.shadowViewProjection[i],
+                  light.shadowViewProjection.data(),
+                  sizeof(out.shadowViewProjection[i]));
+      out.shadowTile[i][0] = light.shadowTile.x();
+      out.shadowTile[i][1] = light.shadowTile.y();
+      out.shadowTile[i][2] = light.shadowTile.z();
+      out.shadowTile[i][3] = 1.0f;
+    }
   }
+
+  out.shadowParams[0] = lighting->shadowTexelSize;
 }

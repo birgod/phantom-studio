@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
+#include "PhAABB.hpp"
 #include "PhEnvironmentMap.hpp"
 #include "PhMatrix.hpp"
 #include "PhPhysicsTypes.hpp"
@@ -73,6 +74,17 @@ public:
   std::vector<PhVariant> getComponentTypeCatalog() const;
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
+
+  // World-space bounds of everything the scene draws. Empty when it draws
+  // nothing. Used to fit a directional light's shadow projection, which has no
+  // position of its own to derive one from.
+  PhAABB computeWorldBounds() const;
+
+  // Render a depth map for each shadow-casting light into the shadow atlas.
+  // Opens its own render passes, so it must run before the scene pass; the
+  // lighting collected by renderScene then points at what it produced.
+  void renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
+                        PhScene3dRenderMode mode);
 
   // Resolve the scene's environment and re-convolve its prefiltered lighting if
   // the source changed. Opens its own render passes, so it must run before the

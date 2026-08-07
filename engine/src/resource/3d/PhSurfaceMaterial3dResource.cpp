@@ -219,7 +219,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
                          ? std::get<0>(key) == std::string("surface_lit")
                          : usesLighting();
     const uint32_t samplers =
-        substituted ? (lit ? 3u : 1u) : fragmentSamplerCount();
+        substituted ? (lit ? 4u : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(1);
     gpuShader->setFragmentSamplerCount(samplers);
     // 0: per-draw material parameters, 1: per-frame scene lighting.
@@ -391,6 +391,20 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
       bindTexture(cb, slot, nullptr);
       bindTexture(cb, slot + 1, nullptr);
     }
+  }
+
+  // The atlas sits at the last slot the shader in use declares. A substituted
+  // shader declares its own count, not this material's.
+  const uint32_t shadowSlot =
+      (substituted ? (lit ? 4u : 1u) : fragmentSamplerCount()) - 1u;
+  const PhFrameLighting *lighting = ctx.lighting;
+  if (lighting && lighting->shadowAtlas && lighting->shadowSampler) {
+    cb.bindFragmentSampler(shadowSlot, *lighting->shadowAtlas,
+                           *lighting->shadowSampler);
+  } else {
+    // Nothing casts this frame, but the slot is declared and must be filled.
+    // The per-light shadow flag is what keeps it out of the shading.
+    bindTexture(cb, shadowSlot, nullptr);
   }
 
   PhLightUniformBlock lb{};

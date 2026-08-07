@@ -184,6 +184,12 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
+  // Shadow maps and the environment both have to be complete before the scene
+  // pass samples them, and both open passes of their own.
+  scene.renderShadowMaps(*commandBuffer,
+                         selectedNodes ? PhScene3dRenderMode::Editor
+                                       : PhScene3dRenderMode::Runtime);
+
   // Convolve the environment before anything reads it, and before any pass is
   // open -- the prefilter needs passes of its own.
   scene.prepareEnvironment(*commandBuffer, selectedNodes

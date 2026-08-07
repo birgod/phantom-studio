@@ -13,6 +13,16 @@
 
 #if defined(PH_SURFACE_LIT) || defined(PH_SURFACE_PBR)
 #define PH_SURFACE_SHADED 1
+// The shadow atlas is the last sampler each shaded variant declares, so where
+// it lands depends on how many maps come before it. Lit has three, PBR has
+// five plus the environment's two.
+#ifdef PH_SURFACE_PBR
+#define PH_SHADOW_TEX_REG t7
+#define PH_SHADOW_SMP_REG s7
+#else
+#define PH_SHADOW_TEX_REG t3
+#define PH_SHADOW_SMP_REG s3
+#endif
 #include "brdf.hlsli"
 #include "environment.hlsli"
 #include "lighting.hlsli"
@@ -38,6 +48,8 @@ Texture2D normalMap : register(t1, space2);
 SamplerState normalSmp : register(s1, space2);
 Texture2D emissionColorMap : register(t2, space2);
 SamplerState emissionColorSmp : register(s2, space2);
+// The shadow atlas itself is declared by lighting.hlsli, at the register named
+// above -- t3 here, t7 once PBR's own maps and the environment are counted.
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -187,10 +199,14 @@ float4 main(Input input) : SV_Target
         if (NdotL <= 0.0)
             continue;
 
+        float shadow = phShadowFactor(i, input.worldPos, NdotL);
+        if (shadow <= 0.0)
+            continue;
+
         float3 H = normalize(V + light.L);
         float spec = pow(max(dot(N, H), 0.0), shininess) * specularStrength;
 
-        Lo += (albedo + (float3)spec) * light.radiance * NdotL;
+        Lo += (albedo + (float3)spec) * light.radiance * NdotL * shadow;
     }
 
     float3 ambient = ambientColor.rgb * albedo;
@@ -246,6 +262,10 @@ float4 main(Input input) : SV_Target
         if (NdotL <= 0.0)
             continue;
 
+        float shadow = phShadowFactor(i, input.worldPos, NdotL);
+        if (shadow <= 0.0)
+            continue;
+
         float3 H = normalize(V + light.L);
         float NdotH = max(dot(N, H), 0.0);
         float VdotH = max(dot(V, H), 0.0);
@@ -272,7 +292,7 @@ float4 main(Input input) : SV_Target
             contribution += (float3)(coatD * coatVis * coatF * coatWeight);
         }
 
-        Lo += contribution * light.radiance * NdotL;
+        Lo += contribution * light.radiance * NdotL * shadow;
     }
 
     // Indirect light. With an environment bound this is real image-based
