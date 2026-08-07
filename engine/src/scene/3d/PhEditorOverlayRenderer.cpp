@@ -22,6 +22,8 @@ PhEditorOverlayRenderer::PhEditorOverlayRenderer()
   // Gizmos render as normal geometry so they are occluded by models in front of
   // them rather than drawn as an always-on-top overlay.
   _impl->batch.setDepthTest(true);
+  // Draws in the overlay pass, onto the single-sampled display image.
+  _impl->batch.setSampleCount(PhGpuSampleCount::Count1);
 }
 PhEditorOverlayRenderer::~PhEditorOverlayRenderer() = default;
 

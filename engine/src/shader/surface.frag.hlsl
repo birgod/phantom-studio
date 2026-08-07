@@ -132,13 +132,6 @@ float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)
     return e;
 }
 
-// Reinhard + gamma. Moves to the post-process chain once rendering is HDR;
-// until then each shaded material has to land in display space on its own.
-float3 surfaceToneMap(float3 color)
-{
-    color = color / (color + (float3)1.0);
-    return pow(color, (float3)(1.0 / 2.2));
-}
 #endif
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -151,7 +144,13 @@ float4 main(Input input) : SV_Target
     float4 texColor = (flags.x != 0)
         ? baseColorMap.Sample(baseColorSmp, uv)
         : (float4)1.0;
-    return texColor * baseColor * input.vertexColor;
+    float4 authored = texColor * baseColor * input.vertexColor;
+    // Unlit colours are authored in display space, but this target is linear
+    // HDR. Decode with the same 2.2 the post chain re-encodes with, so an
+    // unlit surface arrives on screen exactly as authored -- provided tone
+    // mapping is off. A tone curve is a deliberate look, and it applies here
+    // too: "unlit" means no lights, not no grade.
+    return float4(pow(authored.rgb, (float3)2.2), authored.a);
 #else
 
     // The fallback white texture is bound wherever a map is absent, so the
@@ -189,7 +188,7 @@ float4 main(Input input) : SV_Target
     float3 ambient = ambientColor.rgb * albedo;
     float3 emissive = surfaceEmissive(uv, emissionColor.rgb, litParams.z,
                                       flags.z != 0);
-    return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
+    return float4(ambient + Lo + emissive, alpha);
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -272,7 +271,7 @@ float4 main(Input input) : SV_Target
     float3 ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
     float3 emissive = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
                                       flags2.x != 0);
-    return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
+    return float4(ambient + Lo + emissive, alpha);
 #endif
 
 #endif // PH_SURFACE_UNLIT

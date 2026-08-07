@@ -9,6 +9,7 @@
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
+#include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
@@ -93,10 +94,12 @@ struct SurfaceSceneFixture {
 // mirror angle is ~200x the diffuse term, and Reinhard cannot bring that back.
 // Tests reading a *colour* therefore keep the specular lobe out of the way
 // (roughness up, or specular off); tests reading the *highlight* want it.
-bool renderCenter(PhScene3d &scene, PhColor &out) {
+bool renderCenter(PhScene3d &scene, PhColor &out,
+                  PhToneMapping toneMapping = PhToneMapping::ACES) {
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(toneMapping);
   if (!renderer.render(scene))
     return false;
   const PhImage *image = renderer.image();
@@ -110,21 +113,44 @@ bool renderCenter(PhScene3d &scene, PhColor &out) {
 
 // ── Each variant draws ───────────────────────────────────────────────────────
 
-// Unlit ignores lighting entirely: the colour it is given is the colour it
-// returns, with no tone mapping in between.
-TEST_F(PhSurfaceMaterialRender, UnlitReturnsItsBaseColor) {
+// Unlit ignores lighting, and with tone mapping off it survives the round trip
+// through the linear HDR target untouched: the material decodes its authored
+// colour by 2.2 on the way in and the chain re-encodes by 2.2 on the way out.
+// This is the contract that makes exact-colour work (video surfaces, swatches)
+// possible.
+TEST_F(PhSurfaceMaterialRender, UnlitPassesItsBaseColorThroughUngraded) {
   SurfaceSceneFixture fixture;
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
   material->setBaseColor(PhColor(0.25f, 0.5f, 0.75f, 1.0f));
   fixture.use(material);
 
   PhColor center;
-  if (!renderCenter(fixture.scene, center))
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
     GTEST_SKIP() << "offscreen render unavailable";
 
   EXPECT_NEAR(center.r, 0.25f, 0.02f);
   EXPECT_NEAR(center.g, 0.5f, 0.02f);
   EXPECT_NEAR(center.b, 0.75f, 0.02f);
+}
+
+// With a tone curve selected, unlit is graded like everything else. "Unlit"
+// means no lights reach it, not that it escapes the grade -- the same as Unity
+// and Unreal. Somebody who needs the exact colour turns tone mapping off.
+TEST_F(PhSurfaceMaterialRender, UnlitIsStillToneMapped) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(0.25f, 0.5f, 0.75f, 1.0f));
+  fixture.use(material);
+
+  PhColor graded;
+  if (!renderCenter(fixture.scene, graded, PhToneMapping::ACES))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // The grade moves it -- ACES lifts the mid tones -- while the ordering of
+  // the channels survives.
+  EXPECT_GT(graded.b, 0.75f);
+  EXPECT_GT(graded.b, graded.g);
+  EXPECT_GT(graded.g, graded.r);
 }
 
 TEST_F(PhSurfaceMaterialRender, LitRespondsToSceneLight) {
@@ -288,19 +314,19 @@ TEST_F(PhSurfaceMaterialRender, TransparentUnlitBlendsWithTheBackground) {
   fixture.use(material);
 
   PhColor opaque;
-  if (!renderCenter(fixture.scene, opaque))
+  if (!renderCenter(fixture.scene, opaque, PhToneMapping::None))
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_GT(opaque.r, 0.9f);
 
   material->setTransparent(true);
   material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.25f));
   PhColor blended;
-  ASSERT_TRUE(renderCenter(fixture.scene, blended));
+  ASSERT_TRUE(renderCenter(fixture.scene, blended, PhToneMapping::None));
 
-  // Blended against a black clear colour, so a quarter alpha reads a quarter
-  // as bright.
-  EXPECT_LT(blended.r, 0.5f);
-  EXPECT_GT(blended.r, 0.05f);
+  // Blending now happens in the linear HDR target rather than in display
+  // colour, which is the physically right place for it: a quarter alpha over
+  // black is a quarter of the light, and 0.25 linear encodes to about 0.53.
+  EXPECT_NEAR(blended.r, 0.53f, 0.04f);
 }
 
 TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {

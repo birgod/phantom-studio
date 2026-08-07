@@ -516,8 +516,7 @@ void PhScene3d::renderProjectorDepthMapsLocked(
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
-                            uint32_t viewportHeight,
-                            const PhNode3d *selectedNode) {
+                            uint32_t viewportHeight) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
@@ -547,6 +546,32 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
 
   context.pass = PhRender3dPass::Transparent;
   context.meshBatch = nullptr;
+  renderNode(getRootNode(), context);
+}
+
+void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
+                              PhCameraComponent3d &camera,
+                              PhScene3dRenderMode mode, uint32_t viewportWidth,
+                              uint32_t viewportHeight,
+                              const PhNode3d *selectedNode) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
+  PhMatrix4f viewInv = camera.getViewMatrix().inverse();
+  PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+
+  PhRender3dContext context{commandBuffer,
+                            viewProjection,
+                            cameraPos,
+                            mode == PhScene3dRenderMode::Editor
+                                ? PhRender3dMode::Editor
+                                : PhRender3dMode::Runtime,
+                            static_cast<float>(viewportWidth),
+                            static_cast<float>(viewportHeight),
+                            nullptr,
+                            nullptr,
+                            PhRender3dPass::Overlay,
+                            nullptr};
   renderNode(getRootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
@@ -602,8 +627,10 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
       continue;
 
     PhGpuTexture *color = rt->getColorTarget();
+    PhGpuTexture *scene = rt->getSceneTarget();
     PhGpuTexture *depth = rt->getDepthTarget();
-    if (!color || !color->isValid() || !depth || !depth->isValid())
+    if (!color || !color->isValid() || !scene || !scene->isValid() || !depth ||
+        !depth->isValid())
       continue;
 
     if (rt->getHeight() > 0)
@@ -611,13 +638,12 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
                           static_cast<float>(rt->getHeight()));
 
     PhGpuColorTargetInfo colorInfo;
-    if (PhGpuTexture *msaaColor = rt->getMsaaColorTarget()) {
-      colorInfo.texture = msaaColor;
-      colorInfo.resolveTexture = color;
-    } else {
-      colorInfo.texture = color;
-    }
-    colorInfo.clearColor = rt->getClearColor();
+    colorInfo.texture = scene;
+    // Display-space colour into a linear target; see PhScene3dRenderer.
+    const PhColor authoredClear = rt->getClearColor();
+    colorInfo.clearColor = PhColor(
+        std::pow(authoredClear.r, 2.2f), std::pow(authoredClear.g, 2.2f),
+        std::pow(authoredClear.b, 2.2f), authoredClear.a);
     colorInfo.clear = true;
     colorInfo.store = true;
 
@@ -625,7 +651,9 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     depthInfo.texture = depth;
     depthInfo.clearDepth = 1.0f;
     depthInfo.clearDepthEnabled = true;
-    depthInfo.storeDepth = false;
+    // Kept for the overlay pass, which draws after tone mapping and still has
+    // to be occluded by the geometry in front of it.
+    depthInfo.storeDepth = true;
 
     renderProjectorDepthMapsLocked(commandBuffer, PhScene3dRenderMode::Runtime);
 
@@ -659,6 +687,29 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     context.meshBatch = nullptr;
     renderNode(getRootNode(), context);
     commandBuffer.endRenderPass();
+
+    // Exposure / tone mapping / FXAA from the HDR scene target into the colour
+    // target other materials sample.
+    rt->postProcess(commandBuffer);
+
+    // Overlay-pass components draw onto the finished image, against the depth
+    // the scene left behind.
+    PhGpuColorTargetInfo overlayColor;
+    overlayColor.texture = color;
+    overlayColor.clear = false;
+    overlayColor.store = true;
+
+    PhGpuDepthStencilTargetInfo overlayDepth;
+    overlayDepth.texture = depth;
+    overlayDepth.clearDepthEnabled = false;
+    overlayDepth.storeDepth = false;
+
+    if (commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
+      context.pass = PhRender3dPass::Overlay;
+      context.projectors = nullptr;
+      renderNode(getRootNode(), context);
+      commandBuffer.endRenderPass();
+    }
   }
 }
 

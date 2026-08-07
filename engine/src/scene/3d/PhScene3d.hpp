@@ -73,11 +73,21 @@ public:
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
 
+  // Lit geometry, opaque then transparent. Draws into whatever target the
+  // caller has bound -- an HDR one, when a post-process chain follows.
   void renderScene(PhGpuCommandBuffer &commandBuffer);
   void renderScene(PhGpuCommandBuffer &commandBuffer,
                    PhCameraComponent3d &camera, PhScene3dRenderMode mode,
-                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1,
-                   const PhNode3d *selectedNode = nullptr);
+                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1);
+
+  // Everything drawn on top of the finished image: the grid and any other
+  // Overlay-pass component, then the transform gizmo and the editor overlays.
+  // Runs against the display target after tone mapping, sharing the scene's
+  // depth buffer so overlays are still occluded by geometry.
+  void renderOverlay(PhGpuCommandBuffer &commandBuffer,
+                     PhCameraComponent3d &camera, PhScene3dRenderMode mode,
+                     uint32_t viewportWidth, uint32_t viewportHeight,
+                     const PhNode3d *selectedNode = nullptr);
 
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).

@@ -14,6 +14,7 @@
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhSurfaceMaterial3dResource.hpp"
@@ -144,8 +145,10 @@ bool ensureProjectorPipeline() {
   addAttr(3, PhGpuVertexFormat::Float2,
           offsetof(PhMesh3dResource::Vertex, texCoord));
 
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
+  // The 3D targets are single-sampled; the post-process chain's FXAA does
+  // the anti-aliasing.
+  desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = false;
   desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
@@ -558,6 +561,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 }
 
 bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
+  // Scene geometry is lit, so it belongs before tone mapping, never in the
+  // overlay pass.
+  if (pass == PhRender3dPass::Overlay)
+    return false;
+
   bool anyOpaque = false;
   bool anyTransparent = false;
   for (const auto &slot : _impl->materials)

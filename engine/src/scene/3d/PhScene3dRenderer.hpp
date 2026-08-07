@@ -9,6 +9,7 @@
 class PhScene3d;
 class PhCameraComponent3d;
 class PhNode3d;
+class PhPostProcessChain;
 
 class PH_API PhScene3dRenderer {
 public:
@@ -27,6 +28,11 @@ public:
 
   // Clear color used at the start of each render pass
   void setClearColor(const PhColor &color);
+
+  // Exposure / tone mapping / FXAA applied between the HDR scene pass and the
+  // overlays. Held here rather than on the scene: two viewports onto one scene
+  // can be exposed differently, the way two cameras would be.
+  PhPostProcessChain &postProcess();
 
   // Pipeline the GPU->CPU readback: image() returns the previous render (one
   // frame of latency) but the render thread never stalls on the GPU. For a

@@ -12,6 +12,7 @@
 #include "PhImageTextureResource.hpp"
 #include "PhLighting3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include "PhTextureResource.hpp"
 #include <cstddef>
@@ -159,8 +160,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
   }
   _impl->fallbackTex = cache.fallbackTex.get();
 
+  // Single-sampled: the scene's HDR target has no MSAA, because the post
+  // chain's FXAA replaced it and a resolved depth buffer could not be shared
+  // with the overlay pass.
   const SurfacePipelineKey key{fragmentShaderName(), _impl->doubleSided,
-                               _impl->transparent, gs->getMsaaSampleCount(),
+                               _impl->transparent, PhGpuSampleCount::Count1,
                                instanced};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
@@ -209,7 +213,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
     addAttr(3, PhGpuVertexFormat::Float2,
             offsetof(PhMesh3dResource::Vertex, texCoord));
 
-    desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+    // Lit surfaces render into the scene's HDR target; tone mapping happens
+    // later, in the post-process chain.
+    desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
     desc.sampleCount = std::get<3>(key);
     desc.cullMode = !std::get<1>(key); // cull back faces when single-sided
     desc.depthTestEnable = true;

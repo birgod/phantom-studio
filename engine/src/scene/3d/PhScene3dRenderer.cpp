@@ -6,17 +6,36 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhOutlineRenderer.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhScene3d.hpp"
+#include <cmath>
+
+namespace {
+
+// The clear colour is picked in display space -- it is a background somebody
+// chose by eye -- but the scene target is linear. Decoding it here with the
+// same 2.2 the chain re-encodes with means the background arrives on screen as
+// picked, exactly as an unlit surface does.
+PhColor toLinear(const PhColor &c) {
+  return PhColor(std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f),
+                 c.a);
+}
+
+} // namespace
 
 struct PhScene3dRenderer::Impl {
-  std::unique_ptr<PhGpuTexture> renderTarget;
-  std::unique_ptr<PhGpuTexture> msaaTarget; // null when MSAA is unsupported
+  // Linear HDR, what the scene draws into.
+  std::unique_ptr<PhGpuTexture> sceneTarget;
+  // Display image: the post chain writes it, overlays draw on top of it, and
+  // it is what gets read back.
+  std::unique_ptr<PhGpuTexture> displayTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
   PhImage cpuImage;
   int width = 0;
   int height = 0;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   PhOutlineRenderer outline;
+  PhPostProcessChain postProcess;
   bool pipelinedReadback = false;
 };
 
@@ -29,12 +48,12 @@ void PhScene3dRenderer::setPipelinedReadback(bool on) {
 }
 
 void PhScene3dRenderer::setSize(int width, int height) {
-  if (_impl->width == width && _impl->height == height && _impl->renderTarget) {
+  if (_impl->width == width && _impl->height == height && _impl->sceneTarget) {
     return;
   }
 
-  _impl->renderTarget.reset();
-  _impl->msaaTarget.reset();
+  _impl->sceneTarget.reset();
+  _impl->displayTarget.reset();
   _impl->depthTarget.reset();
   _impl->cpuImage.clear();
   _impl->width = 0;
@@ -42,6 +61,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
 
   if (width <= 0 || height <= 0) {
     _impl->outline.setSize(0, 0);
+    _impl->postProcess.setSize(0, 0);
     return;
   }
 
@@ -50,39 +70,36 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto renderTarget = gs->getDevice()->newTexture();
-  if (!renderTarget) {
+  // Everything here is single-sampled. The post chain's FXAA does the
+  // anti-aliasing MSAA used to, and in exchange the depth buffer survives into
+  // the overlay pass -- an MSAA depth buffer cannot be attached to the
+  // single-sampled pass that draws over the tone-mapped image.
+  auto sceneTarget = gs->getDevice()->newTexture();
+  if (!sceneTarget) {
+    return;
+  }
+  sceneTarget->setType(PhGpuTextureType::Texture2D);
+  sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
+  // Sampler as well as ColorTarget: the tone-map pass reads it back.
+  sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
+                        PhGpuTextureUsage::Sampler);
+  sceneTarget->setSize(width, height);
+  sceneTarget->setMipLevels(1);
+  if (!sceneTarget->create()) {
     return;
   }
 
-  renderTarget->setType(PhGpuTextureType::Texture2D);
-  renderTarget->setFormat(PhGpuTextureFormat::RGBA8);
-  renderTarget->setUsage(PhGpuTextureUsage::ColorTarget);
-  renderTarget->setSize(width, height);
-  renderTarget->setMipLevels(1);
-
-  if (!renderTarget->create()) {
+  auto displayTarget = gs->getDevice()->newTexture();
+  if (!displayTarget) {
     return;
   }
-
-  // MSAA target rendered into, then resolved to renderTarget.
-  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
-  std::unique_ptr<PhGpuTexture> msaaTarget;
-  if (sampleCount != PhGpuSampleCount::Count1) {
-    msaaTarget = gs->getDevice()->newTexture();
-    if (!msaaTarget) {
-      return;
-    }
-    msaaTarget->setType(PhGpuTextureType::Texture2D);
-    msaaTarget->setFormat(PhGpuTextureFormat::RGBA8);
-    msaaTarget->setUsage(PhGpuTextureUsage::ColorTarget);
-    msaaTarget->setSize(width, height);
-    msaaTarget->setMipLevels(1);
-    msaaTarget->setSampleCount(sampleCount);
-
-    if (!msaaTarget->create()) {
-      return;
-    }
+  displayTarget->setType(PhGpuTextureType::Texture2D);
+  displayTarget->setFormat(PhGpuTextureFormat::RGBA8);
+  displayTarget->setUsage(PhGpuTextureUsage::ColorTarget);
+  displayTarget->setSize(width, height);
+  displayTarget->setMipLevels(1);
+  if (!displayTarget->create()) {
+    return;
   }
 
   auto depthTarget = gs->getDevice()->newTexture();
@@ -94,19 +111,23 @@ void PhScene3dRenderer::setSize(int width, int height) {
   depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
   depthTarget->setSize(width, height);
   depthTarget->setMipLevels(1);
-  depthTarget->setSampleCount(sampleCount);
 
   if (!depthTarget->create()) {
     return;
   }
 
-  _impl->renderTarget = std::move(renderTarget);
-  _impl->msaaTarget = std::move(msaaTarget);
+  _impl->sceneTarget = std::move(sceneTarget);
+  _impl->displayTarget = std::move(displayTarget);
   _impl->depthTarget = std::move(depthTarget);
   _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
   _impl->width = width;
   _impl->height = height;
   _impl->outline.setSize(width, height);
+  _impl->postProcess.setSize(width, height);
+}
+
+PhPostProcessChain &PhScene3dRenderer::postProcess() {
+  return _impl->postProcess;
 }
 
 int PhScene3dRenderer::width() const { return _impl->width; }
@@ -114,7 +135,8 @@ int PhScene3dRenderer::width() const { return _impl->width; }
 int PhScene3dRenderer::height() const { return _impl->height; }
 
 bool PhScene3dRenderer::isReady() const {
-  return _impl->renderTarget && _impl->renderTarget->isValid() &&
+  return _impl->sceneTarget && _impl->sceneTarget->isValid() &&
+         _impl->displayTarget && _impl->displayTarget->isValid() &&
          _impl->depthTarget && _impl->depthTarget->isValid() &&
          _impl->cpuImage.isValid();
 }
@@ -166,14 +188,15 @@ bool PhScene3dRenderer::renderImpl(
     outline = _impl->outline.renderMask(*commandBuffer, *selectedNodes,
                                         camera->getViewProjectionMatrix());
 
+  const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
+                                                 : PhScene3dRenderMode::Runtime;
+  const auto viewportWidth = static_cast<uint32_t>(_impl->width);
+  const auto viewportHeight = static_cast<uint32_t>(_impl->height);
+
+  // Pass 1: lit geometry, in linear HDR.
   PhGpuColorTargetInfo colorTarget;
-  if (_impl->msaaTarget) {
-    colorTarget.texture = _impl->msaaTarget.get();
-    colorTarget.resolveTexture = _impl->renderTarget.get();
-  } else {
-    colorTarget.texture = _impl->renderTarget.get();
-  }
-  colorTarget.clearColor = _impl->clearColor;
+  colorTarget.texture = _impl->sceneTarget.get();
+  colorTarget.clearColor = toLinear(_impl->clearColor);
   colorTarget.clear = true;
   colorTarget.store = true;
 
@@ -181,26 +204,47 @@ bool PhScene3dRenderer::renderImpl(
   depthInfo.texture = _impl->depthTarget.get();
   depthInfo.clearDepth = 1.0f;
   depthInfo.clearDepthEnabled = true;
-  depthInfo.storeDepth = false;
+  // The overlay pass reads it back.
+  depthInfo.storeDepth = true;
 
   if (!commandBuffer->beginRenderPass(&colorTarget, 1, &depthInfo)) {
     return false;
   }
-
-  scene.renderScene(
-      *commandBuffer, *camera,
-      selectedNodes ? PhScene3dRenderMode::Editor
-                    : PhScene3dRenderMode::Runtime,
-      static_cast<uint32_t>(_impl->width), static_cast<uint32_t>(_impl->height),
-      selectedNodes && !selectedNodes->empty() ? selectedNodes->front()
-                                               : nullptr);
+  scene.renderScene(*commandBuffer, *camera, mode, viewportWidth,
+                    viewportHeight);
   commandBuffer->endRenderPass();
 
-  if (outline)
-    _impl->outline.composite(*commandBuffer, *_impl->renderTarget);
+  // Exposure, tone mapping and FXAA, once, into the display image.
+  if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
+                                 *_impl->displayTarget)) {
+    return false;
+  }
 
-  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data(),
-                                     _impl->pipelinedReadback)) {
+  // Pass 2: the grid, gizmos and other overlays, in display colour, still
+  // depth-tested against the geometry from pass 1.
+  PhGpuColorTargetInfo overlayTarget;
+  overlayTarget.texture = _impl->displayTarget.get();
+  overlayTarget.clear = false;
+  overlayTarget.store = true;
+
+  PhGpuDepthStencilTargetInfo overlayDepth;
+  overlayDepth.texture = _impl->depthTarget.get();
+  overlayDepth.clearDepthEnabled = false;
+  overlayDepth.storeDepth = false;
+
+  if (commandBuffer->beginRenderPass(&overlayTarget, 1, &overlayDepth)) {
+    scene.renderOverlay(
+        *commandBuffer, *camera, mode, viewportWidth, viewportHeight,
+        selectedNodes && !selectedNodes->empty() ? selectedNodes->front()
+                                                 : nullptr);
+    commandBuffer->endRenderPass();
+  }
+
+  if (outline)
+    _impl->outline.composite(*commandBuffer, *_impl->displayTarget);
+
+  if (!_impl->displayTarget->download(*commandBuffer, _impl->cpuImage.data(),
+                                      _impl->pipelinedReadback)) {
     return false;
   }
 

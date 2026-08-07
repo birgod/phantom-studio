@@ -165,7 +165,7 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
   if (!compositePipeline) {
     auto shader = device->newShader();
     if (!shader->loadVertexBytecodeFromFile(
-            "exe://shader/outline_fullscreen.vert.spv") ||
+            "exe://shader/fullscreen.vert.spv") ||
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/outline_edge.frag.spv")) {
       PH_LOG_ERROR("PhOutlineRenderer: failed to load composite shaders");

@@ -5,14 +5,16 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 
 struct PhRenderTextureResource::Impl {
   int width = 1920;
   int height = 1080;
   PhColor clearColor = PhColor::Transparent;
-  std::unique_ptr<PhGpuTexture> msaaColorTarget;
+  std::unique_ptr<PhGpuTexture> sceneTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
+  PhPostProcessChain postProcess;
 };
 
 PhRenderTextureResource::PhRenderTextureResource()
@@ -24,7 +26,7 @@ void PhRenderTextureResource::setWidth(int width) {
   if (_impl->width == width)
     return;
   _impl->width = width;
-  _impl->msaaColorTarget.reset();
+  _impl->sceneTarget.reset();
   _impl->depthTarget.reset();
   markGpuDirty();
 }
@@ -35,7 +37,7 @@ void PhRenderTextureResource::setHeight(int height) {
   if (_impl->height == height)
     return;
   _impl->height = height;
-  _impl->msaaColorTarget.reset();
+  _impl->sceneTarget.reset();
   _impl->depthTarget.reset();
   markGpuDirty();
 }
@@ -65,8 +67,23 @@ PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
   return _impl->depthTarget.get();
 }
 
-PhGpuTexture *PhRenderTextureResource::getMsaaColorTarget() const {
-  return _impl->msaaColorTarget.get();
+PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
+  if (!_impl->sceneTarget)
+    const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
+  return _impl->sceneTarget.get();
+}
+
+PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
+  return _impl->postProcess;
+}
+
+bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
+  PhGpuTexture *scene = getSceneTarget();
+  PhGpuTexture *color = getColorTarget();
+  if (!scene || !color)
+    return false;
+  _impl->postProcess.setSize(_impl->width, _impl->height);
+  return _impl->postProcess.render(cb, *scene, *color);
 }
 
 bool PhRenderTextureResource::isSelfEnabled() const { return true; }
@@ -90,20 +107,18 @@ void PhRenderTextureResource::prepareGpuResources() {
   if (!gs || !gs->getDevice())
     return;
 
-  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
-
-  _impl->msaaColorTarget.reset();
-  if (sampleCount != PhGpuSampleCount::Count1) {
-    _impl->msaaColorTarget = gs->getDevice()->newTexture();
-    _impl->msaaColorTarget->setType(PhGpuTextureType::Texture2D);
-    _impl->msaaColorTarget->setFormat(PhGpuTextureFormat::RGBA8);
-    _impl->msaaColorTarget->setUsage(PhGpuTextureUsage::ColorTarget);
-    _impl->msaaColorTarget->setSize(_impl->width, _impl->height);
-    _impl->msaaColorTarget->setMipLevels(1);
-    _impl->msaaColorTarget->setSampleCount(sampleCount);
-    if (!_impl->msaaColorTarget->create())
-      _impl->msaaColorTarget.reset();
-  }
+  // The scene renders here in linear HDR; the post chain resolves it into the
+  // sampled colour target. Single-sampled throughout, so the depth buffer can
+  // be shared with the overlay pass that runs after tone mapping.
+  _impl->sceneTarget = gs->getDevice()->newTexture();
+  _impl->sceneTarget->setType(PhGpuTextureType::Texture2D);
+  _impl->sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
+  _impl->sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
+                               PhGpuTextureUsage::Sampler);
+  _impl->sceneTarget->setSize(_impl->width, _impl->height);
+  _impl->sceneTarget->setMipLevels(1);
+  if (!_impl->sceneTarget->create())
+    _impl->sceneTarget.reset();
 
   _impl->depthTarget = gs->getDevice()->newTexture();
   _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
@@ -111,7 +126,6 @@ void PhRenderTextureResource::prepareGpuResources() {
   _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
   _impl->depthTarget->setSize(_impl->width, _impl->height);
   _impl->depthTarget->setMipLevels(1);
-  _impl->depthTarget->setSampleCount(sampleCount);
   if (!_impl->depthTarget->create())
     _impl->depthTarget.reset();
 }

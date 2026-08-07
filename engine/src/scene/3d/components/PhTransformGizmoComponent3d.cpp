@@ -236,6 +236,7 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
   };
 
   auto &batch = _impl->batch;
+  batch.setSampleCount(PhGpuSampleCount::Count1);
   batch.clear();
 
   // Plane handles (shared by translate and scale): a filled, semi-transparent

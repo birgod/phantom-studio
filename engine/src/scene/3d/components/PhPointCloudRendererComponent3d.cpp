@@ -9,6 +9,7 @@
 #include "PhGpuShader.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include <algorithm>
@@ -182,8 +183,10 @@ bool PhPointCloudRendererComponent3d::ensurePipeline() {
        static_cast<uint32_t>(
            offsetof(PhPointCloudResource::GpuPoint, intensity))});
 
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
+  // The 3D targets are single-sampled; the post-process chain's FXAA does
+  // the anti-aliasing.
+  desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;

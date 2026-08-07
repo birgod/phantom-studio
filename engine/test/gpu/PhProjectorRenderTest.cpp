@@ -7,11 +7,13 @@
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
+#include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSceneRuntime.hpp>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -165,6 +167,9 @@ TEST_F(PhProjectorRender, SingleProjectorCoversSurface) {
     PhScene3dRenderer renderer;
     renderer.setSize(128, 128);
     renderer.setClearColor(kClearColor);
+    // Compositing arithmetic, not a look: read the image ungraded.
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
     if (!renderer.render(fixture.scene))
       GTEST_SKIP() << "offscreen render unavailable";
 
@@ -188,6 +193,9 @@ TEST_F(PhProjectorRender, LaterOpaqueProjectorWinsInBatch) {
     PhScene3dRenderer renderer;
     renderer.setSize(128, 128);
     renderer.setClearColor(kClearColor);
+    // Compositing arithmetic, not a look: read the image ungraded.
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
     if (!renderer.render(fixture.scene))
       GTEST_SKIP() << "offscreen render unavailable";
 
@@ -202,6 +210,12 @@ TEST_F(PhProjectorRender, LaterOpaqueProjectorWinsInBatch) {
 
 // Opaque red then half-opacity green must land halfway between them, which is
 // what the chained per-projector src-alpha passes produced.
+//
+// Halfway is measured in light, not in display values. The blend now happens in
+// the linear scene target rather than in display colour, so half the red and
+// half the green encode to ~0.73 each, not 0.5 -- the same reason a 50% grey
+// card reads 0.73 in sRGB. The batch and the chained passes still agree; what
+// changed is where the arithmetic happens, and linear is the correct place.
 TEST_F(PhProjectorRender, BatchReproducesChainedAlphaBlend) {
   {
     ProjectorSceneFixture fixture;
@@ -211,14 +225,18 @@ TEST_F(PhProjectorRender, BatchReproducesChainedAlphaBlend) {
     PhScene3dRenderer renderer;
     renderer.setSize(128, 128);
     renderer.setClearColor(kClearColor);
+    // Compositing arithmetic, not a look: read the image ungraded.
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
     if (!renderer.render(fixture.scene))
       GTEST_SKIP() << "offscreen render unavailable";
 
     const PhImage *image = renderer.image();
     ASSERT_NE(image, nullptr);
     const PhColor center = image->getPixel(64, 64);
-    EXPECT_NEAR(center.r, 0.5f, 0.05f);
-    EXPECT_NEAR(center.g, 0.5f, 0.05f);
+    // 0.5 of the light each, encoded for display.
+    EXPECT_NEAR(center.r, std::pow(0.5f, 1.0f / 2.2f), 0.05f);
+    EXPECT_NEAR(center.g, std::pow(0.5f, 1.0f / 2.2f), 0.05f);
     EXPECT_NEAR(center.b, 0.0f, 0.05f);
   }
 }
@@ -234,6 +252,9 @@ TEST_F(PhProjectorRender, OcclusionMapFollowsMovedGeometry) {
   PhScene3dRenderer renderer;
   renderer.setSize(128, 128);
   renderer.setClearColor(kClearColor);
+  // Compositing arithmetic, not a look: read the image ungraded.
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
 
   if (!renderer.render(fixture.scene))
     GTEST_SKIP() << "offscreen render unavailable";
@@ -321,7 +342,11 @@ TEST_F(PhProjectorRender,
   EXPECT_EQ(frame->width, 80);
   EXPECT_EQ(frame->height, 48);
   ASSERT_GE(frame->rgba.size(), 4u);
-  EXPECT_GT(frame->rgba[0], 240);
+  // The viewport renders at the default tone curve, which pulls a saturated
+  // clear colour off the top of the range. What this test is about is that the
+  // resize published a frame of the new size carrying the new clear colour, so
+  // it asks for red and not-green-or-blue rather than for an exact value.
+  EXPECT_GT(frame->rgba[0], 200);
   EXPECT_LT(frame->rgba[1], 15);
   EXPECT_LT(frame->rgba[2], 15);
 }
@@ -331,6 +356,9 @@ TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
+  // Compositing arithmetic, not a look: read the image ungraded.
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
   renderer.setPipelinedReadback(true);
 
   EXPECT_FALSE(renderer.render(fixture.scene));
@@ -357,6 +385,9 @@ TEST(PhProjectorRenderLifetime, SurvivesEngineRestart) {
       PhScene3dRenderer renderer;
       renderer.setSize(64, 64);
       renderer.setClearColor(kClearColor);
+      // Compositing arithmetic, not a look: read the image ungraded.
+      renderer.postProcess().setToneMapping(PhToneMapping::None);
+      renderer.postProcess().setFxaaEnabled(false);
       if (!renderer.render(fixture.scene)) {
         PhEngine::getInstance().finalize();
         GTEST_SKIP() << "offscreen render unavailable";
@@ -385,6 +416,9 @@ TEST_F(PhProjectorRender, MultipleBatchesCompositeInOrder) {
     PhScene3dRenderer renderer;
     renderer.setSize(128, 128);
     renderer.setClearColor(kClearColor);
+    // Compositing arithmetic, not a look: read the image ungraded.
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
     if (!renderer.render(fixture.scene))
       GTEST_SKIP() << "offscreen render unavailable";
 
@@ -437,6 +471,9 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   PhScene3dRenderer renderer;
   renderer.setSize(128, 128);
   renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  // Compositing arithmetic, not a look: read the image ungraded.
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
   if (!renderer.render(scene))
     GTEST_SKIP() << "offscreen render unavailable";
 

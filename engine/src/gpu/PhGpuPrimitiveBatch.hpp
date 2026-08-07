@@ -43,6 +43,11 @@ public:
   // written. Default: false (primitives draw as an overlay on top).
   void setDepthTest(bool enable);
 
+  // MSAA sample count of the target this batch draws into. Defaults to the GPU
+  // setting, which is what the 2D path renders at; the 3D overlay pass draws
+  // onto the single-sampled display image and sets Count1.
+  void setSampleCount(PhGpuSampleCount count);
+
   void clear();
   bool isEmpty() const;
 

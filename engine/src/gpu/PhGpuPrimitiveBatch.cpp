@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -84,6 +85,7 @@ struct PhGpuPrimitiveBatch::Impl {
 
   PhGpuTextureFormat depthFormat = PhGpuTextureFormat::D32F;
   bool depthTest = false;
+  std::optional<PhGpuSampleCount> sampleCount;
 };
 
 PhGpuPrimitiveBatch::PhGpuPrimitiveBatch() : _impl(std::make_unique<Impl>()) {}
@@ -101,6 +103,13 @@ void PhGpuPrimitiveBatch::setDepthTest(bool enable) {
   if (_impl->depthTest == enable)
     return;
   _impl->depthTest = enable;
+  invalidate();
+}
+
+void PhGpuPrimitiveBatch::setSampleCount(PhGpuSampleCount count) {
+  if (_impl->sampleCount == count)
+    return;
+  _impl->sampleCount = count;
   invalidate();
 }
 
@@ -330,7 +339,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
 
   auto setBlendAndTarget = [&](PhGpuGraphicsPipelineDesc &desc) {
     desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
-    desc.sampleCount = gs->getMsaaSampleCount();
+    desc.sampleCount = _impl->sampleCount.value_or(gs->getMsaaSampleCount());
     desc.depthTestEnable = _impl->depthTest;
     desc.depthWriteEnable = false;
     desc.depthAttachmentFormat = _impl->depthFormat;

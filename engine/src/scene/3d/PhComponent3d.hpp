@@ -49,7 +49,14 @@ struct PhDepthRender3dContext {
 // Draw order split: opaque geometry first (writes depth), then transparent
 // geometry over it (blended, depth-tested but not depth-writing). The scene
 // traverses once per pass so alpha surfaces composite over what is behind them.
-enum class PhRender3dPass { Opaque, Transparent };
+//
+// Overlay comes after tone mapping, onto the display image. What draws there is
+// what was authored in display colour and must arrive unchanged -- the grid,
+// gizmos, the selection outline. Tone mapping exists to fit a scene's light
+// into the display range; running it over a gizmo would only dim the colour
+// somebody picked. Overlay still tests depth against the scene, so a grid line
+// behind a wall stays hidden.
+enum class PhRender3dPass { Opaque, Transparent, Overlay };
 
 struct PhRender3dContext {
   PhGpuCommandBuffer &commandBuffer;

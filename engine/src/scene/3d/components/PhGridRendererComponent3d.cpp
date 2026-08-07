@@ -100,7 +100,9 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   // No vertex bindings: positions are generated from gl_VertexIndex
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  // The 3D targets are single-sampled; the post-process chain's FXAA does
+  // the anti-aliasing.
+  desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = false; // transparent — don't occlude scene objects
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;

@@ -38,6 +38,13 @@ public:
 
   void render3d(const PhRender3dContext &context) override;
 
+  // The grid is a reference marking, not a lit surface: its colours are chosen
+  // for how they read on screen, so it draws after tone mapping. It still tests
+  // depth there, so geometry hides the lines behind it.
+  bool drawsInPass(PhRender3dPass pass) const override {
+    return pass == PhRender3dPass::Overlay;
+  }
+
 protected:
   void onStart() override;
   void onStop() override;

@@ -1,5 +1,5 @@
 // Fullscreen triangle generated from the vertex id (no vertex buffer). uv has
-// its origin at the top-left, matching the mask's framebuffer orientation.
+// its origin at the top-left, matching framebuffer orientation.
 struct Output
 {
     float2 uv : TEXCOORD0;

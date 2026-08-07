@@ -2,8 +2,11 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhTextureResource.hpp"
 #include <memory>
+
+class PhGpuCommandBuffer;
 
 /**
  * @brief GPU render target texture usable as a camera target
@@ -38,13 +41,20 @@ public:
   void setClearColor(const PhColor &color);
   PhColor getClearColor() const;
 
-  // Color target == base getGpuTexture(); depth target is owned here.
+  // Color target == base getGpuTexture(): the display image, what samplers
+  // read. Written by the post-process chain, not by the scene.
   PhGpuTexture *getColorTarget() const;
   PhGpuTexture *getDepthTarget() const;
 
-  // MSAA target rendered into, then resolved to the color target.
-  // Null when MSAA is unsupported; render directly to the color target.
-  PhGpuTexture *getMsaaColorTarget() const;
+  // HDR target the scene actually renders into, before exposure and tone
+  // mapping. Single-sampled: the chain's FXAA does the anti-aliasing, and a
+  // single-sampled depth buffer is one the overlay pass can share.
+  PhGpuTexture *getSceneTarget() const;
+
+  // Run exposure / tone mapping / FXAA from the scene target into the color
+  // target. Must be called outside a render pass.
+  bool postProcess(PhGpuCommandBuffer &cb);
+  PhPostProcessChain &postProcessChain();
 
   bool isSelfEnabled() const override;
   void prepareGpuResources() override;

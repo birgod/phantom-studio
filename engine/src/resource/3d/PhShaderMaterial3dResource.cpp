@@ -8,6 +8,7 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhReflection.hpp"
 #include "PhTextureResource.hpp"
@@ -80,8 +81,10 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
   addAttr(3, PhGpuVertexFormat::Float2,
           offsetof(PhMesh3dResource::Vertex, texCoord));
 
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
+  // The 3D targets are single-sampled; the post-process chain's FXAA does
+  // the anti-aliasing.
+  desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
