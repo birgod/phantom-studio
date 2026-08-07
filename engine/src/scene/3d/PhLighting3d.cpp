@@ -1,0 +1,40 @@
+#include "PhLighting3d.hpp"
+#include <algorithm>
+#include <cstring>
+
+void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
+  std::memset(&out, 0, sizeof(out));
+  if (!lighting)
+    return;
+
+  out.ambient[0] = lighting->ambient.r;
+  out.ambient[1] = lighting->ambient.g;
+  out.ambient[2] = lighting->ambient.b;
+  out.ambient[3] = 1.0f;
+
+  const size_t count =
+      std::min(lighting->lights.size(), PhFrameLighting::MaxLights);
+  out.count[0] = static_cast<int32_t>(count);
+
+  for (size_t i = 0; i < count; ++i) {
+    const PhLightRenderData &light = lighting->lights[i];
+
+    out.positionRange[i][0] = light.position.x();
+    out.positionRange[i][1] = light.position.y();
+    out.positionRange[i][2] = light.position.z();
+    out.positionRange[i][3] = light.range;
+
+    out.directionKind[i][0] = light.direction.x();
+    out.directionKind[i][1] = light.direction.y();
+    out.directionKind[i][2] = light.direction.z();
+    out.directionKind[i][3] = static_cast<float>(light.kind);
+
+    out.colorIntensity[i][0] = light.color.r;
+    out.colorIntensity[i][1] = light.color.g;
+    out.colorIntensity[i][2] = light.color.b;
+    out.colorIntensity[i][3] = light.intensity;
+
+    out.spot[i][0] = light.cosOuter;
+    out.spot[i][1] = light.cosInner;
+  }
+}

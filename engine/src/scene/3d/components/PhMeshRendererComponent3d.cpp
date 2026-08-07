@@ -362,6 +362,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.modelMatrix = PhMatrix4f::Identity();
   materialContext.viewProjection = context.viewProjection;
   materialContext.cameraPosition = context.cameraPosition;
+  materialContext.lighting = context.lighting;
 
   for (const auto &group : _impl->groups) {
     auto *mesh = group.key.mesh;
@@ -473,6 +474,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.modelMatrix = modelMatrix;
   ctx.viewProjection = context.viewProjection;
   ctx.cameraPosition = context.cameraPosition;
+  ctx.lighting = context.lighting;
 
   auto *vb = mesh->getVertexBuffer();
   auto *ib = mesh->getIndexBuffer();

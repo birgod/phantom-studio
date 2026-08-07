@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
 #include "PhTransform.hpp"
@@ -58,6 +59,9 @@ struct PhRender3dContext {
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
   const std::vector<PhProjectorRenderData> *projectors = nullptr;
+  // Scene lighting for this view, collected once before the traversal. Null
+  // only for callers that draw nothing lit (e.g. a depth pass).
+  const PhFrameLighting *lighting = nullptr;
   PhRender3dPass pass = PhRender3dPass::Opaque;
   PhMeshRenderBatch3d *meshBatch = nullptr;
 };

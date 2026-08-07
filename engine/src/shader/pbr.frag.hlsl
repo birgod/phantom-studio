@@ -9,13 +9,13 @@ SamplerState aoSmp : register(s3, space2);
 Texture2D emissiveMap : register(t4, space2);
 SamplerState emissiveSmp : register(s4, space2);
 
+#include "lighting.hlsli"
+
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 baseColor;         // rgb=color, a=opacity
     float4 pbrParams;         // x=metallic, y=roughness, z=ao, w=emissiveStrength
     float4 cameraPos;         // xyz=camera world pos
-    float4 lightDirIntensity; // xyz=light direction (normalized), w=intensity
-    float4 lightColor;        // rgb=light color
     int4 flags;               // x=useAlbedo, y=useNormal, z=useMetallicRoughness, w=useAO
     float4 emissiveColor;     // rgb=emissive color
     int4 flags2;              // x=useEmissive
@@ -116,38 +116,35 @@ float4 main(Input input) : SV_Target
 
     float3 F0 = lerp((float3)0.04, albedo, metallic);
 
-    // Primary directional light
+    // Every scene light the collector handed us, Cook-Torrance each
     float3 Lo = (float3)0.0;
+    for (int i = 0; i < lightCount.x; ++i)
     {
-        float3 L = normalize(-lightDirIntensity.xyz);
-        float3 H = normalize(V + L);
-        float intensity = lightDirIntensity.w;
-        float3 radiance = lightColor.rgb * intensity;
+        PhLightSample light;
+        if (!phSampleLight(i, input.worldPos, light))
+            continue;
 
+        float NdotL = max(dot(N, light.L), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+
+        float3 H = normalize(V + light.L);
         float NDF = DistributionGGX(N, H, roughness);
-        float G = GeometrySmith(N, V, L, roughness);
+        float G = GeometrySmith(N, V, light.L, roughness);
         float3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
 
         float3 kS = F;
         float3 kD = ((float3)1.0 - kS) * (1.0 - metallic);
 
-        float NdotL = max(dot(N, L), 0.0);
         float3 numerator = NDF * G * F;
         float denominator = 4.0 * max(dot(N, V), 0.0) * NdotL + 0.0001;
         float3 specular = numerator / denominator;
 
-        Lo += (kD * albedo / PI + specular) * radiance * NdotL;
+        Lo += (kD * albedo / PI + specular) * light.radiance * NdotL;
     }
 
-    // Fill light (opposite hemisphere, 20% intensity, no specular)
-    {
-        float3 L = normalize(lightDirIntensity.xyz);
-        float NdotL = max(dot(N, L), 0.0);
-        Lo += albedo / PI * lightColor.rgb * (lightDirIntensity.w * 0.2) * NdotL;
-    }
-
-    // Ambient (image-based approximation)
-    float3 ambient = (float3)0.08 * albedo * ao;
+    // Ambient (flat stand-in until an environment map supplies irradiance)
+    float3 ambient = ambientColor.rgb * albedo * ao;
 
     // Emissive
     float3 emissive;

@@ -179,6 +179,45 @@ void PhLightComponent3d::setCastShadows(bool castShadows) {
 
 bool PhLightComponent3d::getCastShadows() const { return _impl->castShadows; }
 
+bool PhLightComponent3d::getRenderData(PhLightRenderData &out) const {
+  if (!getNode() || _impl->intensity <= 0.0f)
+    return false;
+
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  out.position = worldPos(world);
+  // The node's forward (+Z) axis is the way the light travels, matching the
+  // arrows the gizmo draws.
+  out.direction = worldAxis(world, 2);
+  out.color = _impl->color;
+  out.intensity = _impl->intensity;
+
+  switch (_impl->lightType) {
+  case LightType::Directional:
+    out.kind = PhLightKind::Directional;
+    break;
+  case LightType::Point:
+    out.kind = PhLightKind::Point;
+    if (_impl->range <= 0.0f)
+      return false;
+    out.range = _impl->range;
+    break;
+  case LightType::Spot: {
+    out.kind = PhLightKind::Spot;
+    if (_impl->range <= 0.0f)
+      return false;
+    out.range = _impl->range;
+    // Both angles are half-angles in degrees, as the cone gizmo draws them.
+    constexpr float toRad = std::numbers::pi_v<float> / 180.0f;
+    const float outer = std::clamp(_impl->spotAngle, 0.0f, 89.9f);
+    const float inner = std::clamp(_impl->innerSpotAngle, 0.0f, outer);
+    out.cosOuter = std::cos(outer * toRad);
+    out.cosInner = std::cos(inner * toRad);
+    break;
+  }
+  }
+  return true;
+}
+
 void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   if (!getNode())
     return;
@@ -233,6 +272,10 @@ PH_REGISTRATION {
           "spotAngle",
           [](const PhLightComponent3d &l) { return l.getSpotAngle(); },
           [](PhLightComponent3d &l, float v) { l.setSpotAngle(v); })
+      .property(
+          "innerSpotAngle",
+          [](const PhLightComponent3d &l) { return l.getInnerSpotAngle(); },
+          [](PhLightComponent3d &l, float v) { l.setInnerSpotAngle(v); })
       .property(
           "castShadows",
           [](const PhLightComponent3d &l) { return l.getCastShadows(); },

@@ -107,6 +107,11 @@ set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
 
 file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsl)
 
+# Shared shader headers (lighting, BRDF, ...). Not compiled on their own, but
+# every shader is rebuilt when one changes: neither compiler reports what it
+# pulled in, so the whole set is the dependency.
+file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsli)
+
 set(SHADER_BINARIES)
 foreach(SHADER_SOURCE ${SHADER_SOURCES})
     get_filename_component(SHADER_FILE ${SHADER_SOURCE} NAME)
@@ -150,7 +155,9 @@ foreach(SHADER_SOURCE ${SHADER_SOURCES})
                 -fspv-preserve-interface
             )
         endif()
-        list(APPEND SHADER_COMPILE_COMMAND -Fo ${SHADER_BINARY} ${SHADER_SOURCE})
+        list(APPEND SHADER_COMPILE_COMMAND
+            -I ${SHADER_SOURCE_DIR}
+            -Fo ${SHADER_BINARY} ${SHADER_SOURCE})
     else()
         set(SHADER_COMPILE_COMMAND ${PH_SHADERCROSS_COMMAND}
             ${SHADER_SOURCE}
@@ -158,6 +165,7 @@ foreach(SHADER_SOURCE ${SHADER_SOURCES})
             --dest ${SHADER_DEST}
             --stage ${SHADER_STAGE}
             --entrypoint main
+            --include ${SHADER_SOURCE_DIR}
             --output ${SHADER_BINARY}
         )
     endif()
@@ -166,7 +174,7 @@ foreach(SHADER_SOURCE ${SHADER_SOURCES})
         OUTPUT ${SHADER_BINARY}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
         COMMAND ${SHADER_COMPILE_COMMAND}
-        DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
+        DEPENDS ${SHADER_SOURCE} ${SHADER_INCLUDES} ${PH_SHADERCROSS_DEPENDS}
         COMMENT "Compiling ${SHADER_COMMENT_BACKEND} shader: ${SHADER_NAME}"
     )
 

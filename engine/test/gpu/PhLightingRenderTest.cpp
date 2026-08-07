@@ -1,0 +1,225 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhLightComponent3d.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// The unit tests pin light collection and uniform packing. These render a lit
+// plane on the GPU and read the pixel back, so what is pinned is that a light
+// placed in the scene actually reaches the shader and changes what is drawn --
+// the half of the path no CPU-side assertion can reach.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+class PhLightingRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhLightingRender::_engineReady = false;
+
+// A white plane in the XZ ground plane, viewed from above. Nothing lights it
+// until a test adds a light, so every pixel difference is the light's doing.
+struct LitSceneFixture {
+  PhScene3d scene;
+  std::shared_ptr<PhMesh3dResource> plane;
+  std::shared_ptr<PhPbrMaterial3dResource> material;
+
+  LitSceneFixture() {
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    material->setMetallic(0.0f);
+    material->setRoughness(1.0f);
+
+    auto *planeNode = new PhNode3d("Plane");
+    scene.getRootNode()->addChild(planeNode);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    planeNode->addComponent(std::move(meshComp));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    planeNode->addComponent(std::move(renderer));
+
+    auto *cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+  }
+
+  // A light pointing straight down at the plane.
+  PhLightComponent3d *addLight(PhLightComponent3d::LightType type,
+                               const PhColor &color, float intensity) {
+    auto *node = new PhNode3d("Light");
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition({0.0f, 4.0f, 0.0f});
+    // lookAt aims the node's forward axis, which is the direction the light
+    // travels -- straight down onto the plane.
+    node->transform().lookAt(PhVector3f::Zero());
+
+    auto light = std::make_shared<PhLightComponent3d>();
+    light->setLightType(type);
+    light->setColor(color);
+    light->setIntensity(intensity);
+    light->setRange(20.0f);
+    node->addComponent(light);
+    return light.get();
+  }
+};
+
+// Center pixel of a render, or nullopt when the GPU is unavailable.
+bool renderCenter(PhScene3d &scene, PhColor &out) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  if (!renderer.render(scene))
+    return false;
+  const PhImage *image = renderer.image();
+  if (!image)
+    return false;
+  out = image->getPixel(32, 32);
+  return true;
+}
+
+} // namespace
+
+// A scene with no light of its own is still lit, by the viewport headlight --
+// an unlit scene must not read back as black.
+TEST_F(PhLightingRender, SceneWithNoLightsFallsBackToHeadlight) {
+  LitSceneFixture fixture;
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.r, 0.2f);
+  EXPECT_GT(center.g, 0.2f);
+  EXPECT_GT(center.b, 0.2f);
+}
+
+// The light's colour reaches the surface: a red light on a white plane reads
+// back red, which the fixed white light this replaced could never produce.
+TEST_F(PhLightingRender, DirectionalLightColorsTheSurface) {
+  LitSceneFixture fixture;
+  fixture.addLight(PhLightComponent3d::LightType::Directional,
+                   PhColor(1.0f, 0.0f, 0.0f, 1.0f), 3.0f);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.r, 0.5f);
+  EXPECT_LT(center.g, 0.2f);
+  EXPECT_LT(center.b, 0.2f);
+}
+
+// Intensity is a radiance multiplier, so more of it is brighter.
+TEST_F(PhLightingRender, IntensityScalesBrightness) {
+  PhColor dim;
+  {
+    LitSceneFixture fixture;
+    fixture.addLight(PhLightComponent3d::LightType::Directional, PhColor::White,
+                     0.4f);
+    if (!renderCenter(fixture.scene, dim))
+      GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhColor bright;
+  {
+    LitSceneFixture fixture;
+    fixture.addLight(PhLightComponent3d::LightType::Directional, PhColor::White,
+                     4.0f);
+    ASSERT_TRUE(renderCenter(fixture.scene, bright));
+  }
+
+  EXPECT_GT(bright.r, dim.r + 0.1f);
+}
+
+// Two lights add. Red plus green on a white plane reads back yellow-ish, which
+// a single-light shader cannot produce however it is configured.
+TEST_F(PhLightingRender, LightsAccumulate) {
+  LitSceneFixture fixture;
+  fixture.addLight(PhLightComponent3d::LightType::Directional,
+                   PhColor(1.0f, 0.0f, 0.0f, 1.0f), 3.0f);
+  fixture.addLight(PhLightComponent3d::LightType::Directional,
+                   PhColor(0.0f, 1.0f, 0.0f, 1.0f), 3.0f);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.r, 0.5f);
+  EXPECT_GT(center.g, 0.5f);
+  EXPECT_LT(center.b, 0.2f);
+}
+
+// A disabled light stops lighting: the scene falls back to the headlight, which
+// is white, so the red tint disappears.
+TEST_F(PhLightingRender, DisablingALightRemovesItsContribution) {
+  LitSceneFixture fixture;
+  auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
+                                 PhColor(1.0f, 0.0f, 0.0f, 1.0f), 3.0f);
+
+  PhColor lit;
+  if (!renderCenter(fixture.scene, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_LT(lit.g, 0.2f);
+
+  light->setEnabled(false);
+  PhColor unlit;
+  ASSERT_TRUE(renderCenter(fixture.scene, unlit));
+  EXPECT_GT(unlit.g, 0.2f);
+}
+
+// Scene ambient reaches the shader. It replaced a constant baked into the
+// fragment source, so changing it must change the render.
+TEST_F(PhLightingRender, AmbientLightsUnlitFacing) {
+  LitSceneFixture fixture;
+  // A light pointing away from the plane contributes nothing, leaving ambient
+  // as the only term -- and keeps the headlight fallback out of the picture.
+  auto *node = new PhNode3d("AwayLight");
+  fixture.scene.getRootNode()->addChild(node);
+  node->transform().setPosition({0.0f, 4.0f, 0.0f});
+  node->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
+  auto away = std::make_shared<PhLightComponent3d>();
+  away->setLightType(PhLightComponent3d::LightType::Directional);
+  node->addComponent(away);
+
+  fixture.scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.6f, 1.0f));
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.b, 0.3f);
+  EXPECT_LT(center.r, 0.2f);
+}

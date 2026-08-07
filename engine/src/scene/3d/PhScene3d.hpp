@@ -45,8 +45,7 @@ public:
   PhCameraComponent3d *getRuntimeCamera();
   const PhCameraComponent3d *getRuntimeCamera() const;
 
-  void addLight(PhLightComponent3d *light);
-  void removeLight(PhLightComponent3d *light);
+  // Enabled lights in the node tree, in document order.
   std::vector<PhLightComponent3d *> getLights() const;
 
   void setClearColor(const PhColor &color);
@@ -136,13 +135,7 @@ protected:
   void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:
-  void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                  const PhMatrix4f &viewProjection,
-                  const PhVector3f &cameraPosition, PhScene3dRenderMode mode,
-                  uint32_t viewportWidth, uint32_t viewportHeight,
-                  const std::vector<PhProjectorRenderData> *projectors,
-                  PhRender3dPass pass = PhRender3dPass::Opaque,
-                  PhMeshRenderBatch3d *meshBatch = nullptr);
+  void renderNode(PhNode3d *node, const PhRender3dContext &context);
   void renderDepthNode(PhNode3d *node, const PhDepthRender3dContext &context);
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.

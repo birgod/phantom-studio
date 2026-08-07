@@ -20,21 +20,20 @@
 #include <tuple>
 #include <utility>
 
-// GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 144
-// bytes)
+// GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 112
+// bytes). Scene lighting is a separate per-frame block (slot 1); this one is
+// per-draw.
 struct PbrMaterialBlock {
   float baseColor[4]; // vec4
   float pbrParams[4]; // vec4: x=metallic, y=roughness, z=ao, w=emissiveStrength
   float cameraPos[4]; // vec4: xyz=pos, w=unused
-  float lightDirIntensity[4]; // vec4: xyz=dir(normalized), w=intensity
-  float lightColor[4];        // vec4: rgb=color, a=unused
   int32_t flags[4]; // ivec4: useAlbedo, useNormal, useMetallicRoughness, useAO
   float emissiveColor[4]; // vec4: rgb=emissive, a=unused
   int32_t flags2[4];      // ivec4: useEmissive, pad, pad, pad
   float uvScaleOffset[4]; // vec4: xy=scale, zw=offset
 };
-static_assert(sizeof(PbrMaterialBlock) == 144,
-              "PbrMaterialBlock must be 144 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 112,
+              "PbrMaterialBlock must be 112 bytes");
 
 // GPU vertex uniform block — must match pbr.vert TransformBlock (128 bytes)
 struct PbrTransformBlock {
@@ -313,7 +312,8 @@ bool PhPbrMaterial3dResource::ensurePipeline(bool instanced) {
       return false;
     gpuShader->setVertexUniformBufferCount(1);
     gpuShader->setFragmentSamplerCount(5);
-    gpuShader->setFragmentUniformBufferCount(1);
+    // 0: per-draw material params, 1: per-frame scene lighting
+    gpuShader->setFragmentUniformBufferCount(2);
     if (!gpuShader->create() || !gpuShader->isValid())
       return false;
 
@@ -455,16 +455,6 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.cameraPos[2] = ctx.cameraPosition.z();
   mb.cameraPos[3] = 0.0f;
 
-  mb.lightDirIntensity[0] = ctx.lightDirection.x();
-  mb.lightDirIntensity[1] = ctx.lightDirection.y();
-  mb.lightDirIntensity[2] = ctx.lightDirection.z();
-  mb.lightDirIntensity[3] = ctx.lightIntensity;
-
-  mb.lightColor[0] = ctx.lightColor.r;
-  mb.lightColor[1] = ctx.lightColor.g;
-  mb.lightColor[2] = ctx.lightColor.b;
-  mb.lightColor[3] = 1.0f;
-
   mb.flags[0] = 1; // always sample albedo slot; fallback white texture is bound
                    // when no map
   mb.flags[1] = _impl->normalMap ? 1 : 0;
@@ -485,6 +475,11 @@ void PhPbrMaterial3dResource::bindParameters(
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
+
+  PhLightUniformBlock lb{};
+  phPackLighting(ctx.lighting, lb);
+  PhByteArray lbData(reinterpret_cast<const uint8_t *>(&lb), sizeof(lb));
+  cb.pushFragmentUniformData(1, lbData);
 }
 
 void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

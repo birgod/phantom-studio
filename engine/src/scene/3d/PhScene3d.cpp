@@ -38,7 +38,6 @@
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
   PhCameraComponent3d *runtimeCamera = nullptr;
-  std::vector<PhLightComponent3d *> lights;
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -184,6 +183,82 @@ void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
     collectProjectors(node->getChild(i), mode, out);
 }
 
+void collectLightComponents(PhNode3d *node, PhScene3dRenderMode mode,
+                            std::vector<PhLightComponent3d *> &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (auto *light : node->getComponents<PhLightComponent3d>()) {
+    if (!light || !light->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        light->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+    out.push_back(light);
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    collectLightComponents(node->getChild(i), mode, out);
+}
+
+// A scene with no light at all would render black, which is never what the
+// author is looking at -- an unlit scene is one nobody has lit yet, not one
+// deliberately lit to nothing. Every DCC viewport answers this the same way:
+// light it from the camera until the scene says otherwise. Adding any light
+// replaces this entirely.
+// The camera's forward axis, taken from its node: the same +Z column the light
+// gizmo and PhLightComponent3d::getRenderData use, so a headlight aims the way
+// a light parented to the camera would. Recovering it from the view matrix
+// would have to undo the z-flip getGpuViewMatrix applies, and a sign error
+// there points the default light backwards and renders black.
+PhVector3f cameraForwardAxis(const PhCameraComponent3d &camera) {
+  auto *node = camera.getNode();
+  if (!node)
+    return PhVector3f(0.0f, 0.0f, 1.0f);
+  const PhMatrix4f world = node->getWorldMatrix();
+  PhVector3f forward(world(0, 2), world(1, 2), world(2, 2));
+  if (forward.squaredNorm() < 1e-12f)
+    return PhVector3f(0.0f, 0.0f, 1.0f);
+  return forward.normalized();
+}
+
+PhLightRenderData defaultHeadlight(const PhVector3f &cameraPosition,
+                                   const PhVector3f &cameraForward) {
+  PhLightRenderData light;
+  light.kind = PhLightKind::Directional;
+  // Tilted off the view axis so curved surfaces still show a terminator; a
+  // light exactly along the view flattens everything it hits.
+  light.direction =
+      (cameraForward + PhVector3f(0.25f, -0.4f, 0.0f)).normalized();
+  light.position = cameraPosition;
+  light.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  light.intensity = 2.5f;
+  return light;
+}
+
+void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
+                     const PhColor &ambient, const PhVector3f &cameraPosition,
+                     const PhVector3f &cameraForward, PhFrameLighting &out) {
+  out.ambient = ambient;
+  out.lights.clear();
+
+  std::vector<PhLightComponent3d *> components;
+  collectLightComponents(root, mode, components);
+  for (auto *light : components) {
+    if (out.lights.size() >= PhFrameLighting::MaxLights)
+      break;
+    PhLightRenderData data;
+    if (light->getRenderData(data))
+      out.lights.push_back(data);
+  }
+
+  if (out.lights.empty())
+    out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
+}
+
 void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
                                 std::vector<PhProjectorComponent3d *> &out) {
   if (!node || !node->isActiveInHierarchy())
@@ -238,23 +313,11 @@ const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
   return _impl->runtimeCamera;
 }
 
-void PhScene3d::addLight(PhLightComponent3d *light) {
-  if (!light)
-    return;
-  if (std::find(_impl->lights.begin(), _impl->lights.end(), light) !=
-      _impl->lights.end())
-    return;
-  _impl->lights.push_back(light);
-}
-void PhScene3d::removeLight(PhLightComponent3d *light) {
-  if (!light)
-    return;
-  _impl->lights.erase(
-      std::remove(_impl->lights.begin(), _impl->lights.end(), light),
-      _impl->lights.end());
-}
 std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
-  return _impl->lights;
+  std::vector<PhLightComponent3d *> lights;
+  collectLightComponents(_impl->rootNode.get(), PhScene3dRenderMode::Runtime,
+                         lights);
+  return lights;
 }
 
 void PhScene3d::setClearColor(const PhColor &color) {
@@ -462,26 +525,29 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
   std::vector<PhProjectorRenderData> projectors;
   collectProjectors(getRootNode(), mode, projectors);
+  PhFrameLighting lighting;
+  collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
+                  cameraForwardAxis(camera), lighting);
 
   PhMeshRenderBatch3d meshBatch;
-  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
-             viewportWidth, viewportHeight, &projectors, PhRender3dPass::Opaque,
-             &meshBatch);
-  PhRender3dContext batchContext{commandBuffer,
-                                 viewProjection,
-                                 cameraPos,
-                                 mode == PhScene3dRenderMode::Editor
-                                     ? PhRender3dMode::Editor
-                                     : PhRender3dMode::Runtime,
-                                 static_cast<float>(viewportWidth),
-                                 static_cast<float>(viewportHeight),
-                                 &projectors,
-                                 PhRender3dPass::Opaque,
-                                 &meshBatch};
-  meshBatch.flush(batchContext);
-  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
-             viewportWidth, viewportHeight, &projectors,
-             PhRender3dPass::Transparent);
+  PhRender3dContext context{commandBuffer,
+                            viewProjection,
+                            cameraPos,
+                            mode == PhScene3dRenderMode::Editor
+                                ? PhRender3dMode::Editor
+                                : PhRender3dMode::Runtime,
+                            static_cast<float>(viewportWidth),
+                            static_cast<float>(viewportHeight),
+                            &projectors,
+                            &lighting,
+                            PhRender3dPass::Opaque,
+                            &meshBatch};
+  renderNode(getRootNode(), context);
+  meshBatch.flush(context);
+
+  context.pass = PhRender3dPass::Transparent;
+  context.meshBatch = nullptr;
+  renderNode(getRootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
@@ -570,64 +636,47 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
     collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime, projectors);
+    PhFrameLighting lighting;
+    collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
+                    _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
+                    lighting);
+
     PhMeshRenderBatch3d meshBatch;
-    renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
-               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
-               &projectors, PhRender3dPass::Opaque, &meshBatch);
-    PhRender3dContext batchContext{commandBuffer,
-                                   viewProjection,
-                                   cameraPos,
-                                   PhRender3dMode::Runtime,
-                                   static_cast<float>(rt->getWidth()),
-                                   static_cast<float>(rt->getHeight()),
-                                   &projectors,
-                                   PhRender3dPass::Opaque,
-                                   &meshBatch};
-    meshBatch.flush(batchContext);
-    renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
-               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
-               &projectors, PhRender3dPass::Transparent);
+    PhRender3dContext context{commandBuffer,
+                              viewProjection,
+                              cameraPos,
+                              PhRender3dMode::Runtime,
+                              static_cast<float>(rt->getWidth()),
+                              static_cast<float>(rt->getHeight()),
+                              &projectors,
+                              &lighting,
+                              PhRender3dPass::Opaque,
+                              &meshBatch};
+    renderNode(getRootNode(), context);
+    meshBatch.flush(context);
+
+    context.pass = PhRender3dPass::Transparent;
+    context.meshBatch = nullptr;
+    renderNode(getRootNode(), context);
     commandBuffer.endRenderPass();
   }
 }
 
-void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                           const PhMatrix4f &viewProjection,
-                           const PhVector3f &cameraPosition,
-                           PhScene3dRenderMode mode, uint32_t viewportWidth,
-                           uint32_t viewportHeight,
-                           const std::vector<PhProjectorRenderData> *projectors,
-                           PhRender3dPass pass,
-                           PhMeshRenderBatch3d *meshBatch) {
+void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  if (mode == PhScene3dRenderMode::Runtime &&
-      node->hasFlag(PhNodeFlag::EditorOnly))
+  const bool editor = context.mode == PhRender3dMode::Editor;
+  if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
     return;
-
-  PhRender3dContext ctx{commandBuffer,
-                        viewProjection,
-                        cameraPosition,
-                        mode == PhScene3dRenderMode::Editor
-                            ? PhRender3dMode::Editor
-                            : PhRender3dMode::Runtime,
-                        static_cast<float>(viewportWidth),
-                        static_cast<float>(viewportHeight),
-                        projectors,
-                        pass,
-                        meshBatch};
 
   for (auto *c : node->getAllComponents())
     if (c && c->isEnabled() &&
-        (mode == PhScene3dRenderMode::Editor ||
-         !c->hasFlag(PhComponentFlag::EditorOnly)) &&
-        c->drawsInPass(pass))
-      c->render3d(ctx);
+        (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
+        c->drawsInPass(context.pass))
+      c->render3d(context);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
-               mode, viewportWidth, viewportHeight, projectors, pass,
-               meshBatch);
+    renderNode(node->getChild(i), context);
 }
 
 namespace {

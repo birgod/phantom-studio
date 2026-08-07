@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
+#include "PhLighting3d.hpp"
 #include <memory>
 
 class PH_API PhLightComponent3d : public PhComponent3d {
@@ -42,6 +43,11 @@ public:
 
   void setCastShadows(bool castShadows);
   bool getCastShadows() const;
+
+  // Resolve this light against its node's world transform. Returns false when
+  // it cannot light anything (no node, or nothing would reach a surface), so
+  // the collector can drop it instead of spending one of the shader's slots.
+  bool getRenderData(PhLightRenderData &out) const;
 
   // Editor visualization of the light shape (arrows / range circles / cone).
   void renderGizmo(const PhEditorDrawContext &context) override;

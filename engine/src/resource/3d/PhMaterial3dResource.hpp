@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhResource.hpp"
 #include "PhVector.hpp"
@@ -14,10 +15,9 @@ struct PhMaterialRenderContext {
   PhMatrix4f modelMatrix;
   PhMatrix4f viewProjection;
   PhVector3f cameraPosition;
-  // Simple directional light — will migrate to scene lights later
-  PhVector3f lightDirection = PhVector3f(0.577f, -0.577f, 0.577f);
-  PhColor lightColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  float lightIntensity = 3.0f;
+  // Scene lighting, owned by the caller for the whole view. Null when the
+  // caller draws nothing lit; lit materials then bind an empty light block.
+  const PhFrameLighting *lighting = nullptr;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {
