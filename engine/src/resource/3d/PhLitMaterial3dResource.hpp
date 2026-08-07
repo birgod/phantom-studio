@@ -1,0 +1,67 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhRef.hpp"
+#include "PhSurfaceMaterial3dResource.hpp"
+#include "PhVector.hpp"
+#include <memory>
+
+class PhTextureResource;
+
+// Lightweight lit material: Lambert diffuse plus a Blinn-Phong highlight, from
+// the scene lights only. No environment, no energy conservation, no metalness.
+//
+// It exists because most surfaces in a working scene do not need a microfacet
+// model to read correctly, and this one costs a fraction of it. Reach for
+// PhPbrMaterial3dResource when the material is meant to look like a real
+// substance; reach for this when it just needs to catch the light.
+class PH_API PhLitMaterial3dResource : public PhSurfaceMaterial3dResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhLitMaterial3dResource();
+  ~PhLitMaterial3dResource() override;
+
+  PhLitMaterial3dResource(const PhLitMaterial3dResource &) = delete;
+  PhLitMaterial3dResource &operator=(const PhLitMaterial3dResource &) = delete;
+
+  PhColor getBaseColor() const;
+  void setBaseColor(const PhColor &color);
+
+  // Strength of the highlight, and how tight it is. Shininess is a Blinn-Phong
+  // exponent: bigger is a smaller, sharper spot.
+  float getSpecular() const;
+  void setSpecular(float v);
+  float getShininess() const;
+  void setShininess(float v);
+
+  PhVector2f getUvScale() const;
+  void setUvScale(const PhVector2f &scale);
+  PhColor getEmissiveColor() const;
+  void setEmissiveColor(const PhColor &color);
+  float getEmissiveStrength() const;
+  void setEmissiveStrength(float v);
+
+  void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
+  void setNormalMap(PhSharedRef<PhTextureResource> tex);
+  void setEmissiveMap(PhSharedRef<PhTextureResource> tex);
+
+  PhSharedRef<PhTextureResource> getBaseColorMap() const;
+  PhSharedRef<PhTextureResource> getNormalMap() const;
+  PhSharedRef<PhTextureResource> getEmissiveMap() const;
+
+  void bindSubmesh(PhGpuCommandBuffer &cb) override;
+
+protected:
+  const char *fragmentShaderName() const override { return "surface_lit"; }
+  uint32_t fragmentSamplerCount() const override { return 3; }
+  bool usesLighting() const override { return true; }
+  void bindParameters(PhGpuCommandBuffer &cb,
+                      const PhMaterialRenderContext &ctx) override;
+
+  void onEnable() override;
+  void onDisable() override;
+};

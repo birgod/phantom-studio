@@ -1,0 +1,275 @@
+// Fragment stage for the built-in surface materials. Built once per family:
+//   PH_SURFACE_UNLIT  texture * colour, no lighting
+//   PH_SURFACE_LIT    Lambert + Blinn-Phong, direct light only
+//   PH_SURFACE_PBR    OpenPBR-leaning microfacet model
+//
+// The three share the vertex inputs, the texture-sampling helpers and (for the
+// lit ones) the scene light loop, so those are written once here rather than
+// copied into three files that then drift apart.
+
+#if !defined(PH_SURFACE_UNLIT) && !defined(PH_SURFACE_LIT) && !defined(PH_SURFACE_PBR)
+#error "surface.frag.hlsl needs one of PH_SURFACE_UNLIT / PH_SURFACE_LIT / PH_SURFACE_PBR"
+#endif
+
+#if defined(PH_SURFACE_LIT) || defined(PH_SURFACE_PBR)
+#define PH_SURFACE_SHADED 1
+#include "brdf.hlsli"
+#include "lighting.hlsli"
+#endif
+
+struct Input
+{
+    float3 worldPos : TEXCOORD0;
+    float3 worldNormal : TEXCOORD1;
+    float2 texCoord : TEXCOORD2;
+    float4 vertexColor : TEXCOORD3;
+};
+
+// ── Textures ──────────────────────────────────────────────────────────────────
+// Each variant declares exactly the sampler slots its pipeline reports, so the
+// binding numbers and PhSurfaceMaterial3dResource::fragmentSamplerCount() agree.
+
+Texture2D baseColorMap : register(t0, space2);
+SamplerState baseColorSmp : register(s0, space2);
+
+#ifdef PH_SURFACE_SHADED
+Texture2D normalMap : register(t1, space2);
+SamplerState normalSmp : register(s1, space2);
+Texture2D emissiveMap : register(t2, space2);
+SamplerState emissiveSmp : register(s2, space2);
+#endif
+
+#ifdef PH_SURFACE_PBR
+Texture2D metallicRoughnessMap : register(t3, space2);
+SamplerState metallicRoughnessSmp : register(s3, space2);
+Texture2D occlusionMap : register(t4, space2);
+SamplerState occlusionSmp : register(s4, space2);
+#endif
+
+// ── Material parameters ───────────────────────────────────────────────────────
+
+#ifdef PH_SURFACE_UNLIT
+cbuffer MaterialBlock : register(b0, space3)
+{
+    float4 baseColor; // rgb=colour, a=opacity
+    int4 flags;       // x=useBaseColorMap
+};
+#endif
+
+#ifdef PH_SURFACE_LIT
+cbuffer MaterialBlock : register(b0, space3)
+{
+    float4 baseColor;     // rgb=colour, a=opacity
+    float4 litParams;     // x=specular, y=shininess, z=emissiveStrength
+    float4 cameraPos;     // xyz=camera world position
+    float4 emissiveColor; // rgb=emissive
+    int4 flags;           // x=useBaseColorMap, y=useNormalMap, z=useEmissiveMap
+    float4 uvScaleOffset; // xy=scale, zw=offset
+};
+#endif
+
+#ifdef PH_SURFACE_PBR
+cbuffer MaterialBlock : register(b0, space3)
+{
+    float4 baseColor;      // rgb=colour, a=opacity
+    float4 pbrParams;      // x=metallic, y=roughness, z=occlusion, w=emissiveStrength
+    float4 cameraPos;      // xyz=camera world position
+    int4 flags;            // x=useBaseColorMap, y=useNormalMap,
+                           // z=useMetallicRoughnessMap, w=useOcclusionMap
+    float4 emissiveColor;  // rgb=emissive
+    int4 flags2;           // x=useEmissiveMap
+    float4 uvScaleOffset;  // xy=scale, zw=offset
+    float4 specularParams; // x=specularWeight, y=specularIor, z=diffuseRoughness
+    float4 specularColor;  // rgb=specular tint
+    float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor
+};
+#endif
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+#ifdef PH_SURFACE_UNLIT
+float2 surfaceUv(Input input) { return input.texCoord; }
+#else
+float2 surfaceUv(Input input)
+{
+    return input.texCoord * uvScaleOffset.xy + uvScaleOffset.zw;
+}
+#endif
+
+#ifdef PH_SURFACE_SHADED
+// Tangent frame derived from screen-space derivatives, so a mesh needs no
+// authored tangents to take a normal map.
+float3 surfaceNormal(Input input, float2 uv)
+{
+    float3 N = normalize(input.worldNormal);
+    if (flags.y == 0)
+        return N;
+
+    float3 tangentNormal = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
+
+    float3 Q1 = ddx(input.worldPos);
+    float3 Q2 = ddy(input.worldPos);
+    float2 st1 = ddx(uv);
+    float2 st2 = ddy(uv);
+
+    float3 T = normalize(Q1 * st2.y - Q2 * st1.y);
+    float3 B = -normalize(cross(N, T));
+    // GLSL mat3(T,B,N) has columns T,B,N; HLSL float3x3(T,B,N) has rows T,B,N,
+    // so mul(tangentNormal, TBN) reproduces GLSL's TBN * tangentNormal.
+    float3x3 TBN = float3x3(T, B, N);
+    return normalize(mul(tangentNormal, TBN));
+}
+
+float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)
+{
+    float3 e = color * strength;
+    if (useMap)
+        e *= emissiveMap.Sample(emissiveSmp, uv).rgb;
+    return e;
+}
+
+// Reinhard + gamma. Moves to the post-process chain once rendering is HDR;
+// until then each shaded material has to land in display space on its own.
+float3 surfaceToneMap(float3 color)
+{
+    color = color / (color + (float3)1.0);
+    return pow(color, (float3)(1.0 / 2.2));
+}
+#endif
+
+// ── Main ──────────────────────────────────────────────────────────────────────
+
+float4 main(Input input) : SV_Target
+{
+    float2 uv = surfaceUv(input);
+
+#ifdef PH_SURFACE_UNLIT
+    float4 texColor = (flags.x != 0)
+        ? baseColorMap.Sample(baseColorSmp, uv)
+        : (float4)1.0;
+    return texColor * baseColor * input.vertexColor;
+#else
+
+    // The fallback white texture is bound wherever a map is absent, so the
+    // base colour slot is always sampled.
+    float4 baseSample = baseColorMap.Sample(baseColorSmp, uv);
+    float3 albedo = pow(baseSample.rgb, (float3)2.2) * baseColor.rgb *
+                    input.vertexColor.rgb;
+    float alpha = baseColor.a * baseSample.a * input.vertexColor.a;
+
+    float3 N = surfaceNormal(input, uv);
+    float3 V = normalize(cameraPos.xyz - input.worldPos);
+    float NdotV = max(dot(N, V), 1e-4);
+
+#ifdef PH_SURFACE_LIT
+    float specularStrength = litParams.x;
+    float shininess = max(litParams.y, 1.0);
+
+    float3 Lo = (float3)0.0;
+    for (int i = 0; i < lightCount.x; ++i)
+    {
+        PhLightSample light;
+        if (!phSampleLight(i, input.worldPos, light))
+            continue;
+
+        float NdotL = max(dot(N, light.L), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+
+        float3 H = normalize(V + light.L);
+        float spec = pow(max(dot(N, H), 0.0), shininess) * specularStrength;
+
+        Lo += (albedo + (float3)spec) * light.radiance * NdotL;
+    }
+
+    float3 ambient = ambientColor.rgb * albedo;
+    float3 emissive = surfaceEmissive(uv, emissiveColor.rgb, litParams.z,
+                                      flags.z != 0);
+    return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
+#endif
+
+#ifdef PH_SURFACE_PBR
+    float metallic = pbrParams.x;
+    float roughness = pbrParams.y;
+    if (flags.z != 0)
+    {
+        // glTF packing: green is roughness, blue is metalness.
+        float4 mr = metallicRoughnessMap.Sample(metallicRoughnessSmp, uv);
+        metallic *= mr.b;
+        roughness *= mr.g;
+    }
+    roughness = clamp(roughness, 0.03, 1.0);
+    float alphaR = roughness * roughness;
+
+    float occlusion = pbrParams.z;
+    if (flags.w != 0)
+        occlusion *= occlusionMap.Sample(occlusionSmp, uv).r;
+
+    float specularWeight = specularParams.x;
+    float diffuseRoughness = specularParams.z;
+
+    // Dielectric reflectance from the index of refraction, tinted and scaled by
+    // the specular controls; metals reflect their own base colour instead.
+    float dielectricF0 = phF0FromIor(max(specularParams.y, 1.0));
+    float3 F0 = lerp(dielectricF0 * specularWeight * specularColor.rgb, albedo,
+                     metallic);
+    float3 energy = phEnergyCompensation(F0, NdotV, roughness);
+
+    float coatWeight = coatParams.x;
+    float coatRoughness = clamp(coatParams.y, 0.03, 1.0);
+    float coatAlpha = coatRoughness * coatRoughness;
+    float coatF0 = phF0FromIor(max(coatParams.z, 1.0));
+    // What the coat lets through, averaged over the hemisphere well enough for
+    // a real-time layer: everything below is attenuated by it.
+    float coatAttenuation =
+        1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
+
+    float3 Lo = (float3)0.0;
+    for (int i = 0; i < lightCount.x; ++i)
+    {
+        PhLightSample light;
+        if (!phSampleLight(i, input.worldPos, light))
+            continue;
+
+        float NdotL = max(dot(N, light.L), 0.0);
+        if (NdotL <= 0.0)
+            continue;
+
+        float3 H = normalize(V + light.L);
+        float NdotH = max(dot(N, H), 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+
+        float3 F = phFresnelSchlick(VdotH, F0);
+        float D = phDistributionGGX(NdotH, alphaR);
+        float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
+        float3 specular = D * Vis * F * energy;
+
+        float3 kD = ((float3)1.0 - F) * (1.0 - metallic);
+        float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
+                                               diffuseRoughness);
+        float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
+
+        float3 contribution = (diffuse + specular) * coatAttenuation;
+
+        if (coatWeight > 0.0)
+        {
+            float coatF = coatF0 + (1.0 - coatF0) *
+                          pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
+            float coatD = phDistributionGGX(NdotH, coatAlpha);
+            float coatVis =
+                phVisibilitySmithGGXCorrelated(NdotV, NdotL, coatAlpha);
+            contribution += (float3)(coatD * coatVis * coatF * coatWeight);
+        }
+
+        Lo += contribution * light.radiance * NdotL;
+    }
+
+    // Flat stand-in until an environment map supplies real irradiance.
+    float3 ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
+    float3 emissive = surfaceEmissive(uv, emissiveColor.rgb, pbrParams.w,
+                                      flags2.x != 0);
+    return float4(surfaceToneMap(ambient + Lo + emissive), alpha);
+#endif
+
+#endif // PH_SURFACE_UNLIT
+}

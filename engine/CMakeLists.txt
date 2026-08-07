@@ -112,11 +112,61 @@ file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsl)
 # pulled in, so the whole set is the dependency.
 file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsli)
 
-set(SHADER_BINARIES)
+# Sources compiled more than once, each time with different defines. One source
+# per material family beats one file per variant: the lighting loop and the
+# surface inputs are written once, and a new variant is a line here rather than
+# another copy that drifts.
+#
+# Format: "<output name>|<source file>|<space-separated defines>". A source
+# listed here is never compiled on its own -- only the variants named below.
+set(SHADER_VARIANTS
+    "surface.vert|surface.vert.hlsl|"
+    "surface_instanced.vert|surface.vert.hlsl|PH_INSTANCED"
+    "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
+    "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
+    "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+)
+
+set(SHADER_JOBS ${SHADER_VARIANTS})
+set(SHADER_VARIANT_SOURCES)
+foreach(variant IN LISTS SHADER_VARIANTS)
+    string(REPLACE "|" ";" variant_parts "${variant}")
+    list(GET variant_parts 1 variant_source)
+    list(APPEND SHADER_VARIANT_SOURCES ${variant_source})
+endforeach()
+
 foreach(SHADER_SOURCE ${SHADER_SOURCES})
     get_filename_component(SHADER_FILE ${SHADER_SOURCE} NAME)
+    if(SHADER_FILE IN_LIST SHADER_VARIANT_SOURCES)
+        continue()
+    endif()
     # gizmo.vert.hlsl -> gizmo.vert -> gizmo.vert.spv
     string(REGEX REPLACE "\\.hlsl$" "" SHADER_NAME ${SHADER_FILE})
+    list(APPEND SHADER_JOBS "${SHADER_NAME}|${SHADER_FILE}|")
+endforeach()
+
+set(SHADER_BINARIES)
+foreach(SHADER_JOB IN LISTS SHADER_JOBS)
+    string(REPLACE "|" ";" SHADER_JOB_PARTS "${SHADER_JOB}")
+    list(GET SHADER_JOB_PARTS 0 SHADER_NAME)
+    list(GET SHADER_JOB_PARTS 1 SHADER_FILE)
+    # A trailing empty field is dropped from a CMake list, so a variant with no
+    # defines leaves only two parts.
+    list(LENGTH SHADER_JOB_PARTS SHADER_JOB_PART_COUNT)
+    if(SHADER_JOB_PART_COUNT GREATER 2)
+        list(GET SHADER_JOB_PARTS 2 SHADER_DEFINE_NAMES)
+        string(REPLACE " " ";" SHADER_DEFINE_NAMES "${SHADER_DEFINE_NAMES}")
+    else()
+        set(SHADER_DEFINE_NAMES "")
+    endif()
+
+    set(SHADER_SOURCE ${SHADER_SOURCE_DIR}/${SHADER_FILE})
+    # -D<name> with no space: dxc and shadercross both accept that spelling,
+    # and shadercross accepts only that one.
+    set(SHADER_DEFINE_FLAGS)
+    foreach(define IN LISTS SHADER_DEFINE_NAMES)
+        list(APPEND SHADER_DEFINE_FLAGS "-D${define}")
+    endforeach()
 
     if(SHADER_NAME MATCHES "\\.vert$")
         set(SHADER_STAGE vertex)
@@ -157,6 +207,7 @@ foreach(SHADER_SOURCE ${SHADER_SOURCES})
         endif()
         list(APPEND SHADER_COMPILE_COMMAND
             -I ${SHADER_SOURCE_DIR}
+            ${SHADER_DEFINE_FLAGS}
             -Fo ${SHADER_BINARY} ${SHADER_SOURCE})
     else()
         set(SHADER_COMPILE_COMMAND ${PH_SHADERCROSS_COMMAND}
@@ -166,6 +217,7 @@ foreach(SHADER_SOURCE ${SHADER_SOURCES})
             --stage ${SHADER_STAGE}
             --entrypoint main
             --include ${SHADER_SOURCE_DIR}
+            ${SHADER_DEFINE_FLAGS}
             --output ${SHADER_BINARY}
         )
     endif()

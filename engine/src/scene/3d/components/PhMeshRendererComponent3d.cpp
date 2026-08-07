@@ -14,9 +14,9 @@
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhPbrMaterial3dResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhSurfaceMaterial3dResource.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -302,7 +302,7 @@ struct PhMeshRendererComponent3d::Impl {
 struct PhMeshRenderBatch3d::Impl {
   struct Key {
     PhMesh3dResource *mesh = nullptr;
-    PhPbrMaterial3dResource *material = nullptr;
+    PhSurfaceMaterial3dResource *material = nullptr;
 
     bool operator==(const Key &) const = default;
   };
@@ -310,7 +310,7 @@ struct PhMeshRenderBatch3d::Impl {
   struct KeyHash {
     size_t operator()(const Key &key) const {
       size_t result = std::hash<PhMesh3dResource *>{}(key.mesh);
-      result ^= std::hash<PhPbrMaterial3dResource *>{}(key.material) +
+      result ^= std::hash<PhSurfaceMaterial3dResource *>{}(key.material) +
                 0x9e3779b9 + (result << 6) + (result >> 2);
       return result;
     }
@@ -337,7 +337,7 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
     return false;
 
   auto *mesh = renderer._impl->resolveMesh(renderer);
-  auto *material = dynamic_cast<PhPbrMaterial3dResource *>(
+  auto *material = dynamic_cast<PhSurfaceMaterial3dResource *>(
       renderer._impl->materials.front().get());
   if (!mesh || !material || material->isTransparent())
     return false;
@@ -392,9 +392,9 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
       continue;
     }
     for (size_t first = 0; first < group.modelMatrices.size();
-         first += PhPbrMaterial3dResource::MaxInstancesPerDraw) {
+         first += PhSurfaceMaterial3dResource::MaxInstancesPerDraw) {
       const size_t count =
-          std::min(PhPbrMaterial3dResource::MaxInstancesPerDraw,
+          std::min(PhSurfaceMaterial3dResource::MaxInstancesPerDraw,
                    group.modelMatrices.size() - first);
       const std::span<const PhMatrix4f> instances(
           group.modelMatrices.data() + first, count);

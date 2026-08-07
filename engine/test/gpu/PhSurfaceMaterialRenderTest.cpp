@@ -1,0 +1,332 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhLightComponent3d.hpp>
+#include <PhLitMaterial3dResource.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <PhSurfaceMaterial3dResource.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// The three built-in surface materials come out of one shader source built with
+// different defines, and one C++ base that owns the pipeline cache. These
+// render each of them and read the pixel back, so a variant that stops
+// compiling, binds the wrong sampler slot, or loses its uniform layout fails
+// here rather than silently drawing black in the viewport.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+class PhSurfaceMaterialRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhSurfaceMaterialRender::_engineReady = false;
+
+// A plane lit head-on by one white light, viewed from above.
+struct SurfaceSceneFixture {
+  PhScene3d scene;
+  std::shared_ptr<PhMesh3dResource> plane;
+  PhMeshRendererComponent3d *renderer = nullptr;
+
+  SurfaceSceneFixture() {
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    auto *planeNode = new PhNode3d("Plane");
+    scene.getRootNode()->addChild(planeNode);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    planeNode->addComponent(std::move(meshComp));
+    auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer = meshRenderer.get();
+    planeNode->addComponent(std::move(meshRenderer));
+
+    auto *lightNode = new PhNode3d("Light");
+    scene.getRootNode()->addChild(lightNode);
+    lightNode->transform().setPosition({0.0f, 4.0f, 0.0f});
+    lightNode->transform().lookAt(PhVector3f::Zero());
+    auto light = std::make_shared<PhLightComponent3d>();
+    light->setIntensity(2.0f);
+    lightNode->addComponent(light);
+
+    auto *cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+  }
+
+  void use(std::shared_ptr<PhMaterial3dResource> material) {
+    renderer->setMaterialAt(0, std::move(material));
+  }
+};
+
+// The light, the surface normal and the camera are all on one axis, so the
+// centre pixel sits exactly on the specular peak. That is the harshest place to
+// sample: a smooth surface blows out to white there, correctly -- GGX at the
+// mirror angle is ~200x the diffuse term, and Reinhard cannot bring that back.
+// Tests reading a *colour* therefore keep the specular lobe out of the way
+// (roughness up, or specular off); tests reading the *highlight* want it.
+bool renderCenter(PhScene3d &scene, PhColor &out) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  if (!renderer.render(scene))
+    return false;
+  const PhImage *image = renderer.image();
+  if (!image)
+    return false;
+  out = image->getPixel(32, 32);
+  return true;
+}
+
+} // namespace
+
+// ── Each variant draws ───────────────────────────────────────────────────────
+
+// Unlit ignores lighting entirely: the colour it is given is the colour it
+// returns, with no tone mapping in between.
+TEST_F(PhSurfaceMaterialRender, UnlitReturnsItsBaseColor) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(0.25f, 0.5f, 0.75f, 1.0f));
+  fixture.use(material);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_NEAR(center.r, 0.25f, 0.02f);
+  EXPECT_NEAR(center.g, 0.5f, 0.02f);
+  EXPECT_NEAR(center.b, 0.75f, 0.02f);
+}
+
+TEST_F(PhSurfaceMaterialRender, LitRespondsToSceneLight) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhLitMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  material->setSpecular(0.0f); // diffuse only, so the colour is readable
+  fixture.use(material);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.r, 0.4f);
+  EXPECT_LT(center.b, 0.25f);
+}
+
+TEST_F(PhSurfaceMaterialRender, PbrRespondsToSceneLight) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  material->setRoughness(1.0f); // spreads the lobe so diffuse carries the pixel
+  fixture.use(material);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.g, 0.3f);
+  EXPECT_LT(center.r, 0.25f);
+}
+
+// ── Lit ──────────────────────────────────────────────────────────────────────
+
+// A light directly overhead reflects straight back into a camera directly
+// overhead, so the highlight lands on the sampled pixel.
+TEST_F(PhSurfaceMaterialRender, LitSpecularAddsHighlight) {
+  PhColor matte;
+  {
+    SurfaceSceneFixture fixture;
+    auto material = std::make_shared<PhLitMaterial3dResource>();
+    material->setBaseColor(PhColor(0.1f, 0.1f, 0.1f, 1.0f));
+    material->setSpecular(0.0f);
+    fixture.use(material);
+    if (!renderCenter(fixture.scene, matte))
+      GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhColor glossy;
+  {
+    SurfaceSceneFixture fixture;
+    auto material = std::make_shared<PhLitMaterial3dResource>();
+    material->setBaseColor(PhColor(0.1f, 0.1f, 0.1f, 1.0f));
+    material->setSpecular(1.0f);
+    fixture.use(material);
+    ASSERT_TRUE(renderCenter(fixture.scene, glossy));
+  }
+
+  EXPECT_GT(glossy.r, matte.r + 0.05f);
+}
+
+// ── PBR: the OpenPBR-leaning controls ────────────────────────────────────────
+
+// Specular reflectance comes from the index of refraction, so raising it
+// brightens the highlight on an otherwise black dielectric.
+TEST_F(PhSurfaceMaterialRender, PbrSpecularIorDrivesReflectance) {
+  auto sample = [&](float ior, PhColor &out) {
+    SurfaceSceneFixture fixture;
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setRoughness(0.15f);
+    material->setSpecularIor(ior);
+    fixture.use(material);
+    return renderCenter(fixture.scene, out);
+  };
+
+  PhColor low;
+  if (!sample(1.1f, low))
+    GTEST_SKIP() << "offscreen render unavailable";
+  PhColor high;
+  ASSERT_TRUE(sample(2.4f, high));
+
+  EXPECT_GT(high.r, low.r + 0.02f);
+}
+
+// specularWeight scales that same lobe, down to nothing.
+TEST_F(PhSurfaceMaterialRender, PbrSpecularWeightScalesTheLobe) {
+  auto sample = [&](float weight, PhColor &out) {
+    SurfaceSceneFixture fixture;
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setRoughness(0.15f);
+    fixture.use(material);
+    material->setSpecularWeight(weight);
+    return renderCenter(fixture.scene, out);
+  };
+
+  PhColor off;
+  if (!sample(0.0f, off))
+    GTEST_SKIP() << "offscreen render unavailable";
+  PhColor on;
+  ASSERT_TRUE(sample(1.0f, on));
+
+  EXPECT_LT(off.r, 0.02f);
+  EXPECT_GT(on.r, off.r + 0.02f);
+}
+
+// The coat is a second lobe over everything else, so switching it on adds
+// reflection to a surface whose own specular is disabled.
+TEST_F(PhSurfaceMaterialRender, PbrCoatAddsASecondLobe) {
+  auto sample = [&](float coat, PhColor &out) {
+    SurfaceSceneFixture fixture;
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setRoughness(1.0f);
+    fixture.use(material);
+    material->setSpecularWeight(0.0f);
+    material->setCoatWeight(coat);
+    material->setCoatRoughness(0.1f);
+    return renderCenter(fixture.scene, out);
+  };
+
+  PhColor bare;
+  if (!sample(0.0f, bare))
+    GTEST_SKIP() << "offscreen render unavailable";
+  PhColor coated;
+  ASSERT_TRUE(sample(1.0f, coated));
+
+  EXPECT_GT(coated.r, bare.r + 0.02f);
+}
+
+// Metal reflects its own base colour rather than a white dielectric highlight.
+// Metal has no diffuse lobe at all, so the tint has to be read off the specular
+// one -- rough enough that its peak does not simply clip to white.
+TEST_F(PhSurfaceMaterialRender, PbrMetalTintsItsReflection) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.2f, 0.0f, 1.0f));
+  material->setMetallic(1.0f);
+  material->setRoughness(0.8f);
+  fixture.use(material);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(center.r, center.g + 0.1f);
+  EXPECT_GT(center.g, center.b);
+}
+
+// ── Shared base ──────────────────────────────────────────────────────────────
+
+// doubleSided and transparent moved up to PhSurfaceMaterial3dResource, so the
+// unlit material gained both. Changing one has to rebuild the pipeline rather
+// than keep drawing with the state it was first created with.
+TEST_F(PhSurfaceMaterialRender, TransparentUnlitBlendsWithTheBackground) {
+  SurfaceSceneFixture fixture;
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  fixture.use(material);
+
+  PhColor opaque;
+  if (!renderCenter(fixture.scene, opaque))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(opaque.r, 0.9f);
+
+  material->setTransparent(true);
+  material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 0.25f));
+  PhColor blended;
+  ASSERT_TRUE(renderCenter(fixture.scene, blended));
+
+  // Blended against a black clear colour, so a quarter alpha reads a quarter
+  // as bright.
+  EXPECT_LT(blended.r, 0.5f);
+  EXPECT_GT(blended.r, 0.05f);
+}
+
+TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {
+  SurfaceSceneFixture fixture;
+
+  // Drawing all three in turn exercises three different fragment shaders
+  // through the one cache; a key collision would draw the wrong one.
+  auto unlit = std::make_shared<PhUnlitMaterial3dResource>();
+  unlit->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  fixture.use(unlit);
+  PhColor unlitPixel;
+  if (!renderCenter(fixture.scene, unlitPixel))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  auto lit = std::make_shared<PhLitMaterial3dResource>();
+  lit->setBaseColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  fixture.use(lit);
+  PhColor litPixel;
+  ASSERT_TRUE(renderCenter(fixture.scene, litPixel));
+
+  auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  pbr->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  fixture.use(pbr);
+  PhColor pbrPixel;
+  ASSERT_TRUE(renderCenter(fixture.scene, pbrPixel));
+
+  EXPECT_GT(unlitPixel.r, unlitPixel.g);
+  EXPECT_GT(litPixel.g, litPixel.r);
+  EXPECT_GT(pbrPixel.b, pbrPixel.r);
+}

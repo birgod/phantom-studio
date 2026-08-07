@@ -2,20 +2,22 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhMaterial3dResource.hpp"
 #include "PhRef.hpp"
+#include "PhSurfaceMaterial3dResource.hpp"
 #include "PhVector.hpp"
-#include <cstddef>
 #include <memory>
-#include <span>
 
 class PhTextureResource;
-class PhGpuPipeline;
-class PhGpuShader;
 
-// Physically-based rendering material.
-// Automatically loads the built-in PBR SPIR-V shaders on first bind.
-class PH_API PhPbrMaterial3dResource : public PhMaterial3dResource {
+// Physically-based material. The shading model follows OpenPBR where a
+// real-time evaluation can: the specular lobe is stated by index of refraction,
+// the diffuse lobe has its own roughness, and a coat layer sits over both.
+//
+// OpenPBR's parameter *names* are deliberately not adopted -- see AGENTS.md.
+// The glTF spelling (baseColor / metallic / roughness) is what importers and
+// existing scenes speak, and the engine's camelCase convention would rename
+// them anyway, so nothing would end up matching the specification's spelling.
+class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -27,7 +29,7 @@ public:
   PhPbrMaterial3dResource(const PhPbrMaterial3dResource &) = delete;
   PhPbrMaterial3dResource &operator=(const PhPbrMaterial3dResource &) = delete;
 
-  // PBR scalar properties
+  // Base layer
   PhColor getBaseColor() const;
   void setBaseColor(const PhColor &color);
   float getMetallic() const;
@@ -36,27 +38,40 @@ public:
   void setRoughness(float v);
   float getAO() const;
   void setAO(float v);
+  // Roughness of the diffuse lobe itself (OpenPBR base_diffuse_roughness).
+  // Zero is Lambert; higher values add the flat, dusty retroreflection of
+  // clay or unfinished plaster.
+  float getDiffuseRoughness() const;
+  void setDiffuseRoughness(float v);
+
+  // Specular lobe. The index of refraction sets normal-incidence reflectance
+  // (1.5 = common dielectric, 1.33 = water, 2.4 = diamond); weight scales it
+  // and colour tints it. Metals ignore all three and reflect the base colour.
+  float getSpecularWeight() const;
+  void setSpecularWeight(float v);
+  float getSpecularIor() const;
+  void setSpecularIor(float v);
+  PhColor getSpecularColor() const;
+  void setSpecularColor(const PhColor &color);
+
+  // Clear coat: a second smooth lobe over everything else, attenuating what is
+  // below it. Car paint, lacquer, a wet surface.
+  float getCoatWeight() const;
+  void setCoatWeight(float v);
+  float getCoatRoughness() const;
+  void setCoatRoughness(float v);
+  float getCoatIor() const;
+  void setCoatIor(float v);
+
   PhVector2f getUvScale() const;
   void setUvScale(const PhVector2f &scale);
   PhColor getEmissiveColor() const;
   void setEmissiveColor(const PhColor &color);
   float getEmissiveStrength() const;
   void setEmissiveStrength(float v);
-  // When false, back faces are culled (single-sided). Default true keeps the
-  // engine's double-sided rendering so existing content is unchanged.
-  bool getDoubleSided() const;
-  void setDoubleSided(bool v);
 
-  // When true the material blends with what is behind it (alpha compositing)
-  // and is drawn in the transparent pass with depth writes off. Importers set
-  // it for a base color whose alpha is below one (e.g. MJCF's translucent
-  // walls).
-  bool getTransparent() const;
-  void setTransparent(bool v);
-  bool isTransparent() const override { return getTransparent(); }
-
-  // PBR texture maps (all optional). Held as resource references (refType) so
-  // they serialize by id and edit as object references in the inspector.
+  // Texture maps (all optional). Held as resource references (refType) so they
+  // serialize by id and edit as object references in the property panel.
   void setAlbedoMap(PhSharedRef<PhTextureResource> tex);
   void setNormalMap(PhSharedRef<PhTextureResource> tex);
   void setMetallicRoughnessMap(PhSharedRef<PhTextureResource> tex);
@@ -69,21 +84,15 @@ public:
   PhSharedRef<PhTextureResource> getAOMap() const;
   PhSharedRef<PhTextureResource> getEmissiveMap() const;
 
-  // PhMaterial interface
-  bool bind(PhGpuCommandBuffer &cb,
-            const PhMaterialRenderContext &ctx) override;
-  bool bindInstanced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
-                     std::span<const PhMatrix4f> modelMatrices);
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
-  static constexpr size_t MaxInstancesPerDraw = 32;
-
 protected:
+  const char *fragmentShaderName() const override { return "surface_pbr"; }
+  uint32_t fragmentSamplerCount() const override { return 5; }
+  bool usesLighting() const override { return true; }
+  void bindParameters(PhGpuCommandBuffer &cb,
+                      const PhMaterialRenderContext &ctx) override;
+
   void onEnable() override;
   void onDisable() override;
-
-private:
-  bool ensurePipeline(bool instanced = false);
-  void bindParameters(PhGpuCommandBuffer &cb,
-                      const PhMaterialRenderContext &ctx);
 };

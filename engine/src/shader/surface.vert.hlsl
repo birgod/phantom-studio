@@ -1,10 +1,24 @@
-#define MAX_INSTANCES 32
+// Vertex stage shared by every built-in surface material (unlit / lit / PBR).
+// Built twice: once plain, once with PH_INSTANCED for the batched path.
+//
+// The unlit variant does not read worldPos or worldNormal, but it costs two
+// interpolants to carry them and one shader to maintain instead of two.
+
+#ifdef PH_INSTANCED
+#define PH_MAX_INSTANCES 32
 
 cbuffer TransformBlock : register(b0, space1)
 {
     float4x4 viewProjection;
-    float4x4 models[MAX_INSTANCES];
+    float4x4 models[PH_MAX_INSTANCES];
 };
+#else
+cbuffer TransformBlock : register(b0, space1)
+{
+    float4x4 mvp;
+    float4x4 model;
+};
+#endif
 
 struct Input
 {
@@ -12,7 +26,9 @@ struct Input
     float3 normal : TEXCOORD1;
     float4 color : TEXCOORD2;
     float2 texCoord : TEXCOORD3;
+#ifdef PH_INSTANCED
     uint instanceId : SV_InstanceID;
+#endif
 };
 
 struct Output
@@ -27,10 +43,16 @@ struct Output
 Output main(Input input)
 {
     Output output;
+
+#ifdef PH_INSTANCED
     float4x4 model = models[input.instanceId];
+#endif
+
     float4 worldPos = mul(model, float4(input.position, 1.0));
     output.worldPos = worldPos.xyz;
 
+    // Normal matrix = transpose(inverse(mat3(model))). Built from column cross
+    // products so it stays independent of matrix-storage conventions.
     float3x3 m3 = (float3x3)model;
     float3 c0 = mul(m3, float3(1.0, 0.0, 0.0));
     float3 c1 = mul(m3, float3(0.0, 1.0, 0.0));
@@ -45,6 +67,10 @@ Output main(Input input)
 
     output.texCoord = input.texCoord;
     output.vertexColor = input.color;
+#ifdef PH_INSTANCED
     output.position = mul(viewProjection, worldPos);
+#else
+    output.position = mul(mvp, float4(input.position, 1.0));
+#endif
     return output;
 }

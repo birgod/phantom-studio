@@ -2,14 +2,16 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhMaterial3dResource.hpp"
 #include "PhRef.hpp"
+#include "PhSurfaceMaterial3dResource.hpp"
 #include <memory>
 
 class PhTextureResource;
 
-// Unlit material for vertex-color and texture-only rendering.
-class PH_API PhUnlitMaterial3dResource : public PhMaterial3dResource {
+// Unlit material: base colour times an optional texture times the vertex
+// colour, with no lighting at all. The cheapest surface the engine draws, and
+// the right one for flat-shaded overlays, debug geometry and video surfaces.
+class PH_API PhUnlitMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -26,18 +28,18 @@ public:
   void setBaseColor(const PhColor &color);
 
   // Held as a resource reference (refType): serialized by id and editable as an
-  // object reference in the inspector.
+  // object reference in the property panel.
   void setColorMap(PhSharedRef<PhTextureResource> tex);
   PhSharedRef<PhTextureResource> getColorMap() const;
 
-  bool bind(PhGpuCommandBuffer &cb,
-            const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
 protected:
+  const char *fragmentShaderName() const override { return "surface_unlit"; }
+  uint32_t fragmentSamplerCount() const override { return 1; }
+  void bindParameters(PhGpuCommandBuffer &cb,
+                      const PhMaterialRenderContext &ctx) override;
+
   void onEnable() override;
   void onDisable() override;
-
-private:
-  bool ensurePipeline();
 };
