@@ -1,6 +1,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
+#include <PhEnumInfo.hpp>
 #include <PhEnvironmentComponent3d.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
@@ -11,8 +12,11 @@
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -133,6 +137,35 @@ bool renderPixel(PhScene3d &scene, int x, int y, PhColor &out) {
 }
 
 } // namespace
+
+// ── Editor surface ───────────────────────────────────────────────────────────
+
+// The panel offers a dropdown when a property resolves to a registered enum,
+// either because its own type is one or because metadata names one. `layout`
+// takes the first route -- it is declared as the enum itself -- so unlike
+// LightComponent3d's lightType it needs no metadata. Both end up as dropdowns;
+// what differs is that this one also serializes as the name rather than the
+// number. Needs no GPU, so it is a plain TEST.
+TEST(PhEnvironmentReflection, LayoutIsExposedAsAnEnum) {
+  auto *type = PhTypeRegistry::getTypeByName("EnvironmentComponent3d");
+  ASSERT_NE(type, nullptr);
+  auto *property = type->getProperty("layout");
+  ASSERT_NE(property, nullptr);
+
+  auto *propertyType = property->getType();
+  ASSERT_NE(propertyType, nullptr);
+  ASSERT_TRUE(propertyType->isEnum())
+      << "the panel would render layout as a number field";
+
+  auto *enumInfo = propertyType->getEnumInfo();
+  ASSERT_NE(enumInfo, nullptr);
+  EXPECT_EQ(enumInfo->fromString("Equirectangular"),
+            static_cast<int64_t>(PhEnvironmentLayout::Equirectangular));
+  EXPECT_EQ(enumInfo->fromString("CubemapCross"),
+            static_cast<int64_t>(PhEnvironmentLayout::CubemapCross));
+  EXPECT_EQ(enumInfo->fromString("Domemaster"),
+            static_cast<int64_t>(PhEnvironmentLayout::Domemaster));
+}
 
 // ── Background ───────────────────────────────────────────────────────────────
 

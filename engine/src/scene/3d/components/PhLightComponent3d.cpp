@@ -250,6 +250,11 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Light")
       .type_meta(PhMeta::PresetCategory, "Rendering")
+      .begin_enum<PhLightComponent3d::LightType>("LightType")
+      .value("Directional", PhLightComponent3d::LightType::Directional)
+      .value("Point", PhLightComponent3d::LightType::Point)
+      .value("Spot", PhLightComponent3d::LightType::Spot)
+      .end_enum()
       .property(
           "lightType",
           [](const PhLightComponent3d &l) {
@@ -258,6 +263,10 @@ PH_REGISTRATION {
           [](PhLightComponent3d &l, int v) {
             l.setLightType(static_cast<PhLightComponent3d::LightType>(v));
           })
+      // The property stays an int so scenes keep storing the number they
+      // already store; the metadata is what tells the panel which enum the
+      // number names.
+      .meta(PhMeta::Enum, "LightType")
       .property(
           "color", [](const PhLightComponent3d &l) { return l.getColor(); },
           [](PhLightComponent3d &l, const PhColor &v) { l.setColor(v); })

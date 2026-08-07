@@ -1,9 +1,14 @@
+#include <PhEnumInfo.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhLighting3d.hpp>
+#include <PhMeta.hpp>
 #include <PhNode3d.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
 #include <PhScene3d.hpp>
 #include <PhTransform.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
@@ -130,6 +135,38 @@ TEST(PhLighting3dTest, EditorOnlyLightsStayOutOfRuntime) {
   addLight(node, PhLightComponent3d::LightType::Directional);
 
   EXPECT_TRUE(scene.getLights().empty());
+}
+
+// ============================================================================
+// Editor surface
+// ============================================================================
+
+// The property panel shows a dropdown when a property names a registered enum.
+// lightType is stored as an int -- which is what scenes already contain -- so
+// the metadata is the only thing that makes the panel offer the three names
+// instead of a number field.
+TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
+  auto *type = PhTypeRegistry::getTypeByName("LightComponent3d");
+  ASSERT_NE(type, nullptr);
+  auto *property = type->getProperty("lightType");
+  ASSERT_NE(property, nullptr);
+
+  ASSERT_TRUE(property->hasMetadata(std::string(PhMeta::Enum)))
+      << "without this the panel renders lightType as a plain integer";
+  const std::string enumName =
+      property->getMetadata(std::string(PhMeta::Enum)).toString();
+
+  auto *enumInfo = PhTypeRegistry::getEnumInfoByName(enumName);
+  ASSERT_NE(enumInfo, nullptr)
+      << "the metadata names an enum nothing registered: " << enumName;
+
+  // The names the dropdown will list, and the values they map to.
+  EXPECT_EQ(enumInfo->fromString("Directional"),
+            static_cast<int64_t>(PhLightComponent3d::LightType::Directional));
+  EXPECT_EQ(enumInfo->fromString("Point"),
+            static_cast<int64_t>(PhLightComponent3d::LightType::Point));
+  EXPECT_EQ(enumInfo->fromString("Spot"),
+            static_cast<int64_t>(PhLightComponent3d::LightType::Spot));
 }
 
 // ============================================================================
