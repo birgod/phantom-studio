@@ -844,6 +844,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
+          state.renderer3d.setShadingMode(request.shadingMode);
           // Pipeline only continuous rendering. A stopped, static scene uses
           // render-on-demand, so it must complete this one readback now rather
           // than waiting for a next frame that may never be requested.

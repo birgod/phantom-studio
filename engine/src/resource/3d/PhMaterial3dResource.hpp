@@ -5,6 +5,7 @@
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhResource.hpp"
+#include "PhShadingMode.hpp"
 #include "PhVector.hpp"
 
 class PhGpuCommandBuffer;
@@ -19,6 +20,9 @@ struct PhMaterialRenderContext {
   // caller draws nothing lit; lit materials then bind an empty light block.
   // The environment, when there is one, hangs off it.
   const PhFrameLighting *lighting = nullptr;
+  // How this view wants surfaces shaded. A material may answer with a
+  // different shader than its own; see PhSurfaceMaterial3dResource.
+  PhShadingMode shadingMode = PhShadingMode::Full;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

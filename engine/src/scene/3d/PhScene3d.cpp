@@ -585,7 +585,8 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
-                            uint32_t viewportHeight) {
+                            uint32_t viewportHeight,
+                            PhShadingMode shadingMode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
@@ -615,6 +616,7 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             static_cast<float>(viewportHeight),
                             &projectors,
                             &lighting,
+                            shadingMode,
                             PhRender3dPass::Opaque,
                             &meshBatch};
   renderNode(getRootNode(), context);
@@ -646,6 +648,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             static_cast<float>(viewportHeight),
                             nullptr,
                             nullptr,
+                            PhShadingMode::Full,
                             PhRender3dPass::Overlay,
                             nullptr};
   renderNode(getRootNode(), context);
@@ -760,6 +763,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
                               static_cast<float>(rt->getHeight()),
                               &projectors,
                               &lighting,
+                              PhShadingMode::Full,
                               PhRender3dPass::Opaque,
                               &meshBatch};
     renderNode(getRootNode(), context);

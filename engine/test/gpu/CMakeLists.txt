@@ -28,6 +28,19 @@ set_target_properties(PhLightingRenderTest PROPERTIES
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhLightingRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhShadingModeRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadingModeRenderTest.cpp)
+
+target_link_libraries(PhShadingModeRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShadingModeRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the projector render tests.
+ph_gtest_discover_tests(PhShadingModeRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhEnvironmentRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhEnvironmentRenderTest.cpp)
 
 target_link_libraries(PhEnvironmentRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

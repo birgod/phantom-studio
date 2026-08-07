@@ -5,6 +5,7 @@
 #include "PhEvent.hpp"
 #include "PhRef.hpp"
 #include "PhScene.hpp"
+#include "PhShadingMode.hpp"
 #include "PhVariant.hpp"
 #include <cstdint>
 #include <functional>
@@ -31,6 +32,9 @@ struct PH_API PhSceneRenderRequest {
   std::vector<std::string> selectedObjectIds;
   bool editorView = true;
   bool enabled = true;
+  // How this viewport shades its geometry. Per-viewport, like the camera: two
+  // views of one scene can differ.
+  PhShadingMode shadingMode = PhShadingMode::Full;
   // When set, the frame is the raw master texture of this 2D canvas node
   // (no editor compositing / pan-zoom), at the canvas's native resolution.
   // Used by video output sinks; width/height are ignored for sizing.

@@ -36,6 +36,7 @@ struct PhScene3dRenderer::Impl {
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   PhOutlineRenderer outline;
   PhPostProcessChain postProcess;
+  PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
 };
 
@@ -145,6 +146,14 @@ void PhScene3dRenderer::setClearColor(const PhColor &color) {
   _impl->clearColor = color;
 }
 
+void PhScene3dRenderer::setShadingMode(PhShadingMode mode) {
+  _impl->shadingMode = mode;
+}
+
+PhShadingMode PhScene3dRenderer::getShadingMode() const {
+  return _impl->shadingMode;
+}
+
 bool PhScene3dRenderer::render(PhScene3d &scene) {
   return renderImpl(scene, scene.getRuntimeCamera(), nullptr);
 }
@@ -177,9 +186,9 @@ bool PhScene3dRenderer::renderImpl(
 
   // Convolve the environment before anything reads it, and before any pass is
   // open -- the prefilter needs passes of its own.
-  scene.prepareEnvironment(*commandBuffer,
-                           selectedNodes ? PhScene3dRenderMode::Editor
-                                         : PhScene3dRenderMode::Runtime);
+  scene.prepareEnvironment(*commandBuffer, selectedNodes
+                                               ? PhScene3dRenderMode::Editor
+                                               : PhScene3dRenderMode::Runtime);
 
   // Render cameras with a target texture before the viewport pass.
   scene.renderTargetTextures(*commandBuffer);
@@ -217,7 +226,7 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
   scene.renderScene(*commandBuffer, *camera, mode, viewportWidth,
-                    viewportHeight);
+                    viewportHeight, _impl->shadingMode);
   commandBuffer->endRenderPass();
 
   // Exposure, tone mapping and FXAA, once, into the display image.

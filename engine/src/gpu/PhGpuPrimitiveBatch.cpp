@@ -343,7 +343,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
     desc.depthTestEnable = _impl->depthTest;
     desc.depthWriteEnable = false;
     desc.depthAttachmentFormat = _impl->depthFormat;
-    desc.cullMode = false;
+    desc.cullMode = PhGpuCullMode::None;
     desc.blendEnable = true;
     desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
     desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;

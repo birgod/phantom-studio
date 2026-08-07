@@ -586,6 +586,15 @@ void PhScene3dView::applyViewportSettings() {
   _cameraComponent->setInvertZoom(settings->invertZoom);
 }
 
+void PhScene3dView::setShadingMode(int mode) {
+  const auto shading = static_cast<PhShadingMode>(mode);
+  if (_shadingMode == shading)
+    return;
+  _shadingMode = shading;
+  emit shadingModeChanged();
+  updateRuntimeRenderRequest();
+}
+
 void PhScene3dView::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;
   request.enabled = false;
@@ -606,6 +615,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   if (!_selectedObjectId.empty())
     request.selectedObjectIds.push_back(_selectedObjectId);
   request.editorView = true;
+  request.shadingMode = _shadingMode;
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
 }

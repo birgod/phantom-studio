@@ -46,9 +46,11 @@ struct SurfacePipelineEntry {
   std::shared_ptr<PhGpuPipeline> pipeline;
 };
 
-// Key: (fragment shader, doubleSided, transparent, sampleCount, instanced).
+// Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
+// wireframe). The shading mode is folded in as the shader name plus the fill
+// mode, which is all of it that reaches the pipeline.
 using SurfacePipelineKey =
-    std::tuple<std::string, bool, bool, PhGpuSampleCount, bool>;
+    std::tuple<std::string, bool, bool, PhGpuSampleCount, bool, bool>;
 
 struct SurfacePipelineCache {
   std::map<SurfacePipelineKey, SurfacePipelineEntry> pipelines;
@@ -89,7 +91,18 @@ struct PhSurfaceMaterial3dResource::Impl {
 
   bool doubleSided = true;
   bool transparent = false;
+  // The mode the cached pipeline pointers were built for.
+  PhShadingMode pipelineMode = PhShadingMode::Full;
 };
+
+// Fragment uniform block for the unlit shader, which is what wireframe draws
+// with. Must match surface.frag.hlsl under PH_SURFACE_UNLIT.
+struct SurfaceUnlitBlock {
+  float baseColor[4];
+  int32_t flags[4];
+};
+static_assert(sizeof(SurfaceUnlitBlock) == 32,
+              "SurfaceUnlitBlock must be 32 bytes");
 
 PhSurfaceMaterial3dResource::PhSurfaceMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -135,11 +148,32 @@ void PhSurfaceMaterial3dResource::bindTexture(
     cb.bindFragmentSampler(slot, *gpuTexture, *sampler);
 }
 
-bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
+// Which shader draws this material in a given mode. Wireframe wants edges in a
+// flat colour, which is exactly the unlit shader with a line fill.
+const char *
+PhSurfaceMaterial3dResource::shaderNameForMode(PhShadingMode mode) const {
+  switch (mode) {
+  case PhShadingMode::Wireframe:
+    return "surface_unlit";
+  case PhShadingMode::Simple:
+    return simpleFragmentShaderName();
+  case PhShadingMode::Full:
+    break;
+  }
+  return fragmentShaderName();
+}
+
+bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
+                                                 PhShadingMode mode) {
+  // The cached pointer is only good for the mode it was built for; a viewport
+  // that switches modes rebuilds, and the process-wide cache means the previous
+  // one is still there to switch back to.
   PhGpuPipeline *&activePipeline =
       instanced ? _impl->instancedPipeline : _impl->pipeline;
-  if (activePipeline && activePipeline->isValid())
+  if (activePipeline && activePipeline->isValid() &&
+      _impl->pipelineMode == mode)
     return true;
+  _impl->pipelineMode = mode;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -163,25 +197,33 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
   // Single-sampled: the scene's HDR target has no MSAA, because the post
   // chain's FXAA replaced it and a resolved depth buffer could not be shared
   // with the overlay pass.
-  const SurfacePipelineKey key{fragmentShaderName(), _impl->doubleSided,
-                               _impl->transparent, PhGpuSampleCount::Count1,
-                               instanced};
+  const bool wireframe = mode == PhShadingMode::Wireframe;
+  const SurfacePipelineKey key{
+      shaderNameForMode(mode),  _impl->doubleSided, _impl->transparent,
+      PhGpuSampleCount::Count1, instanced,          wireframe};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = instanced
                                      ? "exe://shader/surface_instanced.vert.spv"
                                      : "exe://shader/surface.vert.spv";
     const std::string fragPath =
-        std::string("exe://shader/") + fragmentShaderName() + ".frag.spv";
+        std::string("exe://shader/") + std::get<0>(key) + ".frag.spv";
 
     auto gpuShader = device->newShader();
     if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
         !gpuShader->loadFragmentBytecodeFromFile(fragPath))
       return false;
+    // The substitute shader declares its own slots, not this material's.
+    const bool substituted = std::get<0>(key) != fragmentShaderName();
+    const bool lit = substituted
+                         ? std::get<0>(key) == std::string("surface_lit")
+                         : usesLighting();
+    const uint32_t samplers =
+        substituted ? (lit ? 3u : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(1);
-    gpuShader->setFragmentSamplerCount(fragmentSamplerCount());
+    gpuShader->setFragmentSamplerCount(samplers);
     // 0: per-draw material parameters, 1: per-frame scene lighting.
-    gpuShader->setFragmentUniformBufferCount(usesLighting() ? 2 : 1);
+    gpuShader->setFragmentUniformBufferCount(lit ? 2 : 1);
     if (!gpuShader->create() || !gpuShader->isValid())
       return false;
 
@@ -217,7 +259,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
     // later, in the post-process chain.
     desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
     desc.sampleCount = std::get<3>(key);
-    desc.cullMode = !std::get<1>(key); // cull back faces when single-sided
+    desc.fillMode =
+        std::get<5>(key) ? PhGpuFillMode::Line : PhGpuFillMode::Fill;
+    desc.cullMode =
+        std::get<1>(key) ? PhGpuCullMode::None : PhGpuCullMode::Back;
     desc.depthTestEnable = true;
     // Transparent surfaces test depth (so they hide behind opaque geometry) but
     // do not write it, so overlapping alpha layers all composite instead of one
@@ -247,9 +292,38 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced) {
   return true;
 }
 
+// Wireframe draws every material the same flat colour. The point of the view is
+// to read topology, and a wireframe tinted by each surface's own colour buries
+// the edges it exists to show.
+void PhSurfaceMaterial3dResource::bindParametersForMode(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  switch (ctx.shadingMode) {
+  case PhShadingMode::Wireframe: {
+    bindTexture(cb, 0, nullptr);
+    SurfaceUnlitBlock mb{};
+    mb.baseColor[0] = 0.72f;
+    mb.baseColor[1] = 0.78f;
+    mb.baseColor[2] = 0.85f;
+    mb.baseColor[3] = 1.0f;
+    PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
+    cb.pushFragmentUniformData(0, data);
+    return;
+  }
+  case PhShadingMode::Simple:
+    if (simpleFragmentShaderName() != fragmentShaderName()) {
+      bindSimpleParameters(cb, ctx);
+      return;
+    }
+    break;
+  case PhShadingMode::Full:
+    break;
+  }
+  bindParameters(cb, ctx);
+}
+
 bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                        const PhMaterialRenderContext &ctx) {
-  if (!ensurePipeline(false))
+  if (!ensurePipeline(false, ctx.shadingMode))
     return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
@@ -259,7 +333,7 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
-  bindParameters(cb, ctx);
+  bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
 }
@@ -268,7 +342,7 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     std::span<const PhMatrix4f> modelMatrices) {
   if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw ||
-      !ensurePipeline(true))
+      !ensurePipeline(true, ctx.shadingMode))
     return false;
   cb.bindGraphicsPipeline(*_impl->instancedPipeline);
 
@@ -280,20 +354,29 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
-  bindParameters(cb, ctx);
+  bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
 }
 
 void PhSurfaceMaterial3dResource::bindSceneLighting(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
-  if (!usesLighting())
+  // What the shader actually in use declares, which in a substituted mode is
+  // not what this material declares. Binding this material's slots into the
+  // unlit wireframe shader would push past the ones it has.
+  const char *shader = shaderNameForMode(ctx.shadingMode);
+  const bool substituted = shader != fragmentShaderName();
+  const bool lit =
+      substituted ? shader == std::string("surface_lit") : usesLighting();
+  const bool bindsEnvironment = substituted ? false : usesEnvironment();
+
+  if (!lit)
     return;
 
   const PhEnvironmentRenderData *environment =
       ctx.lighting ? ctx.lighting->environment : nullptr;
 
-  if (usesEnvironment()) {
+  if (bindsEnvironment) {
     const uint32_t slot = environmentSamplerSlot();
     if (environment && environment->irradiance && environment->reflection &&
         environment->mapSampler) {

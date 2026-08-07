@@ -61,6 +61,19 @@ protected:
   // "surface_pbr" loads exe://shader/surface_pbr.frag.spv. The vertex stage is
   // shared, so only the fragment name varies.
   virtual const char *fragmentShaderName() const = 0;
+
+  // What this material draws with in PhShadingMode::Simple, when that is not
+  // its own shader. A material already as cheap as the simple view asks for
+  // answers with itself, which is the default.
+  virtual const char *simpleFragmentShaderName() const {
+    return fragmentShaderName();
+  }
+  // Push the parameters that simpleFragmentShaderName()'s block expects.
+  // Overridden alongside it, and only called when the two differ.
+  virtual void bindSimpleParameters(PhGpuCommandBuffer &cb,
+                                    const PhMaterialRenderContext &ctx) {
+    bindParameters(cb, ctx);
+  }
   // Sampler slots the fragment shader declares. Must match its registers.
   virtual uint32_t fragmentSamplerCount() const = 0;
   // Whether the fragment shader includes lighting.hlsli, so the base binds the
@@ -94,5 +107,9 @@ protected:
   void invalidatePipeline();
 
 private:
-  bool ensurePipeline(bool instanced);
+  const char *shaderNameForMode(PhShadingMode mode) const;
+  bool ensurePipeline(bool instanced, PhShadingMode mode);
+  // Bind whichever parameter block the mode's shader expects.
+  void bindParametersForMode(PhGpuCommandBuffer &cb,
+                             const PhMaterialRenderContext &ctx);
 };

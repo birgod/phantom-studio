@@ -5,6 +5,7 @@
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
+#include "PhShadingMode.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -69,6 +70,7 @@ struct PhRender3dContext {
   // Scene lighting for this view, collected once before the traversal. Null
   // only for callers that draw nothing lit (e.g. a depth pass).
   const PhFrameLighting *lighting = nullptr;
+  PhShadingMode shadingMode = PhShadingMode::Full;
   PhRender3dPass pass = PhRender3dPass::Opaque;
   PhMeshRenderBatch3d *meshBatch = nullptr;
 };

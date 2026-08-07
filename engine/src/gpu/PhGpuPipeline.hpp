@@ -53,6 +53,13 @@ enum class PhGpuPrimitiveTopology : uint8_t {
   PointList
 };
 
+// How primitives are rasterized. Line draws the triangle edges only, which is
+// what a wireframe view is.
+enum class PhGpuFillMode : uint8_t { Fill, Line };
+
+// Which faces are discarded before rasterization.
+enum class PhGpuCullMode : uint8_t { None, Back, Front };
+
 // Blend factor
 enum class PhGpuBlendFactor : uint8_t {
   Zero,
@@ -110,7 +117,8 @@ struct PhGpuGraphicsPipelineDesc {
 
   // Rasterization
   bool depthClampEnable = false;
-  bool cullMode = false;
+  PhGpuFillMode fillMode = PhGpuFillMode::Fill;
+  PhGpuCullMode cullMode = PhGpuCullMode::None;
   bool frontFaceCounterClockwise = false;
 
   // Depth/Stencil

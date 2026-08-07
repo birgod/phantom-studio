@@ -119,52 +119,110 @@ Rectangle {
         }
     }
 
-    // Navigation gizmo + projection toggle (top right).
-    Column {
+    // Viewport controls (top right): the shading buttons, then the navigation
+    // gizmo with the projection toggle under it. One Row, so the two groups are
+    // siblings -- QML anchors reach a parent or a sibling, not into another
+    // item's children.
+    Row {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
-        spacing: 4
+        spacing: 6
         z: 1
 
-        NavigationGizmo {
-            view: scene3dView
-            anchors.right: parent.right
+        // Shading mode: one button per mode, exclusive. The current one stays
+        // lit, so the view's state is readable without hovering for a tooltip.
+        // Ordered least to most shaded, as Blender's viewport does it, so the
+        // row reads as a progression rather than as the enum's order.
+        Row {
+            spacing: 4
+
+            Repeater {
+                model: [
+                    { icon: "vector-triangle", name: "Wireframe", mode: 2 },
+                    { icon: "square",          name: "Simple",    mode: 1 },
+                    { icon: "sphere",          name: "Full",      mode: 0 }
+                ]
+
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool current:
+                        scene3dView.shadingMode === modelData.mode
+
+                    width: 26; height: 26
+                    radius: 3
+                    color: current ? theme.color.viewport.buttonChecked
+                         : shadingArea.containsMouse ? theme.color.viewport.buttonHover
+                                                     : theme.color.viewport.button
+                    border.color: current ? theme.color.viewport.borderChecked
+                                          : theme.color.viewport.border
+                    border.width: 1
+
+                    Image {
+                        anchors.centerIn: parent
+                        source: "image://phicon/" + modelData.icon
+                                + "?color=%23cccccc"
+                        sourceSize.width: 16
+                        sourceSize.height: 16
+                        width: 16
+                        height: 16
+                        smooth: true
+                    }
+
+                    MouseArea {
+                        id: shadingArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: scene3dView.shadingMode = modelData.mode
+                    }
+                    ToolTip.visible: shadingArea.containsMouse
+                    ToolTip.text: modelData.name + " shading"
+                }
+            }
         }
 
-        // Projection toggle: reads the view's current mode, so a change from
-        // anywhere (shortcut, gizmo) shows up here. The "5" key mirrors it.
-        Rectangle {
-            anchors.right: parent.right
-            width: 26; height: 26
-            radius: 3
-            color: projectionArea.containsMouse ? theme.color.viewport.buttonHover
-                                                 : theme.color.viewport.button
-            border.color: theme.color.viewport.border
-            border.width: 1
+        Column {
+            spacing: 4
 
-            Image {
-                anchors.centerIn: parent
-                source: "image://phicon/"
-                        + (scene3dView.orthographic ? "cube" : "frustum")
-                        + "?color=%23cccccc"
-                sourceSize.width: 16
-                sourceSize.height: 16
-                width: 16
-                height: 16
-                smooth: true
+            NavigationGizmo {
+                view: scene3dView
+                anchors.right: parent.right
             }
 
-            MouseArea {
-                id: projectionArea
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: scene3dView.orthographic = !scene3dView.orthographic
+            // Projection toggle: reads the view's current mode, so a change
+            // from anywhere (shortcut, gizmo) shows up here. "5" mirrors it.
+            Rectangle {
+                anchors.right: parent.right
+                width: 26; height: 26
+                radius: 3
+                color: projectionArea.containsMouse ? theme.color.viewport.buttonHover
+                                                    : theme.color.viewport.button
+                border.color: theme.color.viewport.border
+                border.width: 1
+
+                Image {
+                    anchors.centerIn: parent
+                    source: "image://phicon/"
+                            + (scene3dView.orthographic ? "cube" : "frustum")
+                            + "?color=%23cccccc"
+                    sourceSize.width: 16
+                    sourceSize.height: 16
+                    width: 16
+                    height: 16
+                    smooth: true
+                }
+
+                MouseArea {
+                    id: projectionArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: scene3dView.orthographic = !scene3dView.orthographic
+                }
+                ToolTip.visible: projectionArea.containsMouse
+                ToolTip.text: scene3dView.orthographic
+                              ? "Orthographic — click for Perspective (5)"
+                              : "Perspective — click for Orthographic (5)"
             }
-            ToolTip.visible: projectionArea.containsMouse
-            ToolTip.text: scene3dView.orthographic
-                          ? "Orthographic — click for Perspective (5)"
-                          : "Perspective — click for Orthographic (5)"
         }
     }
 }

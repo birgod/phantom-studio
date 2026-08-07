@@ -334,6 +334,62 @@ void PhPbrMaterial3dResource::bindParameters(
   cb.pushFragmentUniformData(0, mbData);
 }
 
+// Fragment uniform block for the Lit shader, which is what the simple view
+// draws PBR with. Must match surface.frag.hlsl under PH_SURFACE_LIT.
+struct PbrAsLitBlock {
+  float baseColor[4];
+  float litParams[4]; // specular, shininess, emissionLuminance
+  float cameraPos[4];
+  float emissionColor[4];
+  int32_t flags[4];       // useBaseColor, useNormal, useEmission
+  float uvScaleOffset[4]; // xy=scale, zw=offset
+};
+static_assert(sizeof(PbrAsLitBlock) == 96, "PbrAsLitBlock must be 96 bytes");
+
+void PhPbrMaterial3dResource::bindSimpleParameters(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  // The Lit shader's three maps, in its order.
+  bindTexture(cb, 0, _impl->baseColorMap.shared());
+  bindTexture(cb, 1, _impl->normalMap.shared());
+  bindTexture(cb, 2, _impl->emissionColorMap.shared());
+
+  PbrAsLitBlock mb{};
+  mb.baseColor[0] = _impl->baseColor.r;
+  mb.baseColor[1] = _impl->baseColor.g;
+  mb.baseColor[2] = _impl->baseColor.b;
+  mb.baseColor[3] = _impl->baseColor.a;
+
+  // Blinn-Phong has no metalness and no index of refraction, so the two
+  // controls it does have are read off the ones that survive translation: a
+  // metal reflects more, and a smooth surface reflects more tightly. Rough to
+  // shininess is the usual reciprocal mapping.
+  mb.litParams[0] =
+      _impl->specularWeight * (0.25f + 0.75f * _impl->baseMetalness);
+  mb.litParams[1] =
+      2.0f /
+      std::max(_impl->specularRoughness * _impl->specularRoughness, 1e-3f);
+  mb.litParams[2] = _impl->emissionLuminance;
+
+  mb.cameraPos[0] = ctx.cameraPosition.x();
+  mb.cameraPos[1] = ctx.cameraPosition.y();
+  mb.cameraPos[2] = ctx.cameraPosition.z();
+
+  mb.emissionColor[0] = _impl->emissionColor.r;
+  mb.emissionColor[1] = _impl->emissionColor.g;
+  mb.emissionColor[2] = _impl->emissionColor.b;
+  mb.emissionColor[3] = 1.0f;
+
+  mb.flags[0] = 1;
+  mb.flags[1] = _impl->normalMap ? 1 : 0;
+  mb.flags[2] = _impl->emissionColorMap ? 1 : 0;
+
+  mb.uvScaleOffset[0] = _impl->uvScale.x();
+  mb.uvScaleOffset[1] = _impl->uvScale.y();
+
+  PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
+  cb.pushFragmentUniformData(0, data);
+}
+
 void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
   bindTexture(cb, 0, _impl->baseColorMap.shared());
 }

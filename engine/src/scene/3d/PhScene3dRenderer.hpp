@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhImage.hpp"
+#include "PhShadingMode.hpp"
 #include <memory>
 #include <vector>
 
@@ -28,6 +29,12 @@ public:
 
   // Clear color used at the start of each render pass
   void setClearColor(const PhColor &color);
+
+  // How this view shades its geometry. A per-viewport choice, like the camera:
+  // one viewport can be a wireframe while another shows the same scene fully
+  // shaded.
+  void setShadingMode(PhShadingMode mode);
+  PhShadingMode getShadingMode() const;
 
   // Exposure / tone mapping / FXAA applied between the HDR scene pass and the
   // overlays. Held here rather than on the scene: two viewports onto one scene

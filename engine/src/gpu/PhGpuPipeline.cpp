@@ -267,9 +267,13 @@ bool PhGpuPipeline::create() {
       static_cast<uint8_t>(_impl->desc.sampleCount));
 
   SDL_GPURasterizerState rasterizerState{};
-  rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
+  rasterizerState.fill_mode = _impl->desc.fillMode == PhGpuFillMode::Line
+                                  ? SDL_GPU_FILLMODE_LINE
+                                  : SDL_GPU_FILLMODE_FILL;
   rasterizerState.cull_mode =
-      _impl->desc.cullMode ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+      _impl->desc.cullMode == PhGpuCullMode::Back    ? SDL_GPU_CULLMODE_BACK
+      : _impl->desc.cullMode == PhGpuCullMode::Front ? SDL_GPU_CULLMODE_FRONT
+                                                     : SDL_GPU_CULLMODE_NONE;
   rasterizerState.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
 
   createInfo.rasterizer_state = rasterizerState;
