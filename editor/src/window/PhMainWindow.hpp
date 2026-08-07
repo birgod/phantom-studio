@@ -79,6 +79,9 @@ private slots:
   // provides it. Unknown surfaces are ignored, so a type can name one before
   // the editor grows it.
   void openAssetEditor(const QString &assetPath, const QString &surface);
+  // The script written on an object rather than in an asset, in the same
+  // editor. Keyed by object id, which no asset path collides with.
+  void openObjectScriptEditor(const QString &sceneId, const QString &objectId);
   // Open a script in the configured external editor; false when none is set.
   bool openInExternalEditor(const QString &assetPath);
   // Reload scripts whose files changed outside the editor (see definition).

@@ -35,6 +35,8 @@
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhObjectPreset.hpp>
+#include <PhObjectRegistry.hpp>
+#include <PhScriptNaming.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -2337,6 +2339,106 @@ void PhPropertyModel::setResourceRefPropertyFromAsset(
     refreshFromResourceLocalEdit();
 }
 
+bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
+                                                 bool is2d) {
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting || !hasSceneId(_sceneId))
+    return false;
+  const std::string nodeId = is2d ? _node2dId : _nodeId;
+  if (nodeId.empty())
+    return false;
+
+  // The class the object will run, from the same template a new script asset
+  // starts from -- an embedded script is not a lesser kind of script, it is
+  // the same one kept somewhere else.
+  const std::string base = is2d ? "Component2d" : "Component3d";
+  const QString name = PhEditor::getInstance().promptText(
+      tr("New Embedded Script"), tr("Class name:"),
+      QStringLiteral("NewScript"));
+  if (name.trimmed().isEmpty())
+    return false;
+
+  const std::string className =
+      PhScriptNaming::classIdentifier(name.trimmed().toStdString());
+  if (const std::string conflict = PhScriptType::nameConflict(className);
+      !conflict.empty()) {
+    PhEditor::getInstance().warn(
+        tr("New Embedded Script"),
+        tr("%1.\n\nPick another name.").arg(QString::fromStdString(conflict)));
+    return false;
+  }
+
+  const std::string code = scripting->getSourceTemplate(
+      language.toStdString(), name.trimmed().toStdString(), base);
+  if (code.empty())
+    return false;
+
+  const std::string languageName = language.toStdString();
+  QPointer<PhPropertyModel> guard(this);
+  postSceneMutationTask(
+      _sceneId,
+      [nodeId, is2d, code, languageName, className](PhScene &runtimeScene) {
+        PhSceneObject *object = nullptr;
+        if (is2d) {
+          if (auto *node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId))
+            object = node->createComponent("Component2d");
+        } else {
+          if (auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId))
+            object = node->createComponent("Component3d");
+        }
+        if (!object)
+          return;
+
+        PhScriptHost &host = object->ensureScriptHost();
+        host.setScriptMode(PhScriptSourceMode::Embedded);
+        host.setScriptLanguage(languageName);
+        host.setScriptClass(className);
+        host.setScriptCode(code);
+        object->reloadScript();
+      },
+      [guard, is2d] {
+        if (!guard)
+          return;
+        if (is2d)
+          guard->emitNode2dChanged();
+        else
+          guard->emitNodeChanged();
+      });
+  return true;
+}
+
+void PhPropertyModel::editComponentScript(int index) {
+  const QVariantMap entry = _componentsSnapshot.value(index).toMap();
+  const QString objectId = entry.value("objectId").toString();
+  if (objectId.isEmpty())
+    return;
+  emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
+}
+
+void PhPropertyModel::removeComponentScript(int index) {
+  const QVariantMap entry = _componentsSnapshot.value(index).toMap();
+  const std::string objectId = entry.value("objectId").toString().toStdString();
+  if (objectId.empty())
+    return;
+
+  QPointer<PhPropertyModel> guard(this);
+  postSceneMutationTask(
+      _sceneId,
+      [objectId](PhScene &) {
+        PhObject *object = PhObjectRegistry::resolve(objectId);
+        if (!object)
+          return;
+        // The source, not just the instance: the object goes back to being an
+        // ordinary component of its own type, and its class is nobody's now.
+        object->ensureScriptHost().setScriptSource({});
+        object->ensureScriptHost().detachScript();
+      },
+      [guard] {
+        if (guard)
+          guard->emitNodeChanged();
+      });
+}
+
 void PhPropertyModel::runScriptResource() {
   auto script = std::dynamic_pointer_cast<PhScriptResource>(_resource);
   if (!script)
@@ -3585,9 +3687,38 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
 // Why an object is broken, for the non-threaded path. Mirrors what
 // describeSceneObject puts on a directory entry, so the panel reads one field
 // whichever way it got its snapshot.
+// What is wrong with this object's script, if anything.
+//
+// Through scriptHost(), not a cast: a host is something an object *has*, and
+// has been since any object could be scripted. The cast this used to do never
+// matched, so a component whose script was deleted or would not compile said
+// nothing at all here.
 QString phObjectError(const PhObject *object) {
-  const auto *host = dynamic_cast<const PhScriptHost *>(object);
-  return host ? QString::fromStdString(host->scriptDiagnostic()) : QString();
+  const PhScriptHost *host = object ? object->scriptHost() : nullptr;
+  if (!host)
+    return {};
+  const QString diagnostic = QString::fromStdString(host->scriptDiagnostic());
+  if (!host->scriptMissing())
+    return diagnostic;
+  return diagnostic.isEmpty() ? QObject::tr("The script is missing")
+                              : diagnostic;
+}
+
+// What the panel says about the script an object runs: enough to see which
+// class it is, whether it lives in an asset or in the object, and whether it
+// is broken.
+void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
+  const PhScriptHost *host = object ? object->scriptHost() : nullptr;
+  if (!host || host->scriptSource().empty()) {
+    m["scriptClass"] = QString();
+    return;
+  }
+  m["objectId"] = QString::fromStdString(object->getId());
+  m["scriptClass"] = QString::fromStdString(host->scriptClassName().empty()
+                                                ? host->scriptClass()
+                                                : host->scriptClassName());
+  m["scriptEmbedded"] = host->scriptMode() == PhScriptSourceMode::Embedded;
+  m["scriptMissing"] = host->scriptMissing();
 }
 
 QVariantList buildComponentSnapshot(PhNode3d *node) {
@@ -3613,6 +3744,7 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
             ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
             : QString("Unknown");
     m["error"] = phObjectError(comp);
+    phFillScriptSlot(m, comp);
     m["properties"] = phReflectedProperties(comp);
 
     list.append(m);
@@ -3964,6 +4096,31 @@ namespace {
 // Builds the Add Component menu from `types`, disabling the entries the node
 // cannot take because a component already on it conflicts (PhComponentRules).
 // `present` are the node's current raw type names, from the snapshot.
+// "New Embedded Script": the same two questions as a script asset, minus the
+// file. Godot calls these built-in scripts; they are for the logic that belongs
+// to one object and would only clutter the asset tree.
+void phAddEmbeddedScriptEntry(QMenu &menu, bool is2d, PhPropertyModel *model) {
+  const auto languages = phScriptLanguageChoices();
+  if (languages.isEmpty() || !model)
+    return;
+
+  const QString title = QObject::tr("New Embedded Script");
+  if (languages.size() == 1) {
+    QObject::connect(menu.addAction(title + QStringLiteral("...")),
+                     &QAction::triggered, &menu,
+                     [model, is2d, name = languages.front().first] {
+                       model->addEmbeddedScriptComponent(name, is2d);
+                     });
+    return;
+  }
+  QMenu *sub = menu.addMenu(title);
+  for (const auto &[label, extension] : languages)
+    QObject::connect(sub->addAction(label + QStringLiteral("...")),
+                     &QAction::triggered, sub, [model, is2d, label] {
+                       model->addEmbeddedScriptComponent(label, is2d);
+                     });
+}
+
 template <typename AddFn>
 void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
                             const QVariantList &present, AddFn add) {
@@ -4006,6 +4163,7 @@ void PhPropertyModel::showAddComponentMenu() {
         attachScriptAsset(script.assetPath);
       },
       [this] { emit assetsChanged(); });
+  phAddEmbeddedScriptEntry(menu, false, this);
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }
@@ -4023,6 +4181,7 @@ void PhPropertyModel::showAddComponentMenu2d() {
         attachScriptAsset(script.assetPath);
       },
       [this] { emit assetsChanged(); });
+  phAddEmbeddedScriptEntry(menu, true, this);
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }

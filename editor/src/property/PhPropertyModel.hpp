@@ -386,6 +386,17 @@ public:
                                           const QString &objectId);
   Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
                                                    const QString &assetPath);
+  // The script on a component of the current node: open its code, or take it
+  // off. Embedded code opens in the text editor, the way a script asset does.
+  // Add a component carrying a script written on the object itself, from the
+  // language's own template. The other route -- a script asset -- is the same
+  // menu one entry up.
+  Q_INVOKABLE bool addEmbeddedScriptComponent(const QString &language,
+                                              bool is2d = false);
+
+  Q_INVOKABLE void editComponentScript(int index);
+  Q_INVOKABLE void removeComponentScript(int index);
+
   Q_INVOKABLE void runScriptResource();
   Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
   Q_INVOKABLE QVariantList completeScriptResource(const QString &code,
@@ -469,6 +480,9 @@ signals:
   // An asset was created from here (New Script), so whatever shows the asset
   // tree has to look again -- it has no other way to learn the file appeared.
   void assetsChanged();
+  // Open this object's embedded script in the text editor. The panel does not
+  // own docks; the window that does listens for this.
+  void scriptEditRequested(const QString &sceneId, const QString &objectId);
 
 private:
   // Both script-attach routes end here: resolve the payload into a component

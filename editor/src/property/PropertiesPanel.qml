@@ -622,6 +622,43 @@ Rectangle {
                         }
                     }
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
+
+                    // The script this component runs, when it runs one. An
+                    // embedded script has no asset row to follow, so this is
+                    // the only way to reach its code.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: (modelData.scriptClass ?? "") !== ""
+                        spacing: 6
+                        PhLabel {
+                            text: (modelData.scriptClass ?? "")
+                                  + (modelData.scriptEmbedded === true
+                                     ? qsTr(" (embedded)") : "")
+                            color: modelData.scriptMissing === true
+                                   ? theme.color.error
+                                   : theme.color.syntax.type
+                            font.pixelSize: theme.font.size.tiny
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        PhToolButton {
+                            visible: modelData.scriptEmbedded === true
+                            text: qsTr("Edit")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            onClicked: propertyModel.editComponentScript(
+                                           compDelegate.compIndex)
+                        }
+                        PhToolButton {
+                            text: qsTr("Remove Script")
+                            font.pixelSize: theme.font.size.tiny
+                            implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
+                            onClicked: propertyModel.removeComponentScript(
+                                           compDelegate.compIndex)
+                        }
+                    }
+
                     // Generic properties from reflection (incl. mesh ref +
                     // materials ref-list for MeshRenderer)
                     Repeater {

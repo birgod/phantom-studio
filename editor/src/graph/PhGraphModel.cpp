@@ -1,4 +1,5 @@
 #include "PhGraphModel.hpp"
+#include "PhEditor.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhScriptCreate.hpp"
 
@@ -25,6 +26,7 @@
 #include <PhImage.hpp>
 #include <PhImagePreviewNode.hpp>
 #include <PhObject.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
@@ -36,6 +38,9 @@
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
+#include <PhScriptNaming.hpp>
+#include <PhScriptType.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhTensor.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
@@ -722,6 +727,34 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     });
     menu.addSeparator();
   }
+  // The script on this node, if it has one -- or the offer to write one. A
+  // node kind that is not scriptable gets neither.
+  const QString scriptClass = nodeMap.value("scriptClass").toString();
+  const bool embedded = nodeMap.value("scriptEmbedded").toBool();
+  if (!scriptClass.isEmpty() || nodeMap.value("scriptable").toBool()) {
+    if (scriptClass.isEmpty()) {
+      const auto languages = phScriptLanguageChoices();
+      QMenu *sub = languages.size() == 1 ? nullptr
+                                         : menu.addMenu(tr("New Embedded "
+                                                           "Script"));
+      for (const auto &[label, extension] : languages) {
+        const QString title =
+            sub ? label + QStringLiteral("...") : tr("New Embedded Script...");
+        QObject::connect((sub ? sub : &menu)->addAction(title),
+                         &QAction::triggered, this,
+                         [this, id, label] { addEmbeddedScript(id, label); });
+      }
+    } else {
+      if (embedded)
+        menu.addAction(tr("Edit Script"), this,
+                       [this, id] { editNodeScript(id); });
+      QAction *remove = menu.addAction(tr("Remove Script"), this,
+                                       [this, id] { removeNodeScript(id); });
+      remove->setEnabled(!locked);
+    }
+    menu.addSeparator();
+  }
+
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
@@ -741,6 +774,83 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   });
   del->setEnabled(!locked);
   menu.exec(QCursor::pos());
+}
+
+bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
+                                     const QString &language) {
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!scripting || nodeId.isEmpty())
+    return false;
+
+  // The base is the node's own kind: a script extends what the object already
+  // is, and the menu only offered this for a kind scripts may extend.
+  QString baseType;
+  for (const auto &entry : _nodesSnapshot) {
+    const auto map = entry.toMap();
+    if (map.value("id").toString() == nodeId) {
+      baseType = map.value("type").toString();
+      break;
+    }
+  }
+  if (baseType.isEmpty())
+    return false;
+
+  const QString name = PhEditor::getInstance().promptText(
+      tr("New Embedded Script"), tr("Class name:"),
+      QStringLiteral("NewScript"));
+  if (name.trimmed().isEmpty())
+    return false;
+
+  const std::string className =
+      PhScriptNaming::classIdentifier(name.trimmed().toStdString());
+  if (const std::string conflict = PhScriptType::nameConflict(className);
+      !conflict.empty()) {
+    PhEditor::getInstance().warn(
+        tr("New Embedded Script"),
+        tr("%1.\n\nPick another name.").arg(QString::fromStdString(conflict)));
+    return false;
+  }
+
+  const std::string code = scripting->getSourceTemplate(
+      language.toStdString(), name.trimmed().toStdString(),
+      baseType.toStdString());
+  if (code.empty())
+    return false;
+
+  const std::string id = nodeId.toStdString();
+  const std::string languageName = language.toStdString();
+  runSceneTask([id, code, languageName, className](PhGraphScene &) {
+    PhObject *object = PhObjectRegistry::resolve(id);
+    if (!object)
+      return;
+    PhScriptHost &host = object->ensureScriptHost();
+    host.setScriptMode(PhScriptSourceMode::Embedded);
+    host.setScriptLanguage(languageName);
+    host.setScriptClass(className);
+    host.setScriptCode(code);
+    object->reloadScript();
+  });
+  return true;
+}
+
+void PhGraphModel::editNodeScript(const QString &nodeId) {
+  if (!nodeId.isEmpty())
+    emit scriptEditRequested(QString::fromStdString(_sceneId), nodeId);
+}
+
+void PhGraphModel::removeNodeScript(const QString &nodeId) {
+  const std::string id = nodeId.toStdString();
+  if (id.empty())
+    return;
+  runSceneTask([id](PhGraphScene &) {
+    PhObject *object = PhObjectRegistry::resolve(id);
+    if (!object)
+      return;
+    // The source, not just the instance: the node goes back to being an
+    // ordinary one of its own kind, and its pins go with the class.
+    object->ensureScriptHost().setScriptSource({});
+    object->ensureScriptHost().detachScript();
+  });
 }
 
 void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
@@ -1201,6 +1311,20 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container,
     // is broken rather than drawing it as an ordinary empty one.
     const PhScriptHost *host = n->scriptHost();
     m["scriptMissing"] = host && host->scriptMissing();
+    // What the node runs, and whether the code is on the node itself: an
+    // embedded script has no asset to open, so the menu is the only way in.
+    m["scriptClass"] =
+        host && !host->scriptSource().empty()
+            ? QString::fromStdString(host->scriptClassName().empty()
+                                         ? host->scriptClass()
+                                         : host->scriptClassName())
+            : QString();
+    m["scriptEmbedded"] =
+        host && host->scriptMode() == PhScriptSourceMode::Embedded;
+    // Whether a script could be put on it at all: only a node kind scripts are
+    // allowed to extend, which a native kind (MathNode) is not.
+    m["scriptable"] = n->getTypeInfo() &&
+                      PhScriptType::isAllowedBase(n->getTypeInfo()->getName());
     if (host && host->scriptMissing()) {
       const QString wanted = QString::fromStdString(host->scriptClass());
       m["typeLabel"] = wanted.isEmpty()

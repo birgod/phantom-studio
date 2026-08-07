@@ -620,6 +620,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           [this]() { _outlinerModel->refreshData(); });
   connect(_propertyModel, &PhPropertyModel::assetsChanged, this,
           [this]() { _assetModel->refresh(); });
+  connect(_propertyModel, &PhPropertyModel::scriptEditRequested, this,
+          &PhMainWindow::openObjectScriptEditor);
   // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
   // Outliner edits back into the Inspector, so both views of one object agree.
   for (auto sig :
@@ -1044,6 +1046,43 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   dock->setAsCurrentTab();
 }
 
+void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
+                                          const QString &objectId) {
+  const QString key = QStringLiteral("embedded:") + objectId;
+  if (auto it = _textEntries.find(key); it != _textEntries.end()) {
+    if (it->second.dock)
+      it->second.dock->setAsCurrentTab();
+    return;
+  }
+
+  auto *model = new PhTextEditorModel(this);
+  // No language server: an embedded script has no file, and every server the
+  // editor speaks to analyses one.
+  if (!model->openObjectScript(sceneId, objectId)) {
+    delete model;
+    return;
+  }
+
+  auto *dock = _dockManager->createDockWidget(model->title());
+  auto *qw = createQuickWidget(/*isolated*/ true);
+  qw->rootContext()->setContextProperty("textEditorModel", model);
+  qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
+  dock->setWidget(qw);
+
+  connect(dock, &ads::CDockWidget::closed, this, [this, key]() {
+    if (_restoringLayout)
+      return;
+    if (auto it = _textEntries.find(key); it != _textEntries.end()) {
+      it->second.model->deleteLater();
+      _textEntries.erase(it);
+    }
+  });
+
+  _textEntries.emplace(key, TextEntry{model, dock});
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
+  dock->setAsCurrentTab();
+}
+
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // Already open → just activate
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
@@ -1213,6 +1252,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // browser is not the panel that made it.
     connect(graphModel, &PhGraphModel::assetsChanged, this,
             [this]() { _assetModel->refresh(); });
+    // A node's embedded script opens in the same editor a script asset does.
+    connect(graphModel, &PhGraphModel::scriptEditRequested, this,
+            &PhMainWindow::openObjectScriptEditor);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     applyDockIcon(dock, "sitemap");

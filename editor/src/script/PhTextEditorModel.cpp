@@ -4,13 +4,20 @@
 
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
+#include <PhObjectRegistry.hpp>
+#include <PhScene.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhScriptHost.hpp>
 #include <PhScriptResource.hpp>
+#include <PhScriptSource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextResource.hpp>
 
 #include <PhFilePath.hpp>
 
 #include <QFileInfo>
+#include <QPointer>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -63,7 +70,8 @@ void PhTextEditorModel::openInLsp() {
   const QString path = sourceFilePath();
   if (!_lsp || !_lsp->isRunning() || path.isEmpty())
     return;
-  const QString languageId = runnable() ? language() : QStringLiteral("plaintext");
+  const QString languageId =
+      runnable() ? language() : QStringLiteral("plaintext");
   _lsp->openDocument(path, languageId, text());
 }
 
@@ -98,22 +106,92 @@ bool PhTextEditorModel::open(const QString &assetPath) {
   return true;
 }
 
+bool PhTextEditorModel::openObjectScript(const QString &sceneId,
+                                         const QString &objectId) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto runtime =
+      scenes ? scenes->getRuntimeForSceneId(sceneId.toStdString()) : nullptr;
+  if (!runtime)
+    return false;
+
+  // Read on the thread that owns the object, and copy out: what the editor
+  // holds afterwards is text, not a scene object.
+  QString code;
+  QString language;
+  QString title;
+  bool found = false;
+  const std::string id = objectId.toStdString();
+  runtime->runTaskSync([&](PhScene &) {
+    PhObject *object = PhObjectRegistry::resolve(id);
+    PhScriptHost *host = object ? object->scriptHost() : nullptr;
+    if (!host)
+      return;
+    found = true;
+    code = QString::fromStdString(host->scriptCode());
+    language = QString::fromStdString(host->scriptLanguage());
+    title = QString::fromStdString(
+        object->getName().empty() ? object->getTypeName() : object->getName());
+  });
+  if (!found)
+    return false;
+
+  _assetPath.clear();
+  _resource.reset();
+  _sceneId = sceneId;
+  _objectId = objectId;
+  _objectTitle = title;
+  _objectLanguage = language;
+  _buffer = code;
+  _dirty = false;
+  _status.clear();
+  _statusIsError = false;
+  _diagnostics.clear();
+
+  emit documentChanged();
+  emit textChanged();
+  emit dirtyChanged();
+  emit statusChanged();
+  emit diagnosticsChanged();
+  return true;
+}
+
 QString PhTextEditorModel::title() const {
+  // Said outright, because a built-in script has no file to name it and an
+  // object's name alone would read as a document that exists somewhere.
+  if (isObjectScript())
+    return _objectTitle + tr(" (embedded)");
   return QFileInfo(_assetPath).completeBaseName();
 }
 
 QString PhTextEditorModel::language() const {
+  if (isObjectScript())
+    return _objectLanguage;
   auto script = asScript(_resource);
   return script ? QString::fromStdString(script->language()) : QString();
 }
 
-bool PhTextEditorModel::runnable() const { return asScript(_resource) != nullptr; }
+// Running means running the file, which an embedded class is not: it is a
+// class the scene instantiates, and there is nothing to execute on its own.
+bool PhTextEditorModel::runnable() const {
+  return !isObjectScript() && asScript(_resource) != nullptr;
+}
 
 QString PhTextEditorModel::text() const {
+  if (isObjectScript())
+    return _buffer;
   return _resource ? QString::fromStdString(_resource->text()) : QString();
 }
 
 void PhTextEditorModel::setText(const QString &text) {
+  if (isObjectScript()) {
+    if (_buffer == text)
+      return;
+    _buffer = text;
+    emit textChanged();
+    setDirty(true);
+    return;
+  }
+
   if (!_resource || _resource->text() == text.toStdString())
     return;
   _resource->setText(text.toStdString());
@@ -125,6 +203,8 @@ void PhTextEditorModel::setText(const QString &text) {
 }
 
 bool PhTextEditorModel::save() {
+  if (isObjectScript())
+    return saveObjectScript();
   if (!_resource)
     return false;
 
@@ -149,7 +229,53 @@ bool PhTextEditorModel::save() {
   return true;
 }
 
+// The object is the document, so this is a save: the code goes back through the
+// runtime -- on the thread that owns the object -- and the class is rebuilt
+// from it. Not on every keystroke: a half-typed class does not compile, and a
+// failed reload would be the only thing the author ever saw.
+//
+// No undo entry, for the same reason the asset path has none: this is a save of
+// the text, and the editor's own undo is what steps through the text.
+bool PhTextEditorModel::saveObjectScript() {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto runtime =
+      scenes ? scenes->getRuntimeForSceneId(_sceneId.toStdString()) : nullptr;
+  if (!runtime) {
+    setStatus(tr("Save failed"), true);
+    return false;
+  }
+
+  const std::string id = _objectId.toStdString();
+  const std::string code = _buffer.toStdString();
+  QPointer<PhTextEditorModel> guard(this);
+  runtime->postTask([id, code, guard](PhScene &) {
+    PhObject *object = PhObjectRegistry::resolve(id);
+    if (!object)
+      return;
+    PhScriptHost &host = object->ensureScriptHost();
+    host.setScriptMode(PhScriptSourceMode::Embedded);
+    host.setScriptCode(code);
+    const bool ok = object->reloadScript();
+    const std::string diagnostic = host.scriptDiagnostic();
+    QMetaObject::invokeMethod(
+        guard,
+        [guard, ok, diagnostic] {
+          if (!guard)
+            return;
+          guard->setDirty(false);
+          guard->setStatus(
+              ok ? tr("Saved") : QString::fromStdString(diagnostic), !ok);
+        },
+        Qt::QueuedConnection);
+  });
+  if (!runtime->isThreaded())
+    runtime->flush();
+  return true;
+}
+
 void PhTextEditorModel::reloadFromDisk() {
+  if (isObjectScript())
+    return; // there is no disk: the object is the document
   if (!_resource)
     return;
   _resource->reload();

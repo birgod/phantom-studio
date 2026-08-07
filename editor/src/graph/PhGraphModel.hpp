@@ -68,6 +68,14 @@ public:
   Q_INVOKABLE void setCanvasSelection(const QStringList &ids);
   // Wrap the given sibling nodes into a new group in the current view.
   Q_INVOKABLE void groupNodes(const QStringList &ids);
+
+  // The script a node runs, when it is written on the node itself rather than
+  // in an asset. The same three actions the property panel offers a component,
+  // because it is the same slot on the same kind of object.
+  Q_INVOKABLE bool addEmbeddedScript(const QString &nodeId,
+                                     const QString &language);
+  Q_INVOKABLE void editNodeScript(const QString &nodeId);
+  Q_INVOKABLE void removeNodeScript(const QString &nodeId);
   // Dissolve a group in the current view, moving its children out.
   Q_INVOKABLE void ungroupNode(const QString &id);
   // Add / remove an interface slot on the currently open group. output=false
@@ -142,6 +150,9 @@ signals:
   // A new asset was written from here (a script node's file), so whatever
   // lists assets should look again.
   void assetsChanged();
+  // Open this node's embedded script in the text editor. The panel does not
+  // own docks; the window that does listens for this.
+  void scriptEditRequested(const QString &sceneId, const QString &objectId);
 
 private:
   // Mirror the hub's selection onto the canvas highlight.
