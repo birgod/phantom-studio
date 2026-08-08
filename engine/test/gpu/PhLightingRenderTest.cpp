@@ -223,3 +223,93 @@ TEST_F(PhLightingRender, AmbientLightsUnlitFacing) {
   EXPECT_GT(center.b, 0.3f);
   EXPECT_LT(center.r, 0.2f);
 }
+
+// ── Directional lights have no position ──────────────────────────────────────
+
+// A directional light models a source infinitely far away -- the sun -- so only
+// its orientation carries meaning. Moving one changes nothing, which surprises
+// people often enough to be worth pinning: it is the model working, not a
+// transform being ignored by mistake.
+TEST_F(PhLightingRender, DirectionalLightIgnoresItsPosition) {
+  LitSceneFixture fixture;
+  auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
+                                 PhColor::White, 2.0f);
+  auto *node = light->getNode();
+  ASSERT_NE(node, nullptr);
+
+  PhColor before;
+  if (!renderCenter(fixture.scene, before))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(before.r, 0.1f) << "the plane is not lit to begin with";
+
+  // Somewhere else entirely, still pointing the same way.
+  node->transform().setPosition({250.0f, 900.0f, -430.0f});
+  node->transform().lookAt(node->transform().position() +
+                           PhVector3f(0.0f, -1.0f, 0.0f));
+
+  PhColor after;
+  ASSERT_TRUE(renderCenter(fixture.scene, after));
+  EXPECT_NEAR(before.r, after.r, 0.01f);
+  EXPECT_NEAR(before.g, after.g, 0.01f);
+  EXPECT_NEAR(before.b, after.b, 0.01f);
+}
+
+// Rotation is the half that does matter, so turning one away darkens the plane.
+// Without this the test above would also pass if directional lights did nothing
+// at all.
+TEST_F(PhLightingRender, DirectionalLightFollowsItsRotation) {
+  LitSceneFixture fixture;
+  auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
+                                 PhColor::White, 2.0f);
+  auto *node = light->getNode();
+  ASSERT_NE(node, nullptr);
+
+  PhColor facingDown;
+  if (!renderCenter(fixture.scene, facingDown))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(facingDown.r, 0.1f);
+
+  // Point it up instead: the plane faces +Y, so nothing reaches it.
+  node->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
+
+  PhColor facingUp;
+  ASSERT_TRUE(renderCenter(fixture.scene, facingUp));
+  EXPECT_LT(facingUp.r, facingDown.r * 0.5f);
+}
+
+// The shadow a directional light casts is fitted to what the scene contains,
+// not to where the light node sits, so moving it must not move the shadow
+// either -- the two halves have to agree about the model.
+TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
+  LitSceneFixture fixture;
+  auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
+                                 PhColor::White, 2.0f);
+  light->setCastShadows(true);
+
+  // A blocker between the light and the plane.
+  auto blocker = PhPrimitiveMesh3d::createPlane(2.0f, 2.0f);
+  auto blockerMaterial = std::make_shared<PhPbrMaterial3dResource>();
+  auto *blockerNode = new PhNode3d("Blocker");
+  fixture.scene.getRootNode()->addChild(blockerNode);
+  blockerNode->transform().setPosition({0.0f, 2.0f, 0.0f});
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(blocker));
+  blockerNode->addComponent(std::move(meshComp));
+  auto blockerRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  blockerRenderer->setMaterialAt(0, blockerMaterial);
+  blockerNode->addComponent(std::move(blockerRenderer));
+
+  PhColor before;
+  if (!renderCenter(fixture.scene, before))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  auto *node = light->getNode();
+  ASSERT_NE(node, nullptr);
+  node->transform().setPosition({250.0f, 900.0f, -430.0f});
+  node->transform().lookAt(node->transform().position() +
+                           PhVector3f(0.0f, -1.0f, 0.0f));
+
+  PhColor after;
+  ASSERT_TRUE(renderCenter(fixture.scene, after));
+  EXPECT_NEAR(before.r, after.r, 0.02f);
+}
