@@ -13,6 +13,7 @@
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhJointCouplingComponent3d.hpp>
+#include <PhLightComponent3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -40,6 +41,7 @@
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <mutex>
+#include <numbers>
 #include <pugixml.hpp>
 #include <string>
 #include <string_view>
@@ -765,8 +767,65 @@ std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
   return shape;
 }
 
-// Flat colour from the geom's material, or its own rgba when it has none.
+// Material values from the compiled MuJoCo model, or the geom/flex defaults
+// when no material is assigned.
 int materialAlbedoTexId(const mjModel *m, int matId);
+int materialTextureId(const mjModel *m, int matId, mjtTextureRole role);
+
+void applyMaterialParameters(PhPbrMaterial3dResource &material,
+                             const mjModel *model, int materialId,
+                             const float *rgba) {
+  const float emission =
+      materialId >= 0 ? model->mat_emission[materialId] : 0.0f;
+  const float specular =
+      materialId >= 0 ? model->mat_specular[materialId] : 0.5f;
+  const float shininess =
+      materialId >= 0 ? model->mat_shininess[materialId] : 0.5f;
+  const float reflectance =
+      materialId >= 0 ? model->mat_reflectance[materialId] : 0.0f;
+  const float metallic =
+      materialId >= 0 ? model->mat_metallic[materialId] : -1.0f;
+  const float authoredRoughness =
+      materialId >= 0 ? model->mat_roughness[materialId] : -1.0f;
+
+  const bool hasOrmMap =
+      materialTextureId(model, materialId, mjTEXROLE_ORM) >= 0;
+  const bool hasMetalnessMap =
+      hasOrmMap ||
+      materialTextureId(model, materialId, mjTEXROLE_METALLIC) >= 0;
+  const bool hasRoughnessMap =
+      hasOrmMap ||
+      materialTextureId(model, materialId, mjTEXROLE_ROUGHNESS) >= 0;
+  const bool hasEmissionMap =
+      materialTextureId(model, materialId, mjTEXROLE_EMISSIVE) >= 0;
+  const bool usesPbr = metallic >= 0.0f || authoredRoughness >= 0.0f ||
+                       hasMetalnessMap || hasRoughnessMap;
+
+  material.setBaseMetalness(metallic >= 0.0f ? metallic
+                                             : (hasMetalnessMap ? 1.0f : 0.0f));
+  float roughness = authoredRoughness;
+  if (roughness < 0.0f) {
+    if (hasRoughnessMap) {
+      roughness = 1.0f;
+    } else {
+      const float phongExponent = std::max(shininess, 0.0f) * 128.0f;
+      roughness = std::sqrt(2.0f / (phongExponent + 2.0f));
+    }
+  }
+  if (!usesPbr)
+    material.setSpecularWeight(specular);
+  material.setSpecularRoughness(roughness);
+  // MuJoCo's legacy reflectance is a planar-reflection effect. OpenPBR has no
+  // direct equivalent, so a coat is the closest local-surface approximation;
+  // MuJoCo itself ignores reflectance when a PBR material is selected.
+  material.setCoatWeight(usesPbr ? 0.0f : reflectance);
+  material.setCoatRoughness(roughness);
+  material.setEmissionColor(hasEmissionMap
+                                ? PhColor(1.0f, 1.0f, 1.0f, 1.0f)
+                                : PhColor(rgba[0], rgba[1], rgba[2], 1.0f));
+  material.setEmissionLuminance(
+      emission > 0.0f ? emission : (hasEmissionMap ? 1.0f : 0.0f));
+}
 
 std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
                                                           int geomIndex) {
@@ -775,6 +834,7 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  applyMaterialParameters(*material, m, matId, rgba);
   if (matId >= 0) {
     PhVector2f uvScale{m->mat_texrepeat[2 * matId],
                        m->mat_texrepeat[2 * matId + 1]};
@@ -812,6 +872,7 @@ std::shared_ptr<PhPbrMaterial3dResource> makeFlexMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->flex_rgba + 4 * flexIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  applyMaterialParameters(*material, m, matId, rgba);
   material->setDoubleSided(false);
   if (matId >= 0)
     material->setUvScale(
@@ -893,14 +954,19 @@ buildFlexMeshes(const mjModel *model, mjData *data) {
 
 // The albedo texture a material samples, or -1. MuJoCo uses cube maps as
 // ordinary surface textures too; those are flattened into a 2D atlas below.
+int materialTextureId(const mjModel *m, int matId, mjtTextureRole role) {
+  if (matId < 0 || matId >= m->nmat)
+    return -1;
+  const int texId = m->mat_texid[matId * mjNTEXROLE + role];
+  return texId >= 0 && texId < m->ntex ? texId : -1;
+}
+
 int materialAlbedoTexId(const mjModel *m, int matId) {
-  if (matId < 0)
-    return -1;
-  int texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGB];
+  int texId = materialTextureId(m, matId, mjTEXROLE_RGB);
   if (texId < 0)
-    texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGBA];
-  if (texId < 0 || texId >= m->ntex)
-    return -1;
+    texId = materialTextureId(m, matId, mjTEXROLE_RGBA);
+  if (texId < 0)
+    return texId;
   const int type = m->tex_type[texId];
   if (type != mjTEXTURE_2D && type != mjTEXTURE_CUBE &&
       type != mjTEXTURE_SKYBOX)
@@ -930,9 +996,11 @@ std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
   const int w = m->tex_width[texId];
   const int h = m->tex_height[texId];
   const int nch = m->tex_nchannel[texId];
-  if (w <= 0 || h <= 0 || (nch != 3 && nch != 4))
+  if (w <= 0 || h <= 0 || (nch != 1 && nch != 3 && nch != 4))
     return nullptr;
-  const auto format = nch == 4 ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8;
+  const auto format = nch == 1   ? PhPixelFormat::R8
+                      : nch == 4 ? PhPixelFormat::RGBA8
+                                 : PhPixelFormat::RGB8;
   if (isCubeTexture(m, texId)) {
     const bool repeatedFace = h == w;
     if (!repeatedFace && h < 6 * w)
@@ -977,6 +1045,85 @@ std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
               static_cast<size_t>(w) * static_cast<size_t>(h) *
                   static_cast<size_t>(nch));
   return image;
+}
+
+std::shared_ptr<PhImage> buildBaseColorOpacityImage(const mjModel *model,
+                                                    int materialId) {
+  const int opacityId = materialTextureId(model, materialId, mjTEXROLE_OPACITY);
+  if (opacityId < 0)
+    return nullptr;
+  const int colorId = materialAlbedoTexId(model, materialId);
+  // A cube atlas and a regular UV opacity map do not share a coordinate
+  // layout. MuJoCo's PBR opacity layers are 2D, so only combine compatible
+  // color sources here.
+  if (colorId >= 0 && isCubeTexture(model, colorId))
+    return nullptr;
+
+  const auto color = colorId >= 0 ? buildTextureImage(model, colorId) : nullptr;
+  const auto opacity = buildTextureImage(model, opacityId);
+  if (!opacity)
+    return nullptr;
+
+  const int width = std::max(color ? color->width() : 0, opacity->width());
+  const int height = std::max(color ? color->height() : 0, opacity->height());
+  auto combined =
+      std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+  const auto sample = [width, height](const std::shared_ptr<PhImage> &image,
+                                      int x, int y, const PhColor &fallback) {
+    if (!image)
+      return fallback;
+    const int sourceX =
+        std::min(image->width() - 1, x * image->width() / width);
+    const int sourceY =
+        std::min(image->height() - 1, y * image->height() / height);
+    return image->getPixel(sourceX, sourceY);
+  };
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      PhColor base = sample(color, x, y, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+      base.a *= sample(opacity, x, y, PhColor(1.0f, 1.0f, 1.0f, 1.0f)).r;
+      combined->setPixel(x, y, base);
+    }
+  }
+  return combined;
+}
+
+std::shared_ptr<PhImage> buildMetalnessRoughnessImage(const mjModel *model,
+                                                      int materialId) {
+  const int roughnessId =
+      materialTextureId(model, materialId, mjTEXROLE_ROUGHNESS);
+  const int metalnessId =
+      materialTextureId(model, materialId, mjTEXROLE_METALLIC);
+  const auto roughness =
+      roughnessId >= 0 ? buildTextureImage(model, roughnessId) : nullptr;
+  const auto metalness =
+      metalnessId >= 0 ? buildTextureImage(model, metalnessId) : nullptr;
+  if (!roughness && !metalness)
+    return nullptr;
+
+  const int width = std::max(roughness ? roughness->width() : 0,
+                             metalness ? metalness->width() : 0);
+  const int height = std::max(roughness ? roughness->height() : 0,
+                              metalness ? metalness->height() : 0);
+  auto packed = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+  const auto sample = [width, height](const std::shared_ptr<PhImage> &image,
+                                      int x, int y, float fallback) {
+    if (!image)
+      return fallback;
+    const int sourceX =
+        std::min(image->width() - 1, x * image->width() / width);
+    const int sourceY =
+        std::min(image->height() - 1, y * image->height() / height);
+    return image->getPixel(sourceX, sourceY).r;
+  };
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      packed->setPixel(x, y,
+                       PhColor(1.0f, sample(roughness, x, y, 1.0f),
+                               sample(metalness, x, y, 1.0f), 1.0f));
+    }
+  }
+  return packed;
 }
 
 // Gear, control range, and the control law, shared by every transmission an
@@ -1071,6 +1218,67 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     texByMjId.emplace(texId, texture);
     return texture;
   };
+  std::unordered_map<int, std::shared_ptr<PhTextureResource>>
+      packedMetalnessRoughnessByMaterial;
+  std::unordered_map<int, std::shared_ptr<PhTextureResource>>
+      baseColorOpacityByMaterial;
+  const auto baseColorOpacity = [&](int materialId) {
+    if (const auto it = baseColorOpacityByMaterial.find(materialId);
+        it != baseColorOpacityByMaterial.end())
+      return it->second;
+
+    std::shared_ptr<PhTextureResource> texture;
+    if (auto image = buildBaseColorOpacityImage(model, materialId)) {
+      auto imageTexture = std::make_shared<PhImageTextureResource>();
+      imageTexture->setImage(std::move(image));
+      const std::string id = "tex_base_opacity_" + std::to_string(materialId);
+      addTexture(id, id, imageTexture);
+      texture = std::move(imageTexture);
+    }
+    baseColorOpacityByMaterial.emplace(materialId, texture);
+    return texture;
+  };
+  const auto packedMetalnessRoughness = [&](int materialId) {
+    if (const auto it = packedMetalnessRoughnessByMaterial.find(materialId);
+        it != packedMetalnessRoughnessByMaterial.end())
+      return it->second;
+
+    std::shared_ptr<PhTextureResource> texture;
+    if (auto image = buildMetalnessRoughnessImage(model, materialId)) {
+      auto imageTexture = std::make_shared<PhImageTextureResource>();
+      imageTexture->setImage(std::move(image));
+      const std::string id = "tex_mr_" + std::to_string(materialId);
+      addTexture(id, id, imageTexture);
+      texture = std::move(imageTexture);
+    }
+    packedMetalnessRoughnessByMaterial.emplace(materialId, texture);
+    return texture;
+  };
+  const auto applyMaterialMaps = [&](PhPbrMaterial3dResource &material,
+                                     int materialId) {
+    if (materialId < 0)
+      return;
+    if (materialTextureId(model, materialId, mjTEXROLE_OPACITY) >= 0)
+      material.setTransparent(true);
+    if (auto texture =
+            textureById(materialTextureId(model, materialId, mjTEXROLE_NORMAL)))
+      material.setNormalMap(std::move(texture));
+    if (auto texture = textureById(
+            materialTextureId(model, materialId, mjTEXROLE_EMISSIVE)))
+      material.setEmissionColorMap(std::move(texture));
+
+    if (auto orm =
+            textureById(materialTextureId(model, materialId, mjTEXROLE_ORM))) {
+      material.setMetalnessRoughnessMap(orm);
+      material.setGeometryOcclusionMap(std::move(orm));
+    } else {
+      if (auto texture = textureById(
+              materialTextureId(model, materialId, mjTEXROLE_OCCLUSION)))
+        material.setGeometryOcclusionMap(std::move(texture));
+      if (auto texture = packedMetalnessRoughness(materialId))
+        material.setMetalnessRoughnessMap(std::move(texture));
+    }
+  };
   struct SharedMesh {
     std::string id;
     std::shared_ptr<PhMesh3dResource> resource;
@@ -1116,8 +1324,12 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
                                                 : materialIt->second.resource;
     if (!material) {
       material = makeGeomMaterial(model, g);
-      if (auto texture = textureById(geomAlbedoTexId(model, g)))
+      auto texture = baseColorOpacity(model->geom_matid[g]);
+      if (!texture)
+        texture = textureById(geomAlbedoTexId(model, g));
+      if (texture)
         material->setBaseColorMap(std::move(texture));
+      applyMaterialMaps(*material, model->geom_matid[g]);
       const std::string id = materialId(g);
       addMaterial(id, name, material);
       materialBySignature.emplace(materialSignature,
@@ -1135,16 +1347,20 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
         flexName ? flexName : ("flex_" + std::to_string(f));
     addMesh(flexMeshId(f), name, std::move(mesh));
     auto material = makeFlexMaterial(model, f);
-    if (auto texture = textureById(flexAlbedoTexId(model, f)))
+    auto texture = baseColorOpacity(model->flex_matid[f]);
+    if (!texture)
+      texture = textureById(flexAlbedoTexId(model, f));
+    if (texture)
       material->setBaseColorMap(std::move(texture));
+    applyMaterialMaps(*material, model->flex_matid[f]);
     addMaterial(flexMaterialId(f), name, std::move(material));
   }
   mj_deleteData(data);
   mj_deleteModel(model);
 
   markSceneContentsLoaded();
-  // Upload meshes/textures like the built-in container loaders do, so a
-  // material's albedo map is GPU-ready instead of falling back to white.
+  // Upload meshes and every material texture like the built-in container
+  // loaders do, so the imported surface is GPU-ready on first render.
   prepareGpuResources();
   return true;
 }
@@ -1369,6 +1585,69 @@ PhNode3d *importMujocoScene(const std::string &path,
     }
     bodyRigid[static_cast<size_t>(i)] = body.get();
     node->addComponent(std::move(body));
+  }
+
+  for (int i = 0; i < model->nlight; ++i) {
+    PhLightComponent3d::LightType type;
+    switch (model->light_type[i]) {
+    case mjLIGHT_DIRECTIONAL:
+      type = PhLightComponent3d::LightType::Directional;
+      break;
+    case mjLIGHT_POINT:
+      type = PhLightComponent3d::LightType::Point;
+      break;
+    case mjLIGHT_SPOT:
+      type = PhLightComponent3d::LightType::Spot;
+      break;
+    default:
+      continue;
+    }
+
+    const int bodyId = model->light_bodyid[i];
+    if (bodyId < 0 || bodyId >= model->nbody ||
+        !bodyNodes[static_cast<size_t>(bodyId)])
+      continue;
+    const char *name = mj_id2name(model, mjOBJ_LIGHT, i);
+    auto *lightNode = bodyNodes[static_cast<size_t>(bodyId)]->createChild(
+        name ? name : ("light_" + std::to_string(i)));
+    lightNode->setId("mjlight_" + std::to_string(i));
+
+    const PhTransformf parentWorld(
+        bodyNodes[static_cast<size_t>(bodyId)]->getWorldMatrix());
+    lightNode->transform().setPosition(
+        parentWorld.worldToLocal(toPhantom(data->light_xpos + 3 * i)));
+    const PhVector3f direction =
+        lightNode->worldDirectionToParent(toPhantom(data->light_xdir + 3 * i));
+    lightNode->transform().lookAtDirection(direction);
+
+    auto light = std::make_shared<PhLightComponent3d>();
+    light->setId("mjlight_component_" + std::to_string(i));
+    light->setLightType(type);
+    const float *diffuse = model->light_diffuse + 3 * i;
+    const float *specular = model->light_specular + 3 * i;
+    const bool hasDiffuse =
+        diffuse[0] > 0.0f || diffuse[1] > 0.0f || diffuse[2] > 0.0f;
+    const float *color = hasDiffuse ? diffuse : specular;
+    light->setColor(PhColor(color[0], color[1], color[2], 1.0f));
+    light->setIntensity(
+        model->light_intensity[i] > 0.0f ? model->light_intensity[i] : 1.0f);
+    light->setRange(model->light_range[i]);
+    if (type == PhLightComponent3d::LightType::Spot) {
+      const float outer = model->light_cutoff[i];
+      light->setSpotAngle(outer);
+      float inner = outer;
+      const float exponent = model->light_exponent[i];
+      if (exponent > 0.0f) {
+        constexpr float radiansToDegrees = 180.0f / std::numbers::pi_v<float>;
+        const float halfPowerAngle =
+            std::acos(std::pow(0.5f, 1.0f / exponent)) * radiansToDegrees;
+        inner = std::min(outer, halfPowerAngle);
+      }
+      light->setInnerSpotAngle(inner);
+    }
+    light->setCastShadows(model->light_castshadow[i] != 0);
+    light->setEnabled(model->light_active[i] != 0);
+    lightNode->addComponent(std::move(light));
   }
 
   std::vector<PhJointComponent3d *> jointComponents(

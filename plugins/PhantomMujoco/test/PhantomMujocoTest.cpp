@@ -19,6 +19,7 @@
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhJointCouplingComponent3d.hpp>
+#include <PhLightComponent3d.hpp>
 #include <PhMaterial3dResource.hpp>
 #include <PhMesh3d.hpp>
 #include <PhMesh3dResource.hpp>
@@ -2913,6 +2914,201 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
     if (m.material && m.material->getBaseColorMap().get())
       anyAlbedo = true;
   EXPECT_TRUE(anyAlbedo);
+}
+
+TEST(PhantomMujocoImportTest, ImportsPbrParametersAndTextureRoles) {
+  constexpr const char *kPbrMjcf = R"MJCF(
+<mujoco model="pbr">
+  <asset>
+    <texture name="normal" type="2d" builtin="flat" rgb1=".5 .5 1"
+             width="4" height="4"/>
+    <texture name="orm" type="2d" builtin="flat" rgb1=".2 .4 .8"
+             width="4" height="4"/>
+    <texture name="emissive" type="2d" builtin="flat" rgb1=".6 .1 .2"
+             width="4" height="4"/>
+    <texture name="occlusion" type="2d" builtin="flat" rgb1=".6 .6 .6"
+             width="4" height="4"/>
+    <texture name="roughness" type="2d" builtin="flat" rgb1=".25 .25 .25"
+             width="4" height="4"/>
+    <texture name="metallic" type="2d" builtin="flat" rgb1=".75 .75 .75"
+             width="4" height="4"/>
+    <texture name="opacity" type="2d" builtin="flat" rgb1=".4 .4 .4"
+             width="4" height="4"/>
+    <material name="layered" rgba=".1 .2 .3 .8" metallic=".7"
+              roughness=".2" emission=".3" reflectance=".4">
+      <layer texture="normal" role="normal"/>
+      <layer texture="orm" role="orm"/>
+      <layer texture="emissive" role="emissive"/>
+    </material>
+    <material name="separate">
+      <layer texture="occlusion" role="occlusion"/>
+      <layer texture="roughness" role="roughness"/>
+      <layer texture="metallic" role="metallic"/>
+      <layer texture="opacity" role="opacity"/>
+    </material>
+    <material name="legacy" rgba=".2 .3 .4 1" emission=".2"
+              specular=".3" shininess=".5" reflectance=".6"/>
+    <material name="emissive_default" roughness="1">
+      <layer texture="emissive" role="emissive"/>
+    </material>
+  </asset>
+  <worldbody>
+    <geom name="layered_geom" type="box" size=".1 .1 .1"
+          material="layered"/>
+    <geom name="separate_geom" type="box" pos=".5 0 0" size=".1 .1 .1"
+          material="separate"/>
+    <geom name="legacy_geom" type="box" pos="1 0 0" size=".1 .1 .1"
+          material="legacy"/>
+    <geom name="emissive_geom" type="box" pos="1.5 0 0" size=".1 .1 .1"
+          material="emissive_default"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kPbrMjcf);
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+
+  auto layered =
+      container->getMaterial(PhMujocoContainer3dResource::materialId(0));
+  ASSERT_NE(layered, nullptr);
+  EXPECT_NEAR(layered->getBaseMetalness(), 0.7f, 1e-5f);
+  EXPECT_NEAR(layered->getSpecularRoughness(), 0.2f, 1e-5f);
+  EXPECT_NEAR(layered->getCoatWeight(), 0.0f, 1e-5f);
+  EXPECT_NEAR(layered->getCoatRoughness(), 0.2f, 1e-5f);
+  EXPECT_NEAR(layered->getEmissionColor().r, 1.0f, 1e-5f);
+  EXPECT_NEAR(layered->getEmissionColor().g, 1.0f, 1e-5f);
+  EXPECT_NEAR(layered->getEmissionColor().b, 1.0f, 1e-5f);
+  EXPECT_NEAR(layered->getEmissionLuminance(), 0.3f, 1e-5f);
+  EXPECT_TRUE(layered->getNormalMap().isValid());
+  EXPECT_TRUE(layered->getEmissionColorMap().isValid());
+  EXPECT_TRUE(layered->getMetalnessRoughnessMap().isValid());
+  EXPECT_EQ(layered->getMetalnessRoughnessMap().get(),
+            layered->getGeometryOcclusionMap().get());
+
+  auto separate =
+      container->getMaterial(PhMujocoContainer3dResource::materialId(1));
+  ASSERT_NE(separate, nullptr);
+  EXPECT_NEAR(separate->getBaseMetalness(), 1.0f, 1e-5f);
+  EXPECT_NEAR(separate->getSpecularRoughness(), 1.0f, 1e-5f);
+  EXPECT_TRUE(separate->isTransparent());
+  EXPECT_TRUE(separate->getGeometryOcclusionMap().isValid());
+  auto *baseOpacity =
+      dynamic_cast<PhImageTextureResource *>(separate->getBaseColorMap().get());
+  ASSERT_NE(baseOpacity, nullptr);
+  ASSERT_NE(baseOpacity->getImage(), nullptr);
+  EXPECT_NEAR(baseOpacity->getImage()->getPixel(0, 0).a, 0.4f, 0.01f);
+  auto *packed = dynamic_cast<PhImageTextureResource *>(
+      separate->getMetalnessRoughnessMap().get());
+  ASSERT_NE(packed, nullptr);
+  ASSERT_NE(packed->getImage(), nullptr);
+  const PhColor packedPixel = packed->getImage()->getPixel(0, 0);
+  EXPECT_NEAR(packedPixel.r, 1.0f, 0.01f);
+  EXPECT_NEAR(packedPixel.g, 0.25f, 0.01f);
+  EXPECT_NEAR(packedPixel.b, 0.75f, 0.01f);
+
+  auto legacy =
+      container->getMaterial(PhMujocoContainer3dResource::materialId(2));
+  ASSERT_NE(legacy, nullptr);
+  EXPECT_NEAR(legacy->getSpecularWeight(), 0.3f, 1e-5f);
+  EXPECT_NEAR(legacy->getSpecularRoughness(), std::sqrt(2.0f / 66.0f), 1e-5f);
+  EXPECT_NEAR(legacy->getCoatWeight(), 0.6f, 1e-5f);
+  EXPECT_NEAR(legacy->getEmissionColor().r, 0.2f, 1e-5f);
+  EXPECT_NEAR(legacy->getEmissionColor().g, 0.3f, 1e-5f);
+  EXPECT_NEAR(legacy->getEmissionColor().b, 0.4f, 1e-5f);
+  EXPECT_NEAR(legacy->getEmissionLuminance(), 0.2f, 1e-5f);
+
+  auto emissive =
+      container->getMaterial(PhMujocoContainer3dResource::materialId(3));
+  ASSERT_NE(emissive, nullptr);
+  EXPECT_TRUE(emissive->getEmissionColorMap().isValid());
+  EXPECT_NEAR(emissive->getEmissionLuminance(), 1.0f, 1e-5f);
+
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path, container.get()));
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+  auto *layeredNode = findDescendant(root.get(), "layered_geom");
+  ASSERT_NE(layeredNode, nullptr);
+  auto *renderer = layeredNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *direct = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(direct, nullptr);
+  EXPECT_TRUE(direct->getNormalMap().isValid());
+  EXPECT_TRUE(direct->getMetalnessRoughnessMap().isValid());
+}
+
+TEST(PhantomMujocoImportTest, ImportsSceneLights) {
+  constexpr const char *kLightsMjcf = R"MJCF(
+<mujoco model="lights">
+  <worldbody>
+    <body name="fixture" pos=".4 .5 .6">
+      <geom type="sphere" size=".05"/>
+      <light name="key" type="spot" pos=".1 .2 .3" dir="1 0 0"
+             diffuse=".2 .4 .8" intensity="2.5" range="6" cutoff="35"
+             exponent="10" castshadow="true"/>
+    </body>
+    <light name="fill" type="point" pos="0 0 1" diffuse=".3 .2 .1"
+           intensity="300" range="2" castshadow="false"/>
+    <light name="sun" type="directional" dir="0 0 -1" active="false"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kLightsMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *keyNode = findDescendant(scene.getRootNode(), "key");
+  ASSERT_NE(keyNode, nullptr);
+  auto *key = keyNode->getComponent<PhLightComponent3d>();
+  ASSERT_NE(key, nullptr);
+  EXPECT_EQ(key->getLightType(), PhLightComponent3d::LightType::Spot);
+  EXPECT_NEAR(key->getColor().r, 0.2f, 1e-5f);
+  EXPECT_NEAR(key->getColor().g, 0.4f, 1e-5f);
+  EXPECT_NEAR(key->getColor().b, 0.8f, 1e-5f);
+  EXPECT_NEAR(key->getIntensity(), 2.5f, 1e-5f);
+  EXPECT_NEAR(key->getRange(), 6.0f, 1e-5f);
+  EXPECT_NEAR(key->getSpotAngle(), 35.0f, 1e-5f);
+  const float expectedInner =
+      std::acos(std::pow(0.5f, 0.1f)) * 180.0f / std::numbers::pi_v<float>;
+  EXPECT_NEAR(key->getInnerSpotAngle(), expectedInner, 1e-5f);
+  EXPECT_TRUE(key->getCastShadows());
+  EXPECT_TRUE(key->isEnabled());
+
+  PhLightRenderData keyData;
+  ASSERT_TRUE(key->getRenderData(keyData));
+  EXPECT_TRUE(keyData.position.isApprox(PhVector3f(0.5f, 0.9f, -0.7f), 1e-5f));
+  EXPECT_TRUE(keyData.direction.isApprox(PhVector3f(1.0f, 0.0f, 0.0f), 1e-5f));
+
+  auto *fillNode = findDescendant(scene.getRootNode(), "fill");
+  ASSERT_NE(fillNode, nullptr);
+  auto *fill = fillNode->getComponent<PhLightComponent3d>();
+  ASSERT_NE(fill, nullptr);
+  EXPECT_EQ(fill->getLightType(), PhLightComponent3d::LightType::Point);
+  EXPECT_NEAR(fill->getIntensity(), 300.0f, 1e-5f);
+  EXPECT_NEAR(fill->getRange(), 2.0f, 1e-5f);
+  EXPECT_FALSE(fill->getCastShadows());
+
+  auto *sunNode = findDescendant(scene.getRootNode(), "sun");
+  ASSERT_NE(sunNode, nullptr);
+  auto *sun = sunNode->getComponent<PhLightComponent3d>();
+  ASSERT_NE(sun, nullptr);
+  EXPECT_EQ(sun->getLightType(), PhLightComponent3d::LightType::Directional);
+  EXPECT_FALSE(sun->isEnabled());
+  EXPECT_EQ(scene.getLights().size(), 2u);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  auto *reloadedKeyNode = findDescendant(reloaded.getRootNode(), "key");
+  ASSERT_NE(reloadedKeyNode, nullptr);
+  auto *reloadedKey = reloadedKeyNode->getComponent<PhLightComponent3d>();
+  ASSERT_NE(reloadedKey, nullptr);
+  EXPECT_EQ(reloadedKey->getLightType(), PhLightComponent3d::LightType::Spot);
+  EXPECT_NEAR(reloadedKey->getIntensity(), 2.5f, 1e-5f);
+  EXPECT_TRUE(reloadedKey->getCastShadows());
+  EXPECT_EQ(reloaded.getLights().size(), 2u);
 }
 
 // MuJoCo's default texture type is a cube map. The official 3x3x3 cube model
