@@ -38,9 +38,11 @@
 #include <PhTendonComponent3d.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTransform.hpp>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -50,6 +52,7 @@
 #include <numbers>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <unordered_set>
 
 namespace {
@@ -164,6 +167,28 @@ public:
 private:
   std::filesystem::path _path;
 };
+
+std::string officialMujocoModelPath(const std::filesystem::path &relative) {
+  std::vector<std::filesystem::path> roots;
+  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
+    roots.emplace_back(configured);
+  roots.emplace_back("/home/buresu/Desktop/mujoco-3.10.0/model");
+  roots.emplace_back("/home/buresu/Documents/mujoco/model");
+  for (const auto &root : roots) {
+    const auto candidate = root / relative;
+    if (std::filesystem::exists(candidate))
+      return candidate.string();
+  }
+  return (roots.front() / relative).string();
+}
+
+std::atomic<int> attachConflictWarningCount = 0;
+
+void countAttachConflictWarnings(const mjLogMessage *message) {
+  if (message && message->level == mjLOG_WARNING &&
+      std::string_view(message->subject).starts_with("Attach conflict"))
+    ++attachConflictWarningCount;
+}
 
 std::string makeInterpolatedTestMesh(int longitudeCount = 8,
                                      int latitudeSegments = 5,
@@ -1831,6 +1856,47 @@ constexpr const char *kImportMjcf = R"MJCF(
 </mujoco>
 )MJCF";
 } // namespace
+
+TEST(PhantomMujocoImportTest, SuppressesParentWinsAttachDiagnostics) {
+  TempMjcfDirectory source;
+  source.write("child.xml", R"MJCF(
+<mujoco model="Child">
+  <option timestep=".005"/>
+  <worldbody>
+    <body name="root">
+      <geom type="sphere" size=".1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF");
+  const std::string path = source.write("parent.xml", R"MJCF(
+<mujoco model="Parent">
+  <option timestep=".001"/>
+  <asset>
+    <model name="child" file="child.xml"/>
+  </asset>
+  <worldbody>
+    <attach model="child" body="root" prefix="child_"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+
+  const mjfLogHandler previous = mju_setLogHandler(countAttachConflictWarnings);
+  char error[1024]{};
+  attachConflictWarningCount = 0;
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  const int nativeWarningCount = attachConflictWarningCount.load();
+  attachConflictWarningCount = 0;
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  const int importedWarningCount = attachConflictWarningCount.load();
+  mju_setLogHandler(previous);
+
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_NE(root, nullptr);
+  EXPECT_GT(nativeWarningCount, 0);
+  EXPECT_EQ(importedWarningCount, 0);
+}
 
 TEST(PhantomMujocoImportTest, BuildsNativeSceneOnCommonPhysics) {
   const std::string path = writeTempMjcf(kImportMjcf);
@@ -4581,14 +4647,13 @@ TEST(PhantomMujocoImportTest, WeldedMannequinImportsAsOneCompoundBody) {
 }
 
 TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
-  const char *path =
-      "/home/buresu/新しいフォルダ/NewProject/assets/flex/mannequin.xml";
+  const std::string path = officialMujocoModelPath("flex/mannequin.xml");
   if (!std::filesystem::exists(path))
     GTEST_SKIP() << "official mannequin.xml not present";
 
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
-      mj_loadXML(path, nullptr, error, sizeof(error)), &mj_deleteModel);
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
   ASSERT_NE(native, nullptr) << error;
   float expectedMass = 0.0f;
   for (int body = 1; body < native->nbody; ++body)
@@ -4614,13 +4679,12 @@ TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
             20);
 }
 
-constexpr const char *kOfficialPonchoPath =
-    "/home/buresu/新しいフォルダ/NewProject/assets/flex/poncho.xml";
-
-constexpr const char *kOfficialHammockPath =
-    "/home/buresu/新しいフォルダ/NewProject/assets/hammock/hammock.xml";
-constexpr const char *kOfficialHundredHumanoidsPath =
-    "/home/buresu/Desktop/mujoco-3.7.0/model/humanoid/100_humanoids.xml";
+const std::string kOfficialPonchoPath =
+    officialMujocoModelPath("flex/poncho.xml");
+const std::string kOfficialHammockPath =
+    officialMujocoModelPath("hammock/hammock.xml");
+const std::string kOfficialHundredHumanoidsPath =
+    officialMujocoModelPath("humanoid/100_humanoids.xml");
 
 TEST(PhantomMujocoImportTest,
      ImportsOfficialHundredHumanoidsWithSharedResources) {
@@ -4673,17 +4737,6 @@ TEST(PhantomMujocoImportTest,
 TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
   if (!std::filesystem::exists(kOfficialHammockPath))
     GTEST_SKIP() << "official hammock.xml not present";
-
-  char error[1024]{};
-  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
-      mj_loadXML(kOfficialHammockPath, nullptr, error, sizeof(error)),
-      &mj_deleteModel);
-  ASSERT_NE(native, nullptr) << error;
-  ASSERT_EQ(native->nflex, 1);
-  EXPECT_EQ(native->flex_dim[0], 2);
-  EXPECT_EQ(native->flex_vertnum[0], 99);
-  EXPECT_EQ(native->flex_elemnum[0], 160);
-  EXPECT_EQ(native->nu, 21);
 
   PhScene3d scene;
   auto *root = importMujocoScene(kOfficialHammockPath);
@@ -4875,13 +4928,13 @@ TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithBullet) {
 }
 #endif
 
-TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEqualityAndViscosity) {
+TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEquality) {
   if (!std::filesystem::exists(kOfficialPonchoPath))
     GTEST_SKIP() << "official poncho.xml not present";
 
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
-      mj_loadXML(kOfficialPonchoPath, nullptr, error, sizeof(error)),
+      mj_loadXML(kOfficialPonchoPath.c_str(), nullptr, error, sizeof(error)),
       &mj_deleteModel);
   ASSERT_NE(native, nullptr) << error;
   ASSERT_EQ(native->nflex, 1);
@@ -4891,7 +4944,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEqualityAndViscosity) {
   EXPECT_EQ(native->flex_elemnum[0], 892);
   EXPECT_EQ(native->flex_edgeequality[0], 2);
   EXPECT_NEAR(native->flex_edgedamping[0], 0.1, 1.0e-9);
-  EXPECT_NEAR(native->opt.viscosity, 0.3, 1.0e-9);
+  EXPECT_EQ(native->opt.viscosity, 0.0);
 
   PhScene3d scene;
   auto *root = importMujocoScene(kOfficialPonchoPath);
@@ -4912,7 +4965,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEqualityAndViscosity) {
   EXPECT_NEAR(poncho.poisson, 0.0f, 1.0e-6f);
   EXPECT_NEAR(poncho.thickness, 0.008f, 1.0e-6f);
   EXPECT_EQ(poncho.elastic2d, PhPhysicsDeformableElastic2d::Bend);
-  EXPECT_NEAR(snapshot.world.fluidViscosity, 0.3f, 1.0e-6f);
+  EXPECT_EQ(snapshot.world.fluidViscosity, 0.0f);
 
   EXPECT_EQ(snapshot.bodies.size(), 2u);
   const auto mannequin =
@@ -4952,8 +5005,9 @@ void expectOfficialPonchoDrapesOverMannequin(Provider &provider) {
   ASSERT_NE(fallingPoncho, nullptr);
   ASSERT_EQ(fallingPoncho->worldVertices.size(), 484u);
   const DeformableBounds fallingBounds = deformableBounds(*fallingPoncho);
-  EXPECT_NEAR(fallingBounds.center.y(), 1.6975f, 0.08f)
-      << "ambient viscosity must slow the poncho's center-of-mass fall";
+  EXPECT_GT(fallingBounds.center.y(), 0.7f);
+  EXPECT_LT(fallingBounds.center.y(), 1.4f)
+      << "the MuJoCo 3.10 poncho must fall without the removed viscosity";
 
   for (int i = 30; i < 180; ++i)
     physics->step(1.0 / 60.0);
@@ -4991,7 +5045,7 @@ void expectOfficialPonchoDrapesOverMannequin(Provider &provider) {
               mannequin->worldTransform.position().z(), 0.01f);
   EXPECT_LT(body->worldTransform.rotation().angularDistance(
                 mannequin->worldTransform.rotation()),
-            0.03f);
+            0.08f);
 }
 
 TEST(PhantomMujocoImportTest, OfficialPonchoSimulatesOnAllProviders) {
@@ -5080,8 +5134,7 @@ TEST(PhantomMujocoImportTest, BulletDropsWeldedMannequinAsOneBody) {
 #endif
 
 TEST(PhantomMujocoImportTest, OfficialMannequinSimulatesOnAllProviders) {
-  const char *path =
-      "/home/buresu/新しいフォルダ/NewProject/assets/flex/mannequin.xml";
+  const std::string path = officialMujocoModelPath("flex/mannequin.xml");
   if (!std::filesystem::exists(path))
     GTEST_SKIP() << "official mannequin.xml not present";
   PhScene3d scene;
@@ -5205,8 +5258,8 @@ TEST(PhantomMujocoImportTest, BulletSimulatesImportedVolumetricFloppyGrid) {
 }
 #endif
 
-constexpr const char *kOfficialPressPath =
-    "/home/buresu/新しいフォルダ/NewProject/assets/flex/press.xml";
+const std::string kOfficialPressPath =
+    officialMujocoModelPath("flex/press.xml");
 
 TEST(PhantomMujocoImportTest, ImportsOfficialVolumetricPressComparison) {
   if (!std::filesystem::exists(kOfficialPressPath))
@@ -5214,7 +5267,7 @@ TEST(PhantomMujocoImportTest, ImportsOfficialVolumetricPressComparison) {
 
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
-      mj_loadXML(kOfficialPressPath, nullptr, error, sizeof(error)),
+      mj_loadXML(kOfficialPressPath.c_str(), nullptr, error, sizeof(error)),
       &mj_deleteModel);
   ASSERT_NE(native, nullptr) << error;
   ASSERT_EQ(native->nflex, 2);

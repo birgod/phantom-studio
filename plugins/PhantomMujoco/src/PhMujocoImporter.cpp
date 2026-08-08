@@ -31,6 +31,7 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -38,14 +39,62 @@
 #include <limits>
 #include <memory>
 #include <mujoco/mujoco.h>
+#include <mutex>
 #include <pugixml.hpp>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace {
+
+std::mutex mujocoXmlLoadMutex;
+std::atomic<mjfLogHandler> previousMujocoLogHandler = nullptr;
+
+bool isParentValueAttachConflict(const mjLogMessage *message) {
+  if (!message || message->level != mjLOG_WARNING || !message->body)
+    return false;
+  const std::string_view subject(message->subject);
+  if (!subject.starts_with("Attach conflict") ||
+      !subject.ends_with("policy is 'warning'"))
+    return false;
+
+  bool foundDetail = false;
+  std::string_view body(message->body);
+  while (!body.empty()) {
+    const size_t end = body.find('\n');
+    const std::string_view line = body.substr(0, end);
+    if (!line.empty()) {
+      foundDetail = true;
+      if (!line.ends_with("keeping parent value"))
+        return false;
+    }
+    if (end == std::string_view::npos)
+      break;
+    body.remove_prefix(end + 1);
+  }
+  return foundDetail;
+}
+
+void importMujocoLogHandler(const mjLogMessage *message) {
+  if (isParentValueAttachConflict(message))
+    return;
+  if (const auto handler =
+          previousMujocoLogHandler.load(std::memory_order_acquire))
+    handler(message);
+}
+
+mjModel *loadMujocoXml(const std::string &path, char *error, int errorSize) {
+  std::lock_guard lock(mujocoXmlLoadMutex);
+  const mjfLogHandler previous = mju_setLogHandler(importMujocoLogHandler);
+  previousMujocoLogHandler.store(previous, std::memory_order_release);
+  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, errorSize);
+  mju_setLogHandler(previous);
+  previousMujocoLogHandler.store(nullptr, std::memory_order_release);
+  return model;
+}
 
 struct AuthoredFlexSettings {
   PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
@@ -984,7 +1033,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     return false;
 
   char error[1024] = {};
-  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  mjModel *model = loadMujocoXml(path, error, sizeof(error));
   if (!model)
     return false;
 
@@ -1125,7 +1174,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   }
 
   char error[1024] = {};
-  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  mjModel *model = loadMujocoXml(path, error, sizeof(error));
   if (!model)
     return nullptr;
   mjData *data = mj_makeData(model);

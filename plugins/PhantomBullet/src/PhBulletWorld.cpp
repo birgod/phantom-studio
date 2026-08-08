@@ -686,9 +686,7 @@ struct PhBulletWorld::Impl {
       std::unique_ptr<btSoftBody> body;
       std::vector<DeformableRecord::VolumeConstraint> volumeConstraints;
       const btScalar minimumVolumeRatio =
-          compactVolumetricBlock                             ? btScalar(0.5)
-          : deformable.dimension == 3 && points.size() < 256 ? btScalar(0.6)
-                                                             : btScalar(0.25);
+          compactVolumetricBlock ? btScalar(0.5) : btScalar(0.6);
       if (deformable.dimension == 1) {
         std::vector<btScalar> masses(points.size(),
                                      positive(deformable.mass, 0.000001f) /
@@ -3751,6 +3749,10 @@ void PhBulletWorld::step(double fixedDt) {
     // without applying the collision impulse twice.
     _impl->resolveBoxDeformableContacts(true, false);
     _impl->resolvePlaneDeformableContacts(timestep);
+    // Plane projection can move an angled capsule back into the deformable.
+    // Restore capsule separation after the plane pass.
+    _impl->resolveCapsuleFaceDeformableContacts(false);
+    _impl->resolveCapsuleDeformableContacts(timestep, false);
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
