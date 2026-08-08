@@ -1,0 +1,457 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhLightComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPostProcessChain.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <cstdio>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The light gizmo is what tells you a light is there and lets you click it.
+// It is drawn in the overlay pass, so it is untouched by tone mapping and its
+// colours arrive exactly as chosen -- which is what makes these measurable.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+class PhLightGizmoRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhLightGizmoRender::_engineReady = false;
+
+// One light at the origin and a camera looking at it. Nothing else, so every
+// lit pixel in the frame belongs to the gizmo.
+struct GizmoSceneFixture {
+  PhScene3d scene;
+  PhLightComponent3d *light = nullptr;
+  PhNode3d *lightNode = nullptr;
+  PhCameraComponent3d *camera = nullptr;
+  PhNode3d *cameraNode = nullptr;
+
+  explicit GizmoSceneFixture(PhLightComponent3d::LightType type =
+                                 PhLightComponent3d::LightType::Point) {
+    lightNode = new PhNode3d("Light");
+    scene.getRootNode()->addChild(lightNode);
+    lightNode->transform().lookAt(PhVector3f(0.0f, -1.0f, 0.0f));
+    auto component = std::make_shared<PhLightComponent3d>();
+    component->setLightType(type);
+    component->setRange(2.0f);
+    component->setSpotAngle(30.0f);
+    light = component.get();
+    lightNode->addComponent(std::move(component));
+
+    cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    auto cameraComponent = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(cameraComponent);
+    cameraNode->transform().setPosition({0.0f, 0.0f, 10.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    cameraComponent->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera = cameraComponent.get();
+    scene.setRuntimeCamera(cameraComponent.get());
+  }
+};
+
+struct GizmoImage {
+  int litPixels = 0;
+  PhColor brightest = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  // Widest horizontal run of lit pixels, as a stand-in for how large the gizmo
+  // draws on screen.
+  int widestSpan = 0;
+
+  int size = 0;
+  std::vector<bool> lit;
+
+  bool at(int x, int y) const {
+    if (x < 0 || y < 0 || x >= size || y >= size)
+      return false;
+    return lit[static_cast<size_t>(y) * size + x];
+  }
+
+  // Any lit pixel within `radius` of (x, y). Lines are rasterized where the
+  // maths says, not where a single sample happens to land.
+  bool near(float x, float y, int radius) const {
+    for (int dy = -radius; dy <= radius; ++dy)
+      for (int dx = -radius; dx <= radius; ++dx)
+        if (at(static_cast<int>(x) + dx, static_cast<int>(y) + dy))
+          return true;
+    return false;
+  }
+
+  // How far the drawing reaches from the middle of the frame.
+  float radiusFromCenter() const {
+    const float center = size * 0.5f;
+    float furthest = 0.0f;
+    for (int y = 0; y < size; ++y)
+      for (int x = 0; x < size; ++x)
+        if (at(x, y)) {
+          const float dx = x - center;
+          const float dy = y - center;
+          furthest = std::max(furthest, std::sqrt(dx * dx + dy * dy));
+        }
+    return furthest;
+  }
+
+  // The topmost lit pixel. In these scenes the cone's rim reaches higher than
+  // anything else, so this is a rim pixel without having to work out where the
+  // rim is.
+  bool topmostLit(int &outX, int &outY) const {
+    for (int y = 0; y < size; ++y)
+      for (int x = 0; x < size; ++x)
+        if (at(x, y)) {
+          outX = x;
+          outY = y;
+          return true;
+        }
+    return false;
+  }
+
+  // How close the lit shape containing (startX, startY) gets to (x, y).
+  // The cone's outline is the only thing joining the rim to the apex, so this
+  // says whether it was drawn without depending on which rim points it chose.
+  float shapeReach(int startX, int startY, float x, float y) const {
+    std::vector<bool> seen(lit.size(), false);
+    std::vector<int> stack{startY * size + startX};
+    seen[stack.front()] = true;
+    float closest = static_cast<float>(size);
+    while (!stack.empty()) {
+      const int index = stack.back();
+      stack.pop_back();
+      const int cx = index % size;
+      const int cy = index / size;
+      const float dx = cx - x;
+      const float dy = cy - y;
+      closest = std::min(closest, std::sqrt(dx * dx + dy * dy));
+      for (int oy = -1; oy <= 1; ++oy)
+        for (int ox = -1; ox <= 1; ++ox) {
+          const int nx = cx + ox;
+          const int ny = cy + oy;
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size)
+            continue;
+          const int n = ny * size + nx;
+          if (lit[n] && !seen[n]) {
+            seen[n] = true;
+            stack.push_back(n);
+          }
+        }
+    }
+    return closest;
+  }
+
+  int litPixelsInBand(float inner, float outer) const {
+    const float center = size * 0.5f;
+    int count = 0;
+    for (int y = 0; y < size; ++y)
+      for (int x = 0; x < size; ++x) {
+        if (!at(x, y))
+          continue;
+        const float dx = x - center;
+        const float dy = y - center;
+        const float r = std::sqrt(dx * dx + dy * dy);
+        if (r >= inner && r <= outer)
+          ++count;
+      }
+    return count;
+  }
+};
+
+// Where a world point lands in the frame, taken from the same matrix the
+// renderer uses rather than worked out by hand.
+PhVector2f project(PhCameraComponent3d &camera, const PhVector3f &world,
+                   int size) {
+  const PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
+  const auto clip =
+      viewProjection * PhVector4f(world.x(), world.y(), world.z(), 1.0f);
+  const float w = clip(3);
+  return PhVector2f((clip(0) / w * 0.5f + 0.5f) * size,
+                    (0.5f - clip(1) / w * 0.5f) * size);
+}
+
+// Renders through renderEditor, which is the path that draws gizmos at all.
+bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
+                 int size = 128) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(size, size);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+
+  auto *camera = scene.getRuntimeCamera();
+  if (!camera)
+    return false;
+  std::vector<PhNode3d *> selection;
+  if (selected)
+    selection.push_back(selected);
+  if (!renderer.renderEditor(scene, *camera, selection))
+    return false;
+
+  const PhImage *image = renderer.image();
+  if (!image)
+    return false;
+
+  out = GizmoImage{};
+  out.size = size;
+  out.lit.assign(static_cast<size_t>(size) * size, false);
+  for (int y = 0; y < image->height(); ++y) {
+    int span = 0;
+    for (int x = 0; x < image->width(); ++x) {
+      const PhColor p = image->getPixel(x, y);
+      const bool lit = p.r + p.g + p.b > 0.08f;
+      if (lit) {
+        ++out.litPixels;
+        ++span;
+        out.lit[static_cast<size_t>(y) * size + x] = true;
+        if (p.r + p.g + p.b >
+            out.brightest.r + out.brightest.g + out.brightest.b)
+          out.brightest = p;
+      } else {
+        span = 0;
+      }
+      out.widestSpan = std::max(out.widestSpan, span);
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+// ── The marker ───────────────────────────────────────────────────────────────
+
+// It is drawn whether or not the light is selected: it is the only thing
+// saying a light is there, and it is what a click has to land on.
+TEST_F(PhLightGizmoRender, MarkerIsDrawnWhenNotSelected) {
+  GizmoSceneFixture fixture;
+
+  GizmoImage image;
+  if (!renderGizmo(fixture.scene, nullptr, image))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  EXPECT_GT(image.litPixels, 0) << "an unselected light drew nothing at all";
+}
+
+// White normally, and the camera gizmo's orange when selected, so a selection
+// reads the same whatever kind of object it is.
+TEST_F(PhLightGizmoRender, SelectionTurnsTheGizmoOrange) {
+  GizmoSceneFixture fixture;
+
+  GizmoImage plain;
+  if (!renderGizmo(fixture.scene, nullptr, plain))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(plain.litPixels, 0);
+  // White: the channels agree.
+  EXPECT_NEAR(plain.brightest.r, plain.brightest.b, 0.1f);
+  EXPECT_NEAR(plain.brightest.g, plain.brightest.b, 0.1f);
+
+  GizmoImage selected;
+  ASSERT_TRUE(renderGizmo(fixture.scene, fixture.lightNode, selected));
+  // Orange: red leads, blue trails.
+  EXPECT_GT(selected.brightest.r, selected.brightest.g);
+  EXPECT_GT(selected.brightest.g, selected.brightest.b);
+}
+
+// Sized in pixels, so moving the camera away must not shrink it. This is the
+// difference between a marker and a piece of world geometry.
+TEST_F(PhLightGizmoRender, MarkerKeepsItsSizeOnScreen) {
+  GizmoSceneFixture fixture;
+
+  GizmoImage near;
+  if (!renderGizmo(fixture.scene, nullptr, near))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(near.litPixels, 0);
+
+  fixture.cameraNode->transform().setPosition({0.0f, 0.0f, 40.0f});
+  fixture.cameraNode->transform().lookAt(PhVector3f::Zero());
+
+  GizmoImage far;
+  ASSERT_TRUE(renderGizmo(fixture.scene, nullptr, far));
+
+  // Four times further away. World-sized geometry would cover a sixteenth of
+  // the pixels; this should be within a rounding of the same.
+  EXPECT_NEAR(static_cast<float>(far.litPixels),
+              static_cast<float>(near.litPixels),
+              static_cast<float>(near.litPixels) * 0.25f);
+}
+
+// ── What the light covers, only while selected ───────────────────────────────
+
+// A point light's range ring, a spot's cone, a directional's arrow: all of them
+// answer a question you ask about the light you are editing, and all of them
+// would bury the viewport if every light drew them at once.
+TEST_F(PhLightGizmoRender, RangeShapesAppearOnlyWhenSelected) {
+  for (auto type : {PhLightComponent3d::LightType::Point,
+                    PhLightComponent3d::LightType::Spot,
+                    PhLightComponent3d::LightType::Directional}) {
+    GizmoSceneFixture fixture(type);
+
+    GizmoImage plain;
+    if (!renderGizmo(fixture.scene, nullptr, plain))
+      GTEST_SKIP() << "offscreen render unavailable";
+
+    GizmoImage selected;
+    ASSERT_TRUE(renderGizmo(fixture.scene, fixture.lightNode, selected));
+
+    EXPECT_GT(selected.litPixels, plain.litPixels)
+        << "selecting drew nothing extra, for light type "
+        << static_cast<int>(type);
+    // The shapes are world-sized and much larger than the marker, so they
+    // widen the drawing well beyond it.
+    EXPECT_GT(selected.widestSpan, plain.widestSpan)
+        << "the range shape is no wider than the marker, for light type "
+        << static_cast<int>(type);
+  }
+}
+
+// A point light's ring is world-sized: its range is a distance in the scene,
+// so doubling it doubles the circle.
+TEST_F(PhLightGizmoRender, PointRangeRingIsWorldSized) {
+  GizmoSceneFixture fixture(PhLightComponent3d::LightType::Point);
+
+  GizmoImage small;
+  if (!renderGizmo(fixture.scene, fixture.lightNode, small))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  fixture.light->setRange(4.0f);
+  GizmoImage large;
+  ASSERT_TRUE(renderGizmo(fixture.scene, fixture.lightNode, large));
+
+  EXPECT_GT(large.widestSpan, small.widestSpan + 5);
+}
+
+// ── The spot cone's outline ──────────────────────────────────────────────────
+
+// Not a test: prints where a gizmo actually lands, for picking the regions the
+// tests below measure. Sampling points worked out by hand has been wrong every
+// time it was tried here. Run with --gtest_also_run_disabled_tests.
+TEST_F(PhLightGizmoRender, DISABLED_DumpSpotGizmo) {
+  GizmoSceneFixture fixture(PhLightComponent3d::LightType::Spot);
+  fixture.light->setRange(4.0f);
+  fixture.light->setSpotAngle(30.0f);
+  fixture.lightNode->transform().lookAt(PhVector3f(1.0f, 0.0f, 0.0f));
+
+  GizmoImage image;
+  ASSERT_TRUE(renderGizmo(fixture.scene, fixture.lightNode, image, 256));
+
+  const PhVector2f apex = project(*fixture.camera, PhVector3f::Zero(), 256);
+  const PhVector2f end =
+      project(*fixture.camera, PhVector3f(4.0f, 0.0f, 0.0f), 256);
+  std::printf("apex (%.1f, %.1f)  cone end (%.1f, %.1f)\n", apex.x(), apex.y(),
+              end.x(), end.y());
+  for (int y = 0; y < image.size; y += 2) {
+    std::string row;
+    for (int x = 0; x < image.size; ++x)
+      row += image.at(x, y) ? '#' : '.';
+    std::printf("%3d %s\n", y, row.c_str());
+  }
+}
+
+// Seen from the side, the two lines that bound the cone run from the apex to
+// the rim, and they are what makes it read as a cone rather than a circle
+// floating in front of a light.
+TEST_F(PhLightGizmoRender, SpotConeOutlineReachesTheRimFromTheSide) {
+  // A range well past where the direction arrow stops, in a frame large enough
+  // that the gap between them is real: the test reads "the rim leads back to
+  // the apex", and the arrow must not be able to answer that by itself.
+  constexpr int kSize = 256;
+  GizmoSceneFixture fixture(PhLightComponent3d::LightType::Spot);
+  fixture.light->setRange(4.0f);
+  fixture.light->setSpotAngle(30.0f);
+  // Across the view, so the whole cone is in profile.
+  fixture.lightNode->transform().lookAt(PhVector3f(1.0f, 0.0f, 0.0f));
+
+  GizmoImage image;
+  if (!renderGizmo(fixture.scene, fixture.lightNode, image, kSize))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // Start from the rim and follow the drawing. Only the outline leads from
+  // there back to the apex.
+  int rimX = 0;
+  int rimY = 0;
+  ASSERT_TRUE(image.topmostLit(rimX, rimY));
+  const PhVector2f apex = project(*fixture.camera, PhVector3f::Zero(), kSize);
+  ASSERT_GT(std::abs(rimY - apex.y()), 30.0f)
+      << "the topmost pixel is the marker, not the rim";
+
+  EXPECT_LT(image.shapeReach(rimX, rimY, apex.x(), apex.y()), 6.0f)
+      << "the rim does not lead back to the apex; the cone has no outline";
+}
+
+// Looking into the cone, the apex falls inside the rim and the cone has no
+// outline: any pair of lines drawn then would cut across the circle instead of
+// bounding it. The band between the marker and the rim has to stay empty.
+TEST_F(PhLightGizmoRender, SpotConeDropsItsOutlineWhenSeenFromWithin) {
+  GizmoSceneFixture fixture(PhLightComponent3d::LightType::Spot);
+  fixture.light->setRange(3.0f);
+  fixture.light->setSpotAngle(45.0f);
+  // Straight back at the viewer, so the rim surrounds the apex on screen.
+  fixture.lightNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+
+  GizmoImage marker;
+  if (!renderGizmo(fixture.scene, nullptr, marker))
+    GTEST_SKIP() << "offscreen render unavailable";
+  // The marker's own reach, measured rather than assumed, so the band below is
+  // known to be clear of it.
+  const float markerRadius = marker.radiusFromCenter();
+
+  const float radius = 3.0f * std::tan(45.0f * 3.14159265f / 180.0f);
+  const PhVector2f apex = project(*fixture.camera, PhVector3f::Zero(), 128);
+  const PhVector2f rim =
+      project(*fixture.camera, PhVector3f(radius, 0.0f, 3.0f), 128);
+  const float rimRadius = (rim - apex).norm();
+  ASSERT_GT(rimRadius, markerRadius + 8.0f)
+      << "the rim is not clear of the marker; the band proves nothing";
+
+  GizmoImage image;
+  ASSERT_TRUE(renderGizmo(fixture.scene, fixture.lightNode, image));
+  EXPECT_EQ(image.litPixelsInBand(markerRadius + 3.0f, rimRadius - 3.0f), 0)
+      << "the cone drew an outline while the viewer was inside it";
+}
+
+// ── Picking ──────────────────────────────────────────────────────────────────
+
+// Clicking the marker selects the light. Without this a light can only be
+// reached from the outliner.
+TEST_F(PhLightGizmoRender, ClickingTheMarkerPicksTheLight) {
+  GizmoSceneFixture fixture;
+
+  // The light sits at the origin, which the camera looks straight at, so it
+  // projects to the middle of the viewport.
+  auto *hit = fixture.scene.pickNode(64.0f, 64.0f, *fixture.camera, 128, 128);
+  EXPECT_EQ(hit, fixture.lightNode);
+
+  // A corner is nowhere near it.
+  auto *miss = fixture.scene.pickNode(4.0f, 4.0f, *fixture.camera, 128, 128);
+  EXPECT_EQ(miss, nullptr);
+}
+
+// The marker is drawn at a fixed pixel size, so it has to be picked at one
+// too: a world-space test would shrink the target exactly where the drawing
+// does not, and a distant light would become unclickable.
+TEST_F(PhLightGizmoRender, MarkerStaysPickableFromFarAway) {
+  GizmoSceneFixture fixture;
+
+  fixture.cameraNode->transform().setPosition({0.0f, 0.0f, 200.0f});
+  fixture.cameraNode->transform().lookAt(PhVector3f::Zero());
+
+  auto *hit = fixture.scene.pickNode(64.0f, 64.0f, *fixture.camera, 128, 128);
+  EXPECT_EQ(hit, fixture.lightNode);
+}

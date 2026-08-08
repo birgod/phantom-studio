@@ -3,6 +3,7 @@
 #include "PhComponent3d.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include <cmath>
 
 // ---------------------------------------------------------------------------
 // Generic editor gizmo driver.
@@ -61,6 +62,16 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
 
   PhEditorDrawContext base{batch,         viewProjection, camPos,
                            viewportWidth, viewportHeight, false};
+  if (viewCamera) {
+    if (auto *cameraNode = viewCamera->getNode()) {
+      base.cameraRight = cameraNode->transform().right();
+      base.cameraUp = cameraNode->transform().up();
+    }
+    const PhMatrix4f projection = viewCamera->getProjectionMatrix();
+    base.projectionYScale = std::abs(projection(1, 1));
+    base.orthographic = viewCamera->getProjectionType() ==
+                        PhCameraComponent3d::ProjectionType::Orthographic;
+  }
   collectGizmos(root, base, viewCamera, selectedNode, batch);
 
   batch.flush(cb, viewProjection, viewportWidth, viewportHeight);

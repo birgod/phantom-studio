@@ -9,79 +9,189 @@
 
 namespace {
 
-constexpr float LIGHT_GIZMO_WIDTH_PX = 2.0f;
-constexpr float LIGHT_SCALE_FACTOR = 0.10f;
-const PhColor LIGHT_COLOR{1.0f, 0.85f, 0.2f, 1.0f};
-const PhColor SPOT_COLOR{1.0f, 0.55f, 0.1f, 1.0f};
+// White, and the same orange the camera gizmo uses when selected, so a
+// selection reads the same whatever kind of object it is.
+const PhColor LIGHT_COLOR{1.0f, 1.0f, 1.0f, 1.0f};
+const PhColor LIGHT_SELECTED_COLOR{1.0f, 0.6f, 0.1f, 1.0f};
+
+constexpr float GIZMO_WIDTH_PX = 2.0f;
+
+// The marker every light shows: a ring facing the viewer with short rays
+// leaving it, sized in pixels so it stays legible at any distance. This is the
+// part that is always drawn and the part a click can land on.
+constexpr float MARKER_RADIUS_PX = 9.0f;
+constexpr float RAY_INNER_PX = 13.0f;
+constexpr float RAY_OUTER_PX = 20.0f;
+constexpr int MARKER_RAY_COUNT = 8;
+constexpr int MARKER_CIRCLE_SEGMENTS = 32;
+// A world size to fall back on when the projection is unknown, so the marker is
+// still drawn rather than collapsing to a point.
+constexpr float MARKER_FALLBACK_WORLD = 0.15f;
+
+constexpr int RANGE_CIRCLE_SEGMENTS = 48;
+// How far a directional light's arrow reaches, in world units.
+constexpr float DIRECTION_LENGTH = 1.2f;
+constexpr float DIRECTION_HEAD = 0.14f;
 
 PhVector3f worldPos(const PhMatrix4f &m) { return {m(0, 3), m(1, 3), m(2, 3)}; }
 PhVector3f worldAxis(const PhMatrix4f &m, int col) {
   return PhVector3f(m(0, col), m(1, col), m(2, col)).normalized();
 }
 
-void buildDirectionalGizmo(const PhMatrix4f &world, float scale,
-                           PhGpuPrimitiveBatch &batch) {
-  PhVector3f origin = worldPos(world);
-  PhVector3f fwd = worldAxis(world, 2);
-  PhVector3f right = worldAxis(world, 0);
-  PhVector3f up = worldAxis(world, 1);
-
-  float arrowLen = scale;
-  float spread = scale * 0.35f;
-
-  // 5 parallel arrows: center + 4 at spread corners
-  const PhVector3f offsets[5] = {
-      {0, 0, 0},
-      right * spread + up * spread,
-      right * spread - up * spread,
-      -right * spread + up * spread,
-      -right * spread - up * spread,
-  };
-  for (const auto &off : offsets)
-    batch.addLine(origin + off, origin + off + fwd * arrowLen,
-                  LIGHT_GIZMO_WIDTH_PX, LIGHT_COLOR);
-
-  // Small cross at center arrowhead
-  PhVector3f tip = origin + fwd * arrowLen;
-  float cs = scale * 0.125f;
-  batch.addLine(tip - right * cs, tip + right * cs, LIGHT_GIZMO_WIDTH_PX,
-                LIGHT_COLOR);
-  batch.addLine(tip - up * cs, tip + up * cs, LIGHT_GIZMO_WIDTH_PX,
-                LIGHT_COLOR);
+// The marker's world radius for one screen pixel, or a fixed size when the
+// projection is not known.
+float markerScale(const PhEditorDrawContext &context,
+                  const PhVector3f &origin) {
+  const float perPixel = context.worldPerPixel(origin);
+  return perPixel > 0.0f ? perPixel : MARKER_FALLBACK_WORLD / MARKER_RADIUS_PX;
 }
 
-void buildPointGizmo(const PhMatrix4f &world, float range,
-                     PhGpuPrimitiveBatch &batch) {
-  PhVector3f center = worldPos(world);
-  PhVector3f ax0 = worldAxis(world, 0);
-  PhVector3f ax1 = worldAxis(world, 1);
-  PhVector3f ax2 = worldAxis(world, 2);
+// Ring plus rays, in the plane facing the camera.
+void buildMarker(const PhVector3f &origin, const PhVector3f &right,
+                 const PhVector3f &up, float scale, const PhColor &color,
+                 PhGpuPrimitiveBatch &batch) {
+  batch.addCircle(origin, right, up, MARKER_RADIUS_PX * scale, GIZMO_WIDTH_PX,
+                  color, MARKER_CIRCLE_SEGMENTS);
 
-  batch.addCircle(center, ax0, ax1, range, LIGHT_GIZMO_WIDTH_PX, LIGHT_COLOR);
-  batch.addCircle(center, ax0, ax2, range, LIGHT_GIZMO_WIDTH_PX, LIGHT_COLOR);
-  batch.addCircle(center, ax1, ax2, range, LIGHT_GIZMO_WIDTH_PX, LIGHT_COLOR);
-}
-
-void buildSpotGizmo(const PhMatrix4f &world, float range, float spotAngle,
-                    PhGpuPrimitiveBatch &batch) {
-  PhVector3f origin = worldPos(world);
-  PhVector3f fwd = worldAxis(world, 2);
-  PhVector3f right = worldAxis(world, 0);
-  PhVector3f up = worldAxis(world, 1);
-
-  float halfRad = spotAngle * (std::numbers::pi_v<float> / 180.0f);
-  float coneRadius = range * std::tan(halfRad);
-  PhVector3f coneCenter = origin + fwd * range;
-
-  batch.addLine(origin, coneCenter, LIGHT_GIZMO_WIDTH_PX, SPOT_COLOR);
-  for (int i = 0; i < 8; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / 8;
-    PhVector3f rim = coneCenter + right * (std::cos(a) * coneRadius) +
-                     up * (std::sin(a) * coneRadius);
-    batch.addLine(origin, rim, LIGHT_GIZMO_WIDTH_PX, SPOT_COLOR);
+  for (int i = 0; i < MARKER_RAY_COUNT; ++i) {
+    const float angle = i * 2.0f * std::numbers::pi_v<float> / MARKER_RAY_COUNT;
+    const PhVector3f dir = right * std::cos(angle) + up * std::sin(angle);
+    batch.addLine(origin + dir * (RAY_INNER_PX * scale),
+                  origin + dir * (RAY_OUTER_PX * scale), GIZMO_WIDTH_PX, color);
   }
-  batch.addCircle(coneCenter, right, up, coneRadius, LIGHT_GIZMO_WIDTH_PX,
-                  SPOT_COLOR);
+}
+
+// An arrow along the light's forward axis, in world units.
+//
+// Each barb is closed back onto the shaft at its root, square to the axis, so
+// the head reads as a head from any side: seen along the axis the barbs pile up
+// on the shaft and only these cross-pieces are left to say where it ends.
+void buildDirection(const PhVector3f &origin, const PhVector3f &forward,
+                    const PhVector3f &right, const PhVector3f &up, float length,
+                    const PhColor &color, PhGpuPrimitiveBatch &batch) {
+  const PhVector3f tip = origin + forward * length;
+  batch.addLine(origin, tip, GIZMO_WIDTH_PX, color);
+
+  const PhVector3f root = tip - forward * DIRECTION_HEAD;
+  const PhVector3f corner[4] = {
+      root + right * DIRECTION_HEAD, root + up * DIRECTION_HEAD,
+      root - right * DIRECTION_HEAD, root - up * DIRECTION_HEAD};
+  for (const PhVector3f &barb : corner) {
+    batch.addLine(tip, barb, GIZMO_WIDTH_PX, color);
+    batch.addLine(barb, root, GIZMO_WIDTH_PX, color);
+  }
+}
+
+// Projects a world point into viewport pixels. False behind the camera, where
+// the projection means nothing.
+bool projectToScreen(const PhEditorDrawContext &context,
+                     const PhVector3f &world, PhVector2f &out) {
+  const auto clip = context.viewProjection *
+                    PhVector4f(world.x(), world.y(), world.z(), 1.0f);
+  const float w = clip(3);
+  if (w <= 1e-6f)
+    return false;
+  out = PhVector2f((clip(0) / w * 0.5f + 0.5f) * context.viewportWidth,
+                   (0.5f - clip(1) / w * 0.5f) * context.viewportHeight);
+  return true;
+}
+
+// The cone a spot light covers: the circle it ends on, and the two lines that
+// form its outline from where the viewer stands.
+//
+// Only two, not a ring of them: the silhouette is what reads as a cone. A fixed
+// rosette of spokes looks like a fan from the side and clutters the view
+// wherever it is not edge-on, which is why Blender draws it this way.
+void buildSpotCone(const PhVector3f &origin, const PhVector3f &forward,
+                   float range, float halfAngleDegrees,
+                   const PhEditorDrawContext &context, const PhColor &color) {
+  PhGpuPrimitiveBatch &batch = context.batch;
+
+  const float halfAngle = std::clamp(halfAngleDegrees, 0.0f, 89.9f) *
+                          (std::numbers::pi_v<float> / 180.0f);
+  const float radius = range * std::tan(halfAngle);
+  const PhVector3f center = origin + forward * range;
+
+  const PhVector3f across = (std::abs(forward.y()) < 0.99f
+                                 ? forward.cross(PhVector3f(0.0f, 1.0f, 0.0f))
+                                 : forward.cross(PhVector3f(1.0f, 0.0f, 0.0f)))
+                                .normalized();
+  const PhVector3f up = forward.cross(across).normalized();
+
+  batch.addCircle(center, across, up, radius, GIZMO_WIDTH_PX, color,
+                  RANGE_CIRCLE_SEGMENTS);
+
+  // Which rim points the outline touches is a question about where the viewer
+  // stands, so answer it there: project the rim and take the two directions
+  // furthest apart as seen from the apex.
+  PhVector2f apex;
+  if (!projectToScreen(context, origin, apex))
+    return;
+
+  PhVector3f rimWorld[RANGE_CIRCLE_SEGMENTS];
+  PhVector2f rimScreen[RANGE_CIRCLE_SEGMENTS];
+  for (int i = 0; i < RANGE_CIRCLE_SEGMENTS; ++i) {
+    const float angle =
+        i * 2.0f * std::numbers::pi_v<float> / RANGE_CIRCLE_SEGMENTS;
+    rimWorld[i] =
+        center + (across * std::cos(angle) + up * std::sin(angle)) * radius;
+    // Part of the rim behind the camera: there is no honest outline to draw.
+    if (!projectToScreen(context, rimWorld[i], rimScreen[i]))
+      return;
+  }
+
+  // Looking into the cone, the apex falls inside the rim and the cone has no
+  // outline at all -- lines drawn then would cut across the circle rather than
+  // bound it. The rim is convex and in order, so the apex is inside exactly
+  // when every edge turns the same way about it.
+  bool left = false;
+  bool right = false;
+  for (int i = 0; i < RANGE_CIRCLE_SEGMENTS; ++i) {
+    const PhVector2f &a = rimScreen[i];
+    const PhVector2f &b = rimScreen[(i + 1) % RANGE_CIRCLE_SEGMENTS];
+    const float turn = (b.x() - a.x()) * (apex.y() - a.y()) -
+                       (b.y() - a.y()) * (apex.x() - a.x());
+    if (turn > 0.0f)
+      left = true;
+    else if (turn < 0.0f)
+      right = true;
+  }
+  if (!left || !right)
+    return;
+
+  // Outside, the rim spans less than half a turn seen from the apex, so the
+  // extremes about its mean direction are the two the outline touches.
+  PhVector2f mean(0.0f, 0.0f);
+  for (int i = 0; i < RANGE_CIRCLE_SEGMENTS; ++i) {
+    const PhVector2f d = rimScreen[i] - apex;
+    const float length = d.norm();
+    if (length > 1e-6f)
+      mean += d / length;
+  }
+  if (mean.norm() < 1e-6f)
+    return;
+  mean /= mean.norm();
+
+  int minIndex = 0;
+  int maxIndex = 0;
+  float minAngle = 0.0f;
+  float maxAngle = 0.0f;
+  for (int i = 0; i < RANGE_CIRCLE_SEGMENTS; ++i) {
+    const PhVector2f d = rimScreen[i] - apex;
+    const float angle = std::atan2(mean.x() * d.y() - mean.y() * d.x(),
+                                   mean.x() * d.x() + mean.y() * d.y());
+    if (angle < minAngle) {
+      minAngle = angle;
+      minIndex = i;
+    }
+    if (angle > maxAngle) {
+      maxAngle = angle;
+      maxIndex = i;
+    }
+  }
+
+  batch.addLine(origin, rimWorld[minIndex], GIZMO_WIDTH_PX, color);
+  batch.addLine(origin, rimWorld[maxIndex], GIZMO_WIDTH_PX, color);
 }
 
 } // namespace
@@ -221,22 +331,79 @@ bool PhLightComponent3d::getRenderData(PhLightRenderData &out) const {
 void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   if (!getNode())
     return;
-  const PhMatrix4f &world = getNode()->getWorldMatrix();
+
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhVector3f origin = worldPos(world);
+  const PhColor color = context.selected ? LIGHT_SELECTED_COLOR : LIGHT_COLOR;
+
+  // The marker is always there: it is what says a light is here, and what a
+  // click has to land on to select one.
+  const float scale = markerScale(context, origin);
+  buildMarker(origin, context.cameraRight, context.cameraUp, scale, color,
+              context.batch);
+
+  // What the light covers is only drawn for the selected one. A scene with
+  // several lights is unreadable with every cone and range sphere in it at
+  // once, and the shapes answer a question you only ask about the light you
+  // are editing.
+  if (!context.selected)
+    return;
+
+  const PhVector3f forward = worldAxis(world, 2);
+  const PhVector3f right = worldAxis(world, 0);
+  const PhVector3f up = worldAxis(world, 1);
+
   switch (_impl->lightType) {
-  case LightType::Spot:
-    buildSpotGizmo(world, _impl->range, _impl->spotAngle, context.batch);
+  case LightType::Directional:
+    buildDirection(origin, forward, right, up, DIRECTION_LENGTH, color,
+                   context.batch);
     break;
-  case LightType::Directional: {
-    float scale = std::max((context.cameraPosition - worldPos(world)).norm() *
-                               LIGHT_SCALE_FACTOR,
-                           0.1f);
-    buildDirectionalGizmo(world, scale, context.batch);
-    break;
-  }
+
   case LightType::Point:
-    buildPointGizmo(world, _impl->range, context.batch);
+    // One ring facing the viewer rather than three on the world axes: the
+    // radius is the only thing being shown, and a single circle says it
+    // without drawing a cage around the light.
+    context.batch.addCircle(origin, context.cameraRight, context.cameraUp,
+                            _impl->range, GIZMO_WIDTH_PX, color,
+                            RANGE_CIRCLE_SEGMENTS);
+    break;
+
+  case LightType::Spot:
+    buildDirection(origin, forward, right, up,
+                   std::min(DIRECTION_LENGTH, _impl->range), color,
+                   context.batch);
+    buildSpotCone(origin, forward, _impl->range, _impl->spotAngle, context,
+                  color);
     break;
   }
+}
+
+float PhLightComponent3d::pick(const PhPickContext &context) const {
+  if (!getNode())
+    return -1.0f;
+
+  const PhVector3f origin = worldPos(getNode()->getWorldMatrix());
+
+  // The marker is drawn at a fixed pixel size, so it is picked at one too:
+  // project its centre and measure the cursor against it in screen space. A
+  // world-space test would shrink with distance exactly where the marker does
+  // not.
+  const auto clip = context.viewProjection *
+                    PhVector4f(origin.x(), origin.y(), origin.z(), 1.0f);
+  const float w = clip(3);
+  if (w <= 0.0f)
+    return -1.0f;
+
+  const PhVector2f screen((clip(0) / w * 0.5f + 0.5f) * context.viewportWidth,
+                          (0.5f - clip(1) / w * 0.5f) * context.viewportHeight);
+
+  // Out to the far end of the rays, so the whole marker is clickable and not
+  // just its ring.
+  if ((context.cursor - screen).norm() > RAY_OUTER_PX)
+    return -1.0f;
+
+  const float t = (origin - context.rayOrigin).dot(context.rayDirection);
+  return t > 0.0f ? t : -1.0f;
 }
 
 void PhLightComponent3d::onUpdate(double deltaTime) {

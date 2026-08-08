@@ -85,6 +85,29 @@ struct PhEditorDrawContext {
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
   bool selected = false; // is this component's node currently selected
+
+  // The camera's own axes, for gizmos that face the viewer -- a ring that reads
+  // as a ring from anywhere, rather than one lying in some world plane.
+  PhVector3f cameraRight = PhVector3f(1.0f, 0.0f, 0.0f);
+  PhVector3f cameraUp = PhVector3f(0.0f, 1.0f, 0.0f);
+  // The projection's vertical scale and whether it is orthographic, which is
+  // what turns a pixel size into a world size (see worldPerPixel).
+  float projectionYScale = 1.0f;
+  bool orthographic = false;
+
+  // World size of one viewport pixel at `worldPos`. A gizmo that must stay the
+  // same size on screen multiplies its pixel dimensions by this.
+  //
+  // Carried on the context rather than recomputed by each gizmo because it
+  // needs the projection, and renderGizmo is handed no camera.
+  float worldPerPixel(const PhVector3f &worldPos) const {
+    if (viewportHeight <= 0.0f || projectionYScale <= 1e-6f)
+      return 0.0f;
+    // Orthographic has no foreshortening, so distance does not enter into it.
+    const float depth =
+        orthographic ? 1.0f : (worldPos - cameraPosition).norm();
+    return 2.0f * depth / (projectionYScale * viewportHeight);
+  }
 };
 
 // Context for PhComponent3d::pick. Carries both a world-space ray (for solid

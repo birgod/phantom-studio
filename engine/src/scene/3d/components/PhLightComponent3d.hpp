@@ -49,8 +49,13 @@ public:
   // the collector can drop it instead of spending one of the shader's slots.
   bool getRenderData(PhLightRenderData &out) const;
 
-  // Editor visualization of the light shape (arrows / range circles / cone).
+  // Editor visualization. The marker is always drawn; what the light covers
+  // (range, cone, direction) appears only while it is selected.
   void renderGizmo(const PhEditorDrawContext &context) override;
+
+  // Selectable by clicking its marker, which is measured in screen pixels
+  // because that is how it is drawn.
+  float pick(const PhPickContext &context) const override;
 
 protected:
   void onUpdate(double deltaTime) override;
