@@ -79,18 +79,10 @@ public:
   void setOcclusionBias(float bias);
   float getOcclusionBias() const;
 
-  void setOcclusionMapSize(int size);
-  int getOcclusionMapSize() const;
-
-  bool prepareOcclusionResources();
-  PhGpuTexture *getOcclusionColorTarget() const;
-  PhGpuTexture *getOcclusionDepthTarget() const;
-
-  // Occlusion map reuse. The signature covers every input the map is rendered
-  // from, so a match means re-rendering would reproduce the same depth exactly.
-  bool occlusionMapMatches(uint64_t signature) const;
-  void markOcclusionMapRendered(uint64_t signature);
-
+  // The occlusion map lives in the scene's shared shadow atlas, alongside the
+  // lights' shadow maps: a projector asking what it can see and a light asking
+  // what it reaches are the same question of the same geometry. The scene
+  // renders it and fills in which tile it went to.
   bool getRenderData(PhProjectorRenderData &out);
 
   void renderGizmo(const PhEditorDrawContext &context) override;

@@ -8,14 +8,13 @@
 
 namespace {
 
-// 2x2 tiles of 1024, which is enough resolution for a light covering a scene
-// of ordinary size without making the atlas a notable allocation.
-constexpr int AtlasSize = 2048;
-constexpr uint32_t TilesPerSide = 2;
-constexpr int TileSize = AtlasSize / static_cast<int>(TilesPerSide);
-
-static_assert(TilesPerSide * TilesPerSide >= PhShadowAtlas::MaxShadowCasters,
-              "the atlas must have a tile for every caster it admits");
+// Square grids only, so a tile index maps to a rectangle with a divide.
+uint32_t tilesPerSideFor(uint32_t mapCount) {
+  uint32_t side = 1;
+  while (side * side < mapCount)
+    ++side;
+  return side;
+}
 
 } // namespace
 
@@ -23,14 +22,30 @@ struct PhShadowAtlas::Impl {
   std::unique_ptr<PhGpuTexture> depth;
   std::unique_ptr<PhGpuTexture> color;
   std::unique_ptr<PhGpuSampler> sampler;
+  uint32_t tilesPerSide = 0;
   uint32_t allocated = 0;
+
+  int atlasSize() const {
+    return static_cast<int>(tilesPerSide) * PhShadowAtlas::TileSize;
+  }
 };
 
 PhShadowAtlas::PhShadowAtlas() : _impl(std::make_unique<Impl>()) {}
 PhShadowAtlas::~PhShadowAtlas() = default;
 
-bool PhShadowAtlas::ensureCreated() {
-  if (isValid())
+bool PhShadowAtlas::beginFrame(uint32_t mapCount) {
+  _impl->allocated = 0;
+  if (mapCount == 0)
+    return isValid();
+
+  const uint32_t maxSide = tilesPerSideFor(MaxMaps);
+  uint32_t side = tilesPerSideFor(mapCount);
+  if (side > maxSide)
+    side = maxSide;
+
+  // Never shrink: a scene that needed the tiles once usually needs them again,
+  // and rebuilding the texture throws away every map in it.
+  if (isValid() && side <= _impl->tilesPerSide)
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -38,14 +53,16 @@ bool PhShadowAtlas::ensureCreated() {
     return false;
   auto *device = gs->getDevice();
 
+  const uint32_t atlasSize = side * static_cast<uint32_t>(TileSize);
+
   auto depth = device->newTexture();
   depth->setType(PhGpuTextureType::Texture2D);
   depth->setFormat(PhGpuTextureFormat::D32F);
   // Sampled as well as written: the shading pass reads it back to decide what
-  // the light reaches.
+  // the light reaches, or what the projector can see.
   depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
                   PhGpuTextureUsage::Sampler);
-  depth->setSize(AtlasSize, AtlasSize);
+  depth->setSize(atlasSize, atlasSize);
   depth->setMipLevels(1);
   if (!depth->create()) {
     PH_LOG_ERROR("PhShadowAtlas: depth target create failed");
@@ -56,7 +73,7 @@ bool PhShadowAtlas::ensureCreated() {
   color->setType(PhGpuTextureType::Texture2D);
   color->setFormat(PhGpuTextureFormat::R8);
   color->setUsage(PhGpuTextureUsage::ColorTarget);
-  color->setSize(AtlasSize, AtlasSize);
+  color->setSize(atlasSize, atlasSize);
   color->setMipLevels(1);
   if (!color->create()) {
     PH_LOG_ERROR("PhShadowAtlas: colour target create failed");
@@ -80,13 +97,12 @@ bool PhShadowAtlas::ensureCreated() {
   _impl->depth = std::move(depth);
   _impl->color = std::move(color);
   _impl->sampler = std::move(sampler);
+  _impl->tilesPerSide = side;
   return true;
 }
 
-void PhShadowAtlas::resetAllocation() { _impl->allocated = 0; }
-
 bool PhShadowAtlas::allocateTile(uint32_t &tileIndex) {
-  if (_impl->allocated >= MaxShadowCasters)
+  if (_impl->allocated >= tileCapacity())
     return false;
   tileIndex = _impl->allocated++;
   return true;
@@ -94,8 +110,9 @@ bool PhShadowAtlas::allocateTile(uint32_t &tileIndex) {
 
 void PhShadowAtlas::tileViewport(uint32_t tileIndex, int &x, int &y,
                                  int &size) const {
-  x = static_cast<int>(tileIndex % TilesPerSide) * TileSize;
-  y = static_cast<int>(tileIndex / TilesPerSide) * TileSize;
+  const uint32_t side = _impl->tilesPerSide > 0 ? _impl->tilesPerSide : 1;
+  x = static_cast<int>(tileIndex % side) * TileSize;
+  y = static_cast<int>(tileIndex / side) * TileSize;
   size = TileSize;
 }
 
@@ -105,15 +122,26 @@ void PhShadowAtlas::tileUvRect(uint32_t tileIndex, float &u, float &v,
   int y = 0;
   int size = 0;
   tileViewport(tileIndex, x, y, size);
-  u = static_cast<float>(x) / static_cast<float>(AtlasSize);
-  v = static_cast<float>(y) / static_cast<float>(AtlasSize);
-  extent = static_cast<float>(size) / static_cast<float>(AtlasSize);
+  const auto atlas = static_cast<float>(_impl->atlasSize());
+  if (atlas <= 0.0f) {
+    u = 0.0f;
+    v = 0.0f;
+    extent = 1.0f;
+    return;
+  }
+  u = static_cast<float>(x) / atlas;
+  v = static_cast<float>(y) / atlas;
+  extent = static_cast<float>(size) / atlas;
+}
+
+uint32_t PhShadowAtlas::tileCapacity() const {
+  return _impl->tilesPerSide * _impl->tilesPerSide;
 }
 
 PhGpuTexture *PhShadowAtlas::depthTexture() const { return _impl->depth.get(); }
 PhGpuTexture *PhShadowAtlas::colorTexture() const { return _impl->color.get(); }
 PhGpuSampler *PhShadowAtlas::sampler() const { return _impl->sampler.get(); }
-int PhShadowAtlas::size() const { return AtlasSize; }
+int PhShadowAtlas::size() const { return _impl->atlasSize(); }
 
 bool PhShadowAtlas::isValid() const {
   return _impl->depth && _impl->depth->isValid() && _impl->color &&
@@ -124,5 +152,6 @@ void PhShadowAtlas::invalidate() {
   _impl->depth.reset();
   _impl->color.reset();
   _impl->sampler.reset();
+  _impl->tilesPerSide = 0;
   _impl->allocated = 0;
 }

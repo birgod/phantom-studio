@@ -184,11 +184,12 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
-  // Shadow maps and the environment both have to be complete before the scene
-  // pass samples them, and both open passes of their own.
-  scene.renderShadowMaps(*commandBuffer,
-                         selectedNodes ? PhScene3dRenderMode::Editor
-                                       : PhScene3dRenderMode::Runtime);
+  // Depth maps -- the lights' shadows and the projectors' occlusion, one atlas
+  // -- and the environment both have to be complete before the scene pass
+  // samples them, and both open passes of their own.
+  scene.renderDepthMaps(*commandBuffer, selectedNodes
+                                            ? PhScene3dRenderMode::Editor
+                                            : PhScene3dRenderMode::Runtime);
 
   // Convolve the environment before anything reads it, and before any pass is
   // open -- the prefilter needs passes of its own.
@@ -197,10 +198,9 @@ bool PhScene3dRenderer::renderImpl(
                                                : PhScene3dRenderMode::Runtime);
 
   // Render cameras with a target texture before the viewport pass.
+  // Target textures see the same maps: they are a property of the scene and
+  // the viewpoints in it, not of the camera reading them.
   scene.renderTargetTextures(*commandBuffer);
-  scene.renderProjectorDepthMaps(*commandBuffer,
-                                 selectedNodes ? PhScene3dRenderMode::Editor
-                                               : PhScene3dRenderMode::Runtime);
 
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).

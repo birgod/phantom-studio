@@ -191,14 +191,7 @@ struct PhProjectorComponent3d::Impl {
   float angleFadeStart = 0.05f;
   float angleFadeEnd = 0.25f;
   float occlusionBias = 0.001f;
-  int occlusionMapSize = 1024;
-  std::unique_ptr<PhGpuTexture> occlusionColorTarget;
-  std::unique_ptr<PhGpuTexture> occlusionDepthTarget;
-  std::unique_ptr<PhGpuSampler> occlusionDepthSampler;
   bool active = false;
-
-  uint64_t occlusionSignature = 0;
-  bool occlusionRendered = false;
 };
 
 PhProjectorComponent3d::PhProjectorComponent3d()
@@ -398,94 +391,6 @@ float PhProjectorComponent3d::getOcclusionBias() const {
   return _impl->occlusionBias;
 }
 
-void PhProjectorComponent3d::setOcclusionMapSize(int size) {
-  if (_impl->occlusionMapSize == size)
-    return;
-  _impl->occlusionMapSize = size;
-  _impl->occlusionColorTarget.reset();
-  _impl->occlusionDepthTarget.reset();
-  _impl->occlusionDepthSampler.reset();
-  notifyPropertyChanged("occlusionMapSize");
-}
-
-int PhProjectorComponent3d::getOcclusionMapSize() const {
-  return _impl->occlusionMapSize;
-}
-
-bool PhProjectorComponent3d::prepareOcclusionResources() {
-  if (_impl->occlusionMapSize <= 0)
-    return false;
-
-  const uint32_t size = static_cast<uint32_t>(_impl->occlusionMapSize);
-  const bool matches =
-      _impl->occlusionColorTarget && _impl->occlusionColorTarget->isValid() &&
-      _impl->occlusionColorTarget->width() == size &&
-      _impl->occlusionColorTarget->height() == size &&
-      _impl->occlusionDepthTarget && _impl->occlusionDepthTarget->isValid() &&
-      _impl->occlusionDepthTarget->width() == size &&
-      _impl->occlusionDepthTarget->height() == size &&
-      _impl->occlusionDepthSampler && _impl->occlusionDepthSampler->isValid();
-  if (matches)
-    return true;
-
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
-    return false;
-  auto *device = gs->getDevice();
-
-  auto color = device->newTexture();
-  color->setType(PhGpuTextureType::Texture2D);
-  color->setFormat(PhGpuTextureFormat::R8);
-  color->setUsage(PhGpuTextureUsage::ColorTarget);
-  color->setSize(size, size);
-  color->setMipLevels(1);
-  if (!color->create())
-    return false;
-
-  auto depth = device->newTexture();
-  depth->setType(PhGpuTextureType::Texture2D);
-  depth->setFormat(PhGpuTextureFormat::D32F);
-  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
-                  PhGpuTextureUsage::Sampler);
-  depth->setSize(size, size);
-  depth->setMipLevels(1);
-  if (!depth->create())
-    return false;
-
-  auto sampler = device->newSampler();
-  sampler->setMinFilter(PhGpuSamplerFilter::Nearest);
-  sampler->setMagFilter(PhGpuSamplerFilter::Nearest);
-  sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
-  sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
-  sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
-  if (!sampler->create())
-    return false;
-
-  _impl->occlusionColorTarget = std::move(color);
-  _impl->occlusionDepthTarget = std::move(depth);
-  _impl->occlusionDepthSampler = std::move(sampler);
-  // The fresh targets hold no depth yet, so nothing cached may be reused.
-  _impl->occlusionRendered = false;
-  return true;
-}
-
-bool PhProjectorComponent3d::occlusionMapMatches(uint64_t signature) const {
-  return _impl->occlusionRendered && _impl->occlusionSignature == signature;
-}
-
-void PhProjectorComponent3d::markOcclusionMapRendered(uint64_t signature) {
-  _impl->occlusionSignature = signature;
-  _impl->occlusionRendered = true;
-}
-
-PhGpuTexture *PhProjectorComponent3d::getOcclusionColorTarget() const {
-  return _impl->occlusionColorTarget.get();
-}
-
-PhGpuTexture *PhProjectorComponent3d::getOcclusionDepthTarget() const {
-  return _impl->occlusionDepthTarget.get();
-}
-
 bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   auto *texture = _impl->texture.get();
   if (!getNode() || !texture)
@@ -506,10 +411,8 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   out.occlusionBias = _impl->occlusionBias;
   out.texture = texture->getGpuTexture();
   out.sampler = texture->getGpuSampler();
-  out.occlusionDepthTexture = _impl->occlusionDepthTarget.get();
-  out.occlusionDepthSampler = _impl->occlusionDepthSampler.get();
-  if (!out.occlusionDepthTexture || !out.occlusionDepthSampler)
-    return false;
+  // occlusionTile is filled by the scene, which knows where in the shared
+  // atlas this projector's map went.
   return true;
 }
 
@@ -561,7 +464,8 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .begin_enum<PhProjectorComponent3d::ProjectionType>("ProjectorProjectionType")
+      .begin_enum<PhProjectorComponent3d::ProjectionType>(
+          "ProjectorProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
       .value("Orthographic",
              PhProjectorComponent3d::ProjectionType::Orthographic)
@@ -618,9 +522,6 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setOcclusionBias)
       .meta(PhMeta::Step, 0.0001f)
       .meta(PhMeta::Min, 0.0f)
-      .property("occlusionMapSize",
-                &PhProjectorComponent3d::getOcclusionMapSize,
-                &PhProjectorComponent3d::setOcclusionMapSize)
       .meta(PhMeta::Step, 128)
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Max, 4096);

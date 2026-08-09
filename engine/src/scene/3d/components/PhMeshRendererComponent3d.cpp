@@ -48,6 +48,7 @@ struct ProjectorSlot {
   float color[4];
   float params[4];
   float position[4];
+  // x = bias, yzw = this projector's tile in the shared shadow atlas.
   float occlusion[4];
 };
 static_assert(sizeof(ProjectorSlot) == 64, "ProjectorSlot must be 64 bytes");
@@ -112,7 +113,9 @@ bool ensureProjectorPipeline() {
 
   shader->setVertexUniformBufferCount(1);
   // Per projector slot: the projected texture plus its occlusion depth map.
-  shader->setFragmentSamplerCount(MAX_PROJECTORS * 2);
+  // One image per projector, plus the one shadow atlas they all read their
+  // occlusion out of.
+  shader->setFragmentSamplerCount(MAX_PROJECTORS + 1);
   shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return false;
@@ -260,6 +263,9 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     slot.position[2] = projector.position.z();
     slot.position[3] = 1.0f;
     slot.occlusion[0] = projector.occlusionBias;
+    slot.occlusion[1] = projector.occlusionTile.x();
+    slot.occlusion[2] = projector.occlusionTile.y();
+    slot.occlusion[3] = projector.occlusionTile.z();
   }
 
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
@@ -275,10 +281,14 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
         *batch[std::min(i, batch.size() - 1)];
     commandBuffer.bindFragmentSampler(static_cast<uint32_t>(i),
                                       *projector.texture, *projector.sampler);
-    commandBuffer.bindFragmentSampler(static_cast<uint32_t>(MAX_PROJECTORS + i),
-                                      *projector.occlusionDepthTexture,
-                                      *projector.occlusionDepthSampler);
   }
+
+  // One occlusion map for the whole batch: every projector's is a tile of the
+  // scene's shadow atlas, which the lighting carries because the lights read
+  // their shadows out of the same texture.
+  commandBuffer.bindFragmentSampler(MAX_PROJECTORS,
+                                    *materialContext.lighting->shadowAtlas,
+                                    *materialContext.lighting->shadowSampler);
 }
 
 } // namespace
@@ -537,6 +547,12 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     return;
   if (!_impl->receiveProjectors || !context.projectors ||
       context.projectors->empty() || !ensureProjectorPipeline())
+    return;
+  // Every projector reads its occlusion out of the shared atlas, so without one
+  // there is nothing to sample and the pass is skipped rather than binding
+  // whatever happens to be lying around.
+  if (!context.lighting || !context.lighting->shadowAtlas ||
+      !context.lighting->shadowSampler)
     return;
 
   std::vector<const PhProjectorRenderData *> active;

@@ -33,8 +33,10 @@ struct PhProjectorRenderData {
   float occlusionBias = 0.001f;
   PhGpuTexture *texture = nullptr;
   PhGpuSampler *sampler = nullptr;
-  PhGpuTexture *occlusionDepthTexture = nullptr;
-  PhGpuSampler *occlusionDepthSampler = nullptr;
+  // Where this projector's occlusion map sits in the shared shadow atlas:
+  // xy = tile origin in uv, z = extent. The atlas itself travels on
+  // PhFrameLighting, since the lights read the same texture.
+  PhVector3f occlusionTile = PhVector3f(0.0f, 0.0f, 1.0f);
 };
 
 struct PhDepthRender3dContext {

@@ -2,6 +2,7 @@
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -10,6 +11,7 @@
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <gtest/gtest.h>
@@ -134,6 +136,37 @@ bool sampleFloor(PhScene3d &scene, PhColor &shadowed, PhColor &lit) {
   return true;
 }
 
+// Counts how many times the scene rasterized its depth maps. Nothing about the
+// atlas is visible from the CPU, but every map is drawn by walking the same
+// components, so a component that counts its own depth draws counts the passes.
+class DepthPassCounter : public PhComponent3d {
+public:
+  int draws = 0;
+
+  void renderDepth3d(const PhDepthRender3dContext &) override { ++draws; }
+  // Constant: the maps are cached against this, and a counter that changed its
+  // own signature would invalidate them by being watched.
+  uint64_t depthSignature() const override { return 0x9E3779B97F4A7C15ull; }
+};
+
+DepthPassCounter *addDepthCounter(PhScene3d &scene) {
+  auto *node = new PhNode3d("Counter");
+  scene.getRootNode()->addChild(node);
+  auto counter = std::make_shared<DepthPassCounter>();
+  auto *raw = counter.get();
+  node->addComponent(std::move(counter));
+  return raw;
+}
+
+bool renderOnce(PhScene3d &scene) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  return renderer.render(scene);
+}
+
 } // namespace
 
 // A spot light with a blocker in front of it darkens the floor behind it.
@@ -216,6 +249,84 @@ TEST_F(PhShadowRender, ShadowsNeverAddLight) {
 
   EXPECT_LT(shadowed.r, 0.1f);
   EXPECT_LT(lit.r, 0.1f);
+}
+
+// ── One atlas, shared ────────────────────────────────────────────────────────
+
+// A light's shadow map and a projector's occlusion map are the same thing --
+// the scene's depth from a viewpoint -- so they are tiles of one texture. Both
+// have to survive being in it together: tiles must not overlap, and clearing
+// for the first must not wipe the ones already drawn.
+TEST_F(PhShadowRender, AProjectorAndAShadowShareTheAtlas) {
+  ShadowSceneFixture fixture;
+
+  // Aimed at a different part of the floor from a different direction: its map
+  // must be a genuinely different view for a tile collision to show, and its
+  // image is opaque, so it must not land on the floor being measured.
+  auto *node = new PhNode3d("Projector");
+  fixture.scene.getRootNode()->addChild(node);
+  node->transform().setPosition({1.0f, 4.0f, -7.0f});
+  node->transform().lookAt(PhVector3f(0.0f, 0.0f, -7.0f));
+  auto projector = std::make_shared<PhProjectorComponent3d>();
+  projector->setPerspective(60.0f, 0.1f, 100.0f);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(
+      PhImage::createSolid(8, 8, PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
+  texture->prepareGpuResources();
+  projector->setTexture(PhSharedRef<PhTextureResource>(texture));
+  node->addComponent(projector);
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // The shadow still reads, so the projector's map did not land on top of the
+  // light's -- and did not erase it by clearing.
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.5f)
+      << "the shadow is gone now that a projector shares the atlas";
+}
+
+// ── Reuse ────────────────────────────────────────────────────────────────────
+
+// The maps depend on the geometry and on where the light stands, not on the
+// camera looking at the result. Rendering the same still scene again must not
+// rebuild them.
+TEST_F(PhShadowRender, DepthMapsAreReusedWhenNothingMoves) {
+  ShadowSceneFixture fixture;
+  auto *counter = addDepthCounter(fixture.scene);
+
+  // Twice to settle: the first render is what makes the meshes resident, and
+  // uploading one bumps its resource version -- which is part of what the maps
+  // are cached against. From here the scene is genuinely still.
+  if (!renderOnce(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderOnce(fixture.scene));
+
+  const int settled = counter->draws;
+  ASSERT_GT(settled, 0) << "no depth map was rendered at all";
+
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  EXPECT_EQ(counter->draws, settled)
+      << "the depth maps were rebuilt for a scene in which nothing changed";
+}
+
+// And the other direction: the cache must not outlive what it was built from.
+TEST_F(PhShadowRender, MovingGeometryRebuildsTheMaps) {
+  ShadowSceneFixture fixture;
+  auto *counter = addDepthCounter(fixture.scene);
+
+  if (!renderOnce(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  const int settled = counter->draws;
+  ASSERT_GT(settled, 0);
+
+  fixture.blockerNode->transform().setPosition({1.0f, 2.0f, 0.0f});
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  EXPECT_GT(counter->draws, settled)
+      << "the blocker moved and its shadow map was kept anyway";
 }
 
 // Diagnostic: prints the frame as brightness so sample points can be chosen

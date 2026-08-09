@@ -2,7 +2,9 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 544 bytes).
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 1232 bytes).
+
+#include "depthmap.hlsli"
 
 #define PH_MAX_LIGHTS 8
 
@@ -49,19 +51,11 @@ float phShadowFactor(int i, float3 worldPos, float NdotL)
     if (lightShadowTile[i].w < 0.5)
         return 1.0;
 
-    float4 clip = mul(lightShadowViewProjection[i], float4(worldPos, 1.0));
-    if (clip.w <= 0.0)
-        return 1.0;
-
-    float3 ndc = clip.xyz / clip.w;
+    PhDepthMapLookup lookup = phDepthMapProject(
+        lightShadowViewProjection[i], worldPos, lightShadowTile[i].xyz);
     // Outside what the light's map covers, so nothing is known to occlude it.
-    if (ndc.x < -1.0 || ndc.x > 1.0 || ndc.y < -1.0 || ndc.y > 1.0 ||
-        ndc.z < 0.0 || ndc.z > 1.0)
+    if (!lookup.inside)
         return 1.0;
-
-    float2 tileOrigin = lightShadowTile[i].xy;
-    float tileExtent = lightShadowTile[i].z;
-    float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 
     // Slope-scaled: a surface the light grazes spans far more depth across one
     // texel than one it faces, so it needs more room before it shadows itself.
@@ -69,22 +63,17 @@ float phShadowFactor(int i, float3 worldPos, float NdotL)
     // shadow in the scene.
     float bias = lerp(0.004, 0.0004, saturate(NdotL));
 
-    // 3x3 PCF. Taps are clamped inside the tile: the atlas has other lights'
-    // maps next door, and reading one of those would shadow with the wrong
-    // geometry entirely.
+    // 3x3 PCF, every tap kept inside this light's own tile.
     float texel = shadowParams.x;
-    float2 tileMin = tileOrigin + texel;
-    float2 tileMax = tileOrigin + tileExtent - texel;
-
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
-            float2 tap = tileOrigin + uv * tileExtent + float2(x, y) * texel;
-            tap = clamp(tap, tileMin, tileMax);
+            float2 tap = phDepthMapClamp(lookup.uv + float2(x, y) * texel,
+                                         lightShadowTile[i].xyz, texel);
             float mapped = shadowAtlasMap.SampleLevel(shadowAtlasSmp, tap, 0).r;
-            lit += (ndc.z - bias) <= mapped ? 1.0 : 0.0;
+            lit += (lookup.depth - bias) <= mapped ? 1.0 : 0.0;
         }
     }
     return lit / 9.0;

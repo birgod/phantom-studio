@@ -705,12 +705,10 @@ TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
   projector.setAngleFadeStart(0.2f);
   projector.setAngleFadeEnd(0.6f);
   projector.setOcclusionBias(0.005f);
-  projector.setOcclusionMapSize(512);
 
   EXPECT_FLOAT_EQ(projector.getAngleFadeStart(), 0.2f);
   EXPECT_FLOAT_EQ(projector.getAngleFadeEnd(), 0.6f);
   EXPECT_FLOAT_EQ(projector.getOcclusionBias(), 0.005f);
-  EXPECT_EQ(projector.getOcclusionMapSize(), 512);
 }
 
 TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {

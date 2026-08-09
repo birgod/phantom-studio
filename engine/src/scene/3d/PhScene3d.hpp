@@ -1,10 +1,10 @@
 #pragma once
 
+#include "PhAABB.hpp"
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
-#include "PhAABB.hpp"
 #include "PhEnvironmentMap.hpp"
 #include "PhMatrix.hpp"
 #include "PhPhysicsTypes.hpp"
@@ -80,11 +80,18 @@ public:
   // position of its own to derive one from.
   PhAABB computeWorldBounds() const;
 
-  // Render a depth map for each shadow-casting light into the shadow atlas.
-  // Opens its own render passes, so it must run before the scene pass; the
-  // lighting collected by renderScene then points at what it produced.
-  void renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
-                        PhScene3dRenderMode mode);
+  // Render a depth map into the shadow atlas for everything that needs to know
+  // what it can see from where it stands: each shadow-casting light, and each
+  // projector. Opens its own render passes, so it must run before the scene
+  // pass; the lighting and the projectors collected by renderScene then point
+  // at what it produced.
+  //
+  // Cheap to call repeatedly. The maps depend on the geometry and on the
+  // viewpoints, not on the camera looking at them, so the several views of one
+  // frame -- and consecutive frames in which nothing moved -- reuse the atlas
+  // instead of rebuilding it.
+  void renderDepthMaps(PhGpuCommandBuffer &commandBuffer,
+                       PhScene3dRenderMode mode);
 
   // Resolve the scene's environment and re-convolve its prefiltered lighting if
   // the source changed. Opens its own render passes, so it must run before the
@@ -112,8 +119,6 @@ public:
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).
   void renderTargetTextures(PhGpuCommandBuffer &commandBuffer);
-  void renderProjectorDepthMaps(PhGpuCommandBuffer &commandBuffer,
-                                PhScene3dRenderMode mode);
 
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
@@ -174,8 +179,7 @@ private:
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.
   uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
-  void renderProjectorDepthMapsLocked(PhGpuCommandBuffer &commandBuffer,
-                                      PhScene3dRenderMode mode);
+  struct DepthMapRequest;
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,

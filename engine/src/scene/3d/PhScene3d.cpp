@@ -40,7 +40,7 @@
 #include <unordered_set>
 #include <vector>
 
-// What renderShadowMaps produced for one light, carried to the point where the
+// What renderDepthMaps produced for one light, carried to the point where the
 // frame's lighting is assembled.
 struct ShadowAssignment {
   size_t lightIndex = 0;
@@ -61,6 +61,16 @@ struct PhScene3d::Impl {
   PhSkyboxRenderer skyboxRenderer;
   PhShadowAtlas shadowAtlas;
   std::vector<ShadowAssignment> frameShadows;
+  // Which atlas tile each projector's occlusion map went to this frame.
+  std::unordered_map<const PhProjectorComponent3d *, PhVector3f>
+      frameProjectorTiles;
+  // Everything the maps in the atlas were rendered from: the geometry, every
+  // viewpoint's matrix, and the atlas's own shape. Equal means the atlas still
+  // holds exactly what a re-render would produce, so the pass is skipped --
+  // across the several views of one frame and across frames in which nothing
+  // moved.
+  uint64_t depthMapSignature = 0;
+  bool depthMapsValid = false;
   // The environment resolved for this frame by prepareEnvironment(), valid
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
@@ -181,8 +191,13 @@ componentTypeCatalogForBase(const std::string &baseName) {
   return catalog;
 }
 
-void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
-                       std::vector<PhProjectorRenderData> &out) {
+// `tiles` is where renderDepthMaps put each projector's occlusion map. A
+// projector with no entry got no tile -- the atlas was full -- and is dropped
+// rather than left reading whatever else is in that corner of the texture.
+void collectProjectors(
+    PhNode3d *node, PhScene3dRenderMode mode,
+    const std::unordered_map<const PhProjectorComponent3d *, PhVector3f> &tiles,
+    std::vector<PhProjectorRenderData> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -196,13 +211,19 @@ void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
         projector->hasFlag(PhComponentFlag::EditorOnly))
       continue;
 
+    const auto tile = tiles.find(projector);
+    if (tile == tiles.end())
+      continue;
+
     PhProjectorRenderData data;
-    if (projector->getRenderData(data))
-      out.push_back(data);
+    if (!projector->getRenderData(data))
+      continue;
+    data.occlusionTile = tile->second;
+    out.push_back(data);
   }
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    collectProjectors(node->getChild(i), mode, out);
+    collectProjectors(node->getChild(i), mode, tiles, out);
 }
 
 void collectLightComponents(PhNode3d *node, PhScene3dRenderMode mode,
@@ -281,7 +302,7 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
     out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
 }
 
-// Attach the maps renderShadowMaps rendered to the lights they belong to. The
+// Attach the maps renderDepthMaps rendered to the lights they belong to. The
 // two walk the same list in the same order, so the index is the link.
 void applyShadows(const std::vector<ShadowAssignment> &assignments,
                   PhFrameLighting &lighting) {
@@ -516,65 +537,11 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   renderScene(commandBuffer);
 }
 
-void PhScene3d::renderProjectorDepthMaps(PhGpuCommandBuffer &commandBuffer,
-                                         PhScene3dRenderMode mode) {
-  std::lock_guard<std::mutex> lock(_impl->renderMutex);
-  renderProjectorDepthMapsLocked(commandBuffer, mode);
-}
-
-void PhScene3d::renderProjectorDepthMapsLocked(
-    PhGpuCommandBuffer &commandBuffer, PhScene3dRenderMode mode) {
-  std::vector<PhProjectorComponent3d *> projectors;
-  collectProjectorComponents(getRootNode(), mode, projectors);
-  if (projectors.empty())
-    return;
-
-  const uint64_t geometry = depthGeometrySignature(mode);
-
-  for (auto *projector : projectors) {
-    if (!projector || !projector->prepareOcclusionResources())
-      continue;
-
-    // The map is a function of the projector's view-projection and the geometry
-    // in front of it, and of nothing else: not the viewing camera, not time. So
-    // it is re-rendered only when one of those actually changes. That covers
-    // both every camera and viewport within a step and every step in which
-    // nothing moved.
-    uint64_t signature = geometry;
-    PhHash::combineFloats(signature,
-                          projector->getViewProjectionMatrix().data(), 16);
-    if (projector->occlusionMapMatches(signature))
-      continue;
-
-    auto *color = projector->getOcclusionColorTarget();
-    auto *depth = projector->getOcclusionDepthTarget();
-    if (!color || !color->isValid() || !depth || !depth->isValid())
-      continue;
-
-    PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture = color;
-    colorInfo.clearColor = PhColor::Transparent;
-    colorInfo.clear = true;
-    colorInfo.store = false;
-
-    PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture = depth;
-    depthInfo.clearDepth = 1.0f;
-    depthInfo.clearDepthEnabled = true;
-    depthInfo.storeDepth = true;
-
-    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
-      continue;
-
-    PhDepthRender3dContext ctx{
-        commandBuffer, projector->getViewProjectionMatrix(),
-        mode == PhScene3dRenderMode::Editor ? PhRender3dMode::Editor
-                                            : PhRender3dMode::Runtime};
-    renderDepthNode(getRootNode(), ctx);
-    commandBuffer.endRenderPass();
-    projector->markOcclusionMapRendered(signature);
-  }
-}
+// One viewpoint's depth map: where it looks from and which tile it landed in.
+struct PhScene3d::DepthMapRequest {
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  uint32_t tile = 0;
+};
 
 namespace {
 
@@ -681,42 +648,48 @@ PhAABB PhScene3d::computeWorldBounds() const {
   return bounds;
 }
 
-void PhScene3d::renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
-                                 PhScene3dRenderMode mode) {
+void PhScene3d::renderDepthMaps(PhGpuCommandBuffer &commandBuffer,
+                                PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   _impl->frameShadows.clear();
-  _impl->shadowAtlas.resetAllocation();
+  _impl->frameProjectorTiles.clear();
 
-  std::vector<PhLightComponent3d *> components;
-  collectLightComponents(getRootNode(), mode, components);
+  // Both kinds of viewpoint want the same thing -- a depth map of the scene
+  // from where they stand -- so they are collected together and share the
+  // atlas. A light uses it to decide what it reaches; a projector, what it can
+  // see.
+  std::vector<PhLightComponent3d *> lights;
+  collectLightComponents(getRootNode(), mode, lights);
+  std::vector<PhProjectorComponent3d *> projectors;
+  collectProjectorComponents(getRootNode(), mode, projectors);
 
-  bool anyCaster = false;
-  for (auto *light : components)
-    if (light->getCastShadows()) {
-      anyCaster = true;
-      break;
-    }
-  if (!anyCaster)
-    return;
+  // Assignments are recomputed every call and only the rasterization is
+  // cached, so the tiles a view reads are always this call's, whether or not
+  // anything was drawn into them.
+  std::vector<DepthMapRequest> requests;
+  requests.reserve(lights.size() + projectors.size());
 
   const PhAABB bounds = computeWorldBounds();
-  if (!bounds.isValid())
-    return;
-  if (!_impl->shadowAtlas.ensureCreated())
-    return;
+  const bool canCastShadows = bounds.isValid();
 
-  // Same order and same filtering the lighting collector uses, so tile N here
+  if (!_impl->shadowAtlas.beginFrame(
+          static_cast<uint32_t>(lights.size() + projectors.size()))) {
+    _impl->depthMapsValid = false;
+    return;
+  }
+
+  // Same order and same filtering the lighting collector uses, so light N here
   // is light N there.
   size_t lightIndex = 0;
-  for (auto *component : components) {
+  for (auto *component : lights) {
     if (lightIndex >= PhFrameLighting::MaxLights)
       break;
     PhLightRenderData data;
     if (!component->getRenderData(data))
       continue;
     const size_t index = lightIndex++;
-    if (!component->getCastShadows())
+    if (!component->getCastShadows() || !canCastShadows)
       continue;
 
     PhMatrix4f viewProjection;
@@ -727,24 +700,74 @@ void PhScene3d::renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
     if (!_impl->shadowAtlas.allocateTile(tile))
       break; // out of tiles; the rest light without shadows
 
+    ShadowAssignment assignment;
+    assignment.lightIndex = index;
+    assignment.viewProjection = viewProjection;
+    _impl->shadowAtlas.tileUvRect(tile, assignment.tileU, assignment.tileV,
+                                  assignment.tileExtent);
+    _impl->frameShadows.push_back(assignment);
+    requests.push_back({viewProjection, tile});
+  }
+
+  for (auto *projector : projectors) {
+    uint32_t tile = 0;
+    if (!_impl->shadowAtlas.allocateTile(tile))
+      break; // out of tiles; the rest project without occlusion
+
+    PhVector3f rect;
+    _impl->shadowAtlas.tileUvRect(tile, rect.x(), rect.y(), rect.z());
+    _impl->frameProjectorTiles[projector] = rect;
+    requests.push_back({projector->getViewProjectionMatrix(), tile});
+  }
+
+  if (requests.empty()) {
+    _impl->depthMapsValid = false;
+    return;
+  }
+
+  // A map is a function of the geometry in front of the viewpoint and of the
+  // viewpoint's own matrix, and of nothing else: not the viewing camera, not
+  // time. Hash all of them together with the atlas's shape -- growing it builds
+  // a new texture and loses everything in it.
+  //
+  // One signature for the whole atlas rather than one per tile, because a tile
+  // can only be re-rendered by clearing, and a clear covers the whole
+  // attachment. Partial invalidation is not expressible; all or nothing is.
+  uint64_t signature = depthGeometrySignature(mode);
+  PhHash::combine(signature, _impl->shadowAtlas.tileCapacity());
+  for (const auto &request : requests) {
+    PhHash::combineFloats(signature, request.viewProjection.data(), 16);
+    PhHash::combine(signature, request.tile);
+  }
+
+  if (_impl->depthMapsValid && signature == _impl->depthMapSignature)
+    return;
+
+  const PhRender3dMode depthMode = mode == PhScene3dRenderMode::Editor
+                                       ? PhRender3dMode::Editor
+                                       : PhRender3dMode::Runtime;
+
+  bool first = true;
+  for (const auto &request : requests) {
     int x = 0;
     int y = 0;
     int tileSize = 0;
-    _impl->shadowAtlas.tileViewport(tile, x, y, tileSize);
+    _impl->shadowAtlas.tileViewport(request.tile, x, y, tileSize);
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = _impl->shadowAtlas.colorTexture();
-    colorInfo.clear = tile == 0;
+    colorInfo.clear = first;
     colorInfo.store = false;
 
     PhGpuDepthStencilTargetInfo depthInfo;
     depthInfo.texture = _impl->shadowAtlas.depthTexture();
     depthInfo.clearDepth = 1.0f;
-    // Only the first tile clears: the others would wipe the maps already in
+    // Only the first pass clears: the others would wipe the maps already in
     // the atlas, since a clear covers the whole attachment and not the
     // viewport.
-    depthInfo.clearDepthEnabled = tile == 0;
+    depthInfo.clearDepthEnabled = first;
     depthInfo.storeDepth = true;
+    first = false;
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       continue;
@@ -763,20 +786,14 @@ void PhScene3d::renderShadowMaps(PhGpuCommandBuffer &commandBuffer,
     scissor.h = tileSize;
     commandBuffer.setScissor(scissor);
 
-    PhDepthRender3dContext ctx{commandBuffer, viewProjection,
-                               mode == PhScene3dRenderMode::Editor
-                                   ? PhRender3dMode::Editor
-                                   : PhRender3dMode::Runtime};
+    PhDepthRender3dContext ctx{commandBuffer, request.viewProjection,
+                               depthMode};
     renderDepthNode(getRootNode(), ctx);
     commandBuffer.endRenderPass();
-
-    ShadowAssignment assignment;
-    assignment.lightIndex = index;
-    assignment.viewProjection = viewProjection;
-    _impl->shadowAtlas.tileUvRect(tile, assignment.tileU, assignment.tileV,
-                                  assignment.tileExtent);
-    _impl->frameShadows.push_back(assignment);
   }
+
+  _impl->depthMapSignature = signature;
+  _impl->depthMapsValid = true;
 }
 
 void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
@@ -826,12 +843,15 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhMatrix4f viewInv = camera.getViewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
   std::vector<PhProjectorRenderData> projectors;
-  collectProjectors(getRootNode(), mode, projectors);
+  collectProjectors(getRootNode(), mode, _impl->frameProjectorTiles,
+                    projectors);
   PhFrameLighting lighting;
   collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
                   cameraForwardAxis(camera), lighting);
   applyShadows(_impl->frameShadows, lighting);
-  if (_impl->shadowAtlas.isValid() && !_impl->frameShadows.empty()) {
+  // Bound whenever the atlas holds anything, not only when a light casts: the
+  // projectors read their occlusion out of the same texture.
+  if (_impl->shadowAtlas.isValid() && _impl->depthMapsValid) {
     lighting.shadowAtlas = _impl->shadowAtlas.depthTexture();
     lighting.shadowSampler = _impl->shadowAtlas.sampler();
     lighting.shadowTexelSize =
@@ -976,19 +996,29 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     // to be occluded by the geometry in front of it.
     depthInfo.storeDepth = true;
 
-    renderProjectorDepthMapsLocked(commandBuffer, PhScene3dRenderMode::Runtime);
-
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       continue;
     PhMatrix4f viewProjection = cam->getViewProjectionMatrix();
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
-    collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime, projectors);
+    collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime,
+                      _impl->frameProjectorTiles, projectors);
     PhFrameLighting lighting;
     collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
                     _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
                     lighting);
+    // The same atlas the viewport reads. A camera rendering to a texture is
+    // still looking at this scene, so it is lit and occluded by the same maps.
+    applyShadows(_impl->frameShadows, lighting);
+    if (_impl->shadowAtlas.isValid() && _impl->depthMapsValid) {
+      lighting.shadowAtlas = _impl->shadowAtlas.depthTexture();
+      lighting.shadowSampler = _impl->shadowAtlas.sampler();
+      lighting.shadowTexelSize =
+          _impl->shadowAtlas.size() > 0
+              ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
+              : 0.0f;
+    }
     if (_impl->hasFrameEnvironment)
       lighting.environment = &_impl->frameEnvironment;
 
