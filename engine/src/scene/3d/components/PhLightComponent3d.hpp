@@ -2,11 +2,10 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhComponent3d.hpp"
-#include "PhLighting3d.hpp"
+#include "PhLightSource3d.hpp"
 #include <memory>
 
-class PH_API PhLightComponent3d : public PhComponent3d {
+class PH_API PhLightComponent3d : public PhLightSource3d {
 public:
   enum class LightType { Directional, Point, Spot };
 
@@ -44,10 +43,10 @@ public:
   void setCastShadows(bool castShadows);
   bool getCastShadows() const;
 
-  // Resolve this light against its node's world transform. Returns false when
-  // it cannot light anything (no node, or nothing would reach a surface), so
-  // the collector can drop it instead of spending one of the shader's slots.
-  bool getRenderData(PhLightRenderData &out) const;
+  bool getLightData(PhLightRenderData &out) const override;
+  bool wantsDepthMap() const override;
+  bool getDepthMapMatrix(const PhAABB &sceneBounds,
+                         PhMatrix4f &out) const override;
 
   // Editor visualization. The marker is always drawn; what the light covers
   // (range, cone, direction) appears only while it is selected.

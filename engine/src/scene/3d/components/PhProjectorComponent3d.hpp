@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhComponent3d.hpp"
+#include "PhLightSource3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
@@ -11,9 +11,24 @@
 class PhTextureResource;
 class PhGpuTexture;
 
-class PH_API PhProjectorComponent3d : public PhComponent3d {
+class PH_API PhProjectorComponent3d : public PhLightSource3d {
 public:
   enum class ProjectionType { Perspective, Orthographic };
+
+  // How the projector's image reaches the surfaces it covers.
+  //
+  // `Light` is what the device does: it emits, so its image is added to
+  // whatever else lights the surface, falls off with distance, and two
+  // projectors overlapping are brighter than one. That is the arrangement edge
+  // blending exists for.
+  //
+  // `Decal` pastes the image on instead, at full strength, ignoring the
+  // lighting entirely. Nothing physical works this way, but it is what you want
+  // when the question is "which pixel lands where" rather than "how will this
+  // look in the room".
+  //
+  // The optics are the same either way -- one device, aligned once.
+  enum class ShadingMode { Light, Decal };
 
 private:
   struct Impl;
@@ -79,10 +94,30 @@ public:
   void setOcclusionBias(float bias);
   float getOcclusionBias() const;
 
+  void setShadingMode(ShadingMode mode);
+  ShadingMode getShadingMode() const;
+
   // The occlusion map lives in the scene's shared shadow atlas, alongside the
   // lights' shadow maps: a projector asking what it can see and a light asking
   // what it reaches are the same question of the same geometry. The scene
   // renders it and fills in which tile it went to.
+  //
+  // Both modes need it: light must not pass through a wall, and neither must a
+  // pasted image.
+  bool wantsDepthMap() const override { return true; }
+
+  // Its own frustum: for a projector, what it covers and what it can see are
+  // one matrix, so nothing has to be derived from the scene.
+  bool getDepthMapMatrix(const PhAABB &sceneBounds,
+                         PhMatrix4f &out) const override;
+
+  PhGpuTexture *getCookieTexture() const override;
+
+  // Lights only in Light mode; in Decal mode the projector draws itself in a
+  // pass of its own and contributes nothing to the lighting.
+  bool getLightData(PhLightRenderData &out) const override;
+
+  // The decal pass's view of this projector. False in Light mode.
   bool getRenderData(PhProjectorRenderData &out);
 
   void renderGizmo(const PhEditorDrawContext &context) override;

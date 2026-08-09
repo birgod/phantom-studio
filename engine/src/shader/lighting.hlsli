@@ -2,7 +2,7 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 1232 bytes).
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 1872 bytes).
 
 #include "depthmap.hlsli"
 
@@ -11,6 +11,9 @@
 #define PH_LIGHT_DIRECTIONAL 0
 #define PH_LIGHT_POINT 1
 #define PH_LIGHT_SPOT 2
+// A projector: a rectangular frustum instead of a cone, and the only kind that
+// carries an image. What it covers is a matrix, not a pair of angles.
+#define PH_LIGHT_PROJECTOR 3
 
 cbuffer LightBlock : register(b1, space3)
 {
@@ -28,16 +31,23 @@ cbuffer LightBlock : register(b1, space3)
     // xy=tile origin in uv, z=tile extent, w=1 when the light casts
     float4 lightShadowTile[PH_MAX_LIGHTS];
     float4 shadowParams;                       // x=one atlas texel in uv
+    float4x4 lightFrustum[PH_MAX_LIGHTS];
+    // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound
+    float4 lightCookieTile[PH_MAX_LIGHTS];
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
 // lands on depends on how many maps the including variant declares before it,
 // so the caller names the registers -- the atlas is always last.
-#if !defined(PH_SHADOW_TEX_REG) || !defined(PH_SHADOW_SMP_REG)
-#error "define PH_SHADOW_TEX_REG / PH_SHADOW_SMP_REG before including lighting.hlsli"
+#if !defined(PH_SHADOW_TEX_REG) || !defined(PH_SHADOW_SMP_REG) || \
+    !defined(PH_COOKIE_TEX_REG) || !defined(PH_COOKIE_SMP_REG)
+#error "define PH_SHADOW_/PH_COOKIE_ TEX_REG and SMP_REG before including lighting.hlsli"
 #endif
 Texture2D shadowAtlasMap : register(PH_SHADOW_TEX_REG, space2);
 SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, space2);
+// Every image the frame's sources project, tiled the same way.
+Texture2D cookieAtlasMap : register(PH_COOKIE_TEX_REG, space2);
+SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, space2);
 
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.
@@ -119,7 +129,28 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
         if (attenuation <= 0.0)
             return false;
 
-        if (kind == PH_LIGHT_SPOT)
+        if (kind == PH_LIGHT_PROJECTOR)
+        {
+            // A rectangle, not a cone: the frustum's own matrix says what is
+            // covered, and where in the image each covered point falls.
+            PhDepthMapLookup lookup = phDepthMapProject(
+                lightFrustum[i], worldPos, lightCookieTile[i].xyz);
+            if (!lookup.inside)
+                return false;
+            if (lightCookieTile[i].w > 0.5)
+            {
+                float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp,
+                                                          lookup.uv, 0);
+                // The image is authored for display; the scene is lit in
+                // linear, the same conversion an unlit surface makes.
+                result.radiance = pow(max(image.rgb, 0.0), 2.2) * image.a;
+                result.radiance *= lightColorIntensity[i].rgb *
+                                   lightColorIntensity[i].a * attenuation;
+                result.L = normalize(toLight);
+                return true;
+            }
+        }
+        else if (kind == PH_LIGHT_SPOT)
         {
             float cosAngle = dot(normalize(lightDirectionKind[i].xyz), -result.L);
             float cosOuter = lightSpot[i].x;

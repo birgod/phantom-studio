@@ -43,6 +43,10 @@ addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
   node->transform().lookAt(PhVector3f::Zero());
 
   auto projector = std::make_shared<PhProjectorComponent3d>();
+  // These are the decal path's tests: compositing an image over the surface,
+  // in order, ignoring the lighting. A projector defaults to lighting the
+  // scene instead, which is a different pass entirely.
+  projector->setShadingMode(PhProjectorComponent3d::ShadingMode::Decal);
   projector->setPerspective(60.0f, 0.1f, 100.0f);
   projector->setOpacity(opacity);
   keepAlive = makeSolidTexture(textureColor);

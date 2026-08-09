@@ -289,7 +289,7 @@ void PhLightComponent3d::setCastShadows(bool castShadows) {
 
 bool PhLightComponent3d::getCastShadows() const { return _impl->castShadows; }
 
-bool PhLightComponent3d::getRenderData(PhLightRenderData &out) const {
+bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
   if (!getNode() || _impl->intensity <= 0.0f)
     return false;
 
@@ -406,6 +406,16 @@ float PhLightComponent3d::pick(const PhPickContext &context) const {
   return t > 0.0f ? t : -1.0f;
 }
 
+bool PhLightComponent3d::wantsDepthMap() const { return _impl->castShadows; }
+
+bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
+                                           PhMatrix4f &out) const {
+  PhLightRenderData data;
+  if (!getLightData(data))
+    return false;
+  return phLightViewProjection(data, sceneBounds, out);
+}
+
 void PhLightComponent3d::onUpdate(double deltaTime) {
   // Light update logic (if needed)
 }
@@ -414,7 +424,7 @@ PH_REGISTRATION {
   PhType<PhLightComponent3d>("LightComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Light")
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .begin_enum<PhLightComponent3d::LightType>("LightType")

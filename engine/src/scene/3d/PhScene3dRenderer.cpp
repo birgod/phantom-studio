@@ -187,7 +187,7 @@ bool PhScene3dRenderer::renderImpl(
   // Depth maps -- the lights' shadows and the projectors' occlusion, one atlas
   // -- and the environment both have to be complete before the scene pass
   // samples them, and both open passes of their own.
-  scene.renderDepthMaps(*commandBuffer, selectedNodes
+  scene.prepareLightMaps(*commandBuffer, selectedNodes
                                             ? PhScene3dRenderMode::Editor
                                             : PhScene3dRenderMode::Runtime);
 

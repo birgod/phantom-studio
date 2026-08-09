@@ -80,18 +80,18 @@ public:
   // position of its own to derive one from.
   PhAABB computeWorldBounds() const;
 
-  // Render a depth map into the shadow atlas for everything that needs to know
-  // what it can see from where it stands: each shadow-casting light, and each
-  // projector. Opens its own render passes, so it must run before the scene
-  // pass; the lighting and the projectors collected by renderScene then point
-  // at what it produced.
+  // Everything the frame's lighting needs before anything is shaded: a depth
+  // map for each source that has to know what it can see from where it stands
+  // (a shadow-casting light, any projector), and the current frame of each
+  // image a source projects. Opens its own render passes, so it must run before
+  // the scene pass.
   //
   // Cheap to call repeatedly. The maps depend on the geometry and on the
   // viewpoints, not on the camera looking at them, so the several views of one
   // frame -- and consecutive frames in which nothing moved -- reuse the atlas
   // instead of rebuilding it.
-  void renderDepthMaps(PhGpuCommandBuffer &commandBuffer,
-                       PhScene3dRenderMode mode);
+  void prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
+                        PhScene3dRenderMode mode);
 
   // Resolve the scene's environment and re-convolve its prefiltered lighting if
   // the source changed. Opens its own render passes, so it must run before the
@@ -180,6 +180,7 @@ private:
   // its traversal, so what the maps are cached against is what gets drawn.
   uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
   struct DepthMapRequest;
+  struct CookieBlit;
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,

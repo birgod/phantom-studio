@@ -13,15 +13,19 @@
 
 #if defined(PH_SURFACE_LIT) || defined(PH_SURFACE_PBR)
 #define PH_SURFACE_SHADED 1
-// The shadow atlas is the last sampler each shaded variant declares, so where
-// it lands depends on how many maps come before it. Lit has three, PBR has
-// five plus the environment's two.
+// The shadow atlas and the cookie atlas are the last two samplers each shaded
+// variant declares, so where they land depends on how many maps come before
+// them. Lit has three, PBR has five plus the environment's two.
 #ifdef PH_SURFACE_PBR
 #define PH_SHADOW_TEX_REG t7
 #define PH_SHADOW_SMP_REG s7
+#define PH_COOKIE_TEX_REG t8
+#define PH_COOKIE_SMP_REG s8
 #else
 #define PH_SHADOW_TEX_REG t3
 #define PH_SHADOW_SMP_REG s3
+#define PH_COOKIE_TEX_REG t4
+#define PH_COOKIE_SMP_REG s4
 #endif
 #include "brdf.hlsli"
 #include "environment.hlsli"

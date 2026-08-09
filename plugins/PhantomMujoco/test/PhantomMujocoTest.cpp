@@ -3077,7 +3077,7 @@ TEST(PhantomMujocoImportTest, ImportsSceneLights) {
   EXPECT_TRUE(key->isEnabled());
 
   PhLightRenderData keyData;
-  ASSERT_TRUE(key->getRenderData(keyData));
+  ASSERT_TRUE(key->getLightData(keyData));
   EXPECT_TRUE(keyData.position.isApprox(PhVector3f(0.5f, 0.9f, -0.7f), 1e-5f));
   EXPECT_TRUE(keyData.direction.isApprox(PhVector3f(1.0f, 0.0f, 0.0f), 1e-5f));
 

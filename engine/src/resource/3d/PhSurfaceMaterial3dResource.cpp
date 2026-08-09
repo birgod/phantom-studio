@@ -219,7 +219,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
                          ? std::get<0>(key) == std::string("surface_lit")
                          : usesLighting();
     const uint32_t samplers =
-        substituted ? (lit ? 4u : 1u) : fragmentSamplerCount();
+        substituted ? (lit ? 5u : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(1);
     gpuShader->setFragmentSamplerCount(samplers);
     // 0: per-draw material parameters, 1: per-frame scene lighting.
@@ -393,18 +393,28 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
     }
   }
 
-  // The atlas sits at the last slot the shader in use declares. A substituted
-  // shader declares its own count, not this material's.
-  const uint32_t shadowSlot =
-      (substituted ? (lit ? 4u : 1u) : fragmentSamplerCount()) - 1u;
-  const PhFrameLighting *lighting = ctx.lighting;
-  if (lighting && lighting->shadowAtlas && lighting->shadowSampler) {
-    cb.bindFragmentSampler(shadowSlot, *lighting->shadowAtlas,
-                           *lighting->shadowSampler);
-  } else {
-    // Nothing casts this frame, but the slot is declared and must be filled.
-    // The per-light shadow flag is what keeps it out of the shading.
-    bindTexture(cb, shadowSlot, nullptr);
+  // The two atlases sit at the last slots the shader in use declares, shadow
+  // then cookie. A substituted shader declares its own count, not this
+  // material's. Only the shaded variants declare them at all -- an unlit
+  // surface never asks what reaches it.
+  if (lit) {
+    const uint32_t count = substituted ? 5u : fragmentSamplerCount();
+    const PhFrameLighting *lighting = ctx.lighting;
+    // Both slots are declared and must be filled whether or not the frame has
+    // anything to put in them; the per-light flags are what keep an unwritten
+    // one out of the shading.
+    if (lighting && lighting->shadowAtlas && lighting->shadowSampler) {
+      cb.bindFragmentSampler(count - 2u, *lighting->shadowAtlas,
+                             *lighting->shadowSampler);
+    } else {
+      bindTexture(cb, count - 2u, nullptr);
+    }
+    if (lighting && lighting->cookieAtlas && lighting->cookieSampler) {
+      cb.bindFragmentSampler(count - 1u, *lighting->cookieAtlas,
+                             *lighting->cookieSampler);
+    } else {
+      bindTexture(cb, count - 1u, nullptr);
+    }
   }
 
   PhLightUniformBlock lb{};

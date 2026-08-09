@@ -58,7 +58,8 @@ public:
 protected:
   const char *fragmentShaderName() const override { return "surface_lit"; }
   // Three material maps, then the shadow atlas last.
-  uint32_t fragmentSamplerCount() const override { return 4; }
+  // 3 material maps, the shadow atlas and the cookie atlas.
+  uint32_t fragmentSamplerCount() const override { return 5; }
   bool usesLighting() const override { return true; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;

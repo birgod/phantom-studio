@@ -4,6 +4,7 @@
 #include "PhColliderComponent3d.hpp"
 #include "PhCollisionShapeResource.hpp"
 #include "PhComponent3d.hpp"
+#include "PhCookieAtlas.hpp"
 #include "PhDeformableComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEnvironmentComponent3d.hpp"
@@ -15,6 +16,7 @@
 #include "PhJointComponent3d.hpp"
 #include "PhJointCouplingComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
+#include "PhLightSource3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
@@ -40,7 +42,7 @@
 #include <unordered_set>
 #include <vector>
 
-// What renderDepthMaps produced for one light, carried to the point where the
+// What prepareLightMaps produced for one light, carried to the point where the
 // frame's lighting is assembled.
 struct ShadowAssignment {
   size_t lightIndex = 0;
@@ -48,6 +50,12 @@ struct ShadowAssignment {
   float tileU = 0.0f;
   float tileV = 0.0f;
   float tileExtent = 1.0f;
+};
+
+// Where a source's projected image went in the cookie atlas.
+struct CookieAssignment {
+  size_t lightIndex = 0;
+  PhVector3f tile = PhVector3f(0.0f, 0.0f, 1.0f);
 };
 
 struct PhScene3d::Impl {
@@ -60,7 +68,9 @@ struct PhScene3d::Impl {
   PhEditorOverlayRenderer overlayRenderer;
   PhSkyboxRenderer skyboxRenderer;
   PhShadowAtlas shadowAtlas;
+  PhCookieAtlas cookieAtlas;
   std::vector<ShadowAssignment> frameShadows;
+  std::vector<CookieAssignment> frameCookies;
   // Which atlas tile each projector's occlusion map went to this frame.
   std::unordered_map<const PhProjectorComponent3d *, PhVector3f>
       frameProjectorTiles;
@@ -191,7 +201,7 @@ componentTypeCatalogForBase(const std::string &baseName) {
   return catalog;
 }
 
-// `tiles` is where renderDepthMaps put each projector's occlusion map. A
+// `tiles` is where prepareLightMaps put each projector's occlusion map. A
 // projector with no entry got no tile -- the atlas was full -- and is dropped
 // rather than left reading whatever else is in that corner of the texture.
 void collectProjectors(
@@ -226,15 +236,18 @@ void collectProjectors(
     collectProjectors(node->getChild(i), mode, tiles, out);
 }
 
-void collectLightComponents(PhNode3d *node, PhScene3dRenderMode mode,
-                            std::vector<PhLightComponent3d *> &out) {
+// Every source that lights the scene, lamps and projectors alike, in document
+// order. One list, so the index a source has here is the index its light has in
+// the frame's lighting and the tile it was given in the atlas.
+void collectLightSources(PhNode3d *node, PhScene3dRenderMode mode,
+                         std::vector<PhLightSource3d *> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
-  for (auto *light : node->getComponents<PhLightComponent3d>()) {
+  for (auto *light : node->getComponents<PhLightSource3d>()) {
     if (!light || !light->isEnabled())
       continue;
     if (mode == PhScene3dRenderMode::Runtime &&
@@ -244,7 +257,7 @@ void collectLightComponents(PhNode3d *node, PhScene3dRenderMode mode,
   }
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    collectLightComponents(node->getChild(i), mode, out);
+    collectLightSources(node->getChild(i), mode, out);
 }
 
 // A scene with no light at all would render black, which is never what the
@@ -288,13 +301,13 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
   out.ambient = ambient;
   out.lights.clear();
 
-  std::vector<PhLightComponent3d *> components;
-  collectLightComponents(root, mode, components);
-  for (auto *light : components) {
+  std::vector<PhLightSource3d *> sources;
+  collectLightSources(root, mode, sources);
+  for (auto *source : sources) {
     if (out.lights.size() >= PhFrameLighting::MaxLights)
       break;
     PhLightRenderData data;
-    if (light->getRenderData(data))
+    if (source->getLightData(data))
       out.lights.push_back(data);
   }
 
@@ -302,11 +315,13 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
     out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
 }
 
-// Attach the maps renderDepthMaps rendered to the lights they belong to. The
-// two walk the same list in the same order, so the index is the link.
-void applyShadows(const std::vector<ShadowAssignment> &assignments,
-                  PhFrameLighting &lighting) {
-  for (const auto &assignment : assignments) {
+// Attach the maps prepareLightMaps rendered to the sources they belong to. Both
+// walk the one list of light sources in the same order, so the index is the
+// link -- a source's place among the frame's lights is what identifies it.
+void applyLightMaps(const std::vector<ShadowAssignment> &shadows,
+                    const std::vector<CookieAssignment> &cookies,
+                    PhFrameLighting &lighting) {
+  for (const auto &assignment : shadows) {
     if (assignment.lightIndex >= lighting.lights.size())
       continue;
     PhLightRenderData &light = lighting.lights[assignment.lightIndex];
@@ -314,6 +329,13 @@ void applyShadows(const std::vector<ShadowAssignment> &assignments,
     light.shadowViewProjection = assignment.viewProjection;
     light.shadowTile =
         PhVector3f(assignment.tileU, assignment.tileV, assignment.tileExtent);
+  }
+  for (const auto &assignment : cookies) {
+    if (assignment.lightIndex >= lighting.lights.size())
+      continue;
+    PhLightRenderData &light = lighting.lights[assignment.lightIndex];
+    light.hasCookie = true;
+    light.cookieTile = assignment.tile;
   }
 }
 
@@ -398,9 +420,15 @@ const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
 }
 
 std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
+  std::vector<PhLightSource3d *> sources;
+  collectLightSources(_impl->rootNode.get(), PhScene3dRenderMode::Runtime,
+                      sources);
+  // Lamps only: this is the scene's light list, and a projector is reported by
+  // whatever asks about projectors.
   std::vector<PhLightComponent3d *> lights;
-  collectLightComponents(_impl->rootNode.get(), PhScene3dRenderMode::Runtime,
-                         lights);
+  for (auto *source : sources)
+    if (auto *light = dynamic_cast<PhLightComponent3d *>(source))
+      lights.push_back(light);
   return lights;
 }
 
@@ -543,6 +571,12 @@ struct PhScene3d::DepthMapRequest {
   uint32_t tile = 0;
 };
 
+// One source's image, and the cookie-atlas tile it is copied into.
+struct PhScene3d::CookieBlit {
+  PhGpuTexture *source = nullptr;
+  uint32_t tile = 0;
+};
+
 namespace {
 
 void expandBounds(const PhNode3d *node, PhAABB &out) {
@@ -578,69 +612,7 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
 
 } // namespace
 
-namespace {
-
-// Where a light looks from, and how far, expressed as world -> clip.
-//
-// A spot has a position and a cone, so it projects like a camera. A directional
-// light has neither: it is a direction and nothing else, so its projection is
-// fitted around whatever the scene contains -- there is no other quantity in
-// the problem to derive one from.
-bool lightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
-                         PhMatrix4f &out) {
-  if (!bounds.isValid())
-    return false;
-
-  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
-  const float radius = (bounds.max - bounds.min).norm() * 0.5f;
-  if (radius <= 0.0f)
-    return false;
-
-  const PhVector3f forward = light.direction.normalized();
-  // Any up that is not the direction itself; the choice only rolls the map.
-  const PhVector3f up = std::abs(forward.y()) > 0.99f
-                            ? PhVector3f(0.0f, 0.0f, 1.0f)
-                            : PhVector3f(0.0f, 1.0f, 0.0f);
-
-  // The light's world matrix, from which the engine's own view convention
-  // follows. Building it the same way a camera node does is what keeps the
-  // shadow lookup and the shading agreeing about which way the light faces.
-  auto viewFrom = [&](const PhVector3f &eye) {
-    PhTransformf transform;
-    transform.setPosition(eye);
-    transform.setRotation(PhQuaternionf::lookAt(forward, up));
-    return PhProjection3d::getGpuViewMatrix(transform.toMatrix());
-  };
-
-  PhProjection3d projection;
-
-  if (light.kind == PhLightKind::Directional) {
-    // Stand off far enough to see the whole scene, and cover twice the radius
-    // in each direction so nothing behind the centre is clipped away.
-    projection.setOrthographic(-radius, radius, -radius, radius, 0.01f,
-                               radius * 4.0f);
-    out = projection.getMatrix() * viewFrom(center - forward * (radius * 2.0f));
-    return true;
-  }
-
-  if (light.kind == PhLightKind::Spot) {
-    const float farPlane = std::max(light.range, 0.01f);
-    // The cone's full angle, widened a little so the map still covers the rim
-    // the falloff lights.
-    const float halfAngle = std::acos(std::clamp(light.cosOuter, -1.0f, 1.0f));
-    const float fovDegrees = std::min(
-        179.0f, 2.0f * halfAngle * (180.0f / std::numbers::pi_v<float>)*1.1f);
-    projection.setPerspective(fovDegrees, 1.0f, farPlane * 0.005f, farPlane);
-    out = projection.getMatrix() * viewFrom(light.position);
-    return true;
-  }
-
-  // A point light needs a map in every direction, which is a cube target the
-  // GPU layer does not offer yet.
-  return false;
-}
-
-} // namespace
+namespace {} // namespace
 
 PhAABB PhScene3d::computeWorldBounds() const {
   PhAABB bounds;
@@ -648,76 +620,103 @@ PhAABB PhScene3d::computeWorldBounds() const {
   return bounds;
 }
 
-void PhScene3d::renderDepthMaps(PhGpuCommandBuffer &commandBuffer,
-                                PhScene3dRenderMode mode) {
+void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
+                                 PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   _impl->frameShadows.clear();
+  _impl->frameCookies.clear();
   _impl->frameProjectorTiles.clear();
 
-  // Both kinds of viewpoint want the same thing -- a depth map of the scene
-  // from where they stand -- so they are collected together and share the
-  // atlas. A light uses it to decide what it reaches; a projector, what it can
-  // see.
-  std::vector<PhLightComponent3d *> lights;
-  collectLightComponents(getRootNode(), mode, lights);
-  std::vector<PhProjectorComponent3d *> projectors;
-  collectProjectorComponents(getRootNode(), mode, projectors);
+  // One traversal for every source that lights the scene. A lamp and a
+  // projector want the same two things -- a depth map of the scene from where
+  // they stand, and somewhere to put the image they project -- so they are
+  // collected together and served together.
+  std::vector<PhLightSource3d *> sources;
+  collectLightSources(getRootNode(), mode, sources);
+
+  std::vector<DepthMapRequest> requests;
+  std::vector<CookieBlit> blits;
+  requests.reserve(sources.size());
+
+  const PhAABB bounds = computeWorldBounds();
+
+  if (!_impl->shadowAtlas.beginFrame(static_cast<uint32_t>(sources.size()))) {
+    _impl->depthMapsValid = false;
+    return;
+  }
+  // Sized before anything is allocated, so a source's tile is stable for the
+  // whole frame. Always created, even with no cookies at all: the surface
+  // shaders declare the sampler unconditionally.
+  size_t cookieCount = 0;
+  for (auto *source : sources)
+    if (source->getCookieTexture())
+      ++cookieCount;
+  const bool cookiesReady =
+      _impl->cookieAtlas.beginFrame(static_cast<uint32_t>(cookieCount));
 
   // Assignments are recomputed every call and only the rasterization is
   // cached, so the tiles a view reads are always this call's, whether or not
   // anything was drawn into them.
-  std::vector<DepthMapRequest> requests;
-  requests.reserve(lights.size() + projectors.size());
-
-  const PhAABB bounds = computeWorldBounds();
-  const bool canCastShadows = bounds.isValid();
-
-  if (!_impl->shadowAtlas.beginFrame(
-          static_cast<uint32_t>(lights.size() + projectors.size()))) {
-    _impl->depthMapsValid = false;
-    return;
-  }
-
-  // Same order and same filtering the lighting collector uses, so light N here
-  // is light N there.
   size_t lightIndex = 0;
-  for (auto *component : lights) {
-    if (lightIndex >= PhFrameLighting::MaxLights)
-      break;
+  for (auto *source : sources) {
     PhLightRenderData data;
-    if (!component->getRenderData(data))
-      continue;
-    const size_t index = lightIndex++;
-    if (!component->getCastShadows() || !canCastShadows)
-      continue;
+    const bool lights =
+        lightIndex < PhFrameLighting::MaxLights && source->getLightData(data);
+    const size_t index = lights ? lightIndex++ : 0;
 
-    PhMatrix4f viewProjection;
-    if (!lightViewProjection(data, bounds, viewProjection))
+    if (source->wantsDepthMap()) {
+      PhMatrix4f viewProjection;
+      uint32_t tile = 0;
+      if (source->getDepthMapMatrix(bounds, viewProjection) &&
+          _impl->shadowAtlas.allocateTile(tile)) {
+        if (lights) {
+          ShadowAssignment assignment;
+          assignment.lightIndex = index;
+          assignment.viewProjection = viewProjection;
+          _impl->shadowAtlas.tileUvRect(
+              tile, assignment.tileU, assignment.tileV, assignment.tileExtent);
+          _impl->frameShadows.push_back(assignment);
+        } else if (auto *projector =
+                       dynamic_cast<PhProjectorComponent3d *>(source)) {
+          // A projector shading as a decal draws in a pass of its own and so
+          // reads its tile from there rather than from the frame's lighting.
+          PhVector3f rect;
+          _impl->shadowAtlas.tileUvRect(tile, rect.x(), rect.y(), rect.z());
+          _impl->frameProjectorTiles[projector] = rect;
+        }
+        requests.push_back({viewProjection, tile});
+      }
+    }
+
+    if (!lights || !cookiesReady)
       continue;
-
-    uint32_t tile = 0;
-    if (!_impl->shadowAtlas.allocateTile(tile))
-      break; // out of tiles; the rest light without shadows
-
-    ShadowAssignment assignment;
-    assignment.lightIndex = index;
-    assignment.viewProjection = viewProjection;
-    _impl->shadowAtlas.tileUvRect(tile, assignment.tileU, assignment.tileV,
-                                  assignment.tileExtent);
-    _impl->frameShadows.push_back(assignment);
-    requests.push_back({viewProjection, tile});
+    auto *cookie = source->getCookieTexture();
+    uint32_t cookieTile = 0;
+    if (cookie && _impl->cookieAtlas.allocateTile(cookieTile)) {
+      CookieAssignment assignment;
+      assignment.lightIndex = index;
+      _impl->cookieAtlas.tileUvRect(cookieTile, assignment.tile.x(),
+                                    assignment.tile.y(), assignment.tile.z());
+      _impl->frameCookies.push_back(assignment);
+      blits.push_back({cookie, cookieTile});
+    }
   }
 
-  for (auto *projector : projectors) {
-    uint32_t tile = 0;
-    if (!_impl->shadowAtlas.allocateTile(tile))
-      break; // out of tiles; the rest project without occlusion
-
-    PhVector3f rect;
-    _impl->shadowAtlas.tileUvRect(tile, rect.x(), rect.y(), rect.z());
-    _impl->frameProjectorTiles[projector] = rect;
-    requests.push_back({projector->getViewProjectionMatrix(), tile});
+  // The images go in every frame: a projector can be showing a video or a live
+  // camera, and there is no cheap way to ask a texture whether its pixels
+  // changed. A blit of a handful of tiles is not worth a cache that could be
+  // wrong.
+  bool firstBlit = true;
+  for (const auto &blit : blits) {
+    int x = 0;
+    int y = 0;
+    int tileSize = 0;
+    _impl->cookieAtlas.tileViewport(blit.tile, x, y, tileSize);
+    commandBuffer.blitTexture(*blit.source, *_impl->cookieAtlas.texture(), x, y,
+                              tileSize, tileSize, PhColor::Transparent, 0, 0, 0,
+                              0, firstBlit);
+    firstBlit = false;
   }
 
   if (requests.empty()) {
@@ -848,7 +847,7 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhFrameLighting lighting;
   collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
                   cameraForwardAxis(camera), lighting);
-  applyShadows(_impl->frameShadows, lighting);
+  applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
   // Bound whenever the atlas holds anything, not only when a light casts: the
   // projectors read their occlusion out of the same texture.
   if (_impl->shadowAtlas.isValid() && _impl->depthMapsValid) {
@@ -858,6 +857,10 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
         _impl->shadowAtlas.size() > 0
             ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
             : 0.0f;
+  }
+  if (_impl->cookieAtlas.isValid()) {
+    lighting.cookieAtlas = _impl->cookieAtlas.texture();
+    lighting.cookieSampler = _impl->cookieAtlas.sampler();
   }
   if (_impl->hasFrameEnvironment)
     lighting.environment = &_impl->frameEnvironment;
@@ -1010,7 +1013,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
                     lighting);
     // The same atlas the viewport reads. A camera rendering to a texture is
     // still looking at this scene, so it is lit and occluded by the same maps.
-    applyShadows(_impl->frameShadows, lighting);
+    applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
     if (_impl->shadowAtlas.isValid() && _impl->depthMapsValid) {
       lighting.shadowAtlas = _impl->shadowAtlas.depthTexture();
       lighting.shadowSampler = _impl->shadowAtlas.sampler();
@@ -1018,6 +1021,10 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
           _impl->shadowAtlas.size() > 0
               ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
               : 0.0f;
+    }
+    if (_impl->cookieAtlas.isValid()) {
+      lighting.cookieAtlas = _impl->cookieAtlas.texture();
+      lighting.cookieSampler = _impl->cookieAtlas.sampler();
     }
     if (_impl->hasFrameEnvironment)
       lighting.environment = &_impl->frameEnvironment;

@@ -42,7 +42,7 @@ TEST(PhLighting3dTest, DirectionalTakesNodeForwardAxis) {
       PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float> / 2.0f));
 
   PhLightRenderData data;
-  ASSERT_TRUE(light->getRenderData(data));
+  ASSERT_TRUE(light->getLightData(data));
   EXPECT_EQ(data.kind, PhLightKind::Directional);
   EXPECT_NEAR(data.direction.x(), 1.0f, 1e-4f);
   EXPECT_NEAR(data.direction.y(), 0.0f, 1e-4f);
@@ -63,7 +63,7 @@ TEST(PhLighting3dTest, PointTakesWorldPosition) {
   light->setRange(7.5f);
 
   PhLightRenderData data;
-  ASSERT_TRUE(light->getRenderData(data));
+  ASSERT_TRUE(light->getLightData(data));
   EXPECT_EQ(data.kind, PhLightKind::Point);
   EXPECT_NEAR(data.position.x(), 1.0f, 1e-4f);
   EXPECT_NEAR(data.position.y(), 3.0f, 1e-4f);
@@ -79,13 +79,13 @@ TEST(PhLighting3dTest, SpotConeConvertsToCosines) {
   light->setInnerSpotAngle(30.0f);
 
   PhLightRenderData data;
-  ASSERT_TRUE(light->getRenderData(data));
+  ASSERT_TRUE(light->getLightData(data));
   EXPECT_EQ(data.kind, PhLightKind::Spot);
   EXPECT_NEAR(data.cosOuter, 0.5f, 1e-4f);
   EXPECT_NEAR(data.cosInner, std::sqrt(3.0f) / 2.0f, 1e-4f);
   // A wider inner cone than outer would invert the falloff; it is clamped.
   light->setInnerSpotAngle(80.0f);
-  ASSERT_TRUE(light->getRenderData(data));
+  ASSERT_TRUE(light->getLightData(data));
   EXPECT_NEAR(data.cosInner, data.cosOuter, 1e-4f);
 }
 
@@ -96,12 +96,12 @@ TEST(PhLighting3dTest, ContributesNothingWhenItCannotLight) {
 
   PhLightRenderData data;
   light->setIntensity(0.0f);
-  EXPECT_FALSE(light->getRenderData(data));
+  EXPECT_FALSE(light->getLightData(data));
 
   light->setIntensity(1.0f);
   light->setLightType(PhLightComponent3d::LightType::Point);
   light->setRange(0.0f);
-  EXPECT_FALSE(light->getRenderData(data));
+  EXPECT_FALSE(light->getLightData(data));
 }
 
 // ============================================================================

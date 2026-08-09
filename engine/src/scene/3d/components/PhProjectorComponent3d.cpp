@@ -191,6 +191,9 @@ struct PhProjectorComponent3d::Impl {
   float angleFadeStart = 0.05f;
   float angleFadeEnd = 0.25f;
   float occlusionBias = 0.001f;
+  // What a projector is. Decal is the other way of looking at the same device.
+  PhProjectorComponent3d::ShadingMode shadingMode =
+      PhProjectorComponent3d::ShadingMode::Light;
   bool active = false;
 };
 
@@ -391,7 +394,58 @@ float PhProjectorComponent3d::getOcclusionBias() const {
   return _impl->occlusionBias;
 }
 
+void PhProjectorComponent3d::setShadingMode(ShadingMode mode) {
+  if (_impl->shadingMode == mode)
+    return;
+  _impl->shadingMode = mode;
+  notifyPropertyChanged("shadingMode");
+}
+
+PhProjectorComponent3d::ShadingMode
+PhProjectorComponent3d::getShadingMode() const {
+  return _impl->shadingMode;
+}
+
+bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &,
+                                               PhMatrix4f &out) const {
+  if (!getNode())
+    return false;
+  out = getViewProjectionMatrix();
+  return true;
+}
+
+PhGpuTexture *PhProjectorComponent3d::getCookieTexture() const {
+  auto *texture = _impl->texture.get();
+  if (!texture || !texture->isGpuReady())
+    return nullptr;
+  return texture->getGpuTexture();
+}
+
+bool PhProjectorComponent3d::getLightData(PhLightRenderData &out) const {
+  if (_impl->shadingMode != ShadingMode::Light || !getNode())
+    return false;
+
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  out.kind = PhLightKind::Projector;
+  out.position = {world(0, 3), world(1, 3), world(2, 3)};
+  out.direction =
+      PhVector3f(world(0, 2), world(1, 2), world(2, 2)).normalized();
+  out.color = _impl->color;
+  out.intensity = _impl->intensity;
+  // A projector has no range of its own; its far plane is where it stops being
+  // aimed at anything, which is the same statement.
+  out.range = getFarPlane();
+  // The frustum is rectangular, so the cone cosines say nothing. The shader
+  // reads the matrix instead, and that is also the shadow map's, because for a
+  // projector "what I light" and "what I can see" are one frustum.
+  out.frustum = getViewProjectionMatrix();
+  return true;
+}
+
 bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
+  if (_impl->shadingMode != ShadingMode::Decal)
+    return false;
+
   auto *texture = _impl->texture.get();
   if (!getNode() || !texture)
     return false;
@@ -461,9 +515,23 @@ PH_REGISTRATION {
   PhType<PhProjectorComponent3d>("ProjectorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
+      .begin_enum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
+      .value("Light", PhProjectorComponent3d::ShadingMode::Light)
+      .value("Decal", PhProjectorComponent3d::ShadingMode::Decal)
+      .end_enum()
+      .property(
+          "shadingMode",
+          [](const PhProjectorComponent3d &p) {
+            return static_cast<int>(p.getShadingMode());
+          },
+          [](PhProjectorComponent3d &p, int v) {
+            p.setShadingMode(
+                static_cast<PhProjectorComponent3d::ShadingMode>(v));
+          })
+      .meta(PhMeta::Enum, "ProjectorShadingMode")
       .begin_enum<PhProjectorComponent3d::ProjectionType>(
           "ProjectorProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
