@@ -42,6 +42,18 @@ struct PhProjectorRenderData {
   // xy = tile origin in uv, z = extent. The atlas itself travels on
   // PhFrameLighting, since the lights read the same texture.
   PhVector3f occlusionTile = PhVector3f(0.0f, 0.0f, 1.0f);
+
+  // A projector that covers every direction rather than a frustum. Its
+  // viewProjection is then world -> its own frame (rotation and translation),
+  // since what decides where a point falls in its image is which way the point
+  // lies, not where it landed in a rectangle.
+  bool panoramic = false;
+  // PhEnvironmentLayout, when panoramic.
+  int layout = 0;
+  // How far it carries, and the atlas width -- its occlusion map is the six
+  // tiles starting at occlusionTile.
+  float range = 20.0f;
+  float atlasTilesPerSide = 1.0f;
 };
 
 struct PhDepthRender3dContext {

@@ -1,6 +1,14 @@
 #include "depthmap.hlsli"
+#include "environment.hlsli"
 
 static const int MAX_PROJECTORS = 4;
+
+// What shape the projector throws. A frustum's clip coordinates say where a
+// point falls in its image; a panoramic one has no frustum, so the same
+// interpolant carries the point relative to the projector instead and the
+// layout says where that direction falls.
+#define PH_PROJECTOR_FRUSTUM 0
+#define PH_PROJECTOR_PANORAMIC 1
 
 Texture2D projectorTexture[MAX_PROJECTORS] : register(t0, space2);
 SamplerState projectorSampler[MAX_PROJECTORS] : register(s0, space2);
@@ -15,8 +23,11 @@ struct Projector
     float4 color;
     float4 params;
     float4 position;
-    // x = occlusion bias, yzw = the projector's tile in the atlas (uv, extent).
+    // x = occlusion bias, yzw = the projector's first tile in the atlas.
     float4 occlusion;
+    // x = shape, y = layout (panoramic only), z = range, w = atlas tiles
+    // per side (panoramic only, where the map is six tiles rather than one)
+    float4 shape;
 };
 
 cbuffer ProjectorBlock : register(b0, space3)
@@ -43,9 +54,30 @@ float4 projectorContribution(Projector projector, float4 clip,
     float3 worldPosition, float3 worldNormal,
     Texture2D tex, SamplerState smp)
 {
-    PhDepthMapLookup lookup = phDepthMapFromClip(clip, projector.occlusion.yzw);
-    if (!lookup.inside)
-        return 0.0;
+    PhDepthMapLookup lookup;
+    if ((int)projector.shape.x == PH_PROJECTOR_PANORAMIC)
+    {
+        // The interpolant is the point in the projector's own frame; which way
+        // it lies is the whole of what decides where in the image it lands.
+        float3 local = clip.xyz;
+        int layout = (int)projector.shape.y;
+        if (!phEnvDirectionCovered(normalize(local), layout))
+            return 0.0;
+        lookup = phCubeDepthMapLookup(local, projector.shape.z,
+                                      projector.occlusion.yzw,
+                                      projector.shape.w);
+        if (!lookup.inside)
+            return 0.0;
+        // The image is the projector's, read by direction rather than by where
+        // the point fell in a rectangle.
+        lookup.local = phEnvDirectionToUv(normalize(local), layout);
+    }
+    else
+    {
+        lookup = phDepthMapFromClip(clip, projector.occlusion.yzw);
+        if (!lookup.inside)
+            return 0.0;
+    }
 
     // The image is the projector's own, so it is sampled with the position
     // within its frame, not with the atlas coordinate.

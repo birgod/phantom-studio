@@ -24,6 +24,7 @@
 #include "PhNode3d.hpp"
 #include "PhPanoramaRenderer.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
+#include "PhPanoramicProjectorComponent3d.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
 #include "PhProjection3d.hpp"
@@ -78,6 +79,8 @@ struct PhScene3d::Impl {
   // Which atlas tile each projector's occlusion map went to this frame.
   std::unordered_map<const PhProjectorComponent3d *, PhVector3f>
       frameProjectorTiles;
+  std::unordered_map<const PhPanoramicProjectorComponent3d *, PhVector3f>
+      framePanoramicTiles;
   // Everything the maps in the atlas were rendered from: the geometry, every
   // viewpoint's matrix, and the atlas's own shape. Equal means the atlas still
   // holds exactly what a re-render would produce, so the pass is skipped --
@@ -211,7 +214,9 @@ componentTypeCatalogForBase(const std::string &baseName) {
 void collectProjectors(
     PhNode3d *node, PhScene3dRenderMode mode,
     const std::unordered_map<const PhProjectorComponent3d *, PhVector3f> &tiles,
-    std::vector<PhProjectorRenderData> &out) {
+    const std::unordered_map<const PhPanoramicProjectorComponent3d *,
+                             PhVector3f> &panoramicTiles,
+    float atlasTilesPerSide, std::vector<PhProjectorRenderData> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -236,8 +241,31 @@ void collectProjectors(
     out.push_back(data);
   }
 
+  // A projector that covers every direction draws in the same pass; what it is
+  // is a different shape, not a different kind of drawing.
+  for (auto *projector :
+       node->getComponents<PhPanoramicProjectorComponent3d>()) {
+    if (!projector || !projector->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        projector->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+
+    const auto tile = panoramicTiles.find(projector);
+    if (tile == panoramicTiles.end())
+      continue;
+
+    PhProjectorRenderData data;
+    if (!projector->getRenderData(data))
+      continue;
+    data.occlusionTile = tile->second;
+    data.atlasTilesPerSide = atlasTilesPerSide;
+    out.push_back(data);
+  }
+
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    collectProjectors(node->getChild(i), mode, tiles, out);
+    collectProjectors(node->getChild(i), mode, tiles, panoramicTiles,
+                      atlasTilesPerSide, out);
 }
 
 // Every source that lights the scene, lamps and projectors alike, in document
@@ -631,6 +659,7 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
   _impl->frameShadows.clear();
   _impl->frameCookies.clear();
   _impl->frameProjectorTiles.clear();
+  _impl->framePanoramicTiles.clear();
 
   // One traversal for every source that lights the scene. A lamp and a
   // projector want the same two things -- a depth map of the scene from where
@@ -711,6 +740,13 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
                                         assignment.tileV,
                                         assignment.tileExtent);
           _impl->frameShadows.push_back(assignment);
+        } else if (auto *panoramic =
+                       dynamic_cast<PhPanoramicProjectorComponent3d *>(
+                           source)) {
+          PhVector3f rect;
+          _impl->shadowAtlas.tileUvRect(firstTile, rect.x(), rect.y(),
+                                        rect.z());
+          _impl->framePanoramicTiles[panoramic] = rect;
         } else if (auto *projector =
                        dynamic_cast<PhProjectorComponent3d *>(source)) {
           // A projector shading as a decal draws in a pass of its own and so
@@ -893,6 +929,8 @@ void PhScene3d::renderSceneViewLocked(
     PhShadingMode shadingMode) {
   std::vector<PhProjectorRenderData> projectors;
   collectProjectors(getRootNode(), mode, _impl->frameProjectorTiles,
+                    _impl->framePanoramicTiles,
+                    static_cast<float>(_impl->shadowAtlas.tilesPerSide()),
                     projectors);
   PhFrameLighting lighting;
   collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
@@ -1155,7 +1193,9 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
     collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime,
-                      _impl->frameProjectorTiles, projectors);
+                      _impl->frameProjectorTiles, _impl->framePanoramicTiles,
+                      static_cast<float>(_impl->shadowAtlas.tilesPerSide()),
+                      projectors);
     PhFrameLighting lighting;
     collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
                     _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),

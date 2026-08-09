@@ -48,10 +48,13 @@ struct ProjectorSlot {
   float color[4];
   float params[4];
   float position[4];
-  // x = bias, yzw = this projector's tile in the shared shadow atlas.
+  // x = bias, yzw = this projector's first tile in the shared shadow atlas.
   float occlusion[4];
+  // x = shape (0 frustum, 1 panoramic), y = layout, z = range,
+  // w = atlas tiles per side
+  float shape[4];
 };
-static_assert(sizeof(ProjectorSlot) == 64, "ProjectorSlot must be 64 bytes");
+static_assert(sizeof(ProjectorSlot) == 80, "ProjectorSlot must be 80 bytes");
 
 struct ProjectorBlock {
   ProjectorSlot projectors[MAX_PROJECTORS];
@@ -60,8 +63,8 @@ struct ProjectorBlock {
   // one blend state.
   int32_t projectorCount[4];
 };
-static_assert(sizeof(ProjectorBlock) == 272,
-              "ProjectorBlock must be 272 bytes");
+static_assert(sizeof(ProjectorBlock) == 336,
+              "ProjectorBlock must be 336 bytes");
 
 // Normal, Additive, Multiply -- mirrors PhProjectorComponent3d::BlendMode.
 constexpr size_t BLEND_MODE_COUNT = 3;
@@ -300,6 +303,10 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     slot.occlusion[1] = projector.occlusionTile.x();
     slot.occlusion[2] = projector.occlusionTile.y();
     slot.occlusion[3] = projector.occlusionTile.z();
+    slot.shape[0] = projector.panoramic ? 1.0f : 0.0f;
+    slot.shape[1] = static_cast<float>(projector.layout);
+    slot.shape[2] = projector.range;
+    slot.shape[3] = projector.atlasTilesPerSide;
   }
 
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));

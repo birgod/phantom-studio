@@ -59,7 +59,9 @@ struct DomeSceneFixture {
   PhPanoramicProjectorComponent3d *projector = nullptr;
 
   DomeSceneFixture(PhEnvironmentLayout layout, const PhColor &imageColor,
-                   const PhVector3f &direction) {
+                   const PhVector3f &direction,
+                   PhPanoramicProjectorComponent3d::ShadingMode shading =
+                       PhPanoramicProjectorComponent3d::ShadingMode::Light) {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     const PhVector3f axis = direction.normalized();
 
@@ -89,6 +91,7 @@ struct DomeSceneFixture {
     scene.getRootNode()->addChild(node);
     auto component = std::make_shared<PhPanoramicProjectorComponent3d>();
     component->setLayout(layout);
+    component->setShadingMode(shading);
     component->setIntensity(30.0f);
     component->setRange(20.0f);
     component->setTexture(PhSharedRef<PhTextureResource>(texture));
@@ -175,4 +178,57 @@ TEST_F(PhPanoramicProjectorRender, DomeStopsAtItsHorizon) {
   PhColor dark;
   ASSERT_TRUE(sampleBall(below, dark));
   EXPECT_LT(dark.r, lit.r * 0.25f) << "the dome throws light below its horizon";
+}
+
+// ── Decal ────────────────────────────────────────────────────────────────────
+
+// Decal pastes the image on instead of emitting it, and a lens that covers
+// everything does that in every direction too. The decal pass carries a
+// frustum's clip coordinates for an ordinary projector; for this one the same
+// interpolant is the point in the projector's own frame, and the layout says
+// where that direction lands.
+TEST_F(PhPanoramicProjectorRender, DecalCoversEveryDirection) {
+  const PhVector3f directions[] = {{0, 0, -1}, {0, 0, 1}, {1, 0, 0},
+                                   {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+  for (const auto &direction : directions) {
+    DomeSceneFixture fixture(
+        PhEnvironmentLayout::Equirectangular, PhColor(1.0f, 0.0f, 0.0f, 1.0f),
+        direction, PhPanoramicProjectorComponent3d::ShadingMode::Decal);
+    PhColor ball;
+    if (!sampleBall(fixture, ball))
+      GTEST_SKIP() << "offscreen render unavailable";
+    // The scene has no light of its own, so a lit ball would be the fallback
+    // headlight in white. The decal is what makes this red.
+    EXPECT_GT(ball.r, 0.3f)
+        << "the decal did not reach (" << direction.x() << ", " << direction.y()
+        << ", " << direction.z() << ")";
+    EXPECT_LT(ball.g, ball.r * 0.5f)
+        << "the ball is white at (" << direction.x() << ", " << direction.y()
+        << ", " << direction.z() << "), so this is the headlight and not the "
+        << "decal";
+  }
+}
+
+// And a dome decal stops at its horizon, the same as a dome that emits.
+TEST_F(PhPanoramicProjectorRender, DomeDecalStopsAtItsHorizon) {
+  DomeSceneFixture above(PhEnvironmentLayout::Domemaster,
+                         PhColor(1.0f, 0.0f, 0.0f, 1.0f),
+                         PhVector3f(0.3f, 1.0f, 0.0f),
+                         PhPanoramicProjectorComponent3d::ShadingMode::Decal);
+  PhColor painted;
+  if (!sampleBall(above, painted))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(painted.r, 0.3f) << "the dome decal painted nothing above it";
+  ASSERT_LT(painted.g, painted.r * 0.5f);
+
+  DomeSceneFixture below(PhEnvironmentLayout::Domemaster,
+                         PhColor(1.0f, 0.0f, 0.0f, 1.0f),
+                         PhVector3f(0.3f, -1.0f, 0.0f),
+                         PhPanoramicProjectorComponent3d::ShadingMode::Decal);
+  PhColor clean;
+  ASSERT_TRUE(sampleBall(below, clean));
+  // Below the horizon the ball keeps whatever lit it -- the headlight, which is
+  // white -- rather than taking the decal's red.
+  EXPECT_GT(clean.g, clean.r * 0.5f)
+      << "the dome decal painted below its horizon";
 }

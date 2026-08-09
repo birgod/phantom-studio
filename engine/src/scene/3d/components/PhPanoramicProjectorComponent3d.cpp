@@ -27,6 +27,12 @@ struct PhPanoramicProjectorComponent3d::Impl {
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float range = 20.0f;
+  float opacity = 1.0f;
+  float occlusionBias = 0.001f;
+  PhPanoramicProjectorComponent3d::ShadingMode shadingMode =
+      PhPanoramicProjectorComponent3d::ShadingMode::Light;
+  PhPanoramicProjectorComponent3d::BlendMode blendMode =
+      PhPanoramicProjectorComponent3d::BlendMode::Normal;
   bool active = false;
 };
 
@@ -92,9 +98,103 @@ void PhPanoramicProjectorComponent3d::setRange(float range) {
 
 float PhPanoramicProjectorComponent3d::getRange() const { return _impl->range; }
 
+void PhPanoramicProjectorComponent3d::setShadingMode(ShadingMode mode) {
+  if (_impl->shadingMode == mode)
+    return;
+  _impl->shadingMode = mode;
+  notifyPropertyChanged("shadingMode");
+}
+
+PhPanoramicProjectorComponent3d::ShadingMode
+PhPanoramicProjectorComponent3d::getShadingMode() const {
+  return _impl->shadingMode;
+}
+
+void PhPanoramicProjectorComponent3d::setBlendMode(BlendMode mode) {
+  if (_impl->blendMode == mode)
+    return;
+  _impl->blendMode = mode;
+  notifyPropertyChanged("blendMode");
+}
+
+PhPanoramicProjectorComponent3d::BlendMode
+PhPanoramicProjectorComponent3d::getBlendMode() const {
+  return _impl->blendMode;
+}
+
+void PhPanoramicProjectorComponent3d::setOpacity(float opacity) {
+  const float clamped = std::clamp(opacity, 0.0f, 1.0f);
+  if (_impl->opacity == clamped)
+    return;
+  _impl->opacity = clamped;
+  notifyPropertyChanged("opacity");
+}
+
+float PhPanoramicProjectorComponent3d::getOpacity() const {
+  return _impl->opacity;
+}
+
+void PhPanoramicProjectorComponent3d::setOcclusionBias(float bias) {
+  if (_impl->occlusionBias == bias)
+    return;
+  _impl->occlusionBias = bias;
+  notifyPropertyChanged("occlusionBias");
+}
+
+float PhPanoramicProjectorComponent3d::getOcclusionBias() const {
+  return _impl->occlusionBias;
+}
+
+// World -> the projector's own frame, rotation and translation. A layout is
+// written about an up axis, so which way the device is turned decides where in
+// its image a direction falls; the translation makes the result the point
+// relative to the projector, which is that direction.
+static PhMatrix4f worldToLocal(const PhMatrix4f &world) {
+  PhMatrix4f out = PhMatrix4f::Identity();
+  const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c)
+      out(r, c) = world(c, r);
+    out(r, 3) = -(world(0, r) * position.x() + world(1, r) * position.y() +
+                  world(2, r) * position.z());
+  }
+  return out;
+}
+
+bool PhPanoramicProjectorComponent3d::getRenderData(
+    PhProjectorRenderData &out) const {
+  if (_impl->shadingMode != ShadingMode::Decal || !getNode())
+    return false;
+  auto *texture = _impl->texture.get();
+  if (!texture || !texture->isGpuReady() || !texture->getGpuTexture() ||
+      !texture->getGpuSampler())
+    return false;
+
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  out.viewProjection = worldToLocal(world);
+  out.position = {world(0, 3), world(1, 3), world(2, 3)};
+  out.color = _impl->color;
+  out.intensity = _impl->intensity;
+  out.opacity = _impl->opacity;
+  // No rectangle to fade at the edge of, and no facing test: what it covers is
+  // said entirely by the layout.
+  out.angleFadeStart = -1.0f;
+  out.angleFadeEnd = -0.999f;
+  out.occlusionBias = _impl->occlusionBias;
+  out.blendMode = static_cast<int>(_impl->blendMode);
+  out.texture = texture->getGpuTexture();
+  out.sampler = texture->getGpuSampler();
+  out.panoramic = true;
+  out.layout = static_cast<int>(_impl->layout);
+  out.range = _impl->range;
+  // occlusionTile and atlasTilesPerSide are filled by the scene, which knows
+  // where in the atlas this projector's six maps went.
+  return true;
+}
+
 bool PhPanoramicProjectorComponent3d::getLightData(
     PhLightRenderData &out) const {
-  if (!getNode())
+  if (_impl->shadingMode != ShadingMode::Light || !getNode())
     return false;
 
   const PhMatrix4f world = getNode()->getWorldMatrix();
@@ -107,9 +207,8 @@ bool PhPanoramicProjectorComponent3d::getLightData(
   out.range = _impl->range;
   out.cookieLayout = static_cast<int32_t>(_impl->layout);
 
-  // World -> the projector's own frame. A layout is written about an up axis,
-  // so which way the device is turned decides where in its image a direction
-  // falls. Rotation only: the position is taken out separately.
+  // Rotation only here: phSampleLight already has the point relative to the
+  // projector, so it needs only turning into the device's frame.
   PhMatrix4f toLocal = PhMatrix4f::Identity();
   for (int r = 0; r < 3; ++r)
     for (int c = 0; c < 3; ++c)
@@ -235,5 +334,41 @@ PH_REGISTRATION {
       .property("intensity", &PhPanoramicProjectorComponent3d::getIntensity,
                 &PhPanoramicProjectorComponent3d::setIntensity)
       .property("range", &PhPanoramicProjectorComponent3d::getRange,
-                &PhPanoramicProjectorComponent3d::setRange);
+                &PhPanoramicProjectorComponent3d::setRange)
+      .begin_enum<PhPanoramicProjectorComponent3d::ShadingMode>(
+          "PanoramicProjectorShadingMode")
+      .value("Light", PhPanoramicProjectorComponent3d::ShadingMode::Light)
+      .value("Decal", PhPanoramicProjectorComponent3d::ShadingMode::Decal)
+      .end_enum()
+      .property(
+          "shadingMode",
+          [](const PhPanoramicProjectorComponent3d &p) {
+            return static_cast<int>(p.getShadingMode());
+          },
+          [](PhPanoramicProjectorComponent3d &p, int v) {
+            p.setShadingMode(
+                static_cast<PhPanoramicProjectorComponent3d::ShadingMode>(v));
+          })
+      .meta(PhMeta::Enum, "PanoramicProjectorShadingMode")
+      .begin_enum<PhPanoramicProjectorComponent3d::BlendMode>(
+          "PanoramicProjectorBlendMode")
+      .value("Normal", PhPanoramicProjectorComponent3d::BlendMode::Normal)
+      .value("Additive", PhPanoramicProjectorComponent3d::BlendMode::Additive)
+      .value("Multiply", PhPanoramicProjectorComponent3d::BlendMode::Multiply)
+      .end_enum()
+      .property(
+          "blendMode",
+          [](const PhPanoramicProjectorComponent3d &p) {
+            return static_cast<int>(p.getBlendMode());
+          },
+          [](PhPanoramicProjectorComponent3d &p, int v) {
+            p.setBlendMode(
+                static_cast<PhPanoramicProjectorComponent3d::BlendMode>(v));
+          })
+      .meta(PhMeta::Enum, "PanoramicProjectorBlendMode")
+      .property("opacity", &PhPanoramicProjectorComponent3d::getOpacity,
+                &PhPanoramicProjectorComponent3d::setOpacity)
+      .property("occlusionBias",
+                &PhPanoramicProjectorComponent3d::getOcclusionBias,
+                &PhPanoramicProjectorComponent3d::setOcclusionBias);
 }

@@ -35,6 +35,26 @@ public:
   PhPanoramicProjectorComponent3d &
   operator=(const PhPanoramicProjectorComponent3d &) = delete;
 
+  // How the image reaches the surfaces it covers -- the same choice an
+  // ordinary projector offers, and for the same reason. `Light` emits, so it
+  // adds and falls off; `Decal` pastes the image on regardless of the lighting.
+  enum class ShadingMode { Light, Decal };
+
+  void setShadingMode(ShadingMode mode);
+  ShadingMode getShadingMode() const;
+
+  // How a Decal combines with what is already on the surface.
+  enum class BlendMode { Normal, Additive, Multiply };
+
+  void setBlendMode(BlendMode mode);
+  BlendMode getBlendMode() const;
+
+  void setOpacity(float opacity);
+  float getOpacity() const;
+
+  void setOcclusionBias(float bias);
+  float getOcclusionBias() const;
+
   // Which layout the image is written in. Domemaster throws the upper
   // hemisphere and nothing below its horizon; the other two cover everything.
   void setLayout(PhEnvironmentLayout layout);
@@ -55,7 +75,13 @@ public:
   void setRange(float range);
   float getRange() const;
 
+  // Lights only in Light mode; in Decal mode it draws in the decal pass and
+  // contributes nothing to the lighting.
   bool getLightData(PhLightRenderData &out) const override;
+
+  // The decal pass's view of it. False in Light mode. `viewProjection` is
+  // world -> its own frame rather than a projection: there is no frustum.
+  bool getRenderData(PhProjectorRenderData &out) const;
 
   // Always, and in every direction: light must not pass through a wall, and
   // this one shines everywhere, so what it can see is the six views a point

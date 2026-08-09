@@ -10,7 +10,9 @@
 struct PhCubeFaceHit
 {
     uint face;
-    float2 local; // where on the face, 0..1
+    float2 local;        // where on the face, 0..1
+    float axisDistance;  // how far along that face's normal, which is the
+                         // depth the face's view sees it at
 };
 
 // Which face `dir` falls on, and where.
@@ -44,7 +46,8 @@ PhCubeFaceHit phCubeFaceOf(float3 dir)
 
     PhCubeFaceHit hit;
     hit.face = face;
-    float w = max(dot(dir, normal), 1e-6);
+    hit.axisDistance = dot(dir, normal);
+    float w = max(hit.axisDistance, 1e-6);
     hit.local = float2(0.5 + 0.5 * dot(dir, tangent) / w,
                        0.5 - 0.5 * dot(dir, bitangent) / w);
     return hit;

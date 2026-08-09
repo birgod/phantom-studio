@@ -1,6 +1,8 @@
 #ifndef PH_DEPTHMAP_HLSLI
 #define PH_DEPTHMAP_HLSLI
 
+#include "cubeface.hlsli"
+
 // Looking a world point up in a depth map packed into a tile of the shadow
 // atlas. Lights and projectors ask the same question of the same texture -- can
 // this viewpoint see this point -- so they ask it with the same code.
@@ -60,6 +62,59 @@ PhDepthMapLookup phDepthMapProject(float4x4 viewProjection, float3 worldPos,
 float2 phDepthMapClamp(float2 uv, float3 tile, float texel)
 {
     return clamp(uv, tile.xy + texel, tile.xy + tile.z - texel);
+}
+
+// The near plane a map covering every direction is rendered with, as a fraction
+// of its range. Matches phPointShadowNear in PhLighting3d.hpp: both sides work
+// out the depth to compare, so both need the same near plane.
+#define PH_CUBE_DEPTH_NEAR_RATIO 0.005
+
+// Looking a point up in a map that covers every direction -- six views in six
+// consecutive tiles, starting at `firstTile`.
+//
+// `offset` is the point relative to the viewpoint. Taking everything as
+// arguments rather than reading a uniform block is what lets both the shading
+// (for a point light or a panoramic projector) and the decal pass use it.
+//
+// The depth to compare is closed form: ndc.z = f/(f-n) * (1 - n/w), where w is
+// the distance along the face's axis. That is the perspective matrix in
+// PhProjection3d, written out, so no matrix has to be carried per face.
+PhDepthMapLookup phCubeDepthMapLookup(float3 offset, float range,
+    float3 firstTile, float side)
+{
+    PhDepthMapLookup result;
+    result.uv = float2(0.0, 0.0);
+    result.local = float2(0.0, 0.0);
+    result.depth = 0.0;
+    result.inside = false;
+
+    PhCubeFaceHit hit = phCubeFaceOf(offset);
+    float w = hit.axisDistance;
+    if (w <= 1e-6)
+        return result;
+
+    float farPlane = max(range, 0.01);
+    float nearPlane = farPlane * PH_CUBE_DEPTH_NEAR_RATIO;
+    if (w >= farPlane)
+        return result;
+
+    result.local = hit.local;
+    result.depth = (farPlane / (farPlane - nearPlane)) * (1.0 - nearPlane / w);
+
+    // Face k sits k tiles on from the first, which is what the viewpoint's own
+    // rectangle names. Stepping in tile indices rather than carrying six
+    // rectangles is why the atlas's width has to be passed in.
+    float extent = firstTile.z;
+    float safeSide = max(side, 1.0);
+    float firstIndex = round(firstTile.y / extent) * safeSide +
+                       round(firstTile.x / extent);
+    float index = firstIndex + (float)hit.face;
+    float2 origin =
+        float2(fmod(index, safeSide), floor(index / safeSide)) * extent;
+
+    result.uv = origin + result.local * extent;
+    result.inside = true;
+    return result;
 }
 
 #endif // PH_DEPTHMAP_HLSLI
