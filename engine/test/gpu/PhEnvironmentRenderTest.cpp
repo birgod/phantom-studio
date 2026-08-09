@@ -100,6 +100,9 @@ struct EnvSceneFixture {
     auto *envNode = new PhNode3d("Environment");
     scene.getRootNode()->addChild(envNode);
     auto env = std::make_shared<PhEnvironmentComponent3d>();
+    // These read compositing arithmetic, not a look. Grading belongs to the
+    // scene now, so "ungraded" is said here rather than to the renderer.
+    env->setToneMapping(PhToneMapping::None);
     environment = env.get();
     envNode->addComponent(std::move(env));
 
@@ -125,7 +128,6 @@ bool renderPixel(PhScene3d &scene, int x, int y, PhColor &out) {
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
   // Reading colours, so no grade in the way.
-  renderer.postProcess().setToneMapping(PhToneMapping::None);
   renderer.postProcess().setFxaaEnabled(false);
   if (!renderer.render(scene))
     return false;
@@ -268,7 +270,6 @@ TEST_F(PhEnvironmentRender, BackgroundShowsInTheEditorViewport) {
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
-  renderer.postProcess().setToneMapping(PhToneMapping::None);
   renderer.postProcess().setFxaaEnabled(false);
 
   auto *camera = fixture.scene.getRuntimeCamera();
@@ -435,7 +436,6 @@ TEST_F(PhEnvironmentRender, FirstPrefilterMatchesASubsequentOne) {
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
-  renderer.postProcess().setToneMapping(PhToneMapping::None);
   renderer.postProcess().setFxaaEnabled(false);
 
   if (!renderer.render(fixture.scene))

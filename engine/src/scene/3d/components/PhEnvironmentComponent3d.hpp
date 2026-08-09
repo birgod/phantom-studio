@@ -56,6 +56,15 @@ public:
   void setShowBackground(bool show);
   bool getShowBackground() const;
 
+  // How this scene's light is fitted into the display range. Not a property of
+  // whoever is looking: a scene is authored to look a certain way, and the
+  // viewport, a render texture and an output all have to agree about it.
+  void setToneMapping(PhToneMapping mode);
+  PhToneMapping getToneMapping() const;
+
+  void setExposure(float exposure);
+  float getExposure() const;
+
   // Scales the environment's contribution to surface lighting, independently of
   // how bright it is drawn as a backdrop.
   void setLightingIntensity(float intensity);

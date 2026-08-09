@@ -99,6 +99,11 @@ public:
   void prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
                           PhScene3dRenderMode mode);
 
+  // The environment prepareEnvironment resolved, or null when the scene has
+  // none. Valid until the next call. What a view needs from it before opening
+  // its own pass -- the grading, which is the scene's and not the viewer's.
+  const PhEnvironmentRenderData *getFrameEnvironment() const;
+
   // Lit geometry, opaque then transparent. Draws into whatever target the
   // caller has bound -- an HDR one, when a post-process chain follows.
   void renderScene(PhGpuCommandBuffer &commandBuffer);

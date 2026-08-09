@@ -408,11 +408,18 @@ float PhLightComponent3d::pick(const PhPickContext &context) const {
 
 bool PhLightComponent3d::wantsDepthMap() const { return _impl->castShadows; }
 
+uint32_t PhLightComponent3d::depthMapCount() const {
+  return _impl->lightType == LightType::Point ? PH_POINT_SHADOW_FACES : 1u;
+}
+
 bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
+                                           uint32_t index,
                                            PhMatrix4f &out) const {
   PhLightRenderData data;
   if (!getLightData(data))
     return false;
+  if (data.kind == PhLightKind::Point)
+    return phPointLightViewProjection(data, index, out);
   return phLightViewProjection(data, sceneBounds, out);
 }
 

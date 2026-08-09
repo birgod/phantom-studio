@@ -22,8 +22,13 @@ struct Projector
 cbuffer ProjectorBlock : register(b0, space3)
 {
     Projector projectors[MAX_PROJECTORS];
+    // x = slots in use, y = blend mode (shared by the whole batch)
     int4 projectorCount;
 };
+
+#define PH_BLEND_NORMAL 0
+#define PH_BLEND_ADDITIVE 1
+#define PH_BLEND_MULTIPLY 2
 
 struct Input
 {
@@ -74,8 +79,14 @@ float4 projectorContribution(Projector projector, float4 clip,
 // reproduces the chain exactly.
 float4 main(Input input) : SV_Target
 {
-    float3 accumulated = 0.0;
+    int blend = projectorCount.y;
+
+    // Normal accumulates a premultiplied over; additive a plain sum; multiply a
+    // running factor. All three start from "nothing has been laid down yet",
+    // which for multiply means 1 rather than 0.
+    float3 accumulated = blend == PH_BLEND_MULTIPLY ? 1.0 : 0.0;
     float transmittance = 1.0;
+    bool any = false;
 
     [unroll]
     for (int i = 0; i < MAX_PROJECTORS; ++i)
@@ -87,14 +98,39 @@ float4 main(Input input) : SV_Target
             projectors[i], input.projectorClip[i],
             input.worldPosition, input.worldNormal,
             projectorTexture[i], projectorSampler[i]);
+        if (c.a <= 0.0)
+            continue;
+        any = true;
 
-        accumulated = c.rgb * c.a + accumulated * (1.0 - c.a);
-        transmittance *= 1.0 - c.a;
+        if (blend == PH_BLEND_ADDITIVE)
+        {
+            accumulated += c.rgb * c.a;
+        }
+        else if (blend == PH_BLEND_MULTIPLY)
+        {
+            // Opacity fades the factor towards 1, which is "no change".
+            accumulated *= lerp(1.0, c.rgb, c.a);
+        }
+        else
+        {
+            accumulated = c.rgb * c.a + accumulated * (1.0 - c.a);
+            transmittance *= 1.0 - c.a;
+        }
     }
+
+    if (!any)
+        discard;
+
+    // Additive and multiply are told what to do entirely by the pipeline's
+    // blend state, so the alpha they emit must not also take part: One/One and
+    // DstColor/Zero both leave it out of the colour.
+    if (blend == PH_BLEND_ADDITIVE)
+        return float4(accumulated, 0.0);
+    if (blend == PH_BLEND_MULTIPLY)
+        return float4(accumulated, 1.0);
 
     float alpha = 1.0 - transmittance;
     if (alpha <= 0.0)
         discard;
-
     return float4(accumulated, alpha);
 }

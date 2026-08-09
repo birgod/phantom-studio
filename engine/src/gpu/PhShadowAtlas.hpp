@@ -49,6 +49,9 @@ public:
   // decide whether the maps it rendered last frame are still there: growing the
   // atlas builds a new texture and loses them.
   uint32_t tileCapacity() const;
+  // Tiles along one edge. The shading needs it to step from one of a point
+  // light's six faces to the next.
+  uint32_t tilesPerSide() const;
 
   PhGpuTexture *depthTexture() const;
   // A throwaway colour target. The depth pass reuses the pipeline the mesh

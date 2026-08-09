@@ -31,6 +31,11 @@ struct PhProjectorRenderData {
   float angleFadeStart = 0.05f;
   float angleFadeEnd = 0.25f;
   float occlusionBias = 0.001f;
+  // PhProjectorComponent3d::BlendMode, as an int so this header need not know
+  // the component. A batch is drawn with one blend state, so consecutive
+  // projectors sharing a mode batch together and a change of mode starts a new
+  // one -- which keeps the order they composite in.
+  int blendMode = 0;
   PhGpuTexture *texture = nullptr;
   PhGpuSampler *sampler = nullptr;
   // Where this projector's occlusion map sits in the shared shadow atlas:

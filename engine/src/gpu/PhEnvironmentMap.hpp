@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhToneMapping.hpp"
 #include <cstdint>
 #include <memory>
 
@@ -40,6 +41,13 @@ struct PhEnvironmentRenderData {
   float lightingIntensity = 1.0f;
   float rotation = 0.0f; // radians, about the world up axis
   bool showBackground = true;
+
+  // How the scene's light is fitted into the display range. Grading belongs to
+  // the scene rather than to whoever is looking at it: a scene is authored to
+  // look a certain way, and the viewport, a render texture and an output should
+  // agree about that. (The viewport also has no scene camera to carry it.)
+  PhToneMapping toneMapping = PhToneMapping::ACES;
+  float exposure = 1.0f;
 };
 
 // Prefiltered lighting derived from an environment image: one small map holding

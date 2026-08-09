@@ -134,6 +134,8 @@ void PhShadowAtlas::tileUvRect(uint32_t tileIndex, float &u, float &v,
   extent = static_cast<float>(size) / atlas;
 }
 
+uint32_t PhShadowAtlas::tilesPerSide() const { return _impl->tilesPerSide; }
+
 uint32_t PhShadowAtlas::tileCapacity() const {
   return _impl->tilesPerSide * _impl->tilesPerSide;
 }

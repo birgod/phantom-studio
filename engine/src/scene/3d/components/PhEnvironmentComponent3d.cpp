@@ -13,6 +13,8 @@ struct PhEnvironmentComponent3d::Impl {
   PhColor tint = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float rotation = 0.0f;
   bool showBackground = true;
+  PhToneMapping toneMapping = PhToneMapping::ACES;
+  float exposure = 1.0f;
   float lightingIntensity = 1.0f;
 
   PhEnvironmentMap map;
@@ -89,6 +91,27 @@ void PhEnvironmentComponent3d::setShowBackground(bool show) {
   notifyPropertyChanged("showBackground");
 }
 
+void PhEnvironmentComponent3d::setToneMapping(PhToneMapping mode) {
+  if (_impl->toneMapping == mode)
+    return;
+  _impl->toneMapping = mode;
+  notifyPropertyChanged("toneMapping");
+}
+
+PhToneMapping PhEnvironmentComponent3d::getToneMapping() const {
+  return _impl->toneMapping;
+}
+
+void PhEnvironmentComponent3d::setExposure(float exposure) {
+  const float clamped = std::max(exposure, 0.0f);
+  if (_impl->exposure == clamped)
+    return;
+  _impl->exposure = clamped;
+  notifyPropertyChanged("exposure");
+}
+
+float PhEnvironmentComponent3d::getExposure() const { return _impl->exposure; }
+
 bool PhEnvironmentComponent3d::getShowBackground() const {
   return _impl->showBackground;
 }
@@ -143,6 +166,8 @@ bool PhEnvironmentComponent3d::getRenderData(
   out.lightingIntensity = _impl->lightingIntensity;
   out.rotation = _impl->rotation * (std::numbers::pi_v<float> / 180.0f);
   out.showBackground = _impl->showBackground;
+  out.toneMapping = _impl->toneMapping;
+  out.exposure = _impl->exposure;
   return true;
 }
 
@@ -181,6 +206,22 @@ PH_REGISTRATION {
                 &PhEnvironmentComponent3d::setTint)
       .property("rotation", &PhEnvironmentComponent3d::getRotation,
                 &PhEnvironmentComponent3d::setRotation)
+      .begin_enum<PhToneMapping>("ToneMapping")
+      .value("None", PhToneMapping::None)
+      .value("Reinhard", PhToneMapping::Reinhard)
+      .value("ACES", PhToneMapping::ACES)
+      .end_enum()
+      .property(
+          "toneMapping",
+          [](const PhEnvironmentComponent3d &e) {
+            return static_cast<int>(e.getToneMapping());
+          },
+          [](PhEnvironmentComponent3d &e, int v) {
+            e.setToneMapping(static_cast<PhToneMapping>(v));
+          })
+      .meta(PhMeta::Enum, "ToneMapping")
+      .property("exposure", &PhEnvironmentComponent3d::getExposure,
+                &PhEnvironmentComponent3d::setExposure)
       .property("showBackground", &PhEnvironmentComponent3d::getShowBackground,
                 &PhEnvironmentComponent3d::setShowBackground)
       .property("lightingIntensity",

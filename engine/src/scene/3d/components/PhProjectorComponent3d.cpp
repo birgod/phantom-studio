@@ -194,6 +194,8 @@ struct PhProjectorComponent3d::Impl {
   // What a projector is. Decal is the other way of looking at the same device.
   PhProjectorComponent3d::ShadingMode shadingMode =
       PhProjectorComponent3d::ShadingMode::Light;
+  PhProjectorComponent3d::BlendMode blendMode =
+      PhProjectorComponent3d::BlendMode::Normal;
   bool active = false;
 };
 
@@ -406,7 +408,18 @@ PhProjectorComponent3d::getShadingMode() const {
   return _impl->shadingMode;
 }
 
-bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &,
+void PhProjectorComponent3d::setBlendMode(BlendMode mode) {
+  if (_impl->blendMode == mode)
+    return;
+  _impl->blendMode = mode;
+  notifyPropertyChanged("blendMode");
+}
+
+PhProjectorComponent3d::BlendMode PhProjectorComponent3d::getBlendMode() const {
+  return _impl->blendMode;
+}
+
+bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &, uint32_t,
                                                PhMatrix4f &out) const {
   if (!getNode())
     return false;
@@ -463,6 +476,7 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   out.angleFadeStart = _impl->angleFadeStart;
   out.angleFadeEnd = _impl->angleFadeEnd;
   out.occlusionBias = _impl->occlusionBias;
+  out.blendMode = static_cast<int>(_impl->blendMode);
   out.texture = texture->getGpuTexture();
   out.sampler = texture->getGpuSampler();
   // occlusionTile is filled by the scene, which knows where in the shared
@@ -518,6 +532,20 @@ PH_REGISTRATION {
       .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
+      .begin_enum<PhProjectorComponent3d::BlendMode>("ProjectorBlendMode")
+      .value("Normal", PhProjectorComponent3d::BlendMode::Normal)
+      .value("Additive", PhProjectorComponent3d::BlendMode::Additive)
+      .value("Multiply", PhProjectorComponent3d::BlendMode::Multiply)
+      .end_enum()
+      .property(
+          "blendMode",
+          [](const PhProjectorComponent3d &p) {
+            return static_cast<int>(p.getBlendMode());
+          },
+          [](PhProjectorComponent3d &p, int v) {
+            p.setBlendMode(static_cast<PhProjectorComponent3d::BlendMode>(v));
+          })
+      .meta(PhMeta::Enum, "ProjectorBlendMode")
       .begin_enum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
       .value("Light", PhProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhProjectorComponent3d::ShadingMode::Decal)

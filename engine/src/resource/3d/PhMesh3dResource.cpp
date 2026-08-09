@@ -41,6 +41,11 @@ void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
   }
   _impl->gpuReady = false;
   markDirty();
+  // The data changed, which is what a version is for. Bumping it here rather
+  // than when the buffers are uploaded is what lets anything caching against
+  // the geometry -- the shadow and occlusion maps -- settle on the first frame
+  // instead of being invalidated by the upload it just triggered.
+  incrementVersion();
   notifyPropertyChanged("vertexCount");
 }
 
@@ -114,7 +119,6 @@ void PhMesh3dResource::prepareGpuResources() {
 
   _impl->gpuReady = true;
   clearDirty();
-  incrementVersion();
 }
 
 PhGpuBuffer *PhMesh3dResource::getVertexBuffer() const {

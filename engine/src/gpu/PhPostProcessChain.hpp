@@ -2,19 +2,11 @@
 
 #include "PhApi.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhToneMapping.hpp"
 #include <cstdint>
 #include <memory>
 
 class PhGpuCommandBuffer;
-
-enum class PhToneMapping : int32_t {
-  // Clamp to the display range. Exact passthrough for content that was authored
-  // in display space (video surfaces, unlit colour swatches).
-  None = 0,
-  Reinhard = 1,
-  // Filmic: rolls highlights towards white instead of desaturating them.
-  ACES = 2,
-};
 
 // Screen-space passes between the scene's HDR colour and the display image:
 // exposure and tone mapping, then FXAA over the result.

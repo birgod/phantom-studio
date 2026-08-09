@@ -188,14 +188,22 @@ bool PhScene3dRenderer::renderImpl(
   // -- and the environment both have to be complete before the scene pass
   // samples them, and both open passes of their own.
   scene.prepareLightMaps(*commandBuffer, selectedNodes
-                                            ? PhScene3dRenderMode::Editor
-                                            : PhScene3dRenderMode::Runtime);
+                                             ? PhScene3dRenderMode::Editor
+                                             : PhScene3dRenderMode::Runtime);
 
   // Convolve the environment before anything reads it, and before any pass is
   // open -- the prefilter needs passes of its own.
   scene.prepareEnvironment(*commandBuffer, selectedNodes
                                                ? PhScene3dRenderMode::Editor
                                                : PhScene3dRenderMode::Runtime);
+
+  // The scene says how it is graded; a view applies it. Set before the scene
+  // pass so the same frame is what gets tone mapped, and left alone when the
+  // scene has no environment so a caller's own choice still stands.
+  if (const auto *environment = scene.getFrameEnvironment()) {
+    _impl->postProcess.setToneMapping(environment->toneMapping);
+    _impl->postProcess.setExposure(environment->exposure);
+  }
 
   // Render cameras with a target texture before the viewport pass.
   // Target textures see the same maps: they are a property of the scene and

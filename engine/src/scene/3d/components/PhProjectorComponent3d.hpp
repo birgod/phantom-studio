@@ -30,6 +30,14 @@ public:
   // The optics are the same either way -- one device, aligned once.
   enum class ShadingMode { Light, Decal };
 
+  // How a Decal's image combines with what is already on the surface. Only
+  // Decal reads this: a projector set to Light emits, and light adds -- there
+  // is no choice to make about that.
+  //
+  // `Normal` lays the image over the surface, `Additive` brightens by it,
+  // `Multiply` darkens by it (a gel, a stain, a shadow drawn by hand).
+  enum class BlendMode { Normal, Additive, Multiply };
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -97,6 +105,9 @@ public:
   void setShadingMode(ShadingMode mode);
   ShadingMode getShadingMode() const;
 
+  void setBlendMode(BlendMode mode);
+  BlendMode getBlendMode() const;
+
   // The occlusion map lives in the scene's shared shadow atlas, alongside the
   // lights' shadow maps: a projector asking what it can see and a light asking
   // what it reaches are the same question of the same geometry. The scene
@@ -108,7 +119,7 @@ public:
 
   // Its own frustum: for a projector, what it covers and what it can see are
   // one matrix, so nothing has to be derived from the scene.
-  bool getDepthMapMatrix(const PhAABB &sceneBounds,
+  bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                          PhMatrix4f &out) const override;
 
   PhGpuTexture *getCookieTexture() const override;

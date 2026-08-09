@@ -55,16 +55,25 @@ static_assert(sizeof(ProjectorSlot) == 64, "ProjectorSlot must be 64 bytes");
 
 struct ProjectorBlock {
   ProjectorSlot projectors[MAX_PROJECTORS];
+  // x = how many slots are in use, y = how the batch folds (PhProjector's
+  // BlendMode). Every projector in a batch shares the mode, since one draw has
+  // one blend state.
   int32_t projectorCount[4];
 };
 static_assert(sizeof(ProjectorBlock) == 272,
               "ProjectorBlock must be 272 bytes");
 
+// Normal, Additive, Multiply -- mirrors PhProjectorComponent3d::BlendMode.
+constexpr size_t BLEND_MODE_COUNT = 3;
+
 namespace {
 
 struct ProjectorPipelineCache {
   std::unique_ptr<PhGpuShader> shader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  // One per blend mode: the fold happens in the shader, but how the result
+  // meets what is already on the surface is blend state, which belongs to the
+  // pipeline.
+  std::shared_ptr<PhGpuPipeline> pipeline[BLEND_MODE_COUNT];
   std::unique_ptr<PhGpuShader> depthShader;
   std::shared_ptr<PhGpuPipeline> depthPipeline;
   // The server whose teardown this cache is hooked into. Null once that server
@@ -87,7 +96,8 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   cache.teardownServer = &server;
   server.addDeviceTeardownHandler([] {
     auto &cache = projectorPipelineCache();
-    cache.pipeline.reset();
+    for (auto &pipeline : cache.pipeline)
+      pipeline.reset();
     cache.shader.reset();
     cache.depthPipeline.reset();
     cache.depthShader.reset();
@@ -97,7 +107,10 @@ void ensureTeardownRegistered(PhGpuServer &server) {
 
 bool ensureProjectorPipeline() {
   auto &cache = projectorPipelineCache();
-  if (cache.pipeline && cache.pipeline->isValid())
+  bool complete = true;
+  for (const auto &pipeline : cache.pipeline)
+    complete = complete && pipeline && pipeline->isValid();
+  if (complete)
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -120,7 +133,6 @@ bool ensureProjectorPipeline() {
   if (!shader->create() || !shader->isValid())
     return false;
 
-  auto pipeline = device->newPipeline();
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
@@ -157,19 +169,36 @@ bool ensureProjectorPipeline() {
   desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
   desc.blendEnable = true;
-  // The pass folds its batch into a premultiplied color, so it composites with
-  // One rather than SrcAlpha; see the derivation in projector.frag.hlsl.
-  desc.srcColorBlendFactor = PhGpuBlendFactor::One;
-  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
 
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create())
-    return false;
+  for (size_t mode = 0; mode < BLEND_MODE_COUNT; ++mode) {
+    switch (mode) {
+    case 1: // Additive: what the batch accumulated is simply added.
+      desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+      break;
+    case 2: // Multiply: the batch folds to a factor the surface is scaled by.
+      desc.srcColorBlendFactor = PhGpuBlendFactor::DstColor;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::Zero;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::DstAlpha;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::Zero;
+      break;
+    default: // Normal: a premultiplied over, as derived in projector.frag.
+      desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      break;
+    }
+    auto pipeline = device->newPipeline();
+    pipeline->setDescriptor(desc);
+    if (!pipeline->create())
+      return false;
+    cache.pipeline[mode] = std::move(pipeline);
+  }
 
   cache.shader = std::move(shader);
-  cache.pipeline = std::move(pipeline);
   return true;
 }
 
@@ -235,7 +264,11 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
                         const PhMaterialRenderContext &materialContext,
                         std::span<const PhProjectorRenderData *const> batch) {
   auto &cache = projectorPipelineCache();
-  commandBuffer.bindGraphicsPipeline(*cache.pipeline);
+  // Every projector in the batch shares a blend mode -- the caller split them
+  // on it -- so the first one names the pipeline.
+  const auto mode = static_cast<size_t>(std::clamp(
+      batch.front()->blendMode, 0, static_cast<int>(BLEND_MODE_COUNT) - 1));
+  commandBuffer.bindGraphicsPipeline(*cache.pipeline[mode]);
 
   ProjectorTransformBlock tb{};
   std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));
@@ -243,6 +276,7 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
 
   ProjectorBlock pb{};
   pb.projectorCount[0] = static_cast<int32_t>(batch.size());
+  pb.projectorCount[1] = static_cast<int32_t>(mode);
 
   for (size_t i = 0; i < batch.size(); ++i) {
     const PhProjectorRenderData &projector = *batch[i];
@@ -564,10 +598,18 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   // One pass shades a whole batch, so the mesh is drawn once for every
   // MAX_PROJECTORS projectors instead of once per projector. Batches composite
   // in order, exactly as the per-projector passes did.
-  for (size_t first = 0; first < active.size(); first += MAX_PROJECTORS) {
-    const size_t count = std::min(MAX_PROJECTORS, active.size() - first);
+  //
+  // A batch is also cut where the blend mode changes: one draw has one blend
+  // state, and the order projectors composite in is what makes the result
+  // defined, so they cannot be regrouped by mode.
+  for (size_t first = 0; first < active.size();) {
+    size_t count = 1;
+    while (count < MAX_PROJECTORS && first + count < active.size() &&
+           active[first + count]->blendMode == active[first]->blendMode)
+      ++count;
     bindProjectorBatch(commandBuffer, ctx,
                        std::span(active).subspan(first, count));
+    first += count;
     if (subMeshes.empty()) {
       commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
     } else {

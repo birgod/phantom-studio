@@ -495,3 +495,84 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   EXPECT_GT(redPixels[0], 50u);
   EXPECT_GT(redPixels[1], 50u);
 }
+
+// ── Blend modes ──────────────────────────────────────────────────────────────
+
+namespace {
+
+// `count` decals of `color`, all in `mode`, over the clear colour. Batches are
+// cut where the mode changes, so a run of the same mode also exercises that
+// several of them fold into one draw correctly.
+bool renderDecals(PhProjectorComponent3d::BlendMode mode, int count,
+                  const PhColor &color, float opacity, PhColor &out) {
+  ProjectorSceneFixture fixture;
+  for (int i = 0; i < count; ++i) {
+    fixture.textures.emplace_back();
+    auto *projector =
+        addProjector(fixture.scene, color, opacity, fixture.textures.back());
+    projector->setBlendMode(mode);
+  }
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(128, 128);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.render(fixture.scene))
+    return false;
+  const PhImage *image = renderer.image();
+  if (!image)
+    return false;
+  out = image->getPixel(64, 64);
+  return true;
+}
+
+} // namespace
+
+// Additive accumulates: a second decal on the same spot brightens rather than
+// replaces, which is what "Normal" does not do.
+TEST_F(PhProjectorRender, AdditiveDecalsAccumulate) {
+  PhColor one;
+  if (!renderDecals(PhProjectorComponent3d::BlendMode::Additive, 1,
+                    PhColor(0.25f, 0.0f, 0.0f, 1.0f), 1.0f, one))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(one.r, 0.05f);
+  ASSERT_LT(one.r, 0.85f) << "one decal already saturates; a sum cannot show";
+
+  PhColor two;
+  ASSERT_TRUE(renderDecals(PhProjectorComponent3d::BlendMode::Additive, 2,
+                           PhColor(0.25f, 0.0f, 0.0f, 1.0f), 1.0f, two));
+  EXPECT_GT(two.r, one.r * 1.15f) << "the second additive decal added nothing";
+}
+
+// Normal replaces instead: two opaque decals of the same colour read the same
+// as one. This is the difference the mode is there to express.
+TEST_F(PhProjectorRender, NormalDecalsDoNotAccumulate) {
+  PhColor one;
+  if (!renderDecals(PhProjectorComponent3d::BlendMode::Normal, 1,
+                    PhColor(0.25f, 0.0f, 0.0f, 1.0f), 1.0f, one))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  PhColor two;
+  ASSERT_TRUE(renderDecals(PhProjectorComponent3d::BlendMode::Normal, 2,
+                           PhColor(0.25f, 0.0f, 0.0f, 1.0f), 1.0f, two));
+  EXPECT_NEAR(two.r, one.r, 0.05f)
+      << "an opaque decal over an identical one changed the result";
+}
+
+// Multiply darkens what is under it. The clear colour here is blue, so a white
+// decal leaves it and a red one takes the blue out.
+TEST_F(PhProjectorRender, MultiplyDecalDarkensWhatIsUnderIt) {
+  PhColor plain;
+  if (!renderDecals(PhProjectorComponent3d::BlendMode::Multiply, 1,
+                    PhColor(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, plain))
+    GTEST_SKIP() << "offscreen render unavailable";
+  // White multiplies by one: the surface is left as it was.
+  EXPECT_NEAR(plain.b, kClearColor.b, 0.1f);
+
+  PhColor red;
+  ASSERT_TRUE(renderDecals(PhProjectorComponent3d::BlendMode::Multiply, 1,
+                           PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f, red));
+  EXPECT_LT(red.b, plain.b * 0.5f)
+      << "multiplying by a colour with no blue in it left the blue behind";
+}

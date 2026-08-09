@@ -45,7 +45,8 @@ public:
 
   bool getLightData(PhLightRenderData &out) const override;
   bool wantsDepthMap() const override;
-  bool getDepthMapMatrix(const PhAABB &sceneBounds,
+  uint32_t depthMapCount() const override;
+  bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                          PhMatrix4f &out) const override;
 
   // Editor visualization. The marker is always drawn; what the light covers

@@ -56,10 +56,92 @@ bool phHasEnvironment() { return environmentParams.w > 0.5; }
 // How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
 // A light with no shadow map returns 1, so the caller multiplies
 // unconditionally.
+// A point light's map is six, laid out in six consecutive tiles. Which face a
+// surface falls on, and where in it, comes from the same three vectors the map
+// was rendered with -- see phPointShadowFaceBasis in PhLighting3d.cpp.
+//
+// The depth to compare is closed form, so no matrix is carried per face:
+// ndc.z = f/(f-n) * (1 - n/w), where w is the distance along the face's axis.
+// That is the perspective matrix in PhProjection3d, written out.
+PhDepthMapLookup phPointShadowLookup(int i, float3 worldPos)
+{
+    float3 d = worldPos - lightPositionRange[i].xyz;
+    float3 a = abs(d);
+
+    float3 tangent, bitangent, normal;
+    uint face;
+    if (a.x >= a.y && a.x >= a.z)
+    {
+        face = d.x >= 0.0 ? 0 : 1;
+        normal = float3(d.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+        tangent = float3(0.0, 0.0, d.x >= 0.0 ? -1.0 : 1.0);
+        bitangent = float3(0.0, 1.0, 0.0);
+    }
+    else if (a.y >= a.z)
+    {
+        face = d.y >= 0.0 ? 2 : 3;
+        normal = float3(0.0, d.y >= 0.0 ? 1.0 : -1.0, 0.0);
+        tangent = float3(1.0, 0.0, 0.0);
+        bitangent = float3(0.0, 0.0, d.y >= 0.0 ? 1.0 : -1.0);
+    }
+    else
+    {
+        face = d.z >= 0.0 ? 4 : 5;
+        normal = float3(0.0, 0.0, d.z >= 0.0 ? 1.0 : -1.0);
+        tangent = float3(d.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+        bitangent = float3(0.0, 1.0, 0.0);
+    }
+
+    PhDepthMapLookup result;
+    result.uv = float2(0.0, 0.0);
+    result.local = float2(0.0, 0.0);
+    result.depth = 0.0;
+    result.inside = false;
+
+    float w = dot(d, normal);
+    if (w <= 1e-6)
+        return result;
+
+    float farPlane = max(lightPositionRange[i].w, 0.01);
+    float nearPlane = farPlane * 0.005;
+    if (w >= farPlane)
+        return result;
+
+    result.local = float2(0.5 + 0.5 * dot(d, tangent) / w,
+                          0.5 - 0.5 * dot(d, bitangent) / w);
+    result.depth = (farPlane / (farPlane - nearPlane)) *
+                   (1.0 - nearPlane / w);
+
+    // Face k sits k tiles on from the first, which is what the light's own
+    // rectangle names. Stepping in tile indices rather than carrying six
+    // rectangles is why the atlas's width has to reach the shader.
+    float extent = lightShadowTile[i].z;
+    float side = max(shadowParams.y, 1.0);
+    float firstIndex = round(lightShadowTile[i].y / extent) * side +
+                       round(lightShadowTile[i].x / extent);
+    float index = firstIndex + (float)face;
+    float2 origin = float2(fmod(index, side), floor(index / side)) * extent;
+
+    result.uv = origin + result.local * extent;
+    result.inside = true;
+    return result;
+}
+
 float phShadowFactor(int i, float3 worldPos, float NdotL)
 {
     if (lightShadowTile[i].w < 0.5)
         return 1.0;
+
+    if ((int)lightDirectionKind[i].w == PH_LIGHT_POINT)
+    {
+        PhDepthMapLookup faceLookup = phPointShadowLookup(i, worldPos);
+        if (!faceLookup.inside)
+            return 1.0;
+        float bias = lerp(0.004, 0.0004, saturate(NdotL));
+        float mapped =
+            shadowAtlasMap.SampleLevel(shadowAtlasSmp, faceLookup.uv, 0).r;
+        return (faceLookup.depth - bias) <= mapped ? 1.0 : 0.0;
+    }
 
     PhDepthMapLookup lookup = phDepthMapProject(
         lightShadowViewProjection[i], worldPos, lightShadowTile[i].xyz);

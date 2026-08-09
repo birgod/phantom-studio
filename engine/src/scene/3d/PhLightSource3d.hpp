@@ -34,7 +34,11 @@ public:
   // there for the sources that have no position of their own -- a directional
   // light is a direction and nothing else, so its projection can only be fitted
   // around whatever the scene contains.
-  virtual bool getDepthMapMatrix(const PhAABB &sceneBounds,
+  // How many maps it needs. One for anything with a direction; six for a point
+  // light, which shines everywhere and so has to see everywhere.
+  virtual uint32_t depthMapCount() const { return 1; }
+
+  virtual bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                                  PhMatrix4f &out) const = 0;
 
   // The image it projects, or null when it emits plain light. Sampled once per

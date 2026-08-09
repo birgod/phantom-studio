@@ -641,7 +641,14 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
 
   const PhAABB bounds = computeWorldBounds();
 
-  if (!_impl->shadowAtlas.beginFrame(static_cast<uint32_t>(sources.size()))) {
+  // Sized by the number of maps, not the number of sources: a point light
+  // shines everywhere and so needs six of them.
+  uint32_t depthMaps = 0;
+  for (auto *source : sources)
+    if (source->wantsDepthMap())
+      depthMaps += std::max(source->depthMapCount(), 1u);
+
+  if (!_impl->shadowAtlas.beginFrame(depthMaps)) {
     _impl->depthMapsValid = false;
     return;
   }
@@ -666,26 +673,49 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
     const size_t index = lights ? lightIndex++ : 0;
 
     if (source->wantsDepthMap()) {
-      PhMatrix4f viewProjection;
-      uint32_t tile = 0;
-      if (source->getDepthMapMatrix(bounds, viewProjection) &&
-          _impl->shadowAtlas.allocateTile(tile)) {
+      // A point light needs six maps, everything else one. They are allocated
+      // back to back, so the shading finds face k by advancing k tiles from the
+      // first -- no need to carry six rectangles per light.
+      const uint32_t maps = std::max(source->depthMapCount(), 1u);
+      uint32_t firstTile = 0;
+      PhMatrix4f firstMatrix = PhMatrix4f::Identity();
+      bool allocated = false;
+      for (uint32_t face = 0; face < maps; ++face) {
+        PhMatrix4f viewProjection;
+        if (!source->getDepthMapMatrix(bounds, face, viewProjection))
+          break;
+        uint32_t tile = 0;
+        if (!_impl->shadowAtlas.allocateTile(tile))
+          break;
+        if (face == 0) {
+          firstTile = tile;
+          firstMatrix = viewProjection;
+          allocated = true;
+        }
+        requests.push_back({viewProjection, tile});
+      }
+
+      if (allocated) {
         if (lights) {
           ShadowAssignment assignment;
           assignment.lightIndex = index;
-          assignment.viewProjection = viewProjection;
-          _impl->shadowAtlas.tileUvRect(
-              tile, assignment.tileU, assignment.tileV, assignment.tileExtent);
+          // How the shading looks a surface up, for a source with one map. A
+          // point light has six and derives each from its own position, so it
+          // reads only the rectangle.
+          assignment.viewProjection = firstMatrix;
+          _impl->shadowAtlas.tileUvRect(firstTile, assignment.tileU,
+                                        assignment.tileV,
+                                        assignment.tileExtent);
           _impl->frameShadows.push_back(assignment);
         } else if (auto *projector =
                        dynamic_cast<PhProjectorComponent3d *>(source)) {
           // A projector shading as a decal draws in a pass of its own and so
           // reads its tile from there rather than from the frame's lighting.
           PhVector3f rect;
-          _impl->shadowAtlas.tileUvRect(tile, rect.x(), rect.y(), rect.z());
+          _impl->shadowAtlas.tileUvRect(firstTile, rect.x(), rect.y(),
+                                        rect.z());
           _impl->frameProjectorTiles[projector] = rect;
         }
-        requests.push_back({viewProjection, tile});
       }
     }
 
@@ -795,6 +825,10 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
   _impl->depthMapsValid = true;
 }
 
+const PhEnvironmentRenderData *PhScene3d::getFrameEnvironment() const {
+  return _impl->hasFrameEnvironment ? &_impl->frameEnvironment : nullptr;
+}
+
 void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
                                    PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
@@ -857,6 +891,7 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
         _impl->shadowAtlas.size() > 0
             ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
             : 0.0f;
+    lighting.shadowTilesPerSide = _impl->shadowAtlas.tilesPerSide();
   }
   if (_impl->cookieAtlas.isValid()) {
     lighting.cookieAtlas = _impl->cookieAtlas.texture();
@@ -1021,6 +1056,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
           _impl->shadowAtlas.size() > 0
               ? 1.0f / static_cast<float>(_impl->shadowAtlas.size())
               : 0.0f;
+      lighting.shadowTilesPerSide = _impl->shadowAtlas.tilesPerSide();
     }
     if (_impl->cookieAtlas.isValid()) {
       lighting.cookieAtlas = _impl->cookieAtlas.texture();

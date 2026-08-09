@@ -7,6 +7,7 @@
 #include "PhMatrix.hpp"
 #include "PhShadowAtlas.hpp"
 #include "PhVector.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -82,6 +83,9 @@ struct PhFrameLighting {
   PhGpuSampler *cookieSampler = nullptr;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
+  // Tiles along one edge of the atlas: what turns "five tiles further on" into
+  // a rectangle, which is how a point light's six faces are found.
+  uint32_t shadowTilesPerSide = 1;
 };
 
 // std140 layout of the fragment LightBlock, shared by every built-in surface
@@ -102,7 +106,7 @@ struct PhLightUniformBlock {
   float shadowViewProjection[PhFrameLighting::MaxLights][16];
   // xy = tile origin in uv, z = tile extent, w = 1 when the light casts.
   float shadowTile[PhFrameLighting::MaxLights][4];
-  // x = one atlas texel in uv.
+  // x = one atlas texel in uv, y = tiles along one edge of the atlas.
   float shadowParams[4];
   // Per source: world -> its clip space, for the ones whose shape is a frustum.
   float frustum[PhFrameLighting::MaxLights][16];
@@ -111,6 +115,27 @@ struct PhLightUniformBlock {
 };
 static_assert(sizeof(PhLightUniformBlock) == 1872,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
+
+// A point light shines everywhere, so its map is six: one 90-degree view down
+// each axis, laid out in six consecutive tiles of the atlas.
+//
+// The six frames are defined here, once, as a basis rather than as a lookAt --
+// the shading has to work out which face a surface falls on and where within
+// it, and doing that from the same three vectors the map was rendered with is
+// what keeps the two from drifting apart. `phPointShadowNear` likewise: both
+// sides compute the depth to compare, so both need the same near plane.
+constexpr uint32_t PH_POINT_SHADOW_FACES = 6;
+
+// tangent / bitangent / normal of face `face`. The view looks along -normal, so
+// a surface's depth in that frame is its distance along the normal.
+PH_API void phPointShadowFaceBasis(uint32_t face, PhVector3f &tangent,
+                                   PhVector3f &bitangent, PhVector3f &normal);
+
+// Near plane for a point light of this range. Small enough not to clip the
+// geometry around the light, large enough that the depth still resolves.
+inline float phPointShadowNear(float range) {
+  return std::max(range, 0.01f) * 0.005f;
+}
 
 // Where a source looks from, and how far, expressed as world -> clip: the
 // matrix its depth map is rendered with, and the one the shading looks the
@@ -121,6 +146,10 @@ static_assert(sizeof(PhLightUniformBlock) == 1872,
 // sensible projection exists.
 PH_API bool phLightViewProjection(const PhLightRenderData &light,
                                   const PhAABB &bounds, PhMatrix4f &out);
+
+// One face of a point light's map. `face` is 0..5; see phPointShadowFaceBasis.
+PH_API bool phPointLightViewProjection(const PhLightRenderData &light,
+                                       uint32_t face, PhMatrix4f &out);
 
 // Fill `out` from `lighting`. A null `lighting` yields the same block a scene
 // with no lights and no ambient would: materials need no separate branch.

@@ -14,8 +14,10 @@
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 
 // A light that casts renders the scene's depth from its own point of view, and
 // the shading pass looks each surface up in that map to decide whether the
@@ -297,12 +299,11 @@ TEST_F(PhShadowRender, DepthMapsAreReusedWhenNothingMoves) {
   ShadowSceneFixture fixture;
   auto *counter = addDepthCounter(fixture.scene);
 
-  // Twice to settle: the first render is what makes the meshes resident, and
-  // uploading one bumps its resource version -- which is part of what the maps
-  // are cached against. From here the scene is genuinely still.
+  // One render is enough: a mesh's version tracks its data, not whether it has
+  // been uploaded yet, so making it resident does not invalidate the maps that
+  // were just built from it.
   if (!renderOnce(fixture.scene))
     GTEST_SKIP() << "offscreen render unavailable";
-  ASSERT_TRUE(renderOnce(fixture.scene));
 
   const int settled = counter->draws;
   ASSERT_GT(settled, 0) << "no depth map was rendered at all";
@@ -319,7 +320,6 @@ TEST_F(PhShadowRender, MovingGeometryRebuildsTheMaps) {
 
   if (!renderOnce(fixture.scene))
     GTEST_SKIP() << "offscreen render unavailable";
-  ASSERT_TRUE(renderOnce(fixture.scene));
   const int settled = counter->draws;
   ASSERT_GT(settled, 0);
 
@@ -329,11 +329,135 @@ TEST_F(PhShadowRender, MovingGeometryRebuildsTheMaps) {
       << "the blocker moved and its shadow map was kept anyway";
 }
 
+// Moving a caster is not the only way its map goes stale. Swapping the geometry
+// itself has to invalidate too -- which is the whole reason a mesh carries a
+// version, now that the version tracks the data rather than the upload.
+TEST_F(PhShadowRender, ReplacedGeometryRebuildsTheMaps) {
+  ShadowSceneFixture fixture;
+  auto *counter = addDepthCounter(fixture.scene);
+
+  if (!renderOnce(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  const int settled = counter->draws;
+  ASSERT_GT(settled, 0);
+
+  auto *meshComp = fixture.blockerNode->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(meshComp, nullptr);
+  auto replacement = PhPrimitiveMesh3d::createPlane(6.0f, 6.0f);
+  fixture.keepAlive.push_back(replacement);
+  meshComp->getMesh().get()->setMesh(replacement->getMesh());
+
+  ASSERT_TRUE(renderOnce(fixture.scene));
+  EXPECT_GT(counter->draws, settled)
+      << "the blocker's geometry was replaced and its shadow map was kept";
+}
+
+// ── Point lights ─────────────────────────────────────────────────────────────
+
+// A point light shines everywhere, so its map is six -- one down each axis, in
+// six consecutive tiles. Both the pass that draws them and the shading that
+// reads them work out the frames from the same six vectors, and the two
+// agreeing is the whole of it: get a sign wrong and the shadow lands on the
+// wrong face, or on no face.
+//
+// The blocker sits between the light and the floor along -Y, so this is the
+// -Y face. The one below covers the rest.
+TEST_F(PhShadowRender, PointLightCastsAShadow) {
+  ShadowSceneFixture fixture(PhLightComponent3d::LightType::Point);
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.5f)
+      << "the floor under the blocker is as bright as the floor beside it";
+}
+
+// Every face has to work, not just the one the fixture happens to use.
+//
+// Rather than build six scenes and guess where to look in each, the whole
+// arrangement -- floor, blocker, light, camera -- is rotated about the light so
+// that a different face carries it each time. A rigid rotation cannot change
+// what the camera sees, so the six frames have to come out identical, and a
+// face whose frame is wrong is the one that differs.
+//
+// The blocker is moved off the axis first. Sitting on it, it lands at the
+// middle of its face whichever way that face is turned, and an orientation
+// error would be invisible -- which it was, until a deliberately broken face
+// went unnoticed here.
+TEST_F(PhShadowRender, PointLightShadowsOnEveryFace) {
+  const PhVector3f axes[] = {{0, 1, 0},  {0, -1, 0}, {1, 0, 0},
+                             {-1, 0, 0}, {0, 0, 1},  {0, 0, -1}};
+
+  std::vector<std::vector<float>> frames;
+  for (const auto &axis : axes) {
+    // Takes +Y, the axis the fixture is built along, onto this one.
+    const PhVector3f up(0.0f, 1.0f, 0.0f);
+    PhQuaternionf rotation = PhQuaternionf::Identity();
+    const float cosAngle = up.dot(axis);
+    if (cosAngle < -0.999f) {
+      rotation = PhQuaternionf(PhVector3f(1.0f, 0.0f, 0.0f),
+                               std::numbers::pi_v<float>);
+    } else if (cosAngle < 0.999f) {
+      rotation = PhQuaternionf(up.cross(axis).normalized(),
+                               std::acos(std::clamp(cosAngle, -1.0f, 1.0f)));
+    }
+
+    ShadowSceneFixture fixture(PhLightComponent3d::LightType::Point);
+    fixture.blockerNode->transform().setPosition({1.2f, 2.0f, 0.7f});
+    for (size_t i = 0; i < fixture.scene.getRootNode()->getChildCount(); ++i) {
+      auto *node = fixture.scene.getRootNode()->getChild(i);
+      node->transform().setPosition(rotation * node->transform().position());
+      node->transform().setRotation(rotation * node->transform().rotation());
+    }
+
+    PhScene3dRenderer renderer;
+    renderer.setSize(64, 64);
+    renderer.setClearColor(kClearColor);
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    if (!renderer.render(fixture.scene))
+      GTEST_SKIP() << "offscreen render unavailable";
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+
+    std::vector<float> frame;
+    frame.reserve(64 * 64);
+    for (int y = 0; y < 64; ++y)
+      for (int x = 0; x < 64; ++x)
+        frame.push_back(image->getPixel(x, y).r);
+    frames.push_back(std::move(frame));
+  }
+
+  ASSERT_EQ(frames.size(), std::size(axes));
+
+  // There is a shadow to lose: some of the frame is much darker than the rest.
+  const auto &reference = frames.front();
+  const float brightest = *std::max_element(reference.begin(), reference.end());
+  const float darkest = *std::min_element(reference.begin(), reference.end());
+  ASSERT_GT(brightest, 0.2f) << "nothing is lit at all";
+  ASSERT_LT(darkest, brightest * 0.5f) << "nothing is shadowed at all";
+
+  for (size_t i = 1; i < frames.size(); ++i) {
+    double difference = 0.0;
+    for (size_t p = 0; p < reference.size(); ++p)
+      difference += std::abs(frames[i][p] - reference[p]);
+    difference /= static_cast<double>(reference.size());
+    EXPECT_LT(difference, 0.02)
+        << "the scene turned onto the light's (" << axes[i].x() << ", "
+        << axes[i].y() << ", " << axes[i].z()
+        << ") face does not look like the same scene";
+  }
+}
+
 // Diagnostic: prints the frame as brightness so sample points can be chosen
 // from what is actually on screen rather than from arithmetic in my head.
 TEST_F(PhShadowRender, DISABLED_DumpBrightness) {
   for (auto type : {PhLightComponent3d::LightType::Spot,
-                    PhLightComponent3d::LightType::Directional}) {
+                    PhLightComponent3d::LightType::Directional,
+                    PhLightComponent3d::LightType::Point}) {
     ShadowSceneFixture fixture(type);
     PhScene3dRenderer renderer;
     renderer.setSize(128, 128);
@@ -344,9 +468,7 @@ TEST_F(PhShadowRender, DISABLED_DumpBrightness) {
     const PhImage *image = renderer.image();
     ASSERT_NE(image, nullptr);
 
-    printf("=== %s ===\n", type == PhLightComponent3d::LightType::Spot
-                               ? "spot"
-                               : "directional");
+    printf("=== %d ===\n", static_cast<int>(type));
     for (int y = 0; y < 128; y += 4) {
       printf("%3d ", y);
       for (int x = 0; x < 128; x += 2) {
