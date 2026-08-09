@@ -440,6 +440,43 @@ TEST(PhSceneRuntimeTest, PublishesObjectDirectoryAfterTasks) {
       directoryContainsName(runtime.latestObjectDirectory(), "Updated"));
 }
 
+TEST(PhSceneRuntimeTest, TaskCompletionRunsAfterObjectDirectoryPublish) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
+
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool completed = false;
+  bool completionSawUpdatedDirectory = false;
+  runtime.postTask([](PhScene &runtimeScene) {
+    static_cast<DirectoryScene &>(runtimeScene).object.setName("Updated");
+  });
+  // Mirrors an editor refresh barrier queued immediately after its mutation.
+  runtime.postTask([](PhScene &) {},
+                   [&]() {
+                     const bool updated = directoryContainsName(
+                         runtime.latestObjectDirectory(), "Updated");
+                     {
+                       std::lock_guard lock(mutex);
+                       completionSawUpdatedDirectory = updated;
+                       completed = true;
+                     }
+                     cv.notify_all();
+                   });
+
+  {
+    std::unique_lock lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(2),
+                            [&completed] { return completed; }));
+  }
+  runtime.setThreaded(false);
+
+  EXPECT_TRUE(completionSawUpdatedDirectory);
+}
+
 TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);

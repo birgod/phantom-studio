@@ -98,14 +98,19 @@ struct StepResult {
 } // namespace
 
 struct PhSceneRuntime::Impl {
+  struct QueuedTask {
+    PhSceneRuntime::Task task;
+    PhSceneRuntime::TaskCompletion completion;
+  };
+
   // The threaded loop is kept running by `threaded`/`loopRunning`, independent
   // of scene play state, so an opened-but-stopped scene still renders and
   // processes editor work.
   std::shared_ptr<PhScene> scene;
   PhEventQueue eventQueue;
   std::mutex taskMutex;
-  std::vector<PhSceneRuntime::Task> pendingTasks;
-  std::vector<PhSceneRuntime::Task> processingTasks;
+  std::vector<QueuedTask> pendingTasks;
+  std::vector<QueuedTask> processingTasks;
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
 
   std::jthread thread;
@@ -675,9 +680,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     _impl->pendingTasks.swap(_impl->processingTasks);
   }
   const bool tasksRan = !_impl->processingTasks.empty();
-  for (auto &task : _impl->processingTasks)
-    if (task)
-      task(*_impl->scene);
+  std::vector<TaskCompletion> taskCompletions;
+  taskCompletions.reserve(_impl->processingTasks.size());
+  for (auto &queued : _impl->processingTasks) {
+    if (queued.task)
+      queued.task(*_impl->scene);
+    if (queued.completion)
+      taskCompletions.push_back(std::move(queued.completion));
+  }
   _impl->processingTasks.clear();
 
   bool eventsRan = false;
@@ -908,6 +918,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       _impl->lastDirectoryPublishTick = now;
     }
   }
+
+  // A queued UI refresh must only run after the directory reflects the task
+  // it follows. Invoking it from inside the task races this publish on a
+  // threaded runtime and can put a stale property value back into the editor.
+  for (auto &completion : taskCompletions)
+    completion();
 }
 
 void PhSceneRuntime::update() {
@@ -954,11 +970,14 @@ void PhSceneRuntime::postEvent(PhEventEnvelope event) {
   _impl->eventQueue.enqueue(std::move(event));
 }
 
-void PhSceneRuntime::postTask(Task task) {
+void PhSceneRuntime::postTask(Task task) { postTask(std::move(task), {}); }
+
+void PhSceneRuntime::postTask(Task task, TaskCompletion completion) {
   if (!task)
     return;
   std::lock_guard lock(_impl->taskMutex);
-  _impl->pendingTasks.push_back(std::move(task));
+  _impl->pendingTasks.push_back(
+      Impl::QueuedTask{std::move(task), std::move(completion)});
 }
 
 bool PhSceneRuntime::runTaskSync(Task task) {

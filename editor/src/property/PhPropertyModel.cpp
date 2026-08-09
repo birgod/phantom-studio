@@ -594,16 +594,21 @@ void PhPropertyModel::refreshAfterRuntimePropertyEdit(
     return;
   if (runtime->isThreaded()) {
     QPointer<PhPropertyModel> guard(this);
-    runtime->postTask([guard](PhScene &) {
-      if (guard)
-        QMetaObject::invokeMethod(
-            guard,
-            [guard]() {
-              if (guard)
-                guard->refreshSelection();
-            },
-            Qt::QueuedConnection);
-    });
+    // The component inspector reads the runtime's readonly object directory.
+    // Refresh only after the step has published the property edit; queuing the
+    // GUI callback from inside an ordinary task lets it race the publish and
+    // occasionally restores the old dropdown value.
+    runtime->postTask([](PhScene &) {},
+                      [guard]() {
+                        if (guard)
+                          QMetaObject::invokeMethod(
+                              guard,
+                              [guard]() {
+                                if (guard)
+                                  guard->refreshSelection();
+                              },
+                              Qt::QueuedConnection);
+                      });
     return;
   }
 

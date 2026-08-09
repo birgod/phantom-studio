@@ -105,6 +105,7 @@ private:
 
 public:
   using Task = std::function<void(PhScene &)>;
+  using TaskCompletion = std::function<void()>;
   using PropertyEditBuilder =
       std::function<std::optional<PhScenePropertyEdit>(PhScene &)>;
 
@@ -141,6 +142,10 @@ public:
 
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);
+  // The completion runs on the runtime thread after the task's step has
+  // published its object directory. Use this when a reader must not observe
+  // the pre-task directory snapshot.
+  void postTask(Task task, TaskCompletion completion);
   bool runTaskSync(Task task);
   void beginPropertyEdit(uint64_t sessionId);
   // enforceLock gates the edit on the target's edit-lock. Editor-driven edits
