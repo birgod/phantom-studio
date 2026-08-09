@@ -11,10 +11,16 @@
 #include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhProjectorComponent3d.hpp>
+#include <PhQuaternion.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
+#include <unordered_map>
 #include <vector>
 
 // A projector set to Light is a light: it emits into the scene through the same

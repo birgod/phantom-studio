@@ -176,6 +176,20 @@ float3 phEnvRotateAboutY(float3 v, float angle)
     return float3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
+// Whether a layout has anything to say about `dir`.
+//
+// An environment covers every direction by construction -- it is the whole
+// surroundings, and phEnvDirectionToUv clamps the ones a layout does not
+// literally hold. A projector is the other way round: a dome lens throws
+// nothing below its horizon, and clamping there would smear the rim of the
+// image across everything behind it.
+bool phEnvDirectionCovered(float3 dir, int layout)
+{
+    if (layout == PH_ENV_DOMEMASTER)
+        return dir.y >= 0.0;
+    return true;
+}
+
 float2 phEnvDirectionToUv(float3 dir, int layout)
 {
     if (layout == PH_ENV_CUBEMAP_CROSS)

@@ -53,6 +53,7 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
 
     out.spot[i][0] = light.cosOuter;
     out.spot[i][1] = light.cosInner;
+    out.spot[i][2] = static_cast<float>(light.cookieLayout);
 
     std::memcpy(out.frustum[i], light.frustum.data(), sizeof(out.frustum[i]));
 

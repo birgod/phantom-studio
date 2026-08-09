@@ -14,13 +14,17 @@
 // A projector: a rectangular frustum instead of a cone, and the only kind that
 // carries an image. What it covers is a matrix, not a pair of angles.
 #define PH_LIGHT_PROJECTOR 3
+// A projector whose lens covers every direction rather than a frustum. Its
+// image is read by direction through the layout it was written in.
+#define PH_LIGHT_PANORAMIC 4
 
 cbuffer LightBlock : register(b1, space3)
 {
     float4 lightPositionRange[PH_MAX_LIGHTS];  // xyz=world position, w=range
     float4 lightDirectionKind[PH_MAX_LIGHTS];  // xyz=travel direction, w=kind
     float4 lightColorIntensity[PH_MAX_LIGHTS]; // rgb=color, a=intensity
-    float4 lightSpot[PH_MAX_LIGHTS];           // x=cos(outer), y=cos(inner)
+    // x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector
+    float4 lightSpot[PH_MAX_LIGHTS];
     float4 ambientColor;                       // rgb=ambient
     int4 lightCount;                           // x=active lights
     // x=lighting intensity, y=rotation (radians), z=reflection mip count,
@@ -132,7 +136,9 @@ float phShadowFactor(int i, float3 worldPos, float NdotL)
     if (lightShadowTile[i].w < 0.5)
         return 1.0;
 
-    if ((int)lightDirectionKind[i].w == PH_LIGHT_POINT)
+    // A lens that covers everything sees the way a point light does.
+    int shadowKind = (int)lightDirectionKind[i].w;
+    if (shadowKind == PH_LIGHT_POINT || shadowKind == PH_LIGHT_PANORAMIC)
     {
         PhDepthMapLookup faceLookup = phPointShadowLookup(i, worldPos);
         if (!faceLookup.inside)
@@ -211,7 +217,30 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
         if (attenuation <= 0.0)
             return false;
 
-        if (kind == PH_LIGHT_PROJECTOR)
+        if (kind == PH_LIGHT_PANORAMIC)
+        {
+            // No frustum to fall inside or outside of: every direction from
+            // here is somewhere in the image, or nowhere at all. The matrix
+            // turns the world direction into the projector's own frame, since
+            // a layout is written about an up axis.
+            float3 local = normalize(mul((float3x3)lightFrustum[i], -toLight));
+            int layout = (int)lightSpot[i].z;
+            if (!phEnvDirectionCovered(local, layout))
+                return false;
+            if (lightCookieTile[i].w > 0.5)
+            {
+                float2 imageUv = phEnvDirectionToUv(local, layout);
+                float2 uv = lightCookieTile[i].xy +
+                            saturate(imageUv) * lightCookieTile[i].z;
+                float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0);
+                result.radiance = pow(max(image.rgb, 0.0), 2.2) * image.a;
+                result.radiance *= lightColorIntensity[i].rgb *
+                                   lightColorIntensity[i].a * attenuation;
+                result.L = normalize(toLight);
+                return true;
+            }
+        }
+        else if (kind == PH_LIGHT_PROJECTOR)
         {
             // A rectangle, not a cone: the frustum's own matrix says what is
             // covered, and where in the image each covered point falls.

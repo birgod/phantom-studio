@@ -18,7 +18,12 @@ enum class PhLightKind : int32_t {
   Spot = 2,
   // A projector: a rectangular frustum rather than a cone, and the only kind
   // that carries an image.
-  Projector = 3
+  Projector = 3,
+  // A projector whose lens covers every direction instead of a frustum -- a
+  // fisheye onto a dome, a full surround. Its image is read by direction
+  // through the same layout mapping an environment is, so what one writes the
+  // other can project.
+  PanoramicProjector = 4
 };
 
 // A light as the renderer sees it: world space, resolved from the component and
@@ -39,10 +44,17 @@ struct PhLightRenderData {
   float cosOuter = 0.7071f;
   float cosInner = 0.8660f;
 
-  // World -> this source's clip space. Only a Projector uses it to decide what
-  // it covers -- a rectangle is not expressible as a pair of cone angles. It is
-  // the same matrix the source's depth map is rendered with.
+  // What the source's shape is expressed in.
+  //
+  // For a Projector, world -> its clip space: a rectangle is not expressible as
+  // a pair of cone angles, and this is the same matrix its depth map is
+  // rendered with. For a PanoramicProjector, world -> its own frame, since a
+  // layout is defined about an up axis and has to turn with the device.
   PhMatrix4f frustum = PhMatrix4f::Identity();
+
+  // Which layout a PanoramicProjector's image is written in
+  // (PhEnvironmentLayout). Meaningless for every other kind.
+  int32_t cookieLayout = 0;
 
   // The image this source projects, as a tile of the scene's cookie atlas:
   // xy = origin in uv, z = extent. Set only once the image is actually in the
