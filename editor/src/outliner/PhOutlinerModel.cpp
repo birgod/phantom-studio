@@ -1,6 +1,7 @@
 #include "PhOutlinerModel.hpp"
 
 #include "PhDragItem.hpp"
+#include <PhAddComponentCommand.hpp>
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhArchive.hpp>
 #include <PhAssetServer.hpp>
@@ -10,11 +11,7 @@
 #include <PhComponent3d.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhDisplay.hpp>
-#include <PhAddComponentCommand.hpp>
 #include <PhDropServer.hpp>
-#include <PhScriptClass.hpp>
-#include <PhScriptResource.hpp>
-#include <PhScriptingServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
@@ -40,6 +37,9 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScriptClass.hpp>
+#include <PhScriptResource.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -420,15 +420,16 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
           },
           _cs);
       if (threaded) {
-        // Notify only after the queued edit has applied, so dependent views
-        // (Inspector, children inheriting a lock) read fresh state.
+        // Notify only after the edit is represented by the published object
+        // directory, so dependent views read fresh state.
         QPointer<PhOutlinerModel> guard(this);
-        runtime->postTask([guard](PhScene &) {
-          if (guard)
-            QMetaObject::invokeMethod(guard,
-                                      &PhOutlinerModel::notifyObjectEdited,
-                                      Qt::QueuedConnection);
-        });
+        runtime->postTask([](PhScene &) {},
+                          [guard] {
+                            if (guard)
+                              QMetaObject::invokeMethod(
+                                  guard, &PhOutlinerModel::notifyObjectEdited,
+                                  Qt::QueuedConnection);
+                          });
       } else {
         runtime->flush();
         notifyObjectEdited();
@@ -2123,11 +2124,13 @@ bool PhOutlinerModel::runSceneTask(const std::string &sceneId,
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
     if (runtime->isThreaded()) {
+      if (!refreshWhenThreaded) {
+        runtime->postTask(std::move(task));
+        return false;
+      }
       QPointer<PhOutlinerModel> guard(this);
-      runtime->postTask([guard, task = std::move(task),
-                         refreshWhenThreaded](PhScene &taskScene) {
-        task(taskScene);
-        if (refreshWhenThreaded && guard)
+      runtime->postTask(std::move(task), [guard] {
+        if (guard)
           QMetaObject::invokeMethod(guard, &PhOutlinerModel::refresh,
                                     Qt::QueuedConnection);
       });
