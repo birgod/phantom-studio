@@ -3,6 +3,7 @@
 #include "PhAABB.hpp"
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhCubeFace.hpp"
 #include "PhEnvironmentMap.hpp"
 #include "PhMatrix.hpp"
 #include "PhShadowAtlas.hpp"
@@ -124,7 +125,7 @@ static_assert(sizeof(PhLightUniformBlock) == 1872,
 // it, and doing that from the same three vectors the map was rendered with is
 // what keeps the two from drifting apart. `phPointShadowNear` likewise: both
 // sides compute the depth to compare, so both need the same near plane.
-constexpr uint32_t PH_POINT_SHADOW_FACES = 6;
+constexpr uint32_t PH_POINT_SHADOW_FACES = PhCubeFace::Count;
 
 // tangent / bitangent / normal of face `face`. The view looks along -normal, so
 // a surface's depth in that frame is its distance along the normal.

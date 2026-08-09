@@ -125,6 +125,11 @@ public:
   // Must be called outside any active render pass (it opens its own passes).
   void renderTargetTextures(PhGpuCommandBuffer &commandBuffer);
 
+  // Render every panoramic camera in the scene into its target texture: six
+  // views from where it stands, folded into the layout it was asked for. Opens
+  // its own passes, so it must run outside any.
+  void renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer);
+
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
   // tried first in registration order. If one consumes the event (returns true)
@@ -184,6 +189,14 @@ private:
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.
   uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
+  void renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
+                             const PhMatrix4f &viewProjection,
+                             const PhVector3f &cameraPos,
+                             const PhVector3f &cameraForward,
+                             PhScene3dRenderMode mode, uint32_t viewportWidth,
+                             uint32_t viewportHeight,
+                             PhShadingMode shadingMode);
+
   struct DepthMapRequest;
   struct CookieBlit;
 

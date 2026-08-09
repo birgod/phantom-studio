@@ -1,0 +1,192 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPanoramicCameraComponent3d.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhRenderTextureResource.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
+
+// A panoramic camera photographs every direction from where it stands and folds
+// the six views into one of the layouts an environment is read from. What makes
+// it right is not that it produces an image but that a thing in a given
+// direction lands where that layout says that direction is -- which is the same
+// mapping the environment uses to read it back.
+namespace {
+
+class PhPanoramicCameraRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhPanoramicCameraRender::_engineReady = false;
+
+// A camera at the origin surrounded by coloured plates, one per axis. Unlit, so
+// each plate reads as exactly its own colour wherever it lands.
+struct PanoramaSceneFixture {
+  PhScene3d scene;
+  std::vector<std::shared_ptr<void>> keepAlive;
+  PhPanoramicCameraComponent3d *camera = nullptr;
+  std::shared_ptr<PhRenderTextureResource> target;
+
+  PanoramaSceneFixture(PhEnvironmentLayout layout, int width, int height) {
+    scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+    addPlate(PhVector3f(0.0f, 0.0f, -4.0f), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    addPlate(PhVector3f(4.0f, 0.0f, 0.0f), PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+    addPlate(PhVector3f(0.0f, 4.0f, 0.0f), PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+
+    target = std::make_shared<PhRenderTextureResource>();
+    target->setSize(width, height);
+    target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    keepAlive.push_back(target);
+
+    auto *node = new PhNode3d("Panorama");
+    scene.getRootNode()->addChild(node);
+    auto component = std::make_shared<PhPanoramicCameraComponent3d>();
+    component->setLayout(layout);
+    component->setFaceSize(128);
+    component->setTargetTexture(PhSharedRef<PhRenderTextureResource>(target));
+    camera = component.get();
+    node->addComponent(std::move(component));
+
+    // A panoramic camera is not a viewport camera -- it has no view-projection
+    // to show a frame with -- so the scene still needs an ordinary one for the
+    // frame that carries this work.
+    auto *viewNode = new PhNode3d("View");
+    scene.getRootNode()->addChild(viewNode);
+    auto view = std::make_shared<PhCameraComponent3d>();
+    viewNode->addComponent(view);
+    viewNode->transform().setPosition({0.0f, 0.0f, 12.0f});
+    viewNode->transform().lookAt(PhVector3f::Zero());
+    view->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(view.get());
+
+    // The editor's path: a loaded scene is what makes a component's resources
+    // resident. Reaching past this to prepare the target by hand would hide
+    // exactly the wiring the camera depends on.
+    scene.load();
+  }
+
+  // A big plate facing the origin, so it fills the direction it sits in.
+  void addPlate(const PhVector3f &position, const PhColor &color) {
+    auto mesh = PhPrimitiveMesh3d::createSphere(1.6f, 24, 16);
+    keepAlive.push_back(mesh);
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(color);
+    keepAlive.push_back(material);
+
+    auto *node = new PhNode3d("Plate");
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition(position);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    node->addComponent(std::move(meshComp));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    node->addComponent(std::move(renderer));
+  }
+};
+
+// The panorama is drawn as part of an ordinary frame, so rendering the scene at
+// all is what produces it. The viewport itself is incidental here -- what is
+// being read is the camera's target texture.
+std::shared_ptr<PhImage> renderPanorama(PanoramaSceneFixture &fixture) {
+  PhScene3dRenderer renderer;
+  renderer.setSize(32, 32);
+  if (!renderer.render(fixture.scene)) {
+    ADD_FAILURE() << "the scene did not render at all";
+    return nullptr;
+  }
+  return fixture.target->acquireImage();
+}
+
+} // namespace
+
+// Equirectangular: u wraps around Y and v runs from the zenith down, so -Z is
+// at the middle of the image, +X a quarter to the right of it, and +Y at the
+// top edge. Each plate has to be found where its own direction maps to.
+TEST_F(PhPanoramicCameraRender, EquirectangularPutsEachDirectionInItsPlace) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128);
+
+  auto image = renderPanorama(fixture);
+  if (!image || !image->isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_EQ(image->width(), 256);
+
+  // -Z is u=0.5, the middle of the row halfway down.
+  const PhColor back = image->getPixel(128, 64);
+  EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
+  EXPECT_LT(back.g, back.r * 0.5f);
+
+  // +X is a quarter turn on: u=0.75.
+  const PhColor right = image->getPixel(192, 64);
+  EXPECT_GT(right.g, 0.4f) << "the +X plate is not a quarter turn along";
+  EXPECT_LT(right.r, right.g * 0.5f);
+
+  // +Y is the zenith, the top of the image, wherever u is.
+  const PhColor up = image->getPixel(128, 6);
+  EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
+  EXPECT_LT(up.r, up.b * 0.5f);
+}
+
+// Domemaster puts the zenith at the centre and the horizon at the rim, and
+// leaves the corners outside the disc -- those are not directions at all.
+TEST_F(PhPanoramicCameraRender, DomemasterPutsTheZenithAtTheCentre) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Domemaster, 128, 128);
+
+  auto image = renderPanorama(fixture);
+  if (!image || !image->isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  const PhColor centre = image->getPixel(64, 64);
+  EXPECT_GT(centre.b, 0.4f) << "the +Y plate is not at the centre";
+  EXPECT_LT(centre.r, centre.b * 0.5f);
+
+  // A corner is off the disc: it takes the background, not a direction.
+  const PhColor corner = image->getPixel(3, 3);
+  EXPECT_LT(corner.r + corner.g + corner.b, 0.15f)
+      << "the corner outside the dome shows something";
+}
+
+// A cross is four columns by three rows with the faces in a fixed arrangement,
+// and four cells that no direction maps to.
+TEST_F(PhPanoramicCameraRender, CubemapCrossFillsItsCellsAndNotTheOthers) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::CubemapCross, 256, 192);
+
+  auto image = renderPanorama(fixture);
+  if (!image || !image->isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // +X is the third column of the middle row; +Y the middle of the top row.
+  const PhColor plusX = image->getPixel(160, 96);
+  EXPECT_GT(plusX.g, 0.4f) << "the +X plate is not in the +X cell";
+  const PhColor plusY = image->getPixel(96, 32);
+  EXPECT_GT(plusY.b, 0.4f) << "the +Y plate is not in the +Y cell";
+
+  // The top-left cell is one of the four the cross leaves blank.
+  const PhColor blank = image->getPixel(32, 32);
+  EXPECT_LT(blank.r + blank.g + blank.b, 0.15f)
+      << "a cell the cross does not cover shows something";
+}

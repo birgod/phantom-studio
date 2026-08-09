@@ -54,6 +54,19 @@ set_target_properties(PhProjectorLightRenderTest PROPERTIES
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhProjectorLightRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhPanoramicCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanoramicCameraRenderTest.cpp)
+
+target_link_libraries(PhPanoramicCameraRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPanoramicCameraRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the projector render tests.
+ph_gtest_discover_tests(PhPanoramicCameraRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhShadowRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadowRenderTest.cpp)
 
 target_link_libraries(PhShadowRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

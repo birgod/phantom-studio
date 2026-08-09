@@ -1,4 +1,5 @@
 #include "PhLighting3d.hpp"
+#include "PhCubeFace.hpp"
 #include "PhProjection3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhTransform.hpp"
@@ -85,46 +86,16 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
 // the problem to derive one from.
 void phPointShadowFaceBasis(uint32_t face, PhVector3f &tangent,
                             PhVector3f &bitangent, PhVector3f &normal) {
-  // +X, -X, +Y, -Y, +Z, -Z. Each frame is right-handed with the view looking
-  // along -normal, which is the convention the perspective matrix expects.
-  static const PhVector3f normals[PH_POINT_SHADOW_FACES] = {
-      {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-  static const PhVector3f tangents[PH_POINT_SHADOW_FACES] = {
-      {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
-  static const PhVector3f bitangents[PH_POINT_SHADOW_FACES] = {
-      {0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, 1, 0}};
-  const uint32_t index = face % PH_POINT_SHADOW_FACES;
-  tangent = tangents[index];
-  bitangent = bitangents[index];
-  normal = normals[index];
+  PhCubeFace::basis(face, tangent, bitangent, normal);
 }
 
 bool phPointLightViewProjection(const PhLightRenderData &light, uint32_t face,
                                 PhMatrix4f &out) {
   if (light.kind != PhLightKind::Point)
     return false;
-
-  PhVector3f tangent;
-  PhVector3f bitangent;
-  PhVector3f normal;
-  phPointShadowFaceBasis(face, tangent, bitangent, normal);
-
-  // Built from the basis rather than from a lookAt, so the frame is exactly the
-  // one the shading reconstructs. Rows are the view axes; the view looks along
-  // -normal, so the third row is -normal.
-  PhMatrix4f view = PhMatrix4f::Identity();
-  const PhVector3f rows[3] = {tangent, bitangent, -normal};
-  for (int r = 0; r < 3; ++r) {
-    view(r, 0) = rows[r].x();
-    view(r, 1) = rows[r].y();
-    view(r, 2) = rows[r].z();
-    view(r, 3) = -rows[r].dot(light.position);
-  }
-
   const float farPlane = std::max(light.range, 0.01f);
-  PhProjection3d projection;
-  projection.setPerspective(90.0f, 1.0f, phPointShadowNear(farPlane), farPlane);
-  out = projection.getMatrix() * view;
+  out = PhCubeFace::viewProjection(face, light.position,
+                                   phPointShadowNear(farPlane), farPlane);
   return true;
 }
 

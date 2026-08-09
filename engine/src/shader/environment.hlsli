@@ -95,6 +95,78 @@ float2 phEnvDomemasterUv(float3 dir)
     return float2(0.5 + r * cos(phi), 0.5 + r * sin(phi));
 }
 
+// ── The other way round ──────────────────────────────────────────────────────
+//
+// Where a point in the image looks, which is what a camera writing one of these
+// layouts needs. Inverses of the three above, so a panorama rendered here reads
+// back as the same panorama when it is used as an environment.
+//
+// `valid` is false where the layout does not cover a direction at all: the
+// corners of a domemaster, the four blank cells of a cross.
+
+// Also what the prefilter passes use: they rasterize an equirectangular image
+// and need the direction each of its texels stands for.
+float3 phEnvEquirectangularDirection(float2 uv)
+{
+    float phi = (uv.x - 0.5) * 2.0 * PH_ENV_PI;
+    float theta = uv.y * PH_ENV_PI;
+    float sinTheta = sin(theta);
+    return float3(sinTheta * sin(phi), cos(theta), -sinTheta * cos(phi));
+}
+
+float3 phEnvCubemapCrossDirection(float2 uv, out bool valid)
+{
+    float2 grid = uv * float2(4.0, 3.0);
+    float2 cell = floor(grid);
+    float2 f = (grid - cell) * 2.0 - 1.0; // [-1,1] within the face
+
+    valid = true;
+    if (cell.y == 1.0)
+    {
+        if (cell.x == 0.0)
+            return float3(-1.0, -f.y, f.x);   // -X
+        if (cell.x == 1.0)
+            return float3(f.x, -f.y, 1.0);    // +Z
+        if (cell.x == 2.0)
+            return float3(1.0, -f.y, -f.x);   // +X
+        return float3(-f.x, -f.y, -1.0);      // -Z
+    }
+    if (cell.x == 1.0)
+    {
+        if (cell.y == 0.0)
+            return float3(f.x, 1.0, f.y);     // +Y
+        return float3(f.x, -1.0, -f.y);       // -Y
+    }
+
+    // One of the four cells the cross leaves blank.
+    valid = false;
+    return float3(0.0, 1.0, 0.0);
+}
+
+float3 phEnvDomemasterDirection(float2 uv, out bool valid)
+{
+    float2 p = (uv - 0.5) * 2.0; // [-1,1], the disc inscribed in the image
+    float r = length(p);
+    valid = r <= 1.0;
+    if (!valid)
+        return float3(0.0, 1.0, 0.0);
+
+    float theta = r * 0.5 * PH_ENV_PI; // 0 at the zenith, pi/2 at the rim
+    float phi = atan2(p.y, p.x);
+    float sinTheta = sin(theta);
+    return float3(sinTheta * cos(phi), cos(theta), sinTheta * sin(phi));
+}
+
+float3 phEnvUvToDirection(float2 uv, int layout, out bool valid)
+{
+    valid = true;
+    if (layout == PH_ENV_CUBEMAP_CROSS)
+        return phEnvCubemapCrossDirection(uv, valid);
+    if (layout == PH_ENV_DOMEMASTER)
+        return phEnvDomemasterDirection(uv, valid);
+    return phEnvEquirectangularDirection(uv);
+}
+
 // Turning the sky. Applied where the environment is read rather than baked
 // into the prefiltered maps, so a rotation costs nothing to change.
 float3 phEnvRotateAboutY(float3 v, float angle)
@@ -111,16 +183,6 @@ float2 phEnvDirectionToUv(float3 dir, int layout)
     if (layout == PH_ENV_DOMEMASTER)
         return phEnvDomemasterUv(dir);
     return phEnvEquirectangularUv(dir);
-}
-
-// The inverse, for the prefilter passes: they rasterize an equirectangular
-// image and need the direction each of its texels stands for.
-float3 phEnvEquirectangularDirection(float2 uv)
-{
-    float phi = (uv.x - 0.5) * 2.0 * PH_ENV_PI;
-    float theta = uv.y * PH_ENV_PI;
-    float sinTheta = sin(theta);
-    return float3(sinTheta * sin(phi), cos(theta), -sinTheta * cos(phi));
 }
 
 #endif // PH_ENVIRONMENT_HLSLI
