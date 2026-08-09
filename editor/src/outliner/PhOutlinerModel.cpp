@@ -1443,24 +1443,9 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     if (current == sourceItem)
       return {};
 
-  auto rootIdFor = [this, sourceSceneId](ItemKind kind) -> std::string {
-    if (auto directory = latestObjectDirectoryForSceneId(sourceSceneId)) {
-      const bool acceptsRoot =
-          (kind == ItemKind::Node3d &&
-           directory->rootObjectKind == PhSceneObjectKind::Node3d) ||
-          (kind == ItemKind::Node2d &&
-           directory->rootObjectKind == PhSceneObjectKind::Node2d);
-      if (acceptsRoot)
-        return directory->rootObjectId;
-    }
-    return {};
-  };
-
   auto parentIdFor = [&](ItemKind kind) -> std::string {
     if (parentItem->kind == kind)
       return parentItem->objectId.toStdString();
-    if (parentItem->kind == ItemKind::Scene)
-      return rootIdFor(kind);
     return {};
   };
 
@@ -1473,9 +1458,10 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     const std::string newParentId = parentIdFor(ItemKind::Node2d);
     if (newParentId.empty() && !movingToSceneRoot)
       return {};
+    bool moved = false;
     const bool synchronized =
-        runSceneTask(destSceneId, [cs = _cs, nodeId, newParentId,
-                                   visibleRow](PhScene &taskScene) {
+        runSceneTaskSync(destSceneId, [cs = _cs, nodeId, newParentId,
+                                       visibleRow, &moved](PhScene &taskScene) {
           auto *node = findSceneNodeById<PhNode2d>(taskScene, nodeId);
           auto *newParent =
               newParentId.empty()
@@ -1491,8 +1477,9 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
                 node, newParent, rawIndex));
           else
             newParent->insertChild(node, rawIndex);
+          moved = true;
         });
-    if (!synchronized)
+    if (!synchronized || !moved)
       return {};
     refresh();
     return indexFromObjectId(movedId);
@@ -1502,9 +1489,10 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     const std::string newParentId = parentIdFor(ItemKind::Node3d);
     if (newParentId.empty() && !movingToSceneRoot)
       return {};
+    bool moved = false;
     const bool synchronized =
-        runSceneTask(destSceneId, [cs = _cs, nodeId, newParentId,
-                                   visibleRow](PhScene &taskScene) {
+        runSceneTaskSync(destSceneId, [cs = _cs, nodeId, newParentId,
+                                       visibleRow, &moved](PhScene &taskScene) {
           auto *node = findSceneNodeById<PhNode3d>(taskScene, nodeId);
           auto *newParent =
               newParentId.empty()
@@ -1520,8 +1508,9 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
                 node, newParent, rawIndex));
           else
             newParent->insertChild(node, rawIndex);
+          moved = true;
         });
-    if (!synchronized)
+    if (!synchronized || !moved)
       return {};
     refresh();
     return indexFromObjectId(movedId);

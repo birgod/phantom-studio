@@ -1,6 +1,7 @@
 #include "PhOutlinerModel.hpp"
 
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -53,6 +54,25 @@ QModelIndex findSceneIndex(const PhOutlinerModel &model,
   return {};
 }
 
+QModelIndex findChildIndex(const PhOutlinerModel &model,
+                           const QModelIndex &parent, const QString &display) {
+  for (int row = 0; row < model.rowCount(parent); ++row) {
+    const QModelIndex index = model.index(row, 0, parent);
+    if (model.data(index, Qt::DisplayRole).toString() == display)
+      return index;
+  }
+  return {};
+}
+
+QStringList childDisplays(const PhOutlinerModel &model,
+                          const QModelIndex &parent) {
+  QStringList displays;
+  for (int row = 0; row < model.rowCount(parent); ++row)
+    displays.push_back(
+        model.data(model.index(row, 0, parent), Qt::DisplayRole).toString());
+  return displays;
+}
+
 class PhOutlinerModelTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
@@ -91,6 +111,52 @@ TEST_F(PhOutlinerModelTest, AddedNodeAppearsAfterThreadedDirectoryPublish) {
   runtime->setThreaded(false);
   scenes->unregisterScene(sceneName);
   EXPECT_TRUE(containsDisplay(model, "Added Node"));
+}
+
+TEST_F(PhOutlinerModelTest,
+       MoveAndReparentReturnPublishedIndexesWithThreadedRuntime) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "outliner-move-publish-test";
+  auto scene = std::make_shared<SlowDirectoryScene3d>();
+  auto *root = scene->getRootNode();
+  ASSERT_NE(root, nullptr);
+  root->createChild("Parent");
+  root->createChild("First");
+  root->createChild("Second");
+  root->createChild("Third");
+
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  PhOutlinerModel model;
+  model.refresh();
+  const QModelIndex sceneIndex = findSceneIndex(model, sceneName);
+  ASSERT_TRUE(sceneIndex.isValid());
+
+  QModelIndex firstIndex = findChildIndex(model, sceneIndex, "First");
+  ASSERT_TRUE(firstIndex.isValid());
+  scene->delayNextDirectoryPublish();
+  QModelIndex movedIndex = model.moveNode(firstIndex, sceneIndex, 3);
+
+  ASSERT_TRUE(movedIndex.isValid());
+  EXPECT_EQ(childDisplays(model, sceneIndex),
+            (QStringList{"Parent", "Second", "First", "Third"}));
+  EXPECT_EQ(model.data(movedIndex, Qt::DisplayRole).toString(), "First");
+
+  const QModelIndex parentIndex = findChildIndex(model, sceneIndex, "Parent");
+  ASSERT_TRUE(parentIndex.isValid());
+  scene->delayNextDirectoryPublish();
+  movedIndex = model.reparentNode(movedIndex, parentIndex);
+
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+  ASSERT_TRUE(movedIndex.isValid());
+  EXPECT_EQ(model.parentIndex(movedIndex), parentIndex);
+  EXPECT_EQ(childDisplays(model, parentIndex), (QStringList{"First"}));
 }
 
 } // namespace
