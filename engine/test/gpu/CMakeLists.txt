@@ -159,3 +159,15 @@ set_target_properties(PhProjectorRenderTest PROPERTIES
 # alone, since doing that while the rest of the suite holds its own devices
 # trips the driver rather than anything under test.
 ph_gtest_discover_tests(PhProjectorRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhLightMapBakerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLightMapBakerTest.cpp)
+
+target_link_libraries(PhLightMapBakerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLightMapBakerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhLightMapBakerTest PROPERTIES RUN_SERIAL TRUE)

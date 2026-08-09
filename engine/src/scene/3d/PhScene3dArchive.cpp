@@ -255,8 +255,7 @@ void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
   // save, so treating them as "missing from the archive" would delete them.
   std::map<std::string, PhComponent3d *> existing;
   for (auto *c : node.getAllComponents())
-    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) &&
-        c->getTypeInfo())
+    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->getTypeInfo())
       existing[c->getId()] = c;
 
   if (const PhArchive *comps = archive.find("components");

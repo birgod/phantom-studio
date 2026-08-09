@@ -2,7 +2,7 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
@@ -26,8 +26,8 @@ static const PhColor kHandleHotColor{0.6f, 1.0f, 0.8f, 1.0f};
 static const PhColor kHandleSelectedColor{1.0f, 0.9f, 0.2f, 1.0f};
 
 struct PhVectorShapeEditComponent2d::Impl {
-  PhGpuPrimitiveBatch lineBatch;
-  PhGpuPrimitiveBatch handleBatch;
+  PhPrimitiveBatch lineBatch;
+  PhPrimitiveBatch handleBatch;
 
   std::vector<int> selection;
   int hotIndex = -1;

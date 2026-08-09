@@ -1,7 +1,7 @@
 #include "PhProjectorComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuDevice.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"

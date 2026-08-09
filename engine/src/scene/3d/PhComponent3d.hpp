@@ -13,7 +13,7 @@
 
 class PhNode3d;
 class PhGpuCommandBuffer;
-class PhGpuPrimitiveBatch;
+class PhPrimitiveBatch;
 class PhGpuSampler;
 class PhGpuTexture;
 class PhMeshRenderBatch3d;
@@ -98,7 +98,7 @@ struct PhRender3dContext {
 // primitives to `batch`; the scene flushes it once after the whole tree is
 // traversed, so every gizmo shares a single draw.
 struct PhEditorDrawContext {
-  PhGpuPrimitiveBatch &batch;
+  PhPrimitiveBatch &batch;
   PhMatrix4f viewProjection;
   PhVector3f cameraPosition; // for distance-based gizmo scaling
   float viewportWidth = 0.0f;

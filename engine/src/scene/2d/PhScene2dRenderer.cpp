@@ -6,7 +6,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
@@ -248,11 +248,11 @@ struct PhScene2dRenderer::Impl {
   int height = 0;
   PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
   CanvasCompositor compositor;
-  PhGpuPrimitiveBatch hoverBatch;
+  PhPrimitiveBatch hoverBatch;
 };
 
 // Outline of the hover node's bounds (canvas space, world transform applied)
-static void drawHoverOutline(PhGpuPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
+static void drawHoverOutline(PhPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
                              PhNode2d &node, const PhMatrix4f &ortho,
                              float viewportW, float viewportH) {
   const auto &sz = node.size();

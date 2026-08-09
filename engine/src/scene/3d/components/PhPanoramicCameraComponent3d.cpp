@@ -1,5 +1,5 @@
 #include "PhPanoramicCameraComponent3d.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"

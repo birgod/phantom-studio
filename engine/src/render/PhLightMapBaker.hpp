@@ -1,0 +1,101 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhCookieAtlas.hpp"
+#include "PhLighting3d.hpp"
+#include "PhMatrix.hpp"
+#include "PhShadowAtlas.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhGpuCommandBuffer;
+class PhGpuTexture;
+
+// Everything a frame's light sources need drawn before anything is shaded: a
+// depth map of the scene from where each one stands, and the current frame of
+// each image one projects. Lamps and projectors want the same two things, so
+// one baker serves both and they share one atlas apiece.
+//
+// Nothing here knows what a node is. The caller flattens its sources into
+// PhLightMapSource and implements PhDepthDrawSink; what comes back is where
+// each source's things landed, which is all the shading needs.
+
+// What one source wants baked.
+struct PhLightMapSource {
+  // One matrix per depth map. Empty when the source casts no shadow and
+  // occludes nothing; six when it looks in every direction.
+  std::vector<PhMatrix4f> depthViews;
+  // The image the source projects, or null when it projects none.
+  PhGpuTexture *cookie = nullptr;
+};
+
+// Where a source's things ended up, as xy = tile origin in uv, z = its extent.
+// A source can be given no tile at all -- the atlas holds a bounded number --
+// and is then shaded as if it had asked for none, rather than left reading
+// whatever else is in that corner of the texture.
+struct PhLightMapPlacement {
+  PhVector3f depthTile = PhVector3f(0.0f, 0.0f, 0.0f);
+  PhVector3f cookieTile = PhVector3f(0.0f, 0.0f, 0.0f);
+  // The first depth view's matrix, which is how shading looks a surface up for
+  // a source with one map. A source with six derives each from its own
+  // position and reads only the rectangle.
+  PhMatrix4f depthView = PhMatrix4f::Identity();
+  bool hasDepth = false;
+  bool hasCookie = false;
+};
+
+// How the baker draws the scene into a tile. The caller owns the traversal;
+// the baker owns the target, the viewport and the render pass.
+class PH_API PhDepthDrawSink {
+public:
+  virtual ~PhDepthDrawSink() = default;
+
+  // Draw everything that occludes, seen through `viewProjection`, into the pass
+  // the baker has already opened.
+  virtual void drawDepth(PhGpuCommandBuffer &commandBuffer,
+                         const PhMatrix4f &viewProjection) = 0;
+
+  // A hash of exactly what drawDepth would rasterize. The baker skips the whole
+  // pass when this and the viewpoints are unchanged, so it has to mirror the
+  // traversal rather than approximate it.
+  virtual uint64_t geometrySignature() const = 0;
+};
+
+class PH_API PhLightMapBaker {
+public:
+  PhLightMapBaker();
+  ~PhLightMapBaker();
+
+  PhLightMapBaker(const PhLightMapBaker &) = delete;
+  PhLightMapBaker &operator=(const PhLightMapBaker &) = delete;
+
+  // Place every source, blit the images, and rasterize the depth maps unless
+  // the atlas already holds exactly these. `out` is resized to `sources`.
+  // Opens its own render passes, so it must run outside any.
+  //
+  // Cheap to call repeatedly: the maps depend on the geometry and on the
+  // viewpoints, not on the camera looking at them, so the several views of one
+  // frame -- and consecutive frames in which nothing moved -- reuse what is
+  // already in the atlas.
+  void bake(PhGpuCommandBuffer &commandBuffer,
+            const std::vector<PhLightMapSource> &sources,
+            PhDepthDrawSink &geometry, std::vector<PhLightMapPlacement> &out);
+
+  // Point a frame's lighting at what was baked. The textures, their samplers
+  // and the atlas's shape are all read from the same place they were written,
+  // so a view cannot describe an atlas the bake did not produce.
+  void applyTo(PhFrameLighting &lighting) const;
+
+  // How many tiles the depth atlas is across, which is what turns a tile index
+  // into a rectangle. A source with six maps got consecutive tiles, so its
+  // shading walks them from the first.
+  uint32_t depthTilesPerSide() const;
+
+  void invalidate();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

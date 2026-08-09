@@ -1,7 +1,7 @@
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include <cmath>
 
@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 
 struct PhEditorOverlayRenderer::Impl {
-  PhGpuPrimitiveBatch batch;
+  PhPrimitiveBatch batch;
 };
 
 PhEditorOverlayRenderer::PhEditorOverlayRenderer()
@@ -31,7 +31,7 @@ PhEditorOverlayRenderer::~PhEditorOverlayRenderer() = default;
 static void collectGizmos(PhNode3d *node, const PhEditorDrawContext &base,
                           const PhCameraComponent3d *viewCamera,
                           const PhNode3d *selectedNode,
-                          PhGpuPrimitiveBatch &batch) {
+                          PhPrimitiveBatch &batch) {
   if (!node || !node->isActiveInHierarchy())
     return;
 

@@ -4,7 +4,7 @@
 #include "PhEngine.hpp"
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhProjection3d.hpp"
 #include "PhQuaternion.hpp"
@@ -135,7 +135,7 @@ struct PhTransformGizmoComponent3d::Impl {
   uint32_t viewportWidth = 1;
   uint32_t viewportHeight = 1;
 
-  PhGpuPrimitiveBatch batch;
+  PhPrimitiveBatch batch;
 
   // drag state
   int dragAxis = -1;

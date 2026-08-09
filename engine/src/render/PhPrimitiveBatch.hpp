@@ -24,15 +24,15 @@ enum class PhGpuLineCap : uint8_t { Round, Butt };
 // Positions are world space (or any space consistent with the
 // viewProjection passed to flush); widths and sizes are viewport pixels.
 // Usage: clear(), add*() calls, then flush() inside an active render pass.
-class PH_API PhGpuPrimitiveBatch {
+class PH_API PhPrimitiveBatch {
 public:
-  PhGpuPrimitiveBatch();
-  ~PhGpuPrimitiveBatch();
+  PhPrimitiveBatch();
+  ~PhPrimitiveBatch();
 
-  PhGpuPrimitiveBatch(const PhGpuPrimitiveBatch &) = delete;
-  PhGpuPrimitiveBatch &operator=(const PhGpuPrimitiveBatch &) = delete;
-  PhGpuPrimitiveBatch(PhGpuPrimitiveBatch &&) = delete;
-  PhGpuPrimitiveBatch &operator=(PhGpuPrimitiveBatch &&) = delete;
+  PhPrimitiveBatch(const PhPrimitiveBatch &) = delete;
+  PhPrimitiveBatch &operator=(const PhPrimitiveBatch &) = delete;
+  PhPrimitiveBatch(PhPrimitiveBatch &&) = delete;
+  PhPrimitiveBatch &operator=(PhPrimitiveBatch &&) = delete;
 
   // Depth attachment format of the render pass flush() runs in
   // (Unknown when the pass has no depth attachment). Default: D32F.

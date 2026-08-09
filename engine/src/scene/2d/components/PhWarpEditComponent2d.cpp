@@ -3,7 +3,7 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhMatrix.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
@@ -29,8 +29,8 @@ static const PhColor kHandleHotColor{0.6f, 0.95f, 1.0f, 1.0f};
 static const PhColor kHandleSelectedColor{1.0f, 0.9f, 0.2f, 1.0f};
 
 struct PhWarpEditComponent2d::Impl {
-  PhGpuPrimitiveBatch lineBatch;
-  PhGpuPrimitiveBatch handleBatch;
+  PhPrimitiveBatch lineBatch;
+  PhPrimitiveBatch handleBatch;
 
   std::vector<int> selection; // selected control-point grid indices
   int hotIndex = -1;          // control point under the cursor

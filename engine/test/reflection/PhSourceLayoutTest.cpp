@@ -299,3 +299,99 @@ TEST(PhSourceLayoutTest, SettingsDomainMatchesEngineEditorSplit) {
          "would never see it):\n  "
       << joined(runtimeInEditor);
 }
+
+namespace {
+
+// Every header basename under a group, which is how they are included: the
+// build puts every folder of src/ on the include path, so a header is reached
+// as "PhFoo.hpp" wherever it sits. That is what makes a layer boundary
+// invisible in the source and worth testing here.
+std::set<std::string> headerNames(const std::string &group) {
+  std::set<std::string> names;
+  const fs::path root = fs::path(PH_ENGINE_SOURCE_DIR) / group;
+  if (!fs::is_directory(root))
+    return names;
+  for (const auto &entry : fs::recursive_directory_iterator(root))
+    if (entry.is_regular_file() && entry.path().extension() == ".hpp")
+      names.insert(entry.path().filename().string());
+  return names;
+}
+
+// What the sources of a group include, as bare header names.
+std::set<std::string> includedNames(const std::string &group) {
+  std::set<std::string> names;
+  const fs::path root = fs::path(PH_ENGINE_SOURCE_DIR) / group;
+  if (!fs::is_directory(root))
+    return names;
+  static const std::regex re(R"RX(#include\s+"([^"]+)")RX");
+  for (const auto &entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file())
+      continue;
+    const auto ext = entry.path().extension();
+    if (ext != ".hpp" && ext != ".cpp")
+      continue;
+    std::ifstream in(entry.path());
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), re);
+         it != std::sregex_iterator(); ++it)
+      names.insert((*it)[1].str());
+  }
+  return names;
+}
+
+// The headers `group` includes that belong to `forbidden`.
+std::vector<std::string> crossings(const std::string &group,
+                                   const std::string &forbidden) {
+  const auto owned = headerNames(forbidden);
+  std::vector<std::string> found;
+  for (const auto &included : includedNames(group))
+    if (owned.count(included))
+      found.push_back(included);
+  return found;
+}
+
+} // namespace
+
+// Rendering sits in three layers, and the only thing separating them is what
+// they are allowed to know:
+//
+//   gpu/     the SDL_GPU wrapper. Knows no technique.
+//   render/  techniques and the descriptions they work from. Knows no node.
+//   scene/   the node tree. Walks it, builds those descriptions, applies the
+//            results.
+//
+// The boundary is worth a test because it is invisible while writing: every
+// folder of src/ is on the include path, so reaching across a layer costs one
+// line that looks exactly like reaching within one. It went unnoticed once
+// already -- a material in resource/ ended up including scene/3d for the
+// lighting types, which put the asset layer downstream of the scene tree.
+//
+// A technique that needs a node is not a technique, it is scene code; a gpu/
+// type that needs a technique is not a wrapper. Either way the fix is to move
+// the file, not to add the include.
+TEST(PhSourceLayoutTest, RenderingLayersOnlyLookDownwards) {
+  const auto renderIntoScene = crossings("render", "scene");
+  EXPECT_TRUE(renderIntoScene.empty())
+      << "render/ includes scene headers (a technique that knows the node tree "
+         "belongs in scene/, and one that does not should take a plain "
+         "description instead):\n  "
+      << joined(renderIntoScene);
+
+  for (const std::string &upper : {"scene", "render", "resource"}) {
+    const auto fromGpu = crossings("gpu", upper);
+    EXPECT_TRUE(fromGpu.empty())
+        << "gpu/ includes " << upper
+        << " headers (gpu/ is the SDL_GPU wrapper and is downstream of "
+           "everything):\n  "
+        << joined(fromGpu);
+  }
+
+  // The one that actually happened: assets must not be downstream of the
+  // scene tree, or a material cannot be described without one.
+  const auto resourceIntoScene = crossings("resource", "scene");
+  EXPECT_TRUE(resourceIntoScene.empty())
+      << "resource/ includes scene headers (an asset is authored without a "
+         "scene, so its types cannot live in one):\n  "
+      << joined(resourceIntoScene);
+}

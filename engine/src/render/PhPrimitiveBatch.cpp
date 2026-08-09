@@ -1,4 +1,4 @@
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
@@ -70,7 +70,7 @@ bool uploadStream(std::unique_ptr<PhGpuBuffer> &buffer, PhGpuDevice *device,
 
 } // namespace
 
-struct PhGpuPrimitiveBatch::Impl {
+struct PhPrimitiveBatch::Impl {
   std::vector<LineInstance> lines;
   std::vector<FillVertex> fillVertices;
   std::vector<uint32_t> fillIndices;
@@ -88,38 +88,38 @@ struct PhGpuPrimitiveBatch::Impl {
   std::optional<PhGpuSampleCount> sampleCount;
 };
 
-PhGpuPrimitiveBatch::PhGpuPrimitiveBatch() : _impl(std::make_unique<Impl>()) {}
+PhPrimitiveBatch::PhPrimitiveBatch() : _impl(std::make_unique<Impl>()) {}
 
-PhGpuPrimitiveBatch::~PhGpuPrimitiveBatch() = default;
+PhPrimitiveBatch::~PhPrimitiveBatch() = default;
 
-void PhGpuPrimitiveBatch::setDepthFormat(PhGpuTextureFormat format) {
+void PhPrimitiveBatch::setDepthFormat(PhGpuTextureFormat format) {
   if (_impl->depthFormat == format)
     return;
   _impl->depthFormat = format;
   invalidate();
 }
 
-void PhGpuPrimitiveBatch::setDepthTest(bool enable) {
+void PhPrimitiveBatch::setDepthTest(bool enable) {
   if (_impl->depthTest == enable)
     return;
   _impl->depthTest = enable;
   invalidate();
 }
 
-void PhGpuPrimitiveBatch::setSampleCount(PhGpuSampleCount count) {
+void PhPrimitiveBatch::setSampleCount(PhGpuSampleCount count) {
   if (_impl->sampleCount == count)
     return;
   _impl->sampleCount = count;
   invalidate();
 }
 
-void PhGpuPrimitiveBatch::clear() {
+void PhPrimitiveBatch::clear() {
   _impl->lines.clear();
   _impl->fillVertices.clear();
   _impl->fillIndices.clear();
 }
 
-bool PhGpuPrimitiveBatch::isEmpty() const {
+bool PhPrimitiveBatch::isEmpty() const {
   return _impl->lines.empty() && _impl->fillIndices.empty();
 }
 
@@ -127,12 +127,12 @@ bool PhGpuPrimitiveBatch::isEmpty() const {
 // Lines and points
 // ---------------------------------------------------------------------------
 
-void PhGpuPrimitiveBatch::addPoint(const PhVector3f &position, float sizePx,
+void PhPrimitiveBatch::addPoint(const PhVector3f &position, float sizePx,
                                    const PhColor &color) {
   addLine(position, position, sizePx, color);
 }
 
-void PhGpuPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
+void PhPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
                                   float widthPx, const PhColor &color,
                                   PhGpuLineCap cap) {
   LineInstance line;
@@ -151,7 +151,7 @@ void PhGpuPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
   _impl->lines.push_back(line);
 }
 
-void PhGpuPrimitiveBatch::addPolyline(const PhVector3f *points, size_t count,
+void PhPrimitiveBatch::addPolyline(const PhVector3f *points, size_t count,
                                       float widthPx, const PhColor &color,
                                       bool closed) {
   if (!points || count < 2)
@@ -162,7 +162,7 @@ void PhGpuPrimitiveBatch::addPolyline(const PhVector3f *points, size_t count,
     addLine(points[count - 1], points[0], widthPx, color);
 }
 
-void PhGpuPrimitiveBatch::addCircle(const PhVector3f &center,
+void PhPrimitiveBatch::addCircle(const PhVector3f &center,
                                     const PhVector3f &ax0,
                                     const PhVector3f &ax1, float radius,
                                     float widthPx, const PhColor &color,
@@ -177,7 +177,7 @@ void PhGpuPrimitiveBatch::addCircle(const PhVector3f &center,
   addPolyline(points.data(), points.size(), widthPx, color, true);
 }
 
-void PhGpuPrimitiveBatch::addWireBox(const PhVector3f &center,
+void PhPrimitiveBatch::addWireBox(const PhVector3f &center,
                                      const PhVector3f &halfExtents,
                                      float widthPx, const PhColor &color) {
   const float x = halfExtents.x(), y = halfExtents.y(), z = halfExtents.z();
@@ -193,7 +193,7 @@ void PhGpuPrimitiveBatch::addWireBox(const PhVector3f &center,
     addLine(c[e[0]], c[e[1]], widthPx, color);
 }
 
-void PhGpuPrimitiveBatch::addWireSphere(const PhVector3f &center, float radius,
+void PhPrimitiveBatch::addWireSphere(const PhVector3f &center, float radius,
                                         float widthPx, const PhColor &color,
                                         int segments) {
   addCircle(center, {1, 0, 0}, {0, 1, 0}, radius, widthPx, color, segments);
@@ -201,7 +201,7 @@ void PhGpuPrimitiveBatch::addWireSphere(const PhVector3f &center, float radius,
   addCircle(center, {0, 1, 0}, {0, 0, 1}, radius, widthPx, color, segments);
 }
 
-void PhGpuPrimitiveBatch::addFrustum(const PhVector3f &origin,
+void PhPrimitiveBatch::addFrustum(const PhVector3f &origin,
                                      const PhVector3f corners[4], float widthPx,
                                      const PhColor &color) {
   for (int i = 0; i < 4; ++i)
@@ -210,14 +210,14 @@ void PhGpuPrimitiveBatch::addFrustum(const PhVector3f &origin,
     addLine(corners[i], corners[(i + 1) % 4], widthPx, color);
 }
 
-void PhGpuPrimitiveBatch::addRect2d(float x, float y, float w, float h,
+void PhPrimitiveBatch::addRect2d(float x, float y, float w, float h,
                                     float widthPx, const PhColor &color) {
   const PhVector3f points[4] = {
       {x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
   addPolyline(points, 4, widthPx, color, true);
 }
 
-void PhGpuPrimitiveBatch::addCircle2d(float cx, float cy, float radius,
+void PhPrimitiveBatch::addCircle2d(float cx, float cy, float radius,
                                       float widthPx, const PhColor &color,
                                       int segments) {
   addCircle({cx, cy, 0.0f}, {1, 0, 0}, {0, 1, 0}, radius, widthPx, color,
@@ -228,7 +228,7 @@ void PhGpuPrimitiveBatch::addCircle2d(float cx, float cy, float radius,
 // Fills
 // ---------------------------------------------------------------------------
 
-void PhGpuPrimitiveBatch::addTriangles(const PhVector3f *vertices,
+void PhPrimitiveBatch::addTriangles(const PhVector3f *vertices,
                                        size_t vertexCount,
                                        const uint16_t *indices,
                                        size_t indexCount,
@@ -251,7 +251,7 @@ void PhGpuPrimitiveBatch::addTriangles(const PhVector3f *vertices,
     _impl->fillIndices.push_back(base + indices[i]);
 }
 
-void PhGpuPrimitiveBatch::addBox(const PhVector3f &center,
+void PhPrimitiveBatch::addBox(const PhVector3f &center,
                                  const PhVector3f &halfExtents,
                                  const PhColor &color) {
   const float x = halfExtents.x(), y = halfExtents.y(), z = halfExtents.z();
@@ -267,7 +267,7 @@ void PhGpuPrimitiveBatch::addBox(const PhVector3f &center,
   addTriangles(v, 8, indices, 36, color);
 }
 
-void PhGpuPrimitiveBatch::addCone(const PhVector3f &base, const PhVector3f &dir,
+void PhPrimitiveBatch::addCone(const PhVector3f &base, const PhVector3f &dir,
                                   float length, float radius,
                                   const PhColor &color, int segments) {
   PhVector3f d = dir.normalized();
@@ -296,7 +296,7 @@ void PhGpuPrimitiveBatch::addCone(const PhVector3f &base, const PhVector3f &dir,
                color);
 }
 
-void PhGpuPrimitiveBatch::addSphere(const PhVector3f &center, float radius,
+void PhPrimitiveBatch::addSphere(const PhVector3f &center, float radius,
                                     const PhColor &color, int segments) {
   const int rings = std::max(segments / 2, 2);
   std::vector<PhVector3f> verts;
@@ -328,7 +328,7 @@ void PhGpuPrimitiveBatch::addSphere(const PhVector3f &center, float radius,
 // GPU
 // ---------------------------------------------------------------------------
 
-bool PhGpuPrimitiveBatch::ensurePipelines() {
+bool PhPrimitiveBatch::ensurePipelines() {
   if (_impl->linePipeline && _impl->fillPipeline)
     return true;
 
@@ -359,7 +359,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
             "exe://shader/primitive_line.vert.spv") ||
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/primitive_line.frag.spv")) {
-      PH_LOG_ERROR("PhGpuPrimitiveBatch: failed to load line shaders");
+      PH_LOG_ERROR("PhPrimitiveBatch: failed to load line shaders");
       return false;
     }
     shader->setVertexUniformBufferCount(1);
@@ -385,7 +385,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
     auto pipeline = device->newPipeline();
     pipeline->setDescriptor(desc);
     if (!pipeline->create()) {
-      PH_LOG_ERROR("PhGpuPrimitiveBatch: line pipeline create failed");
+      PH_LOG_ERROR("PhPrimitiveBatch: line pipeline create failed");
       return false;
     }
     _impl->lineShader = std::move(shader);
@@ -398,7 +398,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
             "exe://shader/primitive_fill.vert.spv") ||
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/primitive_fill.frag.spv")) {
-      PH_LOG_ERROR("PhGpuPrimitiveBatch: failed to load fill shaders");
+      PH_LOG_ERROR("PhPrimitiveBatch: failed to load fill shaders");
       return false;
     }
     shader->setVertexUniformBufferCount(1);
@@ -421,7 +421,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
     auto pipeline = device->newPipeline();
     pipeline->setDescriptor(desc);
     if (!pipeline->create()) {
-      PH_LOG_ERROR("PhGpuPrimitiveBatch: fill pipeline create failed");
+      PH_LOG_ERROR("PhPrimitiveBatch: fill pipeline create failed");
       return false;
     }
     _impl->fillShader = std::move(shader);
@@ -431,7 +431,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
   return true;
 }
 
-bool PhGpuPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
+bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
                                 const PhMatrix4f &viewProjection,
                                 float viewportWidth, float viewportHeight,
                                 const PhGpuScissor *scissors,
@@ -514,7 +514,7 @@ bool PhGpuPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
   return true;
 }
 
-void PhGpuPrimitiveBatch::invalidate() {
+void PhPrimitiveBatch::invalidate() {
   _impl->linePipeline.reset();
   _impl->fillPipeline.reset();
   _impl->lineShader.reset();

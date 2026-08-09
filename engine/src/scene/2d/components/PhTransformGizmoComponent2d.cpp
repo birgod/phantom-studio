@@ -3,7 +3,7 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
@@ -80,9 +80,9 @@ enum class DragMode2d { None, Move, Rotate, Resize };
 
 struct PhTransformGizmoComponent2d::Impl {
   // Draw order: stripes (out-of-canvas) → outline → handles on top.
-  PhGpuPrimitiveBatch stripeBatch;
-  PhGpuPrimitiveBatch outlineBatch;
-  PhGpuPrimitiveBatch handleBatch;
+  PhPrimitiveBatch stripeBatch;
+  PhPrimitiveBatch outlineBatch;
+  PhPrimitiveBatch handleBatch;
 
   DragMode2d dragMode = DragMode2d::None;
   PhTransformGizmoHandle2d resizeHandle = PhTransformGizmoHandle2d::None;

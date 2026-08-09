@@ -1,6 +1,6 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"

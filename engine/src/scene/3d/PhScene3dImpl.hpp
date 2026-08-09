@@ -1,0 +1,78 @@
+#pragma once
+
+#include "PhColor.hpp"
+#include "PhEditorOverlayRenderer.hpp"
+#include "PhEnvironmentMap.hpp"
+#include "PhLightMapBaker.hpp"
+#include "PhMatrix.hpp"
+#include "PhPanoramaRenderer.hpp"
+#include "PhScene3d.hpp"
+#include "PhSkyboxRenderer.hpp"
+#include "PhVector.hpp"
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+// PhScene3d's state, shared between the translation units that implement it:
+// the scene proper, the frame graph (PhScene3dRender.cpp) and the physics
+// bridge (PhScene3dPhysics.cpp). One class, three concerns, one file each.
+//
+// Nothing outside those can use this even though every folder of src/ is on the
+// include path: Impl is a private nested type, so naming it is a compile error
+// and reaching _impl is another. C++ access control draws the boundary; this
+// header only has to avoid pretending otherwise.
+
+class PhComponent3d;
+class PhNode3d;
+class PhCameraComponent3d;
+class PhProjectorComponent3d;
+class PhPanoramicProjectorComponent3d;
+
+// What prepareLightMaps produced for one light, carried to the point where the
+// frame's lighting is assembled.
+struct PhScene3dShadowAssignment {
+  size_t lightIndex = 0;
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  float tileU = 0.0f;
+  float tileV = 0.0f;
+  float tileExtent = 1.0f;
+};
+
+// Where a source's projected image went in the cookie atlas.
+struct PhScene3dCookieAssignment {
+  size_t lightIndex = 0;
+  PhVector3f tile = PhVector3f(0.0f, 0.0f, 1.0f);
+};
+
+struct PhScene3d::Impl {
+  std::unique_ptr<PhNode3d> rootNode;
+  PhCameraComponent3d *runtimeCamera = nullptr;
+
+  PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
+  PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+
+  PhEditorOverlayRenderer overlayRenderer;
+  PhSkyboxRenderer skyboxRenderer;
+  PhPanoramaRenderer panorama;
+  // The depth maps and projected images this frame's light sources need. Owns
+  // the atlases and decides when a bake can be skipped; the scene only says
+  // what the sources are and how to draw the geometry.
+  PhLightMapBaker lightMaps;
+  std::vector<PhScene3dShadowAssignment> frameShadows;
+  std::vector<PhScene3dCookieAssignment> frameCookies;
+  // Which atlas tile each projector's occlusion map went to this frame.
+  std::unordered_map<const PhProjectorComponent3d *, PhVector3f>
+      frameProjectorTiles;
+  std::unordered_map<const PhPanoramicProjectorComponent3d *, PhVector3f>
+      framePanoramicTiles;
+  // The environment resolved for this frame by prepareEnvironment(), valid
+  // until the next call. Empty when the scene has none.
+  PhEnvironmentRenderData frameEnvironment;
+  bool hasFrameEnvironment = false;
+
+  std::vector<PhComponent3d *> priorityHandlers;
+
+  std::mutex renderMutex;
+  std::vector<std::unique_ptr<PhNode3d>> pendingDestroyNodes;
+};

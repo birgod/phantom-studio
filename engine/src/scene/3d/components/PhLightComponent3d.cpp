@@ -1,6 +1,6 @@
 #include "PhLightComponent3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -49,7 +49,7 @@ float markerScale(const PhEditorDrawContext &context,
 // Ring plus rays, in the plane facing the camera.
 void buildMarker(const PhVector3f &origin, const PhVector3f &right,
                  const PhVector3f &up, float scale, const PhColor &color,
-                 PhGpuPrimitiveBatch &batch) {
+                 PhPrimitiveBatch &batch) {
   batch.addCircle(origin, right, up, MARKER_RADIUS_PX * scale, GIZMO_WIDTH_PX,
                   color, MARKER_CIRCLE_SEGMENTS);
 
@@ -68,7 +68,7 @@ void buildMarker(const PhVector3f &origin, const PhVector3f &right,
 // on the shaft and only these cross-pieces are left to say where it ends.
 void buildDirection(const PhVector3f &origin, const PhVector3f &forward,
                     const PhVector3f &right, const PhVector3f &up, float length,
-                    const PhColor &color, PhGpuPrimitiveBatch &batch) {
+                    const PhColor &color, PhPrimitiveBatch &batch) {
   const PhVector3f tip = origin + forward * length;
   batch.addLine(origin, tip, GIZMO_WIDTH_PX, color);
 
@@ -105,7 +105,7 @@ bool projectToScreen(const PhEditorDrawContext &context,
 void buildSpotCone(const PhVector3f &origin, const PhVector3f &forward,
                    float range, float halfAngleDegrees,
                    const PhEditorDrawContext &context, const PhColor &color) {
-  PhGpuPrimitiveBatch &batch = context.batch;
+  PhPrimitiveBatch &batch = context.batch;
 
   const float halfAngle = std::clamp(halfAngleDegrees, 0.0f, 89.9f) *
                           (std::numbers::pi_v<float> / 180.0f);

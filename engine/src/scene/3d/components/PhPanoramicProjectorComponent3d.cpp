@@ -1,6 +1,6 @@
 #include "PhPanoramicProjectorComponent3d.hpp"
 #include "PhCubeFace.hpp"
-#include "PhGpuPrimitiveBatch.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"

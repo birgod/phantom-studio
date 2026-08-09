@@ -197,8 +197,9 @@ private:
                              uint32_t viewportHeight,
                              PhShadingMode shadingMode);
 
-  struct DepthMapRequest;
-  struct CookieBlit;
+  // How the light-map baker draws this scene into a tile. Nested so it reaches
+  // the traversal above; defined where the frame graph is.
+  class DepthGeometry;
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,
