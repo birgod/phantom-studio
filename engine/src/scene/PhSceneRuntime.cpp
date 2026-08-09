@@ -9,6 +9,7 @@
 #include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
@@ -843,9 +844,24 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         }
       } else if (auto *scene3d =
                      dynamic_cast<PhScene3d *>(_impl->scene.get())) {
+        // One id, resolved to whichever instrument it names. A panoramic
+        // camera is not a PhCameraComponent3d -- it has no frustum -- but a
+        // request still just says "render from this thing", so the request has
+        // one field for it rather than one per kind.
         auto *camera = findSceneObjectById<PhCameraComponent3d>(
             *scene3d, request.cameraId);
-        if (camera) {
+        auto *panoramic =
+            camera ? nullptr
+                   : findSceneObjectById<PhPanoramicCameraComponent3d>(
+                         *scene3d, request.cameraId);
+        if (panoramic) {
+          state.renderer3d.setSize(request.width, request.height);
+          state.renderer3d.setClearColor(request.clearColor);
+          state.renderer3d.setShadingMode(request.shadingMode);
+          state.renderer3d.setPipelinedReadback(continuousRendering);
+          if (state.renderer3d.render(*scene3d, *panoramic))
+            image = state.renderer3d.image();
+        } else if (camera) {
           std::vector<PhNode3d *> selectedNodes;
           selectedNodes.reserve(request.selectedObjectIds.size());
           for (const auto &id : request.selectedObjectIds)
@@ -859,10 +875,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           // render-on-demand, so it must complete this one readback now rather
           // than waiting for a next frame that may never be requested.
           state.renderer3d.setPipelinedReadback(continuousRendering);
+          // Both branches render from the camera the request named. Falling
+          // back to the scene's own camera here would ignore a request that
+          // asked for a particular one -- and the guard above already required
+          // it to resolve, so there would be nothing to fall back for.
           const bool ok = request.editorView
                               ? state.renderer3d.renderEditor(*scene3d, *camera,
                                                               selectedNodes)
-                              : state.renderer3d.render(*scene3d);
+                              : state.renderer3d.render(*scene3d, *camera);
           if (ok)
             image = state.renderer3d.image();
         }

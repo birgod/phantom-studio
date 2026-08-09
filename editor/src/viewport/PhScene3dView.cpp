@@ -13,7 +13,6 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
-#include <QtQuick/private/qsgplaintexture_p.h>
 #include <vector>
 
 namespace {
@@ -24,30 +23,6 @@ PhNode3d *findNode3dById(PhScene *scene, const std::string &id) {
   return dynamic_cast<PhNode3d *>(scene->findObjectById(id));
 }
 } // namespace
-
-class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
-                                         public QSGSimpleTextureNode {
-  Q_OBJECT
-
-public:
-  PhScene3dViewNode(QQuickItem *item);
-  ~PhScene3dViewNode() override;
-
-  QSGTexture *texture() const override;
-  void sync();
-
-private:
-  QQuickItem *_item;
-  QQuickWindow *_window;
-
-  // Reused across frames: the same GPU texture is kept and only its pixels are
-  // re-uploaded, avoiding a per-frame texture alloc/free that jitters present.
-  QSGPlainTexture *_plainTexture = nullptr;
-  uint64_t _frameIndex = 0;
-  // Kept alive so the QImage below can wrap its pixels without a deep copy
-  // until the next frame replaces it (the GPU upload completes before then).
-  std::shared_ptr<const PhSceneRenderFrame> _frame;
-};
 
 // ---------------------------------------------------------------------------
 // PhScene3dView
@@ -566,12 +541,12 @@ void PhScene3dView::doRender() {}
 void PhScene3dView::onRuntimeChanged() { updateRuntimeRenderRequest(); }
 
 QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
-  PhScene3dViewNode *node = static_cast<PhScene3dViewNode *>(oldNode);
+  auto *node = static_cast<PhSceneFrameNode *>(oldNode);
   if (!node) {
-    node = new PhScene3dViewNode(this);
+    node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync();
+  node->sync(latestRuntimeFrame(), boundingRect());
   return node;
 }
 
@@ -620,60 +595,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   setRuntimeRenderRequest(std::move(request));
 }
 
-// ---------------------------------------------------------------------------
-// PhScene3dViewNode
-// ---------------------------------------------------------------------------
-PhScene3dView::PhScene3dViewNode::PhScene3dViewNode(QQuickItem *item)
-    : _item(item) {
-  _window = item->window();
-}
-
-PhScene3dView::PhScene3dViewNode::~PhScene3dViewNode() { delete _plainTexture; }
-
-QSGTexture *PhScene3dView::PhScene3dViewNode::texture() const {
-  return QSGSimpleTextureNode::texture();
-}
-
-void PhScene3dView::PhScene3dViewNode::sync() {
-  auto *view = static_cast<PhScene3dView *>(_item);
-  auto frame = view ? view->latestRuntimeFrame() : nullptr;
-  if (frame && frame->isValid() && frame->frameIndex != _frameIndex) {
-    // Retain the frame so the QImage can reference its pixels without a deep
-    // copy; the texture's upload completes before _frame is replaced next sync.
-    _frame = frame;
-    QImage qimg(_frame->rgba.data(), _frame->width, _frame->height,
-                _frame->width * 4, QImage::Format_RGBA8888);
-    if (!_plainTexture) {
-      _plainTexture = new QSGPlainTexture();
-      setTexture(_plainTexture);
-      setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
-      setFiltering(QSGTexture::Linear);
-    }
-    // Re-upload into the existing GPU texture (recreated only if the size
-    // changes), instead of allocating a fresh texture every frame.
-    _plainTexture->setHasAlphaChannel(false);
-    _plainTexture->setImage(qimg);
-    markDirty(QSGNode::DirtyMaterial);
-    _frameIndex = frame->frameIndex;
-  } else if (!_plainTexture) {
-    // No engine frame has arrived yet. A QSGSimpleTextureNode with a null
-    // texture makes the renderer call updateSampledImage() with no image, which
-    // on the D3D12 RHI backend fails to build a pipeline and wedges the scene
-    // graph until the next resize. Present a 1x1 transparent placeholder so the
-    // node is always renderable; it is replaced the moment a real frame lands.
-    QImage placeholder(1, 1, QImage::Format_RGBA8888);
-    placeholder.fill(Qt::transparent);
-    _plainTexture = new QSGPlainTexture();
-    _plainTexture->setImage(placeholder);
-    setTexture(_plainTexture);
-    setFiltering(QSGTexture::Linear);
-  }
-  setRect(_item->boundingRect());
-}
-
 static void registerQmlTypes_PhScene3dView() {
   qmlRegisterType<PhScene3dView>("Phantom", 1, 0, "PhScene3dView");
 }
 Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhScene3dView)
-
-#include "PhScene3dView.moc"

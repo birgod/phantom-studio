@@ -6,7 +6,9 @@ Rectangle {
     id: viewportPanel
     color: theme.color.viewport.background
 
-    PhScene3dView { id: scene3dView; anchors.fill: parent }
+    // objectName, not declaration order: C++ finds the panel's main view with
+    // findChild, and this panel now holds two PhSceneView items.
+    PhScene3dView { id: scene3dView; objectName: "sceneView"; anchors.fill: parent }
 
     // View shortcuts. The scene view takes focus on click and does not consume
     // key events, so they arrive here. Numpad and top-row digits both work:
@@ -50,6 +52,58 @@ Rectangle {
             return
         }
         event.accepted = true
+    }
+
+    // What the selected camera sees, bottom right. Appears only while a camera
+    // is selected -- it answers "what will this one produce", so there is
+    // nothing to show when the selection is anything else.
+    //
+    // Sized by the camera's aspect, never the other way round: the camera
+    // belongs to the scene, and what it frames must not change because a
+    // preview was opened at some width.
+    Rectangle {
+        id: cameraPreviewFrame
+        visible: cameraPreview.active
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 6
+        z: 1
+
+        width: Math.min(320, viewportPanel.width * 0.32)
+        // The column drives the height, so the frame is exactly as tall as the
+        // picture plus its label whatever aspect the camera turns out to have.
+        height: previewColumn.implicitHeight + 2
+        radius: 3
+        color: theme.color.viewport.button
+        border.color: theme.color.viewport.border
+        border.width: 1
+
+        Column {
+            id: previewColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 1
+
+            PhCameraPreview {
+                id: cameraPreview
+                objectName: "cameraPreview"
+                width: previewColumn.width
+                height: cameraPreview.width
+                        / Math.max(cameraPreview.cameraAspect, 0.01)
+            }
+
+            Text {
+                id: previewLabel
+                width: previewColumn.width
+                leftPadding: 4
+                rightPadding: 4
+                text: cameraPreview.cameraName
+                elide: Text.ElideMiddle
+                color: theme.color.viewport.overlayText
+                font.pixelSize: theme.font.size.small
+            }
+        }
     }
 
     // FPS readout "scene (viewport)": scene = runtime update rate, viewport =

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSceneFrameNode.hpp"
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
@@ -99,8 +100,7 @@ private:
                                           const std::string &nodeId);
   void setSelectionEditable(bool editable);
 
-  class PhScene2dViewNode;
-  PhScene2dViewNode *_sceneNode = nullptr;
+  PhSceneFrameNode *_sceneNode = nullptr;
 
   bool _hasScene2d = false;
   std::string _selectedObjectId;

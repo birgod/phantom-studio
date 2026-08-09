@@ -617,6 +617,86 @@ void collectPanoramicCameras(PhNode3d *node,
 
 } // namespace
 
+bool PhScene3d::renderPanoramicView(PhGpuCommandBuffer &commandBuffer,
+                                    PhPanoramicCameraComponent3d &camera,
+                                    PhGpuTexture &target) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  return renderPanoramicViewLocked(commandBuffer, camera, target);
+}
+
+bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
+                                          PhPanoramicCameraComponent3d &camera,
+                                          PhGpuTexture &target) {
+  auto *node = camera.getNode();
+  if (!node || !target.isValid())
+    return false;
+  if (!_impl->panorama.ensureCreated(camera.getFaceSize()))
+    return false;
+
+  const PhMatrix4f world = node->getWorldMatrix();
+  const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
+
+  // Six square views from the one place. Each is an ordinary scene pass, so
+  // everything a scene has -- lighting, shadows, projectors, the environment
+  // -- is in the panorama without any of it knowing this is one.
+  for (uint32_t face = 0; face < PhCubeFace::Count; ++face) {
+    int x = 0;
+    int y = 0;
+    int size = 0;
+    _impl->panorama.faceViewport(face, x, y, size);
+
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = _impl->panorama.faceTexture();
+    const PhColor authored = camera.getBackgroundColor();
+    colorInfo.clearColor =
+        PhColor(std::pow(authored.r, 2.2f), std::pow(authored.g, 2.2f),
+                std::pow(authored.b, 2.2f), authored.a);
+    // Only the first face clears: a clear covers the whole attachment, so a
+    // later one would wipe the faces already drawn.
+    colorInfo.clear = face == 0;
+    colorInfo.store = true;
+
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = _impl->panorama.faceDepth();
+    depthInfo.clearDepth = 1.0f;
+    depthInfo.clearDepthEnabled = face == 0;
+    depthInfo.storeDepth = true;
+
+    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+      continue;
+
+    PhGpuViewport viewport;
+    viewport.x = static_cast<float>(x);
+    viewport.y = static_cast<float>(y);
+    viewport.w = static_cast<float>(size);
+    viewport.h = static_cast<float>(size);
+    commandBuffer.setViewport(viewport);
+
+    PhGpuScissor scissor;
+    scissor.x = x;
+    scissor.y = y;
+    scissor.w = size;
+    scissor.h = size;
+    commandBuffer.setScissor(scissor);
+
+    PhVector3f tangent;
+    PhVector3f bitangent;
+    PhVector3f normal;
+    PhCubeFace::basis(face, tangent, bitangent, normal);
+    const PhMatrix4f viewProjection = PhCubeFace::viewProjection(
+        face, position, camera.getNearPlane(), camera.getFarPlane());
+
+    renderSceneViewLocked(commandBuffer, viewProjection, position, normal,
+                          PhScene3dRenderMode::Runtime,
+                          static_cast<uint32_t>(size),
+                          static_cast<uint32_t>(size), PhShadingMode::Full);
+    commandBuffer.endRenderPass();
+  }
+
+  return _impl->panorama.composite(commandBuffer, target, camera.getLayout(),
+                                   camera.getBackgroundColor());
+}
+
 void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
@@ -625,78 +705,13 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
 
   for (auto *camera : cameras) {
     auto *rt = camera->getTargetTexture().get();
-    auto *node = camera->getNode();
-    if (!rt || !node)
+    if (!rt)
       continue;
     PhGpuTexture *scene = rt->getSceneTarget();
-    if (!scene || !scene->isValid())
+    if (!scene)
       continue;
-    if (!_impl->panorama.ensureCreated(camera->getFaceSize()))
-      continue;
-
-    const PhMatrix4f world = node->getWorldMatrix();
-    const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
-
-    // Six square views from the one place. Each is an ordinary scene pass, so
-    // everything a scene has -- lighting, shadows, projectors, the environment
-    // -- is in the panorama without any of it knowing this is one.
-    for (uint32_t face = 0; face < PhCubeFace::Count; ++face) {
-      int x = 0;
-      int y = 0;
-      int size = 0;
-      _impl->panorama.faceViewport(face, x, y, size);
-
-      PhGpuColorTargetInfo colorInfo;
-      colorInfo.texture = _impl->panorama.faceTexture();
-      const PhColor authored = camera->getBackgroundColor();
-      colorInfo.clearColor =
-          PhColor(std::pow(authored.r, 2.2f), std::pow(authored.g, 2.2f),
-                  std::pow(authored.b, 2.2f), authored.a);
-      // Only the first face clears: a clear covers the whole attachment, so a
-      // later one would wipe the faces already drawn.
-      colorInfo.clear = face == 0;
-      colorInfo.store = true;
-
-      PhGpuDepthStencilTargetInfo depthInfo;
-      depthInfo.texture = _impl->panorama.faceDepth();
-      depthInfo.clearDepth = 1.0f;
-      depthInfo.clearDepthEnabled = face == 0;
-      depthInfo.storeDepth = true;
-
-      if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
-        continue;
-
-      PhGpuViewport viewport;
-      viewport.x = static_cast<float>(x);
-      viewport.y = static_cast<float>(y);
-      viewport.w = static_cast<float>(size);
-      viewport.h = static_cast<float>(size);
-      commandBuffer.setViewport(viewport);
-
-      PhGpuScissor scissor;
-      scissor.x = x;
-      scissor.y = y;
-      scissor.w = size;
-      scissor.h = size;
-      commandBuffer.setScissor(scissor);
-
-      PhVector3f tangent;
-      PhVector3f bitangent;
-      PhVector3f normal;
-      PhCubeFace::basis(face, tangent, bitangent, normal);
-      const PhMatrix4f viewProjection = PhCubeFace::viewProjection(
-          face, position, camera->getNearPlane(), camera->getFarPlane());
-
-      renderSceneViewLocked(commandBuffer, viewProjection, position, normal,
-                            PhScene3dRenderMode::Runtime,
-                            static_cast<uint32_t>(size),
-                            static_cast<uint32_t>(size), PhShadingMode::Full);
-      commandBuffer.endRenderPass();
-    }
-
-    _impl->panorama.composite(commandBuffer, *scene, camera->getLayout(),
-                              camera->getBackgroundColor());
-    rt->postProcess(commandBuffer);
+    if (renderPanoramicViewLocked(commandBuffer, *camera, *scene))
+      rt->postProcess(commandBuffer);
   }
 }
 

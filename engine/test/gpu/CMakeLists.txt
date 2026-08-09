@@ -171,3 +171,15 @@ set_target_properties(PhLightMapBakerTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhLightMapBakerTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhNamedCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNamedCameraRenderTest.cpp)
+
+target_link_libraries(PhNamedCameraRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhNamedCameraRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhNamedCameraRenderTest PROPERTIES RUN_SERIAL TRUE)

@@ -6,6 +6,7 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhOutlineRenderer.hpp"
+#include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhScene3d.hpp"
 #include <cmath>
@@ -156,6 +157,46 @@ PhShadingMode PhScene3dRenderer::getShadingMode() const {
 
 bool PhScene3dRenderer::render(PhScene3d &scene) {
   return renderImpl(scene, scene.getRuntimeCamera(), nullptr);
+}
+
+bool PhScene3dRenderer::render(PhScene3d &scene, PhCameraComponent3d &camera) {
+  return renderImpl(scene, &camera, nullptr);
+}
+
+// The panorama's own path. It shares the tail of renderImpl -- prepare the
+// maps and the environment, grade, read back -- but not its middle: there is no
+// view-projection to draw a scene pass with, and no overlay pass either, since
+// the grid and the gizmos are drawn in screen space for a frustum that does not
+// exist here.
+bool PhScene3dRenderer::render(PhScene3d &scene,
+                               PhPanoramicCameraComponent3d &camera) {
+  if (!isReady())
+    return false;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+
+  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+  if (!commandBuffer || !commandBuffer->isValid())
+    return false;
+
+  scene.prepareLightMaps(*commandBuffer, PhScene3dRenderMode::Runtime);
+  scene.prepareEnvironment(*commandBuffer, PhScene3dRenderMode::Runtime);
+  if (const auto *environment = scene.getFrameEnvironment()) {
+    _impl->postProcess.setToneMapping(environment->toneMapping);
+    _impl->postProcess.setExposure(environment->exposure);
+  }
+
+  if (!scene.renderPanoramicView(*commandBuffer, camera, *_impl->sceneTarget))
+    return false;
+
+  if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
+                                 *_impl->displayTarget))
+    return false;
+
+  return _impl->displayTarget->download(*commandBuffer, _impl->cpuImage.data(),
+                                        _impl->pipelinedReadback);
 }
 
 bool PhScene3dRenderer::renderEditor(

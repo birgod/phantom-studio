@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSceneFrameNode.hpp"
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCameraControllerComponent3d.hpp>
@@ -110,8 +111,7 @@ private:
   // can be persisted.
   void captureCameraState();
 
-  class PhScene3dViewNode;
-  PhScene3dViewNode *_node = nullptr;
+  PhSceneFrameNode *_node = nullptr;
   bool _hasScene3d = false;
 
   std::string _cameraNodeId;

@@ -9,6 +9,7 @@
 
 class PhScene3d;
 class PhCameraComponent3d;
+class PhPanoramicCameraComponent3d;
 class PhNode3d;
 class PhPostProcessChain;
 
@@ -49,6 +50,14 @@ public:
   // Render scene and download pixels to CPU image
   // Returns true on success
   bool render(PhScene3d &scene);
+  // The same, from a camera the caller names rather than the scene's own. Still
+  // a runtime render: no grid, no gizmos, no selection outline -- what this
+  // camera would produce, not what an editor makes of it.
+  bool render(PhScene3d &scene, PhCameraComponent3d &camera);
+  // A panoramic camera has no projection matrix, so it cannot go through the
+  // overloads above. It gets its own: six views folded into its layout, then
+  // the same grading and readback everything else gets.
+  bool render(PhScene3d &scene, PhPanoramicCameraComponent3d &camera);
   bool renderEditor(PhScene3d &scene, PhCameraComponent3d &camera,
                     const std::vector<PhNode3d *> &selectedNodes);
 

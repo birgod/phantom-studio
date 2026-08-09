@@ -21,6 +21,8 @@ class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
+class PhPanoramicCameraComponent3d;
+class PhGpuTexture;
 class PhGpuCommandBuffer;
 class PhMeshRenderBatch3d;
 
@@ -130,6 +132,14 @@ public:
   // its own passes, so it must run outside any.
   void renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer);
 
+  // The same six views and fold, into a target the caller names -- for a
+  // viewer that wants the picture without the camera having been given a
+  // render texture to keep it in. `target` must be the HDR format the scene is
+  // drawn in. Opens its own passes, so it must run outside any.
+  bool renderPanoramicView(PhGpuCommandBuffer &commandBuffer,
+                           PhPanoramicCameraComponent3d &camera,
+                           PhGpuTexture &target);
+
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
   // tried first in registration order. If one consumes the event (returns true)
@@ -189,6 +199,9 @@ private:
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.
   uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
+  bool renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
+                                 PhPanoramicCameraComponent3d &camera,
+                                 PhGpuTexture &target);
   void renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                              const PhMatrix4f &viewProjection,
                              const PhVector3f &cameraPos,

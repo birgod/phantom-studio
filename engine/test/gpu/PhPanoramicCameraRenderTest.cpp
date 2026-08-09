@@ -190,3 +190,55 @@ TEST_F(PhPanoramicCameraRender, CubemapCrossFillsItsCellsAndNotTheOthers) {
   EXPECT_LT(blank.r + blank.g + blank.b, 0.15f)
       << "a cell the cross does not cover shows something";
 }
+
+// Rendered straight into a viewer's frame, with no render texture in sight.
+//
+// A panoramic camera in the scene is authored to fill a texture, but a preview
+// wants the picture without giving it one -- assigning a target to look at it
+// would change the scene to observe it. The same six views and the same fold
+// have to be reachable through the viewer's own path.
+TEST_F(PhPanoramicCameraRender, RendersIntoAViewersFrameWithNoTargetTexture) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128);
+  // What the scene was authored with is beside the point here: the viewer must
+  // not need it, so take it away.
+  fixture.camera->setTargetTexture({});
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(256, 128);
+  renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  // Skip on a missing GPU, fail on a broken render. Treating the two the same
+  // -- skipping whenever render() says no -- would let a regression that stops
+  // the panorama reaching the frame report itself as "no display here".
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderer.render(fixture.scene, *fixture.camera))
+      << "the panorama did not reach the viewer's frame";
+  const PhImage *image = renderer.image();
+  ASSERT_NE(image, nullptr);
+  ASSERT_EQ(image->width(), 256);
+
+  // The same three directions as the texture path, so this is the panorama and
+  // not merely something drawn.
+  const PhColor back = image->getPixel(128, 64);
+  EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
+  EXPECT_LT(back.g, back.r * 0.5f);
+
+  const PhColor right = image->getPixel(192, 64);
+  EXPECT_GT(right.g, 0.4f) << "the +X plate is not a quarter turn along";
+  EXPECT_LT(right.r, right.g * 0.5f);
+
+  const PhColor up = image->getPixel(128, 6);
+  EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
+  EXPECT_LT(up.r, up.b * 0.5f);
+}
+
+// The layout decides the shape it is written at, which is what a viewer sizes
+// itself by. Getting this wrong stretches the picture rather than failing, so
+// it is worth stating.
+TEST(PhEnvironmentLayoutAspect, EachLayoutHasItsOwnShape) {
+  EXPECT_FLOAT_EQ(phEnvLayoutAspect(PhEnvironmentLayout::Equirectangular),
+                  2.0f);
+  EXPECT_FLOAT_EQ(phEnvLayoutAspect(PhEnvironmentLayout::CubemapCross),
+                  4.0f / 3.0f);
+  EXPECT_FLOAT_EQ(phEnvLayoutAspect(PhEnvironmentLayout::Domemaster), 1.0f);
+}

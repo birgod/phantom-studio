@@ -23,6 +23,22 @@ enum class PhEnvironmentLayout : int32_t {
   Domemaster = 2,
 };
 
+// The width-to-height ratio a layout is written at. A layout is a way of
+// unrolling directions onto a rectangle, and each unrolls onto a particular
+// rectangle: 360x180 degrees is 2:1, a horizontal cross is 4 cells by 3, a
+// fisheye disc is square. Anything sized differently is stretched.
+constexpr float phEnvLayoutAspect(PhEnvironmentLayout layout) {
+  switch (layout) {
+  case PhEnvironmentLayout::CubemapCross:
+    return 4.0f / 3.0f;
+  case PhEnvironmentLayout::Domemaster:
+    return 1.0f;
+  case PhEnvironmentLayout::Equirectangular:
+    break;
+  }
+  return 2.0f;
+}
+
 // The environment as the renderer sees it for one frame. Filled by
 // PhEnvironmentComponent3d; read by the background pass and by lit materials.
 struct PhEnvironmentRenderData {

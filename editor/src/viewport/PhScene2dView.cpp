@@ -19,7 +19,6 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
-#include <QtQuick/private/qsgplaintexture_p.h>
 
 namespace {
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
@@ -29,32 +28,6 @@ PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
   return dynamic_cast<PhNode2d *>(scene->findObjectById(id));
 }
 } // namespace
-
-// ---------------------------------------------------------------------------
-// PhScene2dViewNode
-// ---------------------------------------------------------------------------
-class PhScene2dView::PhScene2dViewNode : public QSGTextureProvider,
-                                         public QSGSimpleTextureNode {
-  Q_OBJECT
-
-public:
-  explicit PhScene2dViewNode(QQuickItem *item);
-  ~PhScene2dViewNode() override;
-
-  QSGTexture *texture() const override;
-  void sync(const QRectF &viewportRect);
-
-private:
-  QQuickItem *_item;
-  QQuickWindow *_window;
-  // Reused across frames: the same GPU texture is kept and only its pixels are
-  // re-uploaded, avoiding a per-frame texture alloc/free that jitters present.
-  QSGPlainTexture *_plainTexture = nullptr;
-  uint64_t _frameIndex = 0;
-  // Kept alive so the QImage below can wrap its pixels without a deep copy
-  // until the next frame replaces it (the GPU upload completes before then).
-  std::shared_ptr<const PhSceneRenderFrame> _frame;
-};
 
 // ---------------------------------------------------------------------------
 // PhScene2dView
@@ -163,8 +136,7 @@ std::string PhScene2dView::editComponentTypeFor(PhScene2d &scene,
   for (auto *component : node->getAllComponents()) {
     if (!dynamic_cast<PhShapeProvider2d *>(component))
       continue;
-    auto editType =
-        phEditComponentFor(component->getTypeInfo());
+    auto editType = phEditComponentFor(component->getTypeInfo());
     if (!editType.empty())
       return editType;
   }
@@ -507,12 +479,12 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
   QSGNode *root = oldNode;
   if (!root) {
     root = new QSGNode();
-    auto *sceneNode = new PhScene2dViewNode(this);
+    auto *sceneNode = new PhSceneFrameNode(this);
     root->appendChildNode(sceneNode);
     _sceneNode = sceneNode;
   }
 
-  _sceneNode->sync(QRectF(0, 0, width(), height()));
+  _sceneNode->sync(latestRuntimeFrame(), QRectF(0, 0, width(), height()));
   return root;
 }
 
@@ -647,55 +619,7 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// PhScene2dViewNode
-// ---------------------------------------------------------------------------
-PhScene2dView::PhScene2dViewNode::PhScene2dViewNode(QQuickItem *item)
-    : _item(item), _window(item->window()) {}
-
-PhScene2dView::PhScene2dViewNode::~PhScene2dViewNode() { delete _plainTexture; }
-
-QSGTexture *PhScene2dView::PhScene2dViewNode::texture() const {
-  return QSGSimpleTextureNode::texture();
-}
-
-void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
-  auto *view = static_cast<PhScene2dView *>(_item);
-  auto frame = view ? view->latestRuntimeFrame() : nullptr;
-  if (frame && frame->isValid() && frame->frameIndex != _frameIndex) {
-    // Retain the frame so the QImage can reference its pixels without a deep
-    // copy; the texture's upload completes before _frame is replaced next sync.
-    _frame = frame;
-    QImage qimg(_frame->rgba.data(), _frame->width, _frame->height,
-                _frame->width * 4, QImage::Format_RGBA8888);
-    if (!_plainTexture) {
-      _plainTexture = new QSGPlainTexture();
-      setTexture(_plainTexture);
-      setFiltering(QSGTexture::Linear);
-    }
-    // Re-upload into the existing GPU texture (recreated only if the size
-    // changes), instead of allocating a fresh texture every frame.
-    _plainTexture->setHasAlphaChannel(false);
-    _plainTexture->setImage(qimg);
-    markDirty(QSGNode::DirtyMaterial);
-    _frameIndex = frame->frameIndex;
-  } else if (!_plainTexture) {
-    // No engine frame yet: present a 1x1 transparent placeholder so the node is
-    // never rendered with a null texture (which fails pipeline creation on the
-    // D3D12 RHI backend). Replaced as soon as a real frame arrives.
-    QImage placeholder(1, 1, QImage::Format_RGBA8888);
-    placeholder.fill(Qt::transparent);
-    _plainTexture = new QSGPlainTexture();
-    _plainTexture->setImage(placeholder);
-    setTexture(_plainTexture);
-    setFiltering(QSGTexture::Linear);
-  }
-  setRect(viewportRect);
-}
-
 static void registerQmlTypes_PhScene2dView() {
   qmlRegisterType<PhScene2dView>("Phantom", 1, 0, "PhScene2dView");
 }
 Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhScene2dView)
-
-#include "PhScene2dView.moc"

@@ -7,6 +7,7 @@ Rectangle {
 
     PhScene2dView {
         id: scene2dView
+        objectName: "sceneView"
         anchors.fill: parent
         focus: true
 

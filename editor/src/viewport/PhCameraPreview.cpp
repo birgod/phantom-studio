@@ -1,0 +1,154 @@
+#include "PhCameraPreview.hpp"
+#include <PhCameraComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPanoramicCameraComponent3d.hpp>
+#include <PhScene3d.hpp>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QQmlEngine>
+
+PhCameraPreview::PhCameraPreview(QQuickItem *parent) : PhSceneView(parent) {
+  // Passive. The base class takes every button and hover so a viewport can be
+  // navigated; a preview is something you look at, and the scene does not
+  // filter input by viewport, so anything this sent would reach the components
+  // as if the main view had sent it.
+  setAcceptedMouseButtons(Qt::NoButton);
+  setAcceptHoverEvents(false);
+}
+
+PhCameraPreview::~PhCameraPreview() = default;
+
+void PhCameraPreview::setSceneId(std::string sceneId) {
+  PhSceneView::setSceneId(std::move(sceneId));
+  // The scene changed under the selection; whatever camera was resolved belongs
+  // to the old one.
+  _selectedNodeId.clear();
+  resolveCamera({});
+}
+
+void PhCameraPreview::clearScene() { setSceneId({}); }
+
+void PhCameraPreview::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            &PhCameraPreview::reflectSelection);
+}
+
+void PhCameraPreview::reflectSelection(
+    const PhSelectionModel::Selection &selection) {
+  std::string nodeId;
+  if (selection.kind == PhSelectionModel::Kind::Node3d &&
+      selection.isForSceneId(baseSceneId()))
+    nodeId = selection.objectId;
+  if (nodeId == _selectedNodeId)
+    return;
+  _selectedNodeId = nodeId;
+  resolveCamera(_selectedNodeId);
+}
+
+void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
+  if (nodeObjectId.empty() || baseSceneId().empty()) {
+    if (_cameraComponentId.empty())
+      return;
+    _cameraComponentId.clear();
+    _cameraName.clear();
+    updateRuntimeRenderRequest();
+    emit cameraChanged();
+    return;
+  }
+
+  QPointer<PhCameraPreview> preview(this);
+  const std::string sceneId = baseSceneId();
+  runSceneTask([preview, sceneId, nodeObjectId](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+      return;
+    auto &scene3d = static_cast<PhScene3d &>(scene);
+    auto *node = dynamic_cast<PhNode3d *>(scene3d.findObjectById(nodeObjectId));
+    auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+    // A panoramic camera is a different instrument, not a PhCameraComponent3d,
+    // but it is still something on this node that produces a picture -- which
+    // is all the preview asks of it.
+    auto *panoramic = node && !camera
+                          ? node->getComponent<PhPanoramicCameraComponent3d>()
+                          : nullptr;
+
+    std::string cameraId = camera      ? camera->getId()
+                           : panoramic ? panoramic->getId()
+                                       : std::string{};
+    std::string name = node ? node->getName() : std::string{};
+    // A panorama's shape is its layout's, so the preview comes out 2:1 for an
+    // equirectangular and square for a dome -- the frame says which one it is
+    // before the picture does.
+    const qreal aspect = camera      ? camera->getAspectRatio()
+                         : panoramic ? phEnvLayoutAspect(panoramic->getLayout())
+                                     : 16.0f / 9.0f;
+    // The scene's own background, not the viewport's. What the editor paints
+    // behind the grid is the editor's choice; what a camera renders behind the
+    // geometry is the scene's, and the preview is showing the camera.
+    const PhColor clearColor = scene3d.getClearColor();
+
+    if (!preview)
+      return;
+    QMetaObject::invokeMethod(
+        preview,
+        [preview, sceneId, nodeObjectId, cameraId, name, aspect, clearColor] {
+          if (!preview || preview->baseSceneId() != sceneId ||
+              preview->_selectedNodeId != nodeObjectId)
+            return;
+          preview->_cameraComponentId = cameraId;
+          preview->_cameraName = QString::fromStdString(name);
+          preview->_cameraAspect = aspect > 0.0 ? aspect : 16.0 / 9.0;
+          preview->_clearColor = clearColor;
+          preview->updateRuntimeRenderRequest();
+          emit preview->cameraChanged();
+          preview->update();
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void PhCameraPreview::onViewportResized(uint32_t, uint32_t) {
+  updateRuntimeRenderRequest();
+}
+
+void PhCameraPreview::onRuntimeChanged() { updateRuntimeRenderRequest(); }
+
+void PhCameraPreview::updateRuntimeRenderRequest() {
+  PhSceneRenderRequest request;
+  request.enabled = false;
+  if (_cameraComponentId.empty()) {
+    setRuntimeRenderRequest(std::move(request));
+    return;
+  }
+  const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+  const QSize renderSize = (QSizeF(width(), height()) * dpr).toSize();
+  request.width = renderSize.width();
+  request.height = renderSize.height();
+  request.clearColor = _clearColor;
+  request.cameraId = _cameraComponentId;
+  // Runtime view: the point of the preview is what this camera produces, so it
+  // carries none of the editor's grid, gizmos or selection outline.
+  request.editorView = false;
+  request.enabled = request.width > 0 && request.height > 0;
+  setRuntimeRenderRequest(std::move(request));
+}
+
+QSGNode *PhCameraPreview::doUpdatePaintNode(QSGNode *oldNode) {
+  auto *node = static_cast<PhSceneFrameNode *>(oldNode);
+  if (!node) {
+    node = new PhSceneFrameNode(this);
+    _node = node;
+  }
+  node->sync(latestRuntimeFrame(), boundingRect());
+  return node;
+}
+
+static void registerQmlTypes_PhCameraPreview() {
+  qmlRegisterType<PhCameraPreview>("Phantom", 1, 0, "PhCameraPreview");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhCameraPreview)

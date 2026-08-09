@@ -3,6 +3,7 @@
 #include "PhAgentModel.hpp"
 #include "PhAssetBrowserModel.hpp"
 #include "PhAssetTreeModel.hpp"
+#include "PhCameraPreview.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
@@ -171,6 +172,11 @@ private:
   }
 };
 
+// The panel's main view. A viewport panel can hold more than one PhSceneView
+// (the 3D panel also carries a camera preview), so the one C++ drives is
+// named rather than found by being declared first.
+constexpr auto kSceneViewObjectName = "sceneView";
+
 // QQuickWidget keeps touchpad pinch events at the widget boundary. Forward the
 // incremental zoom either to a scene view or to the graph root's QML handler.
 class PhNativeZoomGestureFilter : public QObject {
@@ -184,7 +190,8 @@ protected:
       if (g->gestureType() == Qt::ZoomNativeGesture) {
         if (auto *qw = qobject_cast<QQuickWidget *>(o)) {
           if (auto *root = qw->rootObject()) {
-            if (auto *view = root->findChild<PhSceneView *>()) {
+            if (auto *view =
+                    root->findChild<PhSceneView *>(kSceneViewObjectName)) {
               view->pinchZoom(static_cast<float>(g->value()));
             } else {
               QMetaObject::invokeMethod(
@@ -1419,6 +1426,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
           it->second.view = view;
         _activeView = view;
       }
+    // The camera preview is a second view onto the same scene, so it needs the
+    // same runtime and the same selection. It has no camera of its own to set:
+    // it follows whichever one is selected.
+    if (auto *root = qw->rootObject())
+      if (auto *preview = root->findChild<PhCameraPreview *>()) {
+        preview->setRuntime(runtimeForPath(assetPath));
+        preview->setSceneId(sceneId);
+        preview->setSelectionModel(_selection);
+      }
   };
   if (qw->rootObject())
     applyScene();
@@ -1488,8 +1504,13 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   _sceneEntries.erase(it);
   _sceneEntries.emplace(newPath, std::move(entry));
   if (auto renamed = _sceneEntries.find(newPath);
-      renamed != _sceneEntries.end() && renamed->second.view)
-    renamed->second.view->setRuntime(runtimeForPath(newPath));
+      renamed != _sceneEntries.end() && renamed->second.dock)
+    if (auto *qw = qobject_cast<QQuickWidget *>(renamed->second.dock->widget()))
+      if (auto *root = qw->rootObject())
+        // Every view in the panel is looking at the scene that moved, the
+        // camera preview as much as the main one.
+        for (auto *view : root->findChildren<PhSceneView *>())
+          view->setRuntime(runtimeForPath(newPath));
 
   // Substitute in place in the open-order list so the scene keeps its slot.
   if (int i = _sceneOpenOrder.indexOf(oldPath); i >= 0)
@@ -1543,7 +1564,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
       if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhSceneView *>())
+        for (auto *view : root->findChildren<PhSceneView *>())
           view->clearScene();
       // Graph docks keep a PhGraphModel bound to this scene id; clear it before
       // unregistering so queued refreshes do not resolve a closing scene.
@@ -1675,7 +1696,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     if (!entry.view) {
       if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
         if (auto *root = qw->rootObject())
-          entry.view = root->findChild<PhSceneView *>();
+          entry.view = root->findChild<PhSceneView *>(kSceneViewObjectName);
     }
     _activeView = entry.view;
     schedulePersist(); // track the active tab (debounced: layout serialize +
@@ -1706,7 +1727,7 @@ void PhMainWindow::clearAllScenes() {
   for (auto &[path, entry] : entries) {
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget())) {
       if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhSceneView *>())
+        for (auto *view : root->findChildren<PhSceneView *>())
           view->clearScene();
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
         graphModel->setSceneId({});

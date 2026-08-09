@@ -1,0 +1,176 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhGridRendererComponent3d.hpp>
+#include <PhImage.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPostProcessChain.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
+
+// Rendering a scene from a camera the caller names, as the runtime would.
+//
+// Both halves of that sentence are load-bearing and neither was expressible
+// before: render(scene) always took the scene's own camera, and renderEditor()
+// takes one but brings the grid, the gizmos and the selection outline with it.
+// A camera preview needs exactly the combination in between -- this camera,
+// none of the editor's furniture.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+class PhNamedCameraRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhNamedCameraRender::_engineReady = false;
+
+// A red quad at the origin and two cameras: one looking at it, one looking the
+// other way. Which picture comes back says which camera was used, with no
+// measurement subtler than "is there anything there".
+struct TwoCameraFixture {
+  PhScene3d scene;
+  std::shared_ptr<PhCameraComponent3d> facing;
+  std::shared_ptr<PhCameraComponent3d> away;
+  std::vector<std::shared_ptr<void>> keepAlive;
+
+  TwoCameraFixture() {
+    scene.setAmbientLight(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+
+    auto mesh = PhPrimitiveMesh3d::createPlane(20.0f, 20.0f);
+    keepAlive.push_back(mesh);
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    keepAlive.push_back(material);
+
+    auto *floor = new PhNode3d("Floor");
+    scene.getRootNode()->addChild(floor);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    floor->addComponent(std::move(meshComp));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    floor->addComponent(std::move(renderer));
+
+    facing = addCamera("Facing", PhVector3f(0.0f, 6.0f, 0.01f),
+                       PhVector3f::Zero());
+    // Above the floor looking up: the plane is behind it, so it sees nothing.
+    away = addCamera("Away", PhVector3f(0.0f, 6.0f, 0.01f),
+                     PhVector3f(0.0f, 60.0f, 0.01f));
+  }
+
+  std::shared_ptr<PhCameraComponent3d> addCamera(const char *name,
+                                                 const PhVector3f &position,
+                                                 const PhVector3f &target) {
+    auto *node = new PhNode3d(name);
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition(position);
+    node->transform().lookAt(target);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    node->addComponent(camera);
+    return camera;
+  }
+};
+
+// How much of the frame is not the clear colour. A count rather than one pixel:
+// the grid is thin lines that no single sample is guaranteed to land on.
+int litPixels(const PhImage &image) {
+  int count = 0;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x) {
+      const PhColor pixel = image.getPixel(x, y);
+      if (pixel.r > 0.02f || pixel.g > 0.02f || pixel.b > 0.02f)
+        ++count;
+    }
+  return count;
+}
+
+// Skip on a missing GPU, fail on a broken render. Treating the two the same --
+// skipping whenever render() says no -- would let a regression report itself as
+// "no display here" and never be seen.
+void configure(PhScene3dRenderer &renderer) {
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+}
+
+} // namespace
+
+// The camera passed in is the one used, not the scene's. Setting the scene's
+// runtime camera to the other one is the whole point: a caller that names a
+// camera and silently gets a different one has no way to notice.
+TEST_F(PhNamedCameraRender, TheNamedCameraIsTheOneUsed) {
+  TwoCameraFixture fixture;
+  fixture.scene.setRuntimeCamera(fixture.away.get());
+
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderer.render(fixture.scene, *fixture.facing));
+  const PhImage *image = renderer.image();
+  ASSERT_NE(image, nullptr);
+  const int facingLit = litPixels(*image);
+  EXPECT_GT(facingLit, 64 * 64 / 4)
+      << "the scene's own camera was used instead of the one named";
+
+  // And the converse, so the test cannot pass by the floor simply being
+  // visible from everywhere.
+  fixture.scene.setRuntimeCamera(fixture.facing.get());
+  ASSERT_TRUE(renderer.render(fixture.scene, *fixture.away));
+  EXPECT_LT(litPixels(*renderer.image()), facingLit / 4)
+      << "a camera pointed away from the floor still rendered it";
+}
+
+// A runtime render carries none of the editor's furniture. The preview exists
+// to answer what a camera will produce, and a grid drawn across it answers a
+// different question.
+TEST_F(PhNamedCameraRender, ARuntimeRenderLeavesTheEditorGridOut) {
+  TwoCameraFixture fixture;
+  // Nothing but the grid in view, so any lit pixel is the grid.
+  auto *floor = fixture.scene.getRootNode()->getChild(0);
+  ASSERT_NE(floor, nullptr);
+  floor->setActive(false);
+
+  auto *gridNode = new PhNode3d("EditorGrid");
+  fixture.scene.getRootNode()->addChild(gridNode);
+  gridNode->setFlag(PhNodeFlag::EditorOnly);
+  auto grid = std::make_shared<PhGridRendererComponent3d>();
+  grid->setFlag(PhComponentFlag::EditorOnly);
+  gridNode->addComponent(grid);
+
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderer.renderEditor(fixture.scene, *fixture.facing, {}));
+  const int editorLit = litPixels(*renderer.image());
+  ASSERT_GT(editorLit, 0) << "the editor render drew no grid to leave out";
+
+  ASSERT_TRUE(renderer.render(fixture.scene, *fixture.facing));
+  EXPECT_EQ(litPixels(*renderer.image()), 0)
+      << "a runtime render drew the editor grid";
+}
