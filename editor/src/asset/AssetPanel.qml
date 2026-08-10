@@ -78,7 +78,10 @@ Rectangle {
     // Re-apply expansion after every model reset (refresh). Connected here —
     // after the TreeView's own internal reset handler — so we restore against
     // the freshly rebuilt rows, not the stale pre-reset ones.
-    Component.onCompleted: assetTreeModel.modelReset.connect(() => assetPanel.restoreTreeExpansion())
+    Component.onCompleted: {
+        assetTreeModel.modelReset.connect(() => assetPanel.restoreTreeExpansion())
+        assetTreeModel.expandedPathsRestored.connect(() => assetPanel.restoreTreeExpansion())
+    }
 
     Timer {
         id: searchDebounce
@@ -118,22 +121,18 @@ Rectangle {
         assetModel.previewSelectPath(path)
     }
 
-    // ── Expansion persistence across model resets ─────────────────────────────
+    // ── Expansion persistence ─────────────────────────────────────────────────
     // Folders are tracked by absolute path (stable across refresh) so a rename/
     // create/delete/import — each of which rebuilds the model — keeps the tree's
-    // open/closed shape instead of collapsing it. Mirrors the outliner's
-    // stable-key restore.
-    property var expandedPaths: ({})
+    // open/closed shape instead of collapsing it. The model also carries those
+    // paths into the project session so the same shape survives a restart.
     property bool _restoringTree: false
 
     function rememberExpanded(row, open) {
         var p = assetTreeModel.pathAt(assetTree.index(row, 0))
         if (!p)
             return
-        if (open)
-            expandedPaths[p] = true
-        else
-            delete expandedPaths[p]
+        assetTreeModel.setPathExpanded(p, open)
     }
 
     // Re-expand every row whose path was open, then restore the selected row.
@@ -157,7 +156,7 @@ Rectangle {
                 if (assetTree.isExpanded(row))
                     continue
                 var p = assetTreeModel.pathAt(assetTree.index(row, 0))
-                if (searching || (p && expandedPaths[p])) {
+                if (searching || (p && assetTreeModel.isPathExpanded(p))) {
                     assetTree.expand(row)
                     assetTree.forceLayout()
                     changed = true

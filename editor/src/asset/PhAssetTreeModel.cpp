@@ -138,6 +138,32 @@ QModelIndex PhAssetTreeModel::indexForPath(const QString &path) const {
   return {};
 }
 
+QStringList PhAssetTreeModel::expandedPaths() const {
+  QStringList paths(_expandedPaths.begin(), _expandedPaths.end());
+  paths.sort();
+  return paths;
+}
+
+void PhAssetTreeModel::setExpandedPaths(const QStringList &paths) {
+  _expandedPaths = QSet<QString>(paths.begin(), paths.end());
+  _expandedPaths.remove({});
+  emit expandedPathsRestored();
+}
+
+bool PhAssetTreeModel::isPathExpanded(const QString &path) const {
+  return _expandedPaths.contains(path);
+}
+
+void PhAssetTreeModel::setPathExpanded(const QString &path, bool expanded) {
+  if (path.isEmpty() || expanded == _expandedPaths.contains(path))
+    return;
+  if (expanded)
+    _expandedPaths.insert(path);
+  else
+    _expandedPaths.remove(path);
+  emit expandedPathsChanged();
+}
+
 QHash<int, QByteArray> PhAssetTreeModel::roleNames() const {
   // Mirror the list model's role names so the tree delegate can reuse the same
   // icon/color expressions as the grid delegate.

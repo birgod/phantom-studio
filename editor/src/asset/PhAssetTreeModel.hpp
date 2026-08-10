@@ -2,6 +2,8 @@
 
 #include "PhAssetBrowserModel.hpp"
 #include <QAbstractItemModel>
+#include <QSet>
+#include <QStringList>
 
 // Read-only tree view over the asset hierarchy owned by PhAssetBrowserModel.
 // It does not scan the disk or build any data of its own: it walks the same
@@ -36,10 +38,23 @@ public:
   // (expandToIndex) and inline-renamed in the tree.
   Q_INVOKABLE QModelIndex indexForPath(const QString &path) const;
 
+  // Expansion belongs to the project session, not to TreeView delegates. Paths
+  // remain stable across model resets and let the main window persist the same
+  // tree shape across editor restarts.
+  QStringList expandedPaths() const;
+  void setExpandedPaths(const QStringList &paths);
+  Q_INVOKABLE bool isPathExpanded(const QString &path) const;
+  Q_INVOKABLE void setPathExpanded(const QString &path, bool expanded);
+
+signals:
+  void expandedPathsChanged();
+  void expandedPathsRestored();
+
 private:
   using AssetNode = PhAssetBrowserModel::AssetNode;
 
   const AssetNode *nodeFromIndex(const QModelIndex &index) const;
 
   PhAssetBrowserModel *_source = nullptr;
+  QSet<QString> _expandedPaths;
 };

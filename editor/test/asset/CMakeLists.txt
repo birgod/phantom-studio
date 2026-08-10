@@ -7,7 +7,8 @@ target_link_libraries(PhAssetLabelsTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
 
 target_include_directories(PhAssetLabelsTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/asset)
+    ${CMAKE_SOURCE_DIR}/editor/src/asset
+    ${CMAKE_SOURCE_DIR}/editor/src/common)
 
 set_target_properties(PhAssetLabelsTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

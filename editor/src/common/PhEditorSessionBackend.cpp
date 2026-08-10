@@ -58,6 +58,16 @@ bool PhEditorSessionBackend::load(PhEditorSession &cfg,
       }
     }
 
+    if (auto *assets = tbl["assets"].as_table()) {
+      cfg.assets.treeStateSaved = true;
+      if (auto *arr = (*assets)["expanded"].as_array()) {
+        cfg.assets.expanded.clear();
+        for (auto &el : *arr)
+          if (auto v = el.value<std::string>())
+            cfg.assets.expanded.push_back(*v);
+      }
+    }
+
     if (auto *arr = tbl["outputs"].as_array()) {
       cfg.outputs.clear();
       for (auto &el : *arr)
@@ -169,6 +179,12 @@ bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
                                    {"active", cfg.scenes.active},
                                    {"expanded", std::move(expandedKeys)},
                                    {"views", std::move(sceneViews)}});
+
+  toml::array expandedAssets;
+  for (const auto &path : cfg.assets.expanded)
+    expandedAssets.push_back(path);
+  tbl.insert_or_assign("assets",
+                       toml::table{{"expanded", std::move(expandedAssets)}});
 
   toml::array outputs;
   for (const auto &o : cfg.outputs) {

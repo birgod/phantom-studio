@@ -593,6 +593,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             }
             _propertyModel->setResourceFromAssetPath(path);
           });
+  connect(_assetTreeModel, &PhAssetTreeModel::expandedPathsChanged, this,
+          &PhMainWindow::schedulePersist);
   // Single point that turns a selection into Inspector content + a raised
   // scene tab. Every panel/viewport reports its picks to _selection and
   // reflects the result itself, so this is the only place that fans selection
@@ -2028,7 +2030,18 @@ void PhMainWindow::applyProjectToUi() {
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
-    _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
+    const QString assetRoot = QDir(projectRoot).filePath("assets");
+    QStringList expandedPaths;
+    if (_session.assets.treeStateSaved) {
+      for (const auto &path : _session.assets.expanded)
+        expandedPaths.push_back(QString::fromStdString(path));
+    } else {
+      // Sessions written before asset-tree persistence have no explicit state.
+      // Start with the everyday project root open instead of an empty panel.
+      expandedPaths.push_back(QDir(assetRoot).absolutePath());
+    }
+    _assetTreeModel->setExpandedPaths(expandedPaths);
+    _assetModel->setRootPath(assetRoot);
 
     // Refresh the API stubs for this project. Done on load rather than on
     // demand because whichever editor the author uses reads the file directly,
@@ -2201,6 +2214,11 @@ void PhMainWindow::persistOpenScenes() {
   _session.scenes.expanded.clear();
   for (const QString &key : _outlinerModel->expandedKeys())
     _session.scenes.expanded.push_back(key.toStdString());
+
+  _session.assets.treeStateSaved = true;
+  _session.assets.expanded.clear();
+  for (const QString &path : _assetTreeModel->expandedPaths())
+    _session.assets.expanded.push_back(path.toStdString());
 
   _session.outputs = _outputModel->states();
 

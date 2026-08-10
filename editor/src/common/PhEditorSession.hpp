@@ -28,6 +28,13 @@ struct PhScenesConfig {
       views; // editor view (camera/pan/zoom) per scene
 };
 
+struct PhAssetsConfig {
+  std::vector<std::string> expanded; // absolute folder/container paths
+  // Distinguishes an older session with no asset-tree state from a tree the
+  // user deliberately left fully collapsed.
+  bool treeStateSaved = false;
+};
+
 struct PhLayoutTemplateConfig {
   std::string name;
   std::string state; // base64 ADS dock state
@@ -81,6 +88,7 @@ struct PhCanvasOutputState {
 // belongs in a PhSettings section instead.
 struct PhEditorSession {
   PhScenesConfig scenes;
+  PhAssetsConfig assets;
   PhLayoutConfig layout;
   std::vector<PhCanvasOutputState> outputs;
 };

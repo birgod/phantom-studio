@@ -1,8 +1,11 @@
 #include "PhAssetBrowserModel.hpp"
+#include "PhAssetTreeModel.hpp"
+#include "PhEditorSessionBackend.hpp"
 
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhEngine.hpp>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 
 #include <map>
@@ -40,6 +43,37 @@ TEST_F(PhAssetLabelsTest, ASceneIsLabelledWithItsKind) {
 TEST_F(PhAssetLabelsTest, ANewSceneIsNamedAfterItsEntry) {
   EXPECT_EQ(model.defaultAssetName("Scene3d"), "New 3D Scene");
   EXPECT_EQ(model.defaultAssetName("Scene2d"), "New 2D Scene");
+}
+
+TEST_F(PhAssetLabelsTest, AssetTreeExpansionUsesStablePaths) {
+  PhAssetTreeModel tree(&model);
+  tree.setExpandedPaths(
+      {"/project/assets", "/project/assets/models", "/project/assets"});
+
+  EXPECT_EQ(tree.expandedPaths(),
+            QStringList({"/project/assets", "/project/assets/models"}));
+  EXPECT_TRUE(tree.isPathExpanded("/project/assets"));
+
+  tree.setPathExpanded("/project/assets/models", false);
+  tree.setPathExpanded("/project/assets/textures", true);
+  EXPECT_EQ(tree.expandedPaths(),
+            QStringList({"/project/assets", "/project/assets/textures"}));
+}
+
+TEST_F(PhAssetLabelsTest, AssetTreeExpansionSurvivesSessionRoundTrip) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const std::string path = dir.filePath("session.toml").toStdString();
+
+  PhEditorSession saved;
+  saved.assets.treeStateSaved = true;
+  saved.assets.expanded = {"/project/assets", "/project/assets/models"};
+  ASSERT_TRUE(PhEditorSessionBackend::save(saved, path));
+
+  PhEditorSession loaded;
+  ASSERT_TRUE(PhEditorSessionBackend::load(loaded, path));
+  EXPECT_TRUE(loaded.assets.treeStateSaved);
+  EXPECT_EQ(loaded.assets.expanded, saved.assets.expanded);
 }
 
 // The rule the scene labels broke, over every type the menu offers: a label
