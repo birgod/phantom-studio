@@ -172,6 +172,7 @@ public:
   Q_INVOKABLE void pauseScene(const QModelIndex &index); // toggles pause/resume
   Q_INVOKABLE void stepScene(const QModelIndex &index);
   Q_INVOKABLE QString stableKey(const QModelIndex &index) const;
+  Q_INVOKABLE QModelIndex indexForStableKey(const QString &key) const;
   // Expansion state by stable key. Owned here (not in QML) so the main window
   // can persist it per project and restore it on load.
   Q_INVOKABLE void setKeyExpanded(const QString &key, bool expanded);

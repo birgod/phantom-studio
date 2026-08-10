@@ -7,9 +7,12 @@ Rectangle {
     id: outlinerPanel
     color: theme.color.surface
     enabled: editorState.projectOpen
-    property var draggedIndex
+    property string draggedKey: ""
     property bool draggingNode: false
     property bool draggedIsScene: false
+    property var activeNodeDropArea
+    property real nodeDropLineY: 0
+    property bool nodeDropLineVisible: false
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Stable key of the row currently in inline-rename mode ("" = none).
@@ -385,6 +388,7 @@ Rectangle {
                     required property int depth
                     required property int row
                     readonly property var nodeIndex: treeView.index(row, 0)
+                    readonly property string itemKey: model.stableKey
                     readonly property bool selected: treeView.currentRow === row
                     readonly property bool isScene: model.itemKind === "scene"
                     // Scenes drag to reorder; nodes drag to reparent/move.
@@ -413,15 +417,17 @@ Rectangle {
                     Drag.active: nodeMouse.isDragging && canDrag
                     Drag.dragType: Drag.Automatic
                     Drag.keys: [outlinerPanel.outlinerDragKey]
-                    Drag.mimeData: ({ "application/x-phantom-outliner-node": "node" })
+                    Drag.mimeData: ({ "application/x-phantom-outliner-node": itemKey })
                     Drag.supportedActions: Qt.MoveAction
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
                     Drag.onDragFinished: {
-                        nodeMouse.isDragging = false
                         outlinerPanel.draggingNode = false
-                        outlinerPanel.draggedIndex = undefined
+                        outlinerPanel.draggedKey = ""
                         outlinerPanel.draggedIsScene = false
+                        outlinerPanel.activeNodeDropArea = undefined
+                        outlinerPanel.nodeDropLineVisible = false
+                        Qt.callLater(function() { nodeMouse.isDragging = false })
                     }
 
                     Rectangle {
@@ -614,7 +620,7 @@ Rectangle {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64) {
-                                    outlinerPanel.draggedIndex = nodeIndex
+                                    outlinerPanel.draggedKey = itemKey
                                     outlinerPanel.draggedIsScene = isScene
                                     outlinerPanel.draggingNode = true
                                     isDragging = true
@@ -657,6 +663,7 @@ Rectangle {
                     }
 
                     DropArea {
+                        id: nodeDropArea
                         anchors.fill: parent
                         z: 10
                         keys: [outlinerPanel.outlinerDragKey]
@@ -669,22 +676,53 @@ Rectangle {
                             sceneReorder ? (dragY >= height / 2 ? "after" : "before")
                                          : dropMode(dragY)
 
-                        onEntered: (drag) => dragY = drag.y
-                        onPositionChanged: (drag) => dragY = drag.y
+                        function updateDropIndicator() {
+                            outlinerPanel.activeNodeDropArea = nodeDropArea
+                            if (currentDropMode === "child") {
+                                outlinerPanel.nodeDropLineVisible = false
+                                return
+                            }
+                            var edgeY = currentDropMode === "before" ? 0 : height
+                            outlinerPanel.nodeDropLineY =
+                                nodeDropArea.mapToItem(treeView, 0, edgeY).y
+                            outlinerPanel.nodeDropLineVisible = true
+                        }
+
+                        onEntered: (drag) => {
+                            dragY = drag.y
+                            updateDropIndicator()
+                        }
+                        onPositionChanged: (drag) => {
+                            dragY = drag.y
+                            updateDropIndicator()
+                        }
+                        onExited: {
+                            if (outlinerPanel.activeNodeDropArea === nodeDropArea) {
+                                outlinerPanel.activeNodeDropArea = undefined
+                                outlinerPanel.nodeDropLineVisible = false
+                            }
+                        }
                         onDropped: (drop) => {
-                            var sourceIndex = drop.source ? drop.source.nodeIndex
-                                                          : outlinerPanel.draggedIndex
-                            if (!sourceIndex)
+                            outlinerPanel.activeNodeDropArea = undefined
+                            outlinerPanel.nodeDropLineVisible = false
+                            var sourceKey = outlinerPanel.draggedKey
+                            if (!sourceKey)
+                                sourceKey = drop.getDataAsString(
+                                    outlinerPanel.outlinerDragKey)
+                            var sourceIndex = outlinerModel.indexForStableKey(
+                                sourceKey)
+                            var targetIndex = outlinerModel.indexForStableKey(itemKey)
+                            if (!sourceIndex.valid || !targetIndex.valid)
                                 return
 
                             // A scene source only reorders relative to another
                             // scene; never let it fall through to node reparent.
-                            var sourceIsScene = (drop.source && drop.source.isScene)
-                                                || outlinerPanel.draggedIsScene
+                            var sourceIsScene = sourceKey.indexOf("scene:") === 0
                             if (sourceIsScene) {
-                                if (isScene && sourceIndex !== nodeIndex) {
+                                if (isScene && sourceKey !== itemKey) {
                                     outlinerModel.reorderScene(
-                                        sourceIndex, nodeIndex, drop.y >= height / 2)
+                                        sourceIndex, targetIndex,
+                                        currentDropMode === "after")
                                     drop.accept(Qt.MoveAction)
                                 }
                                 return
@@ -692,12 +730,12 @@ Rectangle {
 
                             var oldParentIdx = outlinerModel.parentIndex(sourceIndex)
                             var newIndex
-                            var mode = dropMode(drop.y)
+                            var mode = currentDropMode
                             if (mode === "child") {
-                                newIndex = outlinerModel.reparentNode(sourceIndex, nodeIndex)
+                                newIndex = outlinerModel.reparentNode(sourceIndex, targetIndex)
                             } else {
-                                var parentIdx = outlinerModel.parentIndex(nodeIndex)
-                                var insertRow = outlinerModel.rowInParent(nodeIndex)
+                                var parentIdx = outlinerModel.parentIndex(targetIndex)
+                                var insertRow = outlinerModel.rowInParent(targetIndex)
                                 if (mode === "after")
                                     insertRow += 1
                                 newIndex = outlinerModel.moveNode(sourceIndex, parentIdx, insertRow)
@@ -720,25 +758,11 @@ Rectangle {
 
                         Rectangle {
                             anchors.fill: parent
-                            visible: parent.containsDrag && parent.currentDropMode === "child"
+                            visible: outlinerPanel.activeNodeDropArea === parent
+                                     && parent.containsDrag
+                                     && parent.currentDropMode === "child"
                             color: theme.color.accent
                             opacity: 0.10
-                        }
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            height: 2
-                            visible: parent.containsDrag && parent.currentDropMode === "before"
-                            color: theme.color.accent
-                        }
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            height: 2
-                            visible: parent.containsDrag && parent.currentDropMode === "after"
-                            color: theme.color.accent
                         }
                     }
 
@@ -790,6 +814,19 @@ Rectangle {
                     }
                 }
 
+            }
+
+            Rectangle {
+                z: 100
+                anchors.left: treeView.left
+                anchors.right: treeView.right
+                y: Math.max(treeView.y,
+                            Math.min(treeView.y + treeView.height - height,
+                                     treeView.y + outlinerPanel.nodeDropLineY
+                                     - height / 2))
+                height: 2
+                visible: outlinerPanel.nodeDropLineVisible
+                color: theme.color.accent
             }
 
         }

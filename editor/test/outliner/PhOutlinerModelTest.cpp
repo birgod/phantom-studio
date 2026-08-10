@@ -159,6 +159,83 @@ TEST_F(PhOutlinerModelTest,
   EXPECT_EQ(childDisplays(model, parentIndex), (QStringList{"First"}));
 }
 
+TEST_F(PhOutlinerModelTest,
+       ReparentAndUnparentAdjacentSiblingRefreshHierarchy) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "outliner-adjacent-reparent-test";
+  auto scene = std::make_shared<SlowDirectoryScene3d>();
+  auto *root = scene->getRootNode();
+  ASSERT_NE(root, nullptr);
+  root->createChild("Parent");
+  root->createChild("Child");
+
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  PhOutlinerModel model;
+  model.refresh();
+  const QModelIndex sceneIndex = findSceneIndex(model, sceneName);
+  ASSERT_TRUE(sceneIndex.isValid());
+  QModelIndex parentIndex = findChildIndex(model, sceneIndex, "Parent");
+  QModelIndex childIndex = findChildIndex(model, sceneIndex, "Child");
+  ASSERT_TRUE(parentIndex.isValid());
+  ASSERT_TRUE(childIndex.isValid());
+
+  scene->delayNextDirectoryPublish();
+  childIndex = model.reparentNode(childIndex, parentIndex);
+
+  ASSERT_TRUE(childIndex.isValid());
+  EXPECT_EQ(childDisplays(model, sceneIndex), (QStringList{"Parent"}));
+  parentIndex = findChildIndex(model, sceneIndex, "Parent");
+  ASSERT_TRUE(parentIndex.isValid());
+  EXPECT_EQ(model.parentIndex(childIndex), parentIndex);
+  EXPECT_EQ(childDisplays(model, parentIndex), (QStringList{"Child"}));
+
+  scene->delayNextDirectoryPublish();
+  childIndex = model.moveNode(childIndex, sceneIndex, 1);
+
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+  ASSERT_TRUE(childIndex.isValid());
+  EXPECT_EQ(model.parentIndex(childIndex), sceneIndex);
+  EXPECT_EQ(childDisplays(model, sceneIndex), (QStringList{"Parent", "Child"}));
+  EXPECT_TRUE(childDisplays(model, parentIndex).isEmpty());
+}
+
+TEST_F(PhOutlinerModelTest, StableKeyResolvesCurrentIndexAfterTreeReset) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "outliner-stable-drag-test";
+  auto scene = std::make_shared<SlowDirectoryScene3d>();
+  scene->getRootNode()->createChild("Dragged");
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+
+  PhOutlinerModel model;
+  model.refresh();
+  const QModelIndex sceneIndex = findSceneIndex(model, sceneName);
+  ASSERT_TRUE(sceneIndex.isValid());
+  const QModelIndex draggedIndex = findChildIndex(model, sceneIndex, "Dragged");
+  ASSERT_TRUE(draggedIndex.isValid());
+  const QString draggedKey = model.stableKey(draggedIndex);
+  ASSERT_FALSE(draggedKey.isEmpty());
+
+  model.resetTree();
+  const QModelIndex resolvedIndex = model.indexForStableKey(draggedKey);
+  const bool resolved = resolvedIndex.isValid();
+  const QString resolvedName =
+      resolved ? model.data(resolvedIndex, Qt::DisplayRole).toString()
+               : QString{};
+
+  scenes->unregisterScene(sceneName);
+  EXPECT_TRUE(resolved);
+  EXPECT_EQ(resolvedName, "Dragged");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {

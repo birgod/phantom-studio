@@ -1616,6 +1616,15 @@ QString PhOutlinerModel::stableKey(const QModelIndex &index) const {
   return item ? item->key : QString{};
 }
 
+QModelIndex PhOutlinerModel::indexForStableKey(const QString &key) const {
+  if (key.isEmpty())
+    return {};
+  for (const auto &item : _items)
+    if (item && item->key == key)
+      return indexFromItem(item.get());
+  return {};
+}
+
 void PhOutlinerModel::setKeyExpanded(const QString &key, bool expanded) {
   if (key.isEmpty() || expanded == _expandedKeys.contains(key))
     return;
@@ -2227,9 +2236,10 @@ void PhOutlinerModel::build() {
 std::vector<QString> PhOutlinerModel::buildSignature() const {
   std::vector<QString> signature;
   auto walk = [&signature](const auto &self, const Item *item) -> void {
-    signature.push_back(item->key);
+    signature.push_back(QStringLiteral("begin:") + item->key);
     for (auto *child : item->children)
       self(self, child);
+    signature.push_back(QStringLiteral("end:") + item->key);
   };
   for (auto *root : _roots)
     walk(walk, root);
@@ -2241,8 +2251,11 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
   if (!_ss)
     return signature;
 
-  auto append = [this, &signature](const Item &item) {
-    signature.push_back(stableKeyForItem(&item));
+  auto appendBegin = [this, &signature](const Item &item) {
+    signature.push_back(QStringLiteral("begin:") + stableKeyForItem(&item));
+  };
+  auto appendEnd = [this, &signature](const Item &item) {
+    signature.push_back(QStringLiteral("end:") + stableKeyForItem(&item));
   };
 
   std::vector<PhSceneInfo> scenes = orderedSceneInfos();
@@ -2263,7 +2276,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
     sceneItem.sceneType = sceneItem.objectType;
     sceneItem.sceneState = sceneStateName(sceneInfo.state, sceneInfo.loaded);
     const size_t before = signature.size();
-    append(sceneItem);
+    appendBegin(sceneItem);
     bool acceptedChild = false;
     auto directory = latestObjectDirectoryForSceneId(sceneId);
 
@@ -2288,13 +2301,14 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         item.locked = entry->locked;
         item.lockedInHierarchy = entry->lockedInHierarchy;
         const size_t childBefore = signature.size();
-        append(item);
+        appendBegin(item);
         // Recurse for every kind: graph groups nest their sub-graph.
         const bool acceptedChild = self(self, entry->id, kind, item);
         if (!itemMatchesSearch(&item) && !acceptedChild) {
           signature.resize(childBefore);
           continue;
         }
+        appendEnd(item);
         acceptedAny = true;
       }
       return acceptedAny;
@@ -2313,8 +2327,11 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
           walkDirectory(walkDirectory, {}, ItemKind::GraphNode, sceneItem);
     }
 
-    if (!itemMatchesSearch(&sceneItem) && !acceptedChild)
+    if (!itemMatchesSearch(&sceneItem) && !acceptedChild) {
       signature.resize(before);
+    } else {
+      appendEnd(sceneItem);
+    }
   }
   return signature;
 }
