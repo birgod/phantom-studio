@@ -492,7 +492,6 @@ Rectangle {
                                 text: nameLoader.displayName
                                 color: model.active ? theme.color.text : theme.color.textFaint
                                 font.pixelSize: theme.font.size.medium
-                                font.bold: model.activeScene === true
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                             }
