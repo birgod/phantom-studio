@@ -43,6 +43,7 @@ SUBMODULE_COMPONENTS = {
     "Qt-Advanced-Docking-System": "Editor",
     "SDL_shadercross": "Engine",
     "c-periphery": "CPeriphery",
+    "hap": "Hap",
     "libavbridge": "Engine",
     "libtess2": "Engine",
     "ufbx": "Engine",

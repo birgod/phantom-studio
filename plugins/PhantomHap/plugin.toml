@@ -1,0 +1,10 @@
+[plugin]
+id = "Hap"
+name = "HAP"
+version = "0.1.0"
+module = "Hap"
+api = "1"
+author = "Naoto Kondo"
+description = "HAP / HAP Alpha / HAP Q video decoding through libavbridge."
+category = "Media"
+default_enabled = true
