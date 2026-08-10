@@ -309,14 +309,99 @@ void PhSceneContainer3dResource::onEnable() {
 
 void PhSceneContainer3dResource::onDisable() {}
 
+namespace {
+
+// The file's pixels as an engine image. Returns null for a channel count the
+// engine has no format for, which is the one thing that can go wrong here.
+std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
+  PhImage::Format format = PhImage::Format::Unknown;
+  switch (texture.channels) {
+  case 1:
+    format = PhImage::Format::R8;
+    break;
+  case 3:
+    format = PhImage::Format::RGB8;
+    break;
+  case 4:
+    format = PhImage::Format::RGBA8;
+    break;
+  default:
+    return nullptr;
+  }
+  auto image = std::make_shared<PhImage>(texture.width, texture.height, format);
+  if (texture.data.size() < image->totalBytes())
+    return nullptr;
+  std::memcpy(image->data(), texture.data.data(), image->totalBytes());
+  return image;
+}
+
+} // namespace
+
 bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
+
+  // The file's textures and materials, published once each. They are shared
+  // tables in the decode result for exactly this reason: a texture used by
+  // twenty primitives is one asset, not twenty copies of one image.
+  std::vector<std::shared_ptr<PhTextureResource>> textures(
+      result.textures.size());
+  for (size_t i = 0; i < result.textures.size(); ++i) {
+    auto image = toImage(result.textures[i]);
+    if (!image)
+      continue;
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    const std::string index = std::to_string(i);
+    const std::string textureId = "textures/" + index;
+    const std::string name = result.textures[i].name.empty()
+                                 ? "Texture " + index
+                                 : result.textures[i].name;
+    addTexture(textureId, name, texture);
+    textures[i] = texture;
+  }
+
+  auto mapAt = [&textures](int index) -> PhSharedRef<PhTextureResource> {
+    if (index < 0 || index >= static_cast<int>(textures.size()) ||
+        !textures[index])
+      return {};
+    return PhSharedRef<PhTextureResource>(textures[index]);
+  };
+
+  std::vector<std::string> materialIds(result.materials.size());
+  for (size_t i = 0; i < result.materials.size(); ++i) {
+    const auto &src = result.materials[i];
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(src.baseColor);
+    material->setBaseMetalness(src.baseMetalness);
+    material->setBaseDiffuseRoughness(src.baseDiffuseRoughness);
+    material->setSpecularRoughness(src.specularRoughness);
+    material->setSpecularWeight(src.specularWeight);
+    material->setSpecularIor(src.specularIor);
+    material->setSpecularColor(src.specularColor);
+    material->setCoatWeight(src.coatWeight);
+    material->setCoatRoughness(src.coatRoughness);
+    material->setCoatIor(src.coatIor);
+    material->setEmissionColor(src.emissionColor);
+    material->setEmissionLuminance(src.emissionLuminance);
+    material->setGeometryOcclusion(src.geometryOcclusion);
+    material->setDoubleSided(src.doubleSided);
+    material->setTransparent(src.transparent);
+    material->setBaseColorMap(mapAt(src.baseColorMap));
+    material->setMetalnessRoughnessMap(mapAt(src.metalnessRoughnessMap));
+    material->setNormalMap(mapAt(src.normalMap));
+    material->setGeometryOcclusionMap(mapAt(src.geometryOcclusionMap));
+    material->setEmissionColorMap(mapAt(src.emissionColorMap));
+
+    const std::string index = std::to_string(i);
+    materialIds[i] = "materials/" + index;
+    addMaterial(materialIds[i],
+                src.name.empty() ? "Material " + index : src.name, material);
+  }
 
   for (size_t i = 0; i < result.primitives.size(); ++i) {
     auto &primitiveData = result.primitives[i];
     const std::string index = std::to_string(i);
     const std::string meshId = "meshes/" + index;
-    const std::string materialId = "materials/" + index;
     const std::string primitiveId = "primitives/" + index;
 
     auto meshData = std::make_shared<PhMesh3d>();
@@ -348,43 +433,18 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
                                      : primitiveData.mesh.name;
     addMesh(meshId, meshName, mesh);
 
-    auto material = std::make_shared<PhPbrMaterial3dResource>();
-    material->setBaseColor(primitiveData.baseColor);
-    if (primitiveData.hasTexture) {
-      const auto &texData = primitiveData.texture;
-      PhImage::Format format = PhImage::Format::Unknown;
-      switch (texData.channels) {
-      case 1:
-        format = PhImage::Format::R8;
-        break;
-      case 3:
-        format = PhImage::Format::RGB8;
-        break;
-      case 4:
-        format = PhImage::Format::RGBA8;
-        break;
-      default:
-        break;
-      }
-
-      if (format != PhImage::Format::Unknown) {
-        auto image =
-            std::make_shared<PhImage>(texData.width, texData.height, format);
-        std::memcpy(image->data(), texData.data.data(), texData.data.size());
-
-        auto texture = std::make_shared<PhImageTextureResource>();
-        texture->setImage(image);
-        const std::string textureId = "textures/" + index;
-        const std::string textureName =
-            texData.name.empty() ? "Texture " + index : texData.name;
-        addTexture(textureId, textureName, texture);
-        material->setBaseColorMap(std::shared_ptr<PhTextureResource>(texture));
-      }
+    // A primitive the file gave no material still has to draw. Publishing one
+    // default here rather than leaving the reference empty keeps every
+    // primitive answerable in the asset browser and the property panel.
+    std::string materialId;
+    if (primitiveData.material >= 0 &&
+        primitiveData.material < static_cast<int>(materialIds.size())) {
+      materialId = materialIds[primitiveData.material];
+    } else {
+      materialId = "materials/default/" + index;
+      addMaterial(materialId, "Material " + index,
+                  std::make_shared<PhPbrMaterial3dResource>());
     }
-    const std::string materialName = primitiveData.materialName.empty()
-                                         ? "Material " + index
-                                         : primitiveData.materialName;
-    addMaterial(materialId, materialName, material);
     addPrimitive({primitiveId, meshId, materialId});
   }
 

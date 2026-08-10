@@ -70,16 +70,120 @@ std::string sourceMeshName(const tinygltf::Mesh &mesh,
   return nodeName.empty() ? fallbackMeshName(filepath) : nodeName;
 }
 
-std::string sourceMaterialName(const tinygltf::Material &material) {
-  return material.name;
-}
-
 std::string sourceTextureName(const tinygltf::Texture &texture,
                               const tinygltf::Image &image) {
   if (!image.name.empty()) {
     return image.name;
   }
   return texture.name;
+}
+
+// Copy a glTF texture into the result's shared table, once. glTF already
+// indexes its textures, so the same index always yields the same entry -- the
+// map is what turns "used by five materials" into one copy.
+int takeTexture(const tinygltf::Model &model, int textureIndex,
+                Ph3dDecodeResult &out, std::unordered_map<int, int> &seen) {
+  if (textureIndex < 0 ||
+      textureIndex >= static_cast<int>(model.textures.size()))
+    return -1;
+  if (auto it = seen.find(textureIndex); it != seen.end())
+    return it->second;
+
+  const auto &texture = model.textures[textureIndex];
+  if (texture.source < 0 ||
+      texture.source >= static_cast<int>(model.images.size()))
+    return -1;
+  const auto &image = model.images[texture.source];
+  if (image.image.empty())
+    return -1;
+
+  Ph3dDecodeTexture entry;
+  entry.name = sourceTextureName(texture, image);
+  entry.width = image.width;
+  entry.height = image.height;
+  entry.channels = image.component;
+  entry.data =
+      PhByteArray(reinterpret_cast<const uint8_t *>(image.image.data()),
+                  image.image.size());
+
+  const int index = static_cast<int>(out.textures.size());
+  out.textures.push_back(std::move(entry));
+  seen.emplace(textureIndex, index);
+  return index;
+}
+
+// A number from a glTF extension's JSON, or the fallback when the extension is
+// absent or does not carry it.
+double extensionNumber(const tinygltf::Material &material,
+                       const char *extension, const char *field,
+                       double fallback) {
+  auto ext = material.extensions.find(extension);
+  if (ext == material.extensions.end() || !ext->second.Has(field))
+    return fallback;
+  const auto &value = ext->second.Get(field);
+  return value.IsNumber() ? value.GetNumberAsDouble() : fallback;
+}
+
+Ph3dDecodeMaterial translateMaterial(const tinygltf::Model &model,
+                                     const tinygltf::Material &material,
+                                     Ph3dDecodeResult &out,
+                                     std::unordered_map<int, int> &seen) {
+  Ph3dDecodeMaterial result;
+  result.name = material.name;
+
+  const auto &pbr = material.pbrMetallicRoughness;
+  if (pbr.baseColorFactor.size() == 4)
+    result.baseColor = PhColor(static_cast<float>(pbr.baseColorFactor[0]),
+                               static_cast<float>(pbr.baseColorFactor[1]),
+                               static_cast<float>(pbr.baseColorFactor[2]),
+                               static_cast<float>(pbr.baseColorFactor[3]));
+  result.baseMetalness = static_cast<float>(pbr.metallicFactor);
+  // glTF's "roughness" is the specular lobe's, which is what OpenPBR calls
+  // specular_roughness. base_diffuse_roughness is a separate parameter glTF
+  // has no equivalent for, so it stays at its default.
+  result.specularRoughness = static_cast<float>(pbr.roughnessFactor);
+
+  if (material.emissiveFactor.size() == 3)
+    result.emissionColor =
+        PhColor(static_cast<float>(material.emissiveFactor[0]),
+                static_cast<float>(material.emissiveFactor[1]),
+                static_cast<float>(material.emissiveFactor[2]), 1.0f);
+  // An emissive glTF material emits at its factor's own magnitude; the
+  // strength extension scales that further. Either way a black factor emits
+  // nothing, so the luminance follows whether there is any colour at all.
+  const bool emits = result.emissionColor.r > 0.0f ||
+                     result.emissionColor.g > 0.0f ||
+                     result.emissionColor.b > 0.0f;
+  result.emissionLuminance =
+      emits ? static_cast<float>(
+                  extensionNumber(material, "KHR_materials_emissive_strength",
+                                  "emissiveStrength", 1.0))
+            : 0.0f;
+
+  result.specularIor = static_cast<float>(
+      extensionNumber(material, "KHR_materials_ior", "ior", 1.5));
+  result.coatWeight = static_cast<float>(extensionNumber(
+      material, "KHR_materials_clearcoat", "clearcoatFactor", 0.0));
+  result.coatRoughness = static_cast<float>(extensionNumber(
+      material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.1));
+
+  result.doubleSided = material.doubleSided;
+  // MASK is a cutout, which the engine also draws in the transparent pass:
+  // both need the alpha to survive as far as the blend.
+  result.transparent =
+      material.alphaMode == "BLEND" || material.alphaMode == "MASK";
+
+  result.baseColorMap =
+      takeTexture(model, pbr.baseColorTexture.index, out, seen);
+  result.metalnessRoughnessMap =
+      takeTexture(model, pbr.metallicRoughnessTexture.index, out, seen);
+  result.normalMap =
+      takeTexture(model, material.normalTexture.index, out, seen);
+  result.geometryOcclusionMap =
+      takeTexture(model, material.occlusionTexture.index, out, seen);
+  result.emissionColorMap =
+      takeTexture(model, material.emissiveTexture.index, out, seen);
+  return result;
 }
 
 } // namespace
@@ -112,7 +216,18 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   if (!ret)
     return false;
 
+  out.textures.clear();
+  out.materials.clear();
   out.primitives.clear();
+
+  // The file's materials, translated once. glTF already shares them by index,
+  // so following that keeps one material one asset however many primitives
+  // point at it.
+  std::unordered_map<int, int> textureIndices;
+  out.materials.reserve(model.materials.size());
+  for (const auto &material : model.materials)
+    out.materials.push_back(
+        translateMaterial(model, material, out, textureIndices));
 
   std::unordered_map<int, std::string> meshNodeNames;
   for (const auto &node : model.nodes) {
@@ -166,23 +281,11 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
       Ph3dDecodePrimitive primitiveData;
       primitiveData.mesh.name = sourceMeshName(gltfMesh, nodeName, filepath);
-
-      float defaultColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
       if (primitive.material >= 0 &&
-          primitive.material < static_cast<int>(model.materials.size())) {
-        const auto &mat = model.materials[primitive.material];
-        primitiveData.materialName = sourceMaterialName(mat);
-        if (mat.pbrMetallicRoughness.baseColorFactor.size() == 4) {
-          for (int i = 0; i < 4; ++i) {
-            defaultColor[i] =
-                static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[i]);
-          }
-        }
-      }
+          primitive.material < static_cast<int>(out.materials.size()))
+        primitiveData.material = primitive.material;
 
       uint32_t vertexCount = static_cast<uint32_t>(posAccessor.count);
-      primitiveData.baseColor = PhColor(defaultColor[0], defaultColor[1],
-                                        defaultColor[2], defaultColor[3]);
       primitiveData.mesh.vertices.resize(vertexCount);
 
       for (uint32_t i = 0; i < vertexCount; ++i) {
@@ -192,10 +295,12 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
         v.normal = normals ? PhVector3f(normals[i * 3 + 0], normals[i * 3 + 1],
                                         normals[i * 3 + 2])
                            : PhVector3f(0.0f, 1.0f, 0.0f);
+        // White when the file has no COLOR_0. The shader multiplies vertex
+        // colour by the material's base colour, so seeding the vertices with
+        // the base colour factor squared it -- a 0.5 material rendered at 0.25.
         v.color = colors ? PhColor(colors[i * 4 + 0], colors[i * 4 + 1],
                                    colors[i * 4 + 2], colors[i * 4 + 3])
-                         : PhColor(defaultColor[0], defaultColor[1],
-                                   defaultColor[2], defaultColor[3]);
+                         : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
         v.texCoord =
             texCoords ? PhVector2f(texCoords[i * 2 + 0], texCoords[i * 2 + 1])
                       : PhVector2f(0.0f, 0.0f);
@@ -268,32 +373,6 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
           if (l > 1e-7f)
             primitiveData.mesh.vertices[i].normal =
                 PhVector3f(a[0] / l, a[1] / l, a[2] / l);
-        }
-      }
-
-      if (primitive.material >= 0 &&
-          primitive.material < static_cast<int>(model.materials.size())) {
-        const auto &mat = model.materials[primitive.material];
-        const auto &pbr = mat.pbrMetallicRoughness;
-
-        if (pbr.baseColorTexture.index >= 0 &&
-            pbr.baseColorTexture.index <
-                static_cast<int>(model.textures.size())) {
-          const auto &tex = model.textures[pbr.baseColorTexture.index];
-          if (tex.source >= 0 &&
-              tex.source < static_cast<int>(model.images.size())) {
-            const auto &img = model.images[tex.source];
-            if (!img.image.empty()) {
-              primitiveData.hasTexture = true;
-              primitiveData.texture.name = sourceTextureName(tex, img);
-              primitiveData.texture.width = img.width;
-              primitiveData.texture.height = img.height;
-              primitiveData.texture.channels = img.component;
-              primitiveData.texture.data = PhByteArray(
-                  reinterpret_cast<const uint8_t *>(img.image.data()),
-                  img.image.size());
-            }
-          }
         }
       }
 

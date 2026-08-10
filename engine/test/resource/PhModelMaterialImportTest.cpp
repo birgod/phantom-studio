@@ -1,0 +1,267 @@
+#include <Ph3dCodec.hpp>
+#include <PhCodecRegistry.hpp>
+#include <PhCodecs.hpp>
+#include <PhColor.hpp>
+#include <PhImage.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <string>
+
+// What a model file says about its materials, and what arrives.
+//
+// The decode result is the whole contract between a format and the engine's
+// material system: whatever a codec does not put here is lost, silently and
+// without anything looking broken. These tests are written against the
+// description rather than against pixels for that reason -- the question is
+// whether the parameter survived the boundary, not how it shades once it has.
+namespace {
+
+namespace fs = std::filesystem;
+
+class ModelFixture {
+public:
+  ModelFixture()
+      : _dir(fs::temp_directory_path() /
+             ("ph-model-import-" +
+              std::to_string(std::chrono::steady_clock::now()
+                                 .time_since_epoch()
+                                 .count()))) {
+    fs::create_directories(_dir);
+  }
+  ~ModelFixture() {
+    std::error_code ec;
+    fs::remove_all(_dir, ec);
+  }
+
+  ModelFixture(const ModelFixture &) = delete;
+  ModelFixture &operator=(const ModelFixture &) = delete;
+
+  std::string write(const std::string &name, const std::string &contents) {
+    const fs::path path = _dir / name;
+    std::ofstream out(path, std::ios::binary);
+    out << contents;
+    out.close();
+    return path.string();
+  }
+
+  // A real image file, so the texture path is exercised the way a model's own
+  // texture would be rather than through a hand-made byte array.
+  std::string writePng(const std::string &name) {
+    auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    const fs::path path = _dir / name;
+    if (!image || !image->save(path.string().c_str()))
+      return {};
+    return path.string();
+  }
+
+  const fs::path &dir() const { return _dir; }
+
+private:
+  fs::path _dir;
+};
+
+bool decode(const std::string &path, const char *ext, Ph3dDecodeResult &out) {
+  auto *codec = Ph3dCodecs().findIf(
+      [ext](const Ph3dCodecInterface &c) { return c.canDecode(ext); });
+  if (!codec)
+    return false;
+  return codec->decode(path, out);
+}
+
+// A glTF with one triangle and whatever materials the caller writes. Small
+// enough to read, complete enough for tinygltf to accept.
+std::string gltfWithMaterials(const std::string &materialsJson,
+                              const std::string &extraTopLevel = {}) {
+  return R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "accessors": [{
+    "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+    "min": [0,0,0], "max": [1,1,0]
+  }],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+  "buffers": [{
+    "byteLength": 36,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
+  }],
+  "materials": )" +
+         materialsJson + extraTopLevel + "\n}\n";
+}
+
+} // namespace
+
+// Every parameter glTF states has somewhere to land. Before this, a file could
+// say "metal, rough 0.9, emissive" and arrive as the default dielectric with
+// nothing reporting a loss.
+TEST(PhModelMaterialImport, GltfPbrParametersReachTheDescription) {
+  ModelFixture fixture;
+  const std::string path =
+      fixture.write("material.gltf", gltfWithMaterials(R"([{
+    "name": "Brass",
+    "pbrMetallicRoughness": {
+      "baseColorFactor": [0.8, 0.6, 0.2, 1.0],
+      "metallicFactor": 1.0,
+      "roughnessFactor": 0.35
+    },
+    "emissiveFactor": [0.1, 0.2, 0.3],
+    "doubleSided": true,
+    "alphaMode": "BLEND",
+    "extensions": {
+      "KHR_materials_ior": {"ior": 1.8},
+      "KHR_materials_clearcoat": {
+        "clearcoatFactor": 0.5, "clearcoatRoughnessFactor": 0.2
+      },
+      "KHR_materials_emissive_strength": {"emissiveStrength": 4.0}
+    }
+  }])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 1u);
+  const auto &material = result.materials[0];
+
+  EXPECT_EQ(material.name, "Brass");
+  EXPECT_FLOAT_EQ(material.baseColor.r, 0.8f);
+  EXPECT_FLOAT_EQ(material.baseMetalness, 1.0f)
+      << "a fully metallic material arrived as a dielectric";
+  EXPECT_FLOAT_EQ(material.specularRoughness, 0.35f);
+  EXPECT_FLOAT_EQ(material.emissionColor.g, 0.2f);
+  EXPECT_FLOAT_EQ(material.emissionLuminance, 4.0f);
+  EXPECT_FLOAT_EQ(material.specularIor, 1.8f);
+  EXPECT_FLOAT_EQ(material.coatWeight, 0.5f);
+  EXPECT_FLOAT_EQ(material.coatRoughness, 0.2f);
+  EXPECT_TRUE(material.doubleSided);
+  EXPECT_TRUE(material.transparent);
+}
+
+// A material that emits nothing must not be given a luminance. The strength
+// extension is a multiplier, so defaulting it to 1 for every material would
+// make the black emissive factor of an ordinary material meaningful.
+TEST(PhModelMaterialImport, GltfMaterialWithoutEmissionStaysUnlit) {
+  ModelFixture fixture;
+  const std::string path =
+      fixture.write("plain.gltf", gltfWithMaterials(R"([{"name": "Plain"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 1u);
+  EXPECT_FLOAT_EQ(result.materials[0].emissionLuminance, 0.0f);
+}
+
+// One image referenced by two materials is one texture. It used to be copied
+// per primitive, so a model with a shared atlas carried as many decoded copies
+// of it as it had pieces.
+TEST(PhModelMaterialImport, GltfSharesOneTextureBetweenMaterials) {
+  ModelFixture fixture;
+  const std::string png = fixture.writePng("albedo.png");
+  if (png.empty())
+    GTEST_SKIP() << "no PNG encoder available";
+
+  const std::string path = fixture.write("shared.gltf", gltfWithMaterials(
+                                                            R"([
+    {"name": "A", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+    {"name": "B", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+  ])",
+                                                            R"(,
+  "textures": [{"source": 0}],
+  "images": [{"uri": "albedo.png"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 2u);
+  EXPECT_EQ(result.textures.size(), 1u)
+      << "the shared image was decoded once per material";
+  EXPECT_EQ(result.materials[0].baseColorMap, 0);
+  EXPECT_EQ(result.materials[1].baseColorMap, 0)
+      << "the second material points at a different copy of the same image";
+}
+
+// The shader multiplies vertex colour by the material's base colour. Seeding
+// the vertices with the base colour factor therefore applied it twice: a 0.5
+// material rendered at 0.25, which reads as "the importer is a bit dark"
+// rather than as a bug.
+TEST(PhModelMaterialImport, GltfVerticesAreWhiteWhenTheFileHasNoColours) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("grey.gltf", gltfWithMaterials(R"([{
+    "name": "Grey",
+    "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.5, 0.5, 1.0]}
+  }])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.primitives.size(), 1u);
+  ASSERT_FALSE(result.primitives[0].mesh.vertices.empty());
+  for (const auto &vertex : result.primitives[0].mesh.vertices) {
+    EXPECT_FLOAT_EQ(vertex.color.r, 1.0f)
+        << "the base colour factor was baked into the vertices as well as the "
+           "material, so it gets applied twice";
+    EXPECT_FLOAT_EQ(vertex.color.g, 1.0f);
+    EXPECT_FLOAT_EQ(vertex.color.b, 1.0f);
+  }
+  EXPECT_FLOAT_EQ(result.materials[0].baseColor.r, 0.5f)
+      << "the factor belongs on the material";
+}
+
+// A primitive names a material rather than owning one, so two primitives using
+// one material are two references to a single description.
+TEST(PhModelMaterialImport, GltfPrimitivesNameSharedMaterials) {
+  ModelFixture fixture;
+  const std::string path =
+      fixture.write("named.gltf", gltfWithMaterials(R"([{"name": "Only"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.primitives.size(), 1u);
+  EXPECT_EQ(result.primitives[0].material, 0);
+}
+
+// ufbx normalises OBJ's material statements onto the same PBR set it gives
+// FBX, so the OBJ path exercises the same translation with a fixture that can
+// be read in the test.
+TEST(PhModelMaterialImport, ObjSplitsAMeshByMaterial) {
+  ModelFixture fixture;
+  fixture.write("two.mtl", R"(newmtl Red
+Kd 1.0 0.0 0.0
+
+newmtl Green
+Kd 0.0 1.0 0.0
+)");
+  const std::string path = fixture.write("two.obj", R"(mtllib two.mtl
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+v 2 0 0
+v 3 0 0
+v 3 1 0
+usemtl Red
+f 1 2 3
+f 1 3 4
+usemtl Green
+f 5 6 7
+)");
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "obj", result));
+
+  // Two materials in the file, two things to draw. Taking only the first
+  // painted the whole mesh in it.
+  ASSERT_EQ(result.materials.size(), 2u);
+  ASSERT_EQ(result.primitives.size(), 2u)
+      << "the mesh was not split by material";
+  EXPECT_NE(result.primitives[0].material, result.primitives[1].material)
+      << "both halves ended up on one material";
+
+  // And the values came across, not just the names.
+  const auto &first = result.materials[result.primitives[0].material];
+  const auto &second = result.materials[result.primitives[1].material];
+  EXPECT_GT(first.baseColor.r + second.baseColor.r, 0.9f);
+  EXPECT_GT(first.baseColor.g + second.baseColor.g, 0.9f);
+  EXPECT_NE(first.baseColor.r > 0.5f, second.baseColor.r > 0.5f)
+      << "both materials came back the same colour";
+}
