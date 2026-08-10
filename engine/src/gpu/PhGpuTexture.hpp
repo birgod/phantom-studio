@@ -46,6 +46,7 @@ enum class PhGpuTextureFormat : uint8_t {
   // PhGpuDevice::supportsTextureFormat() before creating one.
   BC1_RGBA,
   BC3_RGBA,
+  BC4_R,
   BC7_RGBA
 };
 
@@ -138,8 +139,11 @@ public:
   // Note: This uses the command buffer to upload the data.
   // `cycle` requests a fresh backing so the write does not clobber an in-flight
   // read of this texture (needed when re-uploading without waiting for idle).
+  // `plane` selects which plane of a multi-plane image to upload; the texture's
+  // format must match that plane's, since a plane is a texture's worth of data
+  // and the image is only where several of them happen to be stored together.
   bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image,
-                       bool cycle = false);
+                       bool cycle = false, int plane = 0);
 
   // Download texture data to CPU memory. Submits the command buffer internally.
   // pipelined=false waits for completion, so `destination` holds this frame's

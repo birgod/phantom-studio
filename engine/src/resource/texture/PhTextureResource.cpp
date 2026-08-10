@@ -14,9 +14,10 @@
 struct PhTextureResource::Impl {
   std::unique_ptr<PhGpuTexture> gpuTexture;
   std::unique_ptr<PhGpuSampler> gpuSampler;
-  // Only for the YCoCg route: the compressed frame the resolve pass reads.
-  // Null for every other texture, which is the common case.
-  std::unique_ptr<PhGpuTexture> stagingTexture;
+  // Only for the YCoCg route: the compressed planes the resolve pass reads.
+  // [0] is the BC3 YCoCg plane, [1] the BC4 alpha of Hap Q Alpha (null when the
+  // frame has none). Null for every other texture, which is the common case.
+  std::unique_ptr<PhGpuTexture> stagingTexture[2];
   std::unique_ptr<PhGpuSampler> stagingSampler;
   bool gpuReady = false;
   int gpuWidth = 0;
@@ -54,9 +55,9 @@ PhGpuTextureFormat gpuFormatFor(PhPixelFormat format) {
   }
 }
 
-// The GPU format a block-compressed image is sampled as. BC3_YCoCg is BC3
-// bytes -- what differs is what the channels mean, which the resolve pass
-// undoes rather than the sampler.
+// The GPU format a single block plane is sampled as. BC3_YCoCg is BC3 bytes --
+// what differs is what the channels mean, which the resolve pass undoes rather
+// than the sampler.
 PhGpuTextureFormat blockGpuFormat(PhPixelFormat format) {
   switch (format) {
   case PhPixelFormat::BC1_RGB:
@@ -64,9 +65,31 @@ PhGpuTextureFormat blockGpuFormat(PhPixelFormat format) {
   case PhPixelFormat::BC3_RGBA:
   case PhPixelFormat::BC3_YCoCg:
     return PhGpuTextureFormat::BC3_RGBA;
+  case PhPixelFormat::BC4_R:
+    return PhGpuTextureFormat::BC4_R;
   default:
     return PhGpuTextureFormat::Unknown;
   }
+}
+
+// Whether the channels have to be turned back into colour before anything else
+// can read them. Both Hap Q shapes do; plain BC1/BC3 are already RGB(A).
+bool needsYCoCgResolve(PhPixelFormat format) {
+  return format == PhPixelFormat::BC3_YCoCg ||
+         format == PhPixelFormat::BC3_YCoCg_BC4_A;
+}
+
+// Every plane has to be sampleable, or the whole frame takes the CPU path --
+// there is no useful half of a Hap Q Alpha frame.
+bool deviceSamplesEveryPlane(const PhGpuDevice &device, PhPixelFormat format) {
+  for (int plane = 0; plane < phImagePlaneCount(format); ++plane) {
+    const PhGpuTextureFormat gpuFormat =
+        blockGpuFormat(phImagePlaneFormat(format, plane));
+    if (gpuFormat == PhGpuTextureFormat::Unknown ||
+        !device.supportsTextureFormat(gpuFormat))
+      return false;
+  }
+  return true;
 }
 
 } // namespace
@@ -82,9 +105,7 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (!gs || !gs->getDevice())
     return false;
 
-  const PhGpuTextureFormat blockFormat = blockGpuFormat(image.format());
-  if (blockFormat == PhGpuTextureFormat::Unknown ||
-      !gs->getDevice()->supportsTextureFormat(blockFormat)) {
+  if (!deviceSamplesEveryPlane(*gs->getDevice(), image.format())) {
     // No BC on this device: spend the CPU rather than show nothing.
     PhImage decompressed;
     if (!phDecompressBlockImage(image, decompressed))
@@ -92,10 +113,10 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
     return uploadDirect(decompressed, PhGpuTextureFormat::RGBA8);
   }
 
-  if (image.format() == PhPixelFormat::BC3_YCoCg)
+  if (needsYCoCgResolve(image.format()))
     return uploadYCoCgResolved(image);
 
-  return uploadDirect(image, blockFormat);
+  return uploadDirect(image, blockGpuFormat(image.format()));
 }
 
 bool PhTextureResource::uploadDirect(const PhImage &image,
@@ -166,14 +187,17 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
 
   auto *device = gs->getDevice();
 
+  const int planeCount = phImagePlaneCount(image.format());
+
   const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
-                           !_impl->gpuSampler || !_impl->stagingTexture ||
+                           !_impl->gpuSampler || !_impl->stagingTexture[0] ||
                            _impl->gpuWidth != image.width() ||
                            _impl->gpuHeight != image.height() ||
                            _impl->imageFormat != image.format();
 
   if (needsCreate) {
-    for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture}) {
+    for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture[0],
+                          &_impl->stagingTexture[1]}) {
       if (*texture) {
         (*texture)->destroy();
         texture->reset();
@@ -186,15 +210,20 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
       }
     }
 
-    // The blocks land here untouched, and the resolve pass reads them.
-    _impl->stagingTexture = device->newTexture();
-    _impl->stagingTexture->setType(PhGpuTextureType::Texture2D);
-    _impl->stagingTexture->setFormat(PhGpuTextureFormat::BC3_RGBA);
-    _impl->stagingTexture->setSize(image.width(), image.height());
-    _impl->stagingTexture->setUsage(PhGpuTextureUsage::Sampler);
-    _impl->stagingTexture->setMipLevels(1);
-    if (!_impl->stagingTexture->create())
-      return false;
+    // The blocks land here untouched, and the resolve pass reads them. One
+    // texture per plane, because a plane is what a texture can hold.
+    for (int plane = 0; plane < planeCount; ++plane) {
+      auto &staging = _impl->stagingTexture[plane];
+      staging = device->newTexture();
+      staging->setType(PhGpuTextureType::Texture2D);
+      staging->setFormat(plane == 0 ? PhGpuTextureFormat::BC3_RGBA
+                                    : PhGpuTextureFormat::BC4_R);
+      staging->setSize(image.width(), image.height());
+      staging->setUsage(PhGpuTextureUsage::Sampler);
+      staging->setMipLevels(1);
+      if (!staging->create())
+        return false;
+    }
 
     // Point sampling: the pass is one texel to one pixel, and filtering the
     // chroma before its per-block scale is undone would mix incomparable
@@ -234,10 +263,14 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
   if (!cmdBuffer)
     return false;
 
-  if (!_impl->stagingTexture->uploadFromImage(*cmdBuffer, image, true))
-    return false;
-  if (!PhYCoCgResolver::resolve(*cmdBuffer, *_impl->stagingTexture,
-                                *_impl->stagingSampler, *_impl->gpuTexture))
+  for (int plane = 0; plane < planeCount; ++plane)
+    if (!_impl->stagingTexture[plane]->uploadFromImage(*cmdBuffer, image, true,
+                                                       plane))
+      return false;
+  if (!PhYCoCgResolver::resolve(*cmdBuffer, *_impl->stagingTexture[0],
+                                *_impl->stagingSampler, *_impl->gpuTexture,
+                                _impl->stagingTexture[1].get(),
+                                _impl->stagingSampler.get()))
     return false;
   cmdBuffer->submit();
 
@@ -402,9 +435,11 @@ void PhTextureResource::destroyGpuResources() {
     _impl->gpuSampler->destroy();
     _impl->gpuSampler.reset();
   }
-  if (_impl->stagingTexture) {
-    _impl->stagingTexture->destroy();
-    _impl->stagingTexture.reset();
+  for (auto &staging : _impl->stagingTexture) {
+    if (staging) {
+      staging->destroy();
+      staging.reset();
+    }
   }
   if (_impl->stagingSampler) {
     _impl->stagingSampler->destroy();

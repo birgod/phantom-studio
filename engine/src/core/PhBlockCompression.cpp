@@ -69,6 +69,8 @@ void decodeColorBlock(const uint8_t *block, bool alwaysFourColor,
 }
 
 // The 8-byte alpha half of a BC3 block: two endpoints and 16 three-bit indices.
+// BC4 is the same eight bytes standing alone, which is why Hap Q Alpha can
+// carry alpha as its own plane.
 void decodeAlphaBlock(const uint8_t *block, Rgba out[16]) {
   const uint8_t a0 = block[0];
   const uint8_t a1 = block[1];
@@ -121,12 +123,23 @@ bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
 
   const int width = source.width();
   const int height = source.height();
-  const int blockBytes = phBlockBytes(source.format());
   const int blocksX = (width + 3) / 4;
   const int blocksY = (height + 3) / 4;
 
-  if (source.totalBytes() < static_cast<size_t>(blocksX) * blocksY * blockBytes)
+  if (source.totalBytes() <
+      static_cast<size_t>(blocksX) * blocksY * phBlockBytes(source.format()))
     return false;
+
+  // Plane 0 is the colour; a second plane (Hap Q Alpha) carries alpha alone.
+  const PhPixelFormat colorFormat = phImagePlaneFormat(source.format(), 0);
+  const int blockBytes = phBlockBytes(colorFormat);
+  const uint8_t *alphaPlane = nullptr;
+  int alphaBlockBytes = 0;
+  if (phImagePlaneCount(source.format()) > 1) {
+    alphaPlane =
+        source.data() + phImagePlaneOffset(width, height, source.format(), 1);
+    alphaBlockBytes = phBlockBytes(phImagePlaneFormat(source.format(), 1));
+  }
 
   destination.resize(width, height, PhPixelFormat::RGBA8);
   if (!destination.isValid())
@@ -142,7 +155,7 @@ bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
           src + (static_cast<size_t>(by) * blocksX + bx) * blockBytes;
 
       Rgba texels[16];
-      switch (source.format()) {
+      switch (colorFormat) {
       case PhPixelFormat::BC1_RGB:
         decodeColorBlock(block, false, texels);
         break;
@@ -151,12 +164,32 @@ bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
         decodeColorBlock(block + 8, true, texels);
         decodeAlphaBlock(block, texels);
         break;
+      case PhPixelFormat::BC4_R:
+        // One channel, which BC4 stores the way BC3 stores alpha. Spread it
+        // across RGB so a standalone BC4 image reads as greyscale.
+        decodeAlphaBlock(block, texels);
+        for (Rgba &texel : texels) {
+          texel.r = texel.g = texel.b = texel.a;
+          texel.a = 255;
+        }
+        break;
       default:
         return false;
       }
 
-      if (source.format() == PhPixelFormat::BC3_YCoCg)
+      if (colorFormat == PhPixelFormat::BC3_YCoCg)
         ycocgToRgb(texels);
+
+      // Hap Q Alpha's alpha lives in a plane of its own, decoded after the
+      // colour so it overwrites the opaque alpha the resolve just wrote.
+      if (alphaPlane) {
+        Rgba alphaTexels[16];
+        decodeAlphaBlock(alphaPlane + (static_cast<size_t>(by) * blocksX + bx) *
+                                          alphaBlockBytes,
+                         alphaTexels);
+        for (int t = 0; t < 16; ++t)
+          texels[t].a = alphaTexels[t].a;
+      }
 
       // The last block column/row of a non-multiple-of-4 image runs past the
       // edge; those texels exist in the block but not in the image.

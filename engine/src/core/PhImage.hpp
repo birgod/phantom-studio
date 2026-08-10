@@ -31,6 +31,11 @@ enum class PhPixelFormat : uint8_t {
   BC1_RGB,
   BC3_RGBA,
   BC3_YCoCg,
+  BC4_R,
+  // Two planes stored back to back: scaled YCoCg in BC3, then alpha in BC4
+  // (Hap Q Alpha). No single block format carries both, and the two cannot be
+  // merged -- BC3's alpha channel is already spent on luma.
+  BC3_YCoCg_BC4_A,
 };
 
 PH_API int phChannelCount(PhPixelFormat format);
@@ -46,7 +51,16 @@ PH_API bool phIsBlockCompressed(PhPixelFormat format);
 PH_API int phBlockBytes(PhPixelFormat format);
 PH_API size_t phImageByteSize(int width, int height, PhPixelFormat format);
 // Bytes for one row of blocks (compressed) or one row of pixels (uncompressed).
+// A single-plane question: for a multi-plane format, ask per plane.
 PH_API size_t phImageRowBytes(int width, PhPixelFormat format);
+
+// A format may carry more than one plane, stored back to back and covering the
+// same width and height. Single-plane formats answer 1 / themselves / 0, so a
+// caller that walks planes needs no special case for them.
+PH_API int phImagePlaneCount(PhPixelFormat format);
+PH_API PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane);
+PH_API size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
+                                 int plane);
 
 // CPU image: a shared, format-tagged pixel buffer. Passed between graph nodes
 // and plugins as shared_ptr<const PhImage>; immutability there is by

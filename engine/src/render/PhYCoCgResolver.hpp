@@ -19,6 +19,11 @@ class PH_API PhYCoCgResolver {
 public:
   // Draws `source` into `destination` (which must be a colour target), opening
   // and closing its own render pass. `source` needs Sampler usage.
+  //
+  // `alpha` carries Hap Q Alpha's second plane (a BC4 texture): pass it and its
+  // sampler together, or both null for a frame that has no separate alpha.
   static bool resolve(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &source,
-                      PhGpuSampler &sourceSampler, PhGpuTexture &destination);
+                      PhGpuSampler &sourceSampler, PhGpuTexture &destination,
+                      PhGpuTexture *alpha = nullptr,
+                      PhGpuSampler *alphaSampler = nullptr);
 };

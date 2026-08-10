@@ -19,6 +19,10 @@ static PhPixelFormat blockFormatOf(const avb_video_frame &frame) {
     return PhPixelFormat::BC3_RGBA;
   case AVB_PIXEL_FORMAT_BC3_YCOCG:
     return PhPixelFormat::BC3_YCoCg;
+  case AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A:
+    return PhPixelFormat::BC3_YCoCg_BC4_A;
+  case AVB_PIXEL_FORMAT_BC4_R:
+    return PhPixelFormat::BC4_R;
   default:
     return PhPixelFormat::Unknown;
   }
@@ -30,18 +34,31 @@ static std::shared_ptr<PhImage> frameToBlocks(const avb_video_frame &frame,
   if (!image->isValid())
     return nullptr;
 
-  const size_t rowBytes = phImageRowBytes(frame.width, format);
-  const size_t rows = image->totalBytes() / rowBytes;
-  const size_t srcStride = frame.plane_stride[0] > 0
-                               ? static_cast<size_t>(frame.plane_stride[0])
-                               : rowBytes;
-  if (static_cast<size_t>(frame.data_size) < srcStride * rows)
+  // A frame may carry several compressed planes (Hap Q Alpha: YCoCg plus a
+  // separate alpha). They land back to back, which is how PhImage holds them.
+  const int planeCount = phImagePlaneCount(format);
+  if (frame.plane_count < planeCount)
     return nullptr;
 
   uint8_t *dst = image->data();
-  for (size_t y = 0; y < rows; ++y)
-    std::memcpy(dst + y * rowBytes, frame.plane_data[0] + y * srcStride,
-                rowBytes);
+  for (int plane = 0; plane < planeCount; ++plane) {
+    const PhPixelFormat planeFormat = phImagePlaneFormat(format, plane);
+    const size_t rowBytes = phImageRowBytes(frame.width, planeFormat);
+    const size_t rows =
+        phImageByteSize(frame.width, frame.height, planeFormat) / rowBytes;
+    const size_t srcStride =
+        frame.plane_stride[plane] > 0
+            ? static_cast<size_t>(frame.plane_stride[plane])
+            : rowBytes;
+    const uint8_t *src = frame.plane_data[plane];
+    if (!src)
+      return nullptr;
+
+    uint8_t *planeDst =
+        dst + phImagePlaneOffset(frame.width, frame.height, format, plane);
+    for (size_t y = 0; y < rows; ++y)
+      std::memcpy(planeDst + y * rowBytes, src + y * srcStride, rowBytes);
+  }
   return image;
 }
 

@@ -12,12 +12,20 @@
 
 namespace {
 
-// One pipeline for the whole process: the pass has no per-caller state, so a
-// second Hap Q texture has nothing of its own to build. Dropped at device
-// teardown, since the cache outlives the device it belongs to.
-struct ResolveCache {
+// Cached for the whole process: the pass has no per-caller state, so a second
+// Hap Q texture has nothing of its own to build. Dropped at device teardown,
+// since the cache outlives the device it belongs to.
+//
+// One pipeline per variant: with and without the separate alpha plane. They
+// differ only in a sampler and a define, but a bound sampler count is part of
+// the pipeline, so they cannot share one.
+struct ResolveVariant {
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuPipeline> pipeline;
+};
+
+struct ResolveCache {
+  ResolveVariant variants[2]; // [0] = no alpha, [1] = alpha
   PhGpuServer *teardownServer = nullptr;
 };
 
@@ -26,10 +34,11 @@ ResolveCache &resolveCache() {
   return cache;
 }
 
-PhGpuPipeline *ensurePipeline() {
+PhGpuPipeline *ensurePipeline(bool withAlpha) {
   auto &cache = resolveCache();
-  if (cache.pipeline && cache.pipeline->isValid())
-    return cache.pipeline.get();
+  ResolveVariant &variant = cache.variants[withAlpha ? 1 : 0];
+  if (variant.pipeline && variant.pipeline->isValid())
+    return variant.pipeline.get();
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -40,21 +49,26 @@ PhGpuPipeline *ensurePipeline() {
     cache.teardownServer = gs;
     gs->addDeviceTeardownHandler([] {
       auto &cache = resolveCache();
-      cache.pipeline.reset();
-      cache.shader.reset();
+      for (ResolveVariant &variant : cache.variants) {
+        variant.pipeline.reset();
+        variant.shader.reset();
+      }
       cache.teardownServer = nullptr;
     });
   }
 
+  const char *fragment = withAlpha ? "exe://shader/ycocg_resolve_alpha.frag.spv"
+                                   : "exe://shader/ycocg_resolve.frag.spv";
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/fullscreen.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile(
-          "exe://shader/ycocg_resolve.frag.spv")) {
+      !shader->loadFragmentBytecodeFromFile(fragment)) {
     PH_LOG_ERROR("PhYCoCgResolver: failed to load shaders");
     return nullptr;
   }
   shader->setVertexUniformBufferCount(0);
-  shader->setFragmentSamplerCount(1);
+  // The declared sampler count has to match the shader, or binding the second
+  // one fails at draw time rather than here.
+  shader->setFragmentSamplerCount(withAlpha ? 2 : 1);
   shader->setFragmentUniformBufferCount(0);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -74,20 +88,22 @@ PhGpuPipeline *ensurePipeline() {
     return nullptr;
   }
 
-  cache.shader = std::move(shader);
-  cache.pipeline = std::move(pipeline);
-  return cache.pipeline.get();
+  variant.shader = std::move(shader);
+  variant.pipeline = std::move(pipeline);
+  return variant.pipeline.get();
 }
 
 } // namespace
 
 bool PhYCoCgResolver::resolve(PhGpuCommandBuffer &commandBuffer,
                               PhGpuTexture &source, PhGpuSampler &sourceSampler,
-                              PhGpuTexture &destination) {
+                              PhGpuTexture &destination, PhGpuTexture *alpha,
+                              PhGpuSampler *alphaSampler) {
   if (!commandBuffer.isValid() || !source.isValid() || !destination.isValid())
     return false;
 
-  PhGpuPipeline *pipeline = ensurePipeline();
+  const bool withAlpha = alpha && alphaSampler && alpha->isValid();
+  PhGpuPipeline *pipeline = ensurePipeline(withAlpha);
   if (!pipeline)
     return false;
 
@@ -107,6 +123,8 @@ bool PhYCoCgResolver::resolve(PhGpuCommandBuffer &commandBuffer,
 
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
+  if (withAlpha)
+    commandBuffer.bindFragmentSampler(1, *alpha, *alphaSampler);
   commandBuffer.draw(3);
   commandBuffer.endRenderPass();
   return true;

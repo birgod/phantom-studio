@@ -19,11 +19,17 @@ void writeSolidBc1(uint8_t *block, uint16_t color565) {
   std::memset(block + 4, 0, 4);
 }
 
+// The eight-byte interpolated-value block BC3 uses for alpha and BC4 uses on
+// its own: identical endpoints and all-zero indices select endpoint 0.
+void writeSolidAlphaBlock(uint8_t *block, uint8_t value) {
+  block[0] = value;
+  block[1] = value;
+  std::memset(block + 2, 0, 6);
+}
+
 // A BC3 block: constant alpha plus a constant colour, by the same trick.
 void writeSolidBc3(uint8_t *block, uint8_t alpha, uint16_t color565) {
-  block[0] = alpha;
-  block[1] = alpha;
-  std::memset(block + 2, 0, 6);
+  writeSolidAlphaBlock(block, alpha);
   writeSolidBc1(block + 8, color565);
 }
 
@@ -125,6 +131,61 @@ TEST(PhBlockCompression, ResolvesYCoCgToGrey) {
   EXPECT_NEAR(texel[2], 180, 12);
   EXPECT_EQ(texel[3], 255);
   EXPECT_NEAR(texel[0], texel[2], 12);
+}
+
+TEST(PhBlockCompression, TwoPlaneFormatSizesAsBothPlanes) {
+  // Hap Q Alpha is BC3 colour plus a BC4 alpha of the same dimensions, stored
+  // one after the other -- 24 bytes per 4x4 block between them.
+  using Fmt = PhPixelFormat;
+  EXPECT_EQ(phImagePlaneCount(Fmt::BC3_YCoCg_BC4_A), 2);
+  EXPECT_EQ(phImagePlaneFormat(Fmt::BC3_YCoCg_BC4_A, 0), Fmt::BC3_YCoCg);
+  EXPECT_EQ(phImagePlaneFormat(Fmt::BC3_YCoCg_BC4_A, 1), Fmt::BC4_R);
+
+  EXPECT_EQ(phImageByteSize(8, 8, Fmt::BC3_YCoCg_BC4_A), 4u * 16u + 4u * 8u);
+  // The alpha plane starts where the colour plane ends.
+  EXPECT_EQ(phImagePlaneOffset(8, 8, Fmt::BC3_YCoCg_BC4_A, 0), 0u);
+  EXPECT_EQ(phImagePlaneOffset(8, 8, Fmt::BC3_YCoCg_BC4_A, 1), 4u * 16u);
+
+  // A single-plane format answers the same questions without a special case.
+  EXPECT_EQ(phImagePlaneCount(Fmt::BC1_RGB), 1);
+  EXPECT_EQ(phImagePlaneFormat(Fmt::BC1_RGB, 0), Fmt::BC1_RGB);
+  EXPECT_EQ(phImagePlaneOffset(8, 8, Fmt::BC1_RGB, 0), 0u);
+}
+
+TEST(PhBlockCompression, DecompressesTwoPlaneAlpha) {
+  PhImage source = makeBlockImage(4, 4, PhPixelFormat::BC3_YCoCg_BC4_A);
+  // Colour plane: midpoint chroma at luma 180, i.e. near-grey.
+  writeSolidBc3(source.data(), /*luma*/ 180, rgb565(128, 128, 0));
+  // Alpha plane: a BC4 block is the same eight bytes as BC3's alpha half.
+  const size_t alphaOffset =
+      phImagePlaneOffset(4, 4, PhPixelFormat::BC3_YCoCg_BC4_A, 1);
+  writeSolidAlphaBlock(source.data() + alphaOffset, /*alpha*/ 64);
+
+  PhImage decoded;
+  ASSERT_TRUE(phDecompressBlockImage(source, decoded));
+  ASSERT_EQ(decoded.format(), PhPixelFormat::RGBA8);
+
+  const uint8_t *texel = decoded.data();
+  EXPECT_NEAR(texel[0], 180, 12);
+  EXPECT_NEAR(texel[1], 180, 12);
+  EXPECT_NEAR(texel[2], 180, 12);
+  // The separate plane wins: the YCoCg resolve leaves alpha opaque, and this
+  // is the only thing that can put a real value there.
+  EXPECT_EQ(texel[3], 64);
+}
+
+TEST(PhBlockCompression, DecompressesStandaloneBc4AsGrey) {
+  PhImage source = makeBlockImage(4, 4, PhPixelFormat::BC4_R);
+  writeSolidAlphaBlock(source.data(), /*value*/ 200);
+
+  PhImage decoded;
+  ASSERT_TRUE(phDecompressBlockImage(source, decoded));
+
+  const uint8_t *texel = decoded.data();
+  EXPECT_EQ(texel[0], 200);
+  EXPECT_EQ(texel[1], 200);
+  EXPECT_EQ(texel[2], 200);
+  EXPECT_EQ(texel[3], 255);
 }
 
 TEST(PhBlockCompression, RejectsUncompressedInput) {

@@ -173,7 +173,10 @@ void chunkCallback(HapDecodeWorkFunction work, void *context,
 }
 
 size_t blockBytesFor(avb_pixel_format format) {
-  return format == AVB_PIXEL_FORMAT_BC1_RGBA ? 8 : 16;
+  return (format == AVB_PIXEL_FORMAT_BC1_RGBA ||
+          format == AVB_PIXEL_FORMAT_BC4_R)
+             ? 8
+             : 16;
 }
 
 // Bytes one row of 4x4 blocks occupies, which is what avb_video_frame::stride
@@ -184,6 +187,18 @@ size_t rowBytesFor(avb_pixel_format format, int width) {
 
 size_t frameBytesFor(avb_pixel_format format, int width, int height) {
   return rowBytesFor(format, width) * static_cast<size_t>((height + 3) / 4);
+}
+
+// What the whole frame is, given what its textures are. The spec permits one
+// combination of two: scaled YCoCg plus a BC4 alpha (Hap Q Alpha).
+avb_pixel_format phHapFrameFormat(const avb_pixel_format *planeFormats,
+                                  unsigned int count) {
+  if (count == 1)
+    return planeFormats[0];
+  if (count == 2 && planeFormats[0] == AVB_PIXEL_FORMAT_BC3_YCOCG &&
+      planeFormats[1] == AVB_PIXEL_FORMAT_BC4_R)
+    return AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A;
+  return AVB_PIXEL_FORMAT_UNKNOWN;
 }
 
 bool callerAcceptsBlocks(const avb_decode_options *options) {
@@ -197,6 +212,7 @@ bool callerAcceptsBlocks(const avb_decode_options *options) {
   case AVB_PIXEL_FORMAT_BC1_RGBA:
   case AVB_PIXEL_FORMAT_BC3_RGBA:
   case AVB_PIXEL_FORMAT_BC3_YCOCG:
+  case AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A:
   case AVB_PIXEL_FORMAT_BC4_R:
   case AVB_PIXEL_FORMAT_BC5_RG:
   case AVB_PIXEL_FORMAT_BC7_RGBA:
@@ -248,53 +264,79 @@ avb_result hapDecodePacket(void *rawContext, const avb_encoded_packet *packet,
   if (!context || !packet || !packet->data || packet->size <= 0 || !outFrame)
     return AVB_ERROR_INVALID_ARGUMENT;
 
+  const unsigned long packetBytes = static_cast<unsigned long>(packet->size);
+
   unsigned int textureCount = 0;
-  if (HapGetFrameTextureCount(packet->data,
-                              static_cast<unsigned long>(packet->size),
-                              &textureCount) != HapResult_No_Error)
+  if (HapGetFrameTextureCount(packet->data, packetBytes, &textureCount) !=
+      HapResult_No_Error)
     return AVB_ERROR_DECODE_FAILED;
-  if (textureCount != 1) {
-    // Hap Q Alpha carries two. can_decode() turns those away by tag; a file
-    // whose tag was missing lands here instead.
+  if (textureCount < 1 || textureCount > 2) {
     PH_LOG_WARN("PhantomHap: {} textures per frame is not supported",
                 textureCount);
     return AVB_ERROR_DECODE_FAILED;
   }
 
-  unsigned int textureFormat = 0;
-  if (HapGetFrameTextureFormat(packet->data,
-                               static_cast<unsigned long>(packet->size), 0,
-                               &textureFormat) != HapResult_No_Error)
-    return AVB_ERROR_DECODE_FAILED;
+  // Per-texture formats first: the pair decides both the frame's format and
+  // how much room the planes need, and a frame that names something we cannot
+  // decode should cost nothing.
+  avb_pixel_format planeFormats[2] = {AVB_PIXEL_FORMAT_UNKNOWN,
+                                      AVB_PIXEL_FORMAT_UNKNOWN};
+  for (unsigned int i = 0; i < textureCount; ++i) {
+    unsigned int textureFormat = 0;
+    if (HapGetFrameTextureFormat(packet->data, packetBytes, i,
+                                 &textureFormat) != HapResult_No_Error)
+      return AVB_ERROR_DECODE_FAILED;
+    planeFormats[i] = phHapTextureFormatToPixelFormat(textureFormat);
+    if (planeFormats[i] == AVB_PIXEL_FORMAT_UNKNOWN) {
+      PH_LOG_WARN("PhantomHap: unsupported HAP texture format 0x{:x}",
+                  textureFormat);
+      return AVB_ERROR_DECODE_FAILED;
+    }
+  }
 
-  const avb_pixel_format format =
-      phHapTextureFormatToPixelFormat(textureFormat);
+  const avb_pixel_format format = phHapFrameFormat(planeFormats, textureCount);
   if (format == AVB_PIXEL_FORMAT_UNKNOWN) {
-    PH_LOG_WARN("PhantomHap: unsupported HAP texture format 0x{:x}",
-                textureFormat);
+    PH_LOG_WARN("PhantomHap: unsupported texture combination in a {}-texture "
+                "frame",
+                textureCount);
     return AVB_ERROR_DECODE_FAILED;
   }
 
-  const size_t frameBytes =
-      frameBytesFor(format, context->width, context->height);
+  // Planes go back to back in one buffer, which is how the frame hands several
+  // of them to a single consumer.
+  size_t planeOffsets[2] = {0, 0};
+  size_t frameBytes = 0;
+  for (unsigned int i = 0; i < textureCount; ++i) {
+    planeOffsets[i] = frameBytes;
+    frameBytes +=
+        frameBytesFor(planeFormats[i], context->width, context->height);
+  }
+
   auto *lease = new HapFrameLease{context->takeBuffer(frameBytes)};
 
-  unsigned long used = 0;
-  unsigned int decodedFormat = 0;
-  const unsigned int result = HapDecode(
-      packet->data, static_cast<unsigned long>(packet->size), 0, chunkCallback,
-      context, lease->buffer.data(),
-      static_cast<unsigned long>(lease->buffer.size()), &used, &decodedFormat);
+  size_t decodedBytes = 0;
+  for (unsigned int i = 0; i < textureCount; ++i) {
+    const size_t planeBytes =
+        frameBytesFor(planeFormats[i], context->width, context->height);
+    unsigned long used = 0;
+    unsigned int decodedFormat = 0;
+    const unsigned int result = HapDecode(
+        packet->data, packetBytes, i, chunkCallback, context,
+        lease->buffer.data() + planeOffsets[i],
+        static_cast<unsigned long>(planeBytes), &used, &decodedFormat);
 
-  if (result != HapResult_No_Error || used == 0) {
-    // Buffer_Too_Small means the frame's block count disagrees with the
-    // dimensions the container reported, which is worth naming: everything
-    // else here derives from those two numbers.
-    PH_LOG_WARN("PhantomHap: decode failed (HapResult {}) for {}x{}, {} bytes",
-                result, context->width, context->height, lease->buffer.size());
-    context->giveBuffer(std::move(lease->buffer));
-    delete lease;
-    return AVB_ERROR_DECODE_FAILED;
+    if (result != HapResult_No_Error || used == 0) {
+      // Buffer_Too_Small means the frame's block count disagrees with the
+      // dimensions the container reported, which is worth naming: everything
+      // else here derives from those two numbers.
+      PH_LOG_WARN("PhantomHap: decode failed (HapResult {}) on texture {} for "
+                  "{}x{}, {} bytes",
+                  result, i, context->width, context->height, planeBytes);
+      context->giveBuffer(std::move(lease->buffer));
+      delete lease;
+      return AVB_ERROR_DECODE_FAILED;
+    }
+    decodedBytes += used;
   }
 
   *outFrame = avb_video_frame{};
@@ -304,14 +346,16 @@ avb_result hapDecodePacket(void *rawContext, const avb_encoded_packet *packet,
   outFrame->pts_sec = packet->pts_sec;
   outFrame->memory_type = AVB_VIDEO_MEMORY_CPU;
   outFrame->external_type = AVB_VIDEO_EXTERNAL_NONE;
-  outFrame->plane_count = 1;
-  outFrame->plane_data[0] = lease->buffer.data();
-  outFrame->plane_stride[0] =
-      static_cast<int>(rowBytesFor(format, context->width));
-  outFrame->plane_offset[0] = 0;
+  outFrame->plane_count = static_cast<int>(textureCount);
+  for (unsigned int i = 0; i < textureCount; ++i) {
+    outFrame->plane_data[i] = lease->buffer.data() + planeOffsets[i];
+    outFrame->plane_stride[i] =
+        static_cast<int>(rowBytesFor(planeFormats[i], context->width));
+    outFrame->plane_offset[i] = static_cast<int>(planeOffsets[i]);
+  }
   outFrame->data = lease->buffer.data();
   outFrame->stride = outFrame->plane_stride[0];
-  outFrame->data_size = static_cast<int>(used);
+  outFrame->data_size = static_cast<int>(decodedBytes);
   outFrame->native_owner = lease;
   return AVB_OK;
 }

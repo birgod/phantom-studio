@@ -56,6 +56,7 @@ bool phHasAlpha(PhPixelFormat format) {
   case PhPixelFormat::RGBA16F:
   case PhPixelFormat::RGBA32F:
   case PhPixelFormat::BC3_RGBA:
+  case PhPixelFormat::BC3_YCoCg_BC4_A:
     return true;
   default:
     return false;
@@ -69,13 +70,36 @@ bool phIsBlockCompressed(PhPixelFormat format) {
 int phBlockBytes(PhPixelFormat format) {
   switch (format) {
   case PhPixelFormat::BC1_RGB:
+  case PhPixelFormat::BC4_R:
     return 8;
   case PhPixelFormat::BC3_RGBA:
   case PhPixelFormat::BC3_YCoCg:
     return 16;
+  case PhPixelFormat::BC3_YCoCg_BC4_A:
+    // Both planes' share of one 4x4 block. Only the total is meaningful here;
+    // the planes are laid out one after the other, not interleaved.
+    return 16 + 8;
   default:
     return 0;
   }
+}
+
+int phImagePlaneCount(PhPixelFormat format) {
+  return format == PhPixelFormat::BC3_YCoCg_BC4_A ? 2 : 1;
+}
+
+PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane) {
+  if (format == PhPixelFormat::BC3_YCoCg_BC4_A)
+    return plane == 0 ? PhPixelFormat::BC3_YCoCg : PhPixelFormat::BC4_R;
+  return plane == 0 ? format : PhPixelFormat::Unknown;
+}
+
+size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
+                          int plane) {
+  size_t offset = 0;
+  for (int i = 0; i < plane; ++i)
+    offset += phImageByteSize(width, height, phImagePlaneFormat(format, i));
+  return offset;
 }
 
 size_t phImageRowBytes(int width, PhPixelFormat format) {
@@ -89,6 +113,15 @@ size_t phImageRowBytes(int width, PhPixelFormat format) {
 size_t phImageByteSize(int width, int height, PhPixelFormat format) {
   if (width <= 0 || height <= 0)
     return 0;
+
+  if (phImagePlaneCount(format) > 1) {
+    size_t total = 0;
+    for (int plane = 0; plane < phImagePlaneCount(format); ++plane)
+      total +=
+          phImageByteSize(width, height, phImagePlaneFormat(format, plane));
+    return total;
+  }
+
   const size_t rows = phIsBlockCompressed(format)
                           ? static_cast<size_t>((height + 3) / 4)
                           : static_cast<size_t>(height);
@@ -460,6 +493,8 @@ PH_REGISTRATION {
       .value("BC1_RGB", PhPixelFormat::BC1_RGB)
       .value("BC3_RGBA", PhPixelFormat::BC3_RGBA)
       .value("BC3_YCoCg", PhPixelFormat::BC3_YCoCg)
+      .value("BC4_R", PhPixelFormat::BC4_R)
+      .value("BC3_YCoCg_BC4_A", PhPixelFormat::BC3_YCoCg_BC4_A)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)

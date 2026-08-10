@@ -33,10 +33,14 @@ void writeSolidBc1(uint8_t *block, uint16_t color565) {
   std::memset(block + 4, 0, 4);
 }
 
-void writeSolidBc3(uint8_t *block, uint8_t alpha, uint16_t color565) {
-  block[0] = alpha;
-  block[1] = alpha;
+void writeSolidAlphaBlock(uint8_t *block, uint8_t value) {
+  block[0] = value;
+  block[1] = value;
   std::memset(block + 2, 0, 6);
+}
+
+void writeSolidBc3(uint8_t *block, uint8_t alpha, uint16_t color565) {
+  writeSolidAlphaBlock(block, alpha);
   writeSolidBc1(block + 8, color565);
 }
 
@@ -56,6 +60,20 @@ PhImage solidBlockImage(int width, int height, PhPixelFormat format,
     else
       writeSolidBc3(image.data() + offset, alpha, color565);
   }
+  return image;
+}
+
+// A Hap Q Alpha frame: a BC3 YCoCg plane followed by a BC4 alpha plane.
+PhImage solidTwoPlaneImage(int width, int height, uint8_t luma,
+                           uint16_t color565, uint8_t alpha) {
+  PhImage image(width, height, PhPixelFormat::BC3_YCoCg_BC4_A);
+  const size_t alphaOffset =
+      phImagePlaneOffset(width, height, PhPixelFormat::BC3_YCoCg_BC4_A, 1);
+  for (size_t offset = 0; offset + 16 <= alphaOffset; offset += 16)
+    writeSolidBc3(image.data() + offset, luma, color565);
+  for (size_t offset = alphaOffset; offset + 8 <= image.totalBytes();
+       offset += 8)
+    writeSolidAlphaBlock(image.data() + offset, alpha);
   return image;
 }
 
@@ -146,6 +164,55 @@ TEST_F(PhBlockTextureRender, ResolvesYCoCgToAnOrdinaryRgbaTexture) {
   EXPECT_NEAR(pixels[1], 180, 12);
   EXPECT_NEAR(pixels[2], 180, 12);
   EXPECT_EQ(pixels[3], 255);
+}
+
+TEST_F(PhBlockTextureRender, ResolvesHapQAlphaFromTwoPlanes) {
+  // The alpha arrives as its own BC4 plane because BC3's alpha channel is
+  // already carrying luma. If the second plane were dropped, or uploaded at the
+  // wrong offset, the frame would come back opaque.
+  const PhImage image = solidTwoPlaneImage(16, 16, /*luma*/ 180,
+                                           rgb565(128, 128, 0), /*alpha*/ 64);
+
+  TestTexture texture;
+  ASSERT_TRUE(texture.uploadImageToGpu(image));
+  ASSERT_NE(texture.getGpuTexture(), nullptr);
+  EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA8);
+
+  std::vector<uint8_t> pixels(16 * 16 * 4, 0);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, pixels.data()));
+
+  EXPECT_NEAR(pixels[0], 180, 12);
+  EXPECT_NEAR(pixels[1], 180, 12);
+  EXPECT_NEAR(pixels[2], 180, 12);
+  EXPECT_NEAR(pixels[3], 64, 2);
+}
+
+TEST_F(PhBlockTextureRender, TwoPlaneGpuResolveMatchesTheCpuFallback) {
+  if (!deviceHasBc() ||
+      !_device->supportsTextureFormat(PhGpuTextureFormat::BC4_R))
+    GTEST_SKIP() << "no BC support; both paths would be the CPU one";
+
+  const PhImage image = solidTwoPlaneImage(16, 16, /*luma*/ 140,
+                                           rgb565(200, 60, 24), /*alpha*/ 96);
+
+  TestTexture texture;
+  ASSERT_TRUE(texture.uploadImageToGpu(image));
+
+  std::vector<uint8_t> gpuPixels(16 * 16 * 4, 0);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(
+      texture.getGpuTexture()->download(*commandBuffer, gpuPixels.data()));
+
+  PhImage cpuPixels;
+  ASSERT_TRUE(phDecompressBlockImage(image, cpuPixels));
+
+  for (int channel = 0; channel < 4; ++channel) {
+    EXPECT_NEAR(gpuPixels[channel], cpuPixels.data()[channel], 2)
+        << "channel " << channel;
+  }
 }
 
 TEST_F(PhBlockTextureRender, GpuResolveMatchesTheCpuFallback) {

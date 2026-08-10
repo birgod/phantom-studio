@@ -9,8 +9,16 @@
 // Run once at upload into an RGBA8 texture, so nothing downstream has to know
 // the frame arrived this way.
 
+// PH_YCOCG_ALPHA adds Hap Q Alpha's second plane: a BC4 texture holding alpha
+// on its own, because BC3's alpha channel is already carrying luma.
+
 Texture2D sourceMap : register(t0, space2);
 SamplerState sourceSmp : register(s0, space2);
+
+#ifdef PH_YCOCG_ALPHA
+Texture2D alphaMap : register(t1, space2);
+SamplerState alphaSmp : register(s1, space2);
+#endif
 
 struct Input
 {
@@ -29,5 +37,10 @@ float4 main(Input input) : SV_Target
     float Cg = CoCgSY.y / scale;
     float Y = CoCgSY.w;
 
-    return float4(Y + Co - Cg, Y + Cg, Y - Co - Cg, 1.0);
+    float alpha = 1.0;
+#ifdef PH_YCOCG_ALPHA
+    alpha = alphaMap.Sample(alphaSmp, input.uv).r;
+#endif
+
+    return float4(Y + Co - Cg, Y + Cg, Y - Co - Cg, alpha);
 }

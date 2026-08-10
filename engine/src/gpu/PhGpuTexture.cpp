@@ -12,6 +12,7 @@ bool phIsBlockCompressed(PhGpuTextureFormat format) {
   switch (format) {
   case PhGpuTextureFormat::BC1_RGBA:
   case PhGpuTextureFormat::BC3_RGBA:
+  case PhGpuTextureFormat::BC4_R:
   case PhGpuTextureFormat::BC7_RGBA:
     return true;
   default:
@@ -158,7 +159,8 @@ void PhGpuTexture::initBorrowed(void *device, void *texture,
 }
 
 bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
-                                   const PhImage &image, bool cycle) {
+                                   const PhImage &image, bool cycle,
+                                   int plane) {
   if (!_impl->device || !_impl->texture)
     return false;
 
@@ -172,9 +174,13 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
       static_cast<uint32_t>(image.height()) != _impl->desc.height)
     return false;
 
+  if (plane < 0 || plane >= phImagePlaneCount(image.format()))
+    return false;
+  const PhPixelFormat planeFormat = phImagePlaneFormat(image.format(), plane);
+
   // A block-compressed image is uploaded verbatim: the blocks are what the GPU
   // samples, so there is nothing to widen or convert here.
-  const bool blockCompressed = phIsBlockCompressed(image.format());
+  const bool blockCompressed = phIsBlockCompressed(planeFormat);
   if (blockCompressed != phIsBlockCompressed(_impl->desc.format))
     return false;
 
@@ -194,9 +200,13 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
     break;
   }
 
-  size_t dataSize = blockCompressed ? image.totalBytes()
-                                    : static_cast<size_t>(image.width()) *
-                                          image.height() * gpuBytesPerPixel;
+  size_t dataSize =
+      blockCompressed
+          ? phImageByteSize(image.width(), image.height(), planeFormat)
+          : static_cast<size_t>(image.width()) * image.height() *
+                gpuBytesPerPixel;
+  const size_t planeOffset =
+      phImagePlaneOffset(image.width(), image.height(), image.format(), plane);
 
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
@@ -229,8 +239,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
       dst[i * 4 + 3] = 255;
     }
   } else {
-    std::memcpy(mappedData, image.data(),
-                std::min(dataSize, image.totalBytes()));
+    std::memcpy(mappedData, image.data() + planeOffset,
+                std::min(dataSize, image.totalBytes() - planeOffset));
   }
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
 

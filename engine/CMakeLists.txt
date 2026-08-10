@@ -125,6 +125,8 @@ set(SHADER_VARIANTS
     "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
     "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
     "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+    "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
+    "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )
 
 set(SHADER_JOBS ${SHADER_VARIANTS})

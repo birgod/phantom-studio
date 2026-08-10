@@ -45,6 +45,30 @@ std::vector<unsigned char> encodeFrame(unsigned int textureFormat,
   return out;
 }
 
+// A two-texture Hap Q Alpha frame: scaled YCoCg plus a BC4 alpha plane.
+std::vector<unsigned char>
+encodeAlphaFrame(const std::vector<unsigned char> &color,
+                 const std::vector<unsigned char> &alpha) {
+  unsigned long lengths[2] = {color.size(), alpha.size()};
+  unsigned int formats[2] = {HapTextureFormat_YCoCg_DXT5,
+                             HapTextureFormat_A_RGTC1};
+  unsigned int compressors[2] = {HapCompressorSnappy, HapCompressorSnappy};
+  unsigned int chunks[2] = {1, 1};
+
+  const unsigned long maxSize =
+      HapMaxEncodedLength(2, lengths, formats, chunks);
+  std::vector<unsigned char> out(maxSize);
+
+  const void *inputs[2] = {color.data(), alpha.data()};
+  unsigned long used = 0;
+  const unsigned int result =
+      HapEncode(2, inputs, lengths, formats, compressors, chunks, out.data(),
+                maxSize, &used);
+  EXPECT_EQ(result, (unsigned int)HapResult_No_Error);
+  out.resize(used);
+  return out;
+}
+
 // 4x4-block payload for a 64x32 image at `blockBytes` per block, filled with a
 // recognisable ramp so a mis-sized copy shows up as a mismatch.
 std::vector<unsigned char> blockPayload(size_t blockBytes) {
@@ -101,7 +125,10 @@ TEST(PhantomHapFormat, MapsTheSupportedTextureFormats) {
   // that difference to the shader that undoes it.
   EXPECT_EQ(phHapTextureFormatToPixelFormat(HapTextureFormat_YCoCg_DXT5),
             AVB_PIXEL_FORMAT_BC3_YCOCG);
+  // Hap Q Alpha's second texture: alpha alone, in BC4.
   EXPECT_EQ(phHapTextureFormatToPixelFormat(HapTextureFormat_A_RGTC1),
+            AVB_PIXEL_FORMAT_BC4_R);
+  EXPECT_EQ(phHapTextureFormatToPixelFormat(HapTextureFormat_RGBA_BPTC_UNORM),
             AVB_PIXEL_FORMAT_UNKNOWN);
 }
 
@@ -114,10 +141,13 @@ TEST(PhantomHapDecoder, ClaimsSupportedVariantsOnly) {
   EXPECT_EQ(plugin->can_decode(&hap1, &options), 1);
   EXPECT_EQ(plugin->can_decode(&hapY, &options), 1);
 
-  // Hap Q Alpha carries two textures per frame; declining it leaves the stream
-  // to whatever the backend can do rather than half-decoding it.
-  const auto hapM = streamInfo(0x4D706148 /* 'HapM' */, "hap");
-  EXPECT_EQ(plugin->can_decode(&hapM, &options), 0);
+  const auto hapM = streamInfo(PhHapTagHapM, "hap");
+  EXPECT_EQ(plugin->can_decode(&hapM, &options), 1);
+
+  // Hap R is BC7 and still unhandled; declining leaves the stream to whatever
+  // the backend can do rather than half-decoding it.
+  const auto hapR = streamInfo(0x37706148 /* 'Hap7' */, "hap");
+  EXPECT_EQ(plugin->can_decode(&hapR, &options), 0);
 
   const auto h264 = streamInfo(0, "h264");
   EXPECT_EQ(plugin->can_decode(&h264, &options), 0);
@@ -175,6 +205,44 @@ TEST_F(HapDecodeFixture, DecodesChunkedFramesAcrossThreads) {
 
   ASSERT_EQ(static_cast<size_t>(_frame.data_size), _blocks.size());
   EXPECT_EQ(memcmp(_frame.data, _blocks.data(), _blocks.size()), 0);
+}
+
+TEST(PhantomHapDecoder, DecodesHapQAlphaAsTwoPlanes) {
+  // Hap Q Alpha is the one frame shape carrying two textures. BC3's alpha
+  // channel already holds luma, so the alpha has to arrive as its own plane --
+  // and both have to survive the trip.
+  const auto color = blockPayload(16);
+  std::vector<unsigned char> alpha((64 / 4) * (32 / 4) * 8);
+  for (size_t i = 0; i < alpha.size(); ++i)
+    alpha[i] = static_cast<unsigned char>(255 - i * 3);
+  const auto encoded = encodeAlphaFrame(color, alpha);
+
+  const avb_decode_options options = acceptingOptions();
+  const auto stream = streamInfo(PhHapTagHapM, "hap");
+  void *context = nullptr;
+  ASSERT_EQ(phHapDecoderPlugin()->open(&context, &stream, &options), AVB_OK);
+
+  avb_encoded_packet packet{};
+  packet.data = encoded.data();
+  packet.size = static_cast<int>(encoded.size());
+
+  avb_video_frame frame{};
+  ASSERT_EQ(phHapDecoderPlugin()->decode_packet(context, &packet, &frame),
+            AVB_OK);
+
+  EXPECT_EQ(frame.format, AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A);
+  ASSERT_EQ(frame.plane_count, 2);
+  EXPECT_EQ(frame.plane_stride[0], 16 * 16);
+  EXPECT_EQ(frame.plane_stride[1], 16 * 8);
+  // Back to back in one buffer, which is how the frame carries both.
+  EXPECT_EQ(frame.plane_offset[0], 0);
+  EXPECT_EQ(frame.plane_offset[1], static_cast<int>(color.size()));
+
+  EXPECT_EQ(memcmp(frame.plane_data[0], color.data(), color.size()), 0);
+  EXPECT_EQ(memcmp(frame.plane_data[1], alpha.data(), alpha.size()), 0);
+
+  phHapDecoderPlugin()->release_frame(context, &frame);
+  phHapDecoderPlugin()->close(context);
 }
 
 TEST(PhantomHapDecoder, ReusesFrameBuffersAcrossDecodes) {
