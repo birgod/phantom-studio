@@ -1,5 +1,6 @@
 #include "PhVideoTextureResource.hpp"
 #include "PhAssetServer.hpp"
+#include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
 #include "PhMediaPlayer.hpp"
 #include "PhMediaSourceResource.hpp"
@@ -9,10 +10,20 @@
 struct PhVideoTextureResource::Impl {
   PhMediaPlayer player;              // owned playback core
   std::shared_ptr<PhImage> uploaded; // last frame uploaded to the GPU
+
+  // acquireImage() promises pixels, but a HAP frame is uploaded as blocks.
+  // Decompressed on demand and kept until the frame changes, so a CPU consumer
+  // pays once per frame and everyone else pays nothing.
+  std::shared_ptr<PhImage> decompressed;
+  const PhImage *decompressedFrom = nullptr;
 };
 
 PhVideoTextureResource::PhVideoTextureResource()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  // Frames go straight to a texture here, so a codec that already stores GPU
+  // blocks (HAP) should not have them expanded on the way.
+  _impl->player.setAcceptCompressedVideo(true);
+}
 
 PhVideoTextureResource::~PhVideoTextureResource() = default;
 
@@ -102,7 +113,17 @@ void PhVideoTextureResource::prepareGpuResources() {
 }
 
 std::shared_ptr<PhImage> PhVideoTextureResource::acquireImage() const {
-  return _impl->uploaded;
+  if (!_impl->uploaded || !phIsBlockCompressed(_impl->uploaded->format()))
+    return _impl->uploaded;
+
+  if (_impl->decompressedFrom != _impl->uploaded.get()) {
+    auto decoded = std::make_shared<PhImage>();
+    if (!phDecompressBlockImage(*_impl->uploaded, *decoded))
+      return nullptr;
+    _impl->decompressed = std::move(decoded);
+    _impl->decompressedFrom = _impl->uploaded.get();
+  }
+  return _impl->decompressed;
 }
 
 void PhVideoTextureResource::update() {

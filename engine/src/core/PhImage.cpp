@@ -55,10 +55,44 @@ bool phHasAlpha(PhPixelFormat format) {
   case PhPixelFormat::BGRA8:
   case PhPixelFormat::RGBA16F:
   case PhPixelFormat::RGBA32F:
+  case PhPixelFormat::BC3_RGBA:
     return true;
   default:
     return false;
   }
+}
+
+bool phIsBlockCompressed(PhPixelFormat format) {
+  return phBlockBytes(format) > 0;
+}
+
+int phBlockBytes(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::BC1_RGB:
+    return 8;
+  case PhPixelFormat::BC3_RGBA:
+  case PhPixelFormat::BC3_YCoCg:
+    return 16;
+  default:
+    return 0;
+  }
+}
+
+size_t phImageRowBytes(int width, PhPixelFormat format) {
+  if (width <= 0)
+    return 0;
+  if (const int blockBytes = phBlockBytes(format))
+    return static_cast<size_t>((width + 3) / 4) * blockBytes;
+  return static_cast<size_t>(width) * phBytesPerPixel(format);
+}
+
+size_t phImageByteSize(int width, int height, PhPixelFormat format) {
+  if (width <= 0 || height <= 0)
+    return 0;
+  const size_t rows = phIsBlockCompressed(format)
+                          ? static_cast<size_t>((height + 3) / 4)
+                          : static_cast<size_t>(height);
+  return phImageRowBytes(width, format) * rows;
 }
 
 struct PhImage::Impl {
@@ -80,8 +114,7 @@ PhImage::PhImage(int width, int height, Format format)
   _impl->height = height;
   _impl->format = format;
 
-  size_t size = static_cast<size_t>(width) * height * phBytesPerPixel(format);
-  _impl->pixelData.resize(size);
+  _impl->pixelData.resize(phImageByteSize(width, height, format));
   _impl->pixelData.fill(0);
 }
 
@@ -105,7 +138,7 @@ int PhImage::channels() const { return phChannelCount(_impl->format); }
 int PhImage::bytesPerPixel() const { return phBytesPerPixel(_impl->format); }
 
 size_t PhImage::totalBytes() const {
-  return static_cast<size_t>(_impl->width) * _impl->height * bytesPerPixel();
+  return phImageByteSize(_impl->width, _impl->height, _impl->format);
 }
 
 uint8_t *PhImage::data() { return _impl->pixelData.data(); }
@@ -277,8 +310,7 @@ void PhImage::resize(int width, int height, Format format) {
   _impl->height = height;
   _impl->format = format;
 
-  size_t size = static_cast<size_t>(width) * height * phBytesPerPixel(format);
-  _impl->pixelData.resize(size);
+  _impl->pixelData.resize(phImageByteSize(width, height, format));
   _impl->pixelData.fill(0);
 }
 
@@ -425,6 +457,9 @@ PH_REGISTRATION {
       .value("RGBA16F", PhPixelFormat::RGBA16F)
       .value("R32F", PhPixelFormat::R32F)
       .value("RGBA32F", PhPixelFormat::RGBA32F)
+      .value("BC1_RGB", PhPixelFormat::BC1_RGB)
+      .value("BC3_RGBA", PhPixelFormat::BC3_RGBA)
+      .value("BC3_YCoCg", PhPixelFormat::BC3_YCoCg)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)

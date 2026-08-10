@@ -3,12 +3,51 @@
 #include "PhImage.hpp"
 #include "PhLog.hpp"
 #include <avbridge.h>
+#include <cstring>
 #include <libyuv/convert_argb.h>
 #include <libyuv/convert_from_argb.h>
-#include <cstring>
+
+// The PhImage format a block-compressed avb frame keeps, or Unknown when the
+// frame is ordinary pixels. Blocks are copied through rather than decoded: a
+// GPU that samples them makes decoding pure loss, and the one that cannot is
+// asked much later, by the layer that knows the device.
+static PhPixelFormat blockFormatOf(const avb_video_frame &frame) {
+  switch (frame.format) {
+  case AVB_PIXEL_FORMAT_BC1_RGBA:
+    return PhPixelFormat::BC1_RGB;
+  case AVB_PIXEL_FORMAT_BC3_RGBA:
+    return PhPixelFormat::BC3_RGBA;
+  case AVB_PIXEL_FORMAT_BC3_YCOCG:
+    return PhPixelFormat::BC3_YCoCg;
+  default:
+    return PhPixelFormat::Unknown;
+  }
+}
+
+static std::shared_ptr<PhImage> frameToBlocks(const avb_video_frame &frame,
+                                              PhPixelFormat format) {
+  auto image = std::make_shared<PhImage>(frame.width, frame.height, format);
+  if (!image->isValid())
+    return nullptr;
+
+  const size_t rowBytes = phImageRowBytes(frame.width, format);
+  const size_t rows = image->totalBytes() / rowBytes;
+  const size_t srcStride = frame.plane_stride[0] > 0
+                               ? static_cast<size_t>(frame.plane_stride[0])
+                               : rowBytes;
+  if (static_cast<size_t>(frame.data_size) < srcStride * rows)
+    return nullptr;
+
+  uint8_t *dst = image->data();
+  for (size_t y = 0; y < rows; ++y)
+    std::memcpy(dst + y * rowBytes, frame.plane_data[0] + y * srcStride,
+                rowBytes);
+  return image;
+}
 
 // Convert a CPU avb_video_frame into an RGBA8 PhImage (bytes R,G,B,A).
-// libyuv "ABGR" is byte order R,G,B,A, so the *ToABGR family is the RGBA target.
+// libyuv "ABGR" is byte order R,G,B,A, so the *ToABGR family is the RGBA
+// target.
 static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame) {
   const int w = frame.width;
   const int h = frame.height;
@@ -24,7 +63,8 @@ static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame) {
   case AVB_PIXEL_FORMAT_RGBA8:
     for (int y = 0; y < h; ++y)
       std::memcpy(dst + static_cast<size_t>(y) * dstStride,
-                  frame.plane_data[0] + static_cast<size_t>(y) * frame.plane_stride[0],
+                  frame.plane_data[0] +
+                      static_cast<size_t>(y) * frame.plane_stride[0],
                   static_cast<size_t>(dstStride));
     result = 0;
     break;
@@ -59,6 +99,7 @@ struct PhMediaDecoder::Impl {
   avb_decoder *dec = nullptr;
   Info info;
   std::string error;
+  bool acceptCompressed = false;
 };
 
 PhMediaDecoder::PhMediaDecoder() : _impl(std::make_unique<Impl>()) {}
@@ -75,6 +116,7 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   opts.enable_audio = enableAudio ? 1 : 0;
   opts.video_format = AVB_PIXEL_FORMAT_RGBA8;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
+  opts.accept_compressed_video = _impl->acceptCompressed ? 1 : 0;
   opts.audio_sample_rate = audioSampleRate;
   opts.audio_channels = audioChannels;
 
@@ -118,6 +160,14 @@ void PhMediaDecoder::close() {
   _impl->error.clear();
 }
 
+void PhMediaDecoder::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptCompressed = accept;
+}
+
+bool PhMediaDecoder::acceptCompressedVideo() const {
+  return _impl->acceptCompressed;
+}
+
 bool PhMediaDecoder::isOpen() const { return _impl->dec != nullptr; }
 
 const PhMediaDecoder::Info &PhMediaDecoder::info() const { return _impl->info; }
@@ -131,7 +181,10 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
   if (r != AVB_OK)
     return nullptr;
 
-  std::shared_ptr<PhImage> image = frameToRgba(frame);
+  const PhPixelFormat blockFormat = blockFormatOf(frame);
+  std::shared_ptr<PhImage> image = blockFormat == PhPixelFormat::Unknown
+                                       ? frameToRgba(frame)
+                                       : frameToBlocks(frame, blockFormat);
   if (ptsSec)
     *ptsSec = frame.pts_sec;
   avb_decoder_release_video_frame(_impl->dec, &frame);

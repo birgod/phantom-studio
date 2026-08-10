@@ -121,6 +121,8 @@ struct PhMediaPlayer::Impl {
   bool active = false;
   bool loop = false;
   bool autoPlay = false;
+  // Whether the owner takes GPU-ready compressed frames (see the decoder).
+  bool acceptCompressedVideo = false;
   bool mute = false;
   float volume = 1.0f;
   double rate = 1.0;
@@ -375,6 +377,7 @@ void PhMediaPlayer::openMedia() {
   auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
   const bool wantAudio = server && server->isDeviceOpen();
 
+  _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
   if (!_impl->decoder.open(path, /*video*/ true, wantAudio, kSampleRate,
                            kChannels))
     return;
@@ -473,6 +476,13 @@ bool PhMediaPlayer::loop() const { return _impl->loop; }
 
 void PhMediaPlayer::setAutoPlay(bool autoPlay) { _impl->autoPlay = autoPlay; }
 bool PhMediaPlayer::autoPlay() const { return _impl->autoPlay; }
+
+void PhMediaPlayer::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptCompressedVideo = accept;
+}
+bool PhMediaPlayer::acceptCompressedVideo() const {
+  return _impl->acceptCompressedVideo;
+}
 
 void PhMediaPlayer::setVolume(float volume) {
   _impl->volume = volume;

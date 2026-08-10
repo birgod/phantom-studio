@@ -1,51 +1,11 @@
 #include "PhGpuPipeline.hpp"
+#include "PhGpuSdl.hpp"
 #include "PhGpuShader.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <vector>
 
 namespace {
-SDL_GPUTextureFormat convertTextureFormat(PhGpuTextureFormat format) {
-  switch (format) {
-  case PhGpuTextureFormat::R8:
-    return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
-  case PhGpuTextureFormat::RG8:
-    return SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
-  case PhGpuTextureFormat::RGBA8:
-    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-  case PhGpuTextureFormat::BGRA8:
-    return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
-  case PhGpuTextureFormat::R16:
-    return SDL_GPU_TEXTUREFORMAT_R16_UNORM;
-  case PhGpuTextureFormat::RG16:
-    return SDL_GPU_TEXTUREFORMAT_R16G16_UNORM;
-  case PhGpuTextureFormat::RGBA16:
-    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM;
-  case PhGpuTextureFormat::R16F:
-    return SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
-  case PhGpuTextureFormat::RG16F:
-    return SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
-  case PhGpuTextureFormat::RGBA16F:
-    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
-  case PhGpuTextureFormat::R32F:
-    return SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-  case PhGpuTextureFormat::RG32F:
-    return SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT;
-  case PhGpuTextureFormat::RGBA32F:
-    return SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
-  case PhGpuTextureFormat::D16:
-    return SDL_GPU_TEXTUREFORMAT_D16_UNORM;
-  case PhGpuTextureFormat::D24S8:
-    return SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
-  case PhGpuTextureFormat::D32F:
-    return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
-  case PhGpuTextureFormat::D32FS8:
-    return SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
-  default:
-    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-  }
-}
-
 SDL_GPUVertexElementFormat convertVertexFormat(PhGpuVertexFormat format) {
   switch (format) {
   case PhGpuVertexFormat::Float:
@@ -281,7 +241,7 @@ bool PhGpuPipeline::create() {
   std::vector<SDL_GPUTextureFormat> formats;
   if (!_impl->desc.colorAttachmentFormats.empty()) {
     for (PhGpuTextureFormat format : _impl->desc.colorAttachmentFormats) {
-      formats.push_back(convertTextureFormat(format));
+      formats.push_back(phToSdlTextureFormat(format));
     }
   } else {
     for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
@@ -318,7 +278,7 @@ bool PhGpuPipeline::create() {
   if (_impl->desc.depthAttachmentFormat != PhGpuTextureFormat::Unknown) {
     createInfo.target_info.has_depth_stencil_target = true;
     createInfo.target_info.depth_stencil_format =
-        convertTextureFormat(_impl->desc.depthAttachmentFormat);
+        phToSdlTextureFormat(_impl->desc.depthAttachmentFormat);
 
     SDL_GPUDepthStencilState depthState{};
     depthState.enable_depth_test = _impl->desc.depthTestEnable;

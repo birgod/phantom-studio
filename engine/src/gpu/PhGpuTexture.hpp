@@ -41,8 +41,15 @@ enum class PhGpuTextureFormat : uint8_t {
   D16,
   D24S8,
   D32F,
-  D32FS8
+  D32FS8,
+  // Block-compressed, 4x4 blocks. Support is not universal -- ask
+  // PhGpuDevice::supportsTextureFormat() before creating one.
+  BC1_RGBA,
+  BC3_RGBA,
+  BC7_RGBA
 };
+
+PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);
 
 // Texture usage flags
 enum class PhGpuTextureUsage : uint32_t {

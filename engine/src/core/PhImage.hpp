@@ -24,6 +24,13 @@ enum class PhPixelFormat : uint8_t {
   // 32-bit float (ML tensor interchange)
   R32F,
   RGBA32F,
+  // Block-compressed, 4x4 blocks. Kept in their compressed form so a GPU that
+  // samples them natively never pays a decompression. BC3_YCoCg carries scaled
+  // YCoCg (Hap Q) rather than RGBA -- the bytes are BC3 either way, but what
+  // the channels mean is not, so it is its own format.
+  BC1_RGB,
+  BC3_RGBA,
+  BC3_YCoCg,
 };
 
 PH_API int phChannelCount(PhPixelFormat format);
@@ -31,6 +38,15 @@ PH_API int phBytesPerChannel(PhPixelFormat format);
 PH_API int phBytesPerPixel(PhPixelFormat format);
 PH_API bool phIsFloatFormat(PhPixelFormat format);
 PH_API bool phHasAlpha(PhPixelFormat format);
+
+// Block-compressed formats have no meaningful bytes-per-pixel: a 4x4 block is
+// the addressable unit. phImageByteSize() is the one place either kind is
+// sized, so callers never branch on which they hold.
+PH_API bool phIsBlockCompressed(PhPixelFormat format);
+PH_API int phBlockBytes(PhPixelFormat format);
+PH_API size_t phImageByteSize(int width, int height, PhPixelFormat format);
+// Bytes for one row of blocks (compressed) or one row of pixels (uncompressed).
+PH_API size_t phImageRowBytes(int width, PhPixelFormat format);
 
 // CPU image: a shared, format-tagged pixel buffer. Passed between graph nodes
 // and plugins as shared_ptr<const PhImage>; immutability there is by

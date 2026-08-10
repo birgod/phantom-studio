@@ -17,6 +17,10 @@ class PhImage;
  * Video frames are returned as RGBA8 PhImage (NV12/I420/BGRA are converted via
  * libyuv). Audio is interleaved float, optionally resampled to a target
  * rate/channel count so downstream mixing stays uniform.
+ *
+ * setAcceptCompressedVideo() opts out of the RGBA8 guarantee for GPU-ready
+ * codecs (HAP): frames then arrive as the block-compressed PhImage formats,
+ * which a texture uploads without decompressing.
  */
 class PH_API PhMediaDecoder {
 public:
@@ -39,6 +43,14 @@ public:
   PhMediaDecoder &operator=(const PhMediaDecoder &) = delete;
   PhMediaDecoder(PhMediaDecoder &&) = delete;
   PhMediaDecoder &operator=(PhMediaDecoder &&) = delete;
+
+  // Accept block-compressed video frames (BC1/BC3) straight from codecs that
+  // store them, instead of having them decompressed to RGBA8. Set before
+  // open(); the caller must then handle whatever readVideoFrame() returns
+  // (phIsBlockCompressed / phDecompressBlockImage). Without a plugin for such
+  // a codec this changes nothing.
+  void setAcceptCompressedVideo(bool accept);
+  bool acceptCompressedVideo() const;
 
   // Open a file for decoding. Video is requested as RGBA8 CPU frames; audio as
   // interleaved f32, resampled to audioSampleRate/audioChannels when non-zero

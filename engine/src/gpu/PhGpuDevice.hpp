@@ -62,6 +62,15 @@ public:
   enum class PresentMode { Vsync, Mailbox, Immediate };
   bool setSwapchainPresentMode(void *nativeWindow, PresentMode mode);
 
+  // Whether this device can sample a texture of `format`. Block-compressed
+  // formats are the reason this exists: desktop GPUs carry BC, many embedded
+  // ones (Mali, VideoCore) do not, so a caller holding compressed data has to
+  // ask before it can decide between uploading and decompressing.
+  bool supportsTextureFormat(
+      PhGpuTextureFormat format,
+      PhGpuTextureType type = PhGpuTextureType::Texture2D,
+      PhGpuTextureUsage usage = PhGpuTextureUsage::Sampler) const;
+
   // Get native device handle (for debugging)
   void *nativeDevice() const;
 

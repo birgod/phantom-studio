@@ -3,24 +3,12 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuSdl.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
-
-namespace {
-PhGpuTextureFormat fromSdlTextureFormat(SDL_GPUTextureFormat format) {
-  switch (format) {
-  case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
-    return PhGpuTextureFormat::RGBA8;
-  case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
-    return PhGpuTextureFormat::BGRA8;
-  default:
-    return PhGpuTextureFormat::BGRA8;
-  }
-}
-} // namespace
 
 struct PhGpuDevice::Impl {
   SDL_GPUDevice *device = nullptr;
@@ -188,8 +176,18 @@ PhGpuTextureFormat
 PhGpuDevice::getSwapchainTextureFormat(void *nativeWindow) const {
   if (!_impl->device || !nativeWindow)
     return PhGpuTextureFormat::Unknown;
-  return fromSdlTextureFormat(SDL_GetGPUSwapchainTextureFormat(
+  return phFromSdlTextureFormat(SDL_GetGPUSwapchainTextureFormat(
       _impl->device, static_cast<SDL_Window *>(nativeWindow)));
+}
+
+bool PhGpuDevice::supportsTextureFormat(PhGpuTextureFormat format,
+                                        PhGpuTextureType type,
+                                        PhGpuTextureUsage usage) const {
+  if (!_impl->device || format == PhGpuTextureFormat::Unknown)
+    return false;
+  return SDL_GPUTextureSupportsFormat(
+      _impl->device, phToSdlTextureFormat(format), phToSdlTextureType(type),
+      phToSdlTextureUsage(usage));
 }
 
 void *PhGpuDevice::nativeDevice() const { return _impl->device; }

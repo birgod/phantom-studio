@@ -63,6 +63,11 @@ protected:
   void onEnable() override;
   void onDisable() override;
 
+  // Upload CPU pixels as this texture's contents. Block-compressed images take
+  // one of three routes, decided here because only this layer knows the device:
+  // uploaded verbatim when the GPU samples the format, resolved once through a
+  // GPU pass when the blocks hold YCoCg (Hap Q), or decompressed on the CPU
+  // when the device has no BC support at all.
   bool uploadImageToGpu(const PhImage &image);
 
   // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the
@@ -75,4 +80,6 @@ protected:
 
 private:
   bool createSampler();
+  bool uploadDirect(const PhImage &image, PhGpuTextureFormat format);
+  bool uploadYCoCgResolved(const PhImage &image);
 };

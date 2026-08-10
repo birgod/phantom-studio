@@ -17,7 +17,11 @@ struct PhMediaPlayerComponent2d::Impl {
 };
 
 PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  // Frames go straight into a texture, so a codec that already stores GPU
+  // blocks (HAP) should not have them expanded on the way.
+  _impl->player.setAcceptCompressedVideo(true);
+}
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 

@@ -14,15 +14,16 @@ class PhMediaSourceResource;
  * @brief Media playback core (decode + clock + A/V sync + transport)
  *
  * The runtime playhead of a media file: owns a PhMediaDecoder, a decode thread,
- * a bounded video frame queue, and a sound source registered with PhSoundServer.
- * The master clock is the audio clock when audio is playing, otherwise wall time
- * — so playback works both in the editor and headless.
+ * a bounded video frame queue, and a sound source registered with
+ * PhSoundServer. The master clock is the audio clock when audio is playing,
+ * otherwise wall time — so playback works both in the editor and headless.
  *
  * Not a resource: it references a PhMediaSourceResource (the shared data asset)
- * and is owned by whatever needs its output — a PhVideoTextureResource for video,
- * a graph source node for CPU frames/audio. One source can back many players, so
- * each owner plays it independently. Display is decoupled (acquireFrame); audio
- * output feeds the device directly, independent of any display.
+ * and is owned by whatever needs its output — a PhVideoTextureResource for
+ * video, a graph source node for CPU frames/audio. One source can back many
+ * players, so each owner plays it independently. Display is decoupled
+ * (acquireFrame); audio output feeds the device directly, independent of any
+ * display.
  */
 class PH_API PhMediaPlayer : public PhTransport {
 private:
@@ -47,9 +48,15 @@ public:
   void setSourcePath(const std::string &path);
   const std::string &getSourcePath() const;
 
-  // Lifecycle: open the decoder + device source + decode thread; close reverses.
-  // Idempotent. The owner calls these from its own enable / disable so the
-  // referenced source is reference-counted like any other resource use.
+  // Take frames in their compressed form when the codec stores GPU-ready blocks
+  // (HAP). Set by owners that hand frames to a texture; a CPU consumer leaves
+  // it off and keeps the RGBA8 guarantee. Applied at the next open().
+  void setAcceptCompressedVideo(bool accept);
+  bool acceptCompressedVideo() const;
+
+  // Lifecycle: open the decoder + device source + decode thread; close
+  // reverses. Idempotent. The owner calls these from its own enable / disable
+  // so the referenced source is reference-counted like any other resource use.
   void open();
   void close();
   bool isOpen() const;
