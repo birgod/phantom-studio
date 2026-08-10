@@ -385,6 +385,13 @@ void PhPropertyModel::emitObjectChanged() {
     emit objectChanged();
 }
 
+void PhPropertyModel::emitResourceChanged() {
+  // A reflected Resource row is also backed by a Repeater. Rebuilding it for
+  // every live value tears down the focused field before the gesture can end.
+  if (!_editGestureActive)
+    emit resourceChanged();
+}
+
 void PhPropertyModel::emitSceneChanged() {
   // Same guard as emitObjectChanged: a per-commit refresh (e.g. wheel scrubbing
   // the scene fps) must not rebuild the field being edited mid-gesture.
@@ -455,8 +462,13 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
     }
   }
 
+  const bool resourceEdit = _editSession.active() && _resource;
   if (_editSession.active())
     _editSession.end(_cs);
+  if (refreshAfterCommit && resourceEdit && !_editSession.active()) {
+    emitResourceChanged();
+    emitRevisionChanged();
+  }
 }
 
 void PhPropertyModel::applyResourceProperty(PhObject *target, std::string name,
@@ -1124,8 +1136,8 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
     return;
   }
   _revision = revision;
-  emit resourceChanged();
-  emit revisionChanged();
+  emitResourceChanged();
+  emitRevisionChanged();
 }
 
 void PhPropertyModel::refreshFromResourceLocalEdit(bool queueRuntimeUpdate) {
@@ -2137,7 +2149,7 @@ void PhPropertyModel::refreshSelection() {
     emitObjectChanged();
   }
   if (_resource)
-    emit resourceChanged();
+    emitResourceChanged();
   if (!_sceneId.empty()) {
     refreshSceneSnapshot(false);
     emitSceneChanged();

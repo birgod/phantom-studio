@@ -63,7 +63,8 @@ RowLayout {
     // Defer the setter so it never runs mid-binding-evaluation.
     function doCommit(value) {
         var n = pName
-        Qt.callLater(function() { field.commit(n, value) })
+        var apply = commit
+        Qt.callLater(function() { apply(n, value) })
     }
     function enumIndexFor(value) {
         for (var i = 0; i < pEnumValues.length; ++i)

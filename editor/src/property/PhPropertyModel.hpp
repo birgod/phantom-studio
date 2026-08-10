@@ -535,6 +535,7 @@ private:
   void emitNodeChanged();
   void emitNode2dChanged();
   void emitObjectChanged();
+  void emitResourceChanged();
   void emitSceneChanged();
   void emitRevisionChanged();
   void refreshObjectSnapshot(bool emitChanged);

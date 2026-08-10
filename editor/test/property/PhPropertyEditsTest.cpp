@@ -1,10 +1,12 @@
 #include "PhPropertyEdits.hpp"
 #include "PhFakeScriptLanguage.hpp"
+#include "PhPropertyModel.hpp"
 
+#include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
+#include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
-#include <PhComponent3d.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
@@ -53,9 +55,10 @@ protected:
     component = std::make_unique<PhComponent3d>();
     component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
     component->ensureScriptHost().setScriptLanguage("fake");
-    component->ensureScriptHost().setScriptCode(std::string("class Holder : Component3d\n") +
-                             members);
-    ASSERT_TRUE(component->reloadScript()) << component->ensureScriptHost().scriptDiagnostic();
+    component->ensureScriptHost().setScriptCode(
+        std::string("class Holder : Component3d\n") + members);
+    ASSERT_TRUE(component->reloadScript())
+        << component->ensureScriptHost().scriptDiagnostic();
   }
 
   // What the panel would draw the rows from.
@@ -204,6 +207,30 @@ TEST_F(PhPropertyEditsTest, AnObjectReferenceRowStartsEmptyRatherThanNull) {
   // to by the picker that the row is drawn with.
   EXPECT_TRUE(targets->front().isString());
   EXPECT_TRUE(targets->front().toString().empty());
+}
+
+TEST_F(PhPropertyEditsTest, ResourceEditKeepsItsRowsUntilTheGestureEnds) {
+  PhPropertyModel model;
+  auto box = std::make_shared<PhBoxMesh3dResource>();
+  model.setResource(box);
+
+  int resourceChanges = 0;
+  int revisionChanges = 0;
+  QObject::connect(&model, &PhPropertyModel::resourceChanged,
+                   [&resourceChanges] { ++resourceChanges; });
+  QObject::connect(&model, &PhPropertyModel::revisionChanged,
+                   [&revisionChanges] { ++revisionChanges; });
+
+  model.beginEdit();
+  model.setResourceProperty("size", QVariantMap{{"x", 2.0}});
+
+  EXPECT_FLOAT_EQ(box->getSize().x(), 2.0f);
+  EXPECT_EQ(resourceChanges, 0);
+  EXPECT_EQ(revisionChanges, 0);
+
+  model.endEdit();
+  EXPECT_EQ(resourceChanges, 1);
+  EXPECT_EQ(revisionChanges, 1);
 }
 
 // The addressing itself, which is what the edits above are made of.

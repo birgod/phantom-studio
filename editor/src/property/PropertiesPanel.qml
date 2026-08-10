@@ -10,6 +10,9 @@ Rectangle {
 
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
+    // Context properties are unavailable once a Repeater delegate's creation
+    // context has gone away. Delayed commits retain this root-owned reference.
+    readonly property var inspectorModel: propertyModel
     function humanizeName(s) { return naming.humanize(s) }
 
     // Port tints and the type -> role mapping live in PhPortPalette, shared
@@ -409,15 +412,15 @@ Rectangle {
                 prop: modelData
                 revisionKey: propertyModel.revision
                 objectKey: propertyModel.resourceKey
-                commit: (n, v) => propertyModel.setResourceProperty(n, v)
-                refCandidatesFor: t => propertyModel.getRefCandidates(t)
-                commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id)
-                commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p)
-                codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor)
-                codeRun: (n, code) => n === "text" ? propertyModel.runScriptResourceWithCode(code)
-                                                    : propertyModel.runScriptResource()
-                editBegin: () => propertyModel.beginEdit()
-                editEnd: () => propertyModel.endEdit()
+                commit: (n, v) => root.inspectorModel.setResourceProperty(n, v)
+                refCandidatesFor: t => root.inspectorModel.getRefCandidates(t)
+                commitRef: (n, id) => root.inspectorModel.setResourceRefProperty(n, id)
+                commitRefAsset: (n, p) => root.inspectorModel.setResourceRefPropertyFromAsset(n, p)
+                codeComplete: (n, code, cursor) => root.inspectorModel.completeScriptResource(code, cursor)
+                codeRun: (n, code) => n === "text" ? root.inspectorModel.runScriptResourceWithCode(code)
+                                                    : root.inspectorModel.runScriptResource()
+                editBegin: () => root.inspectorModel.beginEdit()
+                editEnd: () => root.inspectorModel.endEdit()
             }
         }
 
