@@ -1,5 +1,6 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioClip.hpp"
+#include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
@@ -45,15 +46,21 @@ void PhAudioClipResource::onLoad() {
   if (_impl->clip->isValid() || _impl->sourcePath.empty())
     return;
 
+  // Decode at the mixer's format so the voice can be pulled without
+  // resampling. With no server -- a headless tool just reading a file -- the
+  // defaults stand in.
+  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  const PhSoundFormat format = server ? server->format() : PhSoundFormat{};
+
   PhMediaDecoder decoder;
   if (!decoder.open(_impl->sourcePath, /*video*/ false, /*audio*/ true,
-                    PhSoundServer::kSampleRate, PhSoundServer::kChannels))
+                    format.sampleRate, format.channels))
     return;
   if (!decoder.info().hasAudio)
     return;
 
   auto pcm = std::make_shared<std::vector<float>>();
-  const int channels = PhSoundServer::kChannels;
+  const int channels = format.channels;
   const int chunkFrames = 4096;
   std::vector<float> chunk(static_cast<size_t>(chunkFrames) * channels);
   for (;;) {
@@ -65,7 +72,7 @@ void PhAudioClipResource::onLoad() {
   }
 
   setClip(std::make_shared<PhAudioClip>(std::move(pcm), channels,
-                                        PhSoundServer::kSampleRate));
+                                        format.sampleRate));
 }
 
 int PhAudioClipResource::frameCount() const {
@@ -91,7 +98,6 @@ PH_REGISTRATION {
       .property("sourcePath", &PhAudioClipResource::getSourcePath,
                 &PhAudioClipResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter,
-                     "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
+      .meta(PhMeta::PathFilter, "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
       .readonly_property("duration", &PhAudioClipResource::duration);
 }

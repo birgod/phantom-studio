@@ -9,6 +9,7 @@
 #include "PhSoundServer.hpp"
 #include "PhSoundSource.hpp"
 #include "PhTransport.hpp"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -19,8 +20,6 @@
 #include <vector>
 
 namespace {
-constexpr int kSampleRate = PhSoundServer::kSampleRate;
-constexpr int kChannels = PhSoundServer::kChannels;
 constexpr int kChunkFrames = 2048;
 constexpr int kMaxVideoFrames = 16;
 using Clock = std::chrono::steady_clock;
@@ -30,8 +29,13 @@ using Clock = std::chrono::steady_clock;
 // callback (consumer). Tracks consumed frames as the audio playback clock.
 class PhMediaSoundSource : public PhSoundSource {
 public:
-  PhMediaSoundSource(int capacitySamples, int channels)
-      : _ring(static_cast<size_t>(capacitySamples)), _channels(channels) {}
+  PhMediaSoundSource(int capacitySamples, int channels, int sampleRate)
+      : _ring(static_cast<size_t>(capacitySamples)),
+        _scratch(static_cast<size_t>(capacitySamples)), _channels(channels),
+        _sampleRate(sampleRate) {}
+
+  int channels() const { return _channels; }
+  int sampleRate() const { return _sampleRate; }
 
   int spaceFrames() {
     std::lock_guard lock(_mtx);
@@ -48,19 +52,34 @@ public:
   }
 
   int read(float *out, int frames, int channels) override {
-    if (!_playing.load() || channels != _channels)
+    if (!_playing.load())
       return 0;
     std::lock_guard lock(_mtx);
-    const size_t want = static_cast<size_t>(frames) * channels;
+
+    // The stream was decoded at the device's layout, so the usual path writes
+    // straight out of the ring. A device reopened at a different channel count
+    // goes through the scratch, which is sized once at construction so the
+    // mapping never allocates on the audio thread.
+    float *dst = out;
+    if (channels != _channels) {
+      frames =
+          std::min<int>(frames, static_cast<int>(_scratch.size() / _channels));
+      dst = _scratch.data();
+    }
+
+    const size_t want = static_cast<size_t>(frames) * _channels;
     size_t i = 0;
     for (; i < want && _count > 0; ++i) {
-      out[i] = _ring[_head];
+      dst[i] = _ring[_head];
       _head = (_head + 1) % _ring.size();
       --_count;
     }
-    const int producedFrames = static_cast<int>(i / channels);
+    const int producedFrames = static_cast<int>(i / _channels);
+    if (dst != out)
+      phMapAudioChannels(dst, _channels, out, channels, producedFrames);
+
     _consumed.fetch_add(static_cast<uint64_t>(producedFrames));
-    pushTap(out, i);
+    pushTap(dst, i);
     return producedFrames;
   }
 
@@ -84,7 +103,7 @@ public:
 
   double clockSec() const {
     return _baseSec.load() +
-           static_cast<double>(_consumed.load()) / kSampleRate;
+           static_cast<double>(_consumed.load()) / _sampleRate;
   }
 
   void setPlaying(bool playing) { _playing.store(playing); }
@@ -96,7 +115,7 @@ private:
     if (samples == 0)
       return;
     std::lock_guard lock(_tapMtx);
-    const size_t cap = static_cast<size_t>(kSampleRate / 2) * _channels;
+    const size_t cap = static_cast<size_t>(_sampleRate / 2) * _channels;
     _tap.insert(_tap.end(), data, data + samples);
     if (_tap.size() > cap)
       _tap.erase(_tap.begin(), _tap.begin() + (_tap.size() - cap));
@@ -104,9 +123,11 @@ private:
 
   std::mutex _mtx;
   std::vector<float> _ring;
+  std::vector<float> _scratch; // channel mapping staging, sized once
   size_t _head = 0;
   size_t _count = 0; // samples currently buffered
   int _channels;
+  int _sampleRate;
   std::atomic<uint64_t> _consumed{0};
   std::atomic<double> _baseSec{0.0};
   std::atomic<bool> _playing{false};
@@ -242,7 +263,9 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
   double decAudioPts = 0.0;
   bool decVideoEof = false;
   bool decAudioEof = false;
-  audioScratch.resize(static_cast<size_t>(kChunkFrames) * kChannels);
+  const int audioChannels = soundSource ? soundSource->channels() : 0;
+  const int audioSampleRate = soundSource ? soundSource->sampleRate() : 1;
+  audioScratch.resize(static_cast<size_t>(kChunkFrames) * audioChannels);
 
   const bool hasVideo = info.hasVideo;
   const bool hasAudio = audioEnabled;
@@ -312,7 +335,7 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       }
       soundSource->push(audioScratch.data(), n);
       decAudioPts = (firstPts >= 0.0 ? firstPts : decAudioPts) +
-                    static_cast<double>(n) / kSampleRate;
+                    static_cast<double>(n) / audioSampleRate;
     }
   }
 }
@@ -378,15 +401,18 @@ void PhMediaPlayer::openMedia() {
   const bool wantAudio = server && server->isDeviceOpen();
 
   _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
-  if (!_impl->decoder.open(path, /*video*/ true, wantAudio, kSampleRate,
-                           kChannels))
+  // The device decides the mixing format; the decoder resamples to it.
+  const PhSoundFormat format = server ? server->format() : PhSoundFormat{};
+  if (!_impl->decoder.open(path, /*video*/ true, wantAudio, format.sampleRate,
+                           format.channels))
     return;
 
   _impl->info = _impl->decoder.info();
   _impl->audioEnabled = wantAudio && _impl->info.hasAudio;
   if (_impl->audioEnabled) {
     _impl->soundSource = std::make_unique<PhMediaSoundSource>(
-        kSampleRate * kChannels, kChannels);
+        format.sampleRate * format.channels, format.channels,
+        format.sampleRate);
     _impl->soundSource->setGain(_impl->effectiveGain());
     server->addSource(_impl->soundSource.get());
   }
@@ -519,9 +545,9 @@ std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {
     return nullptr;
   const int64_t ptsNs =
       static_cast<int64_t>(_impl->masterClock() * 1'000'000'000.0);
-  return std::make_shared<PhAudioBuffer>(std::move(samples),
-                                         PhSoundServer::kChannels,
-                                         PhSoundServer::kSampleRate, ptsNs);
+  return std::make_shared<PhAudioBuffer>(
+      std::move(samples), _impl->soundSource->channels(),
+      _impl->soundSource->sampleRate(), ptsNs);
 }
 
 PH_REGISTRATION {

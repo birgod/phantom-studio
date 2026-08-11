@@ -12,9 +12,9 @@
 namespace {
 
 // A persistent, controllable voice: the device thread reads under atomics; the
-// owning thread drives transport. Never reports finished, so the server keeps it
-// until the player unregisters it. Reads at a fractional rate (nearest sample)
-// so playback speed is adjustable, and wraps at the end when looping.
+// owning thread drives transport. Never reports finished, so the server keeps
+// it until the player unregisters it. Reads at a fractional rate (nearest
+// sample) so playback speed is adjustable, and wraps at the end when looping.
 class PhClipVoice : public PhSoundSource {
 public:
   PhClipVoice(std::shared_ptr<const std::vector<float>> pcm, int channels)
@@ -23,9 +23,7 @@ public:
   }
 
   int read(float *out, int frames, int channels) override {
-    if (channels != _channels || _paused.load(std::memory_order_acquire))
-      return 0;
-    if (_totalFrames == 0)
+    if (_paused.load(std::memory_order_acquire) || _totalFrames == 0)
       return 0;
     double phase = _phase.load(std::memory_order_acquire);
     const double rate = _rate.load(std::memory_order_acquire);
@@ -39,9 +37,8 @@ public:
           break;
       }
       const size_t fi = static_cast<size_t>(phase);
-      const float *src = _pcm->data() + fi * _channels;
-      for (int c = 0; c < channels; ++c)
-        out[f * channels + c] = src[c];
+      phMapAudioChannels(_pcm->data() + fi * _channels, _channels,
+                         out + static_cast<size_t>(f) * channels, channels, 1);
       phase += rate;
       ++produced;
     }
@@ -134,7 +131,8 @@ void PhAudioPlayer::open() {
     return;
 
   _impl->sampleRate = clip->sampleRate();
-  _impl->voice = std::make_shared<PhClipVoice>(clip->samples(), clip->channels());
+  _impl->voice =
+      std::make_shared<PhClipVoice>(clip->samples(), clip->channels());
   _impl->voice->setGain(_impl->effectiveGain());
   _impl->voice->setRate(_impl->rate);
   _impl->voice->setLoop(_impl->loop);
@@ -201,9 +199,9 @@ double PhAudioPlayer::position() const {
 }
 
 double PhAudioPlayer::duration() const {
-  return _impl->voice
-             ? _impl->toSeconds(static_cast<double>(_impl->voice->totalFrames()))
-             : 0.0;
+  return _impl->voice ? _impl->toSeconds(
+                            static_cast<double>(_impl->voice->totalFrames()))
+                      : 0.0;
 }
 
 void PhAudioPlayer::setLoop(bool loop) {

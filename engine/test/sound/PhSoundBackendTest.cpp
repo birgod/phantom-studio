@@ -166,8 +166,8 @@ TEST(PhSoundBackendTest, DeviceOpenIsFalseWithNoBackend) {
 
   // The format is still readable, so upstream code that asks what to produce
   // gets an answer without a device.
-  EXPECT_EQ(server.sampleRate(), PhSoundServer::kSampleRate);
-  EXPECT_EQ(server.channels(), PhSoundServer::kChannels);
+  EXPECT_EQ(server.sampleRate(), PhSoundFormat{}.sampleRate);
+  EXPECT_EQ(server.channels(), PhSoundFormat{}.channels);
 }
 
 TEST(PhSoundBackendTest, MixerSumsSourcesAndDropsFinishedOnes) {
@@ -240,5 +240,61 @@ TEST(PhSoundBackendTest, OneShotVoicesAreDroppedWhenFinished) {
   device->pump(8);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.0f);
 
+  server.finalize();
+}
+
+// ── Channel layout ──────────────────────────────────────────────────────────
+//
+// The fixed stereo constants are gone; what replaced them has to actually work
+// at other channel counts, or "the format is data now" is only true on paper.
+
+TEST(PhSoundBackendTest, ChannelMapSpreadsMonoAndFoldsDown) {
+  const float mono[2] = {0.5f, 0.25f};
+  float quad[8] = {};
+  phMapAudioChannels(mono, 1, quad, 4, 2);
+  for (int c = 0; c < 4; ++c)
+    EXPECT_FLOAT_EQ(quad[c], 0.5f) << "mono reaches every channel, c=" << c;
+  EXPECT_FLOAT_EQ(quad[4], 0.25f);
+
+  const float stereo[2] = {1.0f, 0.0f};
+  float down[1] = {};
+  phMapAudioChannels(stereo, 2, down, 1, 1);
+  EXPECT_FLOAT_EQ(down[0], 0.5f) << "a mono destination averages";
+
+  float wide[4] = {9.0f, 9.0f, 9.0f, 9.0f};
+  phMapAudioChannels(stereo, 2, wide, 4, 1);
+  EXPECT_FLOAT_EQ(wide[0], 1.0f);
+  EXPECT_FLOAT_EQ(wide[1], 0.0f);
+  EXPECT_FLOAT_EQ(wide[2], 0.0f) << "channels with no source are silent";
+  EXPECT_FLOAT_EQ(wide[3], 0.0f);
+}
+
+TEST(PhSoundBackendTest, MixerRunsAtWhateverTheDeviceAsksFor) {
+  // A source that reports the channel count it was pulled at.
+  struct Probe : public PhSoundSource {
+    int lastChannels = 0;
+    int read(float *out, int frames, int channels) override {
+      lastChannels = channels;
+      for (int i = 0; i < frames * channels; ++i)
+        out[i] = 0.5f;
+      return frames;
+    }
+  } probe;
+
+  PhSoundServer server;
+  ASSERT_TRUE(server.initialize());
+  server.setFormat({48000, 6, 0});
+  PhNullSoundDevice *device = switchToNullOutput(server);
+  ASSERT_NE(device, nullptr);
+
+  EXPECT_EQ(server.channels(), 6);
+  server.addSource(&probe);
+  device->pump(4);
+
+  EXPECT_EQ(probe.lastChannels, 6) << "the device's count reaches the source";
+  EXPECT_EQ(device->buffer().size(), 4u * 6u);
+  EXPECT_FLOAT_EQ(device->buffer()[5], 0.5f) << "the sixth channel is written";
+
+  server.removeSource(&probe);
   server.finalize();
 }

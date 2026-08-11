@@ -29,10 +29,6 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  // Default mixing format. Sources produce samples at these values.
-  static constexpr int kSampleRate = 48000;
-  static constexpr int kChannels = 2;
-
   PhSoundServer();
   ~PhSoundServer() override;
 
@@ -78,7 +74,20 @@ public:
   // null device a caller drives by hand.
   PhSoundDevice *getOutputDevice() const;
 
+  // What the mixer runs at. Sources produce samples at these values; it is
+  // whatever the open device settled on, not a constant, so nothing downstream
+  // may bake in a channel count.
   const PhSoundFormat &format() const;
+
+  // Ask for a different one. Reopens the output device, which may settle on
+  // something else, so read format() back rather than assuming this took.
+  void setFormat(const PhSoundFormat &format);
+
+  // Which device to open, as a backend-local id from enumerateDevices().
+  // Empty means the system default. Reopens the output device.
+  void setOutputDeviceId(const std::string &deviceId);
+  const std::string &getOutputDeviceId() const;
+
   int sampleRate() const { return format().sampleRate; }
   int channels() const { return format().channels; }
 };

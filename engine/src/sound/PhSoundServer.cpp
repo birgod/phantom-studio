@@ -13,6 +13,7 @@ struct PhSoundServer::Impl : public PhSoundCallback {
   std::string defaultBackend;
 
   PhSoundFormat format;
+  std::string outputDeviceId; // empty = system default
   std::unique_ptr<PhSoundDevice> device;
 
   std::mutex sourcesMutex;
@@ -82,6 +83,7 @@ struct PhSoundServer::Impl : public PhSoundCallback {
     PhSoundDeviceDesc desc;
     desc.direction = PhSoundDirection::Playback;
     desc.format = format;
+    desc.deviceId = outputDeviceId;
     desc.callback = this;
     device = backend->openDevice(desc);
     if (device)
@@ -89,10 +91,7 @@ struct PhSoundServer::Impl : public PhSoundCallback {
   }
 };
 
-PhSoundServer::PhSoundServer() : _impl(std::make_unique<Impl>()) {
-  _impl->format.sampleRate = kSampleRate;
-  _impl->format.channels = kChannels;
-}
+PhSoundServer::PhSoundServer() : _impl(std::make_unique<Impl>()) {}
 
 PhSoundServer::~PhSoundServer() { finalize(); }
 
@@ -211,6 +210,28 @@ PhSoundDevice *PhSoundServer::getOutputDevice() const {
 }
 
 const PhSoundFormat &PhSoundServer::format() const { return _impl->format; }
+
+void PhSoundServer::setOutputDeviceId(const std::string &deviceId) {
+  if (_impl->outputDeviceId == deviceId)
+    return;
+  _impl->device.reset();
+  _impl->outputDeviceId = deviceId;
+  _impl->openOutput();
+}
+
+const std::string &PhSoundServer::getOutputDeviceId() const {
+  return _impl->outputDeviceId;
+}
+
+void PhSoundServer::setFormat(const PhSoundFormat &format) {
+  if (_impl->format == format)
+    return;
+  _impl->device.reset();
+  _impl->format = format;
+  // On failure the request stands, so sources still get a coherent answer to
+  // "what should I produce" while running silent.
+  _impl->openOutput();
+}
 
 PH_REGISTRATION {
   PhType<PhSoundServer>("SoundServer")
