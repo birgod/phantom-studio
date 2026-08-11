@@ -50,8 +50,21 @@ void PhEditor::configureQtQuickGraphicsApi() {
   QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
 #elif defined(Q_OS_WIN)
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
+#elif defined(Q_OS_LINUX)
+  const QString sessionType = qEnvironmentVariable("XDG_SESSION_TYPE");
+  const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+  const bool isWayland =
+      sessionType.compare("wayland", Qt::CaseInsensitive) == 0;
+  const bool isKde = desktop.contains("KDE", Qt::CaseInsensitive) ||
+                     desktop.contains("Plasma", Qt::CaseInsensitive) ||
+                     qEnvironmentVariableIsSet("KDE_FULL_SESSION");
+  if (!isWayland || isKde) {
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
+  } else {
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
+  }
 #else
-  QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
 #endif
 }
 
