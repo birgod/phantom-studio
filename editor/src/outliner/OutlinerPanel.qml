@@ -68,10 +68,11 @@ Rectangle {
         }
 
         // Another editor (e.g. the graph canvas) selected an object: mirror it
-        // as the current row. Empty key clears the selection.
+        // as the current row without reporting the already-applied selection
+        // back to the shared model. Empty key clears the selection.
         function onExternalSelectionRequested(stableKey) {
             if (stableKey)
-                outlinerPanel.selectByStableKey(stableKey)
+                outlinerPanel.selectByStableKey(stableKey, false)
             else
                 selModel.clearCurrentIndex()
         }
@@ -123,7 +124,7 @@ Rectangle {
             : outlinerModel.index(-1, -1)
     }
 
-    function selectByStableKey(key) {
+    function selectByStableKey(key, reportSelection) {
         if (!key)
             return false
         syncTreeView()
@@ -132,7 +133,8 @@ Rectangle {
             if (outlinerModel.stableKey(idx) !== key)
                 continue
             selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
-            outlinerModel.selectItem(idx)
+            if (reportSelection !== false)
+                outlinerModel.selectItem(idx)
             return true
         }
         return false

@@ -1,4 +1,5 @@
 #include "PhOutlinerModel.hpp"
+#include "PhSelectionModel.hpp"
 
 #include <PhEngine.hpp>
 #include <PhNode3d.hpp>
@@ -234,6 +235,36 @@ TEST_F(PhOutlinerModelTest, StableKeyResolvesCurrentIndexAfterTreeReset) {
   scenes->unregisterScene(sceneName);
   EXPECT_TRUE(resolved);
   EXPECT_EQ(resolvedName, "Dragged");
+}
+
+TEST_F(PhOutlinerModelTest, SelectingCurrentItemActivatesItAgain) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "outliner-reactivate-selection-test";
+  auto scene = std::make_shared<PhScene3d>();
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+
+  PhSelectionModel selection;
+  PhOutlinerModel model;
+  model.setSelectionModel(&selection);
+  model.refresh();
+  const QModelIndex sceneIndex = findSceneIndex(model, sceneName);
+  ASSERT_TRUE(sceneIndex.isValid());
+
+  int changedCount = 0;
+  int activatedCount = 0;
+  QObject::connect(&selection, &PhSelectionModel::changed,
+                   [&changedCount](const auto &) { ++changedCount; });
+  QObject::connect(&selection, &PhSelectionModel::activated,
+                   [&activatedCount](const auto &) { ++activatedCount; });
+
+  model.selectItem(sceneIndex);
+  model.selectItem(sceneIndex);
+
+  scenes->unregisterScene(sceneName);
+  EXPECT_EQ(changedCount, 1);
+  EXPECT_EQ(activatedCount, 2);
 }
 
 } // namespace

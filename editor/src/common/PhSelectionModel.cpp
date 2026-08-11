@@ -1,5 +1,7 @@
 #include "PhSelectionModel.hpp"
 
+#include <utility>
+
 bool PhSelectionModel::Selection::isForSceneId(
     const std::string &candidateSceneId) const {
   if (candidateSceneId.empty())
@@ -8,10 +10,11 @@ bool PhSelectionModel::Selection::isForSceneId(
 }
 
 void PhSelectionModel::select(Selection selection) {
-  if (selection == _current)
-    return;
-  _current = selection;
-  emit changed(_current);
+  if (selection != _current) {
+    _current = std::move(selection);
+    emit changed(_current);
+  }
+  emit activated(_current);
 }
 
 void PhSelectionModel::selectSceneId(const std::string &sceneId) {
@@ -29,7 +32,7 @@ bool PhSelectionModel::selectObjectId(Kind kind, const std::string &objectId,
 }
 
 void PhSelectionModel::requestFocus(Kind kind, const std::string &objectId,
-                                   const std::string &sceneId) {
+                                    const std::string &sceneId) {
   selectObjectId(kind, objectId, sceneId);
   emit focusRequested(Selection{kind, objectId, sceneId});
 }

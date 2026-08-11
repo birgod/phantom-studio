@@ -609,10 +609,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
             activateSceneForId(sel.sceneId);
-            _propertyModel->setSelection(sel);
             _timelineModel->setSelection(sel);
             _sequencerModel->setSelection(sel);
           });
+  // A Properties view may be replaced through a route that is not represented
+  // by the scene selection (for example, selecting an asset). Re-applying the
+  // current selection on every explicit pick makes clicking an already-current
+  // outliner row restore its Properties content while changed() remains
+  // idempotent for selection reflectors.
+  connect(_selection, &PhSelectionModel::activated, _propertyModel,
+          &PhPropertyModel::setSelection);
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
   connect(_outlinerModel, &PhOutlinerModel::requestCloseScene, this,

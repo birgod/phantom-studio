@@ -9,9 +9,10 @@
 // current selection by reacting to changed(). Routing every participant through
 // this single object replaces the previous N×N web of per-pair signals.
 //
-// select() is idempotent: re-selecting the current item emits nothing. That one
-// guard is what breaks the feedback loops between participants, so reflectors
-// can update their own highlight unconditionally without re-entrancy concerns.
+// changed() is idempotent: re-selecting the current item does not ask
+// reflectors to update their highlight again. activated() still fires for every
+// selection request so content views can restore an item whose presentation was
+// temporarily replaced without changing the shared selection.
 class PhSelectionModel : public QObject {
   Q_OBJECT
 
@@ -55,6 +56,10 @@ public:
 
 signals:
   void changed(const Selection &selection);
+  // A participant explicitly selected an item, including the current one.
+  // Inspector-like consumers use this to restore content after another route
+  // temporarily displayed something outside the shared scene selection.
+  void activated(const Selection &selection);
   // A participant asked to focus/frame an item (outliner double-click). The
   // selection is updated too; reflectors that can frame respond.
   void focusRequested(const Selection &selection);
