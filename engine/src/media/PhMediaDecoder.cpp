@@ -1,4 +1,5 @@
 #include "PhMediaDecoder.hpp"
+#include "PhBlockCompression.hpp"
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
@@ -425,7 +426,11 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   opts.enable_audio = enableAudio ? 1 : 0;
   opts.video_format = AVB_PIXEL_FORMAT_RGBA8;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
-  opts.accept_compressed_video = _impl->acceptCompressed ? 1 : 0;
+  // The engine can always consume block-compressed codec output: callers that
+  // did not opt in receive an RGBA decompression in readVideoFrame(). Keeping
+  // this internal capability enabled also lets AUTO select a packet-level
+  // codec before the output representation is decided.
+  opts.accept_compressed_video = enableVideo ? 1 : 0;
   opts.audio_sample_rate = audioSampleRate;
   opts.audio_channels = audioChannels;
 
@@ -491,9 +496,19 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
     return nullptr;
 
   const PhPixelFormat blockFormat = blockFormatOf(frame);
-  std::shared_ptr<PhImage> image = blockFormat == PhPixelFormat::Unknown
-                                       ? frameToRgba(frame)
-                                       : frameToBlocks(frame, blockFormat);
+  std::shared_ptr<PhImage> image;
+  if (blockFormat == PhPixelFormat::Unknown) {
+    image = frameToRgba(frame);
+  } else {
+    auto blocks = frameToBlocks(frame, blockFormat);
+    if (_impl->acceptCompressed || !blocks) {
+      image = std::move(blocks);
+    } else {
+      auto rgba = std::make_shared<PhImage>();
+      if (phDecompressBlockImage(*blocks, *rgba))
+        image = std::move(rgba);
+    }
+  }
   if (ptsSec)
     *ptsSec = frame.pts_sec;
   avb_decoder_release_video_frame(_impl->dec, &frame);

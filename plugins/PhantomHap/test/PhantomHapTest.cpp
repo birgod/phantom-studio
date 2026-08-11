@@ -148,6 +148,30 @@ TEST(PhantomHapDecoder, OpensExternalMovThroughEngineRegistration) {
   EXPECT_EQ(frame->format(), PhPixelFormat::BC1_RGB);
 }
 
+TEST(PhantomHapDecoder, OpensExternalMovWithoutCompressedOptIn) {
+  const char *path = std::getenv("PH_HAP_TEST_FILE");
+  if (!path || !*path)
+    GTEST_SKIP() << "PH_HAP_TEST_FILE is not set";
+
+  PhHapPlugin plugin;
+  ASSERT_TRUE(plugin.initialize());
+  struct Registration {
+    PhHapPlugin *plugin;
+    ~Registration() { plugin->finalize(); }
+  } registration{&plugin};
+
+  // Match Editor's playback preview: it asks for regular pixels and does not
+  // opt into GPU blocks. PhMediaDecoder accepts the codec's blocks internally
+  // and expands them before returning the frame.
+  PhMediaDecoder decoder;
+  ASSERT_TRUE(decoder.open(path, true, false)) << decoder.lastError();
+  EXPECT_EQ(decoder.info().backendName, "ffmpeg");
+
+  const std::shared_ptr<PhImage> frame = decoder.readVideoFrame();
+  ASSERT_NE(frame, nullptr);
+  EXPECT_EQ(frame->format(), PhPixelFormat::RGBA8);
+}
+
 TEST(PhantomHapFormat, MapsTheSupportedTextureFormats) {
   EXPECT_EQ(phHapTextureFormatToPixelFormat(HapTextureFormat_RGB_DXT1),
             PhPixelFormat::BC1_RGB);

@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "Hap"
 api = "1"
 author = "Naoto Kondo"
-description = "HAP / HAP Alpha / HAP Q video decoding through libavbridge."
+description = "HAP / HAP Alpha / HAP Q video decoding."
 category = "Media"
 default_enabled = true
