@@ -1,110 +1,184 @@
 #include "PhSoundServer.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
+#include "PhSdlSoundBackend.hpp"
 #include "PhSoundSource.hpp"
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
 #include <mutex>
 #include <vector>
 
-struct PhSoundServer::Impl {
-  SDL_AudioStream *stream = nullptr;
+struct PhSoundServer::Impl : public PhSoundCallback {
+  std::vector<std::shared_ptr<PhSoundBackend>> backends;
+  std::string defaultBackend;
+
+  PhSoundFormat format;
+  std::unique_ptr<PhSoundDevice> device;
 
   std::mutex sourcesMutex;
   std::vector<PhSoundSource *> sources;                 // caller-owned
   std::vector<std::shared_ptr<PhSoundSource>> oneShots; // server-owned
 
-  // Scratch buffers reused by the callback (audio thread only).
-  std::vector<float> mix;
-  std::vector<float> scratch;
+  std::vector<float> scratch; // audio thread only
 
-  void accumulate(PhSoundSource *src, int frames, int channels) {
-    std::fill(scratch.begin(), scratch.end(), 0.0f);
-    int produced = src->read(scratch.data(), frames, channels);
+  PhSoundBackend *find(const std::string &name) const {
+    for (const auto &backend : backends)
+      if (backend->name() == name)
+        return backend.get();
+    return nullptr;
+  }
+
+  void accumulate(PhSoundSource *src, float *out, int frames, int channels) {
+    const size_t samples = static_cast<size_t>(frames) * channels;
+    if (scratch.size() < samples)
+      scratch.resize(samples);
+    std::fill_n(scratch.begin(), samples, 0.0f);
+
+    const int produced = src->read(scratch.data(), frames, channels);
     const float gain = src->gain();
     const int validSamples = std::clamp(produced, 0, frames) * channels;
     for (int i = 0; i < validSamples; ++i)
-      mix[i] += scratch[i] * gain;
+      out[i] += scratch[i] * gain;
   }
 
-  void mixInto(int frames) {
-    const int channels = PhSoundServer::kChannels;
-    const int samples = frames * channels;
-    mix.assign(samples, 0.0f);
-    scratch.resize(samples);
+  // Audio thread. Sources are pulled straight into the device's buffer.
+  void processAudio(const float * /*input*/, float *output,
+                    int frames) override {
+    if (!output || frames <= 0)
+      return;
+    const int channels = format.channels;
 
+    // Holding a mutex here breaks the realtime contract PhSoundCallback states:
+    // addSource() from another thread can make the device wait. It is the shape
+    // the flat source list forces, and what the DSP chain's atomic swap
+    // replaces -- a new chain is built off-thread and published as one pointer,
+    // so the audio thread never waits for anyone.
     std::lock_guard lock(sourcesMutex);
     for (auto it = sources.begin(); it != sources.end();) {
-      accumulate(*it, frames, channels);
+      accumulate(*it, output, frames, channels);
       if ((*it)->isFinished())
         it = sources.erase(it);
       else
         ++it;
     }
     for (auto it = oneShots.begin(); it != oneShots.end();) {
-      accumulate(it->get(), frames, channels);
+      accumulate(it->get(), output, frames, channels);
       if ((*it)->isFinished())
         it = oneShots.erase(it);
       else
         ++it;
     }
 
-    for (float &v : mix)
-      v = std::clamp(v, -1.0f, 1.0f);
+    const size_t samples = static_cast<size_t>(frames) * channels;
+    for (size_t i = 0; i < samples; ++i)
+      output[i] = std::clamp(output[i], -1.0f, 1.0f);
+  }
+
+  void openOutput() {
+    PhSoundBackend *backend = find(defaultBackend);
+    if (!backend)
+      return;
+
+    PhSoundDeviceDesc desc;
+    desc.direction = PhSoundDirection::Playback;
+    desc.format = format;
+    desc.callback = this;
+    device = backend->openDevice(desc);
+    if (device)
+      format = device->format();
   }
 };
 
-void PhSoundServer::audioCallback(void *userdata, SDL_AudioStream *stream,
-                                  int additionalAmount, int /*totalAmount*/) {
-  if (additionalAmount <= 0)
-    return;
-
-  auto *impl = static_cast<PhSoundServer::Impl *>(userdata);
-  const int bytesPerFrame =
-      static_cast<int>(sizeof(float)) * PhSoundServer::kChannels;
-  int frames = additionalAmount / bytesPerFrame;
-  if (frames <= 0)
-    return;
-
-  impl->mixInto(frames);
-  SDL_PutAudioStreamData(stream, impl->mix.data(), frames * bytesPerFrame);
+PhSoundServer::PhSoundServer() : _impl(std::make_unique<Impl>()) {
+  _impl->format.sampleRate = kSampleRate;
+  _impl->format.channels = kChannels;
 }
-
-PhSoundServer::PhSoundServer() : _impl(std::make_unique<Impl>()) {}
 
 PhSoundServer::~PhSoundServer() { finalize(); }
 
 bool PhSoundServer::initialize() {
-  SDL_AudioSpec spec{};
-  spec.format = SDL_AUDIO_F32;
-  spec.channels = kChannels;
-  spec.freq = kSampleRate;
+  registerBackend(std::make_shared<PhSdlSoundBackend>());
+  _impl->openOutput();
 
-  _impl->stream =
-      SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
-                                &PhSoundServer::audioCallback, _impl.get());
-
-  if (!_impl->stream) {
-    // Headless / no audio device: run in null mode (not a fatal error).
-    PH_LOG_WARN("PhSoundServer: no audio device, running silent: {}",
-                SDL_GetError());
+  if (!_impl->device) {
+    // Headless / no audio device: run silent (not a fatal error).
+    PH_LOG_WARN("PhSoundServer: no output device, running silent");
     return true;
   }
-
-  SDL_ResumeAudioStreamDevice(_impl->stream);
-  PH_LOG_INFO("PhSoundServer: opened device {}Hz {}ch", kSampleRate, kChannels);
+  PH_LOG_INFO("PhSoundServer: output on backend \"{}\" {}Hz {}ch",
+              _impl->defaultBackend, _impl->format.sampleRate,
+              _impl->format.channels);
   return true;
 }
 
 void PhSoundServer::finalize() {
-  if (_impl->stream) {
-    SDL_DestroyAudioStream(_impl->stream);
-    _impl->stream = nullptr;
+  // The device calls into Impl from the audio thread, so it goes first.
+  _impl->device.reset();
+  {
+    std::lock_guard lock(_impl->sourcesMutex);
+    _impl->sources.clear();
+    _impl->oneShots.clear();
   }
-  std::lock_guard lock(_impl->sourcesMutex);
-  _impl->sources.clear();
-  _impl->oneShots.clear();
+  _impl->backends.clear();
+  _impl->defaultBackend.clear();
+}
+
+void PhSoundServer::registerBackend(
+    const std::shared_ptr<PhSoundBackend> &backend) {
+  if (!backend || _impl->find(backend->name()))
+    return;
+  _impl->backends.push_back(backend);
+  if (_impl->defaultBackend.empty())
+    _impl->defaultBackend = backend->name();
+}
+
+void PhSoundServer::unregisterBackend(const std::string &name) {
+  if (_impl->defaultBackend == name)
+    _impl->device.reset();
+
+  std::erase_if(_impl->backends, [&](const std::shared_ptr<PhSoundBackend> &b) {
+    return b->name() == name;
+  });
+
+  if (_impl->defaultBackend != name)
+    return;
+  _impl->defaultBackend =
+      _impl->backends.empty() ? std::string() : _impl->backends.front()->name();
+  _impl->openOutput();
+}
+
+bool PhSoundServer::hasBackend(const std::string &name) const {
+  return _impl->find(name) != nullptr;
+}
+
+PhSoundBackend *PhSoundServer::getBackend(const std::string &name) const {
+  return _impl->find(name);
+}
+
+std::vector<std::string> PhSoundServer::getBackendNames() const {
+  std::vector<std::string> names;
+  names.reserve(_impl->backends.size());
+  for (const auto &backend : _impl->backends)
+    names.push_back(backend->name());
+  return names;
+}
+
+void PhSoundServer::setDefaultBackend(const std::string &name) {
+  if (_impl->defaultBackend == name || !_impl->find(name))
+    return;
+  _impl->device.reset();
+  _impl->defaultBackend = name;
+  _impl->openOutput();
+}
+
+PhSoundBackend *PhSoundServer::getDefaultBackend() const {
+  return _impl->find(_impl->defaultBackend);
+}
+
+std::unique_ptr<PhSoundDevice>
+PhSoundServer::openDevice(const PhSoundDeviceDesc &desc) const {
+  PhSoundBackend *backend = getDefaultBackend();
+  return backend ? backend->openDevice(desc) : nullptr;
 }
 
 void PhSoundServer::addSource(PhSoundSource *source) {
@@ -118,9 +192,7 @@ void PhSoundServer::addSource(PhSoundSource *source) {
 
 void PhSoundServer::removeSource(PhSoundSource *source) {
   std::lock_guard lock(_impl->sourcesMutex);
-  _impl->sources.erase(
-      std::remove(_impl->sources.begin(), _impl->sources.end(), source),
-      _impl->sources.end());
+  std::erase(_impl->sources, source);
 }
 
 void PhSoundServer::playOneShot(std::shared_ptr<PhSoundSource> voice) {
@@ -130,12 +202,25 @@ void PhSoundServer::playOneShot(std::shared_ptr<PhSoundSource> voice) {
   _impl->oneShots.push_back(std::move(voice));
 }
 
-bool PhSoundServer::isDeviceOpen() const { return _impl->stream != nullptr; }
+bool PhSoundServer::isDeviceOpen() const {
+  return _impl->device && _impl->device->isOpen();
+}
+
+PhSoundDevice *PhSoundServer::getOutputDevice() const {
+  return _impl->device.get();
+}
+
+const PhSoundFormat &PhSoundServer::format() const { return _impl->format; }
 
 PH_REGISTRATION {
   PhType<PhSoundServer>("SoundServer")
       .module("Sound")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
-      .method("isDeviceOpen", &PhSoundServer::isDeviceOpen);
+      .method("isDeviceOpen", &PhSoundServer::isDeviceOpen)
+      .method("getBackendNames", &PhSoundServer::getBackendNames)
+      .method("setDefaultBackend", &PhSoundServer::setDefaultBackend)
+      .params({"name"})
+      .readonly_property("sampleRate", &PhSoundServer::sampleRate)
+      .readonly_property("channels", &PhSoundServer::channels);
 }

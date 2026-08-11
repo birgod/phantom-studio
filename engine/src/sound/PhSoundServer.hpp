@@ -2,31 +2,34 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhSoundBackend.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhSoundSource;
-struct SDL_AudioStream;
 
 /**
- * @brief SDL3-based audio output and mixer (subsystem)
+ * @brief Audio output, mixer, and device-backend registry (subsystem)
  *
- * Opens a single playback device at a fixed float format and mixes every
- * registered PhSoundSource in the device callback. When no device can be
- * opened (headless / CI) the server runs in null mode: sources may still
- * register, but nothing is pulled and no audio is produced. This keeps the
- * engine headless-capable — playback clocks fall back to wall time upstream.
+ * Opens one playback device through a PhSoundBackend and mixes every registered
+ * PhSoundSource in its callback. The SDL3 backend is builtin and default;
+ * plugins register others (ASIO / JACK / low latency), which is the whole
+ * reason the backend is a seam rather than a call.
+ *
+ * When no device can be opened (headless / CI) the server runs in null mode:
+ * sources may still register, but nothing is pulled and no audio is produced.
+ * This keeps the engine headless-capable -- playback clocks fall back to wall
+ * time upstream.
  */
 class PH_API PhSoundServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-  static void audioCallback(void *userdata, SDL_AudioStream *stream,
-                            int additionalAmount, int totalAmount);
-
 public:
-  // Fixed mixing format. Sources produce samples at these values.
+  // Default mixing format. Sources produce samples at these values.
   static constexpr int kSampleRate = 48000;
   static constexpr int kChannels = 2;
 
@@ -41,6 +44,24 @@ public:
   bool initialize() override;
   void finalize() override;
 
+  // Backend registry. Mirrors PhMlServer / PhAiServer: the first registered
+  // backend is the default, and setDefaultBackend() overrides it.
+  void registerBackend(const std::shared_ptr<PhSoundBackend> &backend);
+  void unregisterBackend(const std::string &name);
+  bool hasBackend(const std::string &name) const;
+  PhSoundBackend *getBackend(const std::string &name) const;
+  std::vector<std::string> getBackendNames() const;
+
+  // Reopens the output device on the new backend. Registered sources survive.
+  void setDefaultBackend(const std::string &name);
+  PhSoundBackend *getDefaultBackend() const;
+
+  // Open a device on the default backend. The one entry point to the device
+  // layer, so capture-side callers (PhMicrophoneResource) name no backend
+  // either. Null when nothing could be opened.
+  std::unique_ptr<PhSoundDevice>
+  openDevice(const PhSoundDeviceDesc &desc) const;
+
   // Register / unregister a persistent source for mixing. Thread-safe. The
   // caller retains ownership and must removeSource() before destroying it.
   void addSource(PhSoundSource *source);
@@ -51,6 +72,13 @@ public:
   void playOneShot(std::shared_ptr<PhSoundSource> voice);
 
   bool isDeviceOpen() const;
-  int sampleRate() const { return kSampleRate; }
-  int channels() const { return kChannels; }
+
+  // The open output device, or null in silent mode. Read-only access for
+  // whoever needs to ask what is actually running -- a settings panel, or a
+  // null device a caller drives by hand.
+  PhSoundDevice *getOutputDevice() const;
+
+  const PhSoundFormat &format() const;
+  int sampleRate() const { return format().sampleRate; }
+  int channels() const { return format().channels; }
 };
