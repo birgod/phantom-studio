@@ -15,7 +15,14 @@ function(conan_install)
             message(FATAL_ERROR "No conanfile found")
         endif()
     endif()
-    find_program(CONAN_CMD conan REQUIRED)
+    find_program(
+        CONAN_CMD
+        NAMES conan
+        HINTS
+            "$ENV{HOME}/.local/bin"
+            "$ENV{HOME}/anaconda3/bin"
+        REQUIRED
+    )
     if(NOT IS_ABSOLUTE ${CONAN_CONANFILE})
         get_filename_component(CONAN_CONANFILE "${CONAN_CONANFILE}" ABSOLUTE)
     endif()
