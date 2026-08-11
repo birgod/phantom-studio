@@ -5,10 +5,18 @@
 // --- Constructors and Initialization ---
 
 TEST(PhMatrixTest, DefaultConstructorFixed) {
-  // Fixed-size default ctor should create a zero matrix.
+  // A fixed-size square matrix defaults to the multiplicative identity.
   PhMatrix4f m;
   EXPECT_EQ(m.rows(), 4);
   EXPECT_EQ(m.cols(), 4);
+  EXPECT_TRUE(m.isIdentity());
+}
+
+TEST(PhMatrixTest, DefaultConstructorFixedNonSquare) {
+  // Non-square matrices have no multiplicative identity and remain zeroed.
+  PhMatrix<float, 2, 3> m;
+  EXPECT_EQ(m.rows(), 2);
+  EXPECT_EQ(m.cols(), 3);
   EXPECT_TRUE(m.isZero());
 }
 

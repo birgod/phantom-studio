@@ -52,7 +52,13 @@ protected: // Changed from private to allow PhVector access
 public:
   // Default constructor
   PhMatrix()
-    requires IsFixedSize
+    requires IsSquare
+      : _data{} {
+    _data.setIdentity();
+  }
+
+  PhMatrix()
+    requires(IsFixedSize && !IsSquare)
       : _data{} {
     _data.setZero();
   }
