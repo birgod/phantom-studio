@@ -26,6 +26,15 @@ pub trait ScriptObject: Send {
 /// -- rather than a member that silently fails to appear in the panel.
 pub trait PhMemberType {
     const PH_TYPE: &'static str;
+
+    /// What a list or a map holds, when the member is one. Empty otherwise.
+    ///
+    /// A container crosses as its elements rather than as a handle, so the
+    /// engine has no type to read off the value itself -- what it holds travels
+    /// beside it, as the member's `elementType`, which is what lets a list of
+    /// node references become a list of reference pickers rather than a list of
+    /// numbers.
+    const PH_ELEMENT: &'static str = "";
 }
 
 macro_rules! member_type {
@@ -43,6 +52,27 @@ impl<T: PhMemberType> PhMemberType for Option<T> {
     // is how a script says "a T, or nothing yet" -- the same member, not a
     // different kind of one.
     const PH_TYPE: &'static str = T::PH_TYPE;
+    const PH_ELEMENT: &'static str = T::PH_ELEMENT;
+}
+
+// Type-erased on the engine's side on purpose: it has no `vector<T>` to
+// instantiate from a name it only learns at runtime, so a list is an ordered
+// run of variants and the element type rides along as metadata.
+impl<T: PhMemberType> PhMemberType for Vec<T> {
+    const PH_TYPE: &'static str = "list";
+    const PH_ELEMENT: &'static str = T::PH_TYPE;
+}
+
+// Keyed by text for the same reason: what the keys are is a property of the
+// script, not of the engine's container.
+impl<T: PhMemberType> PhMemberType for std::collections::HashMap<String, T> {
+    const PH_TYPE: &'static str = "dict";
+    const PH_ELEMENT: &'static str = T::PH_TYPE;
+}
+
+impl<T: PhMemberType> PhMemberType for std::collections::BTreeMap<String, T> {
+    const PH_TYPE: &'static str = "dict";
+    const PH_ELEMENT: &'static str = T::PH_TYPE;
 }
 
 /// Dispatch for the hooks a class implements.
@@ -79,6 +109,38 @@ pub struct PortDesc {
     pub data_type: &'static str,
 }
 
+/// What an exec pin is declared as.
+///
+/// It says *when* to run, not what to run on, so there is no value for the
+/// field to hold and nothing for this to carry. A script names it as the type
+/// of an `#[input]` or `#[output]` member; the engine goes by the port being
+/// marked exec, and a pulse is sent with `PhGraphNode::trigger`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PhExec;
+
+impl PhMemberType for PhExec {
+    // Nothing: an exec port carries no value, and the engine reads the `exec`
+    // flag rather than the type. Naming a type here would be inventing one.
+    const PH_TYPE: &'static str = "";
+}
+impl crate::value::ToValue for PhExec {
+    fn to_value(&self) -> Value {
+        Value::Null
+    }
+}
+impl crate::value::FromValue for PhExec {
+    fn from_value(_value: &Value) -> Option<Self> {
+        Some(PhExec)
+    }
+}
+
+/// An enum a script declares, so a member typed as one gets a dropdown instead
+/// of a number to guess at.
+pub struct EnumDesc {
+    pub name: &'static str,
+    pub values: Vec<(&'static str, i64)>,
+}
+
 pub struct ClassDesc {
     pub name: &'static str,
     pub base: &'static str,
@@ -96,6 +158,7 @@ struct Registry {
     /// macro expansions, in an order the linker chooses. Keyed by class name so
     /// neither has to arrive first.
     methods: HashMap<String, Vec<MethodDesc>>,
+    enums: Vec<EnumDesc>,
 }
 
 // Two locks, not one.
@@ -113,7 +176,18 @@ struct Registry {
 // one script's panic makes every later class invisible, which is a much worse
 // failure than whatever the panic was.
 static CLASSES: Mutex<Option<Registry>> = Mutex::new(None);
-static INSTANCES: Mutex<Option<HashMap<u64, Box<dyn ScriptObject>>>> =
+// `None` in the slot means the object is checked out -- some thread is inside a
+// call on it right now. The entry stays, so "busy" and "gone" are different
+// answers.
+//
+// This is what a `runJob` looks like from here: the engine runs it on a worker
+// thread and promises nothing else touches the node meanwhile, and taking the
+// object out is that promise made checkable. C++ can hand two threads
+// references to the same node and rely on the author keeping the member sets
+// apart; Rust cannot hand out two `&mut`, so the contract is narrowed to one
+// thread at a time and anything that violates it is told so rather than given a
+// wrong answer.
+static INSTANCES: Mutex<Option<HashMap<u64, Option<Box<dyn ScriptObject>>>>> =
     Mutex::new(None);
 
 fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
@@ -121,7 +195,9 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(guard.get_or_insert_with(Registry::default))
 }
 
-fn with_instances<R>(f: impl FnOnce(&mut HashMap<u64, Box<dyn ScriptObject>>) -> R) -> R {
+fn with_instances<R>(
+    f: impl FnOnce(&mut HashMap<u64, Option<Box<dyn ScriptObject>>>) -> R,
+) -> R {
     let mut guard = INSTANCES.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(HashMap::new))
 }
@@ -140,6 +216,11 @@ pub fn register_methods(class_name: &str, methods: Vec<MethodDesc>) {
             .or_default()
             .extend(methods)
     });
+}
+
+/// Called from a library constructor the macro emits. Not for hand use.
+pub fn register_enum(declared: EnumDesc) {
+    with_registry(|registry| registry.enums.push(declared));
 }
 
 pub(crate) fn describe_json() -> String {
@@ -212,6 +293,28 @@ pub(crate) fn describe_json() -> String {
             out.push(']');
             out.push('}');
         }
+        out.push_str("],\"enums\":[");
+        // Filed under the language rather than a file, as the C# side does: a
+        // library is what the compiler produced, and reporting them whole with
+        // every module is what lets one a script no longer declares be
+        // retracted.
+        for (index, declared) in registry.enums.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!("{{\"name\":{},\"values\":[", json_string(declared.name)));
+            for (i, (name, value)) in declared.values.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!(
+                    "{{\"name\":{},\"value\":{}}}",
+                    json_string(name),
+                    value
+                ));
+            }
+            out.push_str("]}");
+        }
         out.push_str("]}");
         out
     })
@@ -243,12 +346,14 @@ pub(crate) fn create_instance(class_name: &str, host: *mut std::ffi::c_void) -> 
 
     let object = make(host);
     let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-    with_instances(|instances| instances.insert(handle, object));
+    with_instances(|instances| instances.insert(handle, Some(object)));
     handle
 }
 
 pub(crate) fn destroy_instance(handle: u64) {
-    // Dropped outside the lock: a script's Drop is still a script.
+    // Dropped outside the lock: a script's Drop is still a script. An object
+    // that is checked out right now is dropped by whoever holds it, since the
+    // entry it would have gone back into is no longer there.
     let object = with_instances(|instances| instances.remove(&handle));
     drop(object);
 }
@@ -264,8 +369,33 @@ pub(crate) fn with_instance<R>(
     fallback: R,
     f: impl FnOnce(&mut Box<dyn ScriptObject>) -> R,
 ) -> R {
-    let Some(mut object) = with_instances(|instances| instances.remove(&handle)) else {
-        return fallback;
+    enum Slot {
+        Taken(Box<dyn ScriptObject>),
+        Busy,
+        Gone,
+    }
+
+    let slot = with_instances(|instances| match instances.get_mut(&handle) {
+        Some(entry) => match entry.take() {
+            Some(object) => Slot::Taken(object),
+            None => Slot::Busy,
+        },
+        None => Slot::Gone,
+    });
+
+    let mut object = match slot {
+        Slot::Taken(object) => object,
+        Slot::Busy => {
+            // Said out loud, because the alternative is a property that reads as
+            // zero for as long as a job runs and no way to find out why.
+            crate::object::log(
+                2,
+                "a script object is busy in an async job; its members cannot be \
+                 read or written until it finishes",
+            );
+            return fallback;
+        }
+        Slot::Gone => return fallback,
     };
 
     // Caught here rather than only at the boundary, so a panicking hook still
@@ -273,7 +403,14 @@ pub(crate) fn with_instance<R>(
     // an object that answers nothing ever again. The panic carries on to the
     // export, which is what turns it into a value the engine can read.
     let result = catch_unwind(AssertUnwindSafe(|| f(&mut object)));
-    with_instances(|instances| instances.insert(handle, object));
+    // Back into the slot it was taken from. A destroy that arrived while the
+    // call was running removed the entry, and putting the object back would
+    // resurrect it -- so only a slot that is still there is filled.
+    with_instances(|instances| {
+        if let Some(entry) = instances.get_mut(&handle) {
+            *entry = Some(object);
+        }
+    });
 
     match result {
         Ok(value) => value,

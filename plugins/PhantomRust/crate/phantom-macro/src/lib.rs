@@ -66,6 +66,14 @@ fn quoted(text: &str) -> String {
 }
 
 fn expand_script(attr: TokenStream, item: TokenStream) -> Result<TokenStream, String> {
+    // The same attribute on either kind of item. `#[ph::script]` says "this is
+    // part of what the engine sees", and whether that is a class or a set of
+    // choices is already written in the item -- asking the author to pick a
+    // second name for the second case would be asking them to repeat the
+    // keyword they just typed.
+    if is_enum(&item) {
+        return expand_enum(item);
+    }
     let base = base_of(attr)?;
     let parsed = parse_struct(item)?;
 
@@ -192,12 +200,21 @@ impl ::phantom::ScriptObject for {wrapper} {{
         .iter()
         .map(|m| {
             format!(
+                // What a container holds is added here rather than asked of the
+                // author: it is not a hint someone chooses, it is a fact about
+                // the declared type, and `PhMemberType` already knows it.
                 "::phantom::PropertyDesc {{ name: {}, type_name: <{} as ::phantom::PhMemberType>::PH_TYPE, \
-                 default: ::phantom::ToValue::to_value(&defaults.{}), meta: vec![{}] }}",
+                 default: ::phantom::ToValue::to_value(&defaults.{}), meta: {{ \
+                 let mut meta: ::std::vec::Vec<(::std::string::String, ::phantom::Value)> = vec![{}]; \
+                 if !<{} as ::phantom::PhMemberType>::PH_ELEMENT.is_empty() {{ \
+                 meta.push((\"elementType\".to_string(), ::phantom::Value::String(\
+                 <{} as ::phantom::PhMemberType>::PH_ELEMENT.to_string()))); }} meta }} }}",
                 quoted(&m.name),
                 m.type_text,
                 m.name,
-                m.meta_expr()
+                m.meta_expr(),
+                m.type_text,
+                m.type_text
             )
         })
         .collect::<Vec<_>>()
@@ -350,6 +367,97 @@ const _: () = {{
     let mut result = item;
     result.extend(
         TokenStream::from_str(&out)
+            .map_err(|e| format!("generated code did not parse: {e}"))?,
+    );
+    Ok(result)
+}
+
+fn is_enum(item: &TokenStream) -> bool {
+    for tree in item.clone() {
+        if let TokenTree::Ident(ident) = &tree {
+            match ident.to_string().as_str() {
+                "enum" => return true,
+                "struct" | "union" => return false,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// `#[ph::script]` on a fieldless enum: a set of choices the panel can offer.
+fn expand_enum(item: TokenStream) -> Result<TokenStream, String> {
+    let parsed = parse_enum(item.clone())?;
+    let name = &parsed.name;
+
+    let to_arms = parsed
+        .values
+        .iter()
+        .map(|(variant, value)| format!("Self::{variant} => {value},"))
+        .collect::<Vec<_>>()
+        .join("\n            ");
+    let from_arms = parsed
+        .values
+        .iter()
+        .map(|(variant, value)| {
+            format!("{value} => ::core::option::Option::Some(Self::{variant}),")
+        })
+        .collect::<Vec<_>>()
+        .join("\n            ");
+    let descs = parsed
+        .values
+        .iter()
+        .map(|(variant, value)| format!("({}, {})", quoted(variant), value))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    // Cast through a match rather than `as i64`: that would need the enum to be
+    // fieldless *and* the author to have said so, and a mismatch there would be
+    // a compile error pointing at generated code rather than at the enum.
+    let generated = format!(
+        r#"
+impl ::phantom::PhMemberType for {name} {{
+    const PH_TYPE: &'static str = {class_name};
+}}
+
+impl ::phantom::ToValue for {name} {{
+    fn to_value(&self) -> ::phantom::Value {{
+        ::phantom::Value::Int(match self {{
+            {to_arms}
+        }})
+    }}
+}}
+
+impl ::phantom::FromValue for {name} {{
+    fn from_value(value: &::phantom::Value) -> ::core::option::Option<Self> {{
+        match value.as_i64()? {{
+            {from_arms}
+            _ => ::core::option::Option::None,
+        }}
+    }}
+}}
+
+#[doc(hidden)]
+const _: () = {{
+    extern "C" fn __ph_register_enum() {{
+        ::phantom::register_enum(::phantom::EnumDesc {{
+            name: {class_name},
+            values: vec![{descs}],
+        }});
+    }}
+    #[used]
+    #[cfg_attr(any(target_os = "linux", target_os = "android"), link_section = ".init_array")]
+    #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+    #[cfg_attr(target_os = "windows", link_section = ".CRT$XCU")]
+    static __PH_REGISTER_ENUM: extern "C" fn() = __ph_register_enum;
+}};
+"#,
+        class_name = quoted(name),
+    );
+
+    let mut result = item;
+    result.extend(
+        TokenStream::from_str(&generated)
             .map_err(|e| format!("generated code did not parse: {e}"))?,
     );
     Ok(result)

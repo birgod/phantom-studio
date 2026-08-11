@@ -12,7 +12,10 @@ if(NOT CARGO_FOUND)
     return()
 endif()
 
-ph_add_plugin(Rust)
+# The crates a script depends on ship with the plugin: `phantom` (the runtime)
+# and `phantom-macro`. Without them a shipped build has a cargo manifest naming
+# a path that only ever existed on the build machine.
+ph_add_plugin(Rust PAYLOADS crate)
 
 # Which cargo builds the project's scripts, and where the crates a script
 # depends on live, so the plugin finds both at runtime without searching again.

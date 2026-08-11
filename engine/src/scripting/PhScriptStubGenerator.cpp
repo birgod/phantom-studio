@@ -1284,6 +1284,13 @@ std::string rustModuleOf(const PhTypeInfo *type) {
 
 // Fully qualified from the crate root, so nothing in a generated file depends
 // on what happens to be imported.
+// Which crate a generated path is written against.
+//
+// Inside the generated crate a type is `crate::math::PhVector3f`; from a script
+// the same type is `phantom_engine::math::PhVector3f`. Same table, one prefix,
+// rather than a second mapping that could disagree with this one.
+thread_local std::string g_rustRoot = "crate";
+
 std::string rustQualified(const PhTypeInfo *type) {
   if (!type)
     return "::phantom::Value";
@@ -1294,8 +1301,9 @@ std::string rustQualified(const PhTypeInfo *type) {
   if (type->getName() == "Object")
     return "::phantom::PhObject";
   const std::string module = rustModuleOf(type);
-  return module.empty() ? "crate::" + rustTypeName(type->getName())
-                        : "crate::" + module + "::" + rustTypeName(type->getName());
+  return module.empty()
+             ? g_rustRoot + "::" + rustTypeName(type->getName())
+             : g_rustRoot + "::" + module + "::" + rustTypeName(type->getName());
 }
 
 bool rustDerivesFromObject(const PhTypeInfo *type) {
@@ -1709,6 +1717,14 @@ PhScriptStubGenerator::generateRustModule(const std::string &moduleName) {
   if (it == grouped.end())
     return out.str();
 
+  // What an exec pin is declared as. Hand-written in the runtime crate -- it is
+  // a word in a declaration, not a type the engine reflects -- but it belongs
+  // here, because only a graph node has pins and a type lives in the module it
+  // belongs to. The C# side puts it in the same namespace, by hand, for the
+  // same reason.
+  if (moduleName == "SceneGraph")
+    out << "pub use ::phantom::PhExec;\n\n";
+
   for (PhTypeInfo *type : it->second)
     if (type->isEnum())
       emitRustEnum(out, PhTypeRegistry::getEnumInfoByName(type->getName()));
@@ -1759,6 +1775,19 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
   // file, and the root types below arrive with their own header stripped.
   lib << "#![allow(non_snake_case, non_camel_case_types, dead_code, "
          "unused_variables, clippy::all)]\n\n";
+
+  // The runtime, re-exported, so a script names one crate rather than two.
+  //
+  // Which of the two a name comes from is our arrangement, not the author's:
+  // the split exists because one half ships with the plugin and the other is
+  // generated per project. `phantom_engine` is the name that matches what the
+  // other languages call this -- `PhantomEngine` in both C# and Python -- so it
+  // is the one a script should have to know. `phantom` still resolves, for a
+  // script that would rather say where the runtime comes from.
+  lib << "pub use phantom::prelude;\n";
+  lib << "pub use phantom::{log, object, ph};\n";
+  lib << "pub use phantom::{FromValue, PhObject, ToValue, Value};\n\n";
+
   for (const std::string &module : modules)
     lib << "pub mod " << module << ";\n";
   // Types that declared no module live at the crate root, which is also where
@@ -1791,4 +1820,38 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
            // means anything. The script manifest names it the same way.
            << "phantom = { path = \"" << runtimeCratePath << "\" }\n";
   return writeStubFile(directory / "Cargo.toml", manifest.str());
+}
+
+std::string PhScriptStubGenerator::rustAnnotation(const PhTypeInfo *type) {
+  // Written from outside the generated crate, which is where a script is.
+  g_rustRoot = "phantom_engine";
+  const std::string spelling = rustReturnType(rustType(const_cast<PhTypeInfo *>(type)));
+  g_rustRoot = "crate";
+  return spelling;
+}
+
+std::string
+PhScriptStubGenerator::rustReturnAnnotation(const PhMethodInfo &method) {
+  g_rustRoot = "phantom_engine";
+  const RustType returns = rustReturnOf(method);
+  const std::string spelling = returns.isVoid ? "()" : rustReturnType(returns);
+  g_rustRoot = "crate";
+  return spelling;
+}
+
+std::string PhScriptStubGenerator::rustDefaultFor(const std::string &annotation) {
+  // What a hook that answers has to answer with before the author fills it in.
+  if (annotation == "()")
+    return {};
+  if (annotation.starts_with("::core::option::Option<"))
+    return "::core::option::Option::None";
+  if (annotation == "bool")
+    return "false";
+  if (annotation == "f64" || annotation == "f32")
+    return "0.0";
+  if (annotation == "String")
+    return "String::new()";
+  if (annotation == "::phantom::Value")
+    return "::phantom::Value::Null";
+  return "::core::default::Default::default()";
 }

@@ -334,6 +334,48 @@ impl<T: ToValue> ToValue for Vec<T> {
     }
 }
 
+impl<T: FromValue> FromValue for std::collections::HashMap<String, T> {
+    fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Map(entries) => entries
+                .iter()
+                .map(|(key, value)| T::from_value(value).map(|v| (key.clone(), v)))
+                .collect(),
+            _ => None,
+        }
+    }
+}
+impl<T: ToValue> ToValue for std::collections::HashMap<String, T> {
+    fn to_value(&self) -> Value {
+        Value::Map(
+            self.iter()
+                .map(|(key, value)| (key.clone(), value.to_value()))
+                .collect(),
+        )
+    }
+}
+
+impl<T: FromValue> FromValue for BTreeMap<String, T> {
+    fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Map(entries) => entries
+                .iter()
+                .map(|(key, value)| T::from_value(value).map(|v| (key.clone(), v)))
+                .collect(),
+            _ => None,
+        }
+    }
+}
+impl<T: ToValue> ToValue for BTreeMap<String, T> {
+    fn to_value(&self) -> Value {
+        Value::Map(
+            self.iter()
+                .map(|(key, value)| (key.clone(), value.to_value()))
+                .collect(),
+        )
+    }
+}
+
 impl FromValue for Value {
     fn from_value(value: &Value) -> Option<Self> {
         Some(value.clone())

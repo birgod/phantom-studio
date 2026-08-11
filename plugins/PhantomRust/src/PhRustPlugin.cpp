@@ -1,10 +1,12 @@
 #include "PhRustLanguage.hpp"
 
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhPlugin.hpp>
 #include <PhScriptingServer.hpp>
 
+#include <filesystem>
 #include <memory>
 
 #ifndef PH_CARGO
@@ -33,7 +35,7 @@ public:
       PH_LOG_WARN("Rust: no scripting server to register with");
       return false;
     }
-    _language = std::make_shared<PhRustLanguage>(PH_CARGO, PH_RUST_CRATE_DIR);
+    _language = std::make_shared<PhRustLanguage>(PH_CARGO, crateDir());
     scripting->registerLanguage(_language);
     return true;
   }
@@ -50,6 +52,25 @@ public:
   }
 
 private:
+  // Where the `phantom` and `phantom-macro` crates are, for the manifest a
+  // project's scripts compile against.
+  //
+  // The source tree first, then the bundled copy. A developer build has both,
+  // and editing the runtime crate should take effect on the next script build
+  // rather than on the next time the plugin's C++ happens to relink -- which is
+  // what deciding by the copy would mean. On any other machine the source path
+  // does not exist and the bundle is the only answer.
+  static std::string crateDir() {
+    std::error_code ec;
+    const std::string source = PH_RUST_CRATE_DIR;
+    if (!source.empty() && std::filesystem::is_directory(source, ec))
+      return source;
+    const std::filesystem::path bundled =
+        PhFilePath::pluginRoot("Rust") / "crate";
+    return std::filesystem::is_directory(bundled, ec) ? bundled.string()
+                                                      : std::string();
+  }
+
   std::shared_ptr<PhRustLanguage> _language;
 };
 

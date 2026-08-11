@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <map>
 #include <filesystem>
 #include <format>
 
@@ -44,6 +45,15 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
     return PhTypeRegistry::getType<double>();
   if (name == "string")
     return PhTypeRegistry::getType<std::string>();
+  // Every list is the same type: the engine has no vector<T> to instantiate
+  // from a name it learns at runtime, so a list is an ordered run of variants
+  // and what it holds travels beside it, as the member's elementType.
+  if (name == "list")
+    return PhTypeRegistry::getType<std::vector<PhVariant>>();
+  // Keyed by text for the same reason a list is type-erased: what the keys are
+  // is a property of the script, not of the engine's container.
+  if (name == "dict")
+    return PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
   return PhTypeRegistry::getTypeByName(name);
 }
 

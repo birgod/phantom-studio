@@ -9,6 +9,31 @@
 use crate::{group_stream, quoted};
 use proc_macro::{Delimiter, TokenStream, TokenTree};
 
+// How deep in `<...>` a token sits.
+//
+// A field's type ends at the comma that ends the field -- but `HashMap<String,
+// f64>` has a comma of its own, and nothing in the token stream groups angle
+// brackets the way it groups parentheses. Rust's own parser tracks this depth
+// and so must anything that reads a type without one.
+//
+// `->` is not a closing bracket: a `-` immediately before a `>` is a return
+// arrow, and counting it would unbalance every fn-pointer type.
+fn angle_depth(tokens: &[TokenTree], at: usize, depth: i32) -> i32 {
+    match &tokens[at] {
+        TokenTree::Punct(p) if p.as_char() == '<' => depth + 1,
+        TokenTree::Punct(p) if p.as_char() == '>' => {
+            let arrow = at > 0
+                && matches!(&tokens[at - 1], TokenTree::Punct(prev) if prev.as_char() == '-');
+            if arrow {
+                depth
+            } else {
+                depth - 1
+            }
+        }
+        _ => depth,
+    }
+}
+
 pub enum Role {
     Export,
     Input,
@@ -56,6 +81,100 @@ pub struct Method {
 pub struct ParsedImpl {
     pub type_name: String,
     pub methods: Vec<Method>,
+}
+
+pub struct ParsedEnum {
+    pub name: String,
+    /// Variant name and the number it stands for. Rust assigns these the way C
+    /// does -- from zero, incrementing, and continuing after an explicit one --
+    /// so they are computed here rather than demanded of the author.
+    pub values: Vec<(String, i64)>,
+}
+
+pub fn parse_enum(item: TokenStream) -> Result<ParsedEnum, String> {
+    let tokens: Vec<TokenTree> = item.into_iter().collect();
+    let at = tokens
+        .iter()
+        .position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "enum"))
+        .ok_or_else(|| "ph::script expects an enum".to_string())?;
+
+    let name = match tokens.get(at + 1) {
+        Some(TokenTree::Ident(ident)) => ident.to_string(),
+        _ => return Err("ph::script expects a named enum".into()),
+    };
+
+    let body = tokens
+        .get(at + 2)
+        .and_then(|tree| group_stream(tree, Delimiter::Brace))
+        .ok_or_else(|| format!("enum {name} has no variants"))?;
+
+    let variants: Vec<TokenTree> = body.stream().into_iter().collect();
+    let mut values = Vec::new();
+    let mut next = 0i64;
+    let mut index = 0;
+    while index < variants.len() {
+        // Attributes and anything else before the name.
+        if matches!(&variants[index], TokenTree::Punct(p) if p.as_char() == '#') {
+            index += 2;
+            continue;
+        }
+        let TokenTree::Ident(ident) = &variants[index] else {
+            index += 1;
+            continue;
+        };
+        let variant = ident.to_string();
+        index += 1;
+
+        // A variant carrying data has no single number to stand for, and the
+        // panel has nothing to offer for it.
+        if index < variants.len()
+            && (group_stream(&variants[index], Delimiter::Parenthesis).is_some()
+                || group_stream(&variants[index], Delimiter::Brace).is_some())
+        {
+            return Err(format!(
+                "variant {variant} carries data; a script enum has to be a plain \
+                 set of choices"
+            ));
+        }
+
+        if matches!(&variants[index..].first(), Some(TokenTree::Punct(p)) if p.as_char() == '=') {
+            index += 1;
+            let mut negative = false;
+            if matches!(&variants[index..].first(), Some(TokenTree::Punct(p)) if p.as_char() == '-')
+            {
+                negative = true;
+                index += 1;
+            }
+            let literal = variants
+                .get(index)
+                .map(|t| t.to_string())
+                .unwrap_or_default();
+            next = literal.parse::<i64>().map_err(|_| {
+                format!("variant {variant} has a value this cannot read: {literal}")
+            })?;
+            if negative {
+                next = -next;
+            }
+            index += 1;
+        }
+
+        values.push((variant, next));
+        next += 1;
+
+        while index < variants.len() {
+            let comma =
+                matches!(&variants[index], TokenTree::Punct(p) if p.as_char() == ',');
+            index += 1;
+            if comma {
+                break;
+            }
+        }
+    }
+
+    if values.is_empty() {
+        return Err(format!("enum {name} declares no variants"));
+    }
+    Ok(ParsedEnum { name, values })
 }
 
 pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
@@ -187,12 +306,14 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
         // `PhMemberType` implementation for the type itself, which is also what
         // makes a type from the generated crate work without this knowing it.
         let mut type_text = String::new();
+        let mut depth = 0;
         while at < fields.len() {
             if let TokenTree::Punct(p) = &fields[at] {
-                if p.as_char() == ',' {
+                if p.as_char() == ',' && depth == 0 {
                     break;
                 }
             }
+            depth = angle_depth(&fields, at, depth);
             type_text.push_str(&fields[at].to_string());
             at += 1;
         }
@@ -374,13 +495,15 @@ fn parse_parameters(stream: TokenStream) -> Vec<Parameter> {
     // `self`, and it is not a parameter the engine sends.
     let mut chunk: Vec<String> = Vec::new();
     let mut chunks: Vec<Vec<String>> = Vec::new();
-    for token in &tokens {
+    let mut depth = 0;
+    for (at, token) in tokens.iter().enumerate() {
         if let TokenTree::Punct(p) = token {
-            if p.as_char() == ',' {
+            if p.as_char() == ',' && depth == 0 {
                 chunks.push(std::mem::take(&mut chunk));
                 continue;
             }
         }
+        depth = angle_depth(&tokens, at, depth);
         chunk.push(token.to_string());
     }
     if !chunk.is_empty() {

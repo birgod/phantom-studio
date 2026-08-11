@@ -96,4 +96,21 @@ public:
 
   // The directory writeRust() fills.
   static std::string rustApiPath(const std::string &projectRoot);
+
+  // A reflected type as a script spells it -- `double` -> `f64`, `Node3d` ->
+  // `Option<phantom_engine::scene3d::PhNode3d>`.
+  //
+  // Public for the same reason the Python one is: the new-script template
+  // writes the signatures of the hooks it starts with, and those have to be the
+  // signatures the generated trait declares. A second table of the same mapping
+  // is a second thing to keep in step.
+  static std::string rustAnnotation(const PhTypeInfo *type);
+
+  // What a method answers with. Its own function because `void` has no
+  // PhTypeInfo to pass.
+  static std::string rustReturnAnnotation(const PhMethodInfo &method);
+
+  // A body for a hook that answers, before the author has written one. Empty
+  // for a hook that returns nothing.
+  static std::string rustDefaultFor(const std::string &annotation);
 };
