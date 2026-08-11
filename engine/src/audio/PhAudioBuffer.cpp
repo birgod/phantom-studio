@@ -16,5 +16,5 @@ double PhAudioBuffer::duration() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioBuffer>("AudioBuffer").module("Media");
+  PhType<PhAudioBuffer>("AudioBuffer").module("Audio");
 }

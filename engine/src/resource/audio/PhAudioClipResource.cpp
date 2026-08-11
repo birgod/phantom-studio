@@ -4,7 +4,7 @@
 #include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 #include <vector>
 
 struct PhAudioClipResource::Impl {
@@ -49,8 +49,8 @@ void PhAudioClipResource::onLoad() {
   // Decode at the mixer's format so the voice can be pulled without
   // resampling. With no server -- a headless tool just reading a file -- the
   // defaults stand in.
-  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
-  const PhSoundFormat format = server ? server->format() : PhSoundFormat{};
+  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
   PhMediaDecoder decoder;
   if (!decoder.open(_impl->sourcePath, /*video*/ false, /*audio*/ true,

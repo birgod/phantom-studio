@@ -4,27 +4,27 @@
 // decides how many frames each side gets and can therefore make them disagree
 // on purpose, which is the whole thing the bridge exists to survive.
 
-#include <PhNullSoundBackend.hpp>
-#include <PhSoundInputBridge.hpp>
-#include <PhSoundServer.hpp>
+#include <PhNullAudioBackend.hpp>
+#include <PhAudioInputBridge.hpp>
+#include <PhAudioServer.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
 namespace {
 
 struct Harness {
-  PhSoundServer server;
-  PhSoundInputBridge bridge;
-  PhNullSoundDevice *output = nullptr;
-  PhNullSoundDevice *input = nullptr;
+  PhAudioServer server;
+  PhAudioInputBridge bridge;
+  PhNullAudioDevice *output = nullptr;
+  PhNullAudioDevice *input = nullptr;
 
   Harness() {
     server.initialize();
-    server.registerBackend(std::make_shared<PhNullSoundBackend>());
-    server.setDefaultBackend(PhNullSoundBackend::kName);
-    output = static_cast<PhNullSoundDevice *>(server.getOutputDevice());
+    server.registerBackend(std::make_shared<PhNullAudioBackend>());
+    server.setDefaultBackend(PhNullAudioBackend::kName);
+    output = static_cast<PhNullAudioDevice *>(server.getOutputDevice());
     bridge.open(server);
-    input = static_cast<PhNullSoundDevice *>(bridge.getInputDevice());
+    input = static_cast<PhNullAudioDevice *>(bridge.getInputDevice());
   }
 
   ~Harness() {
@@ -44,7 +44,7 @@ struct Harness {
 
 } // namespace
 
-TEST(PhSoundInputBridgeTest, CapturedAudioReachesTheOutputMix) {
+TEST(PhAudioInputBridgeTest, CapturedAudioReachesTheOutputMix) {
   Harness h;
   ASSERT_NE(h.output, nullptr);
   ASSERT_NE(h.input, nullptr);
@@ -68,7 +68,7 @@ TEST(PhSoundInputBridgeTest, CapturedAudioReachesTheOutputMix) {
       << "what went into the capture device comes out of the mix";
 }
 
-TEST(PhSoundInputBridgeTest, LatencySettlesOnTheTarget) {
+TEST(PhAudioInputBridgeTest, LatencySettlesOnTheTarget) {
   Harness h;
   h.bridge.setTargetLatency(0.02);
 
@@ -84,7 +84,7 @@ TEST(PhSoundInputBridgeTest, LatencySettlesOnTheTarget) {
   EXPECT_EQ(h.bridge.overrunFrames(), 0u);
 }
 
-TEST(PhSoundInputBridgeTest, DriftIsCorrectedRatherThanAllowedToBurst) {
+TEST(PhAudioInputBridgeTest, DriftIsCorrectedRatherThanAllowedToBurst) {
   Harness h;
   h.bridge.setTargetLatency(0.02);
 
@@ -111,7 +111,7 @@ TEST(PhSoundInputBridgeTest, DriftIsCorrectedRatherThanAllowedToBurst) {
   EXPECT_LT(slow.bridge.readRatio(), 1.0) << "reading slower to hold on";
 }
 
-TEST(PhSoundInputBridgeTest, UnderrunProducesSilenceNotStaleAudio) {
+TEST(PhAudioInputBridgeTest, UnderrunProducesSilenceNotStaleAudio) {
   Harness h;
   h.capture(128, 1.0f);
 
@@ -124,7 +124,7 @@ TEST(PhSoundInputBridgeTest, UnderrunProducesSilenceNotStaleAudio) {
       << "an empty ring is silence, not the last frame repeated";
 }
 
-TEST(PhSoundInputBridgeTest, ClosingUnregistersFromTheMix) {
+TEST(PhAudioInputBridgeTest, ClosingUnregistersFromTheMix) {
   Harness h;
   h.capture(2048, 0.5f); // past the prefill target
   h.play(64);

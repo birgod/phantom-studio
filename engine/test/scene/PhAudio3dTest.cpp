@@ -10,9 +10,9 @@
 #include <PhAudioSourceComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhNode3d.hpp>
-#include <PhNullSoundBackend.hpp>
+#include <PhNullAudioBackend.hpp>
 #include <PhScene3d.hpp>
-#include <PhSoundServer.hpp>
+#include <PhAudioServer.hpp>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
@@ -41,11 +41,11 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
-    server->registerBackend(std::make_shared<PhNullSoundBackend>());
-    server->setDefaultBackend(PhNullSoundBackend::kName);
-    device = static_cast<PhNullSoundDevice *>(server->getOutputDevice());
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setDefaultBackend(PhNullAudioBackend::kName);
+    device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
     ASSERT_NE(device, nullptr);
   }
 
@@ -58,8 +58,8 @@ protected:
     return {buffer[last], buffer[last + 1]};
   }
 
-  PhSoundServer *server = nullptr;
-  PhNullSoundDevice *device = nullptr;
+  PhAudioServer *server = nullptr;
+  PhNullAudioDevice *device = nullptr;
 };
 
 TEST_F(PhAudio3dTest, ASourceIsHeardFromWhereItIs) {

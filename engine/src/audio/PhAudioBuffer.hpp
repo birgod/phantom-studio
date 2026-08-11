@@ -11,7 +11,7 @@
 //
 // Blocks flow at graph-tick rate, decoupled from the realtime audio device by a
 // ring-buffer tap; they are for analysis / ML / light processing / recording,
-// NOT sample-accurate realtime output (that stays in PhSoundServer).
+// NOT sample-accurate realtime output (that stays in PhAudioServer).
 class PH_API PhAudioBuffer {
 private:
   std::vector<float> _samples; // interleaved, size == frames * channels

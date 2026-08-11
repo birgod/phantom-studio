@@ -1,4 +1,4 @@
-#include "PhSpatialSoundSource.hpp"
+#include "PhSpatialAudioSource.hpp"
 #include "PhAudioParameters.hpp"
 #include <algorithm>
 #include <vector>
@@ -11,8 +11,8 @@ constexpr double kScratchSeconds = 1.0;
 
 } // namespace
 
-struct PhSpatialSoundSource::Impl {
-  PhSoundSource *inner = nullptr;
+struct PhSpatialAudioSource::Impl {
+  PhAudioSource *inner = nullptr;
   int sampleRate = 48000;
   int channels = 2;
 
@@ -56,7 +56,7 @@ struct PhSpatialSoundSource::Impl {
   }
 };
 
-PhSpatialSoundSource::PhSpatialSoundSource(PhSoundSource *inner, int sampleRate,
+PhSpatialAudioSource::PhSpatialAudioSource(PhAudioSource *inner, int sampleRate,
                                            int channels)
     : _impl(std::make_unique<Impl>()) {
   _impl->inner = inner;
@@ -71,9 +71,9 @@ PhSpatialSoundSource::PhSpatialSoundSource(PhSoundSource *inner, int sampleRate,
   setPosition(0.0f, 0.0f, 1.0f, 1.0f);
 }
 
-PhSpatialSoundSource::~PhSpatialSoundSource() = default;
+PhSpatialAudioSource::~PhSpatialAudioSource() = default;
 
-void PhSpatialSoundSource::setPosition(float azimuth, float elevation,
+void PhSpatialAudioSource::setPosition(float azimuth, float elevation,
                                        float distance, float gain) {
   float values[PhSpatialParamCount];
   values[PhSpatialParamAzimuth] = azimuth;
@@ -83,16 +83,16 @@ void PhSpatialSoundSource::setPosition(float azimuth, float elevation,
   _impl->parameters.publish(values, PhSpatialParamCount);
 }
 
-void PhSpatialSoundSource::setLayout(const PhAudioSpeakerLayout &layout) {
+void PhSpatialAudioSource::setLayout(const PhAudioSpeakerLayout &layout) {
   _impl->layout = layout;
   _impl->rebuild();
 }
 
-bool PhSpatialSoundSource::isFinished() const {
+bool PhSpatialAudioSource::isFinished() const {
   return _impl->inner && _impl->inner->isFinished();
 }
 
-int PhSpatialSoundSource::read(float *out, int frames, int channels) {
+int PhSpatialAudioSource::read(float *out, int frames, int channels) {
   if (!out || !_impl->inner || frames <= 0)
     return 0;
   frames = std::min(frames, _impl->blockFrames);

@@ -2,7 +2,7 @@
 
 // Which way audio flows through a device. A device opened for one direction
 // leaves the other pointer null in its callback.
-enum class PhSoundDirection {
+enum class PhAudioDirection {
   Playback,
   Capture,
 };
@@ -12,7 +12,7 @@ enum class PhSoundDirection {
 // Interleaved 32-bit float is the only sample type the engine carries: format
 // conversion belongs to the backend, at the device edge, so nothing upstream
 // ever branches on a sample type.
-struct PhSoundFormat {
+struct PhAudioFormat {
   int sampleRate = 48000;
   int channels = 2;
 
@@ -22,5 +22,5 @@ struct PhSoundFormat {
   // guarantee. Fixed-size processing is imposed upstream by the DSP side.
   int blockSize = 0;
 
-  bool operator==(const PhSoundFormat &) const = default;
+  bool operator==(const PhAudioFormat &) const = default;
 };

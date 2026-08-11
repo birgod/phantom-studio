@@ -6,8 +6,8 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
-#include "PhSoundServer.hpp"
-#include "PhSpatialSoundSource.hpp"
+#include "PhAudioServer.hpp"
+#include "PhSpatialAudioSource.hpp"
 #include <cmath>
 
 namespace {
@@ -33,8 +33,8 @@ PhAudioListenerComponent3d *findListener(PhNode3d *node) {
 struct PhAudioSourceComponent3d::Impl {
   PhAudioPlayer player;
   bool playOnStart = true;
-  std::unique_ptr<PhSpatialSoundSource> placed;
-  PhSoundServer *server = nullptr;
+  std::unique_ptr<PhSpatialAudioSource> placed;
+  PhAudioServer *server = nullptr;
 };
 
 PhAudioSourceComponent3d::PhAudioSourceComponent3d()
@@ -115,11 +115,11 @@ PhTransport *PhAudioSourceComponent3d::transport() { return &_impl->player; }
 void PhAudioSourceComponent3d::onLoad() {
   _impl->player.open();
 
-  _impl->server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!_impl->server || !_impl->player.voice())
     return;
 
-  _impl->placed = std::make_unique<PhSpatialSoundSource>(
+  _impl->placed = std::make_unique<PhSpatialAudioSource>(
       _impl->player.voice(), _impl->server->format().sampleRate,
       _impl->server->format().channels);
   _impl->server->addSource(_impl->placed.get());

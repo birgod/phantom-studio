@@ -3,20 +3,20 @@
 #include "PhApi.hpp"
 
 /**
- * @brief Pull-based audio source mixed by PhSoundServer
+ * @brief Pull-based audio source mixed by PhAudioServer
  *
  * The audio device callback pulls interleaved float frames from every
  * registered source and mixes them. The device decides the sample rate and
- * channel count (PhSoundServer::format()), so a source is told the channel
+ * channel count (PhAudioServer::format()), so a source is told the channel
  * count on every read and answers in it -- nothing may assume stereo.
  *
  * Sample rate is the one thing a source cannot adapt to on its own: it decodes
  * or resamples at the server's rate when it opens. Resampling a live stream is
  * the DSP layer's job, not every source's.
  */
-class PH_API PhSoundSource {
+class PH_API PhAudioSource {
 public:
-  virtual ~PhSoundSource() = default;
+  virtual ~PhAudioSource() = default;
 
   // Write up to `frames` interleaved float frames (channels per frame) into
   // `out`. Return the number of valid frames produced; the server treats the

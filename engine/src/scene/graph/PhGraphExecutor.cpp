@@ -9,7 +9,7 @@
 #include "PhGroupNode.hpp"
 #include "PhLog.hpp"
 #include "PhSignalChainBuilder.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhVariant.hpp"
 #include <deque>
 #include <string>
@@ -376,7 +376,7 @@ void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
 // set: a missed flag leaves the audio thread running the previous patch, and
 // nothing about the sound says which edit failed to arrive.
 void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!server)
     return;
 

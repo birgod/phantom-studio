@@ -395,3 +395,39 @@ TEST(PhSourceLayoutTest, RenderingLayersOnlyLookDownwards) {
          "scene, so its types cannot live in one):\n  "
       << joined(resourceIntoScene);
 }
+
+// Audio sits in three tiers, and as with rendering the only thing separating
+// them is what each is allowed to know:
+//
+//   audio/dsp/     processors. Know numbers, and nothing about a device.
+//   audio/device/  the sound card, the mixer, the settings. Runs the dsp.
+//   audio/         the material -- a clip, a block of samples, a playhead.
+//
+// The rule worth testing is the one that is invisible while writing: every
+// folder of src/ is on the include path, so a line that crosses a tier looks
+// exactly like one that does not.
+//
+// This boundary is the reason `sound/` and `audio/` were once separate
+// folders. Two prefixes for one subject is a distinction nobody remembers,
+// and it was already crossed twice in a single step -- a spatialised source
+// and a resampling input bridge both sat on the device side while doing
+// nothing but signal work. What holds the line is this test, not the spelling.
+TEST(PhSourceLayoutTest, AudioLayersOnlyLookDownwards) {
+  for (const std::string &upper : {"audio/device", "scene", "resource"}) {
+    const auto fromDsp = crossings("audio/dsp", upper);
+    EXPECT_TRUE(fromDsp.empty())
+        << "audio/dsp includes " << upper
+        << " headers (a processor is handed buffers and numbers; anything it "
+           "has to ask for belongs to whoever calls it):\n  "
+        << joined(fromDsp);
+  }
+
+  // The device layer runs a chain, so it may look down at dsp. It must not
+  // look sideways at the material: a mixer pulls sources, and what a source
+  // is made of is not its business.
+  const auto deviceIntoScene = crossings("audio/device", "scene");
+  EXPECT_TRUE(deviceIntoScene.empty())
+      << "audio/device includes scene headers (the audio thread must never be "
+         "able to reach a node):\n  "
+      << joined(deviceIntoScene);
+}

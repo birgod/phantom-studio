@@ -1,15 +1,15 @@
 // The device layer, exercised without a sound card.
 //
-// PhNullSoundBackend is what makes this possible: nothing pulls it, so the test
+// PhNullAudioBackend is what makes this possible: nothing pulls it, so the test
 // decides when a callback happens and can read back exactly what the mixer
 // wrote. Every assertion here would otherwise need hardware and a wait.
 
 #include <PhAudioChain.hpp>
 #include <PhAudioProcessor.hpp>
-#include <PhNullSoundBackend.hpp>
-#include <PhSdlSoundBackend.hpp>
-#include <PhSoundServer.hpp>
-#include <PhSoundSource.hpp>
+#include <PhNullAudioBackend.hpp>
+#include <PhSdlAudioBackend.hpp>
+#include <PhAudioServer.hpp>
+#include <PhAudioSource.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -18,7 +18,7 @@
 namespace {
 
 // Emits a constant value on every channel for `frames` frames, then finishes.
-class ConstantSource : public PhSoundSource {
+class ConstantSource : public PhAudioSource {
 private:
   float _value;
   int _remaining;
@@ -38,16 +38,16 @@ public:
 };
 
 // A server whose output runs on a null device the caller drives by hand.
-PhNullSoundDevice *switchToNullOutput(PhSoundServer &server) {
-  server.registerBackend(std::make_shared<PhNullSoundBackend>());
-  server.setDefaultBackend(PhNullSoundBackend::kName);
-  return static_cast<PhNullSoundDevice *>(server.getOutputDevice());
+PhNullAudioDevice *switchToNullOutput(PhAudioServer &server) {
+  server.registerBackend(std::make_shared<PhNullAudioBackend>());
+  server.setDefaultBackend(PhNullAudioBackend::kName);
+  return static_cast<PhNullAudioDevice *>(server.getOutputDevice());
 }
 
 } // namespace
 
-TEST(PhSoundBackendTest, NullDevicePumpsTheCallbackByHand) {
-  struct Counter : public PhSoundCallback {
+TEST(PhAudioBackendTest, NullDevicePumpsTheCallbackByHand) {
+  struct Counter : public PhAudioCallback {
     int calls = 0;
     int frames = 0;
     void processAudio(const float *, float *output, int f) override {
@@ -58,8 +58,8 @@ TEST(PhSoundBackendTest, NullDevicePumpsTheCallbackByHand) {
     }
   } counter;
 
-  PhNullSoundBackend backend;
-  PhSoundDeviceDesc desc;
+  PhNullAudioBackend backend;
+  PhAudioDeviceDesc desc;
   desc.callback = &counter;
   auto device = backend.openDevice(desc);
 
@@ -67,7 +67,7 @@ TEST(PhSoundBackendTest, NullDevicePumpsTheCallbackByHand) {
   EXPECT_TRUE(device->isOpen());
   EXPECT_EQ(device->format().channels, 2);
 
-  auto *nullDevice = static_cast<PhNullSoundDevice *>(device.get());
+  auto *nullDevice = static_cast<PhNullAudioDevice *>(device.get());
   EXPECT_EQ(counter.calls, 0) << "a null device must not run on its own";
 
   nullDevice->pump(64);
@@ -80,8 +80,8 @@ TEST(PhSoundBackendTest, NullDevicePumpsTheCallbackByHand) {
   EXPECT_EQ(counter.calls, 1) << "an empty pump is not a callback";
 }
 
-TEST(PhSoundBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
-  struct Recorder : public PhSoundCallback {
+TEST(PhAudioBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
+  struct Recorder : public PhAudioCallback {
     std::vector<float> got;
     void processAudio(const float *input, float *output, int frames) override {
       EXPECT_EQ(output, nullptr) << "a capture device has no output";
@@ -90,14 +90,14 @@ TEST(PhSoundBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
     }
   } recorder;
 
-  PhNullSoundBackend backend;
-  PhSoundDeviceDesc desc;
-  desc.direction = PhSoundDirection::Capture;
+  PhNullAudioBackend backend;
+  PhAudioDeviceDesc desc;
+  desc.direction = PhAudioDirection::Capture;
   desc.callback = &recorder;
   auto device = backend.openDevice(desc);
   ASSERT_NE(device, nullptr);
 
-  auto *nullDevice = static_cast<PhNullSoundDevice *>(device.get());
+  auto *nullDevice = static_cast<PhNullAudioDevice *>(device.get());
   nullDevice->buffer().assign(8 * 2, 0.25f);
   nullDevice->pump(8);
 
@@ -105,33 +105,33 @@ TEST(PhSoundBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
   EXPECT_FLOAT_EQ(recorder.got[0], 0.25f);
 }
 
-TEST(PhSoundBackendTest, OpeningWithoutACallbackFails) {
-  PhNullSoundBackend nullBackend;
-  PhSdlSoundBackend sdlBackend;
-  PhSoundDeviceDesc desc; // no callback
+TEST(PhAudioBackendTest, OpeningWithoutACallbackFails) {
+  PhNullAudioBackend nullBackend;
+  PhSdlAudioBackend sdlBackend;
+  PhAudioDeviceDesc desc; // no callback
 
   EXPECT_EQ(nullBackend.openDevice(desc), nullptr);
   EXPECT_EQ(sdlBackend.openDevice(desc), nullptr)
       << "a device with nothing to call is never worth opening";
 }
 
-TEST(PhSoundBackendTest, ServerRegistersBackendsAndKeepsTheFirstAsDefault) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, ServerRegistersBackendsAndKeepsTheFirstAsDefault) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
 
   // initialize() registers the builtin SDL backend, which becomes the default.
-  EXPECT_TRUE(server.hasBackend(PhSdlSoundBackend::kName));
+  EXPECT_TRUE(server.hasBackend(PhSdlAudioBackend::kName));
   ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlSoundBackend::kName);
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName);
 
-  server.registerBackend(std::make_shared<PhNullSoundBackend>());
+  server.registerBackend(std::make_shared<PhNullAudioBackend>());
   EXPECT_EQ(server.getBackendNames().size(), 2u);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlSoundBackend::kName)
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName)
       << "registering must not change which backend is in use";
 
-  server.setDefaultBackend(PhNullSoundBackend::kName);
+  server.setDefaultBackend(PhNullAudioBackend::kName);
   ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhNullSoundBackend::kName);
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhNullAudioBackend::kName);
 
   // Switching reopens the output, so a headless run that had no device has one.
   EXPECT_TRUE(server.isDeviceOpen());
@@ -140,16 +140,16 @@ TEST(PhSoundBackendTest, ServerRegistersBackendsAndKeepsTheFirstAsDefault) {
   server.finalize();
 }
 
-TEST(PhSoundBackendTest, UnregisteringTheDefaultFallsBackAndReopens) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, UnregisteringTheDefaultFallsBackAndReopens) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
   ASSERT_NE(switchToNullOutput(server), nullptr);
   ASSERT_TRUE(server.isDeviceOpen());
 
-  server.unregisterBackend(PhNullSoundBackend::kName);
-  EXPECT_FALSE(server.hasBackend(PhNullSoundBackend::kName));
+  server.unregisterBackend(PhNullAudioBackend::kName);
+  EXPECT_FALSE(server.hasBackend(PhNullAudioBackend::kName));
   ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlSoundBackend::kName)
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName)
       << "removing the backend in use must fall back, not leave none";
 
   server.finalize();
@@ -157,25 +157,25 @@ TEST(PhSoundBackendTest, UnregisteringTheDefaultFallsBackAndReopens) {
   EXPECT_FALSE(server.isDeviceOpen());
 }
 
-TEST(PhSoundBackendTest, DeviceOpenIsFalseWithNoBackend) {
-  PhSoundServer server; // never initialized
+TEST(PhAudioBackendTest, DeviceOpenIsFalseWithNoBackend) {
+  PhAudioServer server; // never initialized
   EXPECT_FALSE(server.isDeviceOpen());
   EXPECT_EQ(server.getDefaultBackend(), nullptr);
   EXPECT_TRUE(server.getBackendNames().empty());
 
-  PhSoundDeviceDesc desc;
+  PhAudioDeviceDesc desc;
   EXPECT_EQ(server.openDevice(desc), nullptr);
 
   // The format is still readable, so upstream code that asks what to produce
   // gets an answer without a device.
-  EXPECT_EQ(server.sampleRate(), PhSoundFormat{}.sampleRate);
-  EXPECT_EQ(server.channels(), PhSoundFormat{}.channels);
+  EXPECT_EQ(server.sampleRate(), PhAudioFormat{}.sampleRate);
+  EXPECT_EQ(server.channels(), PhAudioFormat{}.channels);
 }
 
-TEST(PhSoundBackendTest, MixerSumsSourcesAndDropsFinishedOnes) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, MixerSumsSourcesAndDropsFinishedOnes) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   ConstantSource quiet(0.25f, 1 << 20);
@@ -200,10 +200,10 @@ TEST(PhSoundBackendTest, MixerSumsSourcesAndDropsFinishedOnes) {
   server.finalize();
 }
 
-TEST(PhSoundBackendTest, MixIsClampedAndGainApplies) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, MixIsClampedAndGainApplies) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   ConstantSource loud(0.8f, 1 << 20);
@@ -223,10 +223,10 @@ TEST(PhSoundBackendTest, MixIsClampedAndGainApplies) {
   server.finalize();
 }
 
-TEST(PhSoundBackendTest, OneShotVoicesAreDroppedWhenFinished) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, OneShotVoicesAreDroppedWhenFinished) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   auto voice = std::make_shared<ConstantSource>(0.5f, 8);
@@ -256,7 +256,7 @@ TEST(PhSoundBackendTest, OneShotVoicesAreDroppedWhenFinished) {
 // The fixed stereo constants are gone; what replaced them has to actually work
 // at other channel counts, or "the format is data now" is only true on paper.
 
-TEST(PhSoundBackendTest, ChannelMapSpreadsMonoAndFoldsDown) {
+TEST(PhAudioBackendTest, ChannelMapSpreadsMonoAndFoldsDown) {
   const float mono[2] = {0.5f, 0.25f};
   float quad[8] = {};
   phMapAudioChannels(mono, 1, quad, 4, 2);
@@ -277,9 +277,9 @@ TEST(PhSoundBackendTest, ChannelMapSpreadsMonoAndFoldsDown) {
   EXPECT_FLOAT_EQ(wide[3], 0.0f);
 }
 
-TEST(PhSoundBackendTest, MixerRunsAtWhateverTheDeviceAsksFor) {
+TEST(PhAudioBackendTest, MixerRunsAtWhateverTheDeviceAsksFor) {
   // A source that reports the channel count it was pulled at.
-  struct Probe : public PhSoundSource {
+  struct Probe : public PhAudioSource {
     int lastChannels = 0;
     int read(float *out, int frames, int channels) override {
       lastChannels = channels;
@@ -289,10 +289,10 @@ TEST(PhSoundBackendTest, MixerRunsAtWhateverTheDeviceAsksFor) {
     }
   } probe;
 
-  PhSoundServer server;
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
   server.setFormat({48000, 6, 0});
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   EXPECT_EQ(server.channels(), 6);
@@ -342,10 +342,10 @@ std::unique_ptr<PhAudioChain> gainChain(float gain, int channels) {
 
 } // namespace
 
-TEST(PhSoundBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   ConstantSource tone(0.25f, 1 << 20);
@@ -375,10 +375,10 @@ TEST(PhSoundBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
   server.finalize();
 }
 
-TEST(PhSoundBackendTest, ClampingHappensAfterTheChainNotBefore) {
-  PhSoundServer server;
+TEST(PhAudioBackendTest, ClampingHappensAfterTheChainNotBefore) {
+  PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  PhNullSoundDevice *device = switchToNullOutput(server);
+  PhNullAudioDevice *device = switchToNullOutput(server);
   ASSERT_NE(device, nullptr);
 
   // A master effect wants the headroom the mix has. Halving a signal that was

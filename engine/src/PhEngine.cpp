@@ -24,7 +24,7 @@
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
 #include "PhSettingsServer.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhSubsystem.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -173,7 +173,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhSerialServer>());
   registerSubsystem(std::make_unique<PhPeripheralServer>());
   registerSubsystem(std::make_unique<PhGpuServer>());
-  registerSubsystem(std::make_unique<PhSoundServer>());
+  registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhDropServer>());

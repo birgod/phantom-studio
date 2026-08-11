@@ -3,13 +3,13 @@
 #include "PhEngine.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 #include <mutex>
 #include <vector>
 
-struct PhMicrophoneResource::Impl : public PhSoundCallback {
-  std::unique_ptr<PhSoundDevice> device;
-  PhSoundFormat format;
+struct PhMicrophoneResource::Impl : public PhAudioCallback {
+  std::unique_ptr<PhAudioDevice> device;
+  PhAudioFormat format;
 
   std::mutex tapMutex;
   std::vector<float> tap; // interleaved, drained by the graph thread
@@ -40,12 +40,12 @@ void PhMicrophoneResource::onEnable() {
   if (_impl->device)
     return;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!server)
     return;
 
-  PhSoundDeviceDesc desc;
-  desc.direction = PhSoundDirection::Capture;
+  PhAudioDeviceDesc desc;
+  desc.direction = PhAudioDirection::Capture;
   desc.format = server->format();
   desc.callback = _impl.get();
 

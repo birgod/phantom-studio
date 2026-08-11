@@ -1,6 +1,6 @@
-#include "PhSoundInputBridge.hpp"
+#include "PhAudioInputBridge.hpp"
 #include "PhLog.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vector>
@@ -64,10 +64,10 @@ public:
 
 } // namespace
 
-struct PhSoundInputBridge::Impl {
-  PhSoundServer *server = nullptr;
-  std::unique_ptr<PhSoundDevice> device;
-  PhSoundFormat format;
+struct PhAudioInputBridge::Impl {
+  PhAudioServer *server = nullptr;
+  std::unique_ptr<PhAudioDevice> device;
+  PhAudioFormat format;
 
   SpscRing ring;
   std::atomic<uint64_t> overrun{0};
@@ -85,11 +85,11 @@ struct PhSoundInputBridge::Impl {
   }
 };
 
-PhSoundInputBridge::PhSoundInputBridge() : _impl(std::make_unique<Impl>()) {}
+PhAudioInputBridge::PhAudioInputBridge() : _impl(std::make_unique<Impl>()) {}
 
-PhSoundInputBridge::~PhSoundInputBridge() { close(); }
+PhAudioInputBridge::~PhAudioInputBridge() { close(); }
 
-bool PhSoundInputBridge::open(PhSoundServer &server,
+bool PhAudioInputBridge::open(PhAudioServer &server,
                               const std::string &deviceId) {
   if (_impl->device)
     return true;
@@ -104,15 +104,15 @@ bool PhSoundInputBridge::open(PhSoundServer &server,
   _impl->ratio.store(1.0);
   _impl->overrun.store(0);
 
-  PhSoundDeviceDesc desc;
-  desc.direction = PhSoundDirection::Capture;
+  PhAudioDeviceDesc desc;
+  desc.direction = PhAudioDirection::Capture;
   desc.format = _impl->format;
   desc.deviceId = deviceId;
   desc.callback = this;
 
   _impl->device = server.openDevice(desc);
   if (!_impl->device) {
-    PH_LOG_WARN("PhSoundInputBridge: no recording device");
+    PH_LOG_WARN("PhAudioInputBridge: no recording device");
     return false;
   }
   _impl->format = _impl->device->format();
@@ -122,7 +122,7 @@ bool PhSoundInputBridge::open(PhSoundServer &server,
   return true;
 }
 
-void PhSoundInputBridge::close() {
+void PhAudioInputBridge::close() {
   // Unregister before dropping the device: the output thread must stop reading
   // the ring before the capture thread stops filling it.
   if (_impl->server)
@@ -131,13 +131,13 @@ void PhSoundInputBridge::close() {
   _impl->device.reset();
 }
 
-bool PhSoundInputBridge::isOpen() const { return _impl->device != nullptr; }
+bool PhAudioInputBridge::isOpen() const { return _impl->device != nullptr; }
 
-PhSoundDevice *PhSoundInputBridge::getInputDevice() const {
+PhAudioDevice *PhAudioInputBridge::getInputDevice() const {
   return _impl->device.get();
 }
 
-double PhSoundInputBridge::latency() const {
+double PhAudioInputBridge::latency() const {
   const int rate = _impl->format.sampleRate;
   const int channels = _impl->format.channels;
   if (rate <= 0 || channels <= 0)
@@ -145,21 +145,21 @@ double PhSoundInputBridge::latency() const {
   return static_cast<double>(_impl->ring.fill()) / channels / rate;
 }
 
-void PhSoundInputBridge::setTargetLatency(double seconds) {
+void PhAudioInputBridge::setTargetLatency(double seconds) {
   _impl->targetLatency = std::max(0.001, seconds);
 }
 
-double PhSoundInputBridge::targetLatency() const {
+double PhAudioInputBridge::targetLatency() const {
   return _impl->targetLatency;
 }
 
-double PhSoundInputBridge::readRatio() const { return _impl->ratio.load(); }
+double PhAudioInputBridge::readRatio() const { return _impl->ratio.load(); }
 
-uint64_t PhSoundInputBridge::overrunFrames() const {
+uint64_t PhAudioInputBridge::overrunFrames() const {
   return _impl->overrun.load();
 }
 
-void PhSoundInputBridge::processAudio(const float *input, float * /*output*/,
+void PhAudioInputBridge::processAudio(const float *input, float * /*output*/,
                                       int frames) {
   if (!input || frames <= 0)
     return;
@@ -169,7 +169,7 @@ void PhSoundInputBridge::processAudio(const float *input, float * /*output*/,
     _impl->overrun.fetch_add((samples - stored) / _impl->format.channels);
 }
 
-int PhSoundInputBridge::read(float *out, int frames, int channels) {
+int PhAudioInputBridge::read(float *out, int frames, int channels) {
   const int inChannels = _impl->format.channels;
   if (!out || frames <= 0 || inChannels <= 0)
     return 0;

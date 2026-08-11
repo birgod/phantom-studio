@@ -9,7 +9,7 @@ class PhAudioBuffer;
 /**
  * @brief Live microphone / audio input device
  *
- * The input counterpart of PhSoundServer's output device: opens a recording
+ * The input counterpart of PhAudioServer's output device: opens a recording
  * device on the same backend, at the same format, and captures interleaved
  * float PCM into a ring tap. The device runs only while the resource is enabled
  * (reference-counted by consumers, like PhWebCamResource), so it is idle until

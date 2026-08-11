@@ -12,10 +12,10 @@
 // has to obey it, since that is the machine actually making sound.
 //
 // Every field is a request. The device may settle on something else, so what
-// is running is PhSoundServer::format() -- never these values.
-class PH_API PhSoundSettings : public PhSettings {
+// is running is PhAudioServer::format() -- never these values.
+class PH_API PhAudioSettings : public PhSettings {
 public:
-  // Backend name (PhSdlSoundBackend::kName, or a plugin's). Empty keeps
+  // Backend name (PhSdlAudioBackend::kName, or a plugin's). Empty keeps
   // whatever is registered as the default.
   std::string backend;
 

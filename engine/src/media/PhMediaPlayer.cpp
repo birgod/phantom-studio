@@ -6,8 +6,8 @@
 #include "PhMediaSourceResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSoundServer.hpp"
-#include "PhSoundSource.hpp"
+#include "PhAudioServer.hpp"
+#include "PhAudioSource.hpp"
 #include "PhTransport.hpp"
 #include <algorithm>
 #include <atomic>
@@ -27,7 +27,7 @@ using Clock = std::chrono::steady_clock;
 
 // Ring buffer bridging the decode thread (producer) and the audio device
 // callback (consumer). Tracks consumed frames as the audio playback clock.
-class PhMediaSoundSource : public PhSoundSource {
+class PhMediaSoundSource : public PhAudioSource {
 public:
   PhMediaSoundSource(int capacitySamples, int channels, int sampleRate)
       : _ring(static_cast<size_t>(capacitySamples)),
@@ -397,12 +397,12 @@ void PhMediaPlayer::openMedia() {
   if (_impl->decoder.isOpen() || path.empty())
     return;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   const bool wantAudio = server && server->isDeviceOpen();
 
   _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
   // The device decides the mixing format; the decoder resamples to it.
-  const PhSoundFormat format = server ? server->format() : PhSoundFormat{};
+  const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
   if (!_impl->decoder.open(path, /*video*/ true, wantAudio, format.sampleRate,
                            format.channels))
     return;
@@ -430,7 +430,7 @@ void PhMediaPlayer::closeMedia() {
     _impl->thread.join();
 
   if (_impl->soundSource) {
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>())
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
       server->removeSource(_impl->soundSource.get());
     _impl->soundSource.reset();
   }

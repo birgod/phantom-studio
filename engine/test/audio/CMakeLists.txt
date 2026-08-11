@@ -36,3 +36,21 @@ set_target_properties(PhSignalExpressionTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhSignalExpressionTest)
+
+add_executable(PhAudioBackendTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioBackendTest.cpp)
+target_link_libraries(PhAudioBackendTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhAudioBackendTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhAudioBackendTest)
+
+add_executable(PhAudioInputBridgeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioInputBridgeTest.cpp)
+target_link_libraries(PhAudioInputBridgeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhAudioInputBridgeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhAudioInputBridgeTest)

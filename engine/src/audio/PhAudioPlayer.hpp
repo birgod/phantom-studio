@@ -6,14 +6,14 @@
 #include <memory>
 
 class PhAudioClipResource;
-class PhSoundSource;
+class PhAudioSource;
 
 /**
  * @brief Audio clip playback core
  *
  * The runtime playhead of an audio clip: references a PhAudioClipResource (the
  * shared PCM data asset) and keeps a persistent voice registered with
- * PhSoundServer so it can be played, paused, sought, looped and muted. The
+ * PhAudioServer so it can be played, paused, sought, looped and muted. The
  * device thread reads the voice under atomics; transport calls come from the
  * owning thread. Not a resource — owned by whatever plays it (an audio player
  * component, an editor preview) so each owner plays the clip independently.
@@ -51,7 +51,7 @@ public:
   // growing their own.
   void setAutoRegister(bool autoRegister);
   bool autoRegister() const;
-  PhSoundSource *voice() const;
+  PhAudioSource *voice() const;
 
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;

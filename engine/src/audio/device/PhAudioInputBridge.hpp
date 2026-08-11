@@ -1,13 +1,13 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhSoundBackend.hpp"
-#include "PhSoundSource.hpp"
+#include "PhAudioBackend.hpp"
+#include "PhAudioSource.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
 
-class PhSoundServer;
+class PhAudioServer;
 
 /**
  * @brief Live audio input routed into the output mix
@@ -31,27 +31,27 @@ class PhSoundServer;
  * point of measuring it here -- readRatio() says what the two clocks are
  * actually doing.
  */
-class PH_API PhSoundInputBridge : public PhSoundSource, public PhSoundCallback {
+class PH_API PhAudioInputBridge : public PhAudioSource, public PhAudioCallback {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhSoundInputBridge();
-  ~PhSoundInputBridge() override;
+  PhAudioInputBridge();
+  ~PhAudioInputBridge() override;
 
-  PhSoundInputBridge(const PhSoundInputBridge &) = delete;
-  PhSoundInputBridge &operator=(const PhSoundInputBridge &) = delete;
+  PhAudioInputBridge(const PhAudioInputBridge &) = delete;
+  PhAudioInputBridge &operator=(const PhAudioInputBridge &) = delete;
 
   // Open a capture device on the server's backend at the server's format and
   // register as a source, so what comes in reaches the output. Idempotent.
-  bool open(PhSoundServer &server, const std::string &deviceId = {});
+  bool open(PhAudioServer &server, const std::string &deviceId = {});
   void close();
   bool isOpen() const;
 
   // The open capture device, or null. Read-only access for whoever needs to
   // ask what is actually running.
-  PhSoundDevice *getInputDevice() const;
+  PhAudioDevice *getInputDevice() const;
 
   // Seconds currently buffered. Settles near the target.
   double latency() const;
@@ -66,9 +66,9 @@ public:
   // draining. Non-zero means the ring is too small or something stalled.
   uint64_t overrunFrames() const;
 
-  // ── PhSoundCallback (capture thread) ──────────────────────────────────────
+  // ── PhAudioCallback (capture thread) ──────────────────────────────────────
   void processAudio(const float *input, float *output, int frames) override;
 
-  // ── PhSoundSource (output thread) ─────────────────────────────────────────
+  // ── PhAudioSource (output thread) ─────────────────────────────────────────
   int read(float *out, int frames, int channels) override;
 };

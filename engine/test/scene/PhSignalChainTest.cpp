@@ -9,7 +9,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
-#include <PhNullSoundBackend.hpp>
+#include <PhNullAudioBackend.hpp>
 #include <PhSignalBiquadNode.hpp>
 #include <PhSignalChainBuilder.hpp>
 #include <PhSignalGainNode.hpp>
@@ -18,7 +18,7 @@
 #include <PhSignalOscillatorNode.hpp>
 #include <PhSignalOutputNode.hpp>
 #include <PhSignalSpatializeNode.hpp>
-#include <PhSoundServer.hpp>
+#include <PhAudioServer.hpp>
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -443,18 +443,18 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
-    server->registerBackend(std::make_shared<PhNullSoundBackend>());
-    server->setDefaultBackend(PhNullSoundBackend::kName);
-    device = static_cast<PhNullSoundDevice *>(server->getOutputDevice());
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setDefaultBackend(PhNullAudioBackend::kName);
+    device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
     ASSERT_NE(device, nullptr);
   }
 
   void TearDown() override { server->setChain(nullptr); }
 
-  PhSoundServer *server = nullptr;
-  PhNullSoundDevice *device = nullptr;
+  PhAudioServer *server = nullptr;
+  PhNullAudioDevice *device = nullptr;
   PhGraphExecutor executor;
   PhGraphFrameContext frame;
 };

@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhAudioSpatializer.hpp"
-#include "PhSoundSource.hpp"
+#include "PhAudioSource.hpp"
 #include <memory>
 
 /**
@@ -18,7 +18,7 @@
  * about the scene reaches the audio thread: the component works out the
  * direction and the distance, and only those are published.
  */
-class PH_API PhSpatialSoundSource : public PhSoundSource {
+class PH_API PhSpatialAudioSource : public PhAudioSource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -26,11 +26,11 @@ private:
 public:
   // `inner` is pulled for one channel and stays owned by the caller, which
   // must outlive this.
-  PhSpatialSoundSource(PhSoundSource *inner, int sampleRate, int channels);
-  ~PhSpatialSoundSource() override;
+  PhSpatialAudioSource(PhAudioSource *inner, int sampleRate, int channels);
+  ~PhSpatialAudioSource() override;
 
-  PhSpatialSoundSource(const PhSpatialSoundSource &) = delete;
-  PhSpatialSoundSource &operator=(const PhSpatialSoundSource &) = delete;
+  PhSpatialAudioSource(const PhSpatialAudioSource &) = delete;
+  PhSpatialAudioSource &operator=(const PhSpatialAudioSource &) = delete;
 
   // Control thread. Azimuth and elevation in radians, distance in metres.
   void setPosition(float azimuth, float elevation, float distance, float gain);

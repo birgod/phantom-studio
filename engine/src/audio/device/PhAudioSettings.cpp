@@ -1,10 +1,10 @@
-#include "PhSoundSettings.hpp"
+#include "PhAudioSettings.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
-#include "PhSoundServer.hpp"
+#include "PhAudioServer.hpp"
 
-void PhSoundSettings::applied() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+void PhAudioSettings::applied() {
+  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!server)
     return;
 
@@ -17,25 +17,25 @@ void PhSoundSettings::applied() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSoundSettings>("SoundSettings")
-      .module("Sound")
+  PhType<PhAudioSettings>("AudioSettings")
+      .module("Audio")
       .base_class<PhSettings>()
       .constructor<>()
       .type_meta(PhMeta::SettingsScope, "User")
       .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Sound")
-      .property("backend", &PhSoundSettings::backend)
+      .type_meta(PhMeta::Category, "Audio")
+      .property("backend", &PhAudioSettings::backend)
       .meta(PhMeta::Description,
             "Device layer to use. Empty keeps the builtin one.")
-      .property("outputDevice", &PhSoundSettings::outputDevice)
+      .property("outputDevice", &PhAudioSettings::outputDevice)
       .meta(PhMeta::Description,
             "Output device id. Empty follows the system default.")
-      .property("sampleRate", &PhSoundSettings::sampleRate)
-      .property("channels", &PhSoundSettings::channels)
+      .property("sampleRate", &PhAudioSettings::sampleRate)
+      .property("channels", &PhAudioSettings::channels)
       .meta(
           PhMeta::Description,
           "Channels to open the device with. Sources are mixed at this count.")
-      .property("blockSize", &PhSoundSettings::blockSize)
+      .property("blockSize", &PhAudioSettings::blockSize)
       .meta(PhMeta::Description,
             "Frames per callback. 0 lets the backend choose; smaller is lower "
             "latency and more risk of dropouts.");

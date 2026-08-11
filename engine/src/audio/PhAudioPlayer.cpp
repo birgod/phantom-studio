@@ -3,8 +3,8 @@
 #include "PhAudioClipResource.hpp"
 #include "PhEngine.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSoundServer.hpp"
-#include "PhSoundSource.hpp"
+#include "PhAudioServer.hpp"
+#include "PhAudioSource.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vector>
@@ -15,7 +15,7 @@ namespace {
 // owning thread drives transport. Never reports finished, so the server keeps
 // it until the player unregisters it. Reads at a fractional rate (nearest
 // sample) so playback speed is adjustable, and wraps at the end when looping.
-class PhClipVoice : public PhSoundSource {
+class PhClipVoice : public PhAudioSource {
 public:
   PhClipVoice(std::shared_ptr<const std::vector<float>> pcm, int channels)
       : _pcm(std::move(pcm)), _channels(channels) {
@@ -86,7 +86,7 @@ struct PhAudioPlayer::Impl {
   double rate = 1.0;
 
   std::shared_ptr<PhClipVoice> voice;
-  PhSoundServer *server = nullptr;
+  PhAudioServer *server = nullptr;
   int sampleRate = 0;
   bool autoRegister = true;
 
@@ -138,7 +138,7 @@ void PhAudioPlayer::open() {
   _impl->voice->setRate(_impl->rate);
   _impl->voice->setLoop(_impl->loop);
 
-  _impl->server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (_impl->server && _impl->autoRegister)
     _impl->server->addSource(_impl->voice.get());
 
@@ -164,7 +164,7 @@ void PhAudioPlayer::setAutoRegister(bool autoRegister) {
 }
 bool PhAudioPlayer::autoRegister() const { return _impl->autoRegister; }
 
-PhSoundSource *PhAudioPlayer::voice() const { return _impl->voice.get(); }
+PhAudioSource *PhAudioPlayer::voice() const { return _impl->voice.get(); }
 
 void PhAudioPlayer::play() {
   if (!_impl->voice)

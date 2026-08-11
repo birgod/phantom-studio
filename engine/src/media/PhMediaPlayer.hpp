@@ -15,7 +15,7 @@ class PhMediaSourceResource;
  *
  * The runtime playhead of a media file: owns a PhMediaDecoder, a decode thread,
  * a bounded video frame queue, and a sound source registered with
- * PhSoundServer. The master clock is the audio clock when audio is playing,
+ * PhAudioServer. The master clock is the audio clock when audio is playing,
  * otherwise wall time — so playback works both in the editor and headless.
  *
  * Not a resource: it references a PhMediaSourceResource (the shared data asset)
