@@ -42,12 +42,8 @@ Rectangle {
     }
 
     function kindColor(kind) {
-        if (kind === "method") return theme.color.completion.method
-        if (kind === "property") return theme.color.completion.property
-        if (kind === "type") return theme.color.completion.type
-        if (kind === "function") return theme.color.completion.function
-        if (kind === "enum") return theme.color.completion["enum"]
-        if (kind === "module") return theme.color.completion.module
+        if (["method", "property", "type", "function", "enum", "module"].includes(kind))
+            return theme.color.completion[kind]
         return theme.color.completion.other
     }
 
