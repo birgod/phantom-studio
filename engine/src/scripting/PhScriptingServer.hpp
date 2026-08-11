@@ -4,6 +4,7 @@
 #include "PhFileWatcher.hpp"
 #include "PhObject.hpp"
 #include "PhScriptDomain.hpp"
+#include "PhScriptInstance.hpp"
 #include "PhScriptSource.hpp"
 #include "PhScriptTypes.hpp"
 #include "PhScriptingLanguage.hpp"
@@ -15,7 +16,6 @@
 
 class PhScriptDomain;
 class PhScriptHost;
-class PhScriptInstance;
 class PhScriptingLanguage;
 class PhTypeInfo;
 
