@@ -8,35 +8,42 @@ struct Step {
   enum class Kind { Process, Sum, Clear };
   Kind kind = Kind::Clear;
   std::unique_ptr<PhAudioProcessor> processor;
+  std::shared_ptr<const PhAudioParameters> parameters;
+  // The step's own copy of the parameters, taken once per block. It persists
+  // across blocks so a read that lost a race leaves the last good set in place
+  // rather than a hole.
+  std::vector<float> parameterValues;
   int a = -1; // Process: input bus. Sum: source. Clear: the bus.
   int b = -1; // Process: output bus. Sum: destination.
+};
+
+struct Bus {
+  int channels = 0;
+  std::vector<float> storage;
+  std::vector<float *> planes;
 };
 
 } // namespace
 
 struct PhAudioChain::Impl {
   std::vector<Step> steps;
+  std::vector<Bus> buses;
   PhAudioProcessSetup setup;
-  int buses = 0;
   int inputBus = -1;
   int outputBus = -1;
 
-  // One planar block per bus.
-  std::vector<std::vector<float>> storage;
-  std::vector<std::vector<float *>> planes;
-
-  bool validBus(int bus) const { return bus >= 0 && bus < buses; }
+  bool validBus(int bus) const {
+    return bus >= 0 && bus < static_cast<int>(buses.size());
+  }
 
   void resize() {
-    const size_t channels = static_cast<size_t>(std::max(0, setup.channels));
     const size_t frames = static_cast<size_t>(std::max(0, setup.blockSize));
-    storage.assign(static_cast<size_t>(buses), {});
-    planes.assign(static_cast<size_t>(buses), {});
-    for (int b = 0; b < buses; ++b) {
-      storage[b].assign(channels * frames, 0.0f);
-      planes[b].resize(channels);
+    for (Bus &bus : buses) {
+      const size_t channels = static_cast<size_t>(std::max(0, bus.channels));
+      bus.storage.assign(channels * frames, 0.0f);
+      bus.planes.resize(channels);
       for (size_t c = 0; c < channels; ++c)
-        planes[b][c] = storage[b].data() + c * frames;
+        bus.planes[c] = bus.storage.data() + c * frames;
     }
   }
 };
@@ -45,17 +52,32 @@ PhAudioChain::PhAudioChain() : _impl(std::make_unique<Impl>()) {}
 
 PhAudioChain::~PhAudioChain() = default;
 
-int PhAudioChain::addBus() { return _impl->buses++; }
+int PhAudioChain::addBus(int channels) {
+  Bus bus;
+  bus.channels = std::max(0, channels);
+  _impl->buses.push_back(std::move(bus));
+  return static_cast<int>(_impl->buses.size()) - 1;
+}
 
-int PhAudioChain::busCount() const { return _impl->buses; }
+int PhAudioChain::busCount() const {
+  return static_cast<int>(_impl->buses.size());
+}
 
-void PhAudioChain::addProcess(std::unique_ptr<PhAudioProcessor> processor,
-                              int inputBus, int outputBus) {
+int PhAudioChain::busChannels(int bus) const {
+  return _impl->validBus(bus) ? _impl->buses[bus].channels : 0;
+}
+
+void PhAudioChain::addProcess(
+    std::unique_ptr<PhAudioProcessor> processor, int inputBus, int outputBus,
+    std::shared_ptr<const PhAudioParameters> parameters) {
   if (!processor || inputBus == outputBus)
     return;
   Step step;
   step.kind = Step::Kind::Process;
   step.processor = std::move(processor);
+  step.parameters = std::move(parameters);
+  if (step.parameters)
+    step.parameterValues.assign(step.parameters->count(), 0.0f);
   step.a = inputBus;
   step.b = outputBus;
   _impl->steps.push_back(std::move(step));
@@ -86,9 +108,18 @@ void PhAudioChain::setOutputBus(int bus) { _impl->outputBus = bus; }
 void PhAudioChain::prepare(const PhAudioProcessSetup &setup) {
   _impl->setup = setup;
   _impl->resize();
-  for (Step &step : _impl->steps)
-    if (step.processor)
-      step.processor->prepare(setup);
+
+  // Each processor is told the widths of the buses it was wired between, not
+  // the device's: a spatialiser prepared for the device's input count would
+  // allocate for the wrong shape entirely.
+  for (Step &step : _impl->steps) {
+    if (!step.processor)
+      continue;
+    PhAudioProcessSetup own = setup;
+    own.inputChannels = busChannels(step.a);
+    own.outputChannels = busChannels(step.b);
+    step.processor->prepare(own);
+  }
 }
 
 const PhAudioProcessSetup &PhAudioChain::setup() const { return _impl->setup; }
@@ -96,8 +127,15 @@ const PhAudioProcessSetup &PhAudioChain::setup() const { return _impl->setup; }
 void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
   if (!io || frames <= 0 || _impl->steps.empty())
     return;
-  // A chain prepared for a different width would write outside its buses.
-  if (channels != _impl->setup.channels || channels <= 0)
+  // A program whose ends do not match the device would read or write outside
+  // its buses.
+  if (channels <= 0)
+    return;
+  if (_impl->validBus(_impl->inputBus) &&
+      _impl->buses[_impl->inputBus].channels != channels)
+    return;
+  if (_impl->validBus(_impl->outputBus) &&
+      _impl->buses[_impl->outputBus].channels != channels)
     return;
 
   const int blockSize = std::max(1, _impl->setup.blockSize);
@@ -107,40 +145,54 @@ void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
     float *chunk = io + static_cast<size_t>(offset) * channels;
 
     if (_impl->validBus(_impl->inputBus)) {
-      float *const *in = _impl->planes[_impl->inputBus].data();
+      float *const *in = _impl->buses[_impl->inputBus].planes.data();
       for (int c = 0; c < channels; ++c)
         for (int f = 0; f < n; ++f)
           in[c][f] = chunk[f * channels + c];
     }
 
-    for (const Step &step : _impl->steps) {
+    for (Step &step : _impl->steps) {
       switch (step.kind) {
       case Step::Kind::Clear: {
         if (!_impl->validBus(step.a))
           break;
-        float *const *bus = _impl->planes[step.a].data();
-        for (int c = 0; c < channels; ++c)
-          std::fill_n(bus[c], n, 0.0f);
+        Bus &bus = _impl->buses[step.a];
+        for (int c = 0; c < bus.channels; ++c)
+          std::fill_n(bus.planes[c], n, 0.0f);
         break;
       }
       case Step::Kind::Sum: {
         if (!_impl->validBus(step.a) || !_impl->validBus(step.b))
           break;
-        float *const *src = _impl->planes[step.a].data();
-        float *const *dst = _impl->planes[step.b].data();
-        for (int c = 0; c < channels; ++c)
+        const Bus &src = _impl->buses[step.a];
+        Bus &dst = _impl->buses[step.b];
+        if (src.channels == 1) {
+          // One channel is a position, not a left: it belongs everywhere.
+          for (int c = 0; c < dst.channels; ++c)
+            for (int f = 0; f < n; ++f)
+              dst.planes[c][f] += src.planes[0][f];
+          break;
+        }
+        const int shared = std::min(src.channels, dst.channels);
+        for (int c = 0; c < shared; ++c)
           for (int f = 0; f < n; ++f)
-            dst[c][f] += src[c][f];
+            dst.planes[c][f] += src.planes[c][f];
         break;
       }
       case Step::Kind::Process: {
         if (!_impl->validBus(step.a) || !_impl->validBus(step.b))
           break;
         PhAudioProcessBlock block;
-        block.input = _impl->planes[step.a].data();
-        block.output = _impl->planes[step.b].data();
-        block.channels = channels;
+        block.input = _impl->buses[step.a].planes.data();
+        block.output = _impl->buses[step.b].planes.data();
+        block.inputChannels = _impl->buses[step.a].channels;
+        block.outputChannels = _impl->buses[step.b].channels;
         block.frames = n;
+        if (step.parameters) {
+          step.parameters->read(step.parameterValues.data(),
+                                step.parameterValues.size());
+          block.params = step.parameterValues.data();
+        }
         step.processor->process(block);
         break;
       }
@@ -148,7 +200,7 @@ void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
     }
 
     if (_impl->validBus(_impl->outputBus)) {
-      float *const *out = _impl->planes[_impl->outputBus].data();
+      float *const *out = _impl->buses[_impl->outputBus].planes.data();
       for (int c = 0; c < channels; ++c)
         for (int f = 0; f < n; ++f)
           chunk[f * channels + c] = out[c][f];

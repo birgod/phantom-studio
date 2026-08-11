@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhAudioParameters.hpp"
 #include "PhAudioProcessor.hpp"
 #include <memory>
 
@@ -32,15 +33,27 @@ public:
 
   // ── Control thread, before publishing ─────────────────────────────────────
 
-  // Reserve a buffer. Returns its index; buses are numbered from 0.
-  int addBus();
+  // Reserve a buffer of `channels` planar buffers. Returns its index; buses
+  // are numbered from 0. Widths differ across a program: a source is one
+  // channel, a spatialised bed is as many as the speakers.
+  int addBus(int channels);
   int busCount() const;
+  int busChannels(int bus) const;
 
   // Run `processor` reading `inputBus` and writing `outputBus`. The two must
   // differ -- a processor that reads while writing the same memory is a bug
-  // that only shows on some inputs.
-  void addProcess(std::unique_ptr<PhAudioProcessor> processor, int inputBus,
-                  int outputBus);
+  // that only shows on some inputs. `parameters` is handed to the processor
+  // each block and may be null; it is what lets a value change without
+  // rebuilding the program.
+  void
+  addProcess(std::unique_ptr<PhAudioProcessor> processor, int inputBus,
+             int outputBus,
+             std::shared_ptr<const PhAudioParameters> parameters = nullptr);
+
+  // Add one bus into another. A single-channel source spreads to every
+  // destination channel; otherwise channels pair up in order and any the
+  // source does not reach keep what they already had -- this accumulates, so
+  // it must not clear what it does not touch.
   void addSum(int sourceBus, int destinationBus);
   void addClear(int bus);
   size_t stepCount() const;

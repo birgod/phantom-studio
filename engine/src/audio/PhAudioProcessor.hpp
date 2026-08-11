@@ -8,10 +8,16 @@
 // may include a scene node.
 
 // What a processor is told once, before any block arrives.
+//
+// Input and output channel counts are separate because the interesting things
+// are not square: a spatialiser takes one channel and fills a speaker layout,
+// a downmix does the reverse. Assuming they match would have meant every such
+// processor lying about one of them.
 struct PhAudioProcessSetup {
   int sampleRate = 48000;
   int blockSize = 128;
-  int channels = 2;
+  int inputChannels = 2;
+  int outputChannels = 2;
 };
 
 /**
@@ -22,8 +28,9 @@ struct PhAudioProcessSetup {
  * converts once.
  *
  * **Parameters are a flat POD block**, not property calls. The control thread
- * writes a snapshot, the audio thread reads it, and nothing in between needs to
- * know what the fields mean.
+ * publishes a snapshot, the audio thread reads it, and nothing in between needs
+ * to know what the fields mean. That is also what lets a value change without
+ * recompiling anything: the chain stays as it is and the numbers move.
  *
  * Both choices exist so this shape crosses a C ABI unchanged:
  *
@@ -37,11 +44,12 @@ struct PhAudioProcessSetup {
  * three. Deciding it now is what keeps those three from each needing their own.
  */
 struct PhAudioProcessBlock {
-  const float *const *input = nullptr; // `channels` planar buffers
-  float *const *output = nullptr;      // `channels` planar buffers
-  int channels = 0;
+  const float *const *input = nullptr; // `inputChannels` planar buffers
+  float *const *output = nullptr;      // `outputChannels` planar buffers
+  int inputChannels = 0;
+  int outputChannels = 0;
   int frames = 0;                // never more than setup.blockSize
-  const float *params = nullptr; // layout is the processor's own
+  const float *params = nullptr; // layout is the processor's own; may be null
 };
 
 /**

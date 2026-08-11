@@ -1,31 +1,39 @@
 #include "PhSignalOscillatorNode.hpp"
 #include "PhReflection.hpp"
-#include <bit>
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
 namespace {
 
+// Parameter layout, named once and read by both sides.
+constexpr size_t kParamFrequency = 0;
+constexpr size_t kParamAmplitude = 1;
+constexpr size_t kParamCount = 2;
+
 class OscillatorProcessor : public PhAudioProcessor {
 private:
   PhSignalWaveform _waveform;
-  float _frequency;
-  float _amplitude;
   double _phase = 0.0; // 0..1, one turn per period
-  double _step = 0.0;
+  int _sampleRate = 48000;
 
 public:
-  OscillatorProcessor(PhSignalWaveform waveform, float frequency,
-                      float amplitude)
-      : _waveform(waveform), _frequency(frequency), _amplitude(amplitude) {}
+  explicit OscillatorProcessor(PhSignalWaveform waveform)
+      : _waveform(waveform) {}
 
   void prepare(const PhAudioProcessSetup &setup) override {
-    _step = static_cast<double>(_frequency) / std::max(1, setup.sampleRate);
+    _sampleRate = std::max(1, setup.sampleRate);
   }
 
   void reset() override { _phase = 0.0; }
 
   void process(const PhAudioProcessBlock &block) override {
+    // Read once per block, not per sample: the phase has to advance by a
+    // steady step within a block, or the pitch wobbles at the block rate.
+    const float frequency = block.params ? block.params[kParamFrequency] : 0.0f;
+    const float amplitude = block.params ? block.params[kParamAmplitude] : 0.0f;
+    const double step = static_cast<double>(frequency) / _sampleRate;
+
     for (int f = 0; f < block.frames; ++f) {
       float value = 0.0f;
       switch (_waveform) {
@@ -43,13 +51,13 @@ public:
         value = _phase < 0.5 ? 1.0f : -1.0f;
         break;
       }
-      value *= _amplitude;
+      value *= amplitude;
 
       // A source overwrites: what is on its input bus is not its business.
-      for (int c = 0; c < block.channels; ++c)
+      for (int c = 0; c < block.outputChannels; ++c)
         block.output[c][f] = value;
 
-      _phase += _step;
+      _phase += step;
       if (_phase >= 1.0)
         _phase -= std::floor(_phase);
     }
@@ -62,6 +70,13 @@ struct PhSignalOscillatorNode::Impl {
   PhSignalWaveform waveform = PhSignalWaveform::Sine;
   float frequency = 440.0f;
   float amplitude = 0.5f;
+  std::shared_ptr<PhAudioParameters> parameters =
+      std::make_shared<PhAudioParameters>(kParamCount);
+
+  void publish() const {
+    const float values[kParamCount] = {frequency, amplitude};
+    parameters->publish(values, kParamCount);
+  }
 };
 
 PhSignalOscillatorNode::PhSignalOscillatorNode()
@@ -69,6 +84,7 @@ PhSignalOscillatorNode::PhSignalOscillatorNode()
   setName("Oscillator");
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
   addSignalOutput("out");
+  _impl->publish();
 }
 
 PhSignalOscillatorNode::~PhSignalOscillatorNode() = default;
@@ -88,6 +104,7 @@ void PhSignalOscillatorNode::setFrequency(float hz) {
   if (_impl->frequency == hz)
     return;
   _impl->frequency = hz;
+  _impl->publish();
   notifyPropertyChanged("frequency");
 }
 
@@ -96,21 +113,28 @@ void PhSignalOscillatorNode::setAmplitude(float amplitude) {
   if (_impl->amplitude == amplitude)
     return;
   _impl->amplitude = amplitude;
+  _impl->publish();
   notifyPropertyChanged("amplitude");
 }
 
 std::unique_ptr<PhAudioProcessor>
-PhSignalOscillatorNode::createProcessor() const {
-  return std::make_unique<OscillatorProcessor>(
-      _impl->waveform, _impl->frequency, _impl->amplitude);
+PhSignalOscillatorNode::createProcessor(const PhAudioProcessSetup &) const {
+  return std::make_unique<OscillatorProcessor>(_impl->waveform);
 }
 
+std::shared_ptr<const PhAudioParameters>
+PhSignalOscillatorNode::parameters() const {
+  return _impl->parameters;
+}
+
+// The waveform is which code runs, not a number it runs on, so it is the one
+// setting here that rebuilds.
 uint64_t PhSignalOscillatorNode::processorSignature() const {
-  uint64_t seed = static_cast<uint64_t>(_impl->waveform);
-  seed = (seed << 32) ^ std::bit_cast<uint32_t>(_impl->frequency);
-  return seed ^
-         (static_cast<uint64_t>(std::bit_cast<uint32_t>(_impl->amplitude))
-          << 16);
+  return static_cast<uint64_t>(_impl->waveform);
+}
+
+int PhSignalOscillatorNode::outputChannels(int, int) const {
+  return 1; // a tone has no left and right until something places it
 }
 
 PH_REGISTRATION {

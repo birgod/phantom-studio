@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhAudioParameters.hpp"
 #include "PhAudioProcessor.hpp"
 #include "PhGraphNode.hpp"
 #include <cstdint>
@@ -44,13 +45,35 @@ public:
   // carrying a snapshot of whatever the node is currently set to; null
   // contributes nothing, which is what a node with no work to do should say.
   //
+  // `setup` is what the processor will be prepared with, bus widths included,
+  // so a node that has to size something to the speaker layout can. It is
+  // passed rather than remembered because outputChannels() is asked first and
+  // depending on that order would be a rule nobody could see.
+  //
   // Called again on every rebuild, so this must not hand out a processor the
   // audio thread might still be running.
-  virtual std::unique_ptr<PhAudioProcessor> createProcessor() const = 0;
+  virtual std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const = 0;
 
   // Where this node sits in the compiled chain. The two device roles build no
   // processor: they name a bus the chain already has.
   virtual PhSignalRole signalRole() const { return PhSignalRole::Processor; }
+
+  // How wide this node's output is, given what reaches it and what the device
+  // wants. Passing the width through is what an effect does; a tone generator
+  // says one, a spatialiser says as many as there are speakers.
+  virtual int outputChannels(int inputChannels, int deviceChannels) const {
+    (void)deviceChannels;
+    return inputChannels;
+  }
+
+  // Numbers the processor reads every block. A node that has these can change
+  // what it sounds like without the chain being rebuilt -- which is the only
+  // way a value that moves every frame, like a position, can be followed at
+  // all. Null means every change goes through a rebuild instead.
+  virtual std::shared_ptr<const PhAudioParameters> parameters() const {
+    return nullptr;
+  }
 
   // Anything that changes what createProcessor() would build. Mixed into the
   // chain signature, so editing a value actually reaches the audio thread.

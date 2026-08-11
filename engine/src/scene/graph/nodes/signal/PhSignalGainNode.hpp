@@ -21,6 +21,11 @@ public:
   float gain() const;
   void setGain(float gain);
 
-  std::unique_ptr<PhAudioProcessor> createProcessor() const override;
-  uint64_t processorSignature() const override;
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+
+  // The gain is a parameter, not part of the shape of the work, so moving it
+  // does not rebuild anything -- which is why processorSignature() is left at
+  // its default of zero.
+  std::shared_ptr<const PhAudioParameters> parameters() const override;
 };

@@ -156,9 +156,11 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     return result;
   }
 
+  const int deviceChannels = std::max(1, setup.outputChannels);
+
   // Bus 0 is silence: what an unconnected signal input reads, as in Max, where
   // an unconnected inlet is zero rather than whatever was last there.
-  const int silenceBus = chain->addBus();
+  const int silenceBus = chain->addBus(deviceChannels);
   chain->addClear(silenceBus);
 
   int deviceInputBus = -1;
@@ -176,8 +178,12 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       return sources.front();
 
     // Several things heard at once is a sum, which is the whole reason the
-    // chain is a program over buses rather than a line.
-    const int mixBus = chain->addBus();
+    // chain is a program over buses rather than a line. The join is as wide as
+    // the widest thing joining it; anything narrower spreads into it.
+    int width = 1;
+    for (int bus : sources)
+      width = std::max(width, chain->busChannels(bus));
+    const int mixBus = chain->addBus(width);
     chain->addClear(mixBus);
     for (int bus : sources)
       chain->addSum(bus, mixBus);
@@ -191,7 +197,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     switch (node->signalRole()) {
     case PhSignalRole::DeviceInput:
       if (deviceInputBus < 0) {
-        deviceInputBus = chain->addBus();
+        deviceInputBus = chain->addBus(deviceChannels);
         chain->setInputBus(deviceInputBus);
       }
       busOf[node] = deviceInputBus;
@@ -203,28 +209,39 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       break;
 
     case PhSignalRole::Processor: {
-      auto processor = node->createProcessor();
+      // Widths first: a node that has to size something to the speaker layout
+      // needs to be told what it is being built for, not to remember what it
+      // was asked last time.
+      const int inputWidth = chain->busChannels(inputBus);
+      const int width =
+          std::max(1, node->outputChannels(inputWidth, deviceChannels));
+
+      PhAudioProcessSetup own = setup;
+      own.inputChannels = inputWidth;
+      own.outputChannels = width;
+
+      auto processor = node->createProcessor(own);
       if (!processor) {
         busOf[node] = inputBus; // contributes nothing: pass its input along
         break;
       }
-      const int outputBus = chain->addBus();
-      chain->addProcess(std::move(processor), inputBus, outputBus);
+      const int outputBus = chain->addBus(width);
+      chain->addProcess(std::move(processor), inputBus, outputBus,
+                        node->parameters());
       busOf[node] = outputBus;
       break;
     }
     }
   }
 
-  if (outputBuses.size() == 1) {
-    chain->setOutputBus(outputBuses.front());
-  } else {
-    const int finalBus = chain->addBus();
-    chain->addClear(finalBus);
-    for (int bus : outputBuses)
-      chain->addSum(bus, finalBus);
-    chain->setOutputBus(finalBus);
-  }
+  // Always a fresh bus at the device's width, even for a single contributor:
+  // what reaches the destination may be one channel, and the device is not,
+  // so something has to widen it. Doing it here means one rule instead of two.
+  const int finalBus = chain->addBus(deviceChannels);
+  chain->addClear(finalBus);
+  for (int bus : outputBuses)
+    chain->addSum(bus, finalBus);
+  chain->setOutputBus(finalBus);
 
   chain->prepare(setup);
   result.chain = std::move(chain);

@@ -318,7 +318,8 @@ private:
 public:
   explicit GainProcessor(float gain) : _gain(gain) {}
   void process(const PhAudioProcessBlock &block) override {
-    for (int c = 0; c < block.channels; ++c)
+    const int channels = std::min(block.inputChannels, block.outputChannels);
+    for (int c = 0; c < channels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = block.input[c][f] * _gain;
   }
@@ -326,13 +327,14 @@ public:
 
 std::unique_ptr<PhAudioChain> gainChain(float gain, int channels) {
   auto chain = std::make_unique<PhAudioChain>();
-  const int in = chain->addBus();
-  const int out = chain->addBus();
+  const int in = chain->addBus(channels);
+  const int out = chain->addBus(channels);
   chain->setInputBus(in);
   chain->addProcess(std::make_unique<GainProcessor>(gain), in, out);
   chain->setOutputBus(out);
   PhAudioProcessSetup setup;
-  setup.channels = channels;
+  setup.inputChannels = channels;
+  setup.outputChannels = channels;
   setup.blockSize = 64;
   chain->prepare(setup);
   return chain;

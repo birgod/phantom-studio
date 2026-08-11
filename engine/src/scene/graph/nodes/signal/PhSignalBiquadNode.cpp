@@ -1,18 +1,25 @@
 #include "PhSignalBiquadNode.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <numbers>
 #include <vector>
 
 namespace {
 
+// Parameter layout, named once and read by both sides.
+constexpr size_t kParamFrequency = 0;
+constexpr size_t kParamResonance = 1;
+constexpr size_t kParamCount = 2;
+
 class BiquadProcessor : public PhAudioProcessor {
 private:
   PhSignalFilterType _type;
-  float _frequency;
-  float _q;
+  int _sampleRate = 48000;
+
+  // What the coefficients below were designed for.
+  float _frequency = 0.0f;
+  float _q = 0.0f;
 
   // Direct form I coefficients, already normalised by a0.
   double _b0 = 1.0, _b1 = 0.0, _b2 = 0.0, _a1 = 0.0, _a2 = 0.0;
@@ -22,16 +29,16 @@ private:
   };
   std::vector<State> _state; // one per channel: they are separate signals
 
-public:
-  BiquadProcessor(PhSignalFilterType type, float frequency, float q)
-      : _type(type), _frequency(frequency), _q(std::max(0.0001f, q)) {}
-
-  void prepare(const PhAudioProcessSetup &setup) override {
-    _state.assign(static_cast<size_t>(std::max(0, setup.channels)), {});
+  // A handful of trig, so it runs when the numbers actually change rather than
+  // every block -- but it does run on the audio thread, which is the price of
+  // a filter that can be swept.
+  void design(float frequency, float q) {
+    _frequency = frequency;
+    _q = std::max(0.0001f, q);
 
     // Above Nyquist there is no filter to design, so clamp rather than emit
     // coefficients that ring.
-    const double rate = std::max(1, setup.sampleRate);
+    const double rate = _sampleRate;
     const double freq =
         std::clamp(static_cast<double>(_frequency), 1.0, rate * 0.49);
     const double w0 = 2.0 * std::numbers::pi_v<double> * freq / rate;
@@ -73,14 +80,30 @@ public:
     _a2 = a2 / a0;
   }
 
+public:
+  explicit BiquadProcessor(PhSignalFilterType type) : _type(type) {}
+
+  void prepare(const PhAudioProcessSetup &setup) override {
+    _sampleRate = std::max(1, setup.sampleRate);
+    const int channels =
+        std::max(0, std::min(setup.inputChannels, setup.outputChannels));
+    _state.assign(static_cast<size_t>(channels), {});
+    _frequency = 0.0f; // nothing designed yet: the first block will
+  }
+
   void reset() override {
     for (State &state : _state)
       state = {};
   }
 
   void process(const PhAudioProcessBlock &block) override {
-    const int channels =
-        std::min(block.channels, static_cast<int>(_state.size()));
+    const float frequency = block.params ? block.params[kParamFrequency] : 0.0f;
+    const float resonance = block.params ? block.params[kParamResonance] : 0.0f;
+    if (frequency != _frequency || resonance != _q)
+      design(frequency, resonance);
+
+    const int channels = std::min({block.inputChannels, block.outputChannels,
+                                   static_cast<int>(_state.size())});
     for (int c = 0; c < channels; ++c) {
       State &s = _state[c];
       for (int f = 0; f < block.frames; ++f) {
@@ -94,11 +117,12 @@ public:
         block.output[c][f] = static_cast<float>(y);
       }
     }
+
     // A channel the filter was not prepared for is passed through rather than
     // left holding whatever the bus had.
-    for (int c = channels; c < block.channels; ++c)
+    for (int c = channels; c < block.outputChannels; ++c)
       for (int f = 0; f < block.frames; ++f)
-        block.output[c][f] = block.input[c][f];
+        block.output[c][f] = c < block.inputChannels ? block.input[c][f] : 0.0f;
   }
 };
 
@@ -108,6 +132,13 @@ struct PhSignalBiquadNode::Impl {
   PhSignalFilterType type = PhSignalFilterType::LowPass;
   float frequency = 1000.0f;
   float resonance = 0.707f; // Butterworth: flat, no peak at the corner
+  std::shared_ptr<PhAudioParameters> parameters =
+      std::make_shared<PhAudioParameters>(kParamCount);
+
+  void publish() const {
+    const float values[kParamCount] = {frequency, resonance};
+    parameters->publish(values, kParamCount);
+  }
 };
 
 PhSignalBiquadNode::PhSignalBiquadNode() : _impl(std::make_unique<Impl>()) {
@@ -115,6 +146,7 @@ PhSignalBiquadNode::PhSignalBiquadNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
   addSignalInput("in");
   addSignalOutput("out");
+  _impl->publish();
 }
 
 PhSignalBiquadNode::~PhSignalBiquadNode() = default;
@@ -134,6 +166,7 @@ void PhSignalBiquadNode::setFrequency(float hz) {
   if (_impl->frequency == hz)
     return;
   _impl->frequency = hz;
+  _impl->publish();
   notifyPropertyChanged("frequency");
 }
 
@@ -142,20 +175,24 @@ void PhSignalBiquadNode::setResonance(float q) {
   if (_impl->resonance == q)
     return;
   _impl->resonance = q;
+  _impl->publish();
   notifyPropertyChanged("resonance");
 }
 
-std::unique_ptr<PhAudioProcessor> PhSignalBiquadNode::createProcessor() const {
-  return std::make_unique<BiquadProcessor>(_impl->type, _impl->frequency,
-                                           _impl->resonance);
+std::unique_ptr<PhAudioProcessor>
+PhSignalBiquadNode::createProcessor(const PhAudioProcessSetup &) const {
+  return std::make_unique<BiquadProcessor>(_impl->type);
 }
 
+std::shared_ptr<const PhAudioParameters>
+PhSignalBiquadNode::parameters() const {
+  return _impl->parameters;
+}
+
+// Which coefficients get computed, not what goes into them: the type is the
+// one setting here that rebuilds.
 uint64_t PhSignalBiquadNode::processorSignature() const {
-  uint64_t seed = static_cast<uint64_t>(_impl->type);
-  seed = (seed << 32) ^ std::bit_cast<uint32_t>(_impl->frequency);
-  return seed ^
-         (static_cast<uint64_t>(std::bit_cast<uint32_t>(_impl->resonance))
-          << 16);
+  return static_cast<uint64_t>(_impl->type);
 }
 
 PH_REGISTRATION {

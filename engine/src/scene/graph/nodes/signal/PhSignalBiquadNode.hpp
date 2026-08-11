@@ -31,6 +31,8 @@ public:
   float resonance() const;
   void setResonance(float q);
 
-  std::unique_ptr<PhAudioProcessor> createProcessor() const override;
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+  std::shared_ptr<const PhAudioParameters> parameters() const override;
   uint64_t processorSignature() const override;
 };

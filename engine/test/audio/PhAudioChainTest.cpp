@@ -4,6 +4,7 @@
 #include <PhAudioChain.hpp>
 #include <PhAudioHandover.hpp>
 #include <PhAudioProcessor.hpp>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
 #include <thread>
@@ -20,7 +21,8 @@ public:
   explicit GainProcessor(float gain) : _gain(gain) {}
 
   void process(const PhAudioProcessBlock &block) override {
-    for (int c = 0; c < block.channels; ++c)
+    const int channels = std::min(block.inputChannels, block.outputChannels);
+    for (int c = 0; c < channels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = block.input[c][f] * _gain;
   }
@@ -35,7 +37,7 @@ public:
   explicit ToneProcessor(float value) : _value(value) {}
 
   void process(const PhAudioProcessBlock &block) override {
-    for (int c = 0; c < block.channels; ++c)
+    for (int c = 0; c < block.outputChannels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = _value;
   }
@@ -46,7 +48,7 @@ public:
 class ChannelStampProcessor : public PhAudioProcessor {
 public:
   void process(const PhAudioProcessBlock &block) override {
-    for (int c = 0; c < block.channels; ++c)
+    for (int c = 0; c < block.outputChannels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = static_cast<float>(c);
   }
@@ -63,7 +65,8 @@ public:
   }
   void process(const PhAudioProcessBlock &block) override {
     seen.push_back(block.frames);
-    for (int c = 0; c < block.channels; ++c)
+    const int channels = std::min(block.inputChannels, block.outputChannels);
+    for (int c = 0; c < channels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = block.input[c][f];
   }
@@ -71,7 +74,8 @@ public:
 
 PhAudioProcessSetup setupOf(int channels, int blockSize) {
   PhAudioProcessSetup setup;
-  setup.channels = channels;
+  setup.inputChannels = channels;
+  setup.outputChannels = channels;
   setup.blockSize = blockSize;
   return setup;
 }
@@ -80,9 +84,9 @@ PhAudioProcessSetup setupOf(int channels, int blockSize) {
 
 TEST(PhAudioChainTest, StepsRunInOrderOverBuses) {
   PhAudioChain chain;
-  const int in = chain.addBus();
-  const int mid = chain.addBus();
-  const int out = chain.addBus();
+  const int in = chain.addBus(2);
+  const int mid = chain.addBus(2);
+  const int out = chain.addBus(2);
   chain.setInputBus(in);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, mid);
   chain.addProcess(std::make_unique<GainProcessor>(3.0f), mid, out);
@@ -100,10 +104,10 @@ TEST(PhAudioChainTest, StepsRunInOrderOverBuses) {
 
 TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
   PhAudioChain chain;
-  const int in = chain.addBus();
-  const int a = chain.addBus();
-  const int b = chain.addBus();
-  const int sum = chain.addBus();
+  const int in = chain.addBus(2);
+  const int a = chain.addBus(2);
+  const int b = chain.addBus(2);
+  const int sum = chain.addBus(2);
   chain.setInputBus(in);
   // Both read the same bus. Nothing writes it in between, so both see the
   // signal that arrived -- which is all fan-out has to mean.
@@ -123,9 +127,9 @@ TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
 
 TEST(PhAudioChainTest, ASummingBusIsClearedEachBlock) {
   PhAudioChain chain;
-  const int tone = chain.addBus();
-  const int sum = chain.addBus();
-  chain.addProcess(std::make_unique<ToneProcessor>(0.25f), chain.addBus(),
+  const int tone = chain.addBus(1);
+  const int sum = chain.addBus(1);
+  chain.addProcess(std::make_unique<ToneProcessor>(0.25f), chain.addBus(1),
                    tone);
   chain.addClear(sum);
   chain.addSum(tone, sum);
@@ -142,8 +146,8 @@ TEST(PhAudioChainTest, ASummingBusIsClearedEachBlock) {
 
 TEST(PhAudioChainTest, PlanarRoundTripKeepsChannelsApart) {
   PhAudioChain chain;
-  const int in = chain.addBus();
-  const int out = chain.addBus();
+  const int in = chain.addBus(4);
+  const int out = chain.addBus(4);
   chain.setInputBus(in);
   chain.addProcess(std::make_unique<ChannelStampProcessor>(), in, out);
   chain.setOutputBus(out);
@@ -162,8 +166,8 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
   BlockSizeProbe *seen = probe.get();
 
   PhAudioChain chain;
-  const int in = chain.addBus();
-  const int out = chain.addBus();
+  const int in = chain.addBus(2);
+  const int out = chain.addBus(2);
   chain.setInputBus(in);
   chain.addProcess(std::move(probe), in, out);
   chain.setOutputBus(out);
@@ -183,8 +187,8 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
 
 TEST(PhAudioChainTest, AWidthItWasNotPreparedForIsRefused) {
   PhAudioChain chain;
-  const int in = chain.addBus();
-  const int out = chain.addBus();
+  const int in = chain.addBus(2);
+  const int out = chain.addBus(2);
   chain.setInputBus(in);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, out);
   chain.setOutputBus(out);
@@ -210,7 +214,7 @@ TEST(PhAudioChainTest, AnEmptyProgramIsAPassThrough) {
 
 TEST(PhAudioChainTest, AStepReadingAndWritingOneBusIsRefused) {
   PhAudioChain chain;
-  const int bus = chain.addBus();
+  const int bus = chain.addBus(2);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), bus, bus);
   EXPECT_EQ(chain.stepCount(), 0u)
       << "reading while writing the same memory only fails on some inputs";

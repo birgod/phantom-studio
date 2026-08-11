@@ -16,7 +16,8 @@ public:
   PhSignalRole signalRole() const override {
     return PhSignalRole::DeviceOutput;
   }
-  std::unique_ptr<PhAudioProcessor> createProcessor() const override {
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
     return nullptr; // it names a bus; it does no work
   }
 };

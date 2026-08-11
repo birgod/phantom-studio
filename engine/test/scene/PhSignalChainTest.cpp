@@ -17,10 +17,13 @@
 #include <PhSignalMixInputNode.hpp>
 #include <PhSignalOscillatorNode.hpp>
 #include <PhSignalOutputNode.hpp>
+#include <PhSignalSpatializeNode.hpp>
 #include <PhSoundServer.hpp>
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 namespace {
@@ -37,7 +40,8 @@ public:
   TracingProcessor(Trace *trace, int tag) : _trace(trace), _tag(tag) {}
   void process(const PhAudioProcessBlock &block) override {
     _trace->push_back(_tag);
-    for (int c = 0; c < block.channels; ++c)
+    const int channels = std::min(block.inputChannels, block.outputChannels);
+    for (int c = 0; c < channels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = block.input[c][f];
   }
@@ -56,7 +60,8 @@ public:
     addDataInput("amount", "number"); // a control pin alongside the signal ones
   }
 
-  std::unique_ptr<PhAudioProcessor> createProcessor() const override {
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
     return std::make_unique<TracingProcessor>(_trace, _tag);
   }
   uint64_t processorSignature() const override { return _revision; }
@@ -65,7 +70,8 @@ public:
 
 PhAudioProcessSetup stereoSetup() {
   PhAudioProcessSetup setup;
-  setup.channels = 2;
+  setup.inputChannels = 2;
+  setup.outputChannels = 2;
   setup.blockSize = 64;
   return setup;
 }
@@ -498,4 +504,72 @@ TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
       << "a patch with no sources at all still makes sound";
+}
+
+// ── Parameters reach the audio thread without a rebuild ─────────────────────
+
+TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
+  PhGraphScene scene;
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setWaveform(PhSignalWaveform::Square);
+  osc->setFrequency(1000.0f);
+  osc->setAmplitude(0.5f);
+  auto out = std::make_shared<PhSignalOutputNode>();
+  PhGraphPort *from = osc->findOutput("out");
+  PhGraphPort *to = out->findInput("in");
+  scene.addNode(osc);
+  scene.addNode(out);
+  scene.connect(from, to);
+
+  executor.update(scene, frame);
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.5f);
+
+  // The topology has not moved, so the compile is skipped -- and the new
+  // amplitude still arrives, because it travels as a parameter rather than as
+  // a reason to rebuild.
+  const uint64_t before = phSignalChainSignature(scene.rootContainer());
+  osc->setAmplitude(0.25f);
+  EXPECT_EQ(phSignalChainSignature(scene.rootContainer()), before)
+      << "a value is not a new chain";
+
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
+      << "and it reached the audio thread anyway";
+}
+
+TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
+  PhGraphScene scene;
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setWaveform(PhSignalWaveform::Square);
+  osc->setFrequency(1.0f); // low enough that a short block stays positive
+  osc->setAmplitude(1.0f);
+  auto place = std::make_shared<PhSignalSpatializeNode>();
+  auto out = std::make_shared<PhSignalOutputNode>();
+
+  PhGraphPort *oscOut = osc->findOutput("out");
+  PhGraphPort *placeIn = place->findInput("in");
+  PhGraphPort *placeOut = place->findOutput("out");
+  PhGraphPort *outIn = out->findInput("in");
+  scene.addNode(osc);
+  scene.addNode(place);
+  scene.addNode(out);
+  scene.connect(oscOut, placeIn);
+  scene.connect(placeOut, outIn);
+
+  executor.update(scene, frame);
+
+  // Hard left, then hard right. The panner ramps, so each side gets a while.
+  place->setAzimuth(-std::numbers::pi_v<float> / 6.0f);
+  device->pump(4096);
+  const float leftFirst = device->buffer()[4094 * 2];
+  const float rightFirst = device->buffer()[4094 * 2 + 1];
+  EXPECT_GT(leftFirst, rightFirst) << "placed left, heard left";
+
+  place->setAzimuth(std::numbers::pi_v<float> / 6.0f);
+  device->pump(4096);
+  device->pump(4096);
+  const float leftThen = device->buffer()[4094 * 2];
+  const float rightThen = device->buffer()[4094 * 2 + 1];
+  EXPECT_GT(rightThen, leftThen) << "and it moved without a recompile";
 }

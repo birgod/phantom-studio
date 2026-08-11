@@ -387,7 +387,8 @@ void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
 
   PhAudioProcessSetup setup;
   setup.sampleRate = server->format().sampleRate;
-  setup.channels = server->format().channels;
+  setup.inputChannels = server->format().channels;
+  setup.outputChannels = server->format().channels;
 
   PhSignalChainBuild build = phBuildSignalChain(container, setup);
   _impl->signalSignature = signature;
