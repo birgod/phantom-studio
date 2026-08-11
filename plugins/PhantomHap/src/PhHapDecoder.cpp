@@ -137,7 +137,7 @@ struct HapContext {
   int height = 0;
   ChunkWorkers workers;
 
-  // Frames stay alive until release_frame(), so each decode takes a buffer and
+  // Frames stay alive until releaseFrame(), so each decode takes a buffer and
   // hands it back afterwards. Reused rather than freed: every frame is the
   // same size, and there is rarely more than one in flight.
   std::mutex bufferMutex;
@@ -161,7 +161,7 @@ struct HapContext {
   }
 };
 
-// A decoded frame's backing store, handed to avbridge as native_owner and
+// A decoded frame's backing store, handed to PhEngine as owner and
 // destroyed when it releases the frame.
 struct HapFrameLease {
   std::vector<unsigned char> buffer;
@@ -172,50 +172,48 @@ void chunkCallback(HapDecodeWorkFunction work, void *context,
   static_cast<HapContext *>(info)->workers.run(work, context, count);
 }
 
-size_t blockBytesFor(avb_pixel_format format) {
-  return (format == AVB_PIXEL_FORMAT_BC1_RGBA ||
-          format == AVB_PIXEL_FORMAT_BC4_R)
+size_t blockBytesFor(PhPixelFormat format) {
+  return (format == PhPixelFormat::BC1_RGB ||
+          format == PhPixelFormat::BC4_R)
              ? 8
              : 16;
 }
 
-// Bytes one row of 4x4 blocks occupies, which is what avb_video_frame::stride
+// Bytes one row of 4x4 blocks occupies, which is what the frame stride means
 // means for a compressed format.
-size_t rowBytesFor(avb_pixel_format format, int width) {
+size_t rowBytesFor(PhPixelFormat format, int width) {
   return static_cast<size_t>((width + 3) / 4) * blockBytesFor(format);
 }
 
-size_t frameBytesFor(avb_pixel_format format, int width, int height) {
+size_t frameBytesFor(PhPixelFormat format, int width, int height) {
   return rowBytesFor(format, width) * static_cast<size_t>((height + 3) / 4);
 }
 
 // What the whole frame is, given what its textures are. The spec permits one
 // combination of two: scaled YCoCg plus a BC4 alpha (Hap Q Alpha).
-avb_pixel_format phHapFrameFormat(const avb_pixel_format *planeFormats,
-                                  unsigned int count) {
+PhPixelFormat phHapFrameFormat(const PhPixelFormat *planeFormats,
+                               unsigned int count) {
   if (count == 1)
     return planeFormats[0];
-  if (count == 2 && planeFormats[0] == AVB_PIXEL_FORMAT_BC3_YCOCG &&
-      planeFormats[1] == AVB_PIXEL_FORMAT_BC4_R)
-    return AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A;
-  return AVB_PIXEL_FORMAT_UNKNOWN;
+  if (count == 2 && planeFormats[0] == PhPixelFormat::BC3_YCoCg &&
+      planeFormats[1] == PhPixelFormat::BC4_R)
+    return PhPixelFormat::BC3_YCoCg_BC4_A;
+  return PhPixelFormat::Unknown;
 }
 
-bool callerAcceptsBlocks(const avb_decode_options *options) {
+bool callerAcceptsBlocks(const PhVideoDecoderOptions *options) {
   if (!options)
     return false;
-  if (options->accept_compressed_video)
+  if (options->acceptCompressedVideo)
     return true;
   // A caller that named a compressed format has said the same thing the long
   // way round.
-  switch (options->video_format) {
-  case AVB_PIXEL_FORMAT_BC1_RGBA:
-  case AVB_PIXEL_FORMAT_BC3_RGBA:
-  case AVB_PIXEL_FORMAT_BC3_YCOCG:
-  case AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A:
-  case AVB_PIXEL_FORMAT_BC4_R:
-  case AVB_PIXEL_FORMAT_BC5_RG:
-  case AVB_PIXEL_FORMAT_BC7_RGBA:
+  switch (options->preferredFormat) {
+  case PhPixelFormat::BC1_RGB:
+  case PhPixelFormat::BC3_RGBA:
+  case PhPixelFormat::BC3_YCoCg:
+  case PhPixelFormat::BC3_YCoCg_BC4_A:
+  case PhPixelFormat::BC4_R:
     return true;
   default:
     return false;
@@ -228,78 +226,80 @@ bool nameIsHap(const char *codecName) {
 }
 
 // ---------------------------------------------------------------------------
-// avb_video_decoder_plugin
+// PhVideoDecoderCodec
 // ---------------------------------------------------------------------------
 
-int hapCanDecode(const avb_video_stream_info *stream,
-                 const avb_decode_options *options) {
+int hapCanDecode(const PhVideoStreamInfo *stream,
+                 const PhVideoDecoderOptions *options) {
   if (!stream || !callerAcceptsBlocks(options))
     return 0;
 
   // A tag settles it either way: the variants this plugin cannot decode are
   // HAP too, and claiming them would break playback that would otherwise fall
   // through to whatever the backend has.
-  if (stream->codec_tag != 0)
-    return phHapIsSupportedTag(stream->codec_tag) ? 1 : 0;
+  if (stream->codecTag != 0)
+    return phHapIsSupportedTag(stream->codecTag) ? 1 : 0;
 
-  return nameIsHap(stream->codec_name) ? 1 : 0;
+  return nameIsHap(stream->codecName) ? 1 : 0;
 }
 
-avb_result hapOpen(void **outContext, const avb_video_stream_info *stream,
-                   const avb_decode_options *options) {
+PhVideoDecoderResult hapOpen(void **outContext,
+                             const PhVideoStreamInfo *stream,
+                             const PhVideoDecoderOptions *options) {
   (void)options;
   if (!outContext || !stream || stream->width <= 0 || stream->height <= 0)
-    return AVB_ERROR_INVALID_ARGUMENT;
+    return PhVideoDecoderResult::InvalidArgument;
 
   auto *context = new HapContext();
   context->width = stream->width;
   context->height = stream->height;
   *outContext = context;
-  return AVB_OK;
+  return PhVideoDecoderResult::Success;
 }
 
-avb_result hapDecodePacket(void *rawContext, const avb_encoded_packet *packet,
-                           avb_video_frame *outFrame) {
+PhVideoDecoderResult hapDecodePacket(void *rawContext,
+                                     const PhEncodedVideoPacket *packet,
+                                     PhDecodedVideoFrame *outFrame) {
   auto *context = static_cast<HapContext *>(rawContext);
   if (!context || !packet || !packet->data || packet->size <= 0 || !outFrame)
-    return AVB_ERROR_INVALID_ARGUMENT;
+    return PhVideoDecoderResult::InvalidArgument;
 
   const unsigned long packetBytes = static_cast<unsigned long>(packet->size);
 
   unsigned int textureCount = 0;
   if (HapGetFrameTextureCount(packet->data, packetBytes, &textureCount) !=
       HapResult_No_Error)
-    return AVB_ERROR_DECODE_FAILED;
+    return PhVideoDecoderResult::DecodeFailed;
   if (textureCount < 1 || textureCount > 2) {
     PH_LOG_WARN("PhantomHap: {} textures per frame is not supported",
                 textureCount);
-    return AVB_ERROR_DECODE_FAILED;
+    return PhVideoDecoderResult::DecodeFailed;
   }
 
   // Per-texture formats first: the pair decides both the frame's format and
   // how much room the planes need, and a frame that names something we cannot
   // decode should cost nothing.
-  avb_pixel_format planeFormats[2] = {AVB_PIXEL_FORMAT_UNKNOWN,
-                                      AVB_PIXEL_FORMAT_UNKNOWN};
+  PhPixelFormat planeFormats[2] = {PhPixelFormat::Unknown,
+                                   PhPixelFormat::Unknown};
   for (unsigned int i = 0; i < textureCount; ++i) {
     unsigned int textureFormat = 0;
     if (HapGetFrameTextureFormat(packet->data, packetBytes, i,
                                  &textureFormat) != HapResult_No_Error)
-      return AVB_ERROR_DECODE_FAILED;
+      return PhVideoDecoderResult::DecodeFailed;
     planeFormats[i] = phHapTextureFormatToPixelFormat(textureFormat);
-    if (planeFormats[i] == AVB_PIXEL_FORMAT_UNKNOWN) {
+    if (planeFormats[i] == PhPixelFormat::Unknown) {
       PH_LOG_WARN("PhantomHap: unsupported HAP texture format 0x{:x}",
                   textureFormat);
-      return AVB_ERROR_DECODE_FAILED;
+      return PhVideoDecoderResult::DecodeFailed;
     }
   }
 
-  const avb_pixel_format format = phHapFrameFormat(planeFormats, textureCount);
-  if (format == AVB_PIXEL_FORMAT_UNKNOWN) {
+  const PhPixelFormat format = phHapFrameFormat(planeFormats, textureCount);
+  if (format == PhPixelFormat::Unknown) {
     PH_LOG_WARN("PhantomHap: unsupported texture combination in a {}-texture "
                 "frame",
                 textureCount);
-    return AVB_ERROR_DECODE_FAILED;
+    return PhVideoDecoderResult::DecodeFailed;
   }
 
   // Planes go back to back in one buffer, which is how the frame hands several
@@ -334,40 +334,38 @@ avb_result hapDecodePacket(void *rawContext, const avb_encoded_packet *packet,
                   result, i, context->width, context->height, planeBytes);
       context->giveBuffer(std::move(lease->buffer));
       delete lease;
-      return AVB_ERROR_DECODE_FAILED;
+      return PhVideoDecoderResult::DecodeFailed;
     }
     decodedBytes += used;
   }
 
-  *outFrame = avb_video_frame{};
+  *outFrame = PhDecodedVideoFrame{};
   outFrame->width = context->width;
   outFrame->height = context->height;
   outFrame->format = format;
-  outFrame->pts_sec = packet->pts_sec;
-  outFrame->memory_type = AVB_VIDEO_MEMORY_CPU;
-  outFrame->external_type = AVB_VIDEO_EXTERNAL_NONE;
-  outFrame->plane_count = static_cast<int>(textureCount);
+  outFrame->ptsSec = packet->ptsSec;
+  outFrame->planeCount = static_cast<int>(textureCount);
   for (unsigned int i = 0; i < textureCount; ++i) {
-    outFrame->plane_data[i] = lease->buffer.data() + planeOffsets[i];
-    outFrame->plane_stride[i] =
+    outFrame->planeData[i] = lease->buffer.data() + planeOffsets[i];
+    outFrame->planeStride[i] =
         static_cast<int>(rowBytesFor(planeFormats[i], context->width));
-    outFrame->plane_offset[i] = static_cast<int>(planeOffsets[i]);
+    outFrame->planeOffset[i] = static_cast<int>(planeOffsets[i]);
   }
   outFrame->data = lease->buffer.data();
-  outFrame->stride = outFrame->plane_stride[0];
-  outFrame->data_size = static_cast<int>(decodedBytes);
-  outFrame->native_owner = lease;
-  return AVB_OK;
+  outFrame->stride = outFrame->planeStride[0];
+  outFrame->dataSize = static_cast<int>(decodedBytes);
+  outFrame->owner = lease;
+  return PhVideoDecoderResult::Success;
 }
 
-void hapReleaseFrame(void *rawContext, avb_video_frame *frame) {
-  if (!frame || !frame->native_owner)
+void hapReleaseFrame(void *rawContext, PhDecodedVideoFrame *frame) {
+  if (!frame || !frame->owner)
     return;
-  auto *lease = static_cast<HapFrameLease *>(frame->native_owner);
+  auto *lease = static_cast<HapFrameLease *>(frame->owner);
   if (auto *context = static_cast<HapContext *>(rawContext))
     context->giveBuffer(std::move(lease->buffer));
   delete lease;
-  *frame = avb_video_frame{};
+  *frame = PhDecodedVideoFrame{};
 }
 
 // Every HAP frame is a keyframe, so there is nothing buffered to discard.
@@ -377,8 +375,8 @@ void hapClose(void *rawContext) {
   delete static_cast<HapContext *>(rawContext);
 }
 
-const avb_video_decoder_plugin kPlugin = {
-    sizeof(avb_video_decoder_plugin),
+const PhVideoDecoderCodec kCodec = {
+    sizeof(PhVideoDecoderCodec),
     "PhantomHap",
     hapCanDecode,
     hapOpen,
@@ -390,4 +388,4 @@ const avb_video_decoder_plugin kPlugin = {
 
 } // namespace
 
-const avb_video_decoder_plugin *phHapDecoderPlugin() { return &kPlugin; }
+const PhVideoDecoderCodec *phHapDecoderCodec() { return &kCodec; }

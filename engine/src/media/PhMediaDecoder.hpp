@@ -5,9 +5,10 @@
 #include <string>
 
 class PhImage;
+struct PhVideoDecoderCodec;
 
 /**
- * @brief Headless media decoder (RAII wrapper over libavbridge)
+ * @brief Headless media decoder
  *
  * Pure CPU decode primitive: no GPU, no SDL audio. One decoder yields both
  * the video and audio streams of a file. The two streams must be read roughly
@@ -43,6 +44,13 @@ public:
   PhMediaDecoder &operator=(const PhMediaDecoder &) = delete;
   PhMediaDecoder(PhMediaDecoder &&) = delete;
   PhMediaDecoder &operator=(PhMediaDecoder &&) = delete;
+
+  // Codecs live in separate modules. Route registration through
+  // PhEngine so every plugin updates the registry used by open().
+  static bool
+  registerVideoDecoderCodec(const PhVideoDecoderCodec *codec);
+  static void
+  unregisterVideoDecoderCodec(const PhVideoDecoderCodec *codec);
 
   // Accept block-compressed video frames (BC1/BC3) straight from codecs that
   // store them, instead of having them decompressed to RGBA8. Set before

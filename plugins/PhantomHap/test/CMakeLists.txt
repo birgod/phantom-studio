@@ -1,14 +1,17 @@
-add_executable(PhantomHapTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomHapTest.cpp)
+add_executable(PhantomHapTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomHapTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapDecoder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapFormat.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapPlugin.cpp
+)
 
 target_include_directories(PhantomHapTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
 )
 
 target_link_libraries(PhantomHapTest PRIVATE
-    PhantomHap
     PhEngine
     hap
-    avbridge
     GTest::gtest
     GTest::gtest_main
 )

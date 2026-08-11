@@ -1,22 +1,22 @@
 #include "PhHapFormat.hpp"
 #include <hap.h>
 
-avb_pixel_format phHapTextureFormatToPixelFormat(unsigned int textureFormat) {
+PhPixelFormat phHapTextureFormatToPixelFormat(unsigned int textureFormat) {
   switch (textureFormat) {
   case HapTextureFormat_RGB_DXT1:
-    return AVB_PIXEL_FORMAT_BC1_RGBA;
+    return PhPixelFormat::BC1_RGB;
   case HapTextureFormat_RGBA_DXT5:
-    return AVB_PIXEL_FORMAT_BC3_RGBA;
+    return PhPixelFormat::BC3_RGBA;
   case HapTextureFormat_YCoCg_DXT5:
-    return AVB_PIXEL_FORMAT_BC3_YCOCG;
+    return PhPixelFormat::BC3_YCoCg;
   case HapTextureFormat_A_RGTC1:
     // Only ever seen as Hap Q Alpha's second texture here; Hap Alpha Only
-    // (a lone BC4 frame) would need its own single-plane avbridge format.
-    return AVB_PIXEL_FORMAT_BC4_R;
+    // (a lone BC4 frame) would need its own single-plane engine format.
+    return PhPixelFormat::BC4_R;
   default:
     // BPTC (Hap R / HDR): same idea, different blocks. Adding one is a case
     // here plus the matching engine format.
-    return AVB_PIXEL_FORMAT_UNKNOWN;
+    return PhPixelFormat::Unknown;
   }
 }
 

@@ -5,7 +5,7 @@
 #include <memory>
 
 // PhantomHap: HAP / HAP Alpha / HAP Q playback, registered as a custom video
-// decoder with libavbridge. Backends keep demuxing and audio; this plugin only
+// decoder with PhEngine. Backends keep demuxing and audio; this plugin only
 // turns HAP video packets into the GPU blocks they already contain.
 //
 // The snappy and hap dependencies stay inside this plugin -- Core knows only
@@ -27,5 +27,3 @@ public:
   bool initialize() override;
   void finalize() override;
 };
-
-PH_REGISTER_PLUGIN(PhHapPlugin)

@@ -28,5 +28,5 @@ set_target_properties(hap PROPERTIES
 )
 
 ph_add_plugin(Hap
-    LINK    hap avbridge
+    LINK    hap
     INCLUDE ${HAP_DIR}/source)

@@ -42,7 +42,14 @@ set_target_properties(libtess2 PROPERTIES
 )
 
 # Add libavbridge (media decode/encode through platform/runtime backends).
+# Keep libavbridge inside PhEngine. Media codec plugins register through the
+# engine API so they all reach this one static instance and its codec registry.
 set(AVB_BUILD_SHARED OFF CACHE BOOL "Build libavbridge static" FORCE)
+# Media Foundation does not expose unknown QuickTime sample entries (HAP), so
+# keep the runtime-loaded FFmpeg demuxer available as the AUTO fallback.
+if(WIN32 AND PH_ENABLE_HAP)
+    set(AVB_ENABLE_FFMPEG ON CACHE BOOL "Enable FFmpeg runtime backend" FORCE)
+endif()
 set(AVB_BUILD_EXAMPLES OFF CACHE BOOL "Disable libavbridge examples" FORCE)
 set(AVB_BUILD_TESTS OFF CACHE BOOL "Disable libavbridge tests" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/libavbridge)

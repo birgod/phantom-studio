@@ -2,10 +2,269 @@
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
+#include "PhVideoDecoderCodec.hpp"
 #include <avbridge.h>
+#include <algorithm>
 #include <cstring>
 #include <libyuv/convert_argb.h>
 #include <libyuv/convert_from_argb.h>
+#include <mutex>
+#include <vector>
+
+namespace {
+
+avb_pixel_format toAvbPixelFormat(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::RGBA8:
+    return AVB_PIXEL_FORMAT_RGBA8;
+  case PhPixelFormat::BGRA8:
+    return AVB_PIXEL_FORMAT_BGRA8;
+  case PhPixelFormat::BC1_RGB:
+    return AVB_PIXEL_FORMAT_BC1_RGBA;
+  case PhPixelFormat::BC3_RGBA:
+    return AVB_PIXEL_FORMAT_BC3_RGBA;
+  case PhPixelFormat::BC3_YCoCg:
+    return AVB_PIXEL_FORMAT_BC3_YCOCG;
+  case PhPixelFormat::BC4_R:
+    return AVB_PIXEL_FORMAT_BC4_R;
+  case PhPixelFormat::BC3_YCoCg_BC4_A:
+    return AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A;
+  default:
+    return AVB_PIXEL_FORMAT_UNKNOWN;
+  }
+}
+
+PhPixelFormat toPhPixelFormat(avb_pixel_format format) {
+  switch (format) {
+  case AVB_PIXEL_FORMAT_RGBA8:
+    return PhPixelFormat::RGBA8;
+  case AVB_PIXEL_FORMAT_BGRA8:
+    return PhPixelFormat::BGRA8;
+  case AVB_PIXEL_FORMAT_BC1_RGBA:
+    return PhPixelFormat::BC1_RGB;
+  case AVB_PIXEL_FORMAT_BC3_RGBA:
+    return PhPixelFormat::BC3_RGBA;
+  case AVB_PIXEL_FORMAT_BC3_YCOCG:
+    return PhPixelFormat::BC3_YCoCg;
+  case AVB_PIXEL_FORMAT_BC4_R:
+    return PhPixelFormat::BC4_R;
+  case AVB_PIXEL_FORMAT_BC3_YCOCG_BC4_A:
+    return PhPixelFormat::BC3_YCoCg_BC4_A;
+  default:
+    return PhPixelFormat::Unknown;
+  }
+}
+
+PhVideoStreamInfo toPhStreamInfo(const avb_video_stream_info &stream) {
+  PhVideoStreamInfo result{};
+  result.streamIndex = stream.stream_index;
+  result.width = stream.width;
+  result.height = stream.height;
+  result.frameRate = stream.frame_rate;
+  result.durationSec = stream.duration_sec;
+  result.codecName = stream.codec_name;
+  result.codecTag = stream.codec_tag;
+  result.extraData = stream.extradata;
+  result.extraDataSize = stream.extradata_size;
+  result.timeBaseNumerator = stream.time_base_num;
+  result.timeBaseDenominator = stream.time_base_den;
+  return result;
+}
+
+PhVideoDecoderOptions toPhDecoderOptions(const avb_decode_options &options) {
+  PhVideoDecoderOptions result{};
+  result.preferredFormat = toPhPixelFormat(options.video_format);
+  result.acceptCompressedVideo = options.accept_compressed_video;
+  return result;
+}
+
+PhEncodedVideoPacket toPhPacket(const avb_encoded_packet &packet) {
+  PhEncodedVideoPacket result{};
+  result.data = packet.data;
+  result.size = packet.size;
+  result.ptsSec = packet.pts_sec;
+  result.durationSec = packet.duration_sec;
+  result.keyframe = packet.keyframe;
+  result.streamIndex = packet.stream_index;
+  result.pts = packet.pts;
+  result.dts = packet.dts;
+  result.duration = packet.duration;
+  result.timeBaseNumerator = packet.time_base_num;
+  result.timeBaseDenominator = packet.time_base_den;
+  return result;
+}
+
+PhDecodedVideoFrame toPhFrame(const avb_video_frame &frame) {
+  PhDecodedVideoFrame result{};
+  result.width = frame.width;
+  result.height = frame.height;
+  result.format = toPhPixelFormat(frame.format);
+  result.ptsSec = frame.pts_sec;
+  result.planeCount = std::min(frame.plane_count, PhVideoDecoderMaxPlanes);
+  for (int i = 0; i < result.planeCount; ++i) {
+    result.planeData[i] = frame.plane_data[i];
+    result.planeStride[i] = frame.plane_stride[i];
+    result.planeOffset[i] = frame.plane_offset[i];
+  }
+  result.data = frame.data;
+  result.stride = frame.stride;
+  result.dataSize = frame.data_size;
+  result.owner = frame.native_owner;
+  return result;
+}
+
+bool toAvbFrame(const PhDecodedVideoFrame &frame, avb_video_frame &result) {
+  const avb_pixel_format format = toAvbPixelFormat(frame.format);
+  if (format == AVB_PIXEL_FORMAT_UNKNOWN || frame.planeCount < 0 ||
+      frame.planeCount > AVB_MAX_PLANES)
+    return false;
+
+  result = avb_video_frame{};
+  result.width = frame.width;
+  result.height = frame.height;
+  result.format = format;
+  result.pts_sec = frame.ptsSec;
+  result.memory_type = AVB_VIDEO_MEMORY_CPU;
+  result.external_type = AVB_VIDEO_EXTERNAL_NONE;
+  result.plane_count = frame.planeCount;
+  for (int i = 0; i < frame.planeCount; ++i) {
+    result.plane_data[i] = frame.planeData[i];
+    result.plane_stride[i] = frame.planeStride[i];
+    result.plane_offset[i] = frame.planeOffset[i];
+  }
+  result.data = frame.data;
+  result.stride = frame.stride;
+  result.data_size = frame.dataSize;
+  result.native_owner = frame.owner;
+  return true;
+}
+
+avb_result toAvbResult(PhVideoDecoderResult result) {
+  switch (result) {
+  case PhVideoDecoderResult::Success:
+    return AVB_OK;
+  case PhVideoDecoderResult::InvalidArgument:
+    return AVB_ERROR_INVALID_ARGUMENT;
+  case PhVideoDecoderResult::OpenFailed:
+    return AVB_ERROR_OPEN_FAILED;
+  case PhVideoDecoderResult::DecodeFailed:
+    return AVB_ERROR_DECODE_FAILED;
+  }
+  return AVB_ERROR_UNKNOWN;
+}
+
+struct VideoDecoderRegistry {
+  std::mutex mutex;
+  std::vector<const PhVideoDecoderCodec *> codecs;
+  bool adapterRegistered = false;
+};
+
+VideoDecoderRegistry &videoDecoderRegistry() {
+  static VideoDecoderRegistry registry;
+  return registry;
+}
+
+std::vector<const PhVideoDecoderCodec *> videoDecoderCodecs() {
+  VideoDecoderRegistry &registry = videoDecoderRegistry();
+  std::lock_guard lock(registry.mutex);
+  return registry.codecs;
+}
+
+struct VideoDecoderContext {
+  const PhVideoDecoderCodec *codec = nullptr;
+  void *codecContext = nullptr;
+};
+
+int adapterCanDecode(const avb_video_stream_info *stream,
+                     const avb_decode_options *options) {
+  if (!stream || !options)
+    return 0;
+  const PhVideoStreamInfo phStream = toPhStreamInfo(*stream);
+  const PhVideoDecoderOptions phOptions = toPhDecoderOptions(*options);
+  for (const PhVideoDecoderCodec *codec : videoDecoderCodecs()) {
+    if (codec->canDecode(&phStream, &phOptions))
+      return 1;
+  }
+  return 0;
+}
+
+avb_result adapterOpen(void **outContext,
+                       const avb_video_stream_info *stream,
+                       const avb_decode_options *options) {
+  if (!outContext || !stream || !options)
+    return AVB_ERROR_INVALID_ARGUMENT;
+
+  const PhVideoStreamInfo phStream = toPhStreamInfo(*stream);
+  const PhVideoDecoderOptions phOptions = toPhDecoderOptions(*options);
+  for (const PhVideoDecoderCodec *codec : videoDecoderCodecs()) {
+    if (!codec->canDecode(&phStream, &phOptions))
+      continue;
+    void *codecContext = nullptr;
+    const PhVideoDecoderResult result =
+        codec->open(&codecContext, &phStream, &phOptions);
+    if (result != PhVideoDecoderResult::Success)
+      return toAvbResult(result);
+    *outContext = new VideoDecoderContext{codec, codecContext};
+    return AVB_OK;
+  }
+  return AVB_ERROR_STREAM_NOT_FOUND;
+}
+
+avb_result adapterDecodePacket(void *rawContext,
+                               const avb_encoded_packet *packet,
+                               avb_video_frame *outFrame) {
+  auto *context = static_cast<VideoDecoderContext *>(rawContext);
+  if (!context || !packet || !outFrame)
+    return AVB_ERROR_INVALID_ARGUMENT;
+  const PhEncodedVideoPacket phPacket = toPhPacket(*packet);
+  PhDecodedVideoFrame phFrame{};
+  const PhVideoDecoderResult result = context->codec->decodePacket(
+      context->codecContext, &phPacket, &phFrame);
+  if (result != PhVideoDecoderResult::Success)
+    return toAvbResult(result);
+  if (toAvbFrame(phFrame, *outFrame))
+    return AVB_OK;
+  if (context->codec->releaseFrame)
+    context->codec->releaseFrame(context->codecContext, &phFrame);
+  return AVB_ERROR_DECODE_FAILED;
+}
+
+void adapterReleaseFrame(void *rawContext, avb_video_frame *frame) {
+  auto *context = static_cast<VideoDecoderContext *>(rawContext);
+  if (!context || !frame)
+    return;
+  PhDecodedVideoFrame phFrame = toPhFrame(*frame);
+  if (context->codec->releaseFrame)
+    context->codec->releaseFrame(context->codecContext, &phFrame);
+  *frame = avb_video_frame{};
+}
+
+void adapterFlush(void *rawContext) {
+  auto *context = static_cast<VideoDecoderContext *>(rawContext);
+  if (context && context->codec->flush)
+    context->codec->flush(context->codecContext);
+}
+
+void adapterClose(void *rawContext) {
+  auto *context = static_cast<VideoDecoderContext *>(rawContext);
+  if (!context)
+    return;
+  if (context->codec->close)
+    context->codec->close(context->codecContext);
+  delete context;
+}
+
+const avb_video_decoder_plugin kVideoDecoderAdapter = {
+    sizeof(avb_video_decoder_plugin), "PhEngine", adapterCanDecode,
+    adapterOpen, adapterDecodePacket, adapterReleaseFrame, adapterFlush,
+    adapterClose};
+
+bool codecIsValid(const PhVideoDecoderCodec *codec) {
+  return codec && codec->structSize >= sizeof(PhVideoDecoderCodec) &&
+         codec->canDecode && codec->open && codec->decodePacket;
+}
+
+} // namespace
 
 // The PhImage format a block-compressed avb frame keeps, or Unknown when the
 // frame is ordinary pixels. Blocks are copied through rather than decoded: a
@@ -122,6 +381,39 @@ struct PhMediaDecoder::Impl {
 PhMediaDecoder::PhMediaDecoder() : _impl(std::make_unique<Impl>()) {}
 
 PhMediaDecoder::~PhMediaDecoder() { close(); }
+
+bool PhMediaDecoder::registerVideoDecoderCodec(
+    const PhVideoDecoderCodec *codec) {
+  if (!codecIsValid(codec))
+    return false;
+
+  VideoDecoderRegistry &registry = videoDecoderRegistry();
+  std::lock_guard lock(registry.mutex);
+  if (std::find(registry.codecs.begin(), registry.codecs.end(), codec) !=
+      registry.codecs.end())
+    return true;
+
+  if (!registry.adapterRegistered) {
+    if (avb_register_video_decoder(&kVideoDecoderAdapter) != AVB_OK)
+      return false;
+    registry.adapterRegistered = true;
+  }
+  registry.codecs.push_back(codec);
+  return true;
+}
+
+void PhMediaDecoder::unregisterVideoDecoderCodec(
+    const PhVideoDecoderCodec *codec) {
+  VideoDecoderRegistry &registry = videoDecoderRegistry();
+  std::lock_guard lock(registry.mutex);
+  registry.codecs.erase(
+      std::remove(registry.codecs.begin(), registry.codecs.end(), codec),
+      registry.codecs.end());
+  if (registry.codecs.empty() && registry.adapterRegistered) {
+    avb_unregister_video_decoder(&kVideoDecoderAdapter);
+    registry.adapterRegistered = false;
+  }
+}
 
 bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
                           bool enableAudio, int audioSampleRate,

@@ -1,8 +1,8 @@
 #include "PhHapPlugin.hpp"
 #include "PhHapDecoder.hpp"
 #include <PhLog.hpp>
+#include <PhMediaDecoder.hpp>
 #include <PhReflection.hpp>
-#include <avbridge.h>
 
 struct PhHapPlugin::Impl {
   bool registered = false;
@@ -15,7 +15,7 @@ PhHapPlugin::~PhHapPlugin() = default;
 bool PhHapPlugin::initialize() {
   if (_impl->registered)
     return false;
-  if (avb_register_video_decoder(phHapDecoderPlugin()) != AVB_OK) {
+  if (!PhMediaDecoder::registerVideoDecoderCodec(phHapDecoderCodec())) {
     PH_LOG_ERROR("PhantomHap: failed to register the HAP video decoder");
     return false;
   }
@@ -29,7 +29,7 @@ void PhHapPlugin::finalize() {
   // Unregistering while a decoder is still open would pull the callbacks out
   // from under it, so this must run after scenes are torn down -- which is what
   // PhPluginServer guarantees by finalizing before subsystems go down.
-  avb_unregister_video_decoder(phHapDecoderPlugin());
+  PhMediaDecoder::unregisterVideoDecoderCodec(phHapDecoderCodec());
   _impl->registered = false;
 }
 
@@ -42,3 +42,5 @@ PH_REGISTRATION {
       .method("initialize", &PhHapPlugin::initialize)
       .method("finalize", &PhHapPlugin::finalize);
 }
+
+PH_REGISTER_PLUGIN(PhHapPlugin)
