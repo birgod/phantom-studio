@@ -1,0 +1,346 @@
+//! What travels across the boundary, in Rust terms.
+//!
+//! `Value` is the owned, safe form; `PhRustValue` is the wire form. Everything
+//! a script reads arrives as the first, and everything it returns leaves as the
+//! second -- with ownership of the allocations going to whoever will free them,
+//! which is always the side that made them.
+
+use crate::ffi::*;
+use std::collections::BTreeMap;
+use std::ffi::{c_char, c_void, CStr, CString};
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Value {
+    #[default]
+    Null,
+    Bool(bool),
+    Int(i64),
+    Double(f64),
+    String(String),
+    /// A pointer the engine owns, and the reflected name of what it points at.
+    /// Scripts see this through [`crate::object::PhObject`] rather than raw.
+    Object(*mut c_void, String),
+    List(Vec<Value>),
+    Map(BTreeMap<String, Value>),
+}
+
+// The pointer in `Object` is an engine object, and the engine's own rule is
+// that one is only touched on the thread that owns its scene. A Value travels
+// with the script call it belongs to and never outlives it, so it is no more
+// shared than the call is -- the same claim `PhObject` and the wire struct
+// make, for the same reason.
+//
+// Needed because the class registry is a static, and a static must be Sync.
+unsafe impl Send for Value {}
+
+impl Value {
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Value::Double(v) => Some(*v),
+            Value::Int(v) => Some(*v as f64),
+            Value::Bool(v) => Some(if *v { 1.0 } else { 0.0 }),
+            _ => None,
+        }
+    }
+
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Value::Int(v) => Some(*v),
+            Value::Double(v) => Some(*v as i64),
+            Value::Bool(v) => Some(*v as i64),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(v) => Some(*v),
+            Value::Int(v) => Some(*v != 0),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::String(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Reads a value the *engine* produced, then hands its allocations back to
+    /// the engine. Freeing them on this side would use the wrong allocator:
+    /// each cdylib links its own copy of the standard library.
+    ///
+    /// # Safety
+    /// `value` must be one the host API just returned, and not used again.
+    pub unsafe fn take_from_host(value: PhRustValue) -> Value {
+        let result = Value::borrow_from(&value);
+        if let Some(host) = host() {
+            if !value.text.is_null() {
+                (host.free_string)(value.text);
+            }
+            if !value.type_name.is_null() {
+                (host.free_string)(value.type_name);
+            }
+            if !value.owner.is_null() {
+                (host.release_object)(value.owner);
+            }
+            if !value.items.is_null() {
+                (host.free_list)(value.items);
+            }
+        }
+        result
+    }
+
+    /// Reads without taking ownership of anything, for a value the caller still
+    /// owns -- the arguments of a call, which the engine frees when it returns.
+    ///
+    /// # Safety
+    /// Every pointer in `value` must be valid for the length of this call.
+    pub unsafe fn borrow_from(value: &PhRustValue) -> Value {
+        let text = |ptr: *const c_char| {
+            if ptr.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
+        };
+        let elements = |count: i32, items: *const PhRustValue| {
+            let mut out = Vec::new();
+            if !items.is_null() && count > 0 {
+                for i in 0..count as isize {
+                    out.push(Value::borrow_from(&*items.offset(i)));
+                }
+            }
+            out
+        };
+
+        match value.kind {
+            PH_VALUE_BOOL => Value::Bool(value.integer != 0),
+            PH_VALUE_INT => Value::Int(value.integer),
+            PH_VALUE_DOUBLE => Value::Double(value.number),
+            PH_VALUE_STRING => Value::String(text(value.text)),
+            PH_VALUE_OBJECT => Value::Object(value.object, text(value.type_name)),
+            PH_VALUE_LIST => Value::List(elements(value.count, value.items)),
+            PH_VALUE_MAP => {
+                // Laid out flat as key, value, key, value -- `count` is how many
+                // values are in the block, not how many entries.
+                let flat = elements(value.count, value.items);
+                let mut map = BTreeMap::new();
+                for pair in flat.chunks_exact(2) {
+                    let key = match &pair[0] {
+                        Value::String(s) => s.clone(),
+                        other => format!("{other:?}"),
+                    };
+                    map.insert(key, pair[1].clone());
+                }
+                Value::Map(map)
+            }
+            _ => Value::Null,
+        }
+    }
+
+    /// Converts to the wire form, allocating on *this* side. The engine gives
+    /// every such value back through `ph_free_value`.
+    pub fn into_wire(self) -> PhRustValue {
+        let mut out = PhRustValue::default();
+        match self {
+            Value::Null => {}
+            Value::Bool(v) => {
+                out.kind = PH_VALUE_BOOL;
+                out.integer = v as i64;
+            }
+            Value::Int(v) => {
+                out.kind = PH_VALUE_INT;
+                out.integer = v;
+            }
+            Value::Double(v) => {
+                out.kind = PH_VALUE_DOUBLE;
+                out.number = v;
+            }
+            Value::String(v) => {
+                out.kind = PH_VALUE_STRING;
+                out.text = into_c_string(v);
+            }
+            Value::Object(ptr, name) => {
+                out.kind = PH_VALUE_OBJECT;
+                out.object = ptr;
+                out.type_name = into_c_string(name);
+            }
+            Value::List(items) => {
+                out.kind = PH_VALUE_LIST;
+                let (ptr, count) = into_block(items);
+                out.items = ptr;
+                out.count = count;
+            }
+            Value::Map(entries) => {
+                out.kind = PH_VALUE_MAP;
+                let mut flat = Vec::with_capacity(entries.len() * 2);
+                for (key, value) in entries {
+                    flat.push(Value::String(key));
+                    flat.push(value);
+                }
+                let (ptr, count) = into_block(flat);
+                out.items = ptr;
+                out.count = count;
+            }
+        }
+        out
+    }
+}
+
+fn into_c_string(text: String) -> *const c_char {
+    // A NUL inside is a script's own doing and must not become a panic at the
+    // boundary; the text is truncated at it, which is what C would see anyway.
+    match CString::new(text) {
+        Ok(owned) => owned.into_raw(),
+        Err(error) => {
+            let bytes = error.into_vec();
+            let cut = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+            CString::new(&bytes[..cut]).unwrap_or_default().into_raw()
+        }
+    }
+}
+
+fn into_block(items: Vec<Value>) -> (*const PhRustValue, i32) {
+    if items.is_empty() {
+        return (std::ptr::null(), 0);
+    }
+    let wire: Vec<PhRustValue> = items.into_iter().map(Value::into_wire).collect();
+    let count = wire.len() as i32;
+    let boxed = wire.into_boxed_slice();
+    (Box::into_raw(boxed) as *const PhRustValue, count)
+}
+
+/// Frees a wire value this side produced, including anything it owns.
+///
+/// # Safety
+/// `value` must have come from [`Value::into_wire`] and not been freed.
+pub unsafe fn free_wire(value: PhRustValue) {
+    if !value.text.is_null() {
+        drop(CString::from_raw(value.text as *mut c_char));
+    }
+    if !value.type_name.is_null() {
+        drop(CString::from_raw(value.type_name as *mut c_char));
+    }
+    if !value.items.is_null() && value.count > 0 {
+        let slice = std::slice::from_raw_parts_mut(
+            value.items as *mut PhRustValue,
+            value.count as usize,
+        );
+        let boxed = Box::from_raw(slice as *mut [PhRustValue]);
+        for element in boxed.iter() {
+            free_wire(*element);
+        }
+    }
+}
+
+// --- Conversion for a script's own field types ------------------------------
+//
+// What the derive macro uses to move a member in and out of a Value. Only the
+// types a member may be declared as are here: anything else is a compile error
+// at the member, which is where it belongs.
+
+pub trait FromValue: Sized {
+    fn from_value(value: &Value) -> Option<Self>;
+}
+
+pub trait ToValue {
+    fn to_value(&self) -> Value;
+}
+
+macro_rules! numeric {
+    ($($t:ty),*) => {$(
+        impl FromValue for $t {
+            fn from_value(value: &Value) -> Option<Self> {
+                value.as_f64().map(|v| v as $t)
+            }
+        }
+        impl ToValue for $t {
+            fn to_value(&self) -> Value {
+                Value::Double(*self as f64)
+            }
+        }
+    )*};
+}
+numeric!(f32, f64);
+
+macro_rules! integral {
+    ($($t:ty),*) => {$(
+        impl FromValue for $t {
+            fn from_value(value: &Value) -> Option<Self> {
+                value.as_i64().map(|v| v as $t)
+            }
+        }
+        impl ToValue for $t {
+            fn to_value(&self) -> Value {
+                Value::Int(*self as i64)
+            }
+        }
+    )*};
+}
+integral!(i8, i16, i32, i64, u8, u16, u32, u64, usize, isize);
+
+impl FromValue for bool {
+    fn from_value(value: &Value) -> Option<Self> {
+        value.as_bool()
+    }
+}
+impl ToValue for bool {
+    fn to_value(&self) -> Value {
+        Value::Bool(*self)
+    }
+}
+
+impl FromValue for String {
+    fn from_value(value: &Value) -> Option<Self> {
+        value.as_str().map(str::to_owned)
+    }
+}
+impl ToValue for String {
+    fn to_value(&self) -> Value {
+        Value::String(self.clone())
+    }
+}
+
+impl<T: FromValue> FromValue for Option<T> {
+    fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Null => Some(None),
+            other => Some(T::from_value(other)),
+        }
+    }
+}
+impl<T: ToValue> ToValue for Option<T> {
+    fn to_value(&self) -> Value {
+        match self {
+            Some(value) => value.to_value(),
+            None => Value::Null,
+        }
+    }
+}
+
+impl<T: FromValue> FromValue for Vec<T> {
+    fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::List(items) => items.iter().map(T::from_value).collect(),
+            _ => None,
+        }
+    }
+}
+impl<T: ToValue> ToValue for Vec<T> {
+    fn to_value(&self) -> Value {
+        Value::List(self.iter().map(T::to_value).collect())
+    }
+}
+
+impl FromValue for Value {
+    fn from_value(value: &Value) -> Option<Self> {
+        Some(value.clone())
+    }
+}
+impl ToValue for Value {
+    fn to_value(&self) -> Value {
+        self.clone()
+    }
+}

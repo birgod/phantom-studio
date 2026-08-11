@@ -1,0 +1,16 @@
+[package]
+name = "phantom"
+version = "0.1.0"
+edition = "2021"
+
+# The runtime half of Rust scripting: the C ABI, the value conversion, the
+# instance table, and the exports the engine resolves. Ships with the plugin
+# rather than being generated, because none of it depends on what the engine
+# happens to have registered.
+#
+# No dependencies, deliberately. A script's first build must not need the
+# network, and everything here is either the standard library or a linker
+# section.
+
+[dependencies]
+phantom-macro = { path = "../phantom-macro" }

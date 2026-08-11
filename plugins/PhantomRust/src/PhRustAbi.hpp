@@ -1,0 +1,126 @@
+#pragma once
+
+#include <cstdint>
+
+// The C ABI between the engine and a project's compiled scripts.
+//
+// Deliberately the same shape as PhDotNetInterop's: the two languages ask the
+// engine for exactly the same things, and a second vocabulary for the same
+// boundary would be two things to keep in step for no gain. What differs is
+// only what is *not* here -- no runtime to start, no garbage collector to
+// suppress, because a cdylib is just a library.
+//
+// Pure C on both sides. That is what lets a script crate be built by a
+// different rustc than the one that built anything else, and what keeps this
+// reviewable in one file.
+
+extern "C" {
+
+// Discriminated value, the C-ABI face of PhVariant. Strings are UTF-8 and owned
+// by whoever produced them; the producer frees them.
+enum PhRustValueType : int32_t {
+  PhRustValue_Null = 0,
+  PhRustValue_Bool,
+  PhRustValue_Int,
+  PhRustValue_Double,
+  PhRustValue_String,
+  PhRustValue_Object,
+  PhRustValue_List,
+  PhRustValue_Map,
+};
+
+struct PhRustValue {
+  int32_t type;
+  int64_t integer;  // Bool and Int
+  double number;    // Double
+  const char *text; // String, UTF-8
+  void *object;     // Object: the instance
+  // Object only. The engine's reflected name for what `object` points at, so
+  // the script side can present it as that type rather than a bare pointer.
+  const char *typeName;
+  // Object only, and usually null. Non-null when the value is a copy the engine
+  // made for this call -- a by-value property such as a Vector3f lives in a
+  // temporary that dies with the call, so it is handed over with ownership.
+  // Given back through releaseObject.
+  //
+  // A PhObject is never handed over this way: the scene owns those.
+  void *owner;
+  // List and Map: the elements, flat, and how many there are.
+  //
+  // A map lays its entries out as key, value, key, value -- `count` is how many
+  // values are in the block, not how many entries -- so everything that walks
+  // or frees a list walks or frees a map unchanged.
+  const PhRustValue *items;
+  int32_t count;
+};
+
+// What the engine offers a script. Installed into each freshly loaded library
+// through ph_install_host: a new generation is a new library with its own
+// copy of everything, so it starts out knowing nothing.
+struct PhRustHostApi {
+  // Reflection over a live object. `objectType` is its reflected name; null or
+  // unknown falls back to treating the pointer as a PhObject.
+  PhRustValue (*getProperty)(void *object, const char *objectType,
+                             const char *name);
+  int32_t (*setProperty)(void *object, const char *objectType, const char *name,
+                         PhRustValue value);
+  PhRustValue (*callMethod)(void *object, const char *objectType,
+                            const char *name, const PhRustValue *args,
+                            int32_t argCount);
+  const char *(*typeName)(void *object);
+
+  // Frees a string this side produced.
+  void (*freeString)(const char *text);
+  // Frees a list block this side produced.
+  void (*freeList)(const PhRustValue *items);
+  // Lets go of a value handed over with ownership (PhRustValue::owner).
+  void (*releaseObject)(void *owner);
+
+  // A new instance of a reflected type, owned by the caller.
+  PhRustValue (*createObject)(const char *typeName, const PhRustValue *args,
+                              int32_t argCount);
+
+  // Diagnostics through the engine's log rather than stderr. A panic reaches
+  // here too: the script side catches it at the boundary and reports it, since
+  // unwinding across this line is undefined behaviour.
+  void (*log)(int32_t level, const char *message);
+  // What a script printed. Separate from log() because console output arrives
+  // in fragments to be assembled into lines. stream: 0 = out, 1 = error.
+  void (*output)(int32_t stream, const char *text);
+};
+
+// What a compiled script library exports. Resolved by name once per load.
+//
+// Every one of these is written by the derive macro, not by a script author:
+// Rust has no reflection, so what C# discovers at runtime is generated at
+// compile time instead. The engine cannot tell the difference.
+struct PhRustScriptApi {
+  // Checked before anything else is called. A library built against a
+  // different revision of this header is refused rather than trusted, because
+  // the alternative is a struct layout mismatch that reads as random values.
+  uint32_t (*abiVersion)();
+  void (*installHost)(const PhRustHostApi *api);
+
+  // Every class this build declares, as JSON. Same shape PhCSharpDomain parses,
+  // for the same reason: it is a description, not a call path, so it costs
+  // nothing to make it readable.
+  char *(*describe)();
+  void (*freeString)(char *text);
+
+  // Live objects, keyed by an opaque handle. 0 means none.
+  uint64_t (*create)(const char *className, void *host);
+  void (*destroy)(uint64_t handle);
+  int32_t (*has)(uint64_t handle, const char *name);
+  PhRustValue (*get)(uint64_t handle, const char *name);
+  int32_t (*set)(uint64_t handle, const char *name, PhRustValue value);
+  PhRustValue (*call)(uint64_t handle, const char *name,
+                      const PhRustValue *args, int32_t argCount);
+  // Frees a value the script side produced, including any block it owns.
+  void (*freeValue)(PhRustValue value);
+};
+
+} // extern "C"
+
+// Bumped whenever anything above changes shape. The crate carries the same
+// number; a mismatch is reported and the library is not used.
+inline constexpr uint32_t kPhRustAbiVersion = 1;

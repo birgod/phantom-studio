@@ -1,0 +1,463 @@
+#include "PhRustProject.hpp"
+
+#include <PhFile.hpp>
+#include <PhLog.hpp>
+#include <PhProcess.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <map>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+const char *kCrateName = "phantom_scripts";
+
+// What cargo calls the shared library it produced.
+std::string libraryFileName() {
+#ifdef _WIN32
+  return std::string(kCrateName) + ".dll";
+#elif defined(__APPLE__)
+  return std::string("lib") + kCrateName + ".dylib";
+#else
+  return std::string("lib") + kCrateName + ".so";
+#endif
+}
+
+// A path component as a Rust identifier. Module names are identifiers, but file
+// names are not: "My Script.rs" and "2d.rs" are both perfectly good files and
+// neither is a legal `mod` name.
+//
+// The name is only ever a place in the module tree, and the `#[path]` attribute
+// says which file it actually is -- so mangling here costs nothing but has to
+// be a function, because a script referring to another (`crate::scripts::foo`)
+// has to be able to predict it.
+std::string moduleIdentifier(const std::string &name) {
+  std::string identifier;
+  identifier.reserve(name.size());
+  for (const char c : name) {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_')
+      identifier += c;
+    else
+      identifier += '_';
+  }
+  if (identifier.empty())
+    identifier = "_";
+  // A leading digit cannot start an identifier, and `r#2d` is not a way out --
+  // raw identifiers still have to be identifiers.
+  if (identifier.front() >= '0' && identifier.front() <= '9')
+    identifier.insert(identifier.begin(), '_');
+  return identifier;
+}
+
+// Rust keywords cannot name a module even with `#[path]`. Rather than carry the
+// full list, the ones a directory is plausibly called are escaped; anything
+// else the compiler will say clearly enough.
+const std::set<std::string> &reservedWords() {
+  static const std::set<std::string> reserved = {
+      "as",   "box",  "crate", "fn",    "impl", "in",   "let",  "loop",
+      "mod",  "move", "mut",   "ref",   "self", "super", "type", "use",
+      "where", "while", "match", "trait", "const", "static"};
+  return reserved;
+}
+
+std::string moduleSegment(const std::string &name) {
+  const std::string identifier = moduleIdentifier(name);
+  return reservedWords().contains(identifier) ? "r#" + identifier : identifier;
+}
+
+std::string escapeRustString(const std::string &text) {
+  std::string escaped;
+  escaped.reserve(text.size());
+  for (const char c : text) {
+    if (c == '\\' || c == '"')
+      escaped += '\\';
+    escaped += c;
+  }
+  return escaped;
+}
+
+// A tree of module names, so nested directories become nested modules and a
+// script reads `crate::scripts::shared::clamp` rather than a flattened name
+// nobody would guess.
+struct ModuleNode {
+  std::map<std::string, ModuleNode> children;
+  std::string file; // set on a leaf
+};
+
+void emitModules(const ModuleNode &node, std::string &out, int depth) {
+  const std::string indent(depth * 4, ' ');
+  for (const auto &[name, child] : node.children) {
+    if (!child.file.empty() && child.children.empty()) {
+      out += std::format("{}#[path = \"{}\"]\n{}pub mod {};\n", indent,
+                         escapeRustString(child.file), indent,
+                         moduleSegment(name));
+    } else {
+      // A directory, and possibly a file of the same name beside it. Rust has
+      // no way to be both, so the file becomes the directory's own contents.
+      out += std::format("{}pub mod {} {{\n", indent, moduleSegment(name));
+      if (!child.file.empty())
+        out += std::format("{}    include!(\"{}\");\n", indent,
+                           escapeRustString(child.file));
+      emitModules(child, out, depth + 1);
+      out += std::format("{}}}\n", indent);
+    }
+  }
+}
+
+} // namespace
+
+PhRustProject::PhRustProject(std::string cargo, std::string projectRoot,
+                             std::string buildRoot, std::string crateDir)
+    : _cargo(std::move(cargo)), _projectRoot(std::move(projectRoot)),
+      _buildRoot(std::move(buildRoot)), _crateDir(std::move(crateDir)) {
+  // At the project root, beside PhantomScripts.csproj and pyrightconfig.json.
+  // This is the file rust-analyzer discovers to know what a script compiles
+  // against, so it has to be where it looks rather than buried under .phantom.
+  _manifestPath = (fs::path(_projectRoot) / "Cargo.toml").string();
+  _libraryPath =
+      (fs::path(_buildRoot) / "target" / "debug" / libraryFileName()).string();
+}
+
+std::string PhRustProject::stagedPathFor(const std::string &moduleId) const {
+  return (fs::path(_buildRoot) / "src" / (moduleId + ".rs")).string();
+}
+
+bool PhRustProject::stageSource(const std::string &moduleId,
+                                const std::string &code) {
+  const fs::path path = stagedPathFor(moduleId);
+  std::error_code ec;
+  fs::create_directories(path.parent_path(), ec);
+  if (ec)
+    return false;
+
+  PhFile file(path.string());
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  if (!file.write(code))
+    return false;
+  _staged.insert(moduleId);
+  return true;
+}
+
+void PhRustProject::unstageSource(const std::string &moduleId) {
+  _staged.erase(moduleId);
+  std::error_code ec;
+  fs::remove(stagedPathFor(moduleId), ec);
+}
+
+void PhRustProject::setModuleFile(const std::string &moduleId,
+                                  const std::string &path) {
+  _moduleFiles[moduleId] = path;
+}
+
+void PhRustProject::forgetModule(const std::string &moduleId) {
+  _moduleFiles.erase(moduleId);
+  unstageSource(moduleId);
+}
+
+bool PhRustProject::writeManifest() {
+  std::error_code ec;
+  fs::create_directories(fs::path(_buildRoot) / "src", ec);
+  if (ec)
+    return false;
+
+  // The generated engine API, when there is one. It is written from reflection
+  // at the moment a build is needed, so that a type a plugin registered a
+  // second ago is in it -- but a project whose scripts only use the runtime
+  // still has to compile before that exists.
+  const fs::path bindings = fs::path(_buildRoot) / "api";
+  const bool hasBindings = fs::exists(bindings / "Cargo.toml", ec);
+
+  const auto relative = [this](const fs::path &path) {
+    std::error_code ec;
+    const fs::path result = fs::relative(path, fs::path(_projectRoot), ec);
+    return (ec ? path : result).generic_string();
+  };
+
+  std::string manifest;
+  manifest += "# Generated by Phantom Studio. Do not edit.\n";
+  manifest += "[package]\n";
+  manifest += std::format("name = \"{}\"\n", kCrateName);
+  manifest += "version = \"0.1.0\"\n";
+  manifest += "edition = \"2021\"\n\n";
+  manifest += "[lib]\n";
+  // The engine loads this, so it must be a cdylib: a plain dylib carries Rust's
+  // own metadata and ABI, which nothing on the engine side speaks.
+  manifest += "crate-type = [\"cdylib\"]\n";
+  manifest += std::format("path = \"{}\"\n\n",
+                          relative(fs::path(_buildRoot) / "src" / "lib.rs"));
+  manifest += "[dependencies]\n";
+  // Absolute, and pointing into the plugin's own installation. The same trade
+  // the C# side makes with its HintPath: a generated manifest naming a machine
+  // path is not one a teammate can check out, but the alternative is copying
+  // the runtime crate into every project and keeping the copies in step.
+  manifest += std::format(
+      "phantom = {{ path = \"{}\" }}\n",
+      (fs::path(_crateDir) / "phantom").generic_string());
+  if (hasBindings)
+    manifest += std::format("phantom_engine = {{ path = \"{}\" }}\n",
+                            relative(bindings));
+  manifest += "\n";
+  manifest += "[profile.dev]\n";
+  // What an editing session wants: produced quickly, and with enough debug
+  // information to say which file a panic came from.
+  manifest += "opt-level = 0\n";
+  manifest += "debug = 1\n";
+  // A panic must never unwind across the C ABI, and `abort` would take the
+  // editor down with a script's mistake. The boundary catches instead, which
+  // needs unwinding to be available.
+  manifest += "panic = \"unwind\"\n";
+
+  // Only when it changed: the manifest is an input to the build, so rewriting
+  // it identically is enough to make cargo rebuild everything.
+  return PhFile::writeTextIfChanged(_manifestPath, manifest);
+}
+
+bool PhRustProject::writeModuleTree() {
+  // Staged files are a copy of what is loaded right now, and the whole
+  // directory compiles. One left from a previous session belongs to nothing and
+  // would still be declared below, so it is swept here -- at the moment the
+  // file list is decided.
+  std::error_code ec;
+  std::set<fs::path> keep;
+  for (const std::string &moduleId : _staged)
+    keep.insert(fs::path(stagedPathFor(moduleId)));
+  const fs::path stagedRoot = fs::path(_buildRoot) / "src";
+  for (const auto &entry : fs::recursive_directory_iterator(stagedRoot, ec)) {
+    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs" &&
+        entry.path().filename() != "lib.rs" && !keep.contains(entry.path()))
+      fs::remove(entry.path(), ec);
+  }
+
+  // Every .rs in the asset tree, plus every staged one, arranged as a module
+  // tree. The asset tree is walked rather than taken from _moduleFiles because
+  // a script nothing has asked about still compiles -- and its classes still
+  // exist -- exactly as an unopened .cs does on the C# side.
+  ModuleNode root;
+  const auto add = [&root](const fs::path &file, const fs::path &base) {
+    std::error_code ec;
+    fs::path relative = fs::relative(file, base, ec);
+    if (ec || relative.empty() || *relative.begin() == "..")
+      return;
+    relative.replace_extension();
+
+    ModuleNode *node = &root;
+    for (const auto &part : relative)
+      node = &node->children[part.string()];
+    node->file = fs::weakly_canonical(file, ec).generic_string();
+  };
+
+  const fs::path assets = fs::path(_projectRoot) / "assets";
+  for (const auto &entry : fs::recursive_directory_iterator(assets, ec))
+    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs")
+      add(entry.path(), assets);
+  for (const std::string &moduleId : _staged)
+    add(fs::path(stagedPathFor(moduleId)), stagedRoot);
+
+  std::string source;
+  source += "// Generated by Phantom Studio. Do not edit.\n";
+  source += "//\n";
+  source += "// Every script in the project, as a module. A script refers to\n";
+  source += "// another through this tree: `use crate::scripts::shared::*;`\n";
+  source += "#![allow(dead_code, unused_imports, non_snake_case)]\n\n";
+  // Puts `println!` and friends into textual scope for every module below, so
+  // what a script prints reaches the engine's log instead of the process's
+  // stdout -- with no line in the script saying so.
+  //
+  // It has to be here rather than in each file: a module does not inherit its
+  // parent's imports, and a glob import cannot shadow a standard macro (the
+  // compiler calls the name ambiguous and the file stops compiling). Textual
+  // scope is the one mechanism that covers a whole crate.
+  source += "#[macro_use]\n";
+  source += "extern crate phantom;\n\n";
+  emitModules(root, source, 0);
+
+  return PhFile::writeTextIfChanged(
+      (fs::path(_buildRoot) / "src" / "lib.rs").string(), source);
+}
+
+std::vector<std::string> PhRustProject::buildInputs() const {
+  std::vector<std::string> inputs{_manifestPath};
+  std::error_code ec;
+  const fs::path roots[] = {fs::path(_projectRoot) / "assets",
+                            fs::path(_buildRoot) / "src",
+                            fs::path(_buildRoot) / "api"};
+  for (const fs::path &root : roots) {
+    for (const auto &entry : fs::recursive_directory_iterator(root, ec)) {
+      std::error_code fileEc;
+      if (entry.is_regular_file(fileEc) &&
+          (entry.path().extension() == ".rs" ||
+           entry.path().filename() == "Cargo.toml"))
+        inputs.push_back(entry.path().generic_string());
+    }
+  }
+  std::ranges::sort(inputs);
+  return inputs;
+}
+
+std::string PhRustProject::inputManifestPath() const {
+  return (fs::path(_buildRoot) / "target" / "phantom_scripts.inputs").string();
+}
+
+std::string PhRustProject::recordedInputs() const {
+  std::string manifest;
+  for (const std::string &input : buildInputs())
+    manifest += input + "\n";
+  return manifest;
+}
+
+bool PhRustProject::isUpToDate() const {
+  std::error_code ec;
+  if (!fs::exists(_libraryPath, ec))
+    return false;
+  const auto built = fs::last_write_time(_libraryPath, ec);
+  if (ec)
+    return false;
+
+  // The same files as last time. Timestamps alone cannot say a file was
+  // deleted, and a class whose script is gone must not survive in the library.
+  PhFile recorded(inputManifestPath());
+  if (!recorded.open(PhFile::ReadOnly | PhFile::Text) ||
+      recorded.readAll() != recordedInputs())
+    return false;
+
+  for (const std::string &input : buildInputs()) {
+    const auto changed = fs::last_write_time(input, ec);
+    if (ec || changed > built)
+      return false;
+  }
+  return true;
+}
+
+PhRustProject::BuildResult PhRustProject::build() {
+  BuildResult result;
+  if (_cargo.empty()) {
+    result.diagnostic = "No cargo to compile with";
+    return result;
+  }
+  if (!writeManifest()) {
+    result.diagnostic = "Could not write " + _manifestPath;
+    return result;
+  }
+  if (!writeModuleTree()) {
+    result.diagnostic = "Could not write the generated module tree";
+    return result;
+  }
+
+  PhProcess process;
+  const std::vector<std::string> args = {
+      "build",
+      "--manifest-path",
+      _manifestPath,
+      // Out of the user's folder, beside the rest of the project's
+      // machine-managed state.
+      "--target-dir",
+      (fs::path(_buildRoot) / "target").string(),
+      // Structured, so a diagnostic is read rather than scraped. The C# side
+      // has to pick errors out of MSBuild's prose; cargo simply says which
+      // lines are diagnostics and what they rendered as.
+      "--message-format=json-render-diagnostics",
+  };
+
+  // A cargo taken from a toolchain directory must use that toolchain's rustc.
+  //
+  // Cargo does not look beside itself for one: it resolves `rustc` through
+  // PATH, which on a rustup install is a shim that asks rustup which toolchain
+  // is meant. If no default is configured, the shim exits 101 -- so a perfectly
+  // good cargo fails with `rustc -vV` and the editor's builds stop, over a
+  // global setting that has nothing to do with this project.
+  //
+  // Naming the sibling removes the question. It also makes the answer *right*
+  // rather than merely working: the rustc that built a library should be the
+  // one from the toolchain whose cargo drove it.
+  std::vector<PhProcess::EnvVar> environment;
+  std::error_code siblingEc;
+  const fs::path rustc =
+      fs::path(_cargo).parent_path() /
+#ifdef _WIN32
+      "rustc.exe";
+#else
+      "rustc";
+#endif
+  if (fs::exists(rustc, siblingEc))
+    environment.emplace_back("RUSTC", rustc.string());
+
+  if (!process.start(_cargo, args, environment)) {
+    result.diagnostic = "Could not run " + _cargo;
+    return result;
+  }
+
+  // Two kinds of failure, and only one of them is JSON.
+  //
+  // A script that does not compile arrives as `compiler-message` records, which
+  // is what --message-format asks for. But cargo's *own* failures -- a manifest
+  // it cannot parse, a path dependency that is not there, a workspace it
+  // believes it is in -- are printed as plain text on stderr, because they
+  // happen before there is a compiler to report through.
+  //
+  // PhProcess merges stderr into the stream, so both arrive here. Keeping only
+  // the JSON is how "cargo exited with 101 and said nothing" happened: cargo
+  // had said exactly what was wrong, in the lines being skipped.
+  std::string diagnostics;
+  std::string plain;
+  std::string line;
+  while (process.readLine(line)) {
+    if (line.empty())
+      continue;
+    const nlohmann::json message = nlohmann::json::parse(line, nullptr, false);
+    if (message.is_discarded()) {
+      // Progress ("Compiling phantom v0.1.0") is not worth repeating; anything
+      // that announces itself as a problem is.
+      if (line.find("error") != std::string::npos ||
+          line.find("warning") != std::string::npos ||
+          line.find("help:") != std::string::npos ||
+          line.find("note:") != std::string::npos)
+        plain += line + "\n";
+      continue;
+    }
+    if (message.value("reason", "") != "compiler-message")
+      continue;
+    const auto rendered = message["message"].value("rendered", "");
+    if (!rendered.empty())
+      diagnostics += rendered;
+  }
+
+  const int exitCode = process.wait();
+  result.diagnostic = diagnostics;
+
+  if (exitCode != 0) {
+    // Cargo's own words first when the compiler never got that far.
+    if (result.diagnostic.empty())
+      result.diagnostic = plain;
+    if (result.diagnostic.empty()) {
+      // Nothing at all, which should not happen -- so say what was run, and
+      // let the author reproduce it by hand rather than guess.
+      std::string command = _cargo;
+      for (const std::string &argument : args)
+        command += " " + argument;
+      result.diagnostic =
+          std::format("cargo exited with {} and printed nothing.\n{}", exitCode,
+                      command);
+    }
+    return result;
+  }
+
+  std::error_code ec;
+  if (!fs::exists(_libraryPath, ec)) {
+    result.diagnostic += "The build succeeded but produced no library";
+    return result;
+  }
+
+  result.success = true;
+  result.libraryPath = _libraryPath;
+  // Warnings survive a successful build: they are the author's to see, and the
+  // caller reports them without treating the build as failed.
+  PhFile::writeTextIfChanged(inputManifestPath(), recordedInputs());
+  return result;
+}

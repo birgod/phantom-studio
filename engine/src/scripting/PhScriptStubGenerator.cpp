@@ -1222,3 +1222,573 @@ bool PhScriptStubGenerator::writeCSharp(const std::string &projectRoot) {
   }
   return true;
 }
+
+// --- Rust -------------------------------------------------------------------
+
+namespace {
+
+// The Rust spelling of a reflected type: the vendor prefix, put back.
+//
+// The same rule as C#, for the same reason -- a script writes
+// `use phantom_engine::scene3d::*;` and every name in that module lands beside
+// std's, beside every other module's, and beside the script's own. Object,
+// String, Image and Timer are not a handful of cases to list, they are what a
+// flat glob import means. The engine name travels as PH_ENGINE_TYPE, so nothing
+// about what the two sides call a value changes.
+std::string rustTypeName(const std::string &reflectedName) {
+  return "Ph" + reflectedName;
+}
+
+bool isRustKeyword(const std::string &name) {
+  static const std::set<std::string> keywords = {
+      "as",     "async",  "await",  "break",  "const",    "continue", "crate",
+      "dyn",    "else",   "enum",   "extern", "false",    "fn",       "for",
+      "if",     "impl",   "in",     "let",    "loop",     "match",    "mod",
+      "move",   "mut",    "pub",    "ref",    "return",   "self",     "Self",
+      "static", "struct", "super",  "trait",  "true",     "type",     "union",
+      "unsafe", "use",    "where",  "while",  "abstract", "become",   "box",
+      "do",     "final",  "macro",  "override", "priv",   "try",      "typeof",
+      "unsized", "virtual", "yield"};
+  return keywords.contains(name);
+}
+
+// A raw identifier keeps a member called `type` or `move` usable. `self`,
+// `Self`, `crate` and `super` cannot be raw, so those are suffixed instead --
+// the engine name still travels in the call, so this only changes how a script
+// reads.
+std::string rustIdentifier(const std::string &name) {
+  static const std::set<std::string> neverRaw = {"self", "Self", "crate",
+                                                 "super"};
+  if (neverRaw.contains(name))
+    return name + "_";
+  return isRustKeyword(name) ? "r#" + name : name;
+}
+
+// getNode -> get_node. The same function the binding uses to look the member up
+// again, so the name this file declares and the name the engine finds cannot
+// drift.
+std::string rustMember(const std::string &name) {
+  return rustIdentifier(PhScriptNaming::snakeCase(name));
+}
+
+// Scene3d -> scene3d, SceneGraph -> scene_graph. Modules are lower case in
+// Rust, and this is the same conversion members use.
+std::string rustModuleName(const std::string &moduleName) {
+  return moduleName.empty() ? std::string() : PhScriptNaming::snakeCase(moduleName);
+}
+
+std::string rustModuleOf(const PhTypeInfo *type) {
+  PhModuleInfo *module = type ? type->getModule() : nullptr;
+  return module ? rustModuleName(module->getName()) : std::string();
+}
+
+// Fully qualified from the crate root, so nothing in a generated file depends
+// on what happens to be imported.
+std::string rustQualified(const PhTypeInfo *type) {
+  if (!type)
+    return "::phantom::Value";
+  // The root is hand-written in the runtime crate rather than generated, so it
+  // is the one type whose path is not derived from its module. Everything
+  // reaches it -- a method answering with a bare Object is common -- and naming
+  // a type that was never emitted does not compile.
+  if (type->getName() == "Object")
+    return "::phantom::PhObject";
+  const std::string module = rustModuleOf(type);
+  return module.empty() ? "crate::" + rustTypeName(type->getName())
+                        : "crate::" + module + "::" + rustTypeName(type->getName());
+}
+
+bool rustDerivesFromObject(const PhTypeInfo *type) {
+  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  return type && root &&
+         (type == root ||
+          PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
+}
+
+// The single base a generated type derefs to. Reflection allows several; Rust
+// has one Deref, so the first is the chain and anything further up is reached
+// through it.
+const PhTypeInfo *rustBaseOf(const PhTypeInfo *type) {
+  if (!type)
+    return nullptr;
+  for (const PhBaseClassInfo &info : type->getBaseClasses())
+    if (info.getType() && isEmittableName(info.getType()->getName()) &&
+        info.getType()->getName() != "Object")
+      return info.getType();
+  return nullptr;
+}
+
+struct RustType {
+  std::string name;      // how it is spelled in a signature
+  bool fallible = false; // reading it can fail, so a getter answers Option<T>
+  bool isVoid = false;
+};
+
+RustType rustType(PhTypeInfo *type) {
+  static const std::map<std::string, std::string> primitives = {
+      {"bool", "bool"},       {"char", "String"},
+      {"int8_t", "i64"},      {"int16_t", "i64"},
+      {"int32_t", "i64"},     {"int64_t", "i64"},
+      {"uint8_t", "i64"},     {"uint16_t", "i64"},
+      {"uint32_t", "i64"},    {"uint64_t", "i64"},
+      {"int", "i64"},         {"unsigned int", "i64"},
+      {"long", "i64"},        {"unsigned long", "i64"},
+      {"float", "f64"},       {"double", "f64"},
+      {"std::string", "String"}, {"string", "String"},
+  };
+
+  if (!type)
+    return {"::phantom::Value"};
+  const std::string &name = type->getName();
+  if (auto it = primitives.find(name); it != primitives.end())
+    return {it->second};
+  if (name == "void")
+    return {"()", false, true};
+  // Some reflected entries carry the raw C++ spelling rather than a registered
+  // name, and a string is much the commonest.
+  if (name.find("basic_string") != std::string::npos)
+    return {"String"};
+  if (type->isEnum())
+    return {rustQualified(type), true};
+  // A container crosses as its elements, which arrive as a Value the script can
+  // walk. Promising Vec<T> would mean knowing T, which is exactly what the
+  // engine does not have at a name it learns at runtime.
+  if (type->isContainer() || !isEmittableName(name))
+    return {"::phantom::Value"};
+  return {rustQualified(type), true};
+}
+
+// What a reflected value read through the host becomes, as an expression.
+//
+// A primitive falls back to its zero: a script reading `node.position()` on
+// something without one wants a vector, not an error to handle at every call.
+// Anything that can genuinely be absent -- an object, an enum -- answers with
+// Option, because there the difference matters.
+std::string rustRead(const RustType &type, const std::string &expression) {
+  if (type.isVoid)
+    return "{ let _ = " + expression + "; }";
+  if (type.name == "::phantom::Value")
+    return expression;
+  if (type.fallible)
+    return "<" + type.name + " as ::phantom::FromValue>::from_value(&" +
+           expression + ")";
+  return "<" + type.name + " as ::phantom::FromValue>::from_value(&" +
+         expression + ").unwrap_or_default()";
+}
+
+// The return of a method, which is the one place `void` and "returns something
+// this generator has no name for" have to be told apart -- and the only thing
+// that can tell them apart is the type id. Reflection reports both as a type
+// this file would otherwise call Value.
+RustType rustReturnOf(const PhMethodInfo &method) {
+  const std::type_info *id = method.getReturnTypeId();
+  if (!id || *id == typeid(void))
+    return {"()", false, true};
+  return rustType(method.getReturnType());
+}
+
+std::string rustReturnType(const RustType &type) {
+  if (type.isVoid)
+    return "()";
+  return type.fallible ? "::core::option::Option<" + type.name + ">"
+                       : type.name;
+}
+
+// How a parameter is taken. An object is borrowed so a caller does not have to
+// give up its handle to pass it along.
+std::string rustParameterType(const RustType &type) {
+  if (type.name == "::phantom::Value" || type.name == "String")
+    return type.name == "String" ? "&str" : "&::phantom::Value";
+  return type.fallible ? "&" + type.name : type.name;
+}
+
+std::string rustParameterValue(const RustType &type, const std::string &name) {
+  if (type.name == "String")
+    return "::phantom::Value::String(" + name + ".to_string())";
+  if (type.name == "::phantom::Value")
+    return name + ".clone()";
+  return "::phantom::ToValue::to_value(" +
+         std::string(type.fallible ? "" : "&") + name + ")";
+}
+
+void emitRustEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
+  if (!enumInfo || !isEmittableName(enumInfo->getName()))
+    return;
+  const std::string name = rustTypeName(enumInfo->getName());
+
+  std::vector<std::pair<std::string, int64_t>> values;
+  std::set<int64_t> seen;
+  for (const auto &value : enumInfo->getValues()) {
+    if (!isEmittableName(value.getName()))
+      continue;
+    // Two names for one number is legal in C++ and not in Rust: a duplicate
+    // discriminant does not compile, and the file is generated -- one enum
+    // would take every script in the project with it.
+    if (!seen.insert(value.getValue()).second)
+      continue;
+    values.emplace_back(value.getName(), value.getValue());
+  }
+  if (values.empty())
+    return;
+
+  out << "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n";
+  out << "#[repr(i64)]\n";
+  out << "pub enum " << name << " {\n";
+  for (const auto &[valueName, number] : values)
+    out << "    " << rustIdentifier(valueName) << " = " << number << ",\n";
+  out << "}\n";
+
+  out << "impl ::phantom::PhMemberType for " << name
+      << " { const PH_TYPE: &'static str = \"" << enumInfo->getName()
+      << "\"; }\n";
+  out << "impl ::phantom::ToValue for " << name
+      << " { fn to_value(&self) -> ::phantom::Value { ::phantom::Value::Int(*self "
+         "as i64) } }\n";
+  out << "impl ::phantom::FromValue for " << name << " {\n";
+  out << "    fn from_value(value: &::phantom::Value) -> "
+         "::core::option::Option<Self> {\n";
+  out << "        match value.as_i64()? {\n";
+  for (const auto &[valueName, number] : values)
+    out << "            " << number << " => ::core::option::Option::Some(Self::"
+        << rustIdentifier(valueName) << "),\n";
+  out << "            _ => ::core::option::Option::None,\n";
+  out << "        }\n    }\n}\n\n";
+}
+
+// The hooks a class extending this type may implement, as a trait.
+//
+// Named by the engine's own name rather than Ph-prefixed: a trait is something
+// a script writes `impl X for` and never stores, so it does not share the
+// collision problem that makes types carry the prefix. It also means the name
+// in `#[ph::script(base = X)]` is the engine's name for the base, with nothing
+// stripped or guessed at either end.
+void emitRustHookTrait(std::ostringstream &out, PhTypeInfo *type) {
+  if (!type || !PhScriptType::isAllowedBase(type->getName()))
+    return;
+  const std::vector<PhScriptHookInfo> &hooks =
+      PhScriptType::hooksFor(type->getName());
+
+  out << "/// The extension points a script extending " << type->getName()
+      << " may implement.\n";
+  out << "///\n/// Every one has a default, except those the engine has no "
+         "implementation\n/// for -- those must be written, and the compiler "
+         "says so.\n";
+  out << "pub trait " << type->getName() << " {\n";
+  std::set<std::string> emitted;
+  for (const PhScriptHookInfo &hook : hooks) {
+    const std::string member = rustMember(hook.signature.getName());
+    if (!emitted.insert(member).second)
+      continue;
+
+    std::string parameters;
+    size_t index = 0;
+    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+      const RustType declared = rustType(parameter.getType());
+      const std::string parameterName =
+          isEmittableName(parameter.getName())
+              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+              : "arg" + std::to_string(index);
+      parameters += ", " + parameterName + ": " +
+                    (declared.fallible ? rustReturnType(declared)
+                                       : declared.name);
+      ++index;
+    }
+
+    const RustType returns = rustReturnOf(hook.signature);
+    const std::string returnClause =
+        returns.isVoid ? "" : " -> " + rustReturnType(returns);
+
+    out << "    fn " << member << "(&mut self" << parameters << ")"
+        << returnClause;
+    if (hook.required) {
+      out << ";\n";
+    } else if (returns.isVoid) {
+      out << " {}\n";
+    } else if (returns.fallible) {
+      out << " { ::core::option::Option::None }\n";
+    } else {
+      out << " { ::core::default::Default::default() }\n";
+    }
+  }
+  out << "}\n\n";
+}
+
+void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
+  if (!type || !isEmittableName(type->getName()))
+    return;
+  // PhObject is hand-written in the runtime crate: it is the plumbing
+  // everything else stands on and cannot forward its own handle through itself.
+  if (type->getName() == "Object")
+    return;
+
+  const std::string name = rustTypeName(type->getName());
+  const std::string engineName = type->getName();
+
+  out << "/// The engine's " << engineName
+      << ", generated from its reflection data.\n";
+  if (rustDerivesFromObject(type) && !PhScriptType::isAllowedBase(engineName))
+    out << "///\n/// Comes from the engine: a script refers to one rather than "
+           "making one.\n/// Declare the member and leave it `None` -- an "
+           "exported member of this type\n/// is a reference the editor fills "
+           "in.\n";
+  // transparent because the Deref below reinterprets one of these as its base,
+  // which is only sound while every one of them is exactly its handle.
+  out << "#[repr(transparent)]\n";
+  out << "#[derive(Clone, Debug, PartialEq)]\n";
+  out << "pub struct " << name << "(::phantom::PhObject);\n\n";
+
+  out << "impl " << name << " {\n";
+  out << "    /// What the engine calls this type. Carried rather than derived "
+         "from\n    /// the Rust name, so nothing has to strip a prefix and "
+         "guess.\n";
+  out << "    pub const PH_ENGINE_TYPE: &'static str = \"" << engineName
+      << "\";\n\n";
+  out << "    pub fn from_object(object: ::phantom::PhObject) -> Self { "
+         "Self(object) }\n";
+  out << "    pub fn as_object(&self) -> &::phantom::PhObject { &self.0 }\n";
+
+  if (type->isSingleton()) {
+    out << "\n    /// The one " << engineName << " there is.\n";
+    out << "    pub fn instance() -> ::core::option::Option<Self> {\n";
+    out << "        <Self as ::phantom::FromValue>::from_value("
+           "&::phantom::object::create(Self::PH_ENGINE_TYPE, &[]))\n    }\n";
+  } else if (!rustDerivesFromObject(type)) {
+    // A value is something a script makes. An engine object is not: `new` on
+    // one could only wrap nothing, so no constructor is offered at all.
+    // Rust has no overloading, so the constructors collapse to one per arity.
+    // The fullest becomes `new`, because that is the one a script actually
+    // wants -- `Vector3f::new(x, y, z)` rather than an empty vector under the
+    // obvious name and the useful form under a generated one.
+    std::vector<const PhConstructorInfo *> constructors;
+    std::set<size_t> arities;
+    for (const PhConstructorInfo &ctor : type->getConstructors())
+      if (arities.insert(ctor.getParameters().size()).second)
+        constructors.push_back(&ctor);
+    std::ranges::sort(constructors, std::greater{},
+                      [](const PhConstructorInfo *c) {
+                        return c->getParameters().size();
+                      });
+
+    bool primary = true;
+    for (const PhConstructorInfo *ctorPtr : constructors) {
+      const PhConstructorInfo &ctor = *ctorPtr;
+
+      std::string parameters;
+      std::string arguments;
+      size_t index = 0;
+      for (const PhParameterInfo &parameter : ctor.getParameters()) {
+        const RustType declared = rustType(parameter.getType());
+        const std::string parameterName =
+            isEmittableName(parameter.getName())
+                ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+                : "arg" + std::to_string(index);
+        if (!parameters.empty()) {
+          parameters += ", ";
+          arguments += ", ";
+        }
+        parameters += parameterName + ": " + rustParameterType(declared);
+        arguments += rustParameterValue(declared, parameterName);
+        ++index;
+      }
+      const std::string function =
+          primary ? "new"
+                  : "new_with_" +
+                        std::to_string(ctor.getParameters().size()) + "_args";
+      primary = false;
+      out << "\n    pub fn " << function << "(" << parameters
+          << ") -> ::core::option::Option<Self> {\n";
+      out << "        <Self as ::phantom::FromValue>::from_value("
+             "&::phantom::object::create(Self::PH_ENGINE_TYPE, &["
+          << arguments << "]))\n    }\n";
+    }
+  }
+
+  // Members. A property and a method can land on the same Rust name once both
+  // are snake_case, and two overloads certainly do; the first wins, because a
+  // duplicate does not compile and this file is generated.
+  std::set<std::string> emitted = {"from_object", "as_object", "instance",
+                                   "new"};
+
+  for (const PhPropertyInfo &property : type->getProperties()) {
+    if (!isEmittableName(property.getName()))
+      continue;
+    const std::string member = rustMember(property.getName());
+    if (!emitted.insert(member).second)
+      continue;
+
+    const RustType declared = rustType(property.getType());
+    out << "\n    pub fn " << member << "(&self) -> "
+        << rustReturnType(declared) << " {\n        "
+        << rustRead(declared, "self.0.get(\"" + property.getName() + "\")")
+        << "\n    }\n";
+    if (!property.isReadOnly()) {
+      const std::string setter = "set_" + PhScriptNaming::snakeCase(property.getName());
+      if (emitted.insert(rustIdentifier(setter)).second) {
+        out << "    pub fn " << rustIdentifier(setter) << "(&self, value: "
+            << rustParameterType(declared) << ") -> bool {\n";
+        out << "        self.0.set(\"" << property.getName() << "\", "
+            << rustParameterValue(declared, "value") << ")\n    }\n";
+      }
+    }
+  }
+
+  for (const PhMethodInfo &method : type->getMethods()) {
+    if (!isEmittableName(method.getName()))
+      continue;
+    const std::string member = rustMember(method.getName());
+    if (!emitted.insert(member).second)
+      continue;
+
+    const RustType returns = rustReturnOf(method);
+    std::string parameters;
+    std::string arguments;
+    size_t index = 0;
+    for (const PhParameterInfo &parameter : method.getParameters()) {
+      const RustType declared = rustType(parameter.getType());
+      const std::string parameterName =
+          isEmittableName(parameter.getName())
+              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+              : "arg" + std::to_string(index);
+      parameters += ", " + parameterName + ": " + rustParameterType(declared);
+      arguments += (arguments.empty() ? "" : ", ") +
+                   rustParameterValue(declared, parameterName);
+      ++index;
+    }
+
+    const std::string call =
+        "self.0.call(\"" + method.getName() + "\", &[" + arguments + "])";
+    out << "\n    pub fn " << member << "(&self" << parameters << ") -> "
+        << rustReturnType(returns) << " {\n        " << rustRead(returns, call)
+        << "\n    }\n";
+  }
+
+  out << "}\n\n";
+
+  out << "impl ::phantom::PhMemberType for " << name
+      << " { const PH_TYPE: &'static str = \"" << engineName << "\"; }\n";
+  out << "impl ::phantom::ToValue for " << name
+      << " { fn to_value(&self) -> ::phantom::Value { "
+         "::phantom::ToValue::to_value(&self.0) } }\n";
+  out << "impl ::phantom::FromValue for " << name << " {\n";
+  out << "    fn from_value(value: &::phantom::Value) -> "
+         "::core::option::Option<Self> {\n";
+  out << "        <::phantom::PhObject as "
+         "::phantom::FromValue>::from_value(value).map(Self)\n    }\n}\n";
+
+  // Inheritance, as far as Rust has it. Both sides are transparent newtypes
+  // over the same handle, so this is a reinterpretation of a reference and not
+  // a conversion -- which is what makes it free and what makes `repr` above
+  // load-bearing rather than decoration.
+  if (const PhTypeInfo *base = rustBaseOf(type)) {
+    out << "impl ::core::ops::Deref for " << name << " {\n";
+    out << "    type Target = " << rustQualified(base) << ";\n";
+    out << "    fn deref(&self) -> &Self::Target {\n";
+    out << "        unsafe { &*(self as *const Self as *const "
+        << rustQualified(base) << ") }\n    }\n}\n";
+  }
+  out << "\n";
+
+  emitRustHookTrait(out, type);
+}
+
+} // namespace
+
+std::string
+PhScriptStubGenerator::generateRustModule(const std::string &moduleName) {
+  std::ostringstream out;
+  out << "// Generated by Phantom Studio from the engine's reflection data.\n"
+      << "// Do not edit: rewritten whenever the engine or its plugins "
+         "change.\n"
+      // A generated file is not one anybody edits, and a hook's default body
+      // legitimately ignores the arguments it was handed.
+      << "#![allow(non_snake_case, non_camel_case_types, dead_code, "
+         "unused_variables, clippy::all)]\n\n";
+
+  const auto grouped = typesByModule();
+  const auto it = grouped.find(moduleName);
+  if (it == grouped.end())
+    return out.str();
+
+  for (PhTypeInfo *type : it->second)
+    if (type->isEnum())
+      emitRustEnum(out, PhTypeRegistry::getEnumInfoByName(type->getName()));
+
+  for (PhTypeInfo *type : it->second)
+    if (!type->isEnum())
+      emitRustClass(out, type);
+
+  return out.str();
+}
+
+std::string PhScriptStubGenerator::rustApiPath(const std::string &projectRoot) {
+  namespace fs = std::filesystem;
+  return (fs::path(projectRoot) / ".phantom" / "rust" / "api").string();
+}
+
+bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
+                                      const std::string &runtimeCratePath) {
+  namespace fs = std::filesystem;
+  const fs::path directory = fs::path(rustApiPath(projectRoot));
+
+  // Start clean, or a module a plugin no longer provides would keep compiling
+  // into the crate and resolving completions for types the engine cannot reach.
+  std::error_code ec;
+  fs::remove_all(directory, ec);
+
+  std::vector<std::string> modules;
+  std::string rootTypes;
+  for (const auto &[module, types] : typesByModule()) {
+    if (!module.empty() && !isEmittableName(module))
+      continue;
+    if (module.empty()) {
+      rootTypes = generateRustModule(module);
+      continue;
+    }
+    const std::string file = rustModuleName(module);
+    if (!writeStubFile(directory / "src" / (file + ".rs"),
+                       generateRustModule(module)))
+      return false;
+    modules.push_back(file);
+  }
+
+  std::ostringstream lib;
+  lib << "// Generated by Phantom Studio from the engine's reflection data.\n"
+      << "// Do not edit: rewritten whenever the engine or its plugins "
+         "change.\n";
+  // Unconditionally, and before any item: an inner attribute has to lead the
+  // file, and the root types below arrive with their own header stripped.
+  lib << "#![allow(non_snake_case, non_camel_case_types, dead_code, "
+         "unused_variables, clippy::all)]\n\n";
+  for (const std::string &module : modules)
+    lib << "pub mod " << module << ";\n";
+  // Types that declared no module live at the crate root, which is also where
+  // they are emitted -- naming them anywhere else would compile to a path that
+  // is not there.
+  if (!rootTypes.empty()) {
+    // The header the module generator wrote is already above.
+    const size_t body = rootTypes.find("\n\n");
+    lib << "\n"
+        << (body == std::string::npos ? rootTypes : rootTypes.substr(body + 2));
+  }
+
+  if (!writeStubFile(directory / "src" / "lib.rs", lib.str()))
+    return false;
+
+  std::ostringstream manifest;
+  manifest << "# Generated by Phantom Studio. Do not edit.\n"
+           << "[package]\n"
+           << "name = \"phantom_engine\"\n"
+           << "version = \"0.1.0\"\n"
+           << "edition = \"2021\"\n\n"
+           << "[lib]\n"
+           << "path = \"src/lib.rs\"\n\n"
+           << "[dependencies]\n"
+           // Relative, because this crate sits inside the project and the
+           // runtime does not: the script manifest names the runtime by its
+           // absolute install path and this one reaches it the same way.
+           // Absolute: the runtime crate ships with the plugin and lives
+           // outside the project, so there is no relative path from here that
+           // means anything. The script manifest names it the same way.
+           << "phantom = { path = \"" << runtimeCratePath << "\" }\n";
+  return writeStubFile(directory / "Cargo.toml", manifest.str());
+}

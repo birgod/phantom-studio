@@ -1,0 +1,16 @@
+[package]
+name = "phantom-macro"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+
+# Hand-rolled against proc_macro's own token stream rather than syn/quote.
+#
+# syn is the obvious choice and would be shorter, but it is a large dependency
+# tree that every project's first script build would have to fetch and compile.
+# What is parsed here is small and fixed -- a struct's fields and an impl
+# block's method signatures -- so the trade is worth making once, here, to keep
+# a script's build offline and quick.
+[dependencies]

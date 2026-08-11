@@ -1,0 +1,405 @@
+//! Just enough of Rust's grammar to read a struct's fields and an impl block's
+//! signatures.
+//!
+//! Not a parser for the language -- it never has to be. Everything below either
+//! matches the small shape it expects or reports that it did not, and anything
+//! it passes through untouched is checked by the compiler immediately
+//! afterwards. That is what makes leaving syn out affordable.
+
+use crate::{group_stream, quoted};
+use proc_macro::{Delimiter, TokenStream, TokenTree};
+
+pub enum Role {
+    Export,
+    Input,
+    Output,
+}
+
+pub struct Member {
+    pub name: String,
+    pub type_text: String,
+    pub role: Role,
+    /// Editor hints from the attribute, already spelled as engine values.
+    pub meta: Vec<(String, String)>,
+    /// The graph's own word for the type, when the author named one.
+    pub data_type: String,
+}
+
+impl Member {
+    pub fn meta_expr(&self) -> String {
+        self.meta
+            .iter()
+            .map(|(key, value)| format!("({}.to_string(), {})", quoted(key), value))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+pub struct ParsedStruct {
+    pub name: String,
+    /// The item with this macro's own field attributes removed, so what is
+    /// emitted is the author's struct and nothing else.
+    pub cleaned: String,
+    pub members: Vec<Member>,
+}
+
+pub struct Parameter {
+    pub type_text: String,
+}
+
+pub struct Method {
+    pub name: String,
+    pub parameters: Vec<Parameter>,
+    pub returns: bool,
+}
+
+pub struct ParsedImpl {
+    pub type_name: String,
+    pub methods: Vec<Method>,
+}
+
+pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
+    let tokens: Vec<TokenTree> = item.into_iter().collect();
+
+    let mut index = 0;
+    let mut prefix = String::new();
+    // Anything before `struct` is the author's: visibility, derives, doc
+    // comments. Kept verbatim.
+    while index < tokens.len() {
+        if let TokenTree::Ident(ident) = &tokens[index] {
+            if ident.to_string() == "struct" {
+                break;
+            }
+        }
+        prefix.push_str(&tokens[index].to_string());
+        prefix.push(' ');
+        index += 1;
+    }
+    if index >= tokens.len() {
+        return Err("ph::script expects a struct".into());
+    }
+    index += 1; // past `struct`
+
+    let name = match tokens.get(index) {
+        Some(TokenTree::Ident(ident)) => ident.to_string(),
+        _ => return Err("ph::script expects a named struct".into()),
+    };
+    index += 1;
+
+    let body = tokens
+        .get(index)
+        .and_then(|tree| group_stream(tree, Delimiter::Brace))
+        .ok_or_else(|| {
+            "ph::script expects a struct with named fields, not a tuple or unit struct".to_string()
+        })?;
+
+    let fields: Vec<TokenTree> = body.stream().into_iter().collect();
+    let mut members = Vec::new();
+    let mut cleaned_fields = String::new();
+
+    let mut at = 0;
+    while at < fields.len() {
+        // Attributes. Ours are consumed; anything else is the author's and is
+        // written back out.
+        let mut role = None;
+        let mut meta = Vec::new();
+        let mut data_type = String::new();
+        let mut kept_attributes = String::new();
+
+        while at < fields.len() {
+            let is_hash = matches!(&fields[at], TokenTree::Punct(p) if p.as_char() == '#');
+            if !is_hash {
+                break;
+            }
+            let Some(group) = fields
+                .get(at + 1)
+                .and_then(|tree| group_stream(tree, Delimiter::Bracket))
+            else {
+                return Err("malformed attribute on a script field".into());
+            };
+            let inner: Vec<TokenTree> = group.stream().into_iter().collect();
+            let head = match inner.first() {
+                Some(TokenTree::Ident(ident)) => ident.to_string(),
+                _ => String::new(),
+            };
+            match head.as_str() {
+                "export" | "input" | "output" => {
+                    role = Some(match head.as_str() {
+                        "export" => Role::Export,
+                        "input" => Role::Input,
+                        _ => Role::Output,
+                    });
+                    if let Some(args) = inner
+                        .get(1)
+                        .and_then(|tree| group_stream(tree, Delimiter::Parenthesis))
+                    {
+                        let (parsed_meta, parsed_type) = parse_meta(args.stream())?;
+                        meta = parsed_meta;
+                        data_type = parsed_type;
+                    }
+                }
+                _ => {
+                    kept_attributes.push('#');
+                    kept_attributes.push_str(&fields[at + 1].to_string());
+                    kept_attributes.push('\n');
+                }
+            }
+            at += 2;
+        }
+
+        if at >= fields.len() {
+            break;
+        }
+
+        // `pub` / `pub(crate)` and the field name.
+        let mut visibility = String::new();
+        while at < fields.len() {
+            match &fields[at] {
+                TokenTree::Ident(ident) if ident.to_string() == "pub" => {
+                    visibility.push_str("pub ");
+                    at += 1;
+                    if let Some(group) = fields
+                        .get(at)
+                        .and_then(|tree| group_stream(tree, Delimiter::Parenthesis))
+                    {
+                        visibility.push_str(&group.to_string());
+                        visibility.push(' ');
+                        at += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+
+        let field_name = match fields.get(at) {
+            Some(TokenTree::Ident(ident)) => ident.to_string(),
+            _ => return Err("a script field needs a name".into()),
+        };
+        at += 1;
+
+        match fields.get(at) {
+            Some(TokenTree::Punct(p)) if p.as_char() == ':' => at += 1,
+            _ => return Err(format!("field `{field_name}` needs a type")),
+        }
+
+        // The type, verbatim, up to the comma that ends the field. Never
+        // interpreted: what the engine calls it is answered by the
+        // `PhMemberType` implementation for the type itself, which is also what
+        // makes a type from the generated crate work without this knowing it.
+        let mut type_text = String::new();
+        while at < fields.len() {
+            if let TokenTree::Punct(p) = &fields[at] {
+                if p.as_char() == ',' {
+                    break;
+                }
+            }
+            type_text.push_str(&fields[at].to_string());
+            at += 1;
+        }
+        if at < fields.len() {
+            at += 1; // the comma
+        }
+
+        cleaned_fields.push_str(&kept_attributes);
+        cleaned_fields.push_str(&visibility);
+        cleaned_fields.push_str(&field_name);
+        cleaned_fields.push_str(": ");
+        cleaned_fields.push_str(&type_text);
+        cleaned_fields.push_str(",\n");
+
+        if let Some(role) = role {
+            members.push(Member {
+                name: field_name,
+                type_text: type_text.trim().to_string(),
+                role,
+                meta,
+                data_type,
+            });
+        }
+    }
+
+    let cleaned = format!("{prefix}struct {name} {{\n{cleaned_fields}}}\n");
+    Ok(ParsedStruct {
+        name,
+        cleaned,
+        members,
+    })
+}
+
+/// `min = 0.0, max = 1.0, type = "image"`.
+fn parse_meta(stream: TokenStream) -> Result<(Vec<(String, String)>, String), String> {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let mut meta = Vec::new();
+    let mut data_type = String::new();
+
+    let mut at = 0;
+    while at < tokens.len() {
+        let key = match &tokens[at] {
+            TokenTree::Ident(ident) => ident.to_string(),
+            TokenTree::Punct(p) if p.as_char() == ',' => {
+                at += 1;
+                continue;
+            }
+            other => return Err(format!("unexpected `{other}` in a field attribute")),
+        };
+        at += 1;
+        match tokens.get(at) {
+            Some(TokenTree::Punct(p)) if p.as_char() == '=' => at += 1,
+            _ => return Err(format!("`{key}` needs a value")),
+        }
+        // A negative number arrives as two tokens.
+        let mut literal = String::new();
+        if let Some(TokenTree::Punct(p)) = tokens.get(at) {
+            if p.as_char() == '-' {
+                literal.push('-');
+                at += 1;
+            }
+        }
+        let value = tokens
+            .get(at)
+            .ok_or_else(|| format!("`{key}` needs a value"))?;
+        literal.push_str(&value.to_string());
+        at += 1;
+
+        // `type` names the graph's own word for a port, which is not a hint for
+        // the panel and does not travel with the others.
+        if key == "type" {
+            data_type = literal.trim_matches('"').to_string();
+            continue;
+        }
+        meta.push((key, literal_to_value(&literal)));
+    }
+    Ok((meta, data_type))
+}
+
+fn literal_to_value(literal: &str) -> String {
+    let text = literal.trim();
+    if text == "true" || text == "false" {
+        return format!("::phantom::Value::Bool({text})");
+    }
+    if text.starts_with('"') {
+        return format!("::phantom::Value::String({text}.to_string())");
+    }
+    if text.contains('.') {
+        return format!("::phantom::Value::Double({text})");
+    }
+    if text.parse::<i64>().is_ok() {
+        return format!("::phantom::Value::Int({text})");
+    }
+    format!("::phantom::Value::String({}.to_string())", quoted(text))
+}
+
+pub fn parse_impl(item: TokenStream) -> Result<ParsedImpl, String> {
+    let tokens: Vec<TokenTree> = item.into_iter().collect();
+
+    let body_index = tokens
+        .iter()
+        .position(|tree| group_stream(tree, Delimiter::Brace).is_some())
+        .ok_or_else(|| "ph::hooks expects an impl block".to_string())?;
+
+    // Whatever the head is -- `impl Spinner` or `impl Component3d for Spinner`
+    // -- the type being implemented is the last identifier before the body. A
+    // trait impl and an inherent one both work, so a class can be written
+    // either way without this having to tell them apart.
+    let type_name = tokens[..body_index]
+        .iter()
+        .rev()
+        .find_map(|tree| match tree {
+            TokenTree::Ident(ident) if ident.to_string() != "impl" => Some(ident.to_string()),
+            _ => None,
+        })
+        .ok_or_else(|| "ph::hooks could not tell which type this implements".to_string())?;
+
+    let body: Vec<TokenTree> = group_stream(&tokens[body_index], Delimiter::Brace)
+        .expect("checked above")
+        .stream()
+        .into_iter()
+        .collect();
+
+    let mut methods = Vec::new();
+    let mut at = 0;
+    while at < body.len() {
+        let is_fn = matches!(&body[at], TokenTree::Ident(i) if i.to_string() == "fn");
+        if !is_fn {
+            at += 1;
+            continue;
+        }
+        at += 1;
+        let Some(TokenTree::Ident(name)) = body.get(at) else {
+            continue;
+        };
+        let name = name.to_string();
+        at += 1;
+
+        let Some(arguments) = body
+            .get(at)
+            .and_then(|tree| group_stream(tree, Delimiter::Parenthesis))
+        else {
+            continue;
+        };
+        at += 1;
+
+        let parameters = parse_parameters(arguments.stream());
+
+        // `-> T` between the signature and the body.
+        let mut returns = false;
+        while at < body.len() {
+            if group_stream(&body[at], Delimiter::Brace).is_some() {
+                at += 1;
+                break;
+            }
+            if let TokenTree::Punct(p) = &body[at] {
+                if p.as_char() == '-' {
+                    returns = true;
+                }
+            }
+            at += 1;
+        }
+
+        methods.push(Method {
+            name,
+            parameters,
+            returns,
+        });
+    }
+
+    Ok(ParsedImpl { type_name, methods })
+}
+
+fn parse_parameters(stream: TokenStream) -> Vec<Parameter> {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let mut parameters = Vec::new();
+
+    // Split on top-level commas. The receiver is whichever chunk mentions
+    // `self`, and it is not a parameter the engine sends.
+    let mut chunk: Vec<String> = Vec::new();
+    let mut chunks: Vec<Vec<String>> = Vec::new();
+    for token in &tokens {
+        if let TokenTree::Punct(p) = token {
+            if p.as_char() == ',' {
+                chunks.push(std::mem::take(&mut chunk));
+                continue;
+            }
+        }
+        chunk.push(token.to_string());
+    }
+    if !chunk.is_empty() {
+        chunks.push(chunk);
+    }
+
+    for chunk in chunks {
+        if chunk.iter().any(|token| token == "self") {
+            continue;
+        }
+        // `name : Type` -- everything after the first colon is the type.
+        let Some(colon) = chunk.iter().position(|token| token == ":") else {
+            continue;
+        };
+        let type_text = chunk[colon + 1..].join(" ");
+        if type_text.trim().is_empty() {
+            continue;
+        }
+        parameters.push(Parameter { type_text });
+    }
+    parameters
+}

@@ -1,0 +1,438 @@
+#include "PhRustDomain.hpp"
+
+#include "PhRustInstance.hpp"
+#include "PhRustInterop.hpp"
+
+#include <PhFilePath.hpp>
+#include <PhScriptStubGenerator.hpp>
+#include <PhLog.hpp>
+#include <PhTypeRegistry.hpp>
+#include <PhVariant.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <filesystem>
+#include <format>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+const std::string kLanguageName = "rust";
+
+// One spelling of a path, so the same file is one key however it was written.
+// Engine paths arrive shortened ("assets://Spinner.rs") because that is what a
+// resource stores, while the compiler reports absolute ones.
+std::string canonicalFile(const std::string &path) {
+  std::error_code ec;
+  const fs::path resolved = fs::weakly_canonical(PhFilePath::resolve(path), ec);
+  return (ec ? PhFilePath::resolve(path) : resolved).generic_string();
+}
+
+// The engine's name for a script member type, as the library reports it.
+// Unresolvable ones are left null and the member is skipped rather than guessed
+// at, which is what PhScriptProperty asks for.
+PhTypeInfo *resolveMemberType(const std::string &name) {
+  if (name.empty())
+    return nullptr;
+  if (name == "bool")
+    return PhTypeRegistry::getType<bool>();
+  if (name == "int")
+    return PhTypeRegistry::getType<int64_t>();
+  if (name == "double")
+    return PhTypeRegistry::getType<double>();
+  if (name == "string")
+    return PhTypeRegistry::getType<std::string>();
+  return PhTypeRegistry::getTypeByName(name);
+}
+
+PhVariant defaultValueOf(const nlohmann::json &value, PhTypeInfo *type) {
+  if (type == PhTypeRegistry::getType<bool>())
+    return PhVariant(value.is_boolean() ? value.get<bool>() : false);
+  if (type == PhTypeRegistry::getType<int64_t>())
+    return PhVariant(value.is_number() ? value.get<int64_t>() : int64_t{0});
+  if (type == PhTypeRegistry::getType<double>())
+    return PhVariant(value.is_number() ? value.get<double>() : 0.0);
+  if (type == PhTypeRegistry::getType<std::string>())
+    return PhVariant(value.is_string() ? value.get<std::string>()
+                                       : std::string{});
+  return {};
+}
+
+// Editor hints, in whatever shape the attribute wrote them. Not checked against
+// a list of known keys: native properties are not either.
+std::vector<std::pair<std::string, PhVariant>>
+metadataOf(const nlohmann::json &meta) {
+  std::vector<std::pair<std::string, PhVariant>> entries;
+  if (!meta.is_object())
+    return entries;
+  for (const auto &[key, value] : meta.items()) {
+    if (value.is_boolean())
+      entries.emplace_back(key, PhVariant(value.get<bool>()));
+    else if (value.is_number_integer())
+      entries.emplace_back(key, PhVariant(value.get<int64_t>()));
+    else if (value.is_number())
+      entries.emplace_back(key, PhVariant(value.get<double>()));
+    else if (value.is_string())
+      entries.emplace_back(key, PhVariant(value.get<std::string>()));
+  }
+  return entries;
+}
+
+} // namespace
+
+PhRustDomain::PhRustDomain(std::string cargo, std::string projectRoot,
+                           std::string crateDir)
+    : _projectRoot(std::move(projectRoot)), _crateDir(std::move(crateDir)),
+      _project(std::move(cargo), _projectRoot,
+               (fs::path(_projectRoot) / ".phantom" / "rust").string(),
+               _crateDir) {}
+
+const std::string &PhRustDomain::languageName() const { return kLanguageName; }
+
+void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
+  if (source.id.empty())
+    return;
+
+  // Only text that actually changed makes a build necessary. Without this,
+  // merely looking at a script -- the property panel asking what classes it
+  // declares -- would cost a full compile.
+  const size_t hash = std::hash<std::string>{}(source.code);
+  const auto [it, isNew] = _sourceHashes.try_emplace(source.id, hash);
+  if (!isNew && it->second == hash)
+    return;
+  it->second = hash;
+  _dirty = true;
+
+  // A script kept inside its asset has no file of its own, so it is written
+  // where the compiler can see it. One already in the asset tree compiles where
+  // it lies: the file the author edits should be the file that builds.
+  if (source.path.empty()) {
+    _project.stageSource(source.id, source.code);
+    _moduleForFile[canonicalFile(_project.stagedPathFor(source.id))] = source.id;
+    _project.setModuleFile(source.id, _project.stagedPathFor(source.id));
+  } else {
+    _moduleForFile[canonicalFile(source.path)] = source.id;
+    _project.setModuleFile(source.id, source.path);
+  }
+
+  // Remember the module even if it declares nothing: it may exist only to be
+  // referenced by another.
+  _modules.try_emplace(source.id);
+  _stagingModuleId = source.id;
+}
+
+std::string PhRustDomain::stagedLibraryPath() {
+  const fs::path directory = fs::path(_projectRoot) / ".phantom" / "rust" / "live";
+  std::error_code ec;
+  fs::create_directories(directory, ec);
+  ++_generation;
+  const fs::path built(_project.libraryPath());
+  return (directory / std::format("{}.{}{}", built.stem().string(), _generation,
+                                  built.extension().string()))
+      .string();
+}
+
+bool PhRustDomain::prepareBuild(bool wait) {
+  if (!_dirty && !_building.valid())
+    return true;
+
+  if (!_building.valid()) {
+    // The engine API this project compiles against, written on the calling
+    // thread before the compiler starts. Here rather than at project load
+    // because this is the one moment the answer is known to be needed and the
+    // plugin set is settled -- a plugin loaded a second ago has to be in it.
+    if (!_apiWritten) {
+      _apiWritten = PhScriptStubGenerator::writeRust(
+          _projectRoot, (fs::path(_crateDir) / "phantom").generic_string());
+      if (!_apiWritten)
+        PH_LOG_WARN("Rust: could not write the generated engine API under {}",
+                    PhScriptStubGenerator::rustApiPath(_projectRoot));
+    }
+
+    // Nothing to compile: the library on disk was built from exactly these
+    // files and none of them has changed. Building anyway spends cargo's own
+    // startup on every launch of the editor to arrive at the file that is
+    // already there.
+    if (_project.isUpToDate()) {
+      _dirty = false;
+      std::string diagnostic;
+      if (!describe(_project.libraryPath(), diagnostic))
+        _lastDiagnostic = diagnostic;
+      return true;
+    }
+
+    // Cleared before the compiler starts, not after: an edit arriving mid-build
+    // must leave it set so the next call builds again rather than trusting a
+    // library that predates the edit.
+    _dirty = false;
+    _building =
+        std::async(std::launch::async, [this] { return _project.build(); });
+  }
+
+  if (!wait &&
+      _building.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return false;
+
+  const PhRustProject::BuildResult built = _building.get();
+  _building = {};
+
+  if (!built.success) {
+    // Finished, just not well. The previous definitions stay exactly as they
+    // were: a typo must not take a running scene down with it.
+    _lastDiagnostic = built.diagnostic;
+    return true;
+  }
+
+  // Warnings are the author's to see even when the build worked.
+  if (!built.diagnostic.empty())
+    PH_LOG_WARN("Rust scripts built with warnings:\n{}", built.diagnostic);
+
+  std::string diagnostic;
+  if (!describe(built.libraryPath, diagnostic))
+    _lastDiagnostic = diagnostic;
+  return true;
+}
+
+PhScriptModuleResult
+PhRustDomain::loadModule(const PhScriptModuleSource &source) {
+  if (source.id.empty())
+    return PhScriptModuleResult::fail("A module needs an id");
+
+  stageModule(source);
+  // Whoever calls this directly -- dropping a script on a node, opening one --
+  // asked for the answer now, so a build it needs is waited for. The polling
+  // path has already had prepareBuild() return true by the time it gets here.
+  prepareBuild(true);
+
+  if (!_lastDiagnostic.empty())
+    return PhScriptModuleResult::fail(_lastDiagnostic);
+
+  PhScriptModuleResult result =
+      PhScriptModuleResult::ok(source.id, classesOf(source.id));
+  result.enums = _enums;
+  return result;
+}
+
+bool PhRustDomain::unloadModule(const std::string &moduleId) {
+  auto it = _modules.find(moduleId);
+  if (it == _modules.end())
+    return false;
+
+  _modules.erase(it);
+  _sourceHashes.erase(moduleId);
+  std::erase_if(_moduleForFile, [&moduleId](const auto &entry) {
+    return entry.second == moduleId;
+  });
+  std::erase_if(_moduleForClass, [&moduleId](const auto &entry) {
+    return entry.second == moduleId;
+  });
+  _project.forgetModule(moduleId);
+
+  // The remaining scripts still have to compile without it.
+  _dirty = true;
+  prepareBuild(true);
+  if (!_lastDiagnostic.empty())
+    PH_LOG_WARN("Rust: rebuilding after unloading {} failed\n{}", moduleId,
+                _lastDiagnostic);
+  return true;
+}
+
+std::vector<std::string> PhRustDomain::moduleIds() const {
+  std::vector<std::string> ids;
+  ids.reserve(_modules.size());
+  for (const auto &[id, classes] : _modules)
+    ids.push_back(id);
+  return ids;
+}
+
+std::vector<PhScriptClass>
+PhRustDomain::classesOf(const std::string &moduleId) const {
+  auto it = _modules.find(moduleId);
+  return it == _modules.end() ? std::vector<PhScriptClass>() : it->second;
+}
+
+std::unique_ptr<PhScriptInstance>
+PhRustDomain::instantiate(const std::string &className, PhObject *host) {
+  if (!_library) {
+    PH_LOG_WARN("Rust: no compiled scripts to build '{}' from", className);
+    return nullptr;
+  }
+
+  const PhScriptClass *description = nullptr;
+  for (const auto &[moduleId, classes] : _modules) {
+    for (const PhScriptClass &candidate : classes) {
+      if (candidate.name == className) {
+        description = &candidate;
+        break;
+      }
+    }
+    if (description)
+      break;
+  }
+  if (!description) {
+    PH_LOG_WARN("Rust: no script class named '{}'", className);
+    return nullptr;
+  }
+
+  const uint64_t handle = _library->api().create(className.c_str(), host);
+  if (!handle) {
+    PH_LOG_WARN("Rust: could not construct '{}'", className);
+    return nullptr;
+  }
+  return std::make_unique<PhRustInstance>(_library, handle, *description);
+}
+
+bool PhRustDomain::describe(const std::string &libraryPath,
+                            std::string &diagnostic) {
+  // A copy under a name nothing has loaded, so this generation is genuinely
+  // new code and not the mapping the loader already had.
+  const std::string live = stagedLibraryPath();
+  std::error_code ec;
+  fs::copy_file(libraryPath, live, fs::copy_options::overwrite_existing, ec);
+  if (ec) {
+    diagnostic = std::format("Could not stage {}: {}", libraryPath,
+                             ec.message());
+    return false;
+  }
+
+  std::shared_ptr<PhRustLibrary> library = PhRustLibrary::load(live, diagnostic);
+  if (!library)
+    return false;
+
+  library->api().installHost(phRustHostApi());
+
+  char *described = library->api().describe();
+  const std::string json = described ? described : "";
+  library->api().freeString(described);
+
+  nlohmann::json parsed = nlohmann::json::parse(json, nullptr, false);
+  if (parsed.is_discarded()) {
+    diagnostic = "The script library could not be described";
+    return false;
+  }
+  if (parsed.contains("error")) {
+    diagnostic = parsed["error"].get<std::string>();
+    return false;
+  }
+
+  // Taking the new library is what invalidates everything built from the old
+  // one. Set here rather than at load, so a library that failed to describe
+  // leaves the running scene alone.
+  _library = std::move(library);
+  _instancesInvalidated = true;
+
+  // Every module is re-described at once, because one crate is what the
+  // compiler produced. Clearing first means a class deleted from a file
+  // disappears here too.
+  for (auto &[moduleId, classes] : _modules)
+    classes.clear();
+
+  // The enums belong to the crate rather than to any one file, so they are
+  // filed under the language and reported whole with every module -- which is
+  // what lets the server retract one that a script no longer declares.
+  _enums.clear();
+  for (const auto &entry : parsed.value("enums", nlohmann::json::array())) {
+    PhScriptEnum declared;
+    declared.name = entry.value("name", "");
+    declared.moduleId = kLanguageName;
+    for (const auto &value : entry.value("values", nlohmann::json::array()))
+      declared.values.emplace_back(value.value("name", ""),
+                                   value.value("value", int64_t{0}));
+    if (declared.isValid())
+      _enums.push_back(std::move(declared));
+  }
+
+  for (const auto &entry : parsed.value("classes", nlohmann::json::array())) {
+    PhScriptClass declared;
+    declared.name = entry.value("name", "");
+    declared.baseTypeName = entry.value("baseTypeName", "");
+    declared.moduleId = moduleIdForSource(entry.value("sourceFile", ""));
+    // The macro writes the file it expanded in, so a class always has one --
+    // unlike C#, where a class with no executable code has no debug
+    // information and no location. The fallbacks are kept anyway for a class
+    // whose file is not under the asset tree.
+    if (declared.moduleId.empty()) {
+      const auto known = _moduleForClass.find(declared.name);
+      declared.moduleId =
+          known != _moduleForClass.end() ? known->second : _stagingModuleId;
+    }
+    if (!declared.isValid() || declared.moduleId.empty())
+      continue;
+    _moduleForClass[declared.name] = declared.moduleId;
+
+    for (const auto &member :
+         entry.value("properties", nlohmann::json::array())) {
+      PhScriptProperty property;
+      property.name = member.value("name", "");
+      property.type = resolveMemberType(member.value("type", ""));
+      if (property.name.empty() || !property.type)
+        continue;
+      property.defaultValue = defaultValueOf(member["default"], property.type);
+      property.metadata =
+          metadataOf(member.value("meta", nlohmann::json::object()));
+      declared.properties.push_back(std::move(property));
+    }
+    for (const auto &member : entry.value("methods", nlohmann::json::array())) {
+      PhScriptMethod method;
+      method.name = member.value("name", "");
+      method.parameterCount = member.value("parameterCount", 0);
+      if (!method.name.empty())
+        declared.methods.push_back(std::move(method));
+    }
+    // Pins. Unlike a property, one whose type nothing here names still counts:
+    // it connects as "any", and dropping it would lose the wire the graph was
+    // drawn with.
+    for (const auto &member : entry.value("ports", nlohmann::json::array())) {
+      PhScriptPort port;
+      port.name = member.value("name", "");
+      if (port.name.empty())
+        continue;
+      port.output = member.value("output", false);
+      port.exec = member.value("exec", false);
+      port.dataType = member.value("dataType", "");
+      if (!port.exec) {
+        port.type = resolveMemberType(member.value("type", ""));
+        if (port.type)
+          port.defaultValue = defaultValueOf(member["default"], port.type);
+      }
+      declared.ports.push_back(std::move(port));
+    }
+
+    _modules[declared.moduleId].push_back(std::move(declared));
+  }
+
+  _lastDiagnostic.clear();
+  diagnostic.clear();
+  return true;
+}
+
+bool PhRustDomain::takeInstancesInvalidated() {
+  const bool invalidated = _instancesInvalidated;
+  _instancesInvalidated = false;
+  return invalidated;
+}
+
+std::string
+PhRustDomain::moduleIdForSource(const std::string &sourceFile) const {
+  if (sourceFile.empty())
+    return {};
+
+  // The id the file was loaded under, when it was loaded at all.
+  const auto known = _moduleForFile.find(canonicalFile(sourceFile));
+  if (known != _moduleForFile.end())
+    return known->second;
+
+  // Otherwise it is a .rs the asset tree holds that nobody has asked about --
+  // the whole tree compiles together, so its classes exist and are worth
+  // keeping. Its place in the tree names it until something claims it.
+  std::error_code ec;
+  const fs::path relative = fs::relative(fs::path(canonicalFile(sourceFile)),
+                                         fs::path(_projectRoot) / "assets", ec);
+  if (ec || relative.empty() || *relative.begin() == "..")
+    return {};
+  fs::path id = relative;
+  id.replace_extension();
+  return id.generic_string();
+}

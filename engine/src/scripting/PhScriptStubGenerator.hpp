@@ -71,4 +71,29 @@ public:
 
   // The directory writeCSharp() fills.
   static std::string csharpApiPath(const std::string &projectRoot);
+
+  // --- Rust ---------------------------------------------------------------
+  //
+  // A crate, not stubs and not loose files. Rust reaches other code through
+  // Cargo, so the only way a script can name an engine type is for the engine
+  // API to be a crate its manifest depends on -- which also means rust-analyzer
+  // resolves it with no editor-side configuration at all.
+  //
+  // Like C#'s, what is generated *is* the binding: each type is a newtype over
+  // an object handle whose members forward through the host API by their engine
+  // names. Unlike C#'s, it also carries the traits a script implements, because
+  // Rust has no inheritance and a base's extension points have nowhere else to
+  // live.
+  static std::string generateRustModule(const std::string &moduleName);
+
+  // <projectRoot>/.phantom/rust/api/ -- Cargo.toml plus one file per engine
+  // module, beside the build rather than in the asset tree.
+  // `runtimeCratePath` is where the `phantom` crate that ships with the Rust
+  // plugin lives. The engine has no way to know that -- it is the plugin's, and
+  // the plugin passes it in.
+  static bool writeRust(const std::string &projectRoot,
+                        const std::string &runtimeCratePath);
+
+  // The directory writeRust() fills.
+  static std::string rustApiPath(const std::string &projectRoot);
 };

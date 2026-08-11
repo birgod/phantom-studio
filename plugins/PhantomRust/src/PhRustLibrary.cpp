@@ -1,0 +1,116 @@
+#include "PhRustLibrary.hpp"
+
+#include <PhLog.hpp>
+
+#include <format>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace {
+
+// Loading is done natively rather than through the engine's plugin path,
+// because the two want opposite things. A plugin is mapped once and unmapped on
+// shutdown; a script library is mapped many times and never unmapped, and must
+// keep its symbols to itself so that generation 3 does not resolve generation
+// 2's.
+void *openLibrary(const std::string &path, std::string &error) {
+#ifdef _WIN32
+  const int wide = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+  std::wstring wpath(wide > 0 ? wide - 1 : 0, L'\0');
+  if (wide > 0)
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wide);
+  HMODULE handle = LoadLibraryExW(wpath.c_str(), nullptr,
+                                  LOAD_WITH_ALTERED_SEARCH_PATH);
+  if (!handle)
+    error = std::format("LoadLibrary failed ({})", GetLastError());
+  return handle;
+#else
+  // RTLD_LOCAL is the important half: each generation exports the same symbol
+  // names, and letting them into the global namespace would make which one a
+  // later lookup finds a matter of load order.
+  void *handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!handle)
+    if (const char *message = dlerror())
+      error = message;
+  return handle;
+#endif
+}
+
+void *findSymbol(void *handle, const char *name) {
+#ifdef _WIN32
+  return reinterpret_cast<void *>(
+      GetProcAddress(static_cast<HMODULE>(handle), name));
+#else
+  return dlsym(handle, name);
+#endif
+}
+
+} // namespace
+
+PhRustLibrary::~PhRustLibrary() {
+  // No unload. See the comment on the class: closing reclaims nothing and
+  // breaks the next load. The handle is dropped and the mapping stays.
+  _handle = nullptr;
+}
+
+std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
+                                                   std::string &diagnostic) {
+  std::string error;
+  void *handle = openLibrary(path, error);
+  if (!handle) {
+    diagnostic = std::format("Could not load {}: {}", path,
+                             error.empty() ? "unknown error" : error);
+    return nullptr;
+  }
+
+  // make_shared cannot reach the private constructor, and a public one would
+  // let a library exist without an API resolved against it.
+  std::shared_ptr<PhRustLibrary> library(new PhRustLibrary);
+  library->_handle = handle;
+  library->_path = path;
+
+  bool complete = true;
+  const auto resolve = [&](auto &slot, const char *name) {
+    using Fn = std::remove_reference_t<decltype(slot)>;
+    slot = reinterpret_cast<Fn>(findSymbol(handle, name));
+    if (!slot) {
+      if (complete)
+        diagnostic = std::format("{} exports no {}", path, name);
+      complete = false;
+    }
+  };
+
+  PhRustScriptApi &api = library->_api;
+  resolve(api.abiVersion, "ph_abi_version");
+  resolve(api.installHost, "ph_install_host");
+  resolve(api.describe, "ph_describe");
+  resolve(api.freeString, "ph_free_string");
+  resolve(api.create, "ph_create");
+  resolve(api.destroy, "ph_destroy");
+  resolve(api.has, "ph_has");
+  resolve(api.get, "ph_get");
+  resolve(api.set, "ph_set");
+  resolve(api.call, "ph_call");
+  resolve(api.freeValue, "ph_free_value");
+  if (!complete)
+    return nullptr;
+
+  // Asked before any struct crosses the boundary, because the answer decides
+  // whether the structs mean anything. A version-only call takes no arguments
+  // and returns an integer, so it is safe to make against a mismatched build.
+  const uint32_t version = api.abiVersion();
+  if (version != kPhRustAbiVersion) {
+    diagnostic = std::format(
+        "{} was built against script ABI {}, this engine speaks {}. "
+        "Rebuild the project's scripts.",
+        path, version, kPhRustAbiVersion);
+    return nullptr;
+  }
+
+  diagnostic.clear();
+  return library;
+}

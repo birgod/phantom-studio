@@ -1,0 +1,10 @@
+[plugin]
+id = "Rust"
+name = "Rust"
+version = "0.1.0"
+module = "Rust"
+api = "1"
+author = "Naoto Kondo"
+description = "Rust scripting, compiled to a cdylib the engine loads."
+category = "Scripting"
+default_enabled = false
