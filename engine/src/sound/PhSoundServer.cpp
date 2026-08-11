@@ -1,12 +1,27 @@
 #include "PhSoundServer.hpp"
+#include "PhAudioChain.hpp"
+#include "PhAudioHandover.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhSdlSoundBackend.hpp"
 #include "PhSoundSource.hpp"
 #include <algorithm>
 #include <memory>
-#include <mutex>
 #include <vector>
+
+namespace {
+
+// What the audio thread mixes. Immutable once published: editing means the
+// control thread builds a new one, which is why nothing here needs a lock.
+struct PhSoundSourceList {
+  std::vector<PhSoundSource *> sources;
+};
+
+// Headroom for one callback. Sized once so the mix never allocates; no device
+// asks for a second of audio in a single block.
+constexpr double kScratchSeconds = 1.0;
+
+} // namespace
 
 struct PhSoundServer::Impl : public PhSoundCallback {
   std::vector<std::shared_ptr<PhSoundBackend>> backends;
@@ -16,9 +31,12 @@ struct PhSoundServer::Impl : public PhSoundCallback {
   std::string outputDeviceId; // empty = system default
   std::unique_ptr<PhSoundDevice> device;
 
-  std::mutex sourcesMutex;
-  std::vector<PhSoundSource *> sources;                 // caller-owned
-  std::vector<std::shared_ptr<PhSoundSource>> oneShots; // server-owned
+  // Control thread owns these; the audio thread sees only what is published.
+  std::vector<PhSoundSource *> borrowed;             // caller-owned
+  std::vector<std::shared_ptr<PhSoundSource>> owned; // one-shots
+
+  PhAudioHandover<PhSoundSourceList> sources;
+  PhAudioHandover<PhAudioChain> chain;
 
   std::vector<float> scratch; // audio thread only
 
@@ -29,50 +47,24 @@ struct PhSoundServer::Impl : public PhSoundCallback {
     return nullptr;
   }
 
-  void accumulate(PhSoundSource *src, float *out, int frames, int channels) {
-    const size_t samples = static_cast<size_t>(frames) * channels;
-    if (scratch.size() < samples)
-      scratch.resize(samples);
-    std::fill_n(scratch.begin(), samples, 0.0f);
+  // ── Control thread ────────────────────────────────────────────────────────
 
-    const int produced = src->read(scratch.data(), frames, channels);
-    const float gain = src->gain();
-    const int validSamples = std::clamp(produced, 0, frames) * channels;
-    for (int i = 0; i < validSamples; ++i)
-      out[i] += scratch[i] * gain;
-  }
+  // A one-shot stops being mixed the moment it reports finished; this is where
+  // the memory actually goes, on whichever control call comes next. The audio
+  // thread never frees anything.
+  void reapAndRepublish() {
+    sources.collect();
+    chain.collect();
+    std::erase_if(owned, [](const std::shared_ptr<PhSoundSource> &voice) {
+      return voice->isFinished();
+    });
 
-  // Audio thread. Sources are pulled straight into the device's buffer.
-  void processAudio(const float * /*input*/, float *output,
-                    int frames) override {
-    if (!output || frames <= 0)
-      return;
-    const int channels = format.channels;
-
-    // Holding a mutex here breaks the realtime contract PhSoundCallback states:
-    // addSource() from another thread can make the device wait. It is the shape
-    // the flat source list forces, and what the DSP chain's atomic swap
-    // replaces -- a new chain is built off-thread and published as one pointer,
-    // so the audio thread never waits for anyone.
-    std::lock_guard lock(sourcesMutex);
-    for (auto it = sources.begin(); it != sources.end();) {
-      accumulate(*it, output, frames, channels);
-      if ((*it)->isFinished())
-        it = sources.erase(it);
-      else
-        ++it;
-    }
-    for (auto it = oneShots.begin(); it != oneShots.end();) {
-      accumulate(it->get(), output, frames, channels);
-      if ((*it)->isFinished())
-        it = oneShots.erase(it);
-      else
-        ++it;
-    }
-
-    const size_t samples = static_cast<size_t>(frames) * channels;
-    for (size_t i = 0; i < samples; ++i)
-      output[i] = std::clamp(output[i], -1.0f, 1.0f);
+    auto list = std::make_unique<PhSoundSourceList>();
+    list->sources = borrowed;
+    list->sources.reserve(borrowed.size() + owned.size());
+    for (const auto &voice : owned)
+      list->sources.push_back(voice.get());
+    sources.publish(std::move(list));
   }
 
   void openOutput() {
@@ -88,6 +80,55 @@ struct PhSoundServer::Impl : public PhSoundCallback {
     device = backend->openDevice(desc);
     if (device)
       format = device->format();
+
+    scratch.assign(static_cast<size_t>(kScratchSeconds * format.sampleRate) *
+                       static_cast<size_t>(std::max(1, format.channels)),
+                   0.0f);
+  }
+
+  // ── Audio thread ──────────────────────────────────────────────────────────
+
+  void accumulate(PhSoundSource *src, float *out, int frames, int channels) {
+    const size_t samples = static_cast<size_t>(frames) * channels;
+    std::fill_n(scratch.begin(), samples, 0.0f);
+
+    const int produced = src->read(scratch.data(), frames, channels);
+    const float gain = src->gain();
+    const int validSamples = std::clamp(produced, 0, frames) * channels;
+    for (int i = 0; i < validSamples; ++i)
+      out[i] += scratch[i] * gain;
+  }
+
+  void processAudio(const float * /*input*/, float *output,
+                    int frames) override {
+    if (!output || frames <= 0)
+      return;
+    const int channels = format.channels;
+    if (channels <= 0)
+      return;
+
+    // The scratch is fixed, so an absurd block gets what fits and the rest
+    // stays the silence the device already put there.
+    frames = std::min<int>(frames, static_cast<int>(scratch.size() / channels));
+    if (frames <= 0)
+      return;
+
+    if (PhSoundSourceList *list = sources.acquire()) {
+      for (PhSoundSource *src : list->sources) {
+        if (src->isFinished())
+          continue;
+        accumulate(src, output, frames, channels);
+      }
+    }
+
+    // The chain runs before the clamp: a master effect wants the headroom the
+    // mix has, not a signal already squared off at the edges.
+    if (PhAudioChain *effects = chain.acquire())
+      effects->processInterleaved(output, channels, frames);
+
+    const size_t samples = static_cast<size_t>(frames) * channels;
+    for (size_t i = 0; i < samples; ++i)
+      output[i] = std::clamp(output[i], -1.0f, 1.0f);
   }
 };
 
@@ -97,6 +138,7 @@ PhSoundServer::~PhSoundServer() { finalize(); }
 
 bool PhSoundServer::initialize() {
   registerBackend(std::make_shared<PhSdlSoundBackend>());
+  _impl->reapAndRepublish();
   _impl->openOutput();
 
   if (!_impl->device) {
@@ -111,13 +153,13 @@ bool PhSoundServer::initialize() {
 }
 
 void PhSoundServer::finalize() {
-  // The device calls into Impl from the audio thread, so it goes first.
+  // The device calls into Impl from the audio thread, so it goes first. Only
+  // then is it safe for this thread to touch what the audio thread was reading.
   _impl->device.reset();
-  {
-    std::lock_guard lock(_impl->sourcesMutex);
-    _impl->sources.clear();
-    _impl->oneShots.clear();
-  }
+  _impl->borrowed.clear();
+  _impl->owned.clear();
+  _impl->sources.collect();
+  _impl->chain.collect();
   _impl->backends.clear();
   _impl->defaultBackend.clear();
 }
@@ -183,22 +225,35 @@ PhSoundServer::openDevice(const PhSoundDeviceDesc &desc) const {
 void PhSoundServer::addSource(PhSoundSource *source) {
   if (!source)
     return;
-  std::lock_guard lock(_impl->sourcesMutex);
-  if (std::find(_impl->sources.begin(), _impl->sources.end(), source) ==
-      _impl->sources.end())
-    _impl->sources.push_back(source);
+  if (std::find(_impl->borrowed.begin(), _impl->borrowed.end(), source) ==
+      _impl->borrowed.end())
+    _impl->borrowed.push_back(source);
+  _impl->reapAndRepublish();
 }
 
 void PhSoundServer::removeSource(PhSoundSource *source) {
-  std::lock_guard lock(_impl->sourcesMutex);
-  std::erase(_impl->sources, source);
+  std::erase(_impl->borrowed, source);
+  _impl->reapAndRepublish();
 }
 
 void PhSoundServer::playOneShot(std::shared_ptr<PhSoundSource> voice) {
   if (!voice)
     return;
-  std::lock_guard lock(_impl->sourcesMutex);
-  _impl->oneShots.push_back(std::move(voice));
+  _impl->owned.push_back(std::move(voice));
+  _impl->reapAndRepublish();
+}
+
+void PhSoundServer::setChain(std::unique_ptr<PhAudioChain> chain) {
+  // Publishing nothing would leave the running chain in place -- the handover
+  // reads a null pending slot as "no new value", which is exactly what it means
+  // everywhere else. Removing the chain is publishing an empty one.
+  if (!chain)
+    chain = std::make_unique<PhAudioChain>();
+  _impl->chain.publish(std::move(chain));
+}
+
+bool PhSoundServer::hasChain() const {
+  return _impl->chain.current() != nullptr || _impl->chain.hasPending();
 }
 
 bool PhSoundServer::isDeviceOpen() const {

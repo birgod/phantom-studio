@@ -1,0 +1,71 @@
+#pragma once
+
+#include "PhApi.hpp"
+
+// `sound/` is the device and the server; `audio/` is the material and what is
+// done to it, which is where PhAudioBuffer and PhAudioClip already sit. The
+// layers only look downwards: `audio/` must not include `sound/`, and neither
+// may include a scene node.
+
+// What a processor is told once, before any block arrives.
+struct PhAudioProcessSetup {
+  int sampleRate = 48000;
+  int blockSize = 128;
+  int channels = 2;
+};
+
+/**
+ * @brief One block of audio, planar
+ *
+ * **Planar, not interleaved.** Every DSP and every code generator wants
+ * channels apart; the device edge is the single place that interleaves, and it
+ * converts once.
+ *
+ * **Parameters are a flat POD block**, not property calls. The control thread
+ * writes a snapshot, the audio thread reads it, and nothing in between needs to
+ * know what the fields mean.
+ *
+ * Both choices exist so this shape crosses a C ABI unchanged:
+ *
+ *     void ph_audio_process(void *state,
+ *                           const float *const *in,  int inCh,
+ *                           float *const *out, int outCh,
+ *                           int frames, const float *params);
+ *
+ * A Rust processor, a future C++ plugin and gen~'s generated code all implement
+ * that one signature, and only plain pointers can mean the same thing to all
+ * three. Deciding it now is what keeps those three from each needing their own.
+ */
+struct PhAudioProcessBlock {
+  const float *const *input = nullptr; // `channels` planar buffers
+  float *const *output = nullptr;      // `channels` planar buffers
+  int channels = 0;
+  int frames = 0;                // never more than setup.blockSize
+  const float *params = nullptr; // layout is the processor's own
+};
+
+/**
+ * @brief A unit of signal-rate work
+ *
+ * Runs on the audio thread inside the device callback. Realtime-safe: no
+ * allocation, no locks, no exceptions, and no scene objects -- position and
+ * every other authored value reaches it as parameters, sampled at block
+ * boundaries by whoever owns it.
+ *
+ * A processor is not a graph node. Flattening a sub-graph produces one
+ * processor from many nodes (that is what gen~ is), so the mapping is a
+ * compile, not a translation, and nothing here refers to a node id.
+ */
+class PH_API PhAudioProcessor {
+public:
+  virtual ~PhAudioProcessor() = default;
+
+  // Control thread, before the processor is published. Allocate here.
+  virtual void prepare(const PhAudioProcessSetup &setup) { (void)setup; }
+
+  // Audio thread.
+  virtual void process(const PhAudioProcessBlock &block) = 0;
+
+  // Drop whatever state carries across time (delay lines, filter memory).
+  virtual void reset() {}
+};

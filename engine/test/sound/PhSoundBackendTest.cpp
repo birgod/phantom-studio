@@ -4,6 +4,8 @@
 // decides when a callback happens and can read back exactly what the mixer
 // wrote. Every assertion here would otherwise need hardware and a wait.
 
+#include <PhAudioChain.hpp>
+#include <PhAudioProcessor.hpp>
 #include <PhNullSoundBackend.hpp>
 #include <PhSdlSoundBackend.hpp>
 #include <PhSoundServer.hpp>
@@ -234,11 +236,17 @@ TEST(PhSoundBackendTest, OneShotVoicesAreDroppedWhenFinished) {
 
   device->pump(8);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.5f);
-  EXPECT_TRUE(alive.expired())
-      << "the server owns a one-shot only until it finishes";
 
+  // Finished: it stops being mixed immediately...
   device->pump(8);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.0f);
+  EXPECT_FALSE(alive.expired())
+      << "...but the audio thread does not free things, so it is still alive";
+
+  // ...and the memory goes on the next control-thread call, which is the only
+  // thread allowed to run a destructor.
+  server.removeSource(nullptr);
+  EXPECT_TRUE(alive.expired());
 
   server.finalize();
 }
@@ -296,5 +304,89 @@ TEST(PhSoundBackendTest, MixerRunsAtWhateverTheDeviceAsksFor) {
   EXPECT_FLOAT_EQ(device->buffer()[5], 0.5f) << "the sixth channel is written";
 
   server.removeSource(&probe);
+  server.finalize();
+}
+
+// ── Master chain ────────────────────────────────────────────────────────────
+
+namespace {
+
+class GainProcessor : public PhAudioProcessor {
+private:
+  float _gain;
+
+public:
+  explicit GainProcessor(float gain) : _gain(gain) {}
+  void process(const PhAudioProcessBlock &block) override {
+    for (int c = 0; c < block.channels; ++c)
+      for (int f = 0; f < block.frames; ++f)
+        block.output[c][f] = block.input[c][f] * _gain;
+  }
+};
+
+std::unique_ptr<PhAudioChain> gainChain(float gain, int channels) {
+  auto chain = std::make_unique<PhAudioChain>();
+  chain->add(std::make_unique<GainProcessor>(gain));
+  PhAudioProcessSetup setup;
+  setup.channels = channels;
+  setup.blockSize = 64;
+  chain->prepare(setup);
+  return chain;
+}
+
+} // namespace
+
+TEST(PhSoundBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
+  PhSoundServer server;
+  ASSERT_TRUE(server.initialize());
+  PhNullSoundDevice *device = switchToNullOutput(server);
+  ASSERT_NE(device, nullptr);
+
+  ConstantSource tone(0.25f, 1 << 20);
+  server.addSource(&tone);
+
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f) << "no chain yet";
+  EXPECT_FALSE(server.hasChain());
+
+  server.setChain(gainChain(2.0f, server.channels()));
+  EXPECT_TRUE(server.hasChain());
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.5f) << "the chain ran over the mix";
+
+  // Swapped while the device is running: the audio thread takes the new one at
+  // the next block and never waited for it to be built.
+  server.setChain(gainChain(4.0f, server.channels()));
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 1.0f);
+
+  server.setChain(nullptr);
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
+      << "an empty chain is a pass-through, not the last one still running";
+
+  server.removeSource(&tone);
+  server.finalize();
+}
+
+TEST(PhSoundBackendTest, ClampingHappensAfterTheChainNotBefore) {
+  PhSoundServer server;
+  ASSERT_TRUE(server.initialize());
+  PhNullSoundDevice *device = switchToNullOutput(server);
+  ASSERT_NE(device, nullptr);
+
+  // A master effect wants the headroom the mix has. Halving a signal that was
+  // squared off first would give 0.5; halving the real 1.6 gives 0.8.
+  ConstantSource a(0.8f, 1 << 20);
+  ConstantSource b(0.8f, 1 << 20);
+  server.addSource(&a);
+  server.addSource(&b);
+  server.setChain(gainChain(0.5f, server.channels()));
+
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.8f);
+
+  server.removeSource(&a);
+  server.removeSource(&b);
   server.finalize();
 }

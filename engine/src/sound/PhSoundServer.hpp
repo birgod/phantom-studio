@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhAudioChain;
 class PhSoundSource;
 
 /**
@@ -66,6 +67,13 @@ public:
   // Fire-and-forget playback: the server owns the voice and drops it once it
   // reports isFinished(). Used for short clips (PhAudioClipResource).
   void playOneShot(std::shared_ptr<PhSoundSource> voice);
+
+  // Master processor chain, run over the mix on its way to the device. Built
+  // whole on the calling thread and handed over -- the running one is never
+  // edited, which is what lets the audio thread take it without waiting.
+  // Passing nullptr installs an empty chain, which is a pass-through.
+  void setChain(std::unique_ptr<PhAudioChain> chain);
+  bool hasChain() const;
 
   bool isDeviceOpen() const;
 
