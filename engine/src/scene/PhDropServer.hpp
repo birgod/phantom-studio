@@ -76,7 +76,7 @@ struct PH_API PhDropOutcome {
   std::shared_ptr<PhComponent3d> component3d;
   std::shared_ptr<PhComponent2d> component2d;
 
-  PhDropOutcome() = default;
+  PhDropOutcome();
   PhDropOutcome(PhDropOutcome &&) noexcept;
   PhDropOutcome &operator=(PhDropOutcome &&) noexcept;
   ~PhDropOutcome();

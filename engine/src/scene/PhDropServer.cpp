@@ -74,6 +74,7 @@ struct PhDropServer::Impl {
   std::unordered_map<std::string, Node3dFactory> fileImporters3d;
 };
 
+PhDropOutcome::PhDropOutcome() = default;
 PhDropOutcome::PhDropOutcome(PhDropOutcome &&) noexcept = default;
 PhDropOutcome &PhDropOutcome::operator=(PhDropOutcome &&) noexcept = default;
 PhDropOutcome::~PhDropOutcome() = default;
