@@ -69,6 +69,14 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
     return from->isExec();
   if (from->isExec())
     return true;
+
+  // "signal" is not a value, it is a route the audio thread will run. `any`
+  // bridges every other pair because a control value can stand in for another
+  // control value, but nothing can stand in for a place in the DSP chain --
+  // so this one type has to match on both sides, `any` included.
+  if ((from->dataType() == "signal") != (to->dataType() == "signal"))
+    return false;
+
   if (from->dataType() != "any" && to->dataType() != "any" &&
       from->dataType() != to->dataType())
     return false;

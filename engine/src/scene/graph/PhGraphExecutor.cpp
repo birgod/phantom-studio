@@ -1,10 +1,15 @@
 #include "PhGraphExecutor.hpp"
+#include "PhEngine.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
 #include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
+#include "PhLog.hpp"
+#include "PhSignalChainBuilder.hpp"
+#include "PhSoundServer.hpp"
 #include "PhVariant.hpp"
 #include <deque>
 #include <string>
@@ -58,7 +63,8 @@ PhGraphPlan buildPlan(PhGraphScene &scene) {
       PhGraphInterfaceNode *anchor =
           slot.direction == PhGraphPortDirection::Input ? group->inputAnchor()
                                                         : group->outputAnchor();
-      PhGraphPort *proxy = anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
+      PhGraphPort *proxy =
+          anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
       if (!ext || !proxy)
         continue;
       if (slot.direction == PhGraphPortDirection::Input) {
@@ -190,6 +196,12 @@ PhGraphPlan buildPlan(PhGraphScene &scene) {
 } // namespace
 
 struct PhGraphExecutor::Impl {
+  // Last signal topology compiled, so a tick that changed nothing costs one
+  // walk rather than a rebuild. 0 means nothing has been compiled yet.
+  uint64_t signalSignature = 0;
+  bool signalCompiled = false;
+  std::string signalError;
+
   std::unordered_map<std::string, uint64_t> inputRevisions;
   std::unordered_map<std::string, uint64_t> execOutputRevisions;
   std::deque<PhGraphExecEvent> execQueue;
@@ -358,9 +370,46 @@ void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
   _impl->drainExecQueue(plan, ranNodes);
 }
 
+// Rebuild and publish the DSP chain when the signal topology changed.
+//
+// Driven by walking rather than by a dirty flag someone has to remember to
+// set: a missed flag leaves the audio thread running the previous patch, and
+// nothing about the sound says which edit failed to arrive.
+void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
+  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  if (!server)
+    return;
+
+  const PhGraphContainer &container = scene.rootContainer();
+  const uint64_t signature = phSignalChainSignature(container);
+  if (_impl->signalCompiled && signature == _impl->signalSignature)
+    return;
+
+  PhAudioProcessSetup setup;
+  setup.sampleRate = server->format().sampleRate;
+  setup.channels = server->format().channels;
+
+  PhSignalChainBuild build = phBuildSignalChain(container, setup);
+  _impl->signalSignature = signature;
+  _impl->signalCompiled = true;
+
+  if (!build.error.empty()) {
+    // Said once per topology, not once per frame: the graph is edited by hand
+    // and spends most of its time halfway to somewhere.
+    if (build.error != _impl->signalError)
+      PH_LOG_WARN("Signal chain not built: {}", build.error);
+    _impl->signalError = build.error;
+    server->setChain(nullptr);
+    return;
+  }
+  _impl->signalError.clear();
+  server->setChain(std::move(build.chain));
+}
+
 void PhGraphExecutor::update(PhGraphScene &scene,
                              const PhGraphFrameContext &context) {
   (void)context;
+  syncSignalChain(scene);
   const PhGraphPlan plan = buildPlan(scene);
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;

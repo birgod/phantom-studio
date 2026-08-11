@@ -1,0 +1,45 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhAudioChain.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+
+class PhGraphContainer;
+
+/**
+ * @brief What compiling the signal nodes of a container produced
+ *
+ * `chain` is null when the graph does not describe one, and `error` says why.
+ * Refusing is the point: a chain is strictly serial, so a branch or a join
+ * would have to be linearised to fit, and a linearised branch is silently the
+ * wrong audio rather than an obvious failure. Summing and fan-out arrive with
+ * buses, and lift this restriction rather than reinterpret it.
+ */
+struct PhSignalChainBuild {
+  std::unique_ptr<PhAudioChain> chain;
+  uint64_t signature = 0;
+  std::string error;
+};
+
+/**
+ * @brief Compile the signal-connected nodes of a container into a chain
+ *
+ * Max rebuilds its DSP chain when the patch changes; this is that compile. The
+ * result is one flat, immutable object to hand to the audio thread, and the
+ * mapping is many nodes to possibly fewer processors -- a node contributing
+ * nothing simply is not there.
+ */
+PH_API PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
+                                             const PhAudioProcessSetup &setup);
+
+/**
+ * @brief A cheap hash of the signal topology and what each node is set to
+ *
+ * Compared against the last one to decide whether the chain needs rebuilding.
+ * Derived by walking rather than by a flag someone has to remember to set:
+ * a missed flag is a graph that quietly keeps playing the old patch, and there
+ * is no way to notice from the failing side.
+ */
+PH_API uint64_t phSignalChainSignature(const PhGraphContainer &container);

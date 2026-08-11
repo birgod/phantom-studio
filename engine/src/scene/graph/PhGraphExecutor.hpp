@@ -35,6 +35,10 @@ public:
   void processAll(PhGraphScene &scene);
   void processNode(PhGraphScene &scene, PhGraphNode *node);
   void update(PhGraphScene &scene, const PhGraphFrameContext &context);
+
+  // Recompile and publish the signal chain if the topology changed. Called by
+  // update(); public so a test can drive it without a frame.
+  void syncSignalChain(PhGraphScene &scene);
   PhGraphExecutionLimits executionLimits() const;
   void setExecutionLimits(const PhGraphExecutionLimits &limits);
   void reset();
