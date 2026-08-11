@@ -26,7 +26,12 @@ function(conan_install)
     if(NOT IS_ABSOLUTE ${CONAN_CONANFILE})
         get_filename_component(CONAN_CONANFILE "${CONAN_CONANFILE}" ABSOLUTE)
     endif()
-    set(cmd ${CONAN_CMD} install ${CONAN_CONANFILE} -of ${CMAKE_BINARY_DIR} --build=missing)
+    set(cmd
+        ${CONAN_CMD} install ${CONAN_CONANFILE}
+        -of ${CMAKE_BINARY_DIR}
+        -c "tools.cmake.cmaketoolchain:user_presets="
+        --build=missing
+    )
     if(CONAN_BUILD_TYPE)
         list(APPEND cmd -s build_type=${CONAN_BUILD_TYPE})
     elseif(CMAKE_BUILD_TYPE)
