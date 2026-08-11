@@ -46,7 +46,7 @@ Rectangle {
         if (kind === "property") return theme.color.completion.property
         if (kind === "type") return theme.color.completion.type
         if (kind === "function") return theme.color.completion.function
-        if (kind === "enum") return theme.color.completion.enum
+        if (kind === "enum") return theme.color.completion["enum"]
         if (kind === "module") return theme.color.completion.module
         return theme.color.completion.other
     }
