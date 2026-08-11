@@ -4,8 +4,8 @@
 #include "PhGraphPort.hpp"
 #include "PhSignalGraphNode.hpp"
 #include <algorithm>
-#include <format>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace {
@@ -35,8 +35,6 @@ bool isSignalPort(const PhGraphPort *port) {
 struct Link {
   PhSignalGraphNode *from = nullptr;
   PhSignalGraphNode *to = nullptr;
-  const PhGraphPort *fromPort = nullptr;
-  const PhGraphPort *toPort = nullptr;
 };
 
 std::vector<PhSignalGraphNode *>
@@ -57,8 +55,8 @@ std::vector<Link> signalLinks(const PhGraphContainer &container) {
       continue;
     auto *fromNode = dynamic_cast<PhSignalGraphNode *>(from->getNode());
     auto *toNode = dynamic_cast<PhSignalGraphNode *>(to->getNode());
-    if (fromNode && toNode)
-      links.push_back({fromNode, toNode, from, to});
+    if (fromNode && toNode && fromNode != toNode)
+      links.push_back({fromNode, toNode});
   }
   return links;
 }
@@ -68,15 +66,20 @@ std::vector<Link> signalLinks(const PhGraphContainer &container) {
 uint64_t phSignalChainSignature(const PhGraphContainer &container) {
   uint64_t seed = 14695981039346656037ull;
 
-  // Document order is the container's own, and it is what the chain falls back
-  // on, so it belongs in the signature rather than being sorted away.
+  // Document order is the container's own, and it is what the compile falls
+  // back on, so it belongs in the signature rather than being sorted away.
   for (PhSignalGraphNode *node : signalNodes(container)) {
     seed = hashInto(seed, node->getId());
     seed = hashInto(seed, node->processorSignature());
+    seed = hashInto(seed, static_cast<uint64_t>(node->signalRole()));
   }
-  for (const Link &link : signalLinks(container)) {
-    seed = hashInto(seed, link.fromPort->getId());
-    seed = hashInto(seed, link.toPort->getId());
+  for (PhGraphConnection *conn : container.getConnections()) {
+    const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
+    const PhGraphPort *to = conn ? conn->toPort() : nullptr;
+    if (!isSignalPort(from) || !isSignalPort(to))
+      continue;
+    seed = hashInto(seed, from->getId());
+    seed = hashInto(seed, to->getId());
   }
   return seed;
 }
@@ -89,98 +92,140 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   const std::vector<PhSignalGraphNode *> nodes = signalNodes(container);
   const std::vector<Link> links = signalLinks(container);
 
-  std::map<const PhSignalGraphNode *, size_t> index;
-  for (size_t i = 0; i < nodes.size(); ++i)
-    index[nodes[i]] = i;
+  std::vector<PhSignalGraphNode *> outputs;
+  for (PhSignalGraphNode *node : nodes)
+    if (node->signalRole() == PhSignalRole::DeviceOutput)
+      outputs.push_back(node);
 
-  // A chain is a line. Anything that would have to be summed or copied to fit
-  // is refused rather than flattened, because a flattened branch is audio that
-  // is wrong without looking broken.
-  std::map<const PhGraphPort *, int> inCount;
-  std::map<const PhGraphPort *, int> outCount;
-  for (const Link &link : links) {
-    ++inCount[link.toPort];
-    ++outCount[link.fromPort];
-  }
-  for (const auto &[port, count] : inCount) {
-    if (count > 1) {
-      result.error = std::format("signal input \"{}\" has {} sources; summing "
-                                 "needs a bus",
-                                 port->getName(), count);
-      return result;
-    }
-  }
-  for (const auto &[port, count] : outCount) {
-    if (count > 1) {
-      result.error = std::format("signal output \"{}\" feeds {} inputs; "
-                                 "fan-out needs a bus",
-                                 port->getName(), count);
-      return result;
-    }
-  }
+  auto chain = std::make_unique<PhAudioChain>();
 
-  // Separate groups of signal nodes are separate chains, and running them one
-  // after another is not the same as running them at once.
-  std::vector<size_t> component(nodes.size());
-  for (size_t i = 0; i < nodes.size(); ++i)
-    component[i] = i;
-  const auto root = [&](size_t i) {
-    while (component[i] != i)
-      i = component[i] = component[component[i]];
-    return i;
-  };
-  for (const Link &link : links) {
-    const size_t a = root(index[link.from]);
-    const size_t b = root(index[link.to]);
-    if (a != b)
-      component[a] = b;
-  }
-  size_t components = 0;
-  for (size_t i = 0; i < nodes.size(); ++i)
-    if (root(i) == i)
-      ++components;
-  if (components > 1) {
-    result.error =
-        std::format("the signal nodes form {} separate chains; only one can "
-                    "reach the output without a bus",
-                    components);
+  // No destination, no program. This is what leaves the engine's own mix alone
+  // until a patch says otherwise -- adding a filter should not silence
+  // everything just because nothing yet says where its output goes.
+  if (outputs.empty()) {
+    result.chain = std::move(chain);
     return result;
   }
 
-  // Kahn, seeded in document order so an unconnected graph keeps the order a
-  // person sees rather than whichever one the container happened to yield.
-  std::vector<int> indegree(nodes.size(), 0);
-  std::vector<std::vector<size_t>> edges(nodes.size());
-  for (const Link &link : links) {
-    edges[index[link.from]].push_back(index[link.to]);
-    ++indegree[index[link.to]];
+  // Only what reaches the output is compiled. An object wired to nothing is
+  // inaudible in Max too; here it simply is not in the program.
+  std::map<PhSignalGraphNode *, std::vector<PhSignalGraphNode *>> feeders;
+  for (const Link &link : links)
+    feeders[link.to].push_back(link.from);
+
+  std::set<PhSignalGraphNode *> reachable;
+  std::vector<PhSignalGraphNode *> pending = outputs;
+  while (!pending.empty()) {
+    PhSignalGraphNode *node = pending.back();
+    pending.pop_back();
+    if (!reachable.insert(node).second)
+      continue;
+    for (PhSignalGraphNode *feeder : feeders[node])
+      pending.push_back(feeder);
   }
 
-  std::vector<size_t> order;
-  order.reserve(nodes.size());
-  std::vector<bool> emitted(nodes.size(), false);
+  // Kahn over the reachable nodes, seeded in document order so equally-ready
+  // nodes keep the order a person sees.
+  std::map<PhSignalGraphNode *, int> indegree;
+  for (PhSignalGraphNode *node : nodes)
+    if (reachable.count(node))
+      indegree[node] = 0;
+  for (const Link &link : links)
+    if (reachable.count(link.to) && reachable.count(link.from))
+      ++indegree[link.to];
+
+  std::vector<PhSignalGraphNode *> order;
+  std::set<PhSignalGraphNode *> emitted;
   for (bool progress = true; progress;) {
     progress = false;
-    for (size_t i = 0; i < nodes.size(); ++i) {
-      if (emitted[i] || indegree[i] != 0)
+    for (PhSignalGraphNode *node : nodes) {
+      if (!reachable.count(node) || emitted.count(node) || indegree[node] != 0)
         continue;
-      emitted[i] = true;
-      order.push_back(i);
-      for (size_t next : edges[i])
-        --indegree[next];
+      emitted.insert(node);
+      order.push_back(node);
+      for (const Link &link : links)
+        if (link.from == node && reachable.count(link.to))
+          --indegree[link.to];
       progress = true;
-      break; // restart so document order wins among the ready nodes
+      break;
     }
   }
-  if (order.size() != nodes.size()) {
+  if (order.size() != reachable.size()) {
     result.error = "the signal graph has a cycle; feedback needs a node that "
                    "delays by a block";
     return result;
   }
 
-  auto chain = std::make_unique<PhAudioChain>();
-  for (size_t i : order)
-    chain->add(nodes[i]->createProcessor());
+  // Bus 0 is silence: what an unconnected signal input reads, as in Max, where
+  // an unconnected inlet is zero rather than whatever was last there.
+  const int silenceBus = chain->addBus();
+  chain->addClear(silenceBus);
+
+  int deviceInputBus = -1;
+  std::map<PhSignalGraphNode *, int> busOf;
+
+  const auto resolveInput = [&](PhSignalGraphNode *node) {
+    std::vector<int> sources;
+    for (PhSignalGraphNode *feeder : feeders[node])
+      if (auto it = busOf.find(feeder); it != busOf.end())
+        sources.push_back(it->second);
+
+    if (sources.empty())
+      return silenceBus;
+    if (sources.size() == 1)
+      return sources.front();
+
+    // Several things heard at once is a sum, which is the whole reason the
+    // chain is a program over buses rather than a line.
+    const int mixBus = chain->addBus();
+    chain->addClear(mixBus);
+    for (int bus : sources)
+      chain->addSum(bus, mixBus);
+    return mixBus;
+  };
+
+  std::vector<int> outputBuses;
+  for (PhSignalGraphNode *node : order) {
+    const int inputBus = resolveInput(node);
+
+    switch (node->signalRole()) {
+    case PhSignalRole::DeviceInput:
+      if (deviceInputBus < 0) {
+        deviceInputBus = chain->addBus();
+        chain->setInputBus(deviceInputBus);
+      }
+      busOf[node] = deviceInputBus;
+      break;
+
+    case PhSignalRole::DeviceOutput:
+      busOf[node] = inputBus;
+      outputBuses.push_back(inputBus);
+      break;
+
+    case PhSignalRole::Processor: {
+      auto processor = node->createProcessor();
+      if (!processor) {
+        busOf[node] = inputBus; // contributes nothing: pass its input along
+        break;
+      }
+      const int outputBus = chain->addBus();
+      chain->addProcess(std::move(processor), inputBus, outputBus);
+      busOf[node] = outputBus;
+      break;
+    }
+    }
+  }
+
+  if (outputBuses.size() == 1) {
+    chain->setOutputBus(outputBuses.front());
+  } else {
+    const int finalBus = chain->addBus();
+    chain->addClear(finalBus);
+    for (int bus : outputBuses)
+      chain->addSum(bus, finalBus);
+    chain->setOutputBus(finalBus);
+  }
+
   chain->prepare(setup);
   result.chain = std::move(chain);
   return result;

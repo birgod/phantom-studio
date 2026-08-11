@@ -1,0 +1,16 @@
+#include "PhSignalOutputNode.hpp"
+#include "PhReflection.hpp"
+
+PhSignalOutputNode::PhSignalOutputNode() {
+  setName("Audio Output");
+  setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+  addSignalInput("in");
+}
+
+PH_REGISTRATION {
+  PhType<PhSignalOutputNode>("SignalOutputNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta(PhMeta::Category, "Signal");
+}

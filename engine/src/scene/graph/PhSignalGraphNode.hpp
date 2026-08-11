@@ -6,6 +6,16 @@
 #include <cstdint>
 #include <memory>
 
+// What a signal node is in the compiled chain. The two ends are named because
+// the patch has to say where audio comes from and where it goes -- an implicit
+// destination would mean adding one node could silently take the engine's mix
+// away, and there would be nothing on screen saying so.
+enum class PhSignalRole {
+  Processor,    // reads a bus, writes a bus
+  DeviceInput,  // what the rest of the engine is playing, entering the patch
+  DeviceOutput, // what the device will hear
+};
+
 /**
  * @brief A node that contributes to the signal-rate chain
  *
@@ -37,6 +47,10 @@ public:
   // Called again on every rebuild, so this must not hand out a processor the
   // audio thread might still be running.
   virtual std::unique_ptr<PhAudioProcessor> createProcessor() const = 0;
+
+  // Where this node sits in the compiled chain. The two device roles build no
+  // processor: they name a bus the chain already has.
+  virtual PhSignalRole signalRole() const { return PhSignalRole::Processor; }
 
   // Anything that changes what createProcessor() would build. Mixed into the
   // chain signature, so editing a value actually reaches the audio thread.

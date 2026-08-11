@@ -11,11 +11,13 @@ class PhGraphContainer;
 /**
  * @brief What compiling the signal nodes of a container produced
  *
- * `chain` is null when the graph does not describe one, and `error` says why.
- * Refusing is the point: a chain is strictly serial, so a branch or a join
- * would have to be linearised to fit, and a linearised branch is silently the
- * wrong audio rather than an obvious failure. Summing and fan-out arrive with
- * buses, and lift this restriction rather than reinterpret it.
+ * `chain` is null only when the graph cannot be compiled at all, and `error`
+ * says why -- today that means a cycle, which needs a node that delays by a
+ * block before it can mean anything.
+ *
+ * A patch with no output node compiles to an empty program rather than an
+ * error. That is what leaves the engine's own mix alone until something says
+ * where audio should go.
  */
 struct PhSignalChainBuild {
   std::unique_ptr<PhAudioChain> chain;

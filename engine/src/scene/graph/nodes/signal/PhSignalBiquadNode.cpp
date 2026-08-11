@@ -1,0 +1,180 @@
+#include "PhSignalBiquadNode.hpp"
+#include "PhReflection.hpp"
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+namespace {
+
+class BiquadProcessor : public PhAudioProcessor {
+private:
+  PhSignalFilterType _type;
+  float _frequency;
+  float _q;
+
+  // Direct form I coefficients, already normalised by a0.
+  double _b0 = 1.0, _b1 = 0.0, _b2 = 0.0, _a1 = 0.0, _a2 = 0.0;
+
+  struct State {
+    double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+  };
+  std::vector<State> _state; // one per channel: they are separate signals
+
+public:
+  BiquadProcessor(PhSignalFilterType type, float frequency, float q)
+      : _type(type), _frequency(frequency), _q(std::max(0.0001f, q)) {}
+
+  void prepare(const PhAudioProcessSetup &setup) override {
+    _state.assign(static_cast<size_t>(std::max(0, setup.channels)), {});
+
+    // Above Nyquist there is no filter to design, so clamp rather than emit
+    // coefficients that ring.
+    const double rate = std::max(1, setup.sampleRate);
+    const double freq =
+        std::clamp(static_cast<double>(_frequency), 1.0, rate * 0.49);
+    const double w0 = 2.0 * std::numbers::pi_v<double> * freq / rate;
+    const double cosW0 = std::cos(w0);
+    const double alpha = std::sin(w0) / (2.0 * _q);
+
+    double b0 = 0.0, b1 = 0.0, b2 = 0.0;
+    const double a0 = 1.0 + alpha;
+    const double a1 = -2.0 * cosW0;
+    const double a2 = 1.0 - alpha;
+
+    switch (_type) {
+    case PhSignalFilterType::LowPass:
+      b0 = (1.0 - cosW0) / 2.0;
+      b1 = 1.0 - cosW0;
+      b2 = b0;
+      break;
+    case PhSignalFilterType::HighPass:
+      b0 = (1.0 + cosW0) / 2.0;
+      b1 = -(1.0 + cosW0);
+      b2 = b0;
+      break;
+    case PhSignalFilterType::BandPass:
+      b0 = alpha;
+      b1 = 0.0;
+      b2 = -alpha;
+      break;
+    case PhSignalFilterType::Notch:
+      b0 = 1.0;
+      b1 = -2.0 * cosW0;
+      b2 = 1.0;
+      break;
+    }
+
+    _b0 = b0 / a0;
+    _b1 = b1 / a0;
+    _b2 = b2 / a0;
+    _a1 = a1 / a0;
+    _a2 = a2 / a0;
+  }
+
+  void reset() override {
+    for (State &state : _state)
+      state = {};
+  }
+
+  void process(const PhAudioProcessBlock &block) override {
+    const int channels =
+        std::min(block.channels, static_cast<int>(_state.size()));
+    for (int c = 0; c < channels; ++c) {
+      State &s = _state[c];
+      for (int f = 0; f < block.frames; ++f) {
+        const double x = block.input[c][f];
+        const double y =
+            _b0 * x + _b1 * s.x1 + _b2 * s.x2 - _a1 * s.y1 - _a2 * s.y2;
+        s.x2 = s.x1;
+        s.x1 = x;
+        s.y2 = s.y1;
+        s.y1 = y;
+        block.output[c][f] = static_cast<float>(y);
+      }
+    }
+    // A channel the filter was not prepared for is passed through rather than
+    // left holding whatever the bus had.
+    for (int c = channels; c < block.channels; ++c)
+      for (int f = 0; f < block.frames; ++f)
+        block.output[c][f] = block.input[c][f];
+  }
+};
+
+} // namespace
+
+struct PhSignalBiquadNode::Impl {
+  PhSignalFilterType type = PhSignalFilterType::LowPass;
+  float frequency = 1000.0f;
+  float resonance = 0.707f; // Butterworth: flat, no peak at the corner
+};
+
+PhSignalBiquadNode::PhSignalBiquadNode() : _impl(std::make_unique<Impl>()) {
+  setName("Filter");
+  setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+  addSignalInput("in");
+  addSignalOutput("out");
+}
+
+PhSignalBiquadNode::~PhSignalBiquadNode() = default;
+
+PhSignalFilterType PhSignalBiquadNode::filterType() const {
+  return _impl->type;
+}
+void PhSignalBiquadNode::setFilterType(PhSignalFilterType type) {
+  if (_impl->type == type)
+    return;
+  _impl->type = type;
+  notifyPropertyChanged("filterType");
+}
+
+float PhSignalBiquadNode::frequency() const { return _impl->frequency; }
+void PhSignalBiquadNode::setFrequency(float hz) {
+  if (_impl->frequency == hz)
+    return;
+  _impl->frequency = hz;
+  notifyPropertyChanged("frequency");
+}
+
+float PhSignalBiquadNode::resonance() const { return _impl->resonance; }
+void PhSignalBiquadNode::setResonance(float q) {
+  if (_impl->resonance == q)
+    return;
+  _impl->resonance = q;
+  notifyPropertyChanged("resonance");
+}
+
+std::unique_ptr<PhAudioProcessor> PhSignalBiquadNode::createProcessor() const {
+  return std::make_unique<BiquadProcessor>(_impl->type, _impl->frequency,
+                                           _impl->resonance);
+}
+
+uint64_t PhSignalBiquadNode::processorSignature() const {
+  uint64_t seed = static_cast<uint64_t>(_impl->type);
+  seed = (seed << 32) ^ std::bit_cast<uint32_t>(_impl->frequency);
+  return seed ^
+         (static_cast<uint64_t>(std::bit_cast<uint32_t>(_impl->resonance))
+          << 16);
+}
+
+PH_REGISTRATION {
+  PhEnum<PhSignalFilterType>("SignalFilterType")
+      .module("SceneGraph")
+      .value("LowPass", PhSignalFilterType::LowPass)
+      .value("HighPass", PhSignalFilterType::HighPass)
+      .value("BandPass", PhSignalFilterType::BandPass)
+      .value("Notch", PhSignalFilterType::Notch);
+
+  PhType<PhSignalBiquadNode>("SignalBiquadNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta(PhMeta::Category, "Signal")
+      .property("filterType", &PhSignalBiquadNode::filterType,
+                &PhSignalBiquadNode::setFilterType)
+      .property("frequency", &PhSignalBiquadNode::frequency,
+                &PhSignalBiquadNode::setFrequency)
+      .property("resonance", &PhSignalBiquadNode::resonance,
+                &PhSignalBiquadNode::setResonance);
+}

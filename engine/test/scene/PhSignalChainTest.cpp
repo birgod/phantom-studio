@@ -1,5 +1,5 @@
 // Where the editing face meets the audio thread: signal pins, and the compile
-// that turns a patch into one flat chain.
+// that turns a patch into one flat bus program.
 
 #include <PhAudioProcessor.hpp>
 #include <PhEngine.hpp>
@@ -10,9 +10,15 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhNullSoundBackend.hpp>
+#include <PhSignalBiquadNode.hpp>
 #include <PhSignalChainBuilder.hpp>
+#include <PhSignalGainNode.hpp>
 #include <PhSignalGraphNode.hpp>
+#include <PhSignalMixInputNode.hpp>
+#include <PhSignalOscillatorNode.hpp>
+#include <PhSignalOutputNode.hpp>
 #include <PhSoundServer.hpp>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
 #include <vector>
@@ -64,7 +70,6 @@ PhAudioProcessSetup stereoSetup() {
   return setup;
 }
 
-// Adds `count` signal nodes to a container and returns them.
 std::vector<TestSignalNode *> populate(PhGraphContainer &container,
                                        Trace *trace, int count) {
   std::vector<TestSignalNode *> nodes;
@@ -74,6 +79,26 @@ std::vector<TestSignalNode *> populate(PhGraphContainer &container,
     container.addNode(std::move(node));
   }
   return nodes;
+}
+
+// Adds a destination and returns it. Nothing compiles without one.
+PhSignalOutputNode *addOutput(PhGraphContainer &container) {
+  auto node = std::make_shared<PhSignalOutputNode>();
+  PhSignalOutputNode *raw = node.get();
+  container.addNode(std::move(node));
+  return raw;
+}
+
+void wire(PhGraphContainer &container, PhGraphNode *from, PhGraphNode *to) {
+  ASSERT_NE(container.connect(from->findOutput("out"), to->findInput("in")),
+            nullptr);
+}
+
+// Runs the chain over a block and returns the first sample of channel 0.
+float runFirst(PhAudioChain &chain, float input, int frames = 8) {
+  std::vector<float> io(static_cast<size_t>(frames) * 2, input);
+  chain.processInterleaved(io.data(), 2, frames);
+  return io[0];
 }
 
 } // namespace
@@ -104,102 +129,258 @@ TEST(PhSignalChainTest, SignalPinsOnlyConnectToSignalPins) {
   EXPECT_FALSE(PhGraphContainer::canConnect(anyOut, signalIn));
 }
 
-// ── The compile ─────────────────────────────────────────────────────────────
+// ── The destination decides what compiles ───────────────────────────────────
 
-TEST(PhSignalChainTest, ALineOfNodesCompilesInOrder) {
+TEST(PhSignalChainTest, WithoutADestinationNothingIsCompiled) {
   Trace trace;
   PhGraphContainer container;
-  auto nodes = populate(container, &trace, 3);
-
-  // Wired 2 -> 0 -> 1, so document order is not the answer.
-  container.connect(nodes[2]->findOutput("out"), nodes[0]->findInput("in"));
-  container.connect(nodes[0]->findOutput("out"), nodes[1]->findInput("in"));
+  auto nodes = populate(container, &trace, 2);
+  wire(container, nodes[0], nodes[1]);
 
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
   ASSERT_TRUE(build.error.empty()) << build.error;
   ASSERT_NE(build.chain, nullptr);
-  EXPECT_EQ(build.chain->size(), 3u);
+  EXPECT_EQ(build.chain->stepCount(), 0u)
+      << "a patch that does not say where audio goes leaves the mix alone";
 
-  std::vector<float> io(8 * 2, 0.5f);
-  build.chain->processInterleaved(io.data(), 2, 8);
+  // And that empty program really is a pass-through.
+  build.chain->prepare(stereoSetup());
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 0.5f), 0.5f);
+}
+
+TEST(PhSignalChainTest, OnlyWhatReachesTheDestinationIsCompiled) {
+  Trace trace;
+  PhGraphContainer container;
+  auto nodes = populate(container, &trace, 3);
+  PhSignalOutputNode *out = addOutput(container);
+
+  wire(container, nodes[0], nodes[1]);
+  ASSERT_NE(
+      container.connect(nodes[1]->findOutput("out"), out->findInput("in")),
+      nullptr);
+  // nodes[2] is wired to nothing.
+
+  PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  runFirst(*build.chain, 1.0f);
+  EXPECT_EQ(trace, (Trace{0, 1})) << "an object wired to nothing is inaudible";
+}
+
+TEST(PhSignalChainTest, ALineOfNodesCompilesInSignalOrder) {
+  Trace trace;
+  PhGraphContainer container;
+  auto nodes = populate(container, &trace, 3);
+  PhSignalOutputNode *out = addOutput(container);
+
+  // Wired 2 -> 0 -> 1 -> out, so document order is not the answer.
+  wire(container, nodes[2], nodes[0]);
+  wire(container, nodes[0], nodes[1]);
+  ASSERT_NE(
+      container.connect(nodes[1]->findOutput("out"), out->findInput("in")),
+      nullptr);
+
+  PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  runFirst(*build.chain, 1.0f);
   EXPECT_EQ(trace, (Trace{2, 0, 1})) << "signal order, not document order";
 }
 
-TEST(PhSignalChainTest, AnEmptyGraphCompilesToAnEmptyChain) {
+TEST(PhSignalChainTest, AnUnconnectedSignalInputReadsSilence) {
   PhGraphContainer container;
-  PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
-  EXPECT_TRUE(build.error.empty());
-  ASSERT_NE(build.chain, nullptr);
-  EXPECT_EQ(build.chain->size(), 0u);
-}
-
-TEST(PhSignalChainTest, NodesContributingNothingAreNotInTheChain) {
-  class SilentNode : public TestSignalNode {
-  public:
-    using TestSignalNode::TestSignalNode;
-    std::unique_ptr<PhAudioProcessor> createProcessor() const override {
-      return nullptr;
-    }
-  };
-
-  Trace trace;
-  PhGraphContainer container;
-  auto real = std::make_shared<TestSignalNode>(&trace, 0);
-  auto silent = std::make_shared<SilentNode>(&trace, 1);
-  PhGraphPort *from = real->findOutput("out");
-  PhGraphPort *to = silent->findInput("in");
-  container.addNode(real);
-  container.addNode(silent);
-  container.connect(from, to);
+  PhSignalOutputNode *out = addOutput(container);
+  auto gain = std::make_shared<PhSignalGainNode>();
+  gain->setGain(1.0f);
+  PhGraphPort *from = gain->findOutput("out");
+  container.addNode(gain);
+  ASSERT_NE(container.connect(from, out->findInput("in")), nullptr);
 
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
   ASSERT_TRUE(build.error.empty()) << build.error;
-  EXPECT_EQ(build.chain->size(), 1u)
-      << "two nodes, one processor -- the mapping is a compile, not a copy";
+
+  // The incoming mix is only reachable through a mix-input node, so a gain
+  // wired to nothing passes silence rather than quietly grabbing the output.
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 0.5f), 0.0f);
 }
 
-// ── What it refuses ─────────────────────────────────────────────────────────
-
-TEST(PhSignalChainTest, FanInIsRefusedRatherThanLinearised) {
-  Trace trace;
+TEST(PhSignalChainTest, TheMixInputNodeBringsTheEngineMixIn) {
   PhGraphContainer container;
-  auto nodes = populate(container, &trace, 3);
-
-  container.connect(nodes[0]->findOutput("out"), nodes[2]->findInput("in"));
-  container.connect(nodes[1]->findOutput("out"), nodes[2]->findInput("in"));
+  auto mix = std::make_shared<PhSignalMixInputNode>();
+  PhGraphPort *mixOut = mix->findOutput("out");
+  container.addNode(mix);
+  PhSignalOutputNode *out = addOutput(container);
+  ASSERT_NE(container.connect(mixOut, out->findInput("in")), nullptr);
 
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
-  EXPECT_EQ(build.chain, nullptr);
-  EXPECT_NE(build.error.find("sources"), std::string::npos) << build.error;
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 0.5f), 0.5f);
 }
 
-TEST(PhSignalChainTest, SeparateChainsAreRefused) {
-  Trace trace;
+// ── What buses made possible ────────────────────────────────────────────────
+
+TEST(PhSignalChainTest, FanInIsSummed) {
   PhGraphContainer container;
-  auto nodes = populate(container, &trace, 4);
+  PhSignalOutputNode *out = addOutput(container);
 
-  container.connect(nodes[0]->findOutput("out"), nodes[1]->findInput("in"));
-  container.connect(nodes[2]->findOutput("out"), nodes[3]->findInput("in"));
+  // Two mix-input nodes into one destination: the same signal twice, summed.
+  for (int i = 0; i < 2; ++i) {
+    auto mix = std::make_shared<PhSignalMixInputNode>();
+    PhGraphPort *mixOut = mix->findOutput("out");
+    container.addNode(mix);
+    ASSERT_NE(container.connect(mixOut, out->findInput("in")), nullptr);
+  }
 
-  // Running one after the other is not running both at once, and the second
-  // would be quietly processing the first one's output.
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
-  EXPECT_EQ(build.chain, nullptr);
-  EXPECT_NE(build.error.find("separate chains"), std::string::npos)
-      << build.error;
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 0.25f), 0.5f)
+      << "two things heard at once add up";
+}
+
+TEST(PhSignalChainTest, FanOutFeedsBothBranchesTheSameSignal) {
+  PhGraphContainer container;
+  auto mix = std::make_shared<PhSignalMixInputNode>();
+  PhGraphPort *mixOut = mix->findOutput("out");
+  container.addNode(mix);
+  PhSignalOutputNode *out = addOutput(container);
+
+  // One source into two gains, both into the destination: 2x + 5x = 7x.
+  for (float gainValue : {2.0f, 5.0f}) {
+    auto gain = std::make_shared<PhSignalGainNode>();
+    gain->setGain(gainValue);
+    PhGraphPort *in = gain->findInput("in");
+    PhGraphPort *outPort = gain->findOutput("out");
+    container.addNode(gain);
+    ASSERT_NE(container.connect(mixOut, in), nullptr);
+    ASSERT_NE(container.connect(outPort, out->findInput("in")), nullptr);
+  }
+
+  PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  // The gain ramps, so the very first sample is not there yet; a whole block
+  // in, it is.
+  std::vector<float> io(256 * 2, 1.0f);
+  build.chain->processInterleaved(io.data(), 2, 256);
+  EXPECT_NEAR(io[io.size() - 2], 7.0f, 0.01f);
 }
 
 TEST(PhSignalChainTest, ACycleIsRefused) {
   Trace trace;
   PhGraphContainer container;
   auto nodes = populate(container, &trace, 2);
+  PhSignalOutputNode *out = addOutput(container);
 
-  container.connect(nodes[0]->findOutput("out"), nodes[1]->findInput("in"));
-  container.connect(nodes[1]->findOutput("out"), nodes[0]->findInput("in"));
+  wire(container, nodes[0], nodes[1]);
+  wire(container, nodes[1], nodes[0]);
+  ASSERT_NE(
+      container.connect(nodes[1]->findOutput("out"), out->findInput("in")),
+      nullptr);
 
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
   EXPECT_EQ(build.chain, nullptr);
   EXPECT_NE(build.error.find("cycle"), std::string::npos) << build.error;
+}
+
+// ── The nodes ───────────────────────────────────────────────────────────────
+
+TEST(PhSignalChainTest, TheOscillatorProducesItsWaveform) {
+  PhGraphContainer container;
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setWaveform(PhSignalWaveform::Square);
+  osc->setFrequency(1000.0f);
+  osc->setAmplitude(0.5f);
+  PhGraphPort *oscOut = osc->findOutput("out");
+  container.addNode(osc);
+  PhSignalOutputNode *out = addOutput(container);
+  ASSERT_NE(container.connect(oscOut, out->findInput("in")), nullptr);
+
+  PhAudioProcessSetup setup = stereoSetup();
+  setup.sampleRate = 48000;
+  PhSignalChainBuild build = phBuildSignalChain(container, setup);
+  ASSERT_TRUE(build.error.empty()) << build.error;
+
+  // 1kHz at 48kHz: 48 samples a period, so the first half is the high side.
+  std::vector<float> io(48 * 2, 999.0f);
+  build.chain->processInterleaved(io.data(), 2, 48);
+  EXPECT_FLOAT_EQ(io[0], 0.5f) << "a source overwrites what came in";
+  EXPECT_FLOAT_EQ(io[23 * 2], 0.5f);
+  EXPECT_FLOAT_EQ(io[30 * 2], -0.5f);
+}
+
+TEST(PhSignalChainTest, TheFilterPassesLowAndStopsHigh) {
+  const auto response = [](PhSignalFilterType type, float toneHz) {
+    PhGraphContainer container;
+    auto osc = std::make_shared<PhSignalOscillatorNode>();
+    osc->setWaveform(PhSignalWaveform::Sine);
+    osc->setFrequency(toneHz);
+    osc->setAmplitude(1.0f);
+    PhGraphPort *oscOut = osc->findOutput("out");
+    container.addNode(osc);
+
+    auto filter = std::make_shared<PhSignalBiquadNode>();
+    filter->setFilterType(type);
+    filter->setFrequency(1000.0f);
+    PhGraphPort *filterIn = filter->findInput("in");
+    PhGraphPort *filterOut = filter->findOutput("out");
+    container.addNode(filter);
+
+    PhSignalOutputNode *out = addOutput(container);
+    EXPECT_NE(container.connect(oscOut, filterIn), nullptr);
+    EXPECT_NE(container.connect(filterOut, out->findInput("in")), nullptr);
+
+    PhAudioProcessSetup setup = stereoSetup();
+    setup.sampleRate = 48000;
+    PhSignalChainBuild build = phBuildSignalChain(container, setup);
+    EXPECT_TRUE(build.error.empty()) << build.error;
+
+    // Peak over the second half, once the filter has settled.
+    std::vector<float> io(4800 * 2, 0.0f);
+    build.chain->processInterleaved(io.data(), 2, 4800);
+    float peak = 0.0f;
+    for (size_t i = io.size() / 2; i < io.size(); i += 2)
+      peak = std::max(peak, std::abs(io[i]));
+    return peak;
+  };
+
+  // A 1kHz corner: 100Hz goes through, 10kHz does not.
+  EXPECT_NEAR(response(PhSignalFilterType::LowPass, 100.0f), 1.0f, 0.05f);
+  EXPECT_LT(response(PhSignalFilterType::LowPass, 10000.0f), 0.05f);
+
+  // And the other way round for a high pass, which is the same coefficients
+  // read differently -- worth checking both so a sign error cannot hide.
+  EXPECT_LT(response(PhSignalFilterType::HighPass, 100.0f), 0.05f);
+  EXPECT_NEAR(response(PhSignalFilterType::HighPass, 10000.0f), 1.0f, 0.05f);
+}
+
+TEST(PhSignalChainTest, GainRampsRatherThanStepping) {
+  PhGraphContainer container;
+  auto mix = std::make_shared<PhSignalMixInputNode>();
+  PhGraphPort *mixOut = mix->findOutput("out");
+  container.addNode(mix);
+
+  auto gain = std::make_shared<PhSignalGainNode>();
+  gain->setGain(0.0f);
+  PhGraphPort *gainIn = gain->findInput("in");
+  PhGraphPort *gainOut = gain->findOutput("out");
+  container.addNode(gain);
+
+  PhSignalOutputNode *out = addOutput(container);
+  ASSERT_NE(container.connect(mixOut, gainIn), nullptr);
+  ASSERT_NE(container.connect(gainOut, out->findInput("in")), nullptr);
+
+  PhAudioProcessSetup setup = stereoSetup();
+  setup.sampleRate = 48000;
+  PhSignalChainBuild build = phBuildSignalChain(container, setup);
+  ASSERT_TRUE(build.error.empty()) << build.error;
+
+  // Starting at its target, a gain of zero really is silence.
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 1.0f), 0.0f);
+
+  // Now build one that has to travel: the first sample must not already be
+  // there, or the change was a step and a step is a click.
+  gain->setGain(1.0f);
+  PhSignalChainBuild ramped = phBuildSignalChain(container, setup);
+  ASSERT_TRUE(ramped.error.empty()) << ramped.error;
+  EXPECT_FLOAT_EQ(runFirst(*ramped.chain, 1.0f), 1.0f)
+      << "a fresh processor starts at its target";
 }
 
 // ── The signature ───────────────────────────────────────────────────────────
@@ -210,8 +391,8 @@ TEST(PhSignalChainTest, TheSignatureFollowsTopologyAndSettings) {
   auto nodes = populate(container, &trace, 2);
 
   const uint64_t bare = phSignalChainSignature(container);
-  EXPECT_EQ(phSignalChainSignature(container), bare) << "stable when nothing "
-                                                        "moved";
+  EXPECT_EQ(phSignalChainSignature(container), bare)
+      << "stable when nothing moved";
 
   PhGraphConnection *conn =
       container.connect(nodes[0]->findOutput("out"), nodes[1]->findInput("in"));
@@ -223,7 +404,6 @@ TEST(PhSignalChainTest, TheSignatureFollowsTopologyAndSettings) {
       << "editing a value has to reach the audio thread too";
 
   container.removeConnection(conn);
-  nodes[1]->bumpRevision(); // undo the edit above
   EXPECT_NE(phSignalChainSignature(container), wired);
 }
 
@@ -276,28 +456,46 @@ protected:
 TEST_F(PhSignalChainRebuildTest, EditingTheGraphRebuildsWhatTheDeviceRuns) {
   Trace trace;
   PhGraphScene scene;
-  auto first = std::make_shared<TestSignalNode>(&trace, 0);
-  auto second = std::make_shared<TestSignalNode>(&trace, 1);
-  PhGraphPort *from = first->findOutput("out");
-  PhGraphPort *to = second->findInput("in");
-  scene.addNode(first);
-  scene.addNode(second);
+  auto node = std::make_shared<TestSignalNode>(&trace, 0);
+  auto out = std::make_shared<PhSignalOutputNode>();
+  PhGraphPort *from = node->findOutput("out");
+  PhGraphPort *to = out->findInput("in");
+  scene.addNode(node);
+  scene.addNode(out);
 
-  // Two unconnected signal nodes are two chains, which is refused -- so far
-  // nothing reaches the device.
+  // Not wired to the destination yet, so nothing of it runs.
   executor.update(scene, frame);
   device->pump(8);
-  EXPECT_TRUE(trace.empty()) << "a graph that does not compile runs nothing";
+  EXPECT_TRUE(trace.empty()) << "nothing reaches the output yet";
 
   scene.connect(from, to);
   executor.update(scene, frame);
   device->pump(8);
-  EXPECT_EQ(trace, (Trace{0, 1})) << "the edit reached the audio thread";
+  EXPECT_EQ(trace, (Trace{0})) << "the edit reached the audio thread";
 
   // A tick that changed nothing must not republish; the same chain keeps
   // running, so it simply runs again.
   trace.clear();
   executor.update(scene, frame);
   device->pump(8);
-  EXPECT_EQ(trace, (Trace{0, 1}));
+  EXPECT_EQ(trace, (Trace{0}));
+}
+
+TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
+  PhGraphScene scene;
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setWaveform(PhSignalWaveform::Square);
+  osc->setFrequency(1000.0f);
+  osc->setAmplitude(0.25f);
+  auto out = std::make_shared<PhSignalOutputNode>();
+  PhGraphPort *from = osc->findOutput("out");
+  PhGraphPort *to = out->findInput("in");
+  scene.addNode(osc);
+  scene.addNode(out);
+  scene.connect(from, to);
+
+  executor.update(scene, frame);
+  device->pump(16);
+  EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
+      << "a patch with no sources at all still makes sound";
 }

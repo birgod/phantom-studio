@@ -5,15 +5,18 @@
 #include <memory>
 
 /**
- * @brief A flattened, ready-to-run list of processors
+ * @brief A flattened, ready-to-run program of processors and buses
  *
  * What a graph compiles to. Max rebuilds its DSP chain when a patch changes;
  * this is that chain, and a chain is immutable once published -- editing means
  * building a new one on the control thread and handing it over
  * (PhAudioHandover), never mutating one the device is running.
  *
- * Serial by construction: processor k reads what k-1 wrote. Real routing
- * (buses, sends, fan-out) is the layer above, and it flattens to this.
+ * Not a line. A line cannot express two things heard at once, and squashing a
+ * branch into one would be audio that is wrong without looking broken, so the
+ * chain is a short program over numbered buses: clear one, run a processor from
+ * one into another, sum one into another. Branching is fan-out (several steps
+ * reading the same bus), joining is summing, and the compiler decides which.
  */
 class PH_API PhAudioChain {
 private:
@@ -29,19 +32,35 @@ public:
 
   // ── Control thread, before publishing ─────────────────────────────────────
 
-  void add(std::unique_ptr<PhAudioProcessor> processor);
-  size_t size() const;
+  // Reserve a buffer. Returns its index; buses are numbered from 0.
+  int addBus();
+  int busCount() const;
 
-  // Allocate the working buffers and tell every processor the format. Must be
-  // called before the chain is handed to the audio thread.
+  // Run `processor` reading `inputBus` and writing `outputBus`. The two must
+  // differ -- a processor that reads while writing the same memory is a bug
+  // that only shows on some inputs.
+  void addProcess(std::unique_ptr<PhAudioProcessor> processor, int inputBus,
+                  int outputBus);
+  void addSum(int sourceBus, int destinationBus);
+  void addClear(int bus);
+  size_t stepCount() const;
+
+  // Where the audio handed to processInterleaved() lands, and which bus is
+  // handed back. -1 for either means the chain ignores what came in, or leaves
+  // what was there alone.
+  void setInputBus(int bus);
+  void setOutputBus(int bus);
+
+  // Allocate the buses and tell every processor the format. Must be called
+  // before the chain is handed to the audio thread.
   void prepare(const PhAudioProcessSetup &setup);
   const PhAudioProcessSetup &setup() const;
 
   // ── Audio thread ──────────────────────────────────────────────────────────
 
-  // Deinterleave `io`, run every processor in order, interleave the result
-  // back. The device edge is where interleaving lives, and the chain is what
-  // sits next to it, so the conversion happens here and nowhere else.
+  // Deinterleave into the input bus, run the program, interleave the output
+  // bus back. The device edge is where interleaving lives, and the chain is
+  // what sits next to it, so the conversion happens here and nowhere else.
   //
   // Splits into blockSize chunks; a processor is never handed more than it was
   // prepared for. The final chunk may be shorter, which is why blockSize is a

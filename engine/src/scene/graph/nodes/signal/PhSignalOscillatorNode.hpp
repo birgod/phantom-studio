@@ -1,0 +1,36 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSignalGraphNode.hpp"
+#include <memory>
+
+// The waveform an oscillator produces. Spelled out rather than left to a
+// number so a patch reads as what it sounds like.
+enum class PhSignalWaveform {
+  Sine,
+  Triangle,
+  Sawtooth,
+  Square,
+};
+
+// Makes a tone. A source, so whatever is wired into its signal input is
+// ignored -- it writes rather than transforms.
+class PH_API PhSignalOscillatorNode : public PhSignalGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSignalOscillatorNode();
+  ~PhSignalOscillatorNode() override;
+
+  PhSignalWaveform waveform() const;
+  void setWaveform(PhSignalWaveform waveform);
+  float frequency() const;
+  void setFrequency(float hz);
+  float amplitude() const;
+  void setAmplitude(float amplitude);
+
+  std::unique_ptr<PhAudioProcessor> createProcessor() const override;
+  uint64_t processorSignature() const override;
+};

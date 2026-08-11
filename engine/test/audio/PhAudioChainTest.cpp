@@ -1,5 +1,5 @@
-// The signal-rate layer: the processor contract, the flattened chain, and the
-// handover that publishes one to the audio thread without a lock.
+// The signal-rate layer: the processor contract, the bus program a graph
+// compiles to, and the handover that publishes one to the audio thread.
 
 #include <PhAudioChain.hpp>
 #include <PhAudioHandover.hpp>
@@ -23,6 +23,21 @@ public:
     for (int c = 0; c < block.channels; ++c)
       for (int f = 0; f < block.frames; ++f)
         block.output[c][f] = block.input[c][f] * _gain;
+  }
+};
+
+// Writes a constant, ignoring its input: what a source does.
+class ToneProcessor : public PhAudioProcessor {
+private:
+  float _value;
+
+public:
+  explicit ToneProcessor(float value) : _value(value) {}
+
+  void process(const PhAudioProcessBlock &block) override {
+    for (int c = 0; c < block.channels; ++c)
+      for (int f = 0; f < block.frames; ++f)
+        block.output[c][f] = _value;
   }
 };
 
@@ -63,28 +78,79 @@ PhAudioProcessSetup setupOf(int channels, int blockSize) {
 
 } // namespace
 
-TEST(PhAudioChainTest, ProcessorsRunInOrder) {
+TEST(PhAudioChainTest, StepsRunInOrderOverBuses) {
   PhAudioChain chain;
-  chain.add(std::make_unique<GainProcessor>(2.0f));
-  chain.add(std::make_unique<GainProcessor>(3.0f));
+  const int in = chain.addBus();
+  const int mid = chain.addBus();
+  const int out = chain.addBus();
+  chain.setInputBus(in);
+  chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, mid);
+  chain.addProcess(std::make_unique<GainProcessor>(3.0f), mid, out);
+  chain.setOutputBus(out);
   chain.prepare(setupOf(2, 64));
-  EXPECT_EQ(chain.size(), 2u);
+
+  EXPECT_EQ(chain.busCount(), 3);
+  EXPECT_EQ(chain.stepCount(), 2u);
 
   std::vector<float> io(8 * 2, 1.0f);
   chain.processInterleaved(io.data(), 2, 8);
-
   for (float v : io)
-    EXPECT_FLOAT_EQ(v, 6.0f) << "each processor read what the last one wrote";
+    EXPECT_FLOAT_EQ(v, 6.0f) << "each step read what the last one wrote";
+}
+
+TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
+  PhAudioChain chain;
+  const int in = chain.addBus();
+  const int a = chain.addBus();
+  const int b = chain.addBus();
+  const int sum = chain.addBus();
+  chain.setInputBus(in);
+  // Both read the same bus. Nothing writes it in between, so both see the
+  // signal that arrived -- which is all fan-out has to mean.
+  chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, a);
+  chain.addProcess(std::make_unique<GainProcessor>(5.0f), in, b);
+  chain.addClear(sum);
+  chain.addSum(a, sum);
+  chain.addSum(b, sum);
+  chain.setOutputBus(sum);
+  chain.prepare(setupOf(2, 64));
+
+  std::vector<float> io(4 * 2, 1.0f);
+  chain.processInterleaved(io.data(), 2, 4);
+  for (float v : io)
+    EXPECT_FLOAT_EQ(v, 7.0f) << "2x and 5x of the same input, summed";
+}
+
+TEST(PhAudioChainTest, ASummingBusIsClearedEachBlock) {
+  PhAudioChain chain;
+  const int tone = chain.addBus();
+  const int sum = chain.addBus();
+  chain.addProcess(std::make_unique<ToneProcessor>(0.25f), chain.addBus(),
+                   tone);
+  chain.addClear(sum);
+  chain.addSum(tone, sum);
+  chain.setOutputBus(sum);
+  chain.prepare(setupOf(1, 4));
+
+  std::vector<float> io(4, 0.0f);
+  for (int pass = 0; pass < 3; ++pass) {
+    chain.processInterleaved(io.data(), 1, 4);
+    for (float v : io)
+      EXPECT_FLOAT_EQ(v, 0.25f) << "pass " << pass << " must not accumulate";
+  }
 }
 
 TEST(PhAudioChainTest, PlanarRoundTripKeepsChannelsApart) {
   PhAudioChain chain;
-  chain.add(std::make_unique<ChannelStampProcessor>());
+  const int in = chain.addBus();
+  const int out = chain.addBus();
+  chain.setInputBus(in);
+  chain.addProcess(std::make_unique<ChannelStampProcessor>(), in, out);
+  chain.setOutputBus(out);
   chain.prepare(setupOf(4, 64));
 
   std::vector<float> io(3 * 4, -1.0f);
   chain.processInterleaved(io.data(), 4, 3);
-
   for (int f = 0; f < 3; ++f)
     for (int c = 0; c < 4; ++c)
       EXPECT_FLOAT_EQ(io[f * 4 + c], static_cast<float>(c))
@@ -96,7 +162,11 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
   BlockSizeProbe *seen = probe.get();
 
   PhAudioChain chain;
-  chain.add(std::move(probe));
+  const int in = chain.addBus();
+  const int out = chain.addBus();
+  chain.setInputBus(in);
+  chain.addProcess(std::move(probe), in, out);
+  chain.setOutputBus(out);
   chain.prepare(setupOf(2, 64));
   EXPECT_EQ(seen->preparedBlockSize, 64);
 
@@ -113,18 +183,22 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
 
 TEST(PhAudioChainTest, AWidthItWasNotPreparedForIsRefused) {
   PhAudioChain chain;
-  chain.add(std::make_unique<GainProcessor>(2.0f));
+  const int in = chain.addBus();
+  const int out = chain.addBus();
+  chain.setInputBus(in);
+  chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, out);
+  chain.setOutputBus(out);
   chain.prepare(setupOf(2, 64));
 
-  // Six channels through a chain with two channels' worth of buffers would
-  // write past them; leaving the audio untouched is the only safe answer.
+  // Six channels through buses sized for two would write past them; leaving
+  // the audio untouched is the only safe answer.
   std::vector<float> io(4 * 6, 1.0f);
   chain.processInterleaved(io.data(), 6, 4);
   for (float v : io)
     EXPECT_FLOAT_EQ(v, 1.0f);
 }
 
-TEST(PhAudioChainTest, AnEmptyChainIsAPassThrough) {
+TEST(PhAudioChainTest, AnEmptyProgramIsAPassThrough) {
   PhAudioChain chain;
   chain.prepare(setupOf(2, 64));
 
@@ -132,6 +206,14 @@ TEST(PhAudioChainTest, AnEmptyChainIsAPassThrough) {
   chain.processInterleaved(io.data(), 2, 2);
   EXPECT_FLOAT_EQ(io[0], 0.1f);
   EXPECT_FLOAT_EQ(io[3], 0.4f);
+}
+
+TEST(PhAudioChainTest, AStepReadingAndWritingOneBusIsRefused) {
+  PhAudioChain chain;
+  const int bus = chain.addBus();
+  chain.addProcess(std::make_unique<GainProcessor>(2.0f), bus, bus);
+  EXPECT_EQ(chain.stepCount(), 0u)
+      << "reading while writing the same memory only fails on some inputs";
 }
 
 // ── Handover ────────────────────────────────────────────────────────────────

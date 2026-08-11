@@ -326,7 +326,11 @@ public:
 
 std::unique_ptr<PhAudioChain> gainChain(float gain, int channels) {
   auto chain = std::make_unique<PhAudioChain>();
-  chain->add(std::make_unique<GainProcessor>(gain));
+  const int in = chain->addBus();
+  const int out = chain->addBus();
+  chain->setInputBus(in);
+  chain->addProcess(std::make_unique<GainProcessor>(gain), in, out);
+  chain->setOutputBus(out);
   PhAudioProcessSetup setup;
   setup.channels = channels;
   setup.blockSize = 64;
