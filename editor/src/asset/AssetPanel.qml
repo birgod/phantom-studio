@@ -12,8 +12,8 @@ Rectangle {
     // A single slider (assetModel.viewZoom, persisted) morphs the content area
     // between a project-wide expandable tree (left) and a large-thumbnail grid
     // of the current folder (right). The two ends show different data sets, so
-    // the *view type* switches at a threshold while row/cell sizes interpolate
-    // continuously, making the transition feel like one motion.
+    // the *view type* switches at a threshold. Grid cells interpolate above
+    // that point; PhTreeView supplies the shared editor tree-row height.
     readonly property real zoom: assetModel.viewZoom
     readonly property real treeThreshold: 0.12
     // An asset shown on request from somewhere else (a component's script
@@ -51,12 +51,10 @@ Rectangle {
 
     readonly property bool gridMode: zoom >= treeThreshold
     readonly property real gridT: gridMode ? (zoom - treeThreshold) / (1.0 - treeThreshold) : 0
-    readonly property real treeT: gridMode ? 1.0 : (treeThreshold > 0 ? zoom / treeThreshold : 1.0)
     function lerp(a, b, t) { return a + (b - a) * t }
 
     readonly property int cellW: Math.round(lerp(64, 130, gridT))
     readonly property int cellH: Math.round(cellW * 0.86)
-    readonly property int treeRowH: Math.round(lerp(22, 30, treeT))
 
     // On a mode switch, hand keyboard focus to the revealed view so arrow keys
     // work without a click first. Entering grid mode also syncs the grid's
@@ -384,7 +382,7 @@ Rectangle {
                 delegate: Item {
                     id: treeDelegate
                     implicitWidth: assetTree.width
-                    implicitHeight: assetPanel.treeRowH
+                    implicitHeight: assetTree.itemHeight
                     required property TreeView treeView
                     required property bool expanded
                     required property bool hasChildren
@@ -394,7 +392,6 @@ Rectangle {
                     readonly property bool selected: assetPanel.selectedTreePath === (model.filePath ?? "")
                     readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
                                                        && model.assetType !== "parent"
-                    readonly property int iconPx: Math.round(assetPanel.treeRowH * 0.62)
 
                     Drag.active: treeMouse.isDragging
                     Drag.dragType: Drag.Automatic
@@ -428,8 +425,8 @@ Rectangle {
                         id: treeSwatch
                         x: 20 + depth * 14
                         anchors.verticalCenter: parent.verticalCenter
-                        width: treeDelegate.iconPx + 6
-                        height: treeDelegate.iconPx + 4
+                        width: model.isScene ? 20 : 18
+                        height: 16
                         radius: 3
                         color: assetPanel.swatchColor(model)
                         clip: true
@@ -446,8 +443,8 @@ Rectangle {
                             visible: (model.thumbnailUrl ?? "").length === 0
                                      && assetPanel.iconName(model) !== ""
                             smooth: true
-                            sourceSize.width: treeDelegate.iconPx
-                            sourceSize.height: treeDelegate.iconPx
+                            sourceSize.width: 12
+                            sourceSize.height: 12
                             source: "image://phicon/" + assetPanel.iconName(model)
                                     + "?color=" + assetPanel.iconColorArg(model)
                         }
