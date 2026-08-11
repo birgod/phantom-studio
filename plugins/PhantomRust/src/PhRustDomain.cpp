@@ -1,20 +1,21 @@
 #include "PhRustDomain.hpp"
+#include <mutex>
 
 #include "PhRustInstance.hpp"
 #include "PhRustInterop.hpp"
 
 #include <PhFilePath.hpp>
-#include <PhScriptStubGenerator.hpp>
 #include <PhLog.hpp>
+#include <PhScriptStubGenerator.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <chrono>
-#include <map>
 #include <filesystem>
 #include <format>
+#include <map>
 
 namespace fs = std::filesystem;
 
@@ -120,7 +121,8 @@ void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
   // it lies: the file the author edits should be the file that builds.
   if (source.path.empty()) {
     _project.stageSource(source.id, source.code);
-    _moduleForFile[canonicalFile(_project.stagedPathFor(source.id))] = source.id;
+    _moduleForFile[canonicalFile(_project.stagedPathFor(source.id))] =
+        source.id;
     _project.setModuleFile(source.id, _project.stagedPathFor(source.id));
   } else {
     _moduleForFile[canonicalFile(source.path)] = source.id;
@@ -134,7 +136,8 @@ void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
 }
 
 std::string PhRustDomain::stagedLibraryPath() {
-  const fs::path directory = fs::path(_projectRoot) / ".phantom" / "rust" / "live";
+  const fs::path directory =
+      fs::path(_projectRoot) / ".phantom" / "rust" / "live";
   std::error_code ec;
   fs::create_directories(directory, ec);
   ++_generation;
@@ -302,12 +305,13 @@ bool PhRustDomain::describe(const std::string &libraryPath,
   std::error_code ec;
   fs::copy_file(libraryPath, live, fs::copy_options::overwrite_existing, ec);
   if (ec) {
-    diagnostic = std::format("Could not stage {}: {}", libraryPath,
-                             ec.message());
+    diagnostic =
+        std::format("Could not stage {}: {}", libraryPath, ec.message());
     return false;
   }
 
-  std::shared_ptr<PhRustLibrary> library = PhRustLibrary::load(live, diagnostic);
+  std::shared_ptr<PhRustLibrary> library =
+      PhRustLibrary::load(live, diagnostic);
   if (!library)
     return false;
 
@@ -445,4 +449,62 @@ PhRustDomain::moduleIdForSource(const std::string &sourceFile) const {
   fs::path id = relative;
   id.replace_extension();
   return id.generic_string();
+}
+
+// A binding kept alive for the life of the process, on purpose.
+//
+// The api's create() is a plain function pointer, so the class name has to
+// travel as context -- and the chain holding that api may outlive the domain
+// that made it, since a chain is only ever replaced, never edited. Leaking one
+// small record per audio class is the same bargain the library itself makes,
+// and for the same reason: what is still running must not be pulled out from
+// under.
+namespace {
+
+struct RustAudioBinding {
+  std::shared_ptr<PhRustLibrary> library;
+  std::string className;
+};
+
+RustAudioBinding *makeBinding(std::shared_ptr<PhRustLibrary> library,
+                              std::string className) {
+  static std::vector<std::unique_ptr<RustAudioBinding>> bindings;
+  static std::mutex mutex;
+  std::lock_guard lock(mutex);
+  for (const auto &existing : bindings)
+    if (existing->library == library && existing->className == className)
+      return existing.get();
+  bindings.push_back(std::make_unique<RustAudioBinding>(
+      RustAudioBinding{std::move(library), std::move(className)}));
+  return bindings.back().get();
+}
+
+void *audioCreateThunk(void *context, int sampleRate, int blockSize,
+                       int inputChannels, int outputChannels) {
+  auto *binding = static_cast<RustAudioBinding *>(context);
+  if (!binding || !binding->library->api().audioCreate)
+    return nullptr;
+  return binding->library->api().audioCreate(binding->className.c_str(),
+                                             sampleRate, blockSize,
+                                             inputChannels, outputChannels);
+}
+
+} // namespace
+
+PhAudioNativeProcessorApi
+PhRustDomain::audioProcessorApi(const std::string &className) {
+  if (!_library || !_library->api().audioIsProcessor)
+    return {};
+  const PhRustScriptApi &api = _library->api();
+  if (!api.audioIsProcessor(className.c_str()))
+    return {};
+
+  PhAudioNativeProcessorApi out;
+  out.context = makeBinding(_library, className);
+  out.create = &audioCreateThunk;
+  out.destroy = api.audioDestroy;
+  out.process = api.audioProcess;
+  out.prepare = api.audioPrepare;
+  out.reset = api.audioReset;
+  return out;
 }

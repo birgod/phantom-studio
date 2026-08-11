@@ -1,0 +1,15 @@
+# Cargo build output, the same way PhantomDotNet ignores bin/ and obj/.
+#
+# Needed here even though the repository root already ignores target/: the
+# whitelist in plugins/.gitignore re-includes PhantomRust/** to track this
+# plugin's source, and that re-inclusion overrides the root's rule for
+# everything underneath. A deeper .gitignore is what takes it back.
+#
+# Anything is enough to produce these -- building the crate to check it still
+# compiles, or the engine building a project's scripts for the first time.
+target/
+
+# A library crate, and one with no dependencies to pin (see crate/phantom's
+# Cargo.toml). Cargo writes the file anyway; committing it would only ask
+# everyone to keep a lock nothing is locked by.
+Cargo.lock

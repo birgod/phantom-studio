@@ -37,7 +37,8 @@ struct PhAudioProcessSetup {
  *     void ph_audio_process(void *state,
  *                           const float *const *in,  int inCh,
  *                           float *const *out, int outCh,
- *                           int frames, const float *params);
+ *                           int frames,
+ *                           const float *params, int paramCount);
  *
  * A Rust processor, a future C++ plugin and gen~'s generated code all implement
  * that one signature, and only plain pointers can mean the same thing to all
@@ -50,6 +51,7 @@ struct PhAudioProcessBlock {
   int outputChannels = 0;
   int frames = 0;                // never more than setup.blockSize
   const float *params = nullptr; // layout is the processor's own; may be null
+  int paramCount = 0; // how many are there, so the far side can check
 };
 
 /**

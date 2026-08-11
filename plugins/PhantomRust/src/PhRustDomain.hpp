@@ -37,6 +37,9 @@ public:
   std::unique_ptr<PhScriptInstance> instantiate(const std::string &className,
                                                 PhObject *host) override;
 
+  PhAudioNativeProcessorApi
+  audioProcessorApi(const std::string &className) override;
+
 private:
   // Loads the built library and re-reads every class from it. One build
   // describes the whole project, so this replaces the module table wholesale --

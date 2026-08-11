@@ -35,6 +35,9 @@ PhScriptLanguageCaps PhRustLanguage::caps() const {
   caps.hotReload = true;
   caps.completion = false;
   caps.compile = true;
+  // The only backend that can be: no collector to stop the world, no lock to
+  // wait on. What that buys is classes the signal graph will accept.
+  caps.realtimeSafe = true;
   return caps;
 }
 

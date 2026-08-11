@@ -117,10 +117,34 @@ struct PhRustScriptApi {
                       const PhRustValue *args, int32_t argCount);
   // Frees a value the script side produced, including any block it owns.
   void (*freeValue)(PhRustValue value);
+
+  // --- Signal rate ---------------------------------------------------------
+  //
+  // A separate, flat surface, and not because the one above is inconvenient:
+  // every call up there produces a PhRustValue, and producing one allocates.
+  // Allocation inside the device callback is what a dropout sounds like.
+  //
+  // So nothing here owns anything, nothing here can fail in a way that needs
+  // reporting, and none of it touches the handle table. `state` is opaque on
+  // the engine's side -- it is whatever audioCreate made.
+  //
+  // Null when the build declares no audio classes, which is the usual case.
+  int32_t (*audioIsProcessor)(const char *className);
+  void *(*audioCreate)(const char *className, int32_t sampleRate,
+                       int32_t blockSize, int32_t inputChannels,
+                       int32_t outputChannels);
+  void (*audioDestroy)(void *state);
+  void (*audioPrepare)(void *state, int32_t sampleRate, int32_t blockSize,
+                       int32_t inputChannels, int32_t outputChannels);
+  void (*audioProcess)(void *state, const float *const *input,
+                       int32_t inputChannels, float *const *output,
+                       int32_t outputChannels, int32_t frames,
+                       const float *params, int32_t paramCount);
+  void (*audioReset)(void *state);
 };
 
 } // extern "C"
 
 // Bumped whenever anything above changes shape. The crate carries the same
 // number; a mismatch is reported and the library is not used.
-inline constexpr uint32_t kPhRustAbiVersion = 1;
+inline constexpr uint32_t kPhRustAbiVersion = 2;

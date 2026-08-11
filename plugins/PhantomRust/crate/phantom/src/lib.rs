@@ -27,6 +27,7 @@
 //! `phantom_engine` crate, so a type a plugin registers appears without anything
 //! here changing.
 
+pub mod audio;
 pub mod class;
 pub mod ffi;
 pub mod object;
@@ -100,14 +101,14 @@ pub mod ph {
 }
 
 pub mod prelude {
+    pub use crate::audio::{AudioBlock, AudioProcessor, AudioSetup};
     pub use crate::class::{PhDefaultDispatch, PhMemberType, ScriptObject};
     pub use crate::object::PhObject;
     pub use crate::ph;
     pub use crate::value::{FromValue, ToValue, Value};
     // Exported at the crate root by `macro_export`; named here too so a glob
     // import of the prelude brings them in like everything else.
-    pub use crate::{ph_eprint, ph_eprintln, ph_print, ph_println};
-
+    pub use crate::{ph_audio_processor, ph_eprint, ph_eprintln, ph_print, ph_println};
 }
 
 /// What a script prints. A macro rather than a function so it reads like
@@ -144,5 +145,44 @@ macro_rules! ph_eprintln {
     };
     ($($arg:tt)*) => {
         $crate::object::output(1, &format!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// Declares a struct as a signal-rate processor the graph can run.
+///
+/// A macro rather than an attribute because there is nothing to discover: a
+/// processor has no properties for the engine to read and no methods for it to
+/// call by name. It has one job, and this says which type does it.
+///
+/// The registration runs from a linker section, the same way a class does, so
+/// merely linking the file is enough for the engine to find it.
+///
+/// ```ignore
+/// pub struct Gain;
+/// impl AudioProcessor for Gain { /* ... */ }
+/// ph_audio_processor!(Gain);
+/// ```
+#[macro_export]
+macro_rules! ph_audio_processor {
+    ($type:ty) => {
+        $crate::ph_audio_processor!($type, stringify!($type));
+    };
+    ($type:ty, $name:expr) => {
+        const _: () = {
+            fn make() -> ::std::boxed::Box<dyn $crate::audio::AudioProcessor> {
+                ::std::boxed::Box::new(<$type as ::std::default::Default>::default())
+            }
+            extern "C" fn register() {
+                $crate::audio::register_processor($name, make);
+            }
+            #[cfg_attr(
+                any(target_os = "linux", target_os = "android"),
+                link_section = ".init_array"
+            )]
+            #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+            #[cfg_attr(target_os = "windows", link_section = ".CRT$XCU")]
+            #[used]
+            static REGISTER: extern "C" fn() = register;
+        };
     };
 }

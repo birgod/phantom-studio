@@ -114,6 +114,7 @@ int PhSpatialSoundSource::read(float *out, int frames, int channels) {
   block.outputChannels = _impl->channels;
   block.frames = produced;
   block.params = _impl->parameterValues.data();
+  block.paramCount = static_cast<int>(_impl->parameterValues.size());
   _impl->processor->process(block);
 
   const int shared = std::min(channels, _impl->channels);

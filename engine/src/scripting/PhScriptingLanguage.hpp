@@ -17,6 +17,16 @@ struct PH_API PhScriptLanguageCaps {
   bool hotReload = false;  // a module can be replaced while running
   bool completion = false; // supplies its own completions
   bool compile = false;    // needs a build step (dotnet)
+
+  // Whether a class of this language may run inside the audio callback.
+  //
+  // Not a matter of degree. A garbage collector or an interpreter lock decides
+  // when it stops the world, and a stop lands as a hole in the sound -- so
+  // Python and C# are out and Rust is in, and no amount of careful writing
+  // moves either. What this gates is which classes the signal graph will
+  // offer at all; every language still extends the control-rate graph, which
+  // is where most of what people write belongs anyway.
+  bool realtimeSafe = false;
 };
 
 class PH_API PhScriptingLanguage {

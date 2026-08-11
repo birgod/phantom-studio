@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhScriptClass.hpp"
+#include "PhAudioNativeProcessor.hpp"
 #include "PhScriptTypes.hpp"
 #include <functional>
 #include <memory>
@@ -59,6 +60,19 @@ public:
   virtual ~PhScriptDomain() = default;
 
   virtual const std::string &languageName() const = 0;
+
+  // A signal-rate processor for a class, or null when this language cannot
+  // make one. Deliberately not the value-based call path: that allocates and
+  // takes a lock somewhere in every language, which is exactly what must not
+  // happen inside the device callback. What crosses instead is the flat C ABI
+  // in PhAudioNativeProcessor, filled in by whatever compiled the class.
+  //
+  // Only asked of a language whose caps say realtimeSafe.
+  virtual PhAudioNativeProcessorApi
+  audioProcessorApi(const std::string &className) {
+    (void)className;
+    return {};
+  }
 
   void setModuleResolver(ModuleResolver resolver) {
     _moduleResolver = std::move(resolver);

@@ -19,12 +19,13 @@ namespace {
 // 2's.
 void *openLibrary(const std::string &path, std::string &error) {
 #ifdef _WIN32
-  const int wide = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+  const int wide =
+      MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
   std::wstring wpath(wide > 0 ? wide - 1 : 0, L'\0');
   if (wide > 0)
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wide);
-  HMODULE handle = LoadLibraryExW(wpath.c_str(), nullptr,
-                                  LOAD_WITH_ALTERED_SEARCH_PATH);
+  HMODULE handle =
+      LoadLibraryExW(wpath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (!handle)
     error = std::format("LoadLibrary failed ({})", GetLastError());
   return handle;
@@ -98,6 +99,29 @@ std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
   resolve(api.freeValue, "ph_free_value");
   if (!complete)
     return nullptr;
+
+  // The audio surface is optional: a project with no signal classes exports
+  // none of it, and asking for it would turn "this build has no DSP in it"
+  // into a load failure. Resolved as a set, because half of it is no use.
+  const auto resolveOptional = [&](auto &slot, const char *name) {
+    using Fn = std::remove_reference_t<decltype(slot)>;
+    slot = reinterpret_cast<Fn>(findSymbol(handle, name));
+  };
+  resolveOptional(api.audioIsProcessor, "ph_audio_is_processor");
+  resolveOptional(api.audioCreate, "ph_audio_create");
+  resolveOptional(api.audioDestroy, "ph_audio_destroy");
+  resolveOptional(api.audioPrepare, "ph_audio_prepare");
+  resolveOptional(api.audioProcess, "ph_audio_process");
+  resolveOptional(api.audioReset, "ph_audio_reset");
+  if (!api.audioIsProcessor || !api.audioCreate || !api.audioDestroy ||
+      !api.audioProcess) {
+    api.audioIsProcessor = nullptr;
+    api.audioCreate = nullptr;
+    api.audioDestroy = nullptr;
+    api.audioPrepare = nullptr;
+    api.audioProcess = nullptr;
+    api.audioReset = nullptr;
+  }
 
   // Asked before any struct crosses the boundary, because the answer decides
   // whether the structs mean anything. A version-only call takes no arguments

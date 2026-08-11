@@ -7,7 +7,7 @@
 
 use std::ffi::{c_char, c_void};
 
-pub const PH_ABI_VERSION: u32 = 1;
+pub const PH_ABI_VERSION: u32 = 2;
 
 pub const PH_VALUE_NULL: i32 = 0;
 pub const PH_VALUE_BOOL: i32 = 1;

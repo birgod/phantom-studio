@@ -192,6 +192,7 @@ void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
           step.parameters->read(step.parameterValues.data(),
                                 step.parameterValues.size());
           block.params = step.parameterValues.data();
+          block.paramCount = static_cast<int>(step.parameterValues.size());
         }
         step.processor->process(block);
         break;
