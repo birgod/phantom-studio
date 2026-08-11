@@ -6,6 +6,7 @@
 #include <memory>
 
 class PhAudioClipResource;
+class PhSoundSource;
 
 /**
  * @brief Audio clip playback core
@@ -17,8 +18,8 @@ class PhAudioClipResource;
  * owning thread. Not a resource — owned by whatever plays it (an audio player
  * component, an editor preview) so each owner plays the clip independently.
  *
- * Device-independent for transport: position / seek / duration work even with no
- * audio device (the voice simply isn't pulled).
+ * Device-independent for transport: position / seek / duration work even with
+ * no audio device (the voice simply isn't pulled).
  */
 class PH_API PhAudioPlayer : public PhTransport {
 private:
@@ -43,6 +44,14 @@ public:
   void open();
   void close();
   bool isOpen() const;
+
+  // Whether open() also hands the voice to the mixer. A 3D source turns this
+  // off and registers something that places the sound first -- the transport
+  // is the same either way, so the two share this player rather than each
+  // growing their own.
+  void setAutoRegister(bool autoRegister);
+  bool autoRegister() const;
+  PhSoundSource *voice() const;
 
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;

@@ -1,0 +1,196 @@
+#include "PhAudioSourceComponent3d.hpp"
+#include "PhAudioClipResource.hpp"
+#include "PhAudioListenerComponent3d.hpp"
+#include "PhAudioPlayer.hpp"
+#include "PhEngine.hpp"
+#include "PhNode3d.hpp"
+#include "PhReflection.hpp"
+#include "PhScene3d.hpp"
+#include "PhSoundServer.hpp"
+#include "PhSpatialSoundSource.hpp"
+#include <cmath>
+
+namespace {
+
+PhVector3f worldPos(const PhMatrix4f &m) { return {m(0, 3), m(1, 3), m(2, 3)}; }
+
+// The scene's listener, or null. First in document order wins, the same rule
+// the environment follows and for the same reason.
+PhAudioListenerComponent3d *findListener(PhNode3d *node) {
+  if (!node || !node->isActiveInHierarchy())
+    return nullptr;
+  for (auto *listener : node->getComponents<PhAudioListenerComponent3d>())
+    if (listener && listener->isEnabled())
+      return listener;
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    if (auto *found = findListener(node->getChild(i)))
+      return found;
+  return nullptr;
+}
+
+} // namespace
+
+struct PhAudioSourceComponent3d::Impl {
+  PhAudioPlayer player;
+  bool playOnStart = true;
+  std::unique_ptr<PhSpatialSoundSource> placed;
+  PhSoundServer *server = nullptr;
+};
+
+PhAudioSourceComponent3d::PhAudioSourceComponent3d()
+    : _impl(std::make_unique<Impl>()) {
+  // The player builds the voice; what reaches the mixer is the placed version.
+  _impl->player.setAutoRegister(false);
+}
+
+PhAudioSourceComponent3d::~PhAudioSourceComponent3d() = default;
+
+void PhAudioSourceComponent3d::setClip(PhSharedRef<PhAudioClipResource> clip) {
+  if (_impl->player.getClip().shared() == clip.shared())
+    return;
+  _impl->player.setClip(clip);
+  notifyPropertyChanged("clip");
+}
+
+PhSharedRef<PhAudioClipResource> PhAudioSourceComponent3d::getClip() const {
+  return _impl->player.getClip();
+}
+
+void PhAudioSourceComponent3d::setLoop(bool loop) {
+  if (_impl->player.loop() == loop)
+    return;
+  _impl->player.setLoop(loop);
+  notifyPropertyChanged("loop");
+}
+bool PhAudioSourceComponent3d::getLoop() const { return _impl->player.loop(); }
+
+void PhAudioSourceComponent3d::setVolume(float volume) {
+  if (_impl->player.volume() == volume)
+    return;
+  _impl->player.setVolume(volume);
+  notifyPropertyChanged("volume");
+}
+float PhAudioSourceComponent3d::getVolume() const {
+  return _impl->player.volume();
+}
+
+void PhAudioSourceComponent3d::setMute(bool mute) {
+  if (_impl->player.mute() == mute)
+    return;
+  _impl->player.setMute(mute);
+  notifyPropertyChanged("mute");
+}
+bool PhAudioSourceComponent3d::getMute() const { return _impl->player.mute(); }
+
+void PhAudioSourceComponent3d::setPlaying(bool playing) {
+  _impl->player.setPlaying(playing);
+}
+bool PhAudioSourceComponent3d::isPlaying() const {
+  return _impl->player.playbackState() == PhPlaybackState::Playing;
+}
+
+void PhAudioSourceComponent3d::setPlayOnStart(bool playOnStart) {
+  if (_impl->playOnStart == playOnStart)
+    return;
+  _impl->playOnStart = playOnStart;
+  notifyPropertyChanged("playOnStart");
+}
+bool PhAudioSourceComponent3d::getPlayOnStart() const {
+  return _impl->playOnStart;
+}
+
+double PhAudioSourceComponent3d::duration() const {
+  return _impl->player.duration();
+}
+
+void PhAudioSourceComponent3d::play() { _impl->player.play(); }
+void PhAudioSourceComponent3d::pause() { _impl->player.pause(); }
+void PhAudioSourceComponent3d::stop() { _impl->player.stop(); }
+void PhAudioSourceComponent3d::seek(double seconds) {
+  _impl->player.seek(seconds);
+}
+
+PhTransport *PhAudioSourceComponent3d::transport() { return &_impl->player; }
+
+void PhAudioSourceComponent3d::onLoad() {
+  _impl->player.open();
+
+  _impl->server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+  if (!_impl->server || !_impl->player.voice())
+    return;
+
+  _impl->placed = std::make_unique<PhSpatialSoundSource>(
+      _impl->player.voice(), _impl->server->format().sampleRate,
+      _impl->server->format().channels);
+  _impl->server->addSource(_impl->placed.get());
+}
+
+void PhAudioSourceComponent3d::onUnload() {
+  // The placed source reads the player's voice, so it leaves the mixer first.
+  if (_impl->server && _impl->placed)
+    _impl->server->removeSource(_impl->placed.get());
+  _impl->placed.reset();
+  _impl->server = nullptr;
+  _impl->player.close();
+}
+
+void PhAudioSourceComponent3d::onStart() {
+  if (_impl->playOnStart)
+    _impl->player.play();
+}
+
+void PhAudioSourceComponent3d::onStop() { _impl->player.stop(); }
+
+void PhAudioSourceComponent3d::onUpdate(double deltaTime) {
+  (void)deltaTime;
+  if (!_impl->placed || !getNode())
+    return;
+
+  auto *scene = dynamic_cast<PhScene3d *>(getNode()->getScene());
+  PhAudioListenerComponent3d *listener =
+      scene ? findListener(scene->getRootNode()) : nullptr;
+
+  const PhVector3f source = worldPos(getNode()->getWorldMatrix());
+
+  // No listener means no ears: the sound is where it is, but there is nowhere
+  // for it to arrive, so it plays flat rather than guessing at a position.
+  if (!listener || !listener->getNode()) {
+    _impl->placed->setPosition(0.0f, 0.0f, 1.0f, 1.0f);
+    return;
+  }
+
+  // Into the listener's frame. Y up, Z forward, right handed, so an azimuth of
+  // zero is straight ahead and a quarter turn is to the right.
+  const PhMatrix4f m = listener->getNode()->getWorldMatrix().inverse();
+  const float sx = source.x(), sy = source.y(), sz = source.z();
+  const float x = m(0, 0) * sx + m(0, 1) * sy + m(0, 2) * sz + m(0, 3);
+  const float y = m(1, 0) * sx + m(1, 1) * sy + m(1, 2) * sz + m(1, 3);
+  const float z = m(2, 0) * sx + m(2, 1) * sy + m(2, 2) * sz + m(2, 3);
+
+  const float distance = std::sqrt(x * x + y * y + z * z);
+  const float azimuth = std::atan2(x, z);
+  const float elevation = distance > 0.0f ? std::asin(y / distance) : 0.0f;
+
+  _impl->placed->setPosition(azimuth, elevation, distance, 1.0f);
+}
+
+PH_REGISTRATION {
+  PhType<PhAudioSourceComponent3d>("AudioSourceComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta(PhMeta::Category, "Audio")
+      .property("clip", &PhAudioSourceComponent3d::getClip,
+                &PhAudioSourceComponent3d::setClip)
+      .property("loop", &PhAudioSourceComponent3d::getLoop,
+                &PhAudioSourceComponent3d::setLoop)
+      .property("volume", &PhAudioSourceComponent3d::getVolume,
+                &PhAudioSourceComponent3d::setVolume)
+      .property("mute", &PhAudioSourceComponent3d::getMute,
+                &PhAudioSourceComponent3d::setMute)
+      .property("playOnStart", &PhAudioSourceComponent3d::getPlayOnStart,
+                &PhAudioSourceComponent3d::setPlayOnStart)
+      .property("playing", &PhAudioSourceComponent3d::isPlaying,
+                &PhAudioSourceComponent3d::setPlaying)
+      .readonly_property("duration", &PhAudioSourceComponent3d::duration);
+}

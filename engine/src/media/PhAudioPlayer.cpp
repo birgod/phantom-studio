@@ -88,6 +88,7 @@ struct PhAudioPlayer::Impl {
   std::shared_ptr<PhClipVoice> voice;
   PhSoundServer *server = nullptr;
   int sampleRate = 0;
+  bool autoRegister = true;
 
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
@@ -138,7 +139,7 @@ void PhAudioPlayer::open() {
   _impl->voice->setLoop(_impl->loop);
 
   _impl->server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
-  if (_impl->server)
+  if (_impl->server && _impl->autoRegister)
     _impl->server->addSource(_impl->voice.get());
 
   if (_impl->autoPlay)
@@ -148,7 +149,7 @@ void PhAudioPlayer::open() {
 void PhAudioPlayer::close() {
   if (!_impl->active)
     return;
-  if (_impl->server && _impl->voice)
+  if (_impl->server && _impl->autoRegister && _impl->voice)
     _impl->server->removeSource(_impl->voice.get());
   _impl->voice.reset();
   _impl->server = nullptr;
@@ -157,6 +158,13 @@ void PhAudioPlayer::close() {
 }
 
 bool PhAudioPlayer::isOpen() const { return _impl->voice != nullptr; }
+
+void PhAudioPlayer::setAutoRegister(bool autoRegister) {
+  _impl->autoRegister = autoRegister;
+}
+bool PhAudioPlayer::autoRegister() const { return _impl->autoRegister; }
+
+PhSoundSource *PhAudioPlayer::voice() const { return _impl->voice.get(); }
 
 void PhAudioPlayer::play() {
   if (!_impl->voice)

@@ -1,0 +1,153 @@
+// A sound heard from where its node is.
+//
+// The whole path, driven by hand: a clip playing on a node, a listener
+// somewhere else, and the mixer pulled through a null device so the test can
+// read the speakers.
+
+#include <PhAudioClip.hpp>
+#include <PhAudioClipResource.hpp>
+#include <PhAudioListenerComponent3d.hpp>
+#include <PhAudioSourceComponent3d.hpp>
+#include <PhEngine.hpp>
+#include <PhNode3d.hpp>
+#include <PhNullSoundBackend.hpp>
+#include <PhScene3d.hpp>
+#include <PhSoundServer.hpp>
+#include <cmath>
+#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
+
+namespace {
+
+// A clip of constant ones, so whatever comes out of the speakers is entirely
+// about where the sound was placed.
+PhSharedRef<PhAudioClipResource> constantClip(int sampleRate) {
+  auto resource = std::make_shared<PhAudioClipResource>();
+  auto pcm = std::make_shared<std::vector<float>>(
+      static_cast<size_t>(sampleRate), 1.0f);
+  resource->setClip(
+      std::make_shared<PhAudioClip>(std::move(pcm), 1, sampleRate));
+  return PhSharedRef<PhAudioClipResource>(resource);
+}
+
+} // namespace
+
+class PhAudio3dTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::getInstance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
+    ASSERT_NE(server, nullptr);
+    server->registerBackend(std::make_shared<PhNullSoundBackend>());
+    server->setDefaultBackend(PhNullSoundBackend::kName);
+    device = static_cast<PhNullSoundDevice *>(server->getOutputDevice());
+    ASSERT_NE(device, nullptr);
+  }
+
+  // Run a while so the panner's ramp has arrived, then report the last frame.
+  std::pair<float, float> settle() {
+    device->pump(8192);
+    device->pump(8192);
+    const auto &buffer = device->buffer();
+    const size_t last = (8192 - 1) * 2;
+    return {buffer[last], buffer[last + 1]};
+  }
+
+  PhSoundServer *server = nullptr;
+  PhNullSoundDevice *device = nullptr;
+};
+
+TEST_F(PhAudio3dTest, ASourceIsHeardFromWhereItIs) {
+  PhScene3d scene;
+  PhNode3d *listenerNode = scene.createNode("Listener");
+  listenerNode->addComponent(std::make_shared<PhAudioListenerComponent3d>());
+
+  PhNode3d *sourceNode = scene.createNode("Source");
+  auto sourceComponent = std::make_shared<PhAudioSourceComponent3d>();
+  PhAudioSourceComponent3d *source = sourceComponent.get();
+  sourceNode->addComponent(std::move(sourceComponent));
+  source->setClip(constantClip(server->format().sampleRate));
+  source->setLoop(true);
+
+  scene.load();
+  scene.start();
+
+  // To the listener's right: Y up, Z forward, right handed, so +X is right.
+  sourceNode->transform().setPosition(PhVector3f(3.0f, 0.0f, 0.0f));
+  source->onUpdate(0.0);
+  auto [leftOfRight, rightOfRight] = settle();
+  EXPECT_GT(rightOfRight, leftOfRight) << "placed right, heard right";
+  EXPECT_GT(rightOfRight, 0.0f) << "and heard at all";
+
+  // Straight over to the other side.
+  sourceNode->transform().setPosition(PhVector3f(-3.0f, 0.0f, 0.0f));
+  source->onUpdate(0.0);
+  auto [leftOfLeft, rightOfLeft] = settle();
+  EXPECT_GT(leftOfLeft, rightOfLeft) << "and it moved when the node did";
+
+  scene.stop();
+  scene.unload();
+}
+
+TEST_F(PhAudio3dTest, DistanceIsMeasuredFromTheListenerNotTheOrigin) {
+  PhScene3d scene;
+  PhNode3d *listenerNode = scene.createNode("Listener");
+  listenerNode->addComponent(std::make_shared<PhAudioListenerComponent3d>());
+
+  PhNode3d *sourceNode = scene.createNode("Source");
+  auto sourceComponent = std::make_shared<PhAudioSourceComponent3d>();
+  PhAudioSourceComponent3d *source = sourceComponent.get();
+  sourceNode->addComponent(std::move(sourceComponent));
+  source->setClip(constantClip(server->format().sampleRate));
+  source->setLoop(true);
+
+  scene.load();
+  scene.start();
+
+  sourceNode->transform().setPosition(PhVector3f(0.0f, 0.0f, 8.0f));
+  source->onUpdate(0.0);
+  const auto far = settle();
+  const float farLevel = far.first + far.second;
+
+  // Moving the *listener* closer has to be the same as moving the source
+  // closer: the geometry is between them, not between the source and nothing.
+  listenerNode->transform().setPosition(PhVector3f(0.0f, 0.0f, 7.0f));
+  source->onUpdate(0.0);
+  const auto near = settle();
+  const float nearLevel = near.first + near.second;
+
+  EXPECT_GT(nearLevel, farLevel * 2.0f);
+
+  scene.stop();
+  scene.unload();
+}
+
+TEST_F(PhAudio3dTest, WithoutAListenerTheSoundStillPlays) {
+  PhScene3d scene;
+  PhNode3d *sourceNode = scene.createNode("Source");
+  auto sourceComponent = std::make_shared<PhAudioSourceComponent3d>();
+  PhAudioSourceComponent3d *source = sourceComponent.get();
+  sourceNode->addComponent(std::move(sourceComponent));
+  source->setClip(constantClip(server->format().sampleRate));
+  source->setLoop(true);
+
+  scene.load();
+  scene.start();
+
+  sourceNode->transform().setPosition(PhVector3f(50.0f, 0.0f, 0.0f));
+  source->onUpdate(0.0);
+  const auto level = settle();
+
+  // No ears in the scene is not a reason to go silent -- it is a reason not to
+  // pretend the sound is anywhere.
+  EXPECT_GT(level.first, 0.0f);
+  EXPECT_NEAR(level.first, level.second, 1e-3f);
+
+  scene.stop();
+  scene.unload();
+}
