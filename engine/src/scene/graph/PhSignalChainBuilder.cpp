@@ -2,8 +2,11 @@
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGroupNode.hpp"
+#include "PhSignalExpressionCompiler.hpp"
 #include "PhSignalGraphNode.hpp"
 #include <algorithm>
+#include <format>
 #include <map>
 #include <set>
 #include <vector>
@@ -31,18 +34,84 @@ bool isSignalPort(const PhGraphPort *port) {
          port->dataType() == PhSignalGraphNode::kSignalType;
 }
 
-// One signal link between two signal nodes, resolved from a connection.
+// One signal link, resolved from a connection.
 struct Link {
-  PhSignalGraphNode *from = nullptr;
-  PhSignalGraphNode *to = nullptr;
+  PhGraphNode *from = nullptr;
+  PhGraphNode *to = nullptr;
 };
 
-std::vector<PhSignalGraphNode *>
-signalNodes(const PhGraphContainer &container) {
-  std::vector<PhSignalGraphNode *> nodes;
+// A group joins the signal graph when its interface carries signal, and what
+// it contributes is one processor: its contents are folded into a single
+// per-sample program rather than compiled into steps of this chain. That is
+// the whole point of a group here -- two signals meeting at one operator, and
+// a value reaching back a sample, neither of which a chain can express.
+PhGroupNode *asSignalGroup(PhGraphNode *node) {
+  auto *group = dynamic_cast<PhGroupNode *>(node);
+  if (!group)
+    return nullptr;
+  for (PhGraphPort *port : group->getAllPorts())
+    if (isSignalPort(port))
+      return group;
+  return nullptr;
+}
+
+bool isSignalUnit(PhGraphNode *node) {
+  return dynamic_cast<PhSignalGraphNode *>(node) || asSignalGroup(node);
+}
+
+PhSignalRole roleOf(PhGraphNode *node) {
+  if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+    return signal->signalRole();
+  return PhSignalRole::Processor;
+}
+
+// How many channels a folded group writes: one per output node inside it.
+int groupOutputChannels(PhGroupNode *group) {
+  int outputs = 0;
+  for (PhGraphNode *node : group->container().getNodes())
+    if (roleOf(node) == PhSignalRole::DeviceOutput)
+      ++outputs;
+  return std::max(1, outputs);
+}
+
+int widthOf(PhGraphNode *node, int inputWidth, int deviceChannels) {
+  if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+    return signal->outputChannels(inputWidth, deviceChannels);
+  if (auto *group = asSignalGroup(node))
+    return groupOutputChannels(group);
+  return inputWidth;
+}
+
+std::unique_ptr<PhAudioProcessor> processorOf(PhGraphNode *node,
+                                              const PhAudioProcessSetup &setup,
+                                              std::string &error) {
+  if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+    return signal->createProcessor(setup);
+
+  auto *group = asSignalGroup(node);
+  if (!group)
+    return nullptr;
+
+  PhSignalExpressionBuild folded = phCompileSignalExpressions(
+      group->container(), setup.inputChannels, setup.outputChannels);
+  if (!folded.error.empty()) {
+    error = std::format("\"{}\": {}", group->getName(), folded.error);
+    return nullptr;
+  }
+  return std::make_unique<PhAudioExpressionProcessor>(
+      std::move(folded.program));
+}
+
+std::shared_ptr<const PhAudioParameters> parametersOf(PhGraphNode *node) {
+  auto *signal = dynamic_cast<PhSignalGraphNode *>(node);
+  return signal ? signal->parameters() : nullptr;
+}
+
+std::vector<PhGraphNode *> signalNodes(const PhGraphContainer &container) {
+  std::vector<PhGraphNode *> nodes;
   for (PhGraphNode *node : container.getNodes())
-    if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
-      nodes.push_back(signal);
+    if (isSignalUnit(node))
+      nodes.push_back(node);
   return nodes;
 }
 
@@ -53,9 +122,10 @@ std::vector<Link> signalLinks(const PhGraphContainer &container) {
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
     if (!isSignalPort(from) || !isSignalPort(to))
       continue;
-    auto *fromNode = dynamic_cast<PhSignalGraphNode *>(from->getNode());
-    auto *toNode = dynamic_cast<PhSignalGraphNode *>(to->getNode());
-    if (fromNode && toNode && fromNode != toNode)
+    PhGraphNode *fromNode = from->getNode();
+    PhGraphNode *toNode = to->getNode();
+    if (fromNode && toNode && fromNode != toNode && isSignalUnit(fromNode) &&
+        isSignalUnit(toNode))
       links.push_back({fromNode, toNode});
   }
   return links;
@@ -68,10 +138,15 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
 
   // Document order is the container's own, and it is what the compile falls
   // back on, so it belongs in the signature rather than being sorted away.
-  for (PhSignalGraphNode *node : signalNodes(container)) {
+  for (PhGraphNode *node : signalNodes(container)) {
     seed = hashInto(seed, node->getId());
-    seed = hashInto(seed, node->processorSignature());
-    seed = hashInto(seed, static_cast<uint64_t>(node->signalRole()));
+    seed = hashInto(seed, static_cast<uint64_t>(roleOf(node)));
+    if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+      seed = hashInto(seed, signal->processorSignature());
+    // A group's whole interior is baked into one program, so an edit anywhere
+    // inside it is a different program -- which the same walk finds.
+    if (auto *group = asSignalGroup(node))
+      seed = hashInto(seed, phSignalChainSignature(group->container()));
   }
   for (PhGraphConnection *conn : container.getConnections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
@@ -89,12 +164,12 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   PhSignalChainBuild result;
   result.signature = phSignalChainSignature(container);
 
-  const std::vector<PhSignalGraphNode *> nodes = signalNodes(container);
+  const std::vector<PhGraphNode *> nodes = signalNodes(container);
   const std::vector<Link> links = signalLinks(container);
 
-  std::vector<PhSignalGraphNode *> outputs;
-  for (PhSignalGraphNode *node : nodes)
-    if (node->signalRole() == PhSignalRole::DeviceOutput)
+  std::vector<PhGraphNode *> outputs;
+  for (PhGraphNode *node : nodes)
+    if (roleOf(node) == PhSignalRole::DeviceOutput)
       outputs.push_back(node);
 
   auto chain = std::make_unique<PhAudioChain>();
@@ -109,36 +184,36 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
 
   // Only what reaches the output is compiled. An object wired to nothing is
   // inaudible in Max too; here it simply is not in the program.
-  std::map<PhSignalGraphNode *, std::vector<PhSignalGraphNode *>> feeders;
+  std::map<PhGraphNode *, std::vector<PhGraphNode *>> feeders;
   for (const Link &link : links)
     feeders[link.to].push_back(link.from);
 
-  std::set<PhSignalGraphNode *> reachable;
-  std::vector<PhSignalGraphNode *> pending = outputs;
+  std::set<PhGraphNode *> reachable;
+  std::vector<PhGraphNode *> pending = outputs;
   while (!pending.empty()) {
-    PhSignalGraphNode *node = pending.back();
+    PhGraphNode *node = pending.back();
     pending.pop_back();
     if (!reachable.insert(node).second)
       continue;
-    for (PhSignalGraphNode *feeder : feeders[node])
+    for (PhGraphNode *feeder : feeders[node])
       pending.push_back(feeder);
   }
 
   // Kahn over the reachable nodes, seeded in document order so equally-ready
   // nodes keep the order a person sees.
-  std::map<PhSignalGraphNode *, int> indegree;
-  for (PhSignalGraphNode *node : nodes)
+  std::map<PhGraphNode *, int> indegree;
+  for (PhGraphNode *node : nodes)
     if (reachable.count(node))
       indegree[node] = 0;
   for (const Link &link : links)
     if (reachable.count(link.to) && reachable.count(link.from))
       ++indegree[link.to];
 
-  std::vector<PhSignalGraphNode *> order;
-  std::set<PhSignalGraphNode *> emitted;
+  std::vector<PhGraphNode *> order;
+  std::set<PhGraphNode *> emitted;
   for (bool progress = true; progress;) {
     progress = false;
-    for (PhSignalGraphNode *node : nodes) {
+    for (PhGraphNode *node : nodes) {
       if (!reachable.count(node) || emitted.count(node) || indegree[node] != 0)
         continue;
       emitted.insert(node);
@@ -164,11 +239,11 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   chain->addClear(silenceBus);
 
   int deviceInputBus = -1;
-  std::map<PhSignalGraphNode *, int> busOf;
+  std::map<PhGraphNode *, int> busOf;
 
-  const auto resolveInput = [&](PhSignalGraphNode *node) {
+  const auto resolveInput = [&](PhGraphNode *node) {
     std::vector<int> sources;
-    for (PhSignalGraphNode *feeder : feeders[node])
+    for (PhGraphNode *feeder : feeders[node])
       if (auto it = busOf.find(feeder); it != busOf.end())
         sources.push_back(it->second);
 
@@ -191,10 +266,10 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   };
 
   std::vector<int> outputBuses;
-  for (PhSignalGraphNode *node : order) {
+  for (PhGraphNode *node : order) {
     const int inputBus = resolveInput(node);
 
-    switch (node->signalRole()) {
+    switch (roleOf(node)) {
     case PhSignalRole::DeviceInput:
       if (deviceInputBus < 0) {
         deviceInputBus = chain->addBus(deviceChannels);
@@ -213,21 +288,25 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       // needs to be told what it is being built for, not to remember what it
       // was asked last time.
       const int inputWidth = chain->busChannels(inputBus);
-      const int width =
-          std::max(1, node->outputChannels(inputWidth, deviceChannels));
+      const int width = std::max(1, widthOf(node, inputWidth, deviceChannels));
 
       PhAudioProcessSetup own = setup;
       own.inputChannels = inputWidth;
       own.outputChannels = width;
 
-      auto processor = node->createProcessor(own);
+      std::string failure;
+      auto processor = processorOf(node, own, failure);
+      if (!failure.empty()) {
+        result.error = failure;
+        return result;
+      }
       if (!processor) {
         busOf[node] = inputBus; // contributes nothing: pass its input along
         break;
       }
       const int outputBus = chain->addBus(width);
       chain->addProcess(std::move(processor), inputBus, outputBus,
-                        node->parameters());
+                        parametersOf(node));
       busOf[node] = outputBus;
       break;
     }
