@@ -5,7 +5,6 @@
 #include <string>
 
 class PhImage;
-struct PhVideoDecoderCodec;
 
 /**
  * @brief Headless media decoder
@@ -22,6 +21,9 @@ struct PhVideoDecoderCodec;
  * setAcceptCompressedVideo() opts out of the RGBA8 guarantee for GPU-ready
  * codecs (HAP): frames then arrive as the block-compressed PhImage formats,
  * which a texture uploads without decompressing.
+ *
+ * Formats the backend cannot decode itself come from PhVideoCodecs() -- the
+ * decoder adapts whatever is registered there onto the backend's demuxer.
  */
 class PH_API PhMediaDecoder {
 public:
@@ -44,13 +46,6 @@ public:
   PhMediaDecoder &operator=(const PhMediaDecoder &) = delete;
   PhMediaDecoder(PhMediaDecoder &&) = delete;
   PhMediaDecoder &operator=(PhMediaDecoder &&) = delete;
-
-  // Codecs live in separate modules. Route registration through
-  // PhEngine so every plugin updates the registry used by open().
-  static bool
-  registerVideoDecoderCodec(const PhVideoDecoderCodec *codec);
-  static void
-  unregisterVideoDecoderCodec(const PhVideoDecoderCodec *codec);
 
   // Accept block-compressed video frames (BC1/BC3) straight from codecs that
   // store them, instead of having them decompressed to RGBA8. Set before

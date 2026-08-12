@@ -1,19 +1,18 @@
-#include "PhHapDecoder.hpp"
+#include "PhHapCodec.hpp"
 #include "PhHapFormat.hpp"
-#include "PhHapPlugin.hpp"
+#include <PhCodecs.hpp>
 #include <PhImage.hpp>
 #include <PhMediaDecoder.hpp>
-#include <PhVideoDecoderCodec.hpp>
+#include <cstdlib>
 #include <gtest/gtest.h>
 #include <hap.h>
-#include <cstdlib>
 #include <vector>
 
 namespace {
 
-PhVideoDecoderOptions acceptingOptions() {
-  PhVideoDecoderOptions options{};
-  options.acceptCompressedVideo = 1;
+PhVideoDecodeOptions acceptingOptions() {
+  PhVideoDecodeOptions options{};
+  options.acceptCompressedVideo = true;
   return options;
 }
 
@@ -82,63 +81,54 @@ std::vector<unsigned char> blockPayload(size_t blockBytes) {
   return blocks;
 }
 
-// Decode one frame through the plugin, leaving the frame for the caller to
-// inspect and release.
+PhEncodedVideoPacket packetOf(const std::vector<unsigned char> &encoded) {
+  PhEncodedVideoPacket packet{};
+  packet.data = encoded.data();
+  packet.size = static_cast<int>(encoded.size());
+  packet.keyframe = true;
+  return packet;
+}
+
+// Decode one frame through the codec, leaving the frame for the caller to
+// inspect. The frame owns its pixels, so nothing has to be released.
 class HapDecodeFixture : public ::testing::Test {
 protected:
-  void TearDown() override {
-    if (_context) {
-      if (_frame.owner)
-        phHapDecoderCodec()->releaseFrame(_context, &_frame);
-      phHapDecoderCodec()->close(_context);
-    }
-  }
-
-  PhVideoDecoderResult decode(unsigned int textureFormat, size_t blockBytes,
-                              unsigned int chunkCount = 1) {
+  bool decode(unsigned int textureFormat, size_t blockBytes,
+              unsigned int chunkCount = 1) {
     _blocks = blockPayload(blockBytes);
     _encoded = encodeFrame(textureFormat, _blocks, chunkCount);
 
-    const PhVideoDecoderOptions options = acceptingOptions();
-    const PhVideoStreamInfo stream = streamInfo(0, "hap");
-    if (phHapDecoderCodec()->open(&_context, &stream, &options) !=
-        PhVideoDecoderResult::Success)
-      return PhVideoDecoderResult::OpenFailed;
+    _session = _codec.open(streamInfo(0, "hap"), acceptingOptions());
+    if (!_session)
+      return false;
 
-    PhEncodedVideoPacket packet{};
-    packet.data = _encoded.data();
-    packet.size = static_cast<int>(_encoded.size());
+    PhEncodedVideoPacket packet = packetOf(_encoded);
     packet.ptsSec = 0.5;
-    packet.keyframe = 1;
-    return phHapDecoderCodec()->decodePacket(_context, &packet, &_frame);
+    return _session->decode(packet, _frame);
   }
 
-  void *_context = nullptr;
-  PhDecodedVideoFrame _frame{};
+  PhHapCodec _codec;
+  std::unique_ptr<PhVideoDecodeSession> _session;
+  PhVideoFrame _frame;
   std::vector<unsigned char> _blocks;
   std::vector<unsigned char> _encoded;
 };
 
 } // namespace
 
-TEST(PhantomHapDecoder, OpensExternalMovThroughEngineRegistration) {
+TEST(PhantomHapCodec, OpensExternalMovThroughTheCodecRegistry) {
   const char *path = std::getenv("PH_HAP_TEST_FILE");
   if (!path || !*path)
     GTEST_SKIP() << "PH_HAP_TEST_FILE is not set";
 
-  PhHapPlugin plugin;
-  ASSERT_TRUE(plugin.initialize());
-  struct Registration {
-    PhHapPlugin *plugin;
-    ~Registration() { plugin->finalize(); }
-  } registration{&plugin};
-
-  // Use the production path: PhantomHap registers through PhEngine, whose
-  // private media backend then performs the MF -> FFmpeg retry.
+  // Use the production path: PhHapCodec is reflected, so PhVideoCodecs()
+  // discovers it and PhEngine's private media backend decodes through it.
   PhMediaDecoder decoder;
   decoder.setAcceptCompressedVideo(true);
   ASSERT_TRUE(decoder.open(path, true, false)) << decoder.lastError();
-  EXPECT_EQ(decoder.info().backendName, "ffmpeg");
+  // Which backend demuxes is the platform's business -- what matters is that
+  // the packets reach this codec whichever one it is.
+  EXPECT_FALSE(decoder.info().backendName.empty());
   EXPECT_TRUE(decoder.info().hasVideo);
   EXPECT_GT(decoder.info().width, 0);
   EXPECT_GT(decoder.info().height, 0);
@@ -148,28 +138,27 @@ TEST(PhantomHapDecoder, OpensExternalMovThroughEngineRegistration) {
   EXPECT_EQ(frame->format(), PhPixelFormat::BC1_RGB);
 }
 
-TEST(PhantomHapDecoder, OpensExternalMovWithoutCompressedOptIn) {
+TEST(PhantomHapCodec, OpensExternalMovWithoutCompressedOptIn) {
   const char *path = std::getenv("PH_HAP_TEST_FILE");
   if (!path || !*path)
     GTEST_SKIP() << "PH_HAP_TEST_FILE is not set";
-
-  PhHapPlugin plugin;
-  ASSERT_TRUE(plugin.initialize());
-  struct Registration {
-    PhHapPlugin *plugin;
-    ~Registration() { plugin->finalize(); }
-  } registration{&plugin};
 
   // Match Editor's playback preview: it asks for regular pixels and does not
   // opt into GPU blocks. PhMediaDecoder accepts the codec's blocks internally
   // and expands them before returning the frame.
   PhMediaDecoder decoder;
   ASSERT_TRUE(decoder.open(path, true, false)) << decoder.lastError();
-  EXPECT_EQ(decoder.info().backendName, "ffmpeg");
 
   const std::shared_ptr<PhImage> frame = decoder.readVideoFrame();
   ASSERT_NE(frame, nullptr);
   EXPECT_EQ(frame->format(), PhPixelFormat::RGBA8);
+}
+
+TEST(PhantomHapCodec, IsDiscoveredByReflection) {
+  bool found = false;
+  for (const auto &codec : PhVideoCodecs().all())
+    found = found || std::string(codec->name()) == "HAP";
+  EXPECT_TRUE(found);
 }
 
 TEST(PhantomHapFormat, MapsTheSupportedTextureFormats) {
@@ -188,43 +177,39 @@ TEST(PhantomHapFormat, MapsTheSupportedTextureFormats) {
             PhPixelFormat::Unknown);
 }
 
-TEST(PhantomHapDecoder, ClaimsSupportedVariantsOnly) {
-  const PhVideoDecoderOptions options = acceptingOptions();
-  const auto *codec = phHapDecoderCodec();
+TEST(PhantomHapCodec, ClaimsSupportedVariantsOnly) {
+  const PhVideoDecodeOptions options = acceptingOptions();
+  const PhHapCodec codec;
 
-  const auto hap1 = streamInfo(PhHapTagHap1, "hap");
-  const auto hapY = streamInfo(PhHapTagHapY, "hap");
-  EXPECT_EQ(codec->canDecode(&hap1, &options), 1);
-  EXPECT_EQ(codec->canDecode(&hapY, &options), 1);
-
-  const auto hapM = streamInfo(PhHapTagHapM, "hap");
-  EXPECT_EQ(codec->canDecode(&hapM, &options), 1);
+  EXPECT_TRUE(codec.canDecode(streamInfo(PhHapTagHap1, "hap"), options));
+  EXPECT_TRUE(codec.canDecode(streamInfo(PhHapTagHapY, "hap"), options));
+  EXPECT_TRUE(codec.canDecode(streamInfo(PhHapTagHapM, "hap"), options));
 
   // Hap R is BC7 and still unhandled; declining leaves the stream to whatever
   // the backend can do rather than half-decoding it.
-  const auto hapR = streamInfo(0x37706148 /* 'Hap7' */, "hap");
-  EXPECT_EQ(codec->canDecode(&hapR, &options), 0);
+  EXPECT_FALSE(
+      codec.canDecode(streamInfo(0x37706148 /* 'Hap7' */, "hap"), options));
 
-  const auto h264 = streamInfo(0, "h264");
-  EXPECT_EQ(codec->canDecode(&h264, &options), 0);
+  EXPECT_FALSE(codec.canDecode(streamInfo(0, "h264"), options));
 }
 
-TEST(PhantomHapDecoder, DeclinesWhenTheCallerWantsPixels) {
+TEST(PhantomHapCodec, DeclinesWhenTheCallerWantsPixels) {
+  const PhHapCodec codec;
+  const auto stream = streamInfo(PhHapTagHap1, "hap");
+
   // Without the opt-in the caller has been promised preferredFormat, and blocks
   // are not that.
-  PhVideoDecoderOptions options{};
+  PhVideoDecodeOptions options{};
   options.preferredFormat = PhPixelFormat::RGBA8;
-  const auto stream = streamInfo(PhHapTagHap1, "hap");
-  EXPECT_EQ(phHapDecoderCodec()->canDecode(&stream, &options), 0);
+  EXPECT_FALSE(codec.canDecode(stream, options));
 
   // Naming a compressed format says the same thing as the flag.
   options.preferredFormat = PhPixelFormat::BC1_RGB;
-  EXPECT_EQ(phHapDecoderCodec()->canDecode(&stream, &options), 1);
+  EXPECT_TRUE(codec.canDecode(stream, options));
 }
 
 TEST_F(HapDecodeFixture, DecodesHapToBC1Blocks) {
-  ASSERT_EQ(decode(HapTextureFormat_RGB_DXT1, 8),
-            PhVideoDecoderResult::Success);
+  ASSERT_TRUE(decode(HapTextureFormat_RGB_DXT1, 8));
 
   EXPECT_EQ(_frame.format, PhPixelFormat::BC1_RGB);
   EXPECT_EQ(_frame.width, 64);
@@ -232,41 +217,38 @@ TEST_F(HapDecodeFixture, DecodesHapToBC1Blocks) {
   EXPECT_EQ(_frame.planeCount, 1);
   EXPECT_DOUBLE_EQ(_frame.ptsSec, 0.5);
   // One row of 4x4 blocks: 16 blocks of 8 bytes.
-  EXPECT_EQ(_frame.stride, 16 * 8);
+  EXPECT_EQ(_frame.planeStride[0], 16 * 8);
   ASSERT_EQ(static_cast<size_t>(_frame.dataSize), _blocks.size());
-  EXPECT_EQ(memcmp(_frame.data, _blocks.data(), _blocks.size()), 0);
+  EXPECT_EQ(memcmp(_frame.planeData[0], _blocks.data(), _blocks.size()), 0);
 }
 
 TEST_F(HapDecodeFixture, DecodesHapAlphaToBC3Blocks) {
-  ASSERT_EQ(decode(HapTextureFormat_RGBA_DXT5, 16),
-            PhVideoDecoderResult::Success);
+  ASSERT_TRUE(decode(HapTextureFormat_RGBA_DXT5, 16));
 
   EXPECT_EQ(_frame.format, PhPixelFormat::BC3_RGBA);
-  EXPECT_EQ(_frame.stride, 16 * 16);
+  EXPECT_EQ(_frame.planeStride[0], 16 * 16);
   ASSERT_EQ(static_cast<size_t>(_frame.dataSize), _blocks.size());
-  EXPECT_EQ(memcmp(_frame.data, _blocks.data(), _blocks.size()), 0);
+  EXPECT_EQ(memcmp(_frame.planeData[0], _blocks.data(), _blocks.size()), 0);
 }
 
 TEST_F(HapDecodeFixture, DecodesHapQAsYCoCg) {
-  ASSERT_EQ(decode(HapTextureFormat_YCoCg_DXT5, 16),
-            PhVideoDecoderResult::Success);
+  ASSERT_TRUE(decode(HapTextureFormat_YCoCg_DXT5, 16));
 
   EXPECT_EQ(_frame.format, PhPixelFormat::BC3_YCoCg);
   ASSERT_EQ(static_cast<size_t>(_frame.dataSize), _blocks.size());
-  EXPECT_EQ(memcmp(_frame.data, _blocks.data(), _blocks.size()), 0);
+  EXPECT_EQ(memcmp(_frame.planeData[0], _blocks.data(), _blocks.size()), 0);
 }
 
 TEST_F(HapDecodeFixture, DecodesChunkedFramesAcrossThreads) {
   // Chunked frames are the reason HAP asks for a work callback at all; the
   // result must not depend on how the chunks were spread.
-  ASSERT_EQ(decode(HapTextureFormat_RGBA_DXT5, 16, /*chunkCount*/ 4),
-            PhVideoDecoderResult::Success);
+  ASSERT_TRUE(decode(HapTextureFormat_RGBA_DXT5, 16, /*chunkCount*/ 4));
 
   ASSERT_EQ(static_cast<size_t>(_frame.dataSize), _blocks.size());
-  EXPECT_EQ(memcmp(_frame.data, _blocks.data(), _blocks.size()), 0);
+  EXPECT_EQ(memcmp(_frame.planeData[0], _blocks.data(), _blocks.size()), 0);
 }
 
-TEST(PhantomHapDecoder, DecodesHapQAlphaAsTwoPlanes) {
+TEST(PhantomHapCodec, DecodesHapQAlphaAsTwoPlanes) {
   // Hap Q Alpha is the one frame shape carrying two textures. BC3's alpha
   // channel already holds luma, so the alpha has to arrive as its own plane --
   // and both have to survive the trip.
@@ -276,19 +258,13 @@ TEST(PhantomHapDecoder, DecodesHapQAlphaAsTwoPlanes) {
     alpha[i] = static_cast<unsigned char>(255 - i * 3);
   const auto encoded = encodeAlphaFrame(color, alpha);
 
-  const PhVideoDecoderOptions options = acceptingOptions();
-  const auto stream = streamInfo(PhHapTagHapM, "hap");
-  void *context = nullptr;
-  ASSERT_EQ(phHapDecoderCodec()->open(&context, &stream, &options),
-            PhVideoDecoderResult::Success);
+  const PhHapCodec codec;
+  auto session =
+      codec.open(streamInfo(PhHapTagHapM, "hap"), acceptingOptions());
+  ASSERT_NE(session, nullptr);
 
-  PhEncodedVideoPacket packet{};
-  packet.data = encoded.data();
-  packet.size = static_cast<int>(encoded.size());
-
-  PhDecodedVideoFrame frame{};
-  ASSERT_EQ(phHapDecoderCodec()->decodePacket(context, &packet, &frame),
-            PhVideoDecoderResult::Success);
+  PhVideoFrame frame;
+  ASSERT_TRUE(session->decode(packetOf(encoded), frame));
 
   EXPECT_EQ(frame.format, PhPixelFormat::BC3_YCoCg_BC4_A);
   ASSERT_EQ(frame.planeCount, 2);
@@ -300,34 +276,45 @@ TEST(PhantomHapDecoder, DecodesHapQAlphaAsTwoPlanes) {
 
   EXPECT_EQ(memcmp(frame.planeData[0], color.data(), color.size()), 0);
   EXPECT_EQ(memcmp(frame.planeData[1], alpha.data(), alpha.size()), 0);
-
-  phHapDecoderCodec()->releaseFrame(context, &frame);
-  phHapDecoderCodec()->close(context);
 }
 
-TEST(PhantomHapDecoder, ReusesFrameBuffersAcrossDecodes) {
+TEST(PhantomHapCodec, ReusesFrameBuffersAcrossDecodes) {
   const auto blocks = blockPayload(8);
   const auto encoded = encodeFrame(HapTextureFormat_RGB_DXT1, blocks);
-  const PhVideoDecoderOptions options = acceptingOptions();
-  const auto stream = streamInfo(PhHapTagHap1, "hap");
 
-  void *context = nullptr;
-  ASSERT_EQ(phHapDecoderCodec()->open(&context, &stream, &options),
-            PhVideoDecoderResult::Success);
+  const PhHapCodec codec;
+  auto session =
+      codec.open(streamInfo(PhHapTagHap1, "hap"), acceptingOptions());
+  ASSERT_NE(session, nullptr);
 
-  PhEncodedVideoPacket packet{};
-  packet.data = encoded.data();
-  packet.size = static_cast<int>(encoded.size());
-
+  const uint8_t *first = nullptr;
   for (int i = 0; i < 8; ++i) {
-    PhDecodedVideoFrame frame{};
-    ASSERT_EQ(phHapDecoderCodec()->decodePacket(context, &packet, &frame),
-              PhVideoDecoderResult::Success);
-    EXPECT_EQ(memcmp(frame.data, blocks.data(), blocks.size()), 0);
-    phHapDecoderCodec()->releaseFrame(context, &frame);
-    // Releasing hands the buffer back, so the frame must no longer point at it.
-    EXPECT_EQ(frame.data, nullptr);
+    PhVideoFrame frame;
+    ASSERT_TRUE(session->decode(packetOf(encoded), frame));
+    EXPECT_EQ(memcmp(frame.planeData[0], blocks.data(), blocks.size()), 0);
+    // Dropping the frame is what returns its buffer, so the next decode gets
+    // the same allocation back rather than asking for another.
+    if (i == 0)
+      first = frame.planeData[0];
+    else
+      EXPECT_EQ(frame.planeData[0], first);
   }
+}
 
-  phHapDecoderCodec()->close(context);
+TEST(PhantomHapCodec, FramesOutliveTheSessionThatDecodedThem) {
+  // Closing a decoder must not strand a frame that is still being uploaded,
+  // so the buffer pool is shared with the frames rather than owned by the
+  // session.
+  const auto blocks = blockPayload(8);
+  const auto encoded = encodeFrame(HapTextureFormat_RGB_DXT1, blocks);
+
+  const PhHapCodec codec;
+  PhVideoFrame frame;
+  {
+    auto session =
+        codec.open(streamInfo(PhHapTagHap1, "hap"), acceptingOptions());
+    ASSERT_NE(session, nullptr);
+    ASSERT_TRUE(session->decode(packetOf(encoded), frame));
+  }
+  EXPECT_EQ(memcmp(frame.planeData[0], blocks.data(), blocks.size()), 0);
 }

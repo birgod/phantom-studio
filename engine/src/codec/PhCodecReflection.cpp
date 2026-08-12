@@ -1,6 +1,7 @@
 #include "Ph3dCodec.hpp"
 #include "PhImageCodec.hpp"
 #include "PhPointCloudCodec.hpp"
+#include "PhVideoCodec.hpp"
 #include <PhReflection.hpp>
 
 // The codec interfaces are reflected so PhCodecRegistry can discover every
@@ -16,4 +17,7 @@ PH_REGISTRATION {
   PhType<PhPointCloudCodecInterface>("PointCloudCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Point cloud decode/encode codec");
+  PhType<PhVideoCodecInterface>("VideoCodecInterface")
+      .module("Codec")
+      .type_meta(PhMeta::Description, "Compressed video stream decode codec");
 }

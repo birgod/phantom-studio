@@ -1,8 +1,7 @@
 add_executable(PhantomHapTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomHapTest.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapDecoder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapCodec.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapFormat.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHapPlugin.cpp
 )
 
 target_include_directories(PhantomHapTest PRIVATE

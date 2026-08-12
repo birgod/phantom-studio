@@ -1,5 +1,6 @@
 #include "PhPluginServer.hpp"
 #include "PhAssetServer.hpp"
+#include "PhCodecs.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -170,6 +171,9 @@ struct PhPluginServer::Impl {
     if (auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>())
       assets->unmountPluginAssets(plugin.info.id);
     PhFilePath::clearPluginRoot(plugin.info.id);
+    // Codecs found by reflection are objects of this module's classes; they go
+    // before its code does, or their destructors run in unmapped memory.
+    PhRefreshCodecs();
 
     plugin.instance.reset();
     if (plugin.handle) {

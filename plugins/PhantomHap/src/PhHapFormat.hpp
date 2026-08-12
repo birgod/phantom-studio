@@ -8,7 +8,7 @@
 // decompression, and the blocks come out as they went in.
 //
 // Hap Q Alpha (HapM) carries two textures per frame -- scaled YCoCg plus a BC4
-// alpha -- which the engine ABI expresses as a two-plane frame. Hap R (Hap7,
+// alpha -- which PhVideoFrame expresses as two planes. Hap R (Hap7,
 // BC7) is still absent; canDecode() declines it rather than returning half a
 // frame.
 
