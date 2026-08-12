@@ -132,10 +132,20 @@ protected:
     const fs::path real = fs::path(PH_TEST_PLUGIN_DIR) / ("Test" + module) /
                           "bin" / PH_TEST_PLATFORM_TAG;
     fs::path modulePath;
-    for (const auto &entry : fs::directory_iterator(real))
-      if (entry.path().filename().string().find("PhTestPlugin" + module) !=
-          std::string::npos)
+    for (const auto &entry : fs::directory_iterator(real)) {
+      const auto &path = entry.path();
+      if (path.stem() == "PhTestPlugin" + module &&
+#ifdef _WIN32
+          path.extension() == ".dll"
+#elif defined(__APPLE__)
+          path.extension() == ".dylib"
+#else
+          path.extension() == ".so"
+#endif
+      )
         modulePath = entry.path();
+    }
+    ASSERT_FALSE(modulePath.empty());
 
     std::ofstream manifest(bundle / "plugin.toml");
     manifest << "[plugin]\nid = \"" << id << "\"\nversion = \"1.0.0\"\napi = \""
