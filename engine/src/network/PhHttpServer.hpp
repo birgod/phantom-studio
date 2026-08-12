@@ -21,8 +21,8 @@ public:
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> params; // query parameters
 
-    std::string header(const std::string &key) const;
-    std::string param(const std::string &key) const;
+    PH_API std::string header(const std::string &key) const;
+    PH_API std::string param(const std::string &key) const;
   };
 
   struct Reply {
@@ -30,7 +30,8 @@ public:
     std::string body;
     std::string contentType = "text/plain";
 
-    void set(int status, std::string body, std::string contentType = "text/plain");
+    PH_API void set(int status, std::string body,
+                    std::string contentType = "text/plain");
   };
 
   using Handler = std::function<void(const Request &, Reply &)>;

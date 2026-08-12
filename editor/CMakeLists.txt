@@ -99,6 +99,9 @@ qt_add_resources(PhEditor "icons"
 target_compile_definitions(PhEditor
     PRIVATE
         PH_ENGINE_USE_DLL
+        PH_EDITOR_BUILD_DLL
+    INTERFACE
+        PH_EDITOR_USE_DLL
 )
 
 target_include_directories(PhEditor
@@ -148,6 +151,9 @@ if(WIN32)
         WINDOWS_EXPORT_ALL_SYMBOLS ON
         PREFIX ""
     )
+    if(MSVC)
+        target_link_options(PhEditor PRIVATE /IGNORE:4197)
+    endif()
 endif()
 
 if(ENABLE_TESTING)

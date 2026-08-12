@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhEditorApi.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhDropServer.hpp>
 #include <PhNode2d.hpp>
@@ -35,7 +36,7 @@ class PhTextureResource;
 class PhWebCamResource;
 class QTimer;
 
-class PhPropertyModel : public QObject {
+class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_OBJECT
 
   // Edited through the unified header (setHeaderName/Active/Tag); exposed

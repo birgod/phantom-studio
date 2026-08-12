@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhEditorApi.hpp"
 #include <QObject>
 #include <string>
 
@@ -13,7 +14,7 @@
 // reflectors to update their highlight again. activated() still fires for every
 // selection request so content views can restore an item whose presentation was
 // temporarily replaced without changing the shared selection.
-class PhSelectionModel : public QObject {
+class PH_EDITOR_API PhSelectionModel : public QObject {
   Q_OBJECT
 
 public:
