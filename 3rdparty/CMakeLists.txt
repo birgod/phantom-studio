@@ -1,3 +1,7 @@
+# Vendored sources the engine and the editor build against. A dependency only
+# one plugin needs lives with that plugin (plugins/Phantom<Id>/3rdparty), so
+# turning the plugin off takes its submodule out of the tree with it.
+
 set(QT_VERSION_MAJOR 6)
 set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Disable Qt private module warning" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)

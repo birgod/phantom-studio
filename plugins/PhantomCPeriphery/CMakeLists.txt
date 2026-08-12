@@ -14,9 +14,9 @@ endif()
 
 # Vendored c-periphery (MIT), compiled as a static lib with its own C standard,
 # then absorbed into this plugin's shared object. No LGPL libgpiod dependency.
-set(CPERIPHERY_DIR ${CMAKE_SOURCE_DIR}/3rdparty/c-periphery)
+set(CPERIPHERY_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/c-periphery)
 if(NOT EXISTS ${CPERIPHERY_DIR}/src/gpio.c)
-    message(FATAL_ERROR "c-periphery submodule missing: run `git submodule update --init 3rdparty/c-periphery`")
+    message(FATAL_ERROR "c-periphery submodule missing: run `git submodule update --init plugins/PhantomCPeriphery/3rdparty/c-periphery`")
 endif()
 file(GLOB CPERIPHERY_SOURCES ${CPERIPHERY_DIR}/src/*.c)
 add_library(cperiphery STATIC ${CPERIPHERY_SOURCES})

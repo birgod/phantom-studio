@@ -13,9 +13,9 @@ find_package(Snappy CONFIG REQUIRED)
 # Vendored reference HAP codec (Free BSD licence), compiled as a static lib and
 # absorbed into the plugin's shared object. It is two files and reads its own
 # frame headers; the only dependency it has is snappy's C interface.
-set(HAP_DIR ${CMAKE_SOURCE_DIR}/3rdparty/hap)
+set(HAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/hap)
 if(NOT EXISTS ${HAP_DIR}/source/hap.c)
-    message(FATAL_ERROR "hap submodule missing: run `git submodule update --init 3rdparty/hap`")
+    message(FATAL_ERROR "hap submodule missing: run `git submodule update --init plugins/PhantomHap/3rdparty/hap`")
 endif()
 
 add_library(hap STATIC ${HAP_DIR}/source/hap.c)
