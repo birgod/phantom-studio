@@ -7,4 +7,4 @@ api = "1"
 author = "Naoto Kondo"
 description = "HAP / HAP Alpha / HAP Q video decoding."
 category = "Media"
-default_enabled = true
+default_enabled = false
