@@ -12,6 +12,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 
 TEST(PhAnimationAdapterTest, ScalarFallbackForUnknownType) {
   auto *a = PhAnimationAdapterRegistry::find("SomethingUnregistered");
@@ -69,7 +70,7 @@ TEST(PhAnimationAdapterTest, QuaternionSlerpTakesShortestArc) {
   ASSERT_NE(a, nullptr);
 
   // Channels [w, x, y, z]: identity at t=0, 90deg about Z at t=1.
-  const double c = std::cos(M_PI / 4.0); // 0.7071
+  const double c = std::cos(std::numbers::pi_v<double> / 4.0); // 0.7071
   std::vector<PhAnimationChannel> ch(4);
   ch[0].insertKey({0.0, 1.0, PhKeyInterp::Linear});
   ch[0].insertKey({1.0, c, PhKeyInterp::Linear});
@@ -83,8 +84,8 @@ TEST(PhAnimationAdapterTest, QuaternionSlerpTakesShortestArc) {
   auto q = a->sample(ch, 0.5).getAs<PhQuaternionf>();
   ASSERT_TRUE(q);
   // Halfway is a 45deg rotation about Z: w=cos(22.5), z=sin(22.5).
-  EXPECT_NEAR(q->w(), std::cos(M_PI / 8.0), 1e-4);
-  EXPECT_NEAR(q->z(), std::sin(M_PI / 8.0), 1e-4);
+  EXPECT_NEAR(q->w(), std::cos(std::numbers::pi_v<double> / 8.0), 1e-4);
+  EXPECT_NEAR(q->z(), std::sin(std::numbers::pi_v<double> / 8.0), 1e-4);
   EXPECT_NEAR(q->x(), 0.0, 1e-5);
   EXPECT_NEAR(q->y(), 0.0, 1e-5);
 }
