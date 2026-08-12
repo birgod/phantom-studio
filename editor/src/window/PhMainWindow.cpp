@@ -338,13 +338,17 @@ QString dockIconName(const QString &title) {
   if (title == "Assets")
     return "folder";
   if (title == "Log")
-    return "terminal-2";
+    return "report";
   if (title == "History")
     return "history";
   if (title == "Console")
     return "terminal-2";
+  if (title == "Output")
+    return "share-2";
+  if (title == "Timeline")
+    return "keyframe-align-horizontal";
   if (title == "Agent")
-    return "terminal-2";
+    return "message";
   return {};
 }
 
