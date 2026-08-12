@@ -1149,8 +1149,10 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
     return;
 
   bool expansionChanged = false;
-  for (const QString &key : removedKeys)
-    expansionChanged = _expandedKeys.remove(key) > 0 || expansionChanged;
+  for (const QString &key : removedKeys) {
+    if (_expandedKeys.remove(key))
+      expansionChanged = true;
+  }
   resetTree();
   if (expansionChanged)
     emit expandedKeysChanged();
