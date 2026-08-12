@@ -12,7 +12,7 @@ class PhantomEngineConan(ConanFile):
 
     def requirements(self):
         if self.options.build_tests:
-            self.requires("gtest/1.17.0")
+            self.requires("gtest/1.18.0")
 
     def generate(self):
         deps = CMakeDeps(self)
