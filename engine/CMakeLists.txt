@@ -255,7 +255,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES} ${ENGINE_H
 add_library(PhEngine SHARED ${ENGINE_SOURCES} ${ENGINE_HEADERS})
 add_dependencies(PhEngine PhEngineShaders)
 if(MSVC)
-    target_compile_options(PhEngine PRIVATE /FS /utf-8)
+    target_compile_options(PhEngine
+        PRIVATE /FS
+        PUBLIC /utf-8
+    )
 endif()
 
 # DLL export/import definitions
