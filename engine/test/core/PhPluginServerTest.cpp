@@ -27,6 +27,22 @@ fs::path testPath(const char *name) {
   return path;
 }
 
+void setTestEnvironment(const char *name, const std::string &value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
+void unsetTestEnvironment(const char *name) {
+#ifdef _WIN32
+  _putenv_s(name, "");
+#else
+  unsetenv(name);
+#endif
+}
+
 // The real test plugins (PhTestPluginA / PhTestPluginB) are built into their
 // own directory and report what was called on them through this file, which is
 // the only channel that survives the library boundary being exercised.
@@ -58,22 +74,14 @@ protected:
     fs::remove_all(_cache, error);
     PhFilePath::setCacheRoot(_cache);
     fs::remove(_log, error);
-#ifdef _WIN32
-    _putenv_s("PH_TEST_PLUGIN_LOG", _log.string().c_str());
-#else
-    setenv("PH_TEST_PLUGIN_LOG", _log.c_str(), 1);
-#endif
+    setTestEnvironment("PH_TEST_PLUGIN_LOG", _log.string());
   }
 
   void TearDown() override {
     std::error_code error;
     fs::remove(_log, error);
     fs::remove_all(_cache, error);
-#ifdef _WIN32
-    _putenv_s("PH_TEST_PLUGIN_LOG", "");
-#else
-    unsetenv("PH_TEST_PLUGIN_LOG");
-#endif
+    unsetTestEnvironment("PH_TEST_PLUGIN_LOG");
   }
 
   std::vector<std::string> events() const {
@@ -440,10 +448,10 @@ TEST_F(PluginDependencies, UnloadingForgetsThePluginsTypes) {
 // it.
 
 TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
-  setenv("PH_SAFE_MODE", "1", 1);
+  setTestEnvironment("PH_SAFE_MODE", "1");
   PhPluginServer server;
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
-  unsetenv("PH_SAFE_MODE");
+  unsetTestEnvironment("PH_SAFE_MODE");
 
   EXPECT_EQ(server.loadedPluginCount(), 0u);
   ASSERT_FALSE(server.plugins().empty());
@@ -454,10 +462,10 @@ TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
 }
 
 TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
-  setenv("PH_DISABLE_PLUGINS", "TestA, TestC", 1);
+  setTestEnvironment("PH_DISABLE_PLUGINS", "TestA, TestC");
   PhPluginServer server;
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
-  unsetenv("PH_DISABLE_PLUGINS");
+  unsetTestEnvironment("PH_DISABLE_PLUGINS");
 
   EXPECT_FALSE(server.isLoaded("TestA"));
   EXPECT_TRUE(server.isLoaded("TestB"));

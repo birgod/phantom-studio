@@ -405,11 +405,11 @@ TEST(PhValueEqualsTest, ScalarsAndVectors) {
                                                PhVariant(std::string("a"))));
   // Class types (shared_ptr-held) compared by value, not pointer identity.
   EXPECT_TRUE(PhReflectionArchive::valueEquals(
-      PhVariant(std::make_shared<PhVector3f>(1, 2, 3)),
-      PhVariant(std::make_shared<PhVector3f>(1, 2, 3))));
+      PhVariant(std::make_shared<PhVector3f>(1.0f, 2.0f, 3.0f)),
+      PhVariant(std::make_shared<PhVector3f>(1.0f, 2.0f, 3.0f))));
   EXPECT_FALSE(PhReflectionArchive::valueEquals(
-      PhVariant(std::make_shared<PhVector3f>(1, 2, 3)),
-      PhVariant(std::make_shared<PhVector3f>(1, 2, 4))));
+      PhVariant(std::make_shared<PhVector3f>(1.0f, 2.0f, 3.0f)),
+      PhVariant(std::make_shared<PhVector3f>(1.0f, 2.0f, 4.0f))));
 }
 
 TEST(PhSetPropertyCommandTest, Works2dNode) {

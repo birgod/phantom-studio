@@ -5,6 +5,7 @@
 #include <PhSequence.hpp>
 #include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 // "x" ramps from -> to over 1 second.
@@ -23,7 +24,7 @@ double sampleX(const PhSequence &seq, double t) {
   for (const auto &s : seq.sampleAll(t))
     if (s.path == "x")
       return s.value.toReal();
-  return 0.0 / 0.0; // NaN when absent
+  return std::numeric_limits<double>::quiet_NaN();
 }
 } // namespace
 

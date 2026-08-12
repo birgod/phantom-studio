@@ -14,6 +14,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 
@@ -56,7 +57,7 @@ double sampleP(const PhTimeline &tl, double t, const std::string &path) {
   for (const auto &s : tl.sampleAll(t))
     if (s.path == path)
       return s.value.toReal();
-  return 0.0 / 0.0; // NaN when absent
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 // Minimal transport for dispatch tests (no decode thread / device).
