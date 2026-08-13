@@ -26,6 +26,10 @@ struct PhOutputTargetParams {
   bool fullscreen = false;
   int width = 1280;
   int height = 720;
+  // Which piece of hardware or endpoint, for targets that address one (a
+  // capture card, an interface). Empty means the target's own default. Comes
+  // from the machine-local binding, never from the project.
+  std::string deviceId;
 };
 
 // Somewhere the engine's picture goes: a window now, NDI / DeckLink / a

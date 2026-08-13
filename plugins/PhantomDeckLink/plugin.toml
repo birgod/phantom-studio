@@ -1,0 +1,10 @@
+[plugin]
+id = "DeckLink"
+name = "Blackmagic DeckLink"
+version = "0.1.0"
+module = "DeckLink"
+api = "1"
+author = "Naoto Kondo"
+description = "SDI / HDMI video and audio output through Blackmagic DeckLink hardware."
+category = "Media"
+default_enabled = false

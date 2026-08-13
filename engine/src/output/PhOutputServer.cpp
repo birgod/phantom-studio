@@ -397,6 +397,7 @@ static PhOutputTargetParams paramsFor(const PhOutputConfig &config,
   params.fullscreen = binding.fullscreen;
   params.width = binding.width;
   params.height = binding.height;
+  params.deviceId = binding.deviceId;
   return params;
 }
 

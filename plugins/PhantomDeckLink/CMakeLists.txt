@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(PhantomDeckLink CXX)
+
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+ph_plugin_begin(DeckLink)
+
+find_package(DeckLink)
+
+if(NOT DECKLINK_FOUND)
+    message(STATUS "PhantomDeckLink: SDK not found, skipping (set DECKLINK_SDK_DIR)")
+    return()
+endif()
+
+ph_add_plugin(DeckLink
+    LINK    ${DECKLINK_LIBS}
+    INCLUDE ${DECKLINK_INCLUDE_DIRS})
