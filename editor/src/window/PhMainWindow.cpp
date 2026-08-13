@@ -77,6 +77,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -134,6 +135,7 @@ protected:
   bool eventFilter(QObject *o, QEvent *e) override {
     if (e->type() == QEvent::MouseButtonPress) {
       auto *qw = qobject_cast<QQuickWidget *>(o);
+      clearFieldFocusOutsidePress(qw, static_cast<QMouseEvent *>(e));
       auto *dock =
           qw ? ads::internal::findParent<ads::CDockWidget *>(qw) : nullptr;
       if (dock)
@@ -146,6 +148,27 @@ protected:
   }
 
 private:
+  // Qt Quick leaves a field focused when the press lands on an item that does
+  // not accept focus itself (a panel background, label, separator...). End the
+  // interaction at the common QQuickWidget boundary so text editors receive
+  // their normal editingFinished notification and non-text fields drop their
+  // focus highlight before the pressed item handles the click.
+  static void clearFieldFocusOutsidePress(QQuickWidget *qw,
+                                          QMouseEvent *mouse) {
+    auto *window = qw ? qw->quickWindow() : nullptr;
+    auto *focused = window ? window->activeFocusItem() : nullptr;
+    const bool inputEditor =
+        focused && (focused->flags() & QQuickItem::ItemAcceptsInputMethod);
+    const bool focusField =
+        focused && focused->property("clearFocusOnOutsidePress").toBool();
+    if (!inputEditor && !focusField)
+      return;
+
+    const QPointF local = focused->mapFromScene(mouse->position());
+    if (!focused->contains(local))
+      focused->setFocus(false, Qt::MouseFocusReason);
+  }
+
   // QWidget::event() runs its Tab focus traversal *before* keyPressEvent, so a
   // plain Tab moves the dock focus and never reaches the QML scene. This filter
   // sits on the QQuickWidget, ahead of that, and gives QML first refusal:

@@ -46,6 +46,10 @@ RowLayout {
                       ? theme.color.focusRing : "transparent"
         border.width: 1
         activeFocusOnTab: true
+        // This field focuses the container itself rather than a TextInput.
+        // Let the common QQuickWidget focus boundary end that focus when the
+        // user presses elsewhere.
+        property bool clearFocusOnOutsidePress: true
 
         // Drag the referenced object out as a unified object descriptor, so it
         // can be dropped into another reference slot (same mechanism as assets).
