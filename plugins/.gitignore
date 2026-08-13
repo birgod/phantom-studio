@@ -48,6 +48,8 @@
 !PhantomHap/**
 !PhantomRust/
 !PhantomRust/**
+!PhantomNDI/
+!PhantomNDI/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).

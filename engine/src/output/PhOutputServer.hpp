@@ -88,4 +88,9 @@ public:
 
   // Present the latest frame of every output's canvas. Main thread.
   void present();
+
+private:
+  // Pull the mixer from the frame loop when no audio device is doing it, so a
+  // machine with no sound card can still send sound.
+  void driveAudioIfUnclocked();
 };

@@ -1,0 +1,10 @@
+[plugin]
+id = "NDI"
+name = "NDI"
+version = "0.1.0"
+module = "NDI"
+api = "1"
+author = "Naoto Kondo"
+description = "NDI video/audio output over the network."
+category = "Media"
+default_enabled = false

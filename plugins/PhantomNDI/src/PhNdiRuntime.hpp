@@ -1,0 +1,25 @@
+#pragma once
+
+// The SDK headers use NULL and the fixed-width integer types without including
+// anything for them, so this is the one place they are pulled in -- everything
+// else in the plugin includes this header rather than the SDK's.
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+#include <Processing.NDI.Lib.h>
+
+// Whether NDI can actually run here.
+//
+// The library is linked, and its shared object ships beside the plugin, so
+// "installed?" is not a question. What remains is that NDIlib_initialize()
+// declines on a CPU the runtime does not support, which is a normal answer and
+// has to become "this target is not offered" rather than a failure later.
+class PhNdiRuntime {
+public:
+  // Initializes on first call. False when the runtime will not run here.
+  static bool available();
+
+  // Why it is unavailable, for the editor to show. Empty when it is available.
+  static const std::string &error();
+};

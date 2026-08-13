@@ -11,6 +11,7 @@
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 namespace {
@@ -127,6 +128,11 @@ struct PhOutputServer::Impl {
   // Runtime scene ids of the last sync, so present() can notice a scene opening
   // or closing without asking the settings every frame.
   std::string sceneSignature;
+
+  // Only used when no playback device is open and the frame loop has to pace
+  // the mixer itself.
+  std::chrono::steady_clock::time_point lastAudioTick{};
+  std::vector<float> audioScratch;
 
   // Drop targets no output references anymore.
   // Drop targets no output references anymore.
@@ -443,6 +449,41 @@ void PhOutputServer::syncFromSettings() {
   }
 }
 
+// Keep the mix moving when nothing else does.
+//
+// Normally the open playback device pulls the mixer on its own clock. A machine
+// with no sound card still has to produce audio for a stream, so the frame loop
+// takes over -- paced by wall time, because there is no other clock to follow.
+// Its output goes nowhere: the point is the taps the render fills on the way.
+void PhOutputServer::driveAudioIfUnclocked() {
+  auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  if (!audio || audio->isDeviceOpen())
+    return;
+  const bool wanted = std::any_of(
+      _impl->targets.begin(), _impl->targets.end(),
+      [](const TargetEntry &t) { return t.tap != nullptr; });
+  if (!wanted)
+    return;
+
+  const auto now = std::chrono::steady_clock::now();
+  if (_impl->lastAudioTick.time_since_epoch().count() == 0) {
+    _impl->lastAudioTick = now;
+    return;
+  }
+  const double elapsed =
+      std::chrono::duration<double>(now - _impl->lastAudioTick).count();
+  _impl->lastAudioTick = now;
+
+  const int channels = audio->channels();
+  const int frames = std::min(
+      static_cast<int>(elapsed * audio->sampleRate()), audio->sampleRate() / 4);
+  if (frames <= 0 || channels <= 0)
+    return;
+
+  _impl->audioScratch.assign(static_cast<size_t>(frames) * channels, 0.0f);
+  audio->renderMix(_impl->audioScratch.data(), frames, channels);
+}
+
 void PhOutputServer::present() {
   // Scenes open and close while outputs wait to be bound to them; noticing that
   // is what makes an output survive its scene being closed and reopened.
@@ -455,6 +496,8 @@ void PhOutputServer::present() {
       syncFromSettings();
     }
   }
+
+  driveAudioIfUnclocked();
 
   std::vector<uint64_t> toRemove;
 
