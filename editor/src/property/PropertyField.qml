@@ -187,6 +187,8 @@ RowLayout {
             model: pEnumValues; textRole: "name"
             currentIndex: enumIndexFor(prop.value)
             onActivated: i => field.doCommit(pEnumValues[i].value)
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
         } }
 
     // Slider opt-in via widget meta + finite range.
@@ -256,6 +258,8 @@ RowLayout {
             model: prop.options ?? []
             currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
             onActivated: i => field.doCommit((prop.options ?? [])[i])
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
         } }
 
     Component { id: codeEditor

@@ -11,7 +11,11 @@ RowLayout {
     property var model: []
     property string textRole: ""
     property int currentIndex: -1
+    property bool _menuOpen: false
+    property bool _editing: false
     signal activated(int index)
+    signal editBegin()
+    signal editEnd()
     // Emitted when the dropdown is about to open, before the (blocking) native
     // menu shows — an interaction-begin hook (cf. PhFloatField.editBegin).
     signal opened()
@@ -24,15 +28,31 @@ RowLayout {
         var item = model[i]
         return textRole.length > 0 ? (item[textRole] ?? "") : String(item)
     }
+    function beginEditing() {
+        if (_editing) return
+        _editing = true
+        editBegin()
+    }
+    function endEditing() {
+        if (!_editing) return
+        _editing = false
+        editEnd()
+    }
     function open() {
         root.opened()
+        root._menuOpen = true
         var options = []
         for (var i = 0; i < count; ++i) options.push(textAt(i))
         // Non-blocking: the result arrives via callback on a later event-loop
         // turn, so no nested loop runs inside this click handler (which is what
         // let the field be destroyed mid-handler and crash).
         editor.showChoiceMenu(options, currentIndex, function(idx) {
-            if (idx >= 0) { root.currentIndex = idx; root.activated(idx) }
+            root._menuOpen = false
+            if (idx >= 0) {
+                fieldRect.forceActiveFocus()
+                root.currentIndex = idx
+                root.activated(idx)
+            } else if (!fieldRect.activeFocus) root.endEditing()
         }, fieldRect)
     }
 
@@ -44,6 +64,15 @@ RowLayout {
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
         color: clickArea.containsMouse ? theme.color.control.hover
                                        : theme.color.control.background
+        border.color: activeFocus || root._menuOpen
+                      ? theme.color.focusRing : "transparent"
+        border.width: 1
+        activeFocusOnTab: true
+        property bool clearFocusOnOutsidePress: true
+        onActiveFocusChanged: {
+            if (activeFocus) root.beginEditing()
+            else if (!root._menuOpen) root.endEditing()
+        }
         Text {
             anchors { left: parent.left; right: chevron.left
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
@@ -61,6 +90,7 @@ RowLayout {
         MouseArea {
             id: clickArea
             anchors.fill: parent; hoverEnabled: true
+            onPressed: fieldRect.forceActiveFocus()
             onClicked: root.open()
         }
     }
