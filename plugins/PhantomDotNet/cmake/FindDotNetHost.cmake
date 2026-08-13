@@ -10,6 +10,10 @@
 
 set(DOTNET_HOST_FOUND FALSE)
 
+# SDK updates replace versioned host-pack directories. Do not let an earlier
+# configure keep a removed libnethost path in CMake's find_library cache.
+unset(DOTNET_HOST_LIBRARY CACHE)
+
 # DOTNET_ROOT wins: someone who set it means it.
 set(_dotnet_roots "")
 if(DEFINED ENV{DOTNET_ROOT})
