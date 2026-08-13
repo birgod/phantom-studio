@@ -67,7 +67,7 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
          a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
          a.editorView == b.editorView &&
          a.selectedObjectIds == b.selectedObjectIds &&
-         a.canvasId == b.canvasId && a.gpuFrame == b.gpuFrame;
+         a.canvasId == b.canvasId;
 }
 
 std::shared_ptr<const PhSceneRenderFrame>
@@ -810,7 +810,6 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
-    PhImage canvasImage;
     std::shared_ptr<PhGpuTexture> canvasGpuTexture;
     int canvasGpuWidth = 0, canvasGpuHeight = 0;
 
@@ -821,19 +820,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         scene2d->updateTextures();
         if (!request.canvasId.empty()) {
-          // Raw canvas output. For a GPU sink, render the master texture and
-          // share it directly (zero-copy); otherwise read it back to a CPU
-          // frame.
+          // Raw canvas output: render the master texture and share it directly
+          // (zero-copy). Outputs composite on the GPU, so even one that ends up
+          // sending pixels elsewhere reads back its own composited result
+          // rather than this.
           for (auto *node : scene2d->getCanvases()) {
             if (node->getId() != request.canvasId)
               continue;
-            if (auto *canvas = node->getComponent<PhCanvasComponent2d>()) {
-              if (request.gpuFrame)
-                canvasGpuTexture =
-                    canvas->renderToTexture(canvasGpuWidth, canvasGpuHeight);
-              else if (canvas->renderToImage(canvasImage))
-                image = &canvasImage;
-            }
+            if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+              canvasGpuTexture =
+                  canvas->renderToTexture(canvasGpuWidth, canvasGpuHeight);
             break;
           }
         } else {

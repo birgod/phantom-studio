@@ -128,11 +128,27 @@ Rectangle {
                         spacing: 6
 
                         Text {
-                            text: row.modelData.label
+                            text: row.modelData.name
                             color: theme.color.text
                             font.pixelSize: theme.font.size.normal
                             elide: Text.ElideRight
+                        }
+
+                        Text {
+                            text: row.modelData.label
+                            color: theme.color.textDisabled
+                            font.pixelSize: theme.font.size.small
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
+                        }
+
+                        // An output whose scene is closed is waiting, not
+                        // broken -- the row says which.
+                        Text {
+                            text: row.modelData.status
+                            color: row.modelData.live ? theme.color.text
+                                                      : theme.color.textDisabled
+                            font.pixelSize: theme.font.size.small
                         }
 
                         PhToolButton {

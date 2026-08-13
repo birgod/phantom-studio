@@ -1,86 +1,182 @@
 #include "PhOutputServer.hpp"
 #include "PhCompositeWindow.hpp"
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
+#include "PhLayerCompositor.hpp"
+#include "PhDisplay.hpp"
+#include "PhOutputSettings.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
-#include "PhVideoSink.hpp"
 #include <algorithm>
-#include <cstring>
 #include <limits>
-#include <vector>
 
 namespace {
 // Output viewport ids live in a tagged high range so they never collide with
 // the editor's viewport render requests on the same runtime.
 constexpr uint64_t kOutputViewportTag = 0xACE0ull << 48;
 
-// One canvas output. Window outputs (sink == null) are layers composited into a
-// per-display PhCompositeWindow; other sinks present a full frame individually.
+// The built-in target: an SDL window, one per display.
+constexpr const char *kWindowType = "window";
+
+// One canvas going to one target, at one layout.
 struct Output {
   uint64_t id = 0;
+  // Empty for outputs created imperatively (tests, transient editor actions);
+  // set to PhOutputConfig::name for the ones the settings own.
+  std::string configName;
   std::string sceneId;
   std::string canvasId;
   uint64_t viewportId = 0;
   uint64_t lastFrameIndex = std::numeric_limits<uint64_t>::max();
-
-  // Composite-window layer (sink == null).
-  uint32_t windowKey =
-      0; // target display id; outputs sharing it share a window
-  float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f; // crop
-  float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f; // placement
-  PhEdgeBlend blend;                                        // soft-edge blend
-
-  // Generic sink (NDI/DeckLink, future); when set this is not a window layer.
-  std::unique_ptr<PhVideoSink> sink;
-  bool gpu = false;
-  PhImage scratch;
-
-  bool isWindowLayer() const { return sink == nullptr; }
+  std::string targetKey;
+  PhOutputLayout layout;
 };
 
-struct CompositeWindowEntry {
-  uint32_t key = 0;
-  std::unique_ptr<PhCompositeWindow> window;
+struct TargetEntry {
+  std::string key;
+  std::unique_ptr<PhOutputTarget> target;
 };
+
+struct TargetType {
+  PhOutputTargetTypeInfo info;
+  PhOutputTargetFactory factory;
+};
+
+// Which target instance an output lands on. Targets that occupy a screen group
+// by display -- a second window on the same screen could never be presented
+// anyway. Everything else groups by name, which is what a stream name or a
+// device name is: two outputs naming the same stream mean one stream with two
+// layers in it.
+std::string targetKeyFor(const PhOutputTargetTypeInfo &info,
+                         const PhOutputTargetParams &params) {
+  if (info.usesDisplay)
+    return info.type + ":" + std::to_string(params.display);
+  return info.type + ":" + params.title;
+}
+
+const PhOutputConfig *findConfig(const PhOutputSettings &settings,
+                                 const std::string &name) {
+  for (const auto &c : settings.outputs)
+    if (c.name == name)
+      return &c;
+  return nullptr;
+}
+
+std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
+}
+
+// Register the canvas-output render request so the runtime produces this
+// canvas's master-texture frame (size comes from the canvas). The frame is
+// always a GPU texture: compositing is a render pass, so even a target that
+// ends up sending pixels over the network composites first and reads back its
+// own result.
+void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
+                            const std::string &canvasId) {
+  PhSceneRenderRequest request;
+  request.viewportId = viewportId;
+  request.width = 1;
+  request.height = 1;
+  request.editorView = false;
+  request.enabled = true;
+  request.canvasId = canvasId;
+  runtime.setRenderRequest(std::move(request));
+}
 } // namespace
-
-struct SinkType {
-  PhVideoSinkTypeInfo info;
-  PhVideoSinkFactory factory;
-};
 
 struct PhOutputServer::Impl {
   std::vector<Output> outputs;
-  std::vector<CompositeWindowEntry> windows; // per-display composite windows
-  std::vector<SinkType> sinkTypes;
+  std::vector<TargetEntry> targets;
+  std::vector<TargetType> types;
+  // One compositor for every target: the pipeline cache is shared, and a target
+  // that comes and goes does not rebuild it.
+  PhLayerCompositor compositor;
   uint64_t nextId = 1;
+
+  const TargetType *findType(const std::string &type) const {
+    for (const auto &t : types)
+      if (t.info.type == type)
+        return &t;
+    return nullptr;
+  }
+
+  Output *findOutput(uint64_t id) {
+    for (auto &o : outputs)
+      if (o.id == id)
+        return &o;
+    return nullptr;
+  }
+
+  Output *findByConfigName(const std::string &name) {
+    if (name.empty())
+      return nullptr;
+    for (auto &o : outputs)
+      if (o.configName == name)
+        return &o;
+    return nullptr;
+  }
+
+  // Runtime scene ids of the last sync, so present() can notice a scene opening
+  // or closing without asking the settings every frame.
+  std::string sceneSignature;
+
+  // Drop targets no output references anymore.
+  void pruneTargets() {
+    std::erase_if(targets, [&](const TargetEntry &t) {
+      const bool used =
+          std::any_of(outputs.begin(), outputs.end(),
+                      [&](const Output &o) { return o.targetKey == t.key; });
+      if (!used && t.target)
+        t.target->close();
+      return !used;
+    });
+  }
 };
 
 PhOutputServer::PhOutputServer() : _impl(std::make_unique<Impl>()) {}
 PhOutputServer::~PhOutputServer() { clear(); }
 
-bool PhOutputServer::initialize() { return true; }
+bool PhOutputServer::initialize() {
+  // The built-in window target. Plugins register theirs the same way, so
+  // nothing here knows which types exist.
+  registerTargetType({kWindowType, "SDL Window", true},
+                     [](const PhOutputTargetParams &params) {
+                       return std::make_unique<PhCompositeWindow>(params);
+                     });
+  return true;
+}
 
 void PhOutputServer::finalize() { clear(); }
 
-void PhOutputServer::registerSinkType(const PhVideoSinkTypeInfo &info,
-                                      PhVideoSinkFactory factory) {
+void PhOutputServer::registerTargetType(const PhOutputTargetTypeInfo &info,
+                                        PhOutputTargetFactory factory) {
   if (info.type.empty() || !factory)
     return;
-  // Replace an existing registration of the same type.
-  std::erase_if(_impl->sinkTypes,
-                [&](const SinkType &s) { return s.info.type == info.type; });
-  _impl->sinkTypes.push_back({info, std::move(factory)});
+  std::erase_if(_impl->types,
+                [&](const TargetType &t) { return t.info.type == info.type; });
+  _impl->types.push_back({info, std::move(factory)});
 }
 
-std::vector<PhVideoSinkTypeInfo> PhOutputServer::getSinkTypes() const {
-  // Built-in composite "window" output, then plugin-registered sinks.
-  std::vector<PhVideoSinkTypeInfo> infos;
-  infos.push_back({"window", "SDL Window", true});
-  for (const auto &s : _impl->sinkTypes)
-    infos.push_back(s.info);
+void PhOutputServer::unregisterTargetType(const std::string &type) {
+  // Outputs on this type go with it: their factory is about to be unmapped.
+  const std::string prefix = type + ":";
+  std::vector<uint64_t> orphaned;
+  for (const auto &o : _impl->outputs)
+    if (o.targetKey.compare(0, prefix.size(), prefix) == 0)
+      orphaned.push_back(o.id);
+  for (uint64_t id : orphaned)
+    removeOutput(id);
+  std::erase_if(_impl->types,
+                [&](const TargetType &t) { return t.info.type == type; });
+}
+
+std::vector<PhOutputTargetTypeInfo> PhOutputServer::getTargetTypes() const {
+  std::vector<PhOutputTargetTypeInfo> infos;
+  infos.reserve(_impl->types.size());
+  for (const auto &t : _impl->types)
+    infos.push_back(t.info);
   return infos;
 }
 
@@ -91,167 +187,88 @@ std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
   infos.reserve(_impl->outputs.size());
   for (const auto &o : _impl->outputs) {
     std::string desc;
-    if (o.sink)
-      desc = o.sink->describe();
-    else
-      desc = o.windowKey != 0
-                 ? "Window (display " + std::to_string(o.windowKey) + ")"
-                 : "Window";
+    for (const auto &t : _impl->targets)
+      if (t.key == o.targetKey && t.target)
+        desc = t.target->describe();
     infos.push_back({o.id, o.sceneId, o.canvasId, std::move(desc)});
   }
   return infos;
 }
 
-static std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
-}
-
-// Register the canvas-output render request so the runtime produces this
-// canvas's master-texture frame (size comes from the canvas).
-static void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
-                                   const std::string &canvasId, bool gpuFrame) {
-  PhSceneRenderRequest request;
-  request.viewportId = viewportId;
-  request.width = 1;
-  request.height = 1;
-  request.editorView = false;
-  request.enabled = true;
-  request.canvasId = canvasId;
-  request.gpuFrame = gpuFrame;
-  runtime.setRenderRequest(std::move(request));
-}
-
 uint64_t PhOutputServer::addOutput(const std::string &sceneId,
                                    const std::string &canvasId,
-                                   std::unique_ptr<PhVideoSink> sink) {
-  if (!sink || sceneId.empty() || canvasId.empty())
-    return 0;
-  auto runtime = runtimeFor(sceneId);
-  if (!runtime)
-    return 0;
-  if (!sink->open())
-    return 0;
-
-  Output output;
-  output.id = _impl->nextId++;
-  output.sceneId = sceneId;
-  output.canvasId = canvasId;
-  output.viewportId = kOutputViewportTag | output.id;
-  output.gpu = sink->caps().acceptsGpuTexture;
-  output.sink = std::move(sink);
-  addCanvasRenderRequest(*runtime, output.viewportId, canvasId, output.gpu);
-  _impl->outputs.push_back(std::move(output));
-  return _impl->outputs.back().id;
-}
-
-// Find or create the composite window for a display key, applying the layer
-// params (size/fullscreen come from the first layer on that display).
-PhCompositeWindow *PhOutputServer::ensureWindow(const PhVideoSinkParams &params,
-                                                uint32_t key) {
-  for (auto &w : _impl->windows)
-    if (w.key == key)
-      return w.window.get();
-
-  auto window = std::make_unique<PhCompositeWindow>(params.width, params.height,
-                                                    params.title);
-  window->setTargetDisplay(params.display);
-  window->setFullscreen(params.fullscreen);
-  if (!window->open())
-    return nullptr;
-  _impl->windows.push_back({key, std::move(window)});
-  return _impl->windows.back().window.get();
-}
-
-uint64_t PhOutputServer::addOutput(const std::string &sceneId,
-                                   const std::string &canvasId,
-                                   const std::string &sinkType,
-                                   const PhVideoSinkParams &params) {
-  // Plugin sinks (NDI/DeckLink, future) present individually.
-  for (const auto &s : _impl->sinkTypes)
-    if (s.info.type == sinkType)
-      return addOutput(sceneId, canvasId, s.factory(params));
-
-  if (sinkType != "window")
-    return 0;
-
-  // Composite window output: a canvas layer in the per-display window.
+                                   const std::string &targetType,
+                                   const PhOutputTargetParams &params,
+                                   const PhOutputLayout &layout) {
   if (sceneId.empty() || canvasId.empty())
     return 0;
+  const TargetType *type = _impl->findType(targetType);
+  if (!type)
+    return 0;
   auto runtime = runtimeFor(sceneId);
   if (!runtime)
     return 0;
-  if (!ensureWindow(params, params.display))
-    return 0;
+
+  // Find or create the target this output shares.
+  const std::string key = targetKeyFor(type->info, params);
+  bool haveTarget = std::any_of(
+      _impl->targets.begin(), _impl->targets.end(),
+      [&](const TargetEntry &t) { return t.key == key; });
+  if (!haveTarget) {
+    auto target = type->factory(params);
+    if (!target || !target->open())
+      return 0;
+    _impl->targets.push_back({key, std::move(target)});
+  }
 
   Output output;
   output.id = _impl->nextId++;
   output.sceneId = sceneId;
   output.canvasId = canvasId;
   output.viewportId = kOutputViewportTag | output.id;
-  output.windowKey = params.display;
-  output.srcX = params.cropX;
-  output.srcY = params.cropY;
-  output.srcW = params.cropW;
-  output.srcH = params.cropH;
-  output.dstX = params.dstX;
-  output.dstY = params.dstY;
-  output.dstW = params.dstW;
-  output.dstH = params.dstH;
-  output.blend = params.blend;
-  addCanvasRenderRequest(*runtime, output.viewportId, canvasId, /*gpu=*/true);
+  output.targetKey = key;
+  output.layout = layout;
+  addCanvasRenderRequest(*runtime, output.viewportId, canvasId);
   _impl->outputs.push_back(std::move(output));
   return _impl->outputs.back().id;
+}
+
+void PhOutputServer::setOutputLayout(uint64_t outputId,
+                                     const PhOutputLayout &layout) {
+  if (auto *o = _impl->findOutput(outputId))
+    o->layout = layout;
 }
 
 void PhOutputServer::setOutputCrop(uint64_t outputId, float x, float y, float w,
                                    float h) {
-  for (auto &o : _impl->outputs)
-    if (o.id == outputId) {
-      if (o.sink) {
-        o.sink->setCrop(x, y, w, h);
-      } else {
-        o.srcX = x;
-        o.srcY = y;
-        o.srcW = w;
-        o.srcH = h;
-      }
-      return;
-    }
+  if (auto *o = _impl->findOutput(outputId)) {
+    o->layout.cropX = x;
+    o->layout.cropY = y;
+    o->layout.cropW = w;
+    o->layout.cropH = h;
+  }
 }
 
 void PhOutputServer::setOutputDstRect(uint64_t outputId, float x, float y,
                                       float w, float h) {
-  for (auto &o : _impl->outputs)
-    if (o.id == outputId && o.isWindowLayer()) {
-      o.dstX = x;
-      o.dstY = y;
-      o.dstW = w;
-      o.dstH = h;
-      return;
-    }
+  if (auto *o = _impl->findOutput(outputId)) {
+    o->layout.dstX = x;
+    o->layout.dstY = y;
+    o->layout.dstW = w;
+    o->layout.dstH = h;
+  }
 }
 
 void PhOutputServer::setOutputBlend(uint64_t outputId,
                                     const PhEdgeBlend &blend) {
-  for (auto &o : _impl->outputs)
-    if (o.id == outputId && o.isWindowLayer()) {
-      o.blend = blend;
-      return;
-    }
+  if (auto *o = _impl->findOutput(outputId))
+    o->layout.blend = blend;
 }
 
-// Destroy a composite window once no output references it.
-void PhOutputServer::pruneWindows() {
-  std::erase_if(_impl->windows, [&](const CompositeWindowEntry &w) {
-    const bool used = std::any_of(
-        _impl->outputs.begin(), _impl->outputs.end(), [&](const Output &o) {
-          return o.isWindowLayer() && o.windowKey == w.key;
-        });
-    if (!used && w.window)
-      w.window->close();
-    return !used;
-  });
+PhOutputLayout PhOutputServer::getOutputLayout(uint64_t outputId) const {
+  if (auto *o = _impl->findOutput(outputId))
+    return o->layout;
+  return {};
 }
 
 void PhOutputServer::removeOutput(uint64_t outputId) {
@@ -261,82 +278,144 @@ void PhOutputServer::removeOutput(uint64_t outputId) {
     return;
   if (auto runtime = runtimeFor(it->sceneId))
     runtime->removeRenderRequest(it->viewportId);
-  if (it->sink)
-    it->sink->close();
   _impl->outputs.erase(it);
-  pruneWindows();
+  _impl->pruneTargets();
 }
 
 void PhOutputServer::clear() {
-  for (auto &output : _impl->outputs) {
+  for (auto &output : _impl->outputs)
     if (auto runtime = runtimeFor(output.sceneId))
       runtime->removeRenderRequest(output.viewportId);
-    if (output.sink)
-      output.sink->close();
-  }
   _impl->outputs.clear();
-  for (auto &w : _impl->windows)
-    if (w.window)
-      w.window->close();
-  _impl->windows.clear();
+  for (auto &t : _impl->targets)
+    if (t.target)
+      t.target->close();
+  _impl->targets.clear();
+  // After the targets, before the device: the compositor's pipelines outlive
+  // any one target but not the GPU.
+  _impl->compositor.invalidate();
+}
+
+// Which display a binding means *now*. The stored id is only valid within the
+// run that wrote it, so the name decides whenever the two disagree: a display
+// list can be renumbered by a reboot or a cable, and an output that was put on
+// the projector has to come back on the projector.
+static uint32_t resolveDisplay(const PhOutputBinding &binding) {
+  if (binding.display == 0 && binding.displayName.empty())
+    return 0;
+
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (binding.displayName.empty()) {
+    for (const auto &d : displays)
+      if (d.id == binding.display)
+        return d.id;
+    return 0; // that screen is gone; primary is the honest answer
+  }
+
+  // The id still names the same screen: nothing moved.
+  for (const auto &d : displays)
+    if (d.id == binding.display && d.name == binding.displayName)
+      return d.id;
+  // It does not, so go by name.
+  for (const auto &d : displays)
+    if (d.name == binding.displayName)
+      return d.id;
+  return 0;
+}
+
+// Params for a config on this machine: what the project says, plus where this
+// machine puts it.
+static PhOutputTargetParams paramsFor(const PhOutputConfig &config,
+                                      const PhOutputBinding &binding) {
+  PhOutputTargetParams params;
+  params.title = config.targetName.empty() ? config.name : config.targetName;
+  params.display = resolveDisplay(binding);
+  params.fullscreen = binding.fullscreen;
+  params.width = binding.width;
+  params.height = binding.height;
+  return params;
+}
+
+void PhOutputServer::syncFromSettings() {
+  auto *settings = PhSettingsServer::section<PhOutputSettings>();
+  if (!settings)
+    return;
+  auto *bindings = PhSettingsServer::section<PhOutputBindings>();
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scenes)
+    return;
+
+  // Retire outputs the settings no longer describe, or whose scene closed.
+  std::vector<uint64_t> stale;
+  for (const auto &o : _impl->outputs) {
+    if (o.configName.empty())
+      continue; // not ours to reconcile
+    const auto *config = findConfig(*settings, o.configName);
+    if (!config || !config->enabled ||
+        scenes->getSceneId(config->source.scene) != o.sceneId)
+      stale.push_back(o.id);
+  }
+  for (uint64_t id : stale)
+    removeOutput(id);
+
+  for (const auto &config : settings->outputs) {
+    if (!config.enabled || config.name.empty())
+      continue;
+
+    // Already running: the layout is the one thing that can change without
+    // rebuilding anything, so take it live.
+    if (auto *live = _impl->findByConfigName(config.name)) {
+      live->layout = config.layout;
+      continue;
+    }
+
+    // Not running. The usual reason is that its scene is not open yet, which is
+    // not an error -- it will bind on a later sync.
+    const std::string sceneId = scenes->getSceneId(config.source.scene);
+    if (sceneId.empty() || config.source.objectId.empty())
+      continue;
+
+    const PhOutputBinding binding =
+        bindings ? bindings->forOutput(config.name) : PhOutputBinding{};
+    const uint64_t id =
+        addOutput(sceneId, config.source.objectId, config.targetType,
+                  paramsFor(config, binding), config.layout);
+    if (auto *added = _impl->findOutput(id))
+      added->configName = config.name;
+  }
 }
 
 void PhOutputServer::present() {
-  std::vector<uint64_t> toRemove;
-
-  // Individual sink outputs (full-frame present each).
-  for (auto &output : _impl->outputs) {
-    if (!output.sink)
-      continue;
-    if (output.sink->closeRequested()) {
-      toRemove.push_back(output.id);
-      continue;
+  // Scenes open and close while outputs wait to be bound to them; noticing that
+  // is what makes an output survive its scene being closed and reopened.
+  if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+    std::string signature;
+    for (const auto &info : scenes->getSceneInfos())
+      signature += info.id + ';';
+    if (signature != _impl->sceneSignature) {
+      _impl->sceneSignature = std::move(signature);
+      syncFromSettings();
     }
-    auto runtime = runtimeFor(output.sceneId);
-    if (!runtime)
-      continue;
-
-    if (output.gpu) {
-      auto frame = runtime->latestGpuFrame(output.viewportId);
-      if (!frame || !frame->isValid() ||
-          frame->frameIndex == output.lastFrameIndex)
-        continue;
-      output.sink->presentGpu(*frame->texture);
-      output.lastFrameIndex = frame->frameIndex;
-      continue;
-    }
-
-    auto frame = runtime->latestFrame(output.viewportId);
-    if (!frame || !frame->isValid() ||
-        frame->frameIndex == output.lastFrameIndex)
-      continue;
-    if (output.scratch.width() != frame->width ||
-        output.scratch.height() != frame->height ||
-        output.scratch.format() != PhImage::Format::RGBA8)
-      output.scratch.resize(frame->width, frame->height,
-                            PhImage::Format::RGBA8);
-    std::memcpy(output.scratch.data(), frame->rgba.data(),
-                std::min(output.scratch.totalBytes(), frame->rgba.size()));
-    output.sink->presentCpu(output.scratch);
-    output.lastFrameIndex = frame->frameIndex;
   }
 
-  // Composite windows: gather every layer's latest GPU frame and present once
-  // per window, but only when at least one of its layers changed this step.
-  for (auto &w : _impl->windows) {
-    if (!w.window)
+  std::vector<uint64_t> toRemove;
+
+  for (auto &entry : _impl->targets) {
+    if (!entry.target)
       continue;
-    if (w.window->closeRequested()) {
+    if (entry.target->closeRequested()) {
       for (auto &o : _impl->outputs)
-        if (o.isWindowLayer() && o.windowKey == w.key)
+        if (o.targetKey == entry.key)
           toRemove.push_back(o.id);
       continue;
     }
 
+    // Gather this target's layers, and present only when one of them changed --
+    // a still canvas costs nothing.
     std::vector<PhCompositeLayer> layers;
     bool changed = false;
     for (auto &o : _impl->outputs) {
-      if (!o.isWindowLayer() || o.windowKey != w.key)
+      if (o.targetKey != entry.key)
         continue;
       auto runtime = runtimeFor(o.sceneId);
       if (!runtime)
@@ -350,19 +429,19 @@ void PhOutputServer::present() {
       }
       PhCompositeLayer layer;
       layer.texture = frame->texture.get();
-      layer.srcX = o.srcX;
-      layer.srcY = o.srcY;
-      layer.srcW = o.srcW;
-      layer.srcH = o.srcH;
-      layer.dstX = o.dstX;
-      layer.dstY = o.dstY;
-      layer.dstW = o.dstW;
-      layer.dstH = o.dstH;
-      layer.blend = o.blend;
+      layer.srcX = o.layout.cropX;
+      layer.srcY = o.layout.cropY;
+      layer.srcW = o.layout.cropW;
+      layer.srcH = o.layout.cropH;
+      layer.dstX = o.layout.dstX;
+      layer.dstY = o.layout.dstY;
+      layer.dstW = o.layout.dstW;
+      layer.dstH = o.layout.dstH;
+      layer.blend = o.layout.blend;
       layers.push_back(layer);
     }
     if (changed && !layers.empty())
-      w.window->present(layers);
+      entry.target->present(_impl->compositor, layers);
   }
 
   for (uint64_t id : toRemove)

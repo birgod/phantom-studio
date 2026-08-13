@@ -1,8 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhOutputLayout.hpp"
+#include "PhOutputTarget.hpp"
 #include "PhSubsystem.hpp"
-#include "PhVideoSink.hpp"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,24 +14,30 @@ struct PhOutputInfo {
   uint64_t id = 0;
   std::string sceneId;
   std::string canvasId;
-  std::string description; // sink-provided target description
+  std::string description; // target-provided description
 };
 
-// A registered output sink type (built-in "window"; plugins add NDI/DeckLink).
-struct PhVideoSinkTypeInfo {
+// A registered output target type (built-in "window"; plugins add NDI /
+// DeckLink / recorders).
+struct PhOutputTargetTypeInfo {
   std::string type;         // stable key, e.g. "window"
   std::string displayName;  // "SDL Window"
-  bool usesDisplay = false; // whether a screen/display selection applies
+  bool usesDisplay = false; // whether a screen selection applies
 };
 
-using PhVideoSinkFactory =
-    std::function<std::unique_ptr<PhVideoSink>(const PhVideoSinkParams &)>;
+using PhOutputTargetFactory =
+    std::function<std::unique_ptr<PhOutputTarget>(const PhOutputTargetParams &)>;
 
-class PhCompositeWindow;
-
-// Routes canvas frames to video output sinks (SDL window now, NDI / DeckLink
-// later). Each output binds a canvas {sceneId, canvasId} to a sink; the runtime
-// renders that canvas's master texture to a frame and the server presents it.
+// Routes canvas frames to output targets. Each output binds a canvas
+// {sceneId, canvasId} to a target with a layout (crop / placement / edge
+// blend); the runtime renders that canvas's master texture and the server hands
+// every target the layers destined for it.
+//
+// Outputs sharing a target -- same type and same group (a display for windows,
+// a stream name for NDI) -- become layers of one presentation. That is not a
+// window quirk: it is what a video wall, a multiviewer and a multi-source
+// stream all are.
+//
 // present() must run on the main thread (SDL window requirement).
 class PH_API PhOutputServer : public PhSubsystem {
 private:
@@ -44,39 +51,38 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Sink type registry. Plugins register their sink types at load time; the
-  // editor enumerates them to build the "Add Output" UI.
-  void registerSinkType(const PhVideoSinkTypeInfo &info,
-                        PhVideoSinkFactory factory);
-  std::vector<PhVideoSinkTypeInfo> getSinkTypes() const;
+  // Target type registry. Plugins register at load time; the editor enumerates
+  // them to build the "Add Output" UI.
+  void registerTargetType(const PhOutputTargetTypeInfo &info,
+                          PhOutputTargetFactory factory);
+  void unregisterTargetType(const std::string &type);
+  std::vector<PhOutputTargetTypeInfo> getTargetTypes() const;
 
-  // Bind a canvas to a sink (takes ownership, opens it). Returns an output id,
-  // or 0 on failure.
+  // Bind a canvas to a target created by a registered type's factory. Outputs
+  // that resolve to the same target group share it. Returns an output id, or 0
+  // on failure.
   uint64_t addOutput(const std::string &sceneId, const std::string &canvasId,
-                     std::unique_ptr<PhVideoSink> sink);
-  // Bind a canvas to a sink created by a registered type's factory.
-  uint64_t addOutput(const std::string &sceneId, const std::string &canvasId,
-                     const std::string &sinkType,
-                     const PhVideoSinkParams &params);
-  // Update an output's normalized source crop live (0..1). No-op for unknown
-  // ids or sinks that don't present a sub-region.
+                     const std::string &targetType,
+                     const PhOutputTargetParams &params,
+                     const PhOutputLayout &layout = {});
+
+  // Live layout edits. Safe between presents; the layout is read each present.
+  void setOutputLayout(uint64_t outputId, const PhOutputLayout &layout);
   void setOutputCrop(uint64_t outputId, float x, float y, float w, float h);
-  // Update an output's normalized placement within its window live (0..1).
   void setOutputDstRect(uint64_t outputId, float x, float y, float w, float h);
-  // Update an output's soft-edge blend live. No-op for non-window outputs.
   void setOutputBlend(uint64_t outputId, const PhEdgeBlend &blend);
+  PhOutputLayout getOutputLayout(uint64_t outputId) const;
+
   void removeOutput(uint64_t outputId);
   void clear();
   size_t outputCount() const;
   std::vector<PhOutputInfo> getOutputs() const;
 
+  // Reconcile the live outputs against PhOutputSettings / PhOutputBindings.
+  // Cheap and idempotent: outputs that are already right are left running, so
+  // this is also what re-binds an output when its scene finally opens.
+  void syncFromSettings();
+
   // Present the latest frame of every output's canvas. Main thread.
   void present();
-
-private:
-  // Find/create the per-display composite window for a layer; null on failure.
-  PhCompositeWindow *ensureWindow(const PhVideoSinkParams &params,
-                                  uint32_t key);
-  // Destroy composite windows no output references anymore.
-  void pruneWindows();
 };

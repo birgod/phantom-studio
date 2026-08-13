@@ -107,6 +107,40 @@ void PhWindow::moveToDisplay(uint32_t displayId) {
   SDL_SetWindowPosition(_impl->window, pos, pos);
 }
 
+bool PhWindow::placeOnDisplay(uint32_t displayId, bool fullscreen) {
+  if (!_impl->window)
+    return false;
+
+  if (displayId != 0) {
+    // Explicit coordinates rather than SDL_WINDOWPOS_CENTERED_DISPLAY: that
+    // magic value is resolved by the backend later, which is the deferral this
+    // is trying to avoid.
+    SDL_Rect bounds{};
+    if (SDL_GetDisplayBounds(displayId, &bounds) && bounds.w > 0) {
+      const int x = bounds.x + (bounds.w - _impl->width) / 2;
+      const int y = bounds.y + (bounds.h - _impl->height) / 2;
+      SDL_SetWindowPosition(_impl->window, x, y);
+      SDL_SyncWindow(_impl->window); // wait for the move to actually apply
+    }
+  }
+
+  if (!fullscreen)
+    return true;
+
+  // A fullscreen mode carries the display it belongs to, so this states the
+  // screen rather than inferring it from where the window ended up. The
+  // desktop mode keeps the current resolution, i.e. it behaves like the
+  // borderless fullscreen this had before -- only on the right screen.
+  if (displayId != 0)
+    if (const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(displayId))
+      SDL_SetWindowFullscreenMode(_impl->window, mode);
+
+  if (!SDL_SetWindowFullscreen(_impl->window, true))
+    return false;
+  SDL_SyncWindow(_impl->window);
+  return true;
+}
+
 void *PhWindow::nativeWindow() const { return _impl->window; }
 
 PH_REGISTRATION {

@@ -5,7 +5,7 @@
 #include "PhOutputServer.hpp"
 #include "PhScene2d.hpp"
 #include "PhSceneServer.hpp"
-#include "PhVideoSink.hpp"
+#include "PhOutputTarget.hpp"
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -39,20 +39,23 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   const std::string sceneId = scene->getId();
   scenes->loadScene(sceneId);
 
-  PhVideoSinkParams left;
-  left.title = "Phantom Composite Output";
-  left.width = 1280;
-  left.height = 720;
+  PhOutputTargetParams params;
+  params.title = "Phantom Composite Output";
+  params.width = 1280;
+  params.height = 720;
+
+  PhOutputLayout left;
   left.dstX = 0.0f;
   left.dstW = 0.5f; // left half
-  const uint64_t leftId = outputs->addOutput(sceneId, canvasId, "window", left);
+  const uint64_t leftId =
+      outputs->addOutput(sceneId, canvasId, "window", params, left);
   ASSERT_NE(leftId, 0u);
 
-  PhVideoSinkParams right = left;
+  PhOutputLayout right;
   right.dstX = 0.5f;
   right.dstW = 0.5f; // right half, same display -> same window
   const uint64_t rightId =
-      outputs->addOutput(sceneId, canvasId, "window", right);
+      outputs->addOutput(sceneId, canvasId, "window", params, right);
   ASSERT_NE(rightId, 0u);
 
   for (int frame = 0; frame < 180; ++frame) {

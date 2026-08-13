@@ -2,6 +2,8 @@
 #include <PhDisplay.hpp>
 #include <PhEngine.hpp>
 #include <PhOutputServer.hpp>
+#include <PhOutputSettings.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
@@ -85,7 +87,48 @@ void PhOutputModel::beginEdit() { _editing = true; }
 
 void PhOutputModel::endEdit() {
   _editing = false;
-  refresh(); // resync rows to the values committed during the gesture
+  commit(); // save the values the gesture pushed live
+  refresh(); // resync rows to them
+}
+
+// The screen's own name, stored beside its id so the binding still means the
+// same screen after a restart renumbers the display list.
+static std::string displayNameOf(quint32 displayId) {
+  if (displayId == 0)
+    return {};
+  for (const auto &d : PhDisplay::list())
+    if (d.id == displayId)
+      return d.name;
+  return {};
+}
+
+// The project's outputs; null before the settings server is up.
+static PhOutputSettings *outputSettings() {
+  return PhSettingsServer::section<PhOutputSettings>();
+}
+
+static PhOutputConfig *findConfig(const QString &name) {
+  auto *settings = outputSettings();
+  if (!settings)
+    return nullptr;
+  const std::string key = name.toStdString();
+  for (auto &c : settings->outputs)
+    if (c.name == key)
+      return &c;
+  return nullptr;
+}
+
+void PhOutputModel::commit() {
+  // The settings are the definition; the server reconciles the live outputs
+  // against them.
+  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    outputs->syncFromSettings();
+  // Writing the file on every tick of a slider drag would rewrite it a hundred
+  // times a second, so a gesture pushes live and saves once at the end.
+  if (_editing)
+    return;
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->saveScope(PhSettingsScope::Project);
 }
 
 void PhOutputModel::refresh() {
@@ -93,18 +136,17 @@ void PhOutputModel::refresh() {
   // the delegate being dragged and interrupt the edit.
   if (_editing)
     return;
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  if (!outputs)
+  auto *settings = outputSettings();
+  if (!settings)
     return;
+  auto *server = PhEngine::getInstance().getSubsystem<PhOutputServer>();
 
-  const std::vector<PhOutputInfo> live = outputs->getOutputs();
-
-  // Drop descriptors of outputs that no longer exist (e.g. window closed).
-  std::erase_if(_active, [&](const auto &pair) {
-    return std::none_of(live.begin(), live.end(), [&](const PhOutputInfo &i) {
-      return i.id == pair.first;
-    });
-  });
+  // Which configs currently have a live output, so a row can say whether it is
+  // running or waiting for its scene.
+  std::vector<std::string> boundCanvases;
+  if (server)
+    for (const auto &info : server->getOutputs())
+      boundCanvases.push_back(info.canvasId);
 
   // canvasId -> "scene / canvas" label for friendlier rows.
   std::unordered_map<std::string, QString> canvasLabels;
@@ -112,39 +154,47 @@ void PhOutputModel::refresh() {
     canvasLabels[c.canvasId.toStdString()] = c.sceneName + " / " + c.canvasName;
 
   QVariantList rows;
-  // Structural signature (ids + labels): only a change here warrants rebuilding
-  // the ListView. Value-only edits update rows silently so the scroll position
-  // and per-row expansion survive (a model reassignment would reset both).
+  // Structural signature (names + labels + liveness): only a change here
+  // warrants rebuilding the ListView. Value-only edits update rows silently so
+  // the scroll position and per-row expansion survive.
   QString signature;
-  for (const auto &info : live) {
-    auto it = canvasLabels.find(info.canvasId);
-    const QString canvas =
-        it != canvasLabels.end() ? it->second : tr("(canvas)");
+  for (const auto &config : settings->outputs) {
+    const bool live = std::find(boundCanvases.begin(), boundCanvases.end(),
+                                config.source.objectId) != boundCanvases.end();
+    auto it = canvasLabels.find(config.source.objectId);
+    const QString canvas = it != canvasLabels.end()
+                               ? it->second
+                               : QString::fromStdString(config.source.scene);
+
     QVariantMap row;
-    row["id"] = static_cast<qulonglong>(info.id);
-    row["label"] = canvas + "  —  " + QString::fromStdString(info.description);
-    signature += QString::number(info.id) + '|' + row["label"].toString() + ';';
-    // Current crop from the live descriptor (whole canvas when not tracked).
-    auto desc = std::find_if(_active.begin(), _active.end(),
-                             [&](const auto &p) { return p.first == info.id; });
-    const PhCanvasOutputState s =
-        desc != _active.end() ? desc->second : PhCanvasOutputState{};
-    row["cropX"] = s.cropX;
-    row["cropY"] = s.cropY;
-    row["cropW"] = s.cropW;
-    row["cropH"] = s.cropH;
-    row["dstX"] = s.dstX;
-    row["dstY"] = s.dstY;
-    row["dstW"] = s.dstW;
-    row["dstH"] = s.dstH;
-    row["blendL"] = s.blendL;
-    row["blendR"] = s.blendR;
-    row["blendT"] = s.blendT;
-    row["blendB"] = s.blendB;
-    row["blendGammaL"] = s.blendGammaL;
-    row["blendGammaR"] = s.blendGammaR;
-    row["blendGammaT"] = s.blendGammaT;
-    row["blendGammaB"] = s.blendGammaB;
+    const QString name = QString::fromStdString(config.name);
+    row["id"] = name; // the key every edit uses
+    row["name"] = name;
+    row["label"] = canvas;
+    row["live"] = live;
+    row["enabled"] = config.enabled;
+    row["status"] = !config.enabled ? tr("Disabled")
+                    : live          ? tr("Running")
+                                    : tr("Waiting for scene");
+    signature += name + '|' + canvas + '|' +
+                 QString::number(static_cast<int>(live)) + '|' +
+                 QString::number(static_cast<int>(config.enabled)) + ';';
+    row["cropX"] = config.layout.cropX;
+    row["cropY"] = config.layout.cropY;
+    row["cropW"] = config.layout.cropW;
+    row["cropH"] = config.layout.cropH;
+    row["dstX"] = config.layout.dstX;
+    row["dstY"] = config.layout.dstY;
+    row["dstW"] = config.layout.dstW;
+    row["dstH"] = config.layout.dstH;
+    row["blendL"] = config.layout.blend.widthL;
+    row["blendR"] = config.layout.blend.widthR;
+    row["blendT"] = config.layout.blend.widthT;
+    row["blendB"] = config.layout.blend.widthB;
+    row["blendGammaL"] = config.layout.blend.gammaL;
+    row["blendGammaR"] = config.layout.blend.gammaR;
+    row["blendGammaT"] = config.layout.blend.gammaT;
+    row["blendGammaB"] = config.layout.blend.gammaB;
     rows.push_back(row);
   }
 
@@ -162,8 +212,8 @@ void PhOutputModel::showAddMenu() {
 
   const std::vector<CanvasEntry> canvases = collectCanvases();
   const std::vector<PhDisplayInfo> displays = PhDisplay::list();
-  const std::vector<PhVideoSinkTypeInfo> sinkTypes =
-      outputs ? outputs->getSinkTypes() : std::vector<PhVideoSinkTypeInfo>{};
+  const std::vector<PhOutputTargetTypeInfo> sinkTypes =
+      outputs ? outputs->getTargetTypes() : std::vector<PhOutputTargetTypeInfo>{};
 
   if (canvases.empty() || sinkTypes.empty()) {
     menu.addAction(tr("No canvas available"))->setEnabled(false);
@@ -173,8 +223,11 @@ void PhOutputModel::showAddMenu() {
 
   for (const auto &c : canvases) {
     QMenu *canvasMenu = menu.addMenu(c.sceneName + " / " + c.canvasName);
-    const QString sceneId = c.sceneId;
+    // The config names the scene by asset path: it has to survive the scene
+    // being closed, and a runtime scene id does not.
+    const QString scenePath = assetPathForSceneId(c.sceneId.toStdString());
     const QString canvasId = c.canvasId;
+    const QString canvasName = c.canvasName;
 
     for (const auto &type : sinkTypes) {
       const QString sinkType = QString::fromStdString(type.type);
@@ -195,9 +248,10 @@ void PhOutputModel::showAddMenu() {
             const quint32 displayId = d.id;
             target->addAction(
                 label, this,
-                [this, sceneId, canvasId, sinkType, displayId, fullscreen] {
-                  addOutputFromMenu(sceneId, canvasId, sinkType, displayId,
-                                    fullscreen);
+                [this, scenePath, canvasId, canvasName, sinkType, displayId,
+                 fullscreen] {
+                  addOutputFromMenu(scenePath, canvasId, canvasName, sinkType,
+                                    displayId, fullscreen);
                 });
           }
         };
@@ -205,11 +259,12 @@ void PhOutputModel::showAddMenu() {
         if (!displays.empty())
           addDisplays(host->addMenu(tr("Fullscreen")), true);
       } else {
-        host->addAction(QString::fromStdString(type.displayName), this,
-                        [this, sceneId, canvasId, sinkType] {
-                          addOutputFromMenu(sceneId, canvasId, sinkType, 0,
-                                            false);
-                        });
+        host->addAction(
+            QString::fromStdString(type.displayName), this,
+            [this, scenePath, canvasId, canvasName, sinkType] {
+              addOutputFromMenu(scenePath, canvasId, canvasName, sinkType, 0,
+                                false);
+            });
       }
     }
   }
@@ -217,143 +272,104 @@ void PhOutputModel::showAddMenu() {
   menu.exec(QCursor::pos());
 }
 
-void PhOutputModel::addOutputFromMenu(const QString &sceneId,
+void PhOutputModel::addOutputFromMenu(const QString &sceneAssetPath,
                                       const QString &canvasId,
-                                      const QString &sinkType,
+                                      const QString &canvasName,
+                                      const QString &targetType,
                                       quint32 displayId, bool fullscreen) {
-  PhCanvasOutputState state;
-  state.scene = assetPathForSceneId(sceneId.toStdString()).toStdString();
-  state.canvasId = canvasId.toStdString();
-  state.sink = sinkType.toStdString();
-  state.display = displayId;
-  state.fullscreen = fullscreen;
-  if (state.scene.empty())
+  auto *settings = outputSettings();
+  if (!settings || sceneAssetPath.isEmpty())
     return;
-  createOutput(state);
+
+  // Unique, human-readable, and the key both settings files use.
+  QString base = canvasName.isEmpty() ? tr("Output") : canvasName;
+  QString name = base;
+  for (int n = 2; findConfig(name); ++n)
+    name = base + ' ' + QString::number(n);
+
+  PhOutputConfig config;
+  config.name = name.toStdString();
+  config.targetType = targetType.toStdString();
+  config.source.scene = sceneAssetPath.toStdString();
+  config.source.objectId = canvasId.toStdString();
+  settings->outputs.push_back(std::move(config));
+
+  // Where it lands is this machine's business, so it goes in the other file.
+  if (auto *bindings = PhSettingsServer::section<PhOutputBindings>()) {
+    PhOutputBinding binding;
+    binding.output = name.toStdString();
+    binding.display = displayId;
+    binding.displayName = displayNameOf(displayId);
+    binding.fullscreen = fullscreen;
+    bindings->bindings.push_back(binding);
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+      server->saveScope(PhSettingsScope::User);
+  }
+
+  commit();
   refresh();
 }
 
-uint64_t PhOutputModel::createOutput(const PhCanvasOutputState &state) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  if (!scenes || !outputs)
-    return 0;
-  const std::string sceneId = scenes->getSceneId(state.scene);
-  if (sceneId.empty())
-    return 0;
-
-  PhVideoSinkParams params;
-  params.title = "Phantom Canvas Output";
-  params.display = state.display;
-  params.fullscreen = state.fullscreen;
-  params.width = state.width;
-  params.height = state.height;
-  params.cropX = state.cropX;
-  params.cropY = state.cropY;
-  params.cropW = state.cropW;
-  params.cropH = state.cropH;
-  params.dstX = state.dstX;
-  params.dstY = state.dstY;
-  params.dstW = state.dstW;
-  params.dstH = state.dstH;
-  params.blend.widthL = state.blendL;
-  params.blend.widthR = state.blendR;
-  params.blend.widthT = state.blendT;
-  params.blend.widthB = state.blendB;
-  params.blend.gammaL = state.blendGammaL;
-  params.blend.gammaR = state.blendGammaR;
-  params.blend.gammaT = state.blendGammaT;
-  params.blend.gammaB = state.blendGammaB;
-  const uint64_t id =
-      outputs->addOutput(sceneId, state.canvasId, state.sink, params);
-  if (id != 0)
-    _active.emplace_back(id, state);
-  return id;
-}
-
-void PhOutputModel::removeOutput(quint64 id) {
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->removeOutput(id);
+void PhOutputModel::removeOutput(const QString &name) {
+  auto *settings = outputSettings();
+  if (!settings)
+    return;
+  const std::string key = name.toStdString();
+  std::erase_if(settings->outputs,
+                [&](const PhOutputConfig &c) { return c.name == key; });
+  if (auto *bindings = PhSettingsServer::section<PhOutputBindings>()) {
+    std::erase_if(bindings->bindings,
+                  [&](const PhOutputBinding &b) { return b.output == key; });
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+      server->saveScope(PhSettingsScope::User);
+  }
+  commit();
   refresh();
 }
 
-void PhOutputModel::setCrop(quint64 id, double x, double y, double w,
+void PhOutputModel::setCrop(const QString &name, double x, double y, double w,
                             double h) {
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->setOutputCrop(id, static_cast<float>(x), static_cast<float>(y),
-                           static_cast<float>(w), static_cast<float>(h));
-  // Mirror into the descriptor so the crop is saved with the project.
-  for (auto &[outId, state] : _active)
-    if (outId == id) {
-      state.cropX = static_cast<float>(x);
-      state.cropY = static_cast<float>(y);
-      state.cropW = static_cast<float>(w);
-      state.cropH = static_cast<float>(h);
-      break;
-    }
+  if (auto *config = findConfig(name)) {
+    config->layout.cropX = static_cast<float>(x);
+    config->layout.cropY = static_cast<float>(y);
+    config->layout.cropW = static_cast<float>(w);
+    config->layout.cropH = static_cast<float>(h);
+    commit();
+  }
 }
 
-void PhOutputModel::setDstRect(quint64 id, double x, double y, double w,
-                               double h) {
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->setOutputDstRect(id, static_cast<float>(x), static_cast<float>(y),
-                              static_cast<float>(w), static_cast<float>(h));
-  for (auto &[outId, state] : _active)
-    if (outId == id) {
-      state.dstX = static_cast<float>(x);
-      state.dstY = static_cast<float>(y);
-      state.dstW = static_cast<float>(w);
-      state.dstH = static_cast<float>(h);
-      break;
-    }
+void PhOutputModel::setDstRect(const QString &name, double x, double y,
+                               double w, double h) {
+  if (auto *config = findConfig(name)) {
+    config->layout.dstX = static_cast<float>(x);
+    config->layout.dstY = static_cast<float>(y);
+    config->layout.dstW = static_cast<float>(w);
+    config->layout.dstH = static_cast<float>(h);
+    commit();
+  }
 }
 
-void PhOutputModel::setBlend(quint64 id, double l, double r, double t, double b,
-                             double gl, double gr, double gt, double gb) {
-  PhEdgeBlend blend;
-  blend.widthL = static_cast<float>(l);
-  blend.widthR = static_cast<float>(r);
-  blend.widthT = static_cast<float>(t);
-  blend.widthB = static_cast<float>(b);
-  blend.gammaL = static_cast<float>(gl);
-  blend.gammaR = static_cast<float>(gr);
-  blend.gammaT = static_cast<float>(gt);
-  blend.gammaB = static_cast<float>(gb);
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->setOutputBlend(id, blend);
-  // Mirror into the descriptor so the blend is saved with the project.
-  for (auto &[outId, state] : _active)
-    if (outId == id) {
-      state.blendL = blend.widthL;
-      state.blendR = blend.widthR;
-      state.blendT = blend.widthT;
-      state.blendB = blend.widthB;
-      state.blendGammaL = blend.gammaL;
-      state.blendGammaR = blend.gammaR;
-      state.blendGammaT = blend.gammaT;
-      state.blendGammaB = blend.gammaB;
-      break;
-    }
+void PhOutputModel::setBlend(const QString &name, double l, double r, double t,
+                             double b, double gl, double gr, double gt,
+                             double gb) {
+  if (auto *config = findConfig(name)) {
+    PhEdgeBlend &blend = config->layout.blend;
+    blend.widthL = static_cast<float>(l);
+    blend.widthR = static_cast<float>(r);
+    blend.widthT = static_cast<float>(t);
+    blend.widthB = static_cast<float>(b);
+    blend.gammaL = static_cast<float>(gl);
+    blend.gammaR = static_cast<float>(gr);
+    blend.gammaT = static_cast<float>(gt);
+    blend.gammaB = static_cast<float>(gb);
+    commit();
+  }
 }
 
-void PhOutputModel::clearAll() {
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->clear();
-  _active.clear();
-  refresh();
-}
-
-std::vector<PhCanvasOutputState> PhOutputModel::states() const {
-  std::vector<PhCanvasOutputState> result;
-  result.reserve(_active.size());
-  for (const auto &[id, state] : _active)
-    result.push_back(state);
-  return result;
-}
-
-void PhOutputModel::restoreOutputs(
-    const std::vector<PhCanvasOutputState> &states) {
-  for (const auto &state : states)
-    createOutput(state);
-  refresh();
+void PhOutputModel::setEnabled(const QString &name, bool enabled) {
+  if (auto *config = findConfig(name)) {
+    config->enabled = enabled;
+    commit();
+    refresh();
+  }
 }

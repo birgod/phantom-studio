@@ -1,0 +1,272 @@
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhGpuCommandBuffer.hpp>
+#include <PhGpuDevice.hpp>
+#include <PhGpuServer.hpp>
+#include <PhGpuTexture.hpp>
+#include <PhImage.hpp>
+#include <PhLayerCompositor.hpp>
+#include <cmath>
+#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
+
+// The compositor is what every output shares: crop, aspect-fit placement and
+// edge blending happen here once, for a window swapchain or for the offscreen
+// image an NDI / DeckLink target reads back. None of that is observable except
+// in pixels, and the edge-blend ramp in particular is a claim about a shader
+// identity (paired ramps summing to one), so these render for real and read the
+// result back.
+namespace {
+
+class PhLayerCompositorRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  PhGpuDevice *_device = nullptr;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    ASSERT_NE(gs, nullptr);
+    _device = gs->getDevice();
+    ASSERT_NE(_device, nullptr);
+  }
+
+  // A sampleable RGBA8 texture holding `image`.
+  std::unique_ptr<PhGpuTexture> makeSource(const PhImage &image) {
+    auto texture = _device->newTexture();
+    texture->setFormat(PhGpuTextureFormat::RGBA8);
+    texture->setSize(image.width(), image.height());
+    texture->setUsage(PhGpuTextureUsage::Sampler);
+    if (!texture->create())
+      return nullptr;
+    auto cb = _device->acquireCommandBuffer();
+    if (!cb || !texture->uploadFromImage(*cb, image))
+      return nullptr;
+    cb->submit();
+    return texture;
+  }
+
+  std::unique_ptr<PhGpuTexture> makeTarget(int width, int height) {
+    auto texture = _device->newTexture();
+    texture->setFormat(PhGpuTextureFormat::RGBA8);
+    texture->setSize(static_cast<uint32_t>(width),
+                     static_cast<uint32_t>(height));
+    texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                      PhGpuTextureUsage::Sampler);
+    if (!texture->create())
+      return nullptr;
+    return texture;
+  }
+
+  // Composite `layers` into a fresh target and read the pixels back (RGBA8,
+  // tightly packed, row 0 = top).
+  std::vector<uint8_t> composite(const std::vector<PhCompositeLayer> &layers,
+                                 int width, int height) {
+    auto target = makeTarget(width, height);
+    EXPECT_NE(target, nullptr);
+    if (!target)
+      return {};
+
+    PhLayerCompositor compositor;
+    auto cb = _device->acquireCommandBuffer();
+    EXPECT_TRUE(cb && cb->isValid());
+    if (!cb || !cb->isValid())
+      return {};
+    EXPECT_TRUE(compositor.render(*cb, *target, layers));
+
+    std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4, 0);
+    EXPECT_TRUE(target->download(*cb, pixels.data()));
+    // The compositor's GPU objects must go before the device outlives them.
+    compositor.invalidate();
+    return pixels;
+  }
+};
+
+bool PhLayerCompositorRender::_engineReady = false;
+
+PhImage solidImage(int width, int height, uint8_t r, uint8_t g, uint8_t b) {
+  PhImage image;
+  image.resize(width, height, PhImage::Format::RGBA8);
+  auto *p = image.data();
+  for (int i = 0; i < width * height; ++i) {
+    p[i * 4 + 0] = r;
+    p[i * 4 + 1] = g;
+    p[i * 4 + 2] = b;
+    p[i * 4 + 3] = 255;
+  }
+  return image;
+}
+
+// Left half red, right half green -- so a horizontal crop is visible in one
+// channel comparison rather than a gradient guess.
+PhImage splitImage(int width, int height) {
+  PhImage image;
+  image.resize(width, height, PhImage::Format::RGBA8);
+  auto *p = image.data();
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const size_t i = (static_cast<size_t>(y) * width + x) * 4;
+      const bool left = x < width / 2;
+      p[i + 0] = left ? 255 : 0;
+      p[i + 1] = left ? 0 : 255;
+      p[i + 2] = 0;
+      p[i + 3] = 255;
+    }
+  }
+  return image;
+}
+
+uint8_t channelAt(const std::vector<uint8_t> &pixels, int width, int x, int y,
+                  int channel) {
+  return pixels[(static_cast<size_t>(y) * width + x) * 4 + channel];
+}
+
+} // namespace
+
+// A layer with no crop, no blend and a matching aspect covers the target
+// exactly: whatever the source is, that is what comes out.
+TEST_F(PhLayerCompositorRender, FullFrameLayerFillsTarget) {
+  auto source = makeSource(solidImage(64, 64, 40, 160, 220));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+  auto pixels = composite({layer}, 64, 64);
+  ASSERT_EQ(pixels.size(), 64u * 64u * 4u);
+
+  for (int y : {0, 31, 63}) {
+    for (int x : {0, 31, 63}) {
+      EXPECT_NEAR(channelAt(pixels, 64, x, y, 0), 40, 2) << "x=" << x << " y=" << y;
+      EXPECT_NEAR(channelAt(pixels, 64, x, y, 1), 160, 2) << "x=" << x << " y=" << y;
+      EXPECT_NEAR(channelAt(pixels, 64, x, y, 2), 220, 2) << "x=" << x << " y=" << y;
+    }
+  }
+}
+
+// dst places the layer in a sub-rect of the target; everything outside it keeps
+// the clear. This is the video-wall / multiviewer cell.
+TEST_F(PhLayerCompositorRender, DstRectPlacesLayerAndLeavesRestCleared) {
+  // 32x64 source in a half-width cell of a 64x64 target: aspects match, so the
+  // cell is filled exactly and any letterbox would be a failure, not rounding.
+  auto source = makeSource(solidImage(32, 64, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+  layer.dstX = 0.0f;
+  layer.dstW = 0.5f;
+  auto pixels = composite({layer}, 64, 64);
+  ASSERT_EQ(pixels.size(), 64u * 64u * 4u);
+
+  for (int y : {0, 32, 63}) {
+    EXPECT_NEAR(channelAt(pixels, 64, 2, y, 1), 255, 2) << "left, y=" << y;
+    EXPECT_NEAR(channelAt(pixels, 64, 29, y, 1), 255, 2) << "left, y=" << y;
+    EXPECT_EQ(channelAt(pixels, 64, 34, y, 1), 0) << "right, y=" << y;
+    EXPECT_EQ(channelAt(pixels, 64, 63, y, 1), 0) << "right, y=" << y;
+  }
+}
+
+// src crops the source before placement: one big canvas, each output showing
+// its own tile.
+TEST_F(PhLayerCompositorRender, SrcRectCropsSource) {
+  auto source = makeSource(splitImage(64, 64));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+  layer.srcX = 0.5f; // right half only -> green
+  layer.srcW = 0.5f;
+  // 32x64 crop into a 32x64 target: matching aspect, so the crop fills it.
+  auto pixels = composite({layer}, 32, 64);
+  ASSERT_EQ(pixels.size(), 32u * 64u * 4u);
+
+  for (int y : {0, 32, 63}) {
+    for (int x : {2, 16, 29}) {
+      EXPECT_LT(channelAt(pixels, 32, x, y, 0), 8) << "red leaked at x=" << x;
+      EXPECT_GT(channelAt(pixels, 32, x, y, 1), 240) << "not green at x=" << x;
+    }
+  }
+}
+
+// The edge ramp is a symmetric S-gain, not a bare pow: zero slope at both ends
+// (no Mach band) and 0.5 at the midpoint. A bare pow(t, 2.2) would read ~0.22
+// at the midpoint instead.
+TEST_F(PhLayerCompositorRender, EdgeBlendRampIsSymmetricSGain) {
+  auto source = makeSource(solidImage(64, 64, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+  layer.blend.widthL = 1.0f; // ramp across the whole image
+  layer.blend.gammaL = 2.2f;
+  auto pixels = composite({layer}, 64, 64);
+  ASSERT_EQ(pixels.size(), 64u * 64u * 4u);
+
+  // Midpoint is half brightness for any gamma.
+  EXPECT_NEAR(channelAt(pixels, 64, 32, 32, 1), 128, 6);
+  // Quarter point: 0.5 * (2*0.25)^2.2 = 0.109 -> ~28.
+  EXPECT_NEAR(channelAt(pixels, 64, 16, 32, 1), 28, 8);
+  // Ends are dark and full, and the ramp is monotonic between them.
+  EXPECT_LT(channelAt(pixels, 64, 0, 32, 1), 12);
+  EXPECT_GT(channelAt(pixels, 64, 63, 32, 1), 243);
+  EXPECT_LT(channelAt(pixels, 64, 16, 32, 1), channelAt(pixels, 64, 32, 32, 1));
+  EXPECT_LT(channelAt(pixels, 64, 32, 32, 1), channelAt(pixels, 64, 48, 32, 1));
+}
+
+// The property the whole soft-edge scheme rests on: two projectors overlapping,
+// one ramping in from the left and the other from the right, sum to a uniform
+// image. It needs both halves to hold -- the shader identity f(t)+f(1-t)==1 and
+// additive compositing -- so this fails if either regresses.
+TEST_F(PhLayerCompositorRender, PairedEdgeRampsSumToUniform) {
+  auto source = makeSource(solidImage(64, 64, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer left;
+  left.texture = source.get();
+  left.blend.widthL = 1.0f;
+
+  PhCompositeLayer right;
+  right.texture = source.get();
+  right.blend.widthR = 1.0f;
+
+  auto pixels = composite({left, right}, 64, 64);
+  ASSERT_EQ(pixels.size(), 64u * 64u * 4u);
+
+  for (int x : {0, 8, 16, 32, 48, 56, 63}) {
+    EXPECT_NEAR(channelAt(pixels, 64, x, 32, 1), 255, 3)
+        << "seam at x=" << x << " (paired ramps must sum to full brightness)";
+  }
+}
+
+// Different gammas on the two edges still sum to one -- the identity does not
+// depend on the ramps being the same shape, which is what lets two projectors
+// be calibrated independently.
+TEST_F(PhLayerCompositorRender, PairedRampsSumWithMismatchedGamma) {
+  auto source = makeSource(solidImage(64, 64, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+
+  PhCompositeLayer left;
+  left.texture = source.get();
+  left.blend.widthL = 1.0f;
+  left.blend.gammaL = 1.4f;
+
+  PhCompositeLayer right;
+  right.texture = source.get();
+  right.blend.widthR = 1.0f;
+  right.blend.gammaR = 1.4f;
+
+  auto pixels = composite({left, right}, 64, 64);
+  ASSERT_EQ(pixels.size(), 64u * 64u * 4u);
+
+  for (int x : {8, 32, 56})
+    EXPECT_NEAR(channelAt(pixels, 64, x, 32, 1), 255, 3) << "seam at x=" << x;
+}

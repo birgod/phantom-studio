@@ -45,42 +45,8 @@ struct PhLayoutConfig {
   std::vector<PhLayoutTemplateConfig> templates;
 };
 
-// A persisted canvas video output, keyed by scene asset path + canvas node id
-// (both stable across save/load). Restored after its scene reopens.
-struct PhCanvasOutputState {
-  std::string scene;           // asset path
-  std::string canvasId;        // stable canvas node id
-  std::string sink = "window"; // sink type
-  uint32_t display = 0;        // SDL_DisplayID (0 = default)
-  bool fullscreen = false;
-  int width = 1280;
-  int height = 720;
-  // Normalized source crop of the canvas to present, in 0..1 (video-wall
-  // tiling). Default = whole canvas.
-  float cropX = 0.0f;
-  float cropY = 0.0f;
-  float cropW = 1.0f;
-  float cropH = 1.0f;
-  // Normalized placement within the (display-shared) window, in 0..1.
-  // Default = whole window.
-  float dstX = 0.0f;
-  float dstY = 0.0f;
-  float dstW = 1.0f;
-  float dstH = 1.0f;
-  // Soft-edge blend per edge (L/R/T/B): width (normalized 0..1; 0 = off) and
-  // ramp gamma. Default off.
-  float blendL = 0.0f;
-  float blendR = 0.0f;
-  float blendT = 0.0f;
-  float blendB = 0.0f;
-  float blendGammaL = 2.2f;
-  float blendGammaR = 2.2f;
-  float blendGammaT = 2.2f;
-  float blendGammaB = 2.2f;
-};
-
-// Where the editor was left, restored on reopen: which scenes were open, how
-// the docks were arranged, which outputs were running.
+// Where the editor was left, restored on reopen: which scenes were open and
+// how the docks were arranged.
 //
 // Not settings. Nobody chooses these, they are simply what was happening, so
 // they belong to this user on this machine for this project -- never committed,
@@ -90,5 +56,4 @@ struct PhEditorSession {
   PhScenesConfig scenes;
   PhAssetsConfig assets;
   PhLayoutConfig layout;
-  std::vector<PhCanvasOutputState> outputs;
 };

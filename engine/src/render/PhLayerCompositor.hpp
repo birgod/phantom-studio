@@ -1,0 +1,55 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhEdgeBlend.hpp"
+#include <memory>
+#include <vector>
+
+class PhGpuCommandBuffer;
+class PhGpuTexture;
+
+// One source placed into a composited image. All rects are normalized (0..1):
+// `src*` crops the source texture, `dst*` places it within the target.
+struct PhCompositeLayer {
+  PhGpuTexture *texture = nullptr;
+  float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f;
+  float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f;
+  PhEdgeBlend blend; // soft-edge blend, applied per layer
+};
+
+// Composites several cropped, placed, edge-blended layers into one colour
+// target: clear once, then draw each layer aspect-fit into its dst cell.
+//
+// The technique knows nothing about where the image goes -- a window's
+// swapchain, an offscreen texture bound for NDI / DeckLink, or a test's
+// readback target are the same call. That is the whole reason it lives here and
+// not in output/: an output picks a destination, it does not own how layers
+// compose.
+//
+// Additive compositing over the clear, so overlapping edge-blended layers sum
+// like overlapping projector light instead of the top one overwriting the seam.
+class PH_API PhLayerCompositor {
+public:
+  PhLayerCompositor();
+  ~PhLayerCompositor();
+
+  PhLayerCompositor(const PhLayerCompositor &) = delete;
+  PhLayerCompositor &operator=(const PhLayerCompositor &) = delete;
+
+  // Composite `layers` into `target` (ColorTarget usage; a swapchain image
+  // counts). Opens its own render pass, so call it outside one, and does not
+  // submit -- the caller owns the command buffer's fate, which is what lets a
+  // window present in the same submission.
+  bool render(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &target,
+              const std::vector<PhCompositeLayer> &layers,
+              const PhColor &clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+  // Release GPU resources. Must run before the device (or a claimed window)
+  // goes away.
+  void invalidate();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

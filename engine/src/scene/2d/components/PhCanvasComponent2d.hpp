@@ -41,10 +41,6 @@ public:
   PhGpuTexture *getGpuTexture() const;
   PhGpuSampler *getGpuSampler() const;
 
-  // Render the canvas and read its master texture back into `out` (RGBA8,
-  // canvas native size). For video output sinks. Must run on the GPU thread.
-  bool renderToImage(PhImage &out);
-
   // Render the canvas and return its master texture directly (zero-copy output
   // path: no readback). The texture is shared so it stays alive while a
   // main-thread sink presents it. Outputs the canvas size. Returns null on

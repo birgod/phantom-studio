@@ -196,3 +196,16 @@ set_target_properties(PhBlockTextureRenderTest PROPERTIES
 
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhBlockTextureRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhLayerCompositorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerCompositorTest.cpp)
+
+target_link_libraries(PhLayerCompositorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLayerCompositorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the projector render tests.
+ph_gtest_discover_tests(PhLayerCompositorTest PROPERTIES RUN_SERIAL TRUE)

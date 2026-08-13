@@ -36,12 +36,10 @@ struct PH_API PhSceneRenderRequest {
   // views of one scene can differ.
   PhShadingMode shadingMode = PhShadingMode::Full;
   // When set, the frame is the raw master texture of this 2D canvas node
-  // (no editor compositing / pan-zoom), at the canvas's native resolution.
-  // Used by video output sinks; width/height are ignored for sizing.
+  // (no editor compositing / pan-zoom), at the canvas's native resolution,
+  // published as a GPU texture (zero-copy). Used by outputs; width/height are
+  // ignored for sizing.
   std::string canvasId;
-  // For a canvas request, publish the canvas GPU texture directly (zero-copy)
-  // instead of reading it back to a CPU frame. Consumed by GPU-capable sinks.
-  bool gpuFrame = false;
 };
 
 struct PH_API PhSceneRenderFrame {

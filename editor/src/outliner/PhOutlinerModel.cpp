@@ -24,6 +24,8 @@
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhOutputServer.hpp>
+#include <PhOutputSettings.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
@@ -2014,17 +2016,64 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
                                 QString(" (%1×%2)").arg(d.width).arg(d.height) +
                                 (d.primary ? tr(" — primary") : QString());
           const uint32_t displayId = d.id;
+          // The screen's own name travels with its id: the id is only valid
+          // for this run, so a restart could otherwise restore the output onto
+          // a different monitor.
+          const std::string displayName = d.name;
+          const QString canvasName = item->displayName;
+          const std::string scenePath = item->sceneName.toStdString();
           target->addAction(
-              label, this, [sceneId, canvasId, displayId, fullscreen] {
+              label, this,
+              [scenePath, canvasId, canvasName, displayId, displayName,
+               fullscreen] {
+                // Define the output rather than just opening a window: it is
+                // part of the project from here on, and comes back with it.
+                auto *settings = PhSettingsServer::section<PhOutputSettings>();
+                auto *bindings = PhSettingsServer::section<PhOutputBindings>();
+                auto *server =
+                    PhEngine::getInstance().getSubsystem<PhSettingsServer>();
                 auto *outputs =
                     PhEngine::getInstance().getSubsystem<PhOutputServer>();
-                if (!outputs)
+                if (!settings || !outputs)
                   return;
-                PhVideoSinkParams params;
-                params.title = "Phantom Canvas Output";
-                params.display = displayId;
-                params.fullscreen = fullscreen;
-                outputs->addOutput(sceneId, canvasId, "window", params);
+
+                QString name =
+                    canvasName.isEmpty() ? QStringLiteral("Output") : canvasName;
+                const QString base = name;
+                for (int n = 2;; ++n) {
+                  const std::string key = name.toStdString();
+                  const bool taken =
+                      std::any_of(settings->outputs.begin(),
+                                  settings->outputs.end(),
+                                  [&](const PhOutputConfig &c) {
+                                    return c.name == key;
+                                  });
+                  if (!taken)
+                    break;
+                  name = base + ' ' + QString::number(n);
+                }
+
+                PhOutputConfig config;
+                config.name = name.toStdString();
+                config.targetType = "window";
+                config.source.scene = scenePath;
+                config.source.objectId = canvasId;
+                settings->outputs.push_back(std::move(config));
+
+                if (bindings) {
+                  PhOutputBinding binding;
+                  binding.output = name.toStdString();
+                  binding.display = displayId;
+                  binding.displayName = displayName;
+                  binding.fullscreen = fullscreen;
+                  bindings->bindings.push_back(std::move(binding));
+                }
+
+                outputs->syncFromSettings();
+                if (server) {
+                  server->saveScope(PhSettingsScope::Project);
+                  server->saveScope(PhSettingsScope::User);
+                }
               });
         }
       };

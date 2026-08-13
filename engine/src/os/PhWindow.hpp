@@ -35,6 +35,18 @@ public:
   // Center the window on the given display (SDL_DisplayID; 0 = primary).
   void moveToDisplay(uint32_t displayId);
 
+  // Put the window on `displayId` (0 = leave it where it is) and, when
+  // `fullscreen`, make it fullscreen *there*.
+  //
+  // The two cannot be separate steps. A window goes fullscreen on the display
+  // it currently occupies, and a position request is asynchronous, so "move,
+  // then fullscreen" races: at startup the move has not landed yet and the
+  // window fills whatever screen the compositor first placed it on -- the
+  // primary one. Naming the target display's mode says which screen to use
+  // outright, which also works where a client cannot position itself at all
+  // (Wayland).
+  bool placeOnDisplay(uint32_t displayId, bool fullscreen);
+
   int width() const;
   int height() const;
   const std::string &title() const;

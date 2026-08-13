@@ -2020,7 +2020,6 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
     return;
   }
 
-  _outputModel->clearAll(); // close the previous project's output windows
   clearAllScenes();
 
   _phantomTomlPath = phantomTomlPath;
@@ -2253,8 +2252,6 @@ void PhMainWindow::persistOpenScenes() {
   for (const QString &path : _assetTreeModel->expandedPaths())
     _session.assets.expanded.push_back(path.toStdString());
 
-  _session.outputs = _outputModel->states();
-
   // Refresh editor views (camera / pan-zoom) for currently-open scenes,
   // preserving saved views of scenes that aren't open right now so reopening
   // restores them.
@@ -2427,9 +2424,6 @@ void PhMainWindow::restoreOpenScenes() {
       }
   }
   _outlinerModel->setExpandedKeys(expandedKeys);
-
-  // Recreate saved canvas outputs now that their scenes are registered.
-  _outputModel->restoreOutputs(_session.outputs);
 
   _suspendScenePersist = false;
 }
