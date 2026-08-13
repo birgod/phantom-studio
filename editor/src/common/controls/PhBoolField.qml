@@ -43,4 +43,13 @@ Switch {
         rightPadding: control.indicator.width
                     + (control.text.length > 0 ? theme.metric.spacing : 0)
     }
+
+    // Switch inherits AbstractButton's full-control hit area. Some callers
+    // stretch this control across a property row to keep the indicator aligned
+    // right, so absorb presses in that extra area and toggle only from the
+    // visible switch button.
+    MouseArea {
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: Math.max(0, control.indicator.x)
+    }
 }
