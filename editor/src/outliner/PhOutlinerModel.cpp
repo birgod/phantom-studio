@@ -58,6 +58,7 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -1916,12 +1917,39 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     const QVariantList presets = presetCatalog(index);
     if (!presets.isEmpty()) {
       add->addSeparator();
-      for (const QVariant &v : presets) {
-        const QVariantMap m = v.toMap();
-        const QString id = m.value("id").toString();
-        add->addAction(m.value("name").toString(), this, [this, id, index] {
-          emit requestCreatePreset(id, index);
-        });
+      auto appendPreset = [this, index](QMenu *target,
+                                        const QVariantMap &preset) {
+        const QString id = preset.value("id").toString();
+        target->addAction(
+            preset.value("name").toString(), this,
+            [this, id, index] { emit requestCreatePreset(id, index); });
+      };
+
+      if (isGraphSceneItem(index)) {
+        std::map<QString, QList<QVariantMap>> byCategory;
+        for (const QVariant &value : presets) {
+          const QVariantMap preset = value.toMap();
+          const QString category =
+              preset.value("category", tr("Other")).toString();
+          byCategory[category.isEmpty() ? tr("Other") : category].append(
+              preset);
+        }
+
+        auto appendCategory = [&](const QString &category,
+                                  const QList<QVariantMap> &entries) {
+          QMenu *categoryMenu = add->addMenu(category);
+          for (const QVariantMap &preset : entries)
+            appendPreset(categoryMenu, preset);
+        };
+        for (const auto &[category, entries] : byCategory)
+          if (category != tr("Other"))
+            appendCategory(category, entries);
+        if (auto other = byCategory.find(tr("Other"));
+            other != byCategory.end())
+          appendCategory(other->first, other->second);
+      } else {
+        for (const QVariant &value : presets)
+          appendPreset(add, value.toMap());
       }
     }
   }
