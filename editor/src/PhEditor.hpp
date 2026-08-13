@@ -112,10 +112,12 @@ public:
   Q_INVOKABLE QStringList openFiles(const QString &title,
                                     const QString &filter = QString());
 
-  // Native color picker (with alpha). Returns the chosen color, or undefined
-  // (invalid QVariant) on cancel.
-  Q_INVOKABLE QVariant pickColor(const QColor &initial,
-                                 const QString &title = QString());
+  // Non-modal native color picker (with alpha). `callback(r, g, b, a)` runs
+  // only when a color is accepted. `anchor` identifies the QQuickWidget that
+  // should remain directly clickable while the picker is open.
+  Q_INVOKABLE void showColorDialog(const QColor &initial,
+                                   const QJSValue &callback, QQuickItem *anchor,
+                                   const QString &title = QString());
 
   // Native path picker. `mode` is "open" | "save" | "directory". Starts at
   // `initial` (virtual prefixes like assets:// are resolved; falls back to the

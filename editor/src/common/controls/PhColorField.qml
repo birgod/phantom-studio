@@ -103,17 +103,22 @@ RowLayout {
     }
     // Swatch button: white backing makes alpha visible; click opens the picker.
     Rectangle {
+        id: swatchButton
         Layout.preferredWidth: 32; Layout.preferredHeight: 24
         radius: theme.metric.radiusSmall; color: "#ffffff"
-        border.color: swatchArea.containsMouse ? theme.color.focusRing
-                                               : theme.color.field.border
+        activeFocusOnTab: true
+        property bool clearFocusOnOutsidePress: true
+        border.color: activeFocus || swatchArea.containsMouse
+                      ? theme.color.focusRing : theme.color.field.border
         Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 2; color: root.value }
         MouseArea {
             id: swatchArea
             anchors.fill: parent; hoverEnabled: true
+            onPressed: swatchButton.forceActiveFocus()
             onClicked: {
-                var c = editor.pickColor(root.value)
-                if (c !== undefined) root.commit(c.r, c.g, c.b, c.a)
+                editor.showColorDialog(root.value, function(r, g, b, a) {
+                    root.commit(r, g, b, a)
+                }, swatchButton)
             }
         }
     }

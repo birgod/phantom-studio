@@ -122,6 +122,34 @@ private:
   QPointer<QQuickWidget> _quickHost;
 };
 
+// QColorDialog::getColor() runs a modal nested event loop, so the first click
+// on a field behind it only dismisses the dialog. Keep the picker non-modal and
+// dismiss it from the application filter without consuming that press; the
+// original event then continues to the clicked QML field.
+class PhColorDialog : public QColorDialog {
+public:
+  PhColorDialog(const QColor &initial, QWidget *parent)
+      : QColorDialog(initial, parent) {
+    setWindowModality(Qt::NonModal);
+    setAttribute(Qt::WA_DeleteOnClose);
+    setOption(QColorDialog::ShowAlphaChannel);
+    qApp->installEventFilter(this);
+  }
+
+  ~PhColorDialog() override { qApp->removeEventFilter(this); }
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (isVisible() && event->type() == QEvent::MouseButtonPress) {
+      const auto *mouse = static_cast<QMouseEvent *>(event);
+      const QRect dialogRect(mapToGlobal(QPoint()), size());
+      if (!dialogRect.contains(mouse->globalPosition().toPoint()))
+        reject();
+    }
+    return QColorDialog::eventFilter(watched, event);
+  }
+};
+
 } // namespace
 
 PhEditor &PhEditor::getInstance() {
@@ -436,11 +464,30 @@ QString PhEditor::pickPath(const QString &mode, const QString &title,
   return QFileDialog::getOpenFileName(hostWidget(), title, start, filter);
 }
 
-QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {
-  const QColor color = QColorDialog::getColor(
-      initial, hostWidget(), title.isEmpty() ? tr("Select Color") : title,
-      QColorDialog::ShowAlphaChannel);
-  return color.isValid() ? QVariant(color) : QVariant();
+void PhEditor::showColorDialog(const QColor &initial, const QJSValue &callback,
+                               QQuickItem *anchor, const QString &title) {
+  QQuickWidget *view = quickHostOf(anchor);
+  const QPointer<QQuickItem> focusAnchor = anchor;
+  auto *dialog =
+      new PhColorDialog(initial, view ? view->window() : popupParent());
+  dialog->setWindowTitle(title.isEmpty() ? tr("Select Color") : title);
+  QObject::connect(dialog, &QColorDialog::colorSelected, dialog,
+                   [callback](const QColor &color) mutable {
+                     if (!callback.isCallable())
+                       return;
+                     callback.call(QJSValueList{
+                         QJSValue(color.redF()), QJSValue(color.greenF()),
+                         QJSValue(color.blueF()), QJSValue(color.alphaF())});
+                   });
+  QObject::connect(dialog, &QColorDialog::finished, dialog, [focusAnchor] {
+    if (!focusAnchor)
+      return;
+    QTimer::singleShot(0, focusAnchor, [focusAnchor] {
+      if (focusAnchor)
+        focusAnchor->forceActiveFocus(Qt::OtherFocusReason);
+    });
+  });
+  dialog->show();
 }
 
 QWidget *PhEditor::popupParent() const {
