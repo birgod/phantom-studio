@@ -29,6 +29,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -37,6 +39,90 @@
 #include <QSGRendererInterface>
 #include <QTimer>
 #include <QWidget>
+
+namespace {
+
+// Some platforms do not replay an outside press after dismissing a popup.
+// Forward that press to the widget below this menu so a QML field can be
+// focused with the same click that closes the dropdown.
+class PhChoiceMenu : public QMenu {
+public:
+  PhChoiceMenu(QQuickWidget *quickHost, QWidget *parent)
+      : QMenu(parent), _quickHost(quickHost) {
+    if (QWindow *window =
+            quickHost ? quickHost->window()->windowHandle() : nullptr)
+      window->installEventFilter(this);
+  }
+
+  ~PhChoiceMenu() override {
+    if (QWindow *window =
+            _quickHost ? _quickHost->window()->windowHandle() : nullptr)
+      window->removeEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (isVisible() && event->type() == QEvent::MouseButtonPress) {
+      const auto *mouse = static_cast<QMouseEvent *>(event);
+      const bool outsideMenu =
+          !QRect(mapToGlobal(QPoint()), size())
+               .contains(mouse->globalPosition().toPoint());
+      if (outsideMenu) {
+        replayAfterClose(mouse);
+        return true;
+      }
+    }
+    return QMenu::eventFilter(watched, event);
+  }
+
+  void mousePressEvent(QMouseEvent *event) override {
+    const bool outsideMenu = !rect().contains(event->position().toPoint());
+    const bool insideQuickHost =
+        _quickHost &&
+        QRect(_quickHost->mapToGlobal(QPoint()), _quickHost->size())
+            .contains(event->globalPosition().toPoint());
+    if (!outsideMenu || !insideQuickHost) {
+      QMenu::mousePressEvent(event);
+      return;
+    }
+
+    replayAfterClose(event);
+  }
+
+private:
+  void replayAfterClose(const QMouseEvent *event) {
+    const QPointer<QQuickWidget> quickHost = _quickHost;
+    const QPointF globalPosition = event->globalPosition();
+    const Qt::MouseButton button = event->button();
+    const Qt::MouseButtons buttons = event->buttons();
+    const Qt::KeyboardModifiers modifiers = event->modifiers();
+    const Qt::MouseEventSource source = event->source();
+    const QPointingDevice *device = event->pointingDevice();
+    const ulong timestamp = event->timestamp();
+    setAttribute(Qt::WA_NoMouseReplay);
+    close();
+    QMetaObject::invokeMethod(
+        qApp,
+        [quickHost, globalPosition, button, buttons, modifiers, source, device,
+         timestamp] {
+          if (!quickHost || !quickHost->isVisible() || !quickHost->isEnabled())
+            return;
+          QWindow *window = quickHost->window()->windowHandle();
+          if (!window)
+            return;
+          const QPointF windowPosition = window->mapFromGlobal(globalPosition);
+          auto *replay = new QMouseEvent(
+              QEvent::MouseButtonPress, windowPosition, windowPosition,
+              globalPosition, button, buttons, modifiers, source, device);
+          replay->setTimestamp(timestamp);
+          QCoreApplication::postEvent(window, replay);
+        },
+        Qt::QueuedConnection);
+  }
+  QPointer<QQuickWidget> _quickHost;
+};
+
+} // namespace
 
 PhEditor &PhEditor::getInstance() {
   static PhEditor editor;
@@ -395,7 +481,7 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
   // actually on. Owned by that window, so it is cleaned up on shutdown; deleted
   // on close otherwise.
   QQuickWidget *view = quickHostOf(anchor);
-  auto *menu = new QMenu(view ? view->window() : popupParent());
+  auto *menu = new PhChoiceMenu(view, view ? view->window() : popupParent());
   for (int i = 0; i < options.size(); ++i) {
     QAction *act = menu->addAction(options.at(i));
     act->setData(i);
