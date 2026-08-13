@@ -87,7 +87,7 @@ RowLayout {
                         radius: theme.metric.radiusSmall }
         }
         handle: Rectangle {
-            x: sliderItem.visualPosition * sliderItem.availableWidth - width / 2
+            x: sliderItem.visualPosition * (sliderItem.availableWidth - width)
             y: (sliderItem.availableHeight - height) / 2
             width: 12; height: 12; radius: 6
             color: sliderItem.pressed ? theme.color.slider.handleActive
