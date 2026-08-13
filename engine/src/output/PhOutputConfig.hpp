@@ -40,6 +40,11 @@ struct PhOutputConfig {
   std::string targetName;
   PhOutputSource source;
   PhOutputLayout layout;
+  // Which mix this output carries, for targets that take sound (NDI, SDI).
+  // Empty means the master mix -- the same thing the speakers get. A separate
+  // bus is what lets the programme go out while the desk monitors something
+  // else.
+  std::string audioBus;
   bool enabled = true;
 };
 

@@ -84,16 +84,16 @@ PhAudioProcessSetup setupOf(int channels, int blockSize) {
 
 TEST(PhAudioChainTest, StepsRunInOrderOverBuses) {
   PhAudioChain chain;
-  const int in = chain.addBus(2);
-  const int mid = chain.addBus(2);
-  const int out = chain.addBus(2);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(2);
+  const int mid = chain.addBuffer(2);
+  const int out = chain.addBuffer(2);
+  chain.setInputBuffer(in);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, mid);
   chain.addProcess(std::make_unique<GainProcessor>(3.0f), mid, out);
-  chain.setOutputBus(out);
+  chain.setOutputBuffer(out);
   chain.prepare(setupOf(2, 64));
 
-  EXPECT_EQ(chain.busCount(), 3);
+  EXPECT_EQ(chain.bufferCount(), 3);
   EXPECT_EQ(chain.stepCount(), 2u);
 
   std::vector<float> io(8 * 2, 1.0f);
@@ -104,11 +104,11 @@ TEST(PhAudioChainTest, StepsRunInOrderOverBuses) {
 
 TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
   PhAudioChain chain;
-  const int in = chain.addBus(2);
-  const int a = chain.addBus(2);
-  const int b = chain.addBus(2);
-  const int sum = chain.addBus(2);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(2);
+  const int a = chain.addBuffer(2);
+  const int b = chain.addBuffer(2);
+  const int sum = chain.addBuffer(2);
+  chain.setInputBuffer(in);
   // Both read the same bus. Nothing writes it in between, so both see the
   // signal that arrived -- which is all fan-out has to mean.
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, a);
@@ -116,7 +116,7 @@ TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
   chain.addClear(sum);
   chain.addSum(a, sum);
   chain.addSum(b, sum);
-  chain.setOutputBus(sum);
+  chain.setOutputBuffer(sum);
   chain.prepare(setupOf(2, 64));
 
   std::vector<float> io(4 * 2, 1.0f);
@@ -127,13 +127,13 @@ TEST(PhAudioChainTest, OneBusFeedingTwoStepsIsFanOut) {
 
 TEST(PhAudioChainTest, ASummingBusIsClearedEachBlock) {
   PhAudioChain chain;
-  const int tone = chain.addBus(1);
-  const int sum = chain.addBus(1);
-  chain.addProcess(std::make_unique<ToneProcessor>(0.25f), chain.addBus(1),
+  const int tone = chain.addBuffer(1);
+  const int sum = chain.addBuffer(1);
+  chain.addProcess(std::make_unique<ToneProcessor>(0.25f), chain.addBuffer(1),
                    tone);
   chain.addClear(sum);
   chain.addSum(tone, sum);
-  chain.setOutputBus(sum);
+  chain.setOutputBuffer(sum);
   chain.prepare(setupOf(1, 4));
 
   std::vector<float> io(4, 0.0f);
@@ -146,11 +146,11 @@ TEST(PhAudioChainTest, ASummingBusIsClearedEachBlock) {
 
 TEST(PhAudioChainTest, PlanarRoundTripKeepsChannelsApart) {
   PhAudioChain chain;
-  const int in = chain.addBus(4);
-  const int out = chain.addBus(4);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(4);
+  const int out = chain.addBuffer(4);
+  chain.setInputBuffer(in);
   chain.addProcess(std::make_unique<ChannelStampProcessor>(), in, out);
-  chain.setOutputBus(out);
+  chain.setOutputBuffer(out);
   chain.prepare(setupOf(4, 64));
 
   std::vector<float> io(3 * 4, -1.0f);
@@ -166,11 +166,11 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
   BlockSizeProbe *seen = probe.get();
 
   PhAudioChain chain;
-  const int in = chain.addBus(2);
-  const int out = chain.addBus(2);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(2);
+  const int out = chain.addBuffer(2);
+  chain.setInputBuffer(in);
   chain.addProcess(std::move(probe), in, out);
-  chain.setOutputBus(out);
+  chain.setOutputBuffer(out);
   chain.prepare(setupOf(2, 64));
   EXPECT_EQ(seen->preparedBlockSize, 64);
 
@@ -187,11 +187,11 @@ TEST(PhAudioChainTest, LongBlocksAreSplitToTheProcessorsBlockSize) {
 
 TEST(PhAudioChainTest, AWidthItWasNotPreparedForIsRefused) {
   PhAudioChain chain;
-  const int in = chain.addBus(2);
-  const int out = chain.addBus(2);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(2);
+  const int out = chain.addBuffer(2);
+  chain.setInputBuffer(in);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), in, out);
-  chain.setOutputBus(out);
+  chain.setOutputBuffer(out);
   chain.prepare(setupOf(2, 64));
 
   // Six channels through buses sized for two would write past them; leaving
@@ -214,7 +214,7 @@ TEST(PhAudioChainTest, AnEmptyProgramIsAPassThrough) {
 
 TEST(PhAudioChainTest, AStepReadingAndWritingOneBusIsRefused) {
   PhAudioChain chain;
-  const int bus = chain.addBus(2);
+  const int bus = chain.addBuffer(2);
   chain.addProcess(std::make_unique<GainProcessor>(2.0f), bus, bus);
   EXPECT_EQ(chain.stepCount(), 0u)
       << "reading while writing the same memory only fails on some inputs";

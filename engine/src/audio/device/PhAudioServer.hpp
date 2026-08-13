@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhAudioBus;
 class PhAudioChain;
 class PhAudioSource;
 
@@ -61,14 +62,41 @@ public:
 
   // Register / unregister a persistent source for mixing. Thread-safe. The
   // caller retains ownership and must removeSource() before destroying it.
+  // An empty bus name means the master mix; a source is on exactly one bus,
+  // because reading a pull-based source twice consumes it twice.
   void addSource(PhAudioSource *source);
+  void addSource(PhAudioSource *source, const std::string &busName);
   void removeSource(PhAudioSource *source);
 
   // Fire-and-forget playback: the server owns the voice and drops it once it
   // reports isFinished(). Used for short clips (PhAudioClipResource).
   void playOneShot(std::shared_ptr<PhAudioSource> voice);
+  void playOneShot(std::shared_ptr<PhAudioSource> voice,
+                   const std::string &busName);
 
-  // Master processor chain, run over the mix on its way to the device. Built
+  // Buses. The master bus always exists and is what reaches the speakers;
+  // bus(name) creates one on demand. A bus exists so that what leaves the
+  // machine and what the operator hears can differ, and so an output can be
+  // handed a specific mix.
+  PhAudioBus *masterBus() const;
+  PhAudioBus *bus(const std::string &name);
+  PhAudioBus *getBus(const std::string &name) const;
+  std::vector<std::string> getBusNames() const;
+  // The master bus cannot be removed; another bus's sources return to it.
+  void removeBus(const std::string &name);
+  // Republish the mix after editing a bus in place (gain, chain, taps).
+  void busChanged();
+
+  // Render one block of the whole mix into `output` (interleaved, `channels`),
+  // returning the frames produced. Adds to what is there.
+  //
+  // The mixer is not the device's: an output with its own hardware clock (SDI)
+  // asks for audio on that clock, and a headless render has no callback at all.
+  // The open device is one caller of this. Realtime-safe, and must be driven by
+  // one thread at a time.
+  int renderMix(float *output, int frames, int channels);
+
+  // Master processor chain, run over the master bus on its way out. Built
   // whole on the calling thread and handed over -- the running one is never
   // edited, which is what lets the audio thread take it without waiting.
   // Passing nullptr installs an empty chain, which is a pass-through.

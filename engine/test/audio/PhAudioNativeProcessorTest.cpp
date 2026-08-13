@@ -202,12 +202,12 @@ TEST(PhAudioNativeProcessorTest, ItRunsInAChainLikeAnyOtherProcessor) {
   parameters->publish(&half, 1);
 
   PhAudioChain chain;
-  const int in = chain.addBus(2);
-  const int out = chain.addBus(2);
-  chain.setInputBus(in);
+  const int in = chain.addBuffer(2);
+  const int out = chain.addBuffer(2);
+  chain.setInputBuffer(in);
   chain.addProcess(std::make_unique<PhAudioNativeProcessor>(completeApi()), in,
                    out, parameters);
-  chain.setOutputBus(out);
+  chain.setOutputBuffer(out);
   chain.prepare(setupOf(2, 64));
 
   std::vector<float> io(8 * 2, 1.0f);

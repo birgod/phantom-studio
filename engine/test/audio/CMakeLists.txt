@@ -54,3 +54,12 @@ set_target_properties(PhAudioInputBridgeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhAudioInputBridgeTest)
+
+add_executable(PhAudioBusTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioBusTest.cpp)
+target_link_libraries(PhAudioBusTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhAudioBusTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhAudioBusTest)

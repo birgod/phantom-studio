@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+class PhAudioTap;
+
 // What a target can do beyond taking pictures. Both fields are about things the
 // server has to arrange for, not things the target does alone: audio has to be
 // pulled from a bus, and a target with its own clock asks for frames instead of
@@ -50,6 +52,13 @@ public:
   // Layers draw back-to-front (first = bottom). Main thread.
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
+
+  // Where this target's sound comes from, when caps().acceptsAudio. The tap is
+  // a ring the mixer writes one bus into; the target drains it on whatever
+  // thread and clock it sends on, which is why it is handed a tap rather than
+  // called back with samples. Owned by the server, and null when the output
+  // carries no audio.
+  virtual void setAudioTap(PhAudioTap *tap) { (void)tap; }
 
   // True once the target wants to be torn down (e.g. its window was closed).
   virtual bool closeRequested() const { return false; }

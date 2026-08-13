@@ -2,6 +2,8 @@
 #include "PhCompositeWindow.hpp"
 #include "PhEngine.hpp"
 #include "PhLayerCompositor.hpp"
+#include "PhAudioBus.hpp"
+#include "PhAudioServer.hpp"
 #include "PhDisplay.hpp"
 #include "PhOutputSettings.hpp"
 #include "PhReflection.hpp"
@@ -36,6 +38,10 @@ struct Output {
 struct TargetEntry {
   std::string key;
   std::unique_ptr<PhOutputTarget> target;
+  // A target that carries sound reads one bus through this ring, on its own
+  // thread and clock. Owned here so it outlives the target's use of it.
+  std::unique_ptr<PhAudioTap> tap;
+  std::string tapBus;
 };
 
 struct TargetType {
@@ -123,16 +129,8 @@ struct PhOutputServer::Impl {
   std::string sceneSignature;
 
   // Drop targets no output references anymore.
-  void pruneTargets() {
-    std::erase_if(targets, [&](const TargetEntry &t) {
-      const bool used =
-          std::any_of(outputs.begin(), outputs.end(),
-                      [&](const Output &o) { return o.targetKey == t.key; });
-      if (!used && t.target)
-        t.target->close();
-      return !used;
-    });
-  }
+  // Drop targets no output references anymore.
+  void pruneTargets();
 };
 
 PhOutputServer::PhOutputServer() : _impl(std::make_unique<Impl>()) {}
@@ -195,11 +193,65 @@ std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
   return infos;
 }
 
+namespace {
+// Give a target its sound, if it takes any. The tap is attached to the bus the
+// output names (empty = the master mix, i.e. what the speakers get); the mixer
+// writes it once per block and the target drains it on its own clock.
+void attachAudio(TargetEntry &entry, const std::string &audioBus) {
+  if (!entry.target || !entry.target->caps().acceptsAudio)
+    return;
+  auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  if (!audio)
+    return;
+  PhAudioBus *bus = audioBus.empty() ? audio->masterBus() : audio->bus(audioBus);
+  if (!bus)
+    return;
+
+  entry.tap = std::make_unique<PhAudioTap>(audio->sampleRate(),
+                                           audio->channels());
+  entry.tapBus = audioBus;
+  bus->addTap(entry.tap.get());
+  audio->busChanged();
+  entry.target->setAudioTap(entry.tap.get());
+}
+
+// Take a target's tap back off its bus before the tap dies.
+void detachAudio(TargetEntry &entry) {
+  if (!entry.tap)
+    return;
+  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>()) {
+    PhAudioBus *bus = entry.tapBus.empty() ? audio->masterBus()
+                                           : audio->getBus(entry.tapBus);
+    if (bus)
+      bus->removeTap(entry.tap.get());
+    audio->busChanged();
+  }
+  if (entry.target)
+    entry.target->setAudioTap(nullptr);
+  entry.tap.reset();
+}
+} // namespace
+
+void PhOutputServer::Impl::pruneTargets() {
+  std::erase_if(targets, [&](TargetEntry &t) {
+    const bool used =
+        std::any_of(outputs.begin(), outputs.end(),
+                    [&](const Output &o) { return o.targetKey == t.key; });
+    if (!used) {
+      detachAudio(t);
+      if (t.target)
+        t.target->close();
+    }
+    return !used;
+  });
+}
+
 uint64_t PhOutputServer::addOutput(const std::string &sceneId,
                                    const std::string &canvasId,
                                    const std::string &targetType,
                                    const PhOutputTargetParams &params,
-                                   const PhOutputLayout &layout) {
+                                   const PhOutputLayout &layout,
+                                   const std::string &audioBus) {
   if (sceneId.empty() || canvasId.empty())
     return 0;
   const TargetType *type = _impl->findType(targetType);
@@ -218,7 +270,11 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
     auto target = type->factory(params);
     if (!target || !target->open())
       return 0;
-    _impl->targets.push_back({key, std::move(target)});
+    TargetEntry entry;
+    entry.key = key;
+    entry.target = std::move(target);
+    attachAudio(entry, audioBus);
+    _impl->targets.push_back(std::move(entry));
   }
 
   Output output;
@@ -287,9 +343,11 @@ void PhOutputServer::clear() {
     if (auto runtime = runtimeFor(output.sceneId))
       runtime->removeRenderRequest(output.viewportId);
   _impl->outputs.clear();
-  for (auto &t : _impl->targets)
+  for (auto &t : _impl->targets) {
+    detachAudio(t);
     if (t.target)
       t.target->close();
+  }
   _impl->targets.clear();
   // After the targets, before the device: the compositor's pipelines outlive
   // any one target but not the GPU.
@@ -379,7 +437,7 @@ void PhOutputServer::syncFromSettings() {
         bindings ? bindings->forOutput(config.name) : PhOutputBinding{};
     const uint64_t id =
         addOutput(sceneId, config.source.objectId, config.targetType,
-                  paramsFor(config, binding), config.layout);
+                  paramsFor(config, binding), config.layout, config.audioBus);
     if (auto *added = _impl->findOutput(id))
       added->configName = config.name;
   }

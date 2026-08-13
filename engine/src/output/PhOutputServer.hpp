@@ -61,10 +61,13 @@ public:
   // Bind a canvas to a target created by a registered type's factory. Outputs
   // that resolve to the same target group share it. Returns an output id, or 0
   // on failure.
+  // `audioBus` names the mix a sound-carrying target sends (empty = master);
+  // it is ignored by targets that only take pictures.
   uint64_t addOutput(const std::string &sceneId, const std::string &canvasId,
                      const std::string &targetType,
                      const PhOutputTargetParams &params,
-                     const PhOutputLayout &layout = {});
+                     const PhOutputLayout &layout = {},
+                     const std::string &audioBus = {});
 
   // Live layout edits. Safe between presents; the layout is read each present.
   void setOutputLayout(uint64_t outputId, const PhOutputLayout &layout);

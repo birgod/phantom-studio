@@ -43,6 +43,7 @@ PH_REGISTRATION {
       .property("targetName", &PhOutputConfig::targetName)
       .property("source", &PhOutputConfig::source)
       .property("layout", &PhOutputConfig::layout)
+      .property("audioBus", &PhOutputConfig::audioBus)
       .property("enabled", &PhOutputConfig::enabled);
 
   PhType<PhOutputBinding>("OutputBinding")
