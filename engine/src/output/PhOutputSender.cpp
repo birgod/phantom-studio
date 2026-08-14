@@ -111,6 +111,14 @@ void PhOutputSender::start(const std::string &name, FrameFn onFrame,
   _impl->onTick = std::move(onTick);
   _impl->thread = std::jthread([this, name](std::stop_token stop) {
     PhThread::setCurrentThreadName(name);
+    // This thread has a deadline it does not set: a device period. It spends
+    // almost all of it blocked, and the work between two blocks is a memcpy and
+    // an API call, so being scheduled late is the only way it misses.
+    //
+    // ⚠️ Asking is all this is: a desktop Linux refuses to raise a thread's
+    // priority (see PhThread). What keeps this thread on time there is that the
+    // background workers are lowered, and that it has nothing else to do.
+    PhThread::setCurrentThreadPriority(PhThread::Priority::High);
     _impl->run(std::move(stop));
   });
 }

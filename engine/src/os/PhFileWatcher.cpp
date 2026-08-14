@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
-#include <optional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -63,6 +63,8 @@ struct PhFileWatcher::Impl {
 PhFileWatcher::PhFileWatcher() : _impl(std::make_unique<Impl>()) {
   _impl->thread = std::jthread([this](std::stop_token stop) {
     PhThread::setCurrentThreadName("PhFileWatcher");
+    // Polling the disk for edits: it can always wait a moment.
+    PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
     while (!stop.stop_requested()) {
       _impl->scan();
       std::this_thread::sleep_for(kPollInterval);

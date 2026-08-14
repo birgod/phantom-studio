@@ -10,6 +10,9 @@
 #elif defined(__linux__)
 #include <pthread.h>
 #include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 namespace PhThread {
@@ -28,6 +31,17 @@ void setCurrentThreadName(std::string_view name) {
 #endif
 }
 
+// ⚠️ Priority is a request, and on a desktop Linux it is usually refused.
+// Measured on a stock machine: SCHED_OTHER's only valid sched_priority is 0
+// (min == max == 0), so pthread_setschedparam with anything else returns EINVAL
+// and changes nothing; RLIMIT_NICE is 0, so lowering the nice value is refused
+// with EACCES; and RLIMIT_RTPRIO is 0, so SCHED_RR is refused with EPERM.
+//
+// What that leaves is **raising** the nice value, which always works. So the
+// way to make a deadline-bound thread relatively more important here is to make
+// the background ones less so -- not to promote the important one. High is
+// still asked for, because Windows grants it and an administrator can grant it
+// here, but nothing may depend on it.
 void setCurrentThreadPriority(Priority priority) {
 #if defined(_WIN32)
   int winPriority = THREAD_PRIORITY_NORMAL;
@@ -36,13 +50,34 @@ void setCurrentThreadPriority(Priority priority) {
   else if (priority == Priority::High)
     winPriority = THREAD_PRIORITY_ABOVE_NORMAL;
   SetThreadPriority(GetCurrentThread(), winPriority);
-#elif defined(__linux__) || defined(__APPLE__)
+#elif defined(__APPLE__)
+  // Unlike Linux, SCHED_OTHER here has a real range to move within.
+  int policy = SCHED_OTHER;
   sched_param param{};
+  if (pthread_getschedparam(pthread_self(), &policy, &param) != 0)
+    return;
+  const int lowest = sched_get_priority_min(policy);
+  const int highest = sched_get_priority_max(policy);
+  const int middle = lowest + (highest - lowest) / 2;
   if (priority == Priority::Low)
-    param.sched_priority = 1;
+    param.sched_priority = lowest + (middle - lowest) / 2;
   else if (priority == Priority::High)
-    param.sched_priority = 2;
-  pthread_setschedparam(pthread_self(), SCHED_OTHER, &param);
+    param.sched_priority = middle + (highest - middle) / 2;
+  else
+    param.sched_priority = middle;
+  pthread_setschedparam(pthread_self(), policy, &param);
+#elif defined(__linux__)
+  // The knob SCHED_OTHER actually has. Per-thread: Linux's setpriority takes a
+  // thread id here, not just a process id.
+  int niceness = 0;
+  if (priority == Priority::Low)
+    niceness = 5;
+  else if (priority == Priority::High)
+    niceness = -5;
+  const pid_t tid = static_cast<pid_t>(syscall(SYS_gettid));
+  // Nothing to do when it is refused: the thread runs at the priority it has,
+  // which is the normal one.
+  (void)setpriority(PRIO_PROCESS, tid, niceness);
 #else
   (void)priority;
 #endif

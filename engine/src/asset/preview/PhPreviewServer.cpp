@@ -131,6 +131,10 @@ struct PhPreviewServer::Impl {
 
   void run() {
     PhThread::setCurrentThreadName("PhPreview");
+    // A thumbnail is never urgent, and rendering one must not come at the cost
+    // of a frame that is. Lowering is also the only priority change a desktop
+    // Linux grants, which makes this the lever that works (see PhThread).
+    PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
     for (;;) {
       Job job;
       {
@@ -159,8 +163,7 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhImagePreviewProvider>());
   registerProvider("MediaTextureResource",
                    std::make_shared<PhMediaTexturePreviewProvider>());
-  registerProvider("MovieResource",
-                   std::make_shared<PhMediaPreviewProvider>());
+  registerProvider("MovieResource", std::make_shared<PhMediaPreviewProvider>());
   registerProvider("FontResource", std::make_shared<PhFontPreviewProvider>());
   registerProvider("AudioClipResource",
                    std::make_shared<PhAudioPreviewProvider>());
