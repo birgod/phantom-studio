@@ -71,10 +71,14 @@ std::string PhDeckLinkSourceResource::getSignal() const {
   return _impl->capture ? _impl->capture->describeSignal() : std::string();
 }
 
-std::shared_ptr<PhImage> PhDeckLinkSourceResource::acquireFrame() const {
+uint64_t PhDeckLinkSourceResource::frameCount() const {
+  return _impl->capture ? _impl->capture->frameCount() : 0;
+}
+
+PhVideoFrame PhDeckLinkSourceResource::acquireFrame() const {
   if (!_impl->capture)
     _impl->connect();
-  return _impl->capture ? _impl->capture->acquireFrame() : nullptr;
+  return _impl->capture ? _impl->capture->acquireFrame() : PhVideoFrame{};
 }
 
 int PhDeckLinkSourceResource::readAudio(float *out, int frames, int channels) {

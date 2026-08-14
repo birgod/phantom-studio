@@ -1,4 +1,5 @@
 #include "PhWebCam.hpp"
+#include <PhVideoFramePool.hpp>
 #include "PhImage.hpp"
 #include "PhLog.hpp"
 #include <SDL3/SDL.h>
@@ -166,7 +167,11 @@ struct PhWebCam::Impl {
   std::jthread captureThread;
 
   std::mutex frameMutex;
-  std::shared_ptr<PhImage> pendingBuffer;
+  // The published frame and its counter. Buffers are recycled: a camera
+  // produces one every 16ms for as long as it is open.
+  PhVideoFrame latest;
+  uint64_t frameCount = 0;
+  PhVideoFramePool pool;
   std::vector<uint8_t> rgbaBuffer;
 
   std::mutex lifecycleMutex;
@@ -315,15 +320,17 @@ bool PhWebCam::isCapturing() const { return _impl->capturing.load(); }
 
 bool PhWebCam::hasPermission() const { return _impl->permissionGranted.load(); }
 
-std::shared_ptr<PhImage> PhWebCam::acquireFrame() const {
+uint64_t PhWebCam::frameCount() const {
   std::lock_guard lock(_impl->frameMutex);
-  if (!_impl->pendingBuffer || !_impl->pendingBuffer->isValid())
-    return nullptr;
-  const PhImage &src = *_impl->pendingBuffer;
-  auto copy =
-      std::make_shared<PhImage>(src.width(), src.height(), src.format());
-  std::memcpy(copy->data(), src.data(), src.totalBytes());
-  return copy;
+  return _impl->frameCount;
+}
+
+PhVideoFrame PhWebCam::acquireFrame() const {
+  // No copy: the frame is shared, and the capture loop publishes a new one from
+  // the pool rather than overwriting what a consumer is holding. This used to
+  // copy the whole image on every call -- and it is called once a frame.
+  std::lock_guard lock(_impl->frameMutex);
+  return _impl->latest;
 }
 
 void PhWebCam::captureLoop(std::stop_token stopToken) {
@@ -353,17 +360,18 @@ void PhWebCam::captureLoop(std::stop_token stopToken) {
     }
     SDL_ReleaseCameraFrame(camera, frame);
 
+    PhVideoFrame published =
+        _impl->pool.acquire(w, h, PhPixelFormat::RGBA8);
+    if (!published.isValid())
+      continue;
+    // Filling it before publishing is the one moment this frame is not shared.
+    std::memcpy(const_cast<uint8_t *>(published.planeData[0]),
+                _impl->rgbaBuffer.data(), _impl->rgbaBuffer.size());
+
     {
       std::lock_guard lock(_impl->frameMutex);
-
-      if (!_impl->pendingBuffer || _impl->pendingBuffer->width() != w ||
-          _impl->pendingBuffer->height() != h) {
-        _impl->pendingBuffer =
-            std::make_shared<PhImage>(w, h, PhImage::Format::RGBA8);
-      }
-
-      std::memcpy(_impl->pendingBuffer->data(), _impl->rgbaBuffer.data(),
-                  _impl->rgbaBuffer.size());
+      _impl->latest = std::move(published);
+      ++_impl->frameCount;
     }
   }
 }

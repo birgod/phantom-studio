@@ -7,7 +7,7 @@
 
 struct PhWebCamImageNode::Impl {
   PhResourceRef<PhWebCamResource> webcam;
-  std::shared_ptr<PhImage> lastFrame;
+  std::shared_ptr<const PhImage> lastFrame;
 };
 
 PhWebCamImageNode::PhWebCamImageNode() : _impl(std::make_unique<Impl>()) {
@@ -39,13 +39,20 @@ void PhWebCamImageNode::process() {
   bool capturing = false;
   if (auto *webcam = _impl->webcam.get()) {
     capturing = webcam->isCapturing();
-    if (auto frame = webcam->acquireFrame())
-      _impl->lastFrame = std::move(frame);
+    // The frame is pooled and shared; the graph's image port holds a plain
+    // image, so what is kept here is the frame's own view of its pixels.
+    const PhVideoFrame frame = webcam->acquireFrame();
+    if (frame.isValid() && frame.image)
+      _impl->lastFrame = frame.image;
   }
 
   if (!outs.empty())
-    outs[0]->setValue(_impl->lastFrame ? PhVariant(_impl->lastFrame)
-                                       : PhVariant());
+    // PhVariant cannot hold a const shared_ptr (it erases the type through
+    // void), so the const stops here -- see PhTextureSourceNode.
+    outs[0]->setValue(_impl->lastFrame
+                          ? PhVariant(std::const_pointer_cast<PhImage>(
+                                _impl->lastFrame))
+                          : PhVariant());
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(capturing));
 }

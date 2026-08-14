@@ -1,11 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <PhVideoFrame.hpp>
 #include <memory>
 #include <stop_token>
 #include <string>
-
-class PhImage;
 
 /**
  * @brief Live webcam input device using SDL3 camera API.
@@ -45,7 +44,12 @@ public:
   bool isCapturing() const;
   bool hasPermission() const;
 
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per captured frame: the cheapest "is there anything new".
+  uint64_t frameCount() const;
+
+  // The most recent frame; invalid before one arrives. RGBA8, from a pool --
+  // holding it is what keeps its buffer out of circulation.
+  PhVideoFrame acquireFrame() const;
 
 private:
   void captureLoop(std::stop_token stopToken);

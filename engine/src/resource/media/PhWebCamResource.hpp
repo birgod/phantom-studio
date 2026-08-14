@@ -2,10 +2,10 @@
 
 #include "PhApi.hpp"
 #include "PhResource.hpp"
+#include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
 
-class PhImage;
 class PhWebCam;
 
 /**
@@ -40,7 +40,9 @@ public:
   bool isCapturing() const;
   bool hasPermission() const;
 
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per captured frame; consumers compare it rather than the pixels.
+  uint64_t frameCount() const;
+  PhVideoFrame acquireFrame() const;
 
 protected:
   void onEnable() override;

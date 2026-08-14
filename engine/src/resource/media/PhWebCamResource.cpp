@@ -64,8 +64,12 @@ bool PhWebCamResource::hasPermission() const {
   return _impl->webcam && _impl->webcam->hasPermission();
 }
 
-std::shared_ptr<PhImage> PhWebCamResource::acquireFrame() const {
-  return _impl->webcam ? _impl->webcam->acquireFrame() : nullptr;
+uint64_t PhWebCamResource::frameCount() const {
+  return _impl->webcam ? _impl->webcam->frameCount() : 0;
+}
+
+PhVideoFrame PhWebCamResource::acquireFrame() const {
+  return _impl->webcam ? _impl->webcam->acquireFrame() : PhVideoFrame{};
 }
 
 void PhWebCamResource::onEnable() {

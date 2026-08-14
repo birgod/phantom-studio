@@ -6,7 +6,10 @@
 
 struct PhDeckLinkTextureResource::Impl {
   PhResourceRef<PhDeckLinkSourceResource> source;
-  std::shared_ptr<PhImage> uploaded;
+  std::shared_ptr<const PhImage> uploaded;
+  // Comparing a counter beats comparing frames: it is an integer, and it stays
+  // right even when a pool hands the same buffer back.
+  uint64_t uploadedCount = 0;
 };
 
 PhDeckLinkTextureResource::PhDeckLinkTextureResource()
@@ -28,18 +31,25 @@ PhDeckLinkTextureResource::getSource() const {
   return _impl->source.shared();
 }
 
-std::shared_ptr<PhImage> PhDeckLinkTextureResource::acquireImage() const {
+std::shared_ptr<const PhImage>
+PhDeckLinkTextureResource::acquireImage() const {
   return _impl->uploaded;
 }
 
 void PhDeckLinkTextureResource::prepareGpuResources() {
-  if (auto *source = _impl->source.get()) {
-    if (auto frame = source->acquireFrame()) {
-      // The capture hands out the same frame until a new one arrives; only a
-      // new one is worth an upload.
-      if (frame != _impl->uploaded && uploadImageToGpu(*frame))
-        _impl->uploaded = std::move(frame);
-    }
+  auto *source = _impl->source.get();
+  if (!source)
+    return;
+  const uint64_t count = source->frameCount();
+  if (count == _impl->uploadedCount)
+    return; // nothing new arrived since the last upload
+
+  const PhVideoFrame frame = source->acquireFrame();
+  if (!frame.isValid() || !frame.image)
+    return;
+  if (uploadImageToGpu(*frame.image)) {
+    _impl->uploaded = frame.image;
+    _impl->uploadedCount = count;
   }
 }
 
@@ -53,6 +63,7 @@ void PhDeckLinkTextureResource::onEnable() {
 void PhDeckLinkTextureResource::onDisable() {
   _impl->source.setActive(false);
   _impl->uploaded.reset();
+  _impl->uploadedCount = 0;
   PhTextureResource::onDisable();
 }
 

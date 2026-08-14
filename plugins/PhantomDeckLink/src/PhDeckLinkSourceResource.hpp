@@ -1,10 +1,9 @@
 #pragma once
 
 #include <PhResource.hpp>
+#include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
-
-class PhImage;
 
 // A DeckLink input as a project resource.
 //
@@ -30,7 +29,9 @@ public:
   // What the card locked onto, once it has ("1080i50" and so on).
   std::string getSignal() const;
 
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per captured frame; consumers compare it rather than the pixels.
+  uint64_t frameCount() const;
+  PhVideoFrame acquireFrame() const;
   int readAudio(float *out, int frames, int channels);
 
 protected:

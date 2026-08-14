@@ -1,6 +1,7 @@
 #include "PhDeckLinkCapture.hpp"
 #include <PhImage.hpp>
 #include <PhLog.hpp>
+#include <PhVideoFramePool.hpp>
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -51,7 +52,11 @@ struct PhDeckLinkCapture::Impl {
   PhDeckLinkCaptureCallback *callback = nullptr;
 
   mutable std::mutex frameMutex;
-  std::shared_ptr<PhImage> latest;
+  PhVideoFrame latest;
+  uint64_t frameCount = 0;
+  // Buffers are recycled: a card produces a frame every field for as long as it
+  // is running, and each one is megabytes.
+  PhVideoFramePool pool;
 
   std::mutex audioMutex;
   std::vector<float> audio; // interleaved
@@ -122,31 +127,36 @@ struct PhDeckLinkCapture::Impl {
                              reinterpret_cast<void **>(&buffer)) != S_OK)
       return;
 
-    std::shared_ptr<PhImage> image;
-    if (buffer->StartAccess(bmdBufferAccessRead) == S_OK) {
+    PhVideoFrame published = pool.acquire(
+        static_cast<int>(width), static_cast<int>(height), PhPixelFormat::BGRA8);
+    bool filled = false;
+    if (published.isValid() &&
+        buffer->StartAccess(bmdBufferAccessRead) == S_OK) {
       void *bytes = nullptr;
       if (buffer->GetBytes(&bytes) == S_OK && bytes) {
-        image = std::make_shared<PhImage>();
-        image->resize(static_cast<int>(width), static_cast<int>(height),
-                      PhPixelFormat::BGRA8);
+        // The pool hands back a const view; filling it before publishing is the
+        // one moment this frame is not shared with anyone.
+        auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
         const long rowBytes = frame.GetRowBytes();
         const auto *source = static_cast<const uint8_t *>(bytes);
         if (frame.GetPixelFormat() == bmdFormat8BitYUV)
-          convertUYVY(source, rowBytes, width, height, image->data());
+          convertUYVY(source, rowBytes, width, height, pixels);
         else
           for (long y = 0; y < height; ++y)
             std::copy_n(source + y * rowBytes,
                         std::min<long>(rowBytes, width * 4),
-                        image->data() + y * width * 4);
+                        pixels + y * width * 4);
+        filled = true;
       }
       buffer->EndAccess(bmdBufferAccessRead);
     }
     phDeckLinkRelease(buffer);
 
-    if (!image)
+    if (!filled)
       return;
     std::lock_guard lock(frameMutex);
-    latest = std::move(image);
+    latest = std::move(published);
+    ++frameCount;
   }
 
   // UYVY to BGRA. Most cards -- and every older one -- capture YUV only, so
@@ -278,7 +288,7 @@ void PhDeckLinkCapture::close() {
     _impl->callback = nullptr;
   }
   std::lock_guard lock(_impl->frameMutex);
-  _impl->latest.reset();
+  _impl->latest = {};
 }
 
 bool PhDeckLinkCapture::isCapturing() const { return _impl->input != nullptr; }
@@ -289,7 +299,12 @@ const std::string &PhDeckLinkCapture::deviceName() const {
 
 std::string PhDeckLinkCapture::describeSignal() const { return _impl->signal; }
 
-std::shared_ptr<PhImage> PhDeckLinkCapture::acquireFrame() const {
+uint64_t PhDeckLinkCapture::frameCount() const {
+  std::lock_guard lock(_impl->frameMutex);
+  return _impl->frameCount;
+}
+
+PhVideoFrame PhDeckLinkCapture::acquireFrame() const {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
 }

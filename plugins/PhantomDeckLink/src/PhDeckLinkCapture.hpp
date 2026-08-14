@@ -1,9 +1,8 @@
 #pragma once
 
 #include "PhDeckLinkApi.hpp"
+#include <PhVideoFrame.hpp>
 #include <memory>
-
-class PhImage;
 
 // One DeckLink input being captured: the capture core, not a resource.
 //
@@ -27,9 +26,13 @@ public:
   // What the card says is arriving, once it has locked to a signal.
   std::string describeSignal() const;
 
-  // The most recent frame, or null before one arrives. BGRA8 -- the card's own
-  // order, kept rather than swapped.
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per published frame: the cheapest "is there anything new".
+  uint64_t frameCount() const;
+
+  // The most recent frame; invalid before one arrives. BGRA8 -- the card's own
+  // order, kept rather than swapped. From a pool, so holding it is what keeps
+  // its buffer out of circulation.
+  PhVideoFrame acquireFrame() const;
 
   // Interleaved float audio received since the last call.
   int readAudio(float *out, int frames, int channels);

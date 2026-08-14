@@ -6,7 +6,10 @@
 
 struct PhWebCamTextureResource::Impl {
   PhResourceRef<PhWebCamResource> webcam;
-  std::shared_ptr<PhImage> uploaded;
+  std::shared_ptr<const PhImage> uploaded;
+  // Comparing a counter beats comparing frames: it is an integer, and it stays
+  // right even when a pool hands the same buffer back.
+  uint64_t uploadedCount = 0;
 };
 
 PhWebCamTextureResource::PhWebCamTextureResource()
@@ -31,11 +34,19 @@ std::shared_ptr<const PhImage> PhWebCamTextureResource::acquireImage() const {
 }
 
 void PhWebCamTextureResource::prepareGpuResources() {
-  if (auto *webcam = _impl->webcam.get()) {
-    if (auto frame = webcam->acquireFrame()) {
-      if (uploadImageToGpu(*frame))
-        _impl->uploaded = std::move(frame);
-    }
+  auto *webcam = _impl->webcam.get();
+  if (!webcam)
+    return;
+  const uint64_t count = webcam->frameCount();
+  if (count == _impl->uploadedCount)
+    return; // nothing new since the last upload
+
+  const PhVideoFrame frame = webcam->acquireFrame();
+  if (!frame.isValid() || !frame.image)
+    return;
+  if (uploadImageToGpu(*frame.image)) {
+    _impl->uploaded = frame.image;
+    _impl->uploadedCount = count;
   }
 }
 
@@ -49,6 +60,7 @@ void PhWebCamTextureResource::onEnable() {
 void PhWebCamTextureResource::onDisable() {
   _impl->webcam.setActive(false);
   _impl->uploaded.reset();
+  _impl->uploadedCount = 0;
   PhTextureResource::onDisable();
 }
 

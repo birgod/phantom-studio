@@ -1483,9 +1483,12 @@ void PhPropertyModel::stepTexturePreview() {
 void PhPropertyModel::stepWebCamPreview() {
   if (!_previewWebCam)
     return;
-  auto frame = _previewWebCam->acquireFrame();
-  if (!frame || !frame->isValid())
+  // The camera publishes pooled frames now: this holds the frame's own view of
+  // its pixels, which keeps that buffer out of circulation while it is shown.
+  const PhVideoFrame captured = _previewWebCam->acquireFrame();
+  if (!captured.isValid() || !captured.image)
     return;
+  auto frame = captured.image;
   if (!_lastWebCamFrame) {
     auto *as =
         _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
