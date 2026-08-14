@@ -1,6 +1,8 @@
 add_executable(PhantomNDITest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomNDITest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhNdiOutputTarget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhNdiReceiver.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhNdiSources.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhNdiRuntime.cpp
 )
 

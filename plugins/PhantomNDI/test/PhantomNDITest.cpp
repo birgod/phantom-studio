@@ -1,4 +1,6 @@
 #include "PhNdiOutputTarget.hpp"
+#include "PhNdiReceiver.hpp"
+#include "PhNdiSources.hpp"
 #include "PhNdiRuntime.hpp"
 #include <PhAudioBus.hpp>
 #include <PhEngine.hpp>
@@ -143,6 +145,85 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
   NDIlib_find_destroy(finder);
   EXPECT_TRUE(found) << "the sender never appeared to NDI discovery";
 
+  compositor.invalidate();
+  target.close();
+}
+
+// The loop that proves both halves at once: send a known colour, receive it
+// back through NDI's own discovery and transport, and look at the pixels.
+//
+// Nothing here is a stand-in. If the compositor, the readback, the sender, the
+// receiver or the colour format were wrong, the picture that comes back would
+// say so -- which no test of either half alone can.
+TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
+  if (!PhNdiOutputTarget::available())
+    GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  ASSERT_NE(gs, nullptr);
+  auto *device = gs->getDevice();
+  ASSERT_NE(device, nullptr);
+
+  PhOutputTargetParams params;
+  params.title = "PhantomStudio Loopback";
+  params.width = 320;
+  params.height = 180;
+
+  PhNdiOutputTarget target(params);
+  ASSERT_TRUE(target.open());
+
+  // A colour with three different channels: a swapped red and blue would pass
+  // a grey test and fail a viewer.
+  auto source = makeSource(*device, 320, 180, 20, 130, 210);
+  ASSERT_NE(source, nullptr);
+
+  PhLayerCompositor compositor;
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+  // Prime the pipelined readback so the sender has something to advertise
+  // before the receiver goes looking.
+  for (int i = 0; i < 5; ++i) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+  }
+
+  // Discovery is asynchronous and never waited on, so acquiring is retried
+  // while the sender keeps advertising itself.
+  std::shared_ptr<PhNdiReceiver> receiver;
+  for (int attempt = 0; attempt < 100 && !receiver; ++attempt) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    receiver = PhNdiSources::acquire(params.title);
+  }
+  ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
+
+  std::shared_ptr<PhImage> frame;
+  for (int attempt = 0; attempt < 100 && !frame; ++attempt) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    frame = receiver->acquireFrame();
+  }
+  ASSERT_NE(frame, nullptr) << "no frame arrived over NDI";
+  EXPECT_EQ(frame->width(), 320);
+  EXPECT_EQ(frame->height(), 180);
+
+  // Sample the middle, away from any edge the codec might treat differently.
+  //
+  // NDI is lossy -- SpeedHQ converts to YUV and subsamples chroma -- so what is
+  // checked is that the colour survived, not that the bytes did. The tolerance
+  // is wide enough for that conversion (blue, carrying the least luma, drifts
+  // the most: 210 comes back as ~201) and far too narrow to miss the errors
+  // worth catching. Swapped red and blue would land ~190 out, and a wrong
+  // format would not resemble the colour at all.
+  const auto *pixels = frame->data();
+  const size_t middle =
+      (static_cast<size_t>(frame->height() / 2) * frame->width() +
+       frame->width() / 2) * 4;
+  EXPECT_NEAR(pixels[middle + 0], 20, 16) << "red";
+  EXPECT_NEAR(pixels[middle + 1], 130, 16) << "green";
+  EXPECT_NEAR(pixels[middle + 2], 210, 16) << "blue";
+
+  receiver.reset();
+  PhNdiSources::collect();
   compositor.invalidate();
   target.close();
 }

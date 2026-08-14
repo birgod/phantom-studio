@@ -1,0 +1,165 @@
+#include "PhNdiReceiver.hpp"
+#include <PhImage.hpp>
+#include <PhLog.hpp>
+#include <PhThread.hpp>
+#include <algorithm>
+#include <mutex>
+#include <thread>
+
+namespace {
+// How much audio to hold when nobody is draining it. The sender's clock is not
+// ours, so without a ceiling a paused consumer would grow this forever.
+constexpr int kAudioBacklogSeconds = 1;
+} // namespace
+
+struct PhNdiReceiver::Impl {
+  std::string sourceName;
+  NDIlib_recv_instance_t receiver = nullptr;
+  std::jthread thread;
+
+  mutable std::mutex frameMutex;
+  std::shared_ptr<PhImage> latest;
+
+  std::mutex audioMutex;
+  std::vector<float> audio; // interleaved, at `audioChannels`
+  int audioChannels = 0;
+  int audioRate = 48000;
+
+  void captureLoop(std::stop_token stop) {
+    PhThread::setCurrentThreadName("PhNdiReceiver");
+    while (!stop.stop_requested()) {
+      NDIlib_video_frame_v2_t video;
+      NDIlib_audio_frame_v3_t audioFrame;
+      // Blocks briefly, so a stopped receiver is torn down promptly rather
+      // than after a whole frame interval.
+      const auto type = NDIlib_recv_capture_v3(receiver, &video, &audioFrame,
+                                               nullptr, 100);
+      if (type == NDIlib_frame_type_video) {
+        takeVideo(video);
+        NDIlib_recv_free_video_v2(receiver, &video);
+      } else if (type == NDIlib_frame_type_audio) {
+        takeAudio(audioFrame);
+        NDIlib_recv_free_audio_v3(receiver, &audioFrame);
+      }
+    }
+  }
+
+  void takeVideo(const NDIlib_video_frame_v2_t &frame) {
+    if (!frame.p_data || frame.xres <= 0 || frame.yres <= 0)
+      return;
+    auto image = std::make_shared<PhImage>();
+    image->resize(frame.xres, frame.yres, PhImage::Format::RGBA8);
+    const int rowBytes = frame.xres * 4;
+    for (int y = 0; y < frame.yres; ++y)
+      std::copy_n(frame.p_data + static_cast<size_t>(y) *
+                                     frame.line_stride_in_bytes,
+                  rowBytes, image->data() + static_cast<size_t>(y) * rowBytes);
+
+    std::lock_guard lock(frameMutex);
+    latest = std::move(image);
+  }
+
+  void takeAudio(const NDIlib_audio_frame_v3_t &frame) {
+    if (!frame.p_data || frame.no_channels <= 0 || frame.no_samples <= 0)
+      return;
+    // NDI sends planar float; everything downstream here is interleaved.
+    const auto *planes = reinterpret_cast<const float *>(frame.p_data);
+    const int stride = frame.channel_stride_in_bytes / sizeof(float);
+
+    std::lock_guard lock(audioMutex);
+    audioChannels = frame.no_channels;
+    audioRate = frame.sample_rate;
+    const size_t limit = static_cast<size_t>(kAudioBacklogSeconds) *
+                         frame.sample_rate * frame.no_channels;
+    for (int s = 0; s < frame.no_samples; ++s)
+      for (int c = 0; c < frame.no_channels; ++c)
+        audio.push_back(planes[static_cast<size_t>(c) * stride + s]);
+    if (audio.size() > limit)
+      audio.erase(audio.begin(), audio.begin() + (audio.size() - limit));
+  }
+};
+
+PhNdiReceiver::PhNdiReceiver() : _impl(std::make_unique<Impl>()) {}
+
+PhNdiReceiver::~PhNdiReceiver() { close(); }
+
+const std::string &PhNdiReceiver::sourceName() const {
+  return _impl->sourceName;
+}
+
+bool PhNdiReceiver::open(const std::string &resolvedName) {
+  if (_impl->receiver)
+    return true;
+
+  NDIlib_source_t source;
+  source.p_ndi_name = resolvedName.c_str();
+  source.p_url_address = nullptr;
+
+  NDIlib_recv_create_v3_t desc;
+  desc.source_to_connect_to = source;
+  // RGBA out of the receiver, so the texture path uploads what it is given.
+  // The alternative is fastest-format plus a conversion here, which is the
+  // conversion this whole path exists to avoid.
+  desc.color_format = NDIlib_recv_color_format_RGBX_RGBA;
+  desc.bandwidth = NDIlib_recv_bandwidth_highest;
+  desc.allow_video_fields = false;
+
+  _impl->receiver = NDIlib_recv_create_v3(&desc);
+  if (!_impl->receiver) {
+    PH_LOG_WARN("PhantomNDI: could not receive '{}'", resolvedName);
+    return false;
+  }
+  _impl->sourceName = resolvedName;
+  _impl->thread = std::jthread(
+      [this](std::stop_token stop) { _impl->captureLoop(stop); });
+  PH_LOG_INFO("PhantomNDI: receiving '{}'", resolvedName);
+  return true;
+}
+
+void PhNdiReceiver::close() {
+  if (!_impl)
+    return;
+  // The thread reads through the receiver, so it stops before the receiver goes.
+  if (_impl->thread.joinable()) {
+    _impl->thread.request_stop();
+    _impl->thread.join();
+  }
+  if (_impl->receiver) {
+    NDIlib_recv_destroy(_impl->receiver);
+    _impl->receiver = nullptr;
+  }
+  std::lock_guard lock(_impl->frameMutex);
+  _impl->latest.reset();
+}
+
+bool PhNdiReceiver::isReceiving() const { return _impl->receiver != nullptr; }
+
+std::shared_ptr<PhImage> PhNdiReceiver::acquireFrame() const {
+  std::lock_guard lock(_impl->frameMutex);
+  return _impl->latest;
+}
+
+int PhNdiReceiver::readAudio(float *out, int frames, int channels) {
+  if (!out || frames <= 0 || channels <= 0)
+    return 0;
+  std::lock_guard lock(_impl->audioMutex);
+  if (_impl->audioChannels <= 0)
+    return 0;
+  const int available =
+      static_cast<int>(_impl->audio.size()) / _impl->audioChannels;
+  const int count = std::min(available, frames);
+  for (int f = 0; f < count; ++f)
+    for (int c = 0; c < channels; ++c) {
+      // Fewer channels arriving than asked for: repeat the last one rather
+      // than leave silence in the extra speakers.
+      const int source = std::min(c, _impl->audioChannels - 1);
+      out[static_cast<size_t>(f) * channels + c] =
+          _impl->audio[static_cast<size_t>(f) * _impl->audioChannels + source];
+    }
+  _impl->audio.erase(_impl->audio.begin(),
+                     _impl->audio.begin() +
+                         static_cast<size_t>(count) * _impl->audioChannels);
+  return count;
+}
+
+int PhNdiReceiver::audioSampleRate() const { return _impl->audioRate; }

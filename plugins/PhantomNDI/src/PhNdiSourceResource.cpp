@@ -1,0 +1,105 @@
+#include "PhNdiSourceResource.hpp"
+#include "PhNdiReceiver.hpp"
+#include "PhNdiSources.hpp"
+#include <PhImage.hpp>
+#include <PhReflection.hpp>
+#include <chrono>
+
+struct PhNdiSourceResource::Impl {
+  std::string sourceName;
+  std::shared_ptr<PhNdiReceiver> receiver;
+  // A sender that is not on the network yet will be later, so connecting is
+  // retried -- but from the render path, so not on every frame. Discovery is
+  // cheap now; opening a receiver is not.
+  std::chrono::steady_clock::time_point nextAttempt{};
+
+  void connect() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < nextAttempt)
+      return;
+    nextAttempt = now + std::chrono::milliseconds(500);
+    receiver = PhNdiSources::acquire(sourceName);
+  }
+  void disconnect() {
+    receiver.reset();
+    nextAttempt = {};
+    PhNdiSources::collect();
+  }
+};
+
+PhNdiSourceResource::PhNdiSourceResource() : _impl(std::make_unique<Impl>()) {}
+
+PhNdiSourceResource::~PhNdiSourceResource() = default;
+
+void PhNdiSourceResource::setSourceName(const std::string &name) {
+  if (_impl->sourceName == name)
+    return;
+  _impl->sourceName = name;
+  // Let the old stream go before asking for the new one, so switching sources
+  // never holds both open.
+  if (_impl->receiver) {
+    _impl->disconnect();
+    _impl->connect();
+  }
+  notifyPropertyChanged("sourceName");
+}
+
+std::string PhNdiSourceResource::getSourceName() const {
+  return _impl->sourceName;
+}
+
+std::string PhNdiSourceResource::getSourceListStr() const {
+  // Newline separated: that is what the property panel splits on. A comma
+  // makes the whole list one option, which then gets set as the value.
+  std::string list;
+  for (const auto &name : PhNdiSources::available()) {
+    if (!list.empty())
+      list += "\n";
+    list += name;
+  }
+  return list;
+}
+
+bool PhNdiSourceResource::isReceiving() const {
+  return _impl->receiver && _impl->receiver->isReceiving();
+}
+
+std::shared_ptr<PhImage> PhNdiSourceResource::acquireFrame() const {
+  // A sender that was absent when this was enabled may be here now, so keep
+  // asking rather than deciding once that there is nothing to show.
+  if (!_impl->receiver)
+    _impl->connect();
+  return _impl->receiver ? _impl->receiver->acquireFrame() : nullptr;
+}
+
+int PhNdiSourceResource::readAudio(float *out, int frames, int channels) {
+  return _impl->receiver ? _impl->receiver->readAudio(out, frames, channels)
+                         : 0;
+}
+
+void PhNdiSourceResource::onEnable() {
+  // A connection is a copy of the stream over the network, so it is open only
+  // while something is actually using this resource.
+  _impl->connect();
+  PhResource::onEnable();
+}
+
+void PhNdiSourceResource::onDisable() {
+  _impl->disconnect();
+  PhResource::onDisable();
+}
+
+PH_REGISTRATION {
+  PhType<PhNdiSourceResource>("NdiSourceResource")
+      .module("NDI")
+      .type_meta(PhMeta::Category, "Media")
+      .constructor<>()
+      .base_class<PhResource>()
+      .type_meta(PhMeta::AssetKind, "media")
+      .type_meta(PhMeta::AssetIcon, "share-2")
+      .type_meta(PhMeta::AssetColor, "#4fc1ff")
+      .method("getSourceListStr", &PhNdiSourceResource::getSourceListStr)
+      .property("sourceName", &PhNdiSourceResource::getSourceName,
+                &PhNdiSourceResource::setSourceName)
+      .meta("options_method", "getSourceListStr");
+}
