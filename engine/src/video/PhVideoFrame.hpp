@@ -1,0 +1,55 @@
+#pragma once
+
+#include <PhApi.hpp>
+#include <PhImage.hpp>
+#include <cstdint>
+#include <memory>
+
+// A frame can be split across separate allocations (Hap Q Alpha carries its
+// colour and its alpha as two block-compressed planes).
+inline constexpr int PhVideoMaxPlanes = 3;
+
+// What is behind a frame's pixels.
+//
+// One value today, and that is the point of naming it rather than assuming:
+// every consumer is written to ask instead of reaching for planeData, so the
+// day a frame arrives already in video memory (hardware decode, GPUDirect) the
+// ones that cannot use it say so instead of reading a null pointer. Adding that
+// case later is a new enumerator and a new field -- not an audit of everyone
+// who ever touched a frame.
+enum class PhVideoFrameMemory {
+  Cpu, // planeData points at readable bytes owned by `storage`
+};
+
+// One video frame, in flight.
+//
+// `storage` owns the pixels and is whatever the producer found convenient -- a
+// buffer, a lease from a PhVideoFramePool, an SDK frame with its own release
+// call wired into the deleter. The frame is valid for exactly as long as it is
+// held, which is why there is no release call to pair with producing it:
+// dropping the frame is the release.
+//
+// This is what every media source hands out, not just a codec. It carries the
+// two things PhImage does not and a stream cannot do without: a presentation
+// time, and the ability to borrow memory somebody else owns.
+struct PhVideoFrame {
+  int width = 0;
+  int height = 0;
+  PhPixelFormat format = PhPixelFormat::Unknown;
+  double ptsSec = 0.0;
+  PhVideoFrameMemory memory = PhVideoFrameMemory::Cpu;
+  int planeCount = 0;
+  const uint8_t *planeData[PhVideoMaxPlanes]{};
+  int planeStride[PhVideoMaxPlanes]{};
+  int planeOffset[PhVideoMaxPlanes]{};
+  int dataSize = 0;
+  std::shared_ptr<void> storage;
+
+  bool isValid() const {
+    return width > 0 && height > 0 && format != PhPixelFormat::Unknown;
+  }
+
+  // Whether the pixels can be read from here. Ask before reaching for
+  // planeData: a frame that lives elsewhere answers no.
+  bool isCpu() const { return memory == PhVideoFrameMemory::Cpu; }
+};

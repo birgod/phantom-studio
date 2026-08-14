@@ -3,6 +3,7 @@
 #include <PhApi.hpp>
 
 #include <PhImage.hpp>
+#include <PhVideoFrame.hpp>
 #include <cstdint>
 #include <memory>
 
@@ -19,8 +20,6 @@
 // Nothing here mentions the media backend. The engine adapts these types to
 // whatever backend is active, which is why a codec never learns which one it
 // is decoding for -- or, for compressed output, what the GPU can sample.
-
-inline constexpr int PhVideoMaxPlanes = 3;
 
 // What the container says about a video stream, before any packet is read.
 // Pointers are owned by the caller and valid for the duration of the call.
@@ -58,23 +57,6 @@ struct PhEncodedVideoPacket {
   int64_t duration = 0;
   int timeBaseNumerator = 0;
   int timeBaseDenominator = 0;
-};
-
-// One decoded frame. `storage` owns the pixels and is whatever the codec found
-// convenient -- a buffer, a pool lease, a mapped surface. The frame is valid
-// for exactly as long as it is held, which is why there is no release call to
-// pair with decode(): dropping the frame is the release.
-struct PhVideoFrame {
-  int width = 0;
-  int height = 0;
-  PhPixelFormat format = PhPixelFormat::Unknown;
-  double ptsSec = 0.0;
-  int planeCount = 0;
-  const uint8_t *planeData[PhVideoMaxPlanes]{};
-  int planeStride[PhVideoMaxPlanes]{};
-  int planeOffset[PhVideoMaxPlanes]{};
-  int dataSize = 0;
-  std::shared_ptr<void> storage;
 };
 
 // A decoder bound to one stream. Packets arrive in decode order.
