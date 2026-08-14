@@ -1,4 +1,6 @@
 #include "PhDeckLinkApi.hpp"
+#include "PhDeckLinkCapture.hpp"
+#include "PhDeckLinkCaptures.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
 #include <PhEngine.hpp>
 #include <gtest/gtest.h>
@@ -74,4 +76,37 @@ TEST_F(PhantomDeckLinkTest, OpensTheFirstDeviceWhenOneIsFitted) {
   EXPECT_NE(target.describe().find(devices.front().name), std::string::npos)
       << "the description names the card it opened";
   target.close();
+}
+
+// Capture enumeration asks a different question than playback enumeration:
+// capture-only and playback-only cards both exist, so a device having one
+// interface says nothing about the other.
+TEST_F(PhantomDeckLinkTest, InputEnumerationSurvivesAMachineWithNoDriver) {
+  const auto devices = phDeckLinkInputDevices();
+  for (const auto &device : devices)
+    EXPECT_FALSE(device.name.empty()) << "a listed device has to be nameable";
+  SUCCEED() << devices.size() << " DeckLink input device(s)";
+}
+
+// A card that is not there is a failure to open, not a crash -- and the
+// registry must report it as nothing rather than hand back a dead capture.
+TEST_F(PhantomDeckLinkTest, AcquiringAnAbsentCaptureYieldsNothing) {
+  EXPECT_EQ(PhDeckLinkCaptures::acquire("no such DeckLink device"), nullptr);
+}
+
+// Two holders of one card get one capture: a capture device is exclusive, so
+// opening it twice would fail or steal it from whoever had it.
+TEST_F(PhantomDeckLinkTest, OneCardIsCapturedOnce) {
+  const auto devices = phDeckLinkInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink capture hardware on this machine";
+
+  auto first = PhDeckLinkCaptures::acquire(devices.front().name);
+  ASSERT_NE(first, nullptr);
+  auto second = PhDeckLinkCaptures::acquire(devices.front().name);
+  EXPECT_EQ(first, second) << "the second holder must share the first capture";
+
+  first.reset();
+  second.reset();
+  PhDeckLinkCaptures::collect();
 }

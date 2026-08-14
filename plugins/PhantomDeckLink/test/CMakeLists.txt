@@ -1,6 +1,8 @@
 add_executable(PhantomDeckLinkTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomDeckLinkTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkApi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkCapture.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkCaptures.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkOutputTarget.cpp
 )
 

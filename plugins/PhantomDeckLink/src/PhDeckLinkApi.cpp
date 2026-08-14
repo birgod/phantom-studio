@@ -19,7 +19,7 @@ std::string displayNameOf(IDeckLink &device) {
 
 } // namespace
 
-std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices() {
+std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices(REFIID interfaceId) {
   std::vector<PhDeckLinkDeviceInfo> devices;
   IDeckLinkIterator *iterator = makeIterator();
   if (!iterator)
@@ -27,13 +27,11 @@ std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices() {
 
   IDeckLink *device = nullptr;
   while (iterator->Next(&device) == S_OK) {
-    IDeckLinkOutput *output = nullptr;
-    // Capture-only cards exist, so having an output interface is the question,
-    // not having a device.
-    if (device->QueryInterface(IID_IDeckLinkOutput,
-                               reinterpret_cast<void **>(&output)) == S_OK) {
+    IUnknown *iface = nullptr;
+    if (device->QueryInterface(interfaceId,
+                               reinterpret_cast<void **>(&iface)) == S_OK) {
       devices.push_back({displayNameOf(*device)});
-      phDeckLinkRelease(output);
+      phDeckLinkRelease(iface);
     }
     phDeckLinkRelease(device);
   }
@@ -41,21 +39,20 @@ std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices() {
   return devices;
 }
 
-IDeckLinkOutput *phDeckLinkOpenOutput(const std::string &deviceName,
-                                      std::string *outResolvedName) {
+void *phDeckLinkOpen(REFIID interfaceId, const std::string &deviceName,
+                     std::string *outResolvedName) {
   IDeckLinkIterator *iterator = makeIterator();
   if (!iterator)
     return nullptr;
 
-  IDeckLinkOutput *found = nullptr;
+  void *found = nullptr;
   IDeckLink *device = nullptr;
   while (!found && iterator->Next(&device) == S_OK) {
     const std::string name = displayNameOf(*device);
     if (deviceName.empty() || name == deviceName) {
-      IDeckLinkOutput *output = nullptr;
-      if (device->QueryInterface(IID_IDeckLinkOutput,
-                                 reinterpret_cast<void **>(&output)) == S_OK) {
-        found = output;
+      void *iface = nullptr;
+      if (device->QueryInterface(interfaceId, &iface) == S_OK) {
+        found = iface;
         if (outResolvedName)
           *outResolvedName = name;
       }
