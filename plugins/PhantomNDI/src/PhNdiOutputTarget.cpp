@@ -7,7 +7,9 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
+#include <PhOutputSender.hpp>
 #include <algorithm>
+#include <atomic>
 #include <vector>
 
 namespace {
@@ -26,16 +28,19 @@ struct PhNdiOutputTarget::Impl {
   int width = 0;
   int height = 0;
 
-  // send_video_async_v2 keeps reading the buffer it was given until the next
-  // call, so the readback alternates between two: one in flight, one being
-  // filled.
-  std::vector<uint8_t> pixels[2];
-  int fill = 0;
-  bool sentOnce = false;
+  // Sending happens here, not on the caller's thread: clock_video makes the
+  // send sleep until the frame is due, which measured 16.15 ms per frame on the
+  // main thread -- the editor's UI ran at the stream's frame rate.
+  PhOutputSender thread;
 
+  // Read on the sender thread, replaced on the main thread while it is parked.
   PhAudioTap *tap = nullptr;
   std::vector<float> interleaved;
   std::vector<float> planar;
+
+  // NDIlib_send_get_no_connections talks to the same instance the sender thread
+  // is inside, so the count is taken there and only read here.
+  std::atomic<int> receivers{0};
 
   bool ensureSurface(PhGpuDevice &device, int w, int h) {
     if (surface && width == w && height == h)
@@ -50,11 +55,33 @@ struct PhNdiOutputTarget::Impl {
     surface = std::move(texture);
     width = w;
     height = h;
-    const size_t bytes = static_cast<size_t>(w) * h * 4;
-    pixels[0].assign(bytes, 0);
-    pixels[1].assign(bytes, 0);
-    sentOnce = false;
     return true;
+  }
+
+  void sendVideo(const uint8_t *pixels, int w, int h) {
+    if (!sender || !pixels)
+      return;
+    NDIlib_video_frame_v2_t frame;
+    frame.xres = w;
+    frame.yres = h;
+    // The composited surface is already RGBA8, which NDI takes as-is: no pixel
+    // conversion anywhere on this path.
+    frame.FourCC = NDIlib_FourCC_video_type_RGBA;
+    frame.frame_rate_N = 60000;
+    frame.frame_rate_D = 1000;
+    frame.picture_aspect_ratio = static_cast<float>(w) / static_cast<float>(h);
+    frame.frame_format_type = NDIlib_frame_format_type_progressive;
+    frame.timecode = NDIlib_send_timecode_synthesize;
+    frame.p_data = const_cast<uint8_t *>(pixels);
+    frame.line_stride_in_bytes = w * 4;
+    frame.p_metadata = nullptr;
+    // Synchronous, not async_v2: the async form exists to keep a *rendering*
+    // thread out of the send, which is what this thread already does. It also
+    // keeps reading the buffer it was handed until the next call, and owning
+    // that contract bought nothing once the send had a thread of its own.
+    NDIlib_send_send_video_v2(sender, &frame);
+    receivers.store(NDIlib_send_get_no_connections(sender, 0),
+                    std::memory_order_relaxed);
   }
 
   void sendAudio() {
@@ -125,6 +152,14 @@ bool PhNdiOutputTarget::open() {
                  _impl->params.title);
     return false;
   }
+  auto *impl = _impl.get();
+  _impl->thread.start(
+      "PhNdiSend",
+      [impl](const uint8_t *pixels, int w, int h) {
+        impl->sendVideo(pixels, w, h);
+      },
+      [impl] { impl->sendAudio(); });
+
   PH_LOG_INFO("PhantomNDI: sending as '{}'", _impl->params.title);
   return true;
 }
@@ -132,10 +167,10 @@ bool PhNdiOutputTarget::open() {
 void PhNdiOutputTarget::close() {
   if (!_impl)
     return;
+  // Joins first: the thread is inside this sender instance, and the buffers it
+  // reads belong to it.
+  _impl->thread.stop();
   if (_impl->sender) {
-    // An async send is still reading its buffer; a null frame is the documented
-    // way to wait for it before the memory goes.
-    NDIlib_send_send_video_async_v2(_impl->sender, nullptr);
     NDIlib_send_destroy(_impl->sender);
     _impl->sender = nullptr;
   }
@@ -143,7 +178,11 @@ void PhNdiOutputTarget::close() {
   _impl->tap = nullptr;
 }
 
-void PhNdiOutputTarget::setAudioTap(PhAudioTap *tap) { _impl->tap = tap; }
+void PhNdiOutputTarget::setAudioTap(PhAudioTap *tap) {
+  // The tap is read on the sender thread and destroyed by the caller right
+  // after this returns null, so the swap waits for a send in progress.
+  _impl->thread.withSenderParked([this, tap] { _impl->tap = tap; });
+}
 
 void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
                                 const std::vector<PhCompositeLayer> &layers) {
@@ -159,6 +198,14 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
   if (!_impl->ensureSurface(*device, w, h))
     return;
 
+  // Null means the sender still holds every buffer, i.e. the stream is behind
+  // the scene. Skipping this frame is the answer -- waiting for it would put
+  // the block back on this thread, which is what the thread exists to avoid.
+  uint8_t *destination =
+      _impl->thread.acquireReadbackBuffer(static_cast<size_t>(w) * h * 4);
+  if (!destination)
+    return;
+
   auto cb = device->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;
@@ -167,40 +214,16 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
 
   // Pipelined: this call hands back the previous frame's pixels and issues this
   // one without waiting, so the readback overlaps the next render instead of
-  // stalling the main thread on the GPU. It costs one frame of latency and
-  // returns false until the pipeline has primed.
-  uint8_t *destination = _impl->pixels[_impl->fill].data();
-  if (!_impl->surface->download(*cb, destination, /*pipelined=*/true)) {
-    _impl->sendAudio();
-    return;
-  }
-
-  NDIlib_video_frame_v2_t frame;
-  frame.xres = w;
-  frame.yres = h;
-  // The composited surface is already RGBA8, which NDI takes as-is: no pixel
-  // conversion anywhere on this path.
-  frame.FourCC = NDIlib_FourCC_video_type_RGBA;
-  frame.frame_rate_N = 60000;
-  frame.frame_rate_D = 1000;
-  frame.picture_aspect_ratio = static_cast<float>(w) / static_cast<float>(h);
-  frame.frame_format_type = NDIlib_frame_format_type_progressive;
-  frame.timecode = NDIlib_send_timecode_synthesize;
-  frame.p_data = destination;
-  frame.line_stride_in_bytes = w * 4;
-  frame.p_metadata = nullptr;
-  NDIlib_send_send_video_async_v2(_impl->sender, &frame);
-  _impl->sentOnce = true;
-  // The buffer just handed over stays untouched until the next send returns it.
-  _impl->fill = 1 - _impl->fill;
-
-  _impl->sendAudio();
+  // stalling this thread on the GPU. It costs one frame of latency and returns
+  // false until the pipeline has primed.
+  if (_impl->surface->download(*cb, destination, /*pipelined=*/true))
+    _impl->thread.publishReadback(w, h);
 }
 
 std::string PhNdiOutputTarget::describe() const {
   std::string desc = "NDI \"" + _impl->params.title + "\"";
   if (_impl->sender) {
-    const int receivers = NDIlib_send_get_no_connections(_impl->sender, 0);
+    const int receivers = _impl->receivers.load(std::memory_order_relaxed);
     desc += receivers > 0 ? " — " + std::to_string(receivers) + " receiving"
                           : " — no receivers";
   }

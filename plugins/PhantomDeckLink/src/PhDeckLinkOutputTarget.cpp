@@ -8,6 +8,7 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
+#include <PhOutputSender.hpp>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -73,8 +74,13 @@ struct PhDeckLinkOutputTarget::Impl {
   std::unique_ptr<PhGpuTexture> surface;
   int width = 0;
   int height = 0;
-  std::vector<uint8_t> pixels;
 
+  // Displaying happens here, not on the caller's thread: DisplayVideoFrameSync
+  // blocks on the card's own clock (measured: 3-7 ms per frame), and on the
+  // main thread that was the editor's UI waiting for a capture card.
+  PhOutputSender thread;
+
+  // Read on the sender thread, replaced on the main thread while it is parked.
   PhAudioTap *tap = nullptr;
   std::vector<float> interleaved;
   std::vector<int32_t> samples;
@@ -94,8 +100,19 @@ struct PhDeckLinkOutputTarget::Impl {
     surface = std::move(texture);
     width = w;
     height = h;
-    pixels.assign(static_cast<size_t>(w) * h * 4, 0);
     return true;
+  }
+
+  void displayFrame(const uint8_t *pixels, size_t bytes) {
+    if (!output || !frame || !pixels)
+      return;
+    if (buffer && buffer->StartAccess(bmdBufferAccessWrite) == S_OK) {
+      void *destination = nullptr;
+      if (buffer->GetBytes(&destination) == S_OK && destination)
+        std::copy(pixels, pixels + bytes, static_cast<uint8_t *>(destination));
+      buffer->EndAccess(bmdBufferAccessWrite);
+    }
+    output->DisplayVideoFrameSync(frame);
   }
 
   void writeAudio() {
@@ -185,9 +202,9 @@ bool PhDeckLinkOutputTarget::open() {
     return false;
   }
 
-  if (_impl->frame->QueryInterface(
-          IID_IDeckLinkVideoBuffer,
-          reinterpret_cast<void **>(&_impl->buffer)) != S_OK) {
+  if (_impl->frame->QueryInterface(IID_IDeckLinkVideoBuffer,
+                                   reinterpret_cast<void **>(&_impl->buffer)) !=
+      S_OK) {
     PH_LOG_ERROR("PhantomDeckLink: video frame exposes no writable buffer");
     phDeckLinkRelease(_impl->frame);
     _impl->output->DisableVideoOutput();
@@ -200,10 +217,19 @@ bool PhDeckLinkOutputTarget::open() {
   uint32_t channels = 2;
   if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
     channels = static_cast<uint32_t>(std::max(2, audio->channels()));
-  if (_impl->output->EnableAudioOutput(
-          bmdAudioSampleRate48kHz, bmdAudioSampleType32bitInteger, channels,
-          bmdAudioOutputStreamContinuous) == S_OK)
+  if (_impl->output->EnableAudioOutput(bmdAudioSampleRate48kHz,
+                                       bmdAudioSampleType32bitInteger, channels,
+                                       bmdAudioOutputStreamContinuous) == S_OK)
     _impl->audioEnabled = true;
+
+  auto *impl = _impl.get();
+  const size_t bytes = static_cast<size_t>(w) * h * 4;
+  _impl->thread.start(
+      "PhDeckLinkOut",
+      [impl, bytes](const uint8_t *pixels, int, int) {
+        impl->displayFrame(pixels, bytes);
+      },
+      [impl] { impl->writeAudio(); });
 
   PH_LOG_INFO("PhantomDeckLink: sending on '{}' ({})", _impl->resolvedName,
               _impl->modeName.empty() ? "unknown mode" : _impl->modeName);
@@ -213,6 +239,8 @@ bool PhDeckLinkOutputTarget::open() {
 void PhDeckLinkOutputTarget::close() {
   if (!_impl)
     return;
+  // Joins first: the thread is inside the card's frame and buffer.
+  _impl->thread.stop();
   if (_impl->output) {
     if (_impl->audioEnabled)
       _impl->output->DisableAudioOutput();
@@ -226,7 +254,11 @@ void PhDeckLinkOutputTarget::close() {
   _impl->tap = nullptr;
 }
 
-void PhDeckLinkOutputTarget::setAudioTap(PhAudioTap *tap) { _impl->tap = tap; }
+void PhDeckLinkOutputTarget::setAudioTap(PhAudioTap *tap) {
+  // The tap is read on the sender thread and destroyed by the caller right
+  // after this returns null, so the swap waits for a write in progress.
+  _impl->thread.withSenderParked([this, tap] { _impl->tap = tap; });
+}
 
 void PhDeckLinkOutputTarget::present(
     PhLayerCompositor &compositor,
@@ -242,6 +274,14 @@ void PhDeckLinkOutputTarget::present(
   if (!_impl->ensureSurface(*gs->getDevice(), w, h))
     return;
 
+  // Null means the sender still holds every buffer, i.e. the card is behind the
+  // scene. Skipping this frame is the answer -- waiting for it would put the
+  // block back on this thread, which is what the thread exists to avoid.
+  uint8_t *destination =
+      _impl->thread.acquireReadbackBuffer(static_cast<size_t>(w) * h * 4);
+  if (!destination)
+    return;
+
   auto cb = gs->getDevice()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;
@@ -250,22 +290,8 @@ void PhDeckLinkOutputTarget::present(
 
   // Pipelined: this hands back the previous frame and issues this one without
   // waiting. One frame of latency, no GPU stall on the present path.
-  if (!_impl->surface->download(*cb, _impl->pixels.data(), /*pipelined=*/true)) {
-    _impl->writeAudio();
-    return;
-  }
-
-  if (_impl->buffer &&
-      _impl->buffer->StartAccess(bmdBufferAccessWrite) == S_OK) {
-    void *destination = nullptr;
-    if (_impl->buffer->GetBytes(&destination) == S_OK && destination)
-      std::copy(_impl->pixels.begin(), _impl->pixels.end(),
-                static_cast<uint8_t *>(destination));
-    _impl->buffer->EndAccess(bmdBufferAccessWrite);
-  }
-  _impl->output->DisplayVideoFrameSync(_impl->frame);
-
-  _impl->writeAudio();
+  if (_impl->surface->download(*cb, destination, /*pipelined=*/true))
+    _impl->thread.publishReadback(w, h);
 }
 
 std::string PhDeckLinkOutputTarget::describe() const {
