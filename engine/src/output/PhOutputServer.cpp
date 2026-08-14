@@ -55,7 +55,7 @@ struct TargetType {
 // anyway. Everything else groups by name, which is what a stream name or a
 // device name is: two outputs naming the same stream mean one stream with two
 // layers in it.
-std::string targetKeyFor(const PhOutputTargetTypeInfo &info,
+std::string keyForTarget(const PhOutputTargetTypeInfo &info,
                          const PhOutputTargetParams &params) {
   if (info.usesDisplay)
     return info.type + ":" + std::to_string(params.display);
@@ -80,6 +80,47 @@ std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
 // always a GPU texture: compositing is a render pass, so even a target that
 // ends up sending pixels over the network composites first and reads back its
 // own result.
+// Which display a binding means *now*. The stored id is only valid within the
+// run that wrote it, so the name decides whenever the two disagree: a display
+// list can be renumbered by a reboot or a cable, and an output that was put on
+// the projector has to come back on the projector.
+uint32_t resolveDisplay(const PhOutputBinding &binding) {
+  if (binding.display == 0 && binding.displayName.empty())
+    return 0;
+
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (binding.displayName.empty()) {
+    for (const auto &d : displays)
+      if (d.id == binding.display)
+        return d.id;
+    return 0; // that screen is gone; primary is the honest answer
+  }
+
+  // The id still names the same screen: nothing moved.
+  for (const auto &d : displays)
+    if (d.id == binding.display && d.name == binding.displayName)
+      return d.id;
+  // It does not, so go by name.
+  for (const auto &d : displays)
+    if (d.name == binding.displayName)
+      return d.id;
+  return 0;
+}
+
+// Params for a config on this machine: what the project says, plus where this
+// machine puts it.
+PhOutputTargetParams paramsFor(const PhOutputConfig &config,
+                               const PhOutputBinding &binding) {
+  PhOutputTargetParams params;
+  params.title = config.targetName.empty() ? config.name : config.targetName;
+  params.display = resolveDisplay(binding);
+  params.fullscreen = binding.fullscreen;
+  params.width = binding.width;
+  params.height = binding.height;
+  params.deviceId = binding.deviceId;
+  return params;
+}
+
 void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
                             const std::string &canvasId) {
   PhSceneRenderRequest request;
@@ -134,7 +175,6 @@ struct PhOutputServer::Impl {
   std::chrono::steady_clock::time_point lastAudioTick{};
   std::vector<float> audioScratch;
 
-  // Drop targets no output references anymore.
   // Drop targets no output references anymore.
   void pruneTargets();
 };
@@ -268,7 +308,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
     return 0;
 
   // Find or create the target this output shares.
-  const std::string key = targetKeyFor(type->info, params);
+  const std::string key = keyForTarget(type->info, params);
   bool haveTarget = std::any_of(
       _impl->targets.begin(), _impl->targets.end(),
       [&](const TargetEntry &t) { return t.key == key; });
@@ -360,45 +400,12 @@ void PhOutputServer::clear() {
   _impl->compositor.invalidate();
 }
 
-// Which display a binding means *now*. The stored id is only valid within the
-// run that wrote it, so the name decides whenever the two disagree: a display
-// list can be renumbered by a reboot or a cable, and an output that was put on
-// the projector has to come back on the projector.
-static uint32_t resolveDisplay(const PhOutputBinding &binding) {
-  if (binding.display == 0 && binding.displayName.empty())
-    return 0;
-
-  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
-  if (binding.displayName.empty()) {
-    for (const auto &d : displays)
-      if (d.id == binding.display)
-        return d.id;
-    return 0; // that screen is gone; primary is the honest answer
-  }
-
-  // The id still names the same screen: nothing moved.
-  for (const auto &d : displays)
-    if (d.id == binding.display && d.name == binding.displayName)
-      return d.id;
-  // It does not, so go by name.
-  for (const auto &d : displays)
-    if (d.name == binding.displayName)
-      return d.id;
-  return 0;
-}
-
-// Params for a config on this machine: what the project says, plus where this
-// machine puts it.
-static PhOutputTargetParams paramsFor(const PhOutputConfig &config,
-                                      const PhOutputBinding &binding) {
-  PhOutputTargetParams params;
-  params.title = config.targetName.empty() ? config.name : config.targetName;
-  params.display = resolveDisplay(binding);
-  params.fullscreen = binding.fullscreen;
-  params.width = binding.width;
-  params.height = binding.height;
-  params.deviceId = binding.deviceId;
-  return params;
+std::string PhOutputServer::targetKeyFor(const PhOutputConfig &config,
+                                         const PhOutputBinding &binding) const {
+  const TargetType *type = _impl->findType(config.targetType);
+  if (!type)
+    return config.targetType + ":" + config.name;
+  return keyForTarget(type->info, paramsFor(config, binding));
 }
 
 void PhOutputServer::syncFromSettings() {

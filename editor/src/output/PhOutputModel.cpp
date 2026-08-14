@@ -198,6 +198,67 @@ void PhOutputModel::refresh() {
     rows.push_back(row);
   }
 
+  // Grouped by target, for the mapping view. The grouping rule is the engine's
+  // -- asking it rather than repeating it here is what keeps the picture and
+  // the running outputs agreeing about which surface something lands on.
+  QVariantList targets;
+  auto *bindings = PhSettingsServer::section<PhOutputBindings>();
+  std::vector<std::pair<QString, QVariantList>> grouped;
+  std::unordered_map<std::string, QString> groupLabels;
+  std::unordered_map<std::string, double> groupAspects;
+  for (const auto &config : settings->outputs) {
+    if (!config.enabled)
+      continue;
+    const PhOutputBinding binding =
+        bindings ? bindings->forOutput(config.name) : PhOutputBinding{};
+    const std::string key =
+        server ? server->targetKeyFor(config, binding) : config.name;
+
+    QVariantMap rect;
+    rect["name"] = QString::fromStdString(config.name);
+    rect["dstX"] = config.layout.dstX;
+    rect["dstY"] = config.layout.dstY;
+    rect["dstW"] = config.layout.dstW;
+    rect["dstH"] = config.layout.dstH;
+    rect["live"] = std::find(boundCanvases.begin(), boundCanvases.end(),
+                             config.source.objectId) != boundCanvases.end();
+
+    auto it = std::find_if(grouped.begin(), grouped.end(),
+                           [&](const auto &g) {
+                             return g.first == QString::fromStdString(key);
+                           });
+    if (it == grouped.end()) {
+      grouped.emplace_back(QString::fromStdString(key), QVariantList{});
+      it = std::prev(grouped.end());
+      // What the surface is called, and how wide it is relative to its height:
+      // a rect drawn on a 16:9 screen has to look like it will on the screen.
+      QString label = QString::fromStdString(
+          config.targetName.empty() ? config.name : config.targetName);
+      double aspect = binding.height > 0
+                          ? static_cast<double>(binding.width) / binding.height
+                          : 16.0 / 9.0;
+      for (const auto &d : PhDisplay::list())
+        if (d.id == binding.display && binding.display != 0) {
+          label = QString::fromStdString(d.name);
+          if (d.height > 0)
+            aspect = static_cast<double>(d.width) / d.height;
+        }
+      groupLabels[key] = label;
+      groupAspects[key] = aspect;
+    }
+    it->second.push_back(rect);
+  }
+  for (const auto &[key, rects] : grouped) {
+    QVariantMap target;
+    target["key"] = key;
+    target["label"] = groupLabels[key.toStdString()];
+    target["aspect"] = groupAspects[key.toStdString()];
+    target["rects"] = rects;
+    targets.push_back(target);
+    signature += "T" + key + '|' + QString::number(rects.size()) + ';';
+  }
+  _targets = std::move(targets);
+
   _outputs = std::move(rows); // keep values current for the next structural emit
   if (signature != _signature) {
     _signature = signature;

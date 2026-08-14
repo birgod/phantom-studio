@@ -368,8 +368,12 @@ QString dockIconName(const QString &title) {
     return "terminal-2";
   if (title == "Output")
     return "share-2";
+  if (title == "Mapping")
+    return "layout-board-split";
   if (title == "Timeline")
     return "keyframe-align-horizontal";
+  if (title == "Sequencer")
+    return "stack";
   if (title == "Agent")
     return "message";
   return {};
@@ -779,6 +783,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *outputDock =
       createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
                       {{"outputModel", _outputModel}});
+  auto *mappingDock =
+      createPanelDock("Mapping", "qrc:/src/output/OutputMappingPanel.qml",
+                      {{"outputModel", _outputModel}});
   auto *timelineDock =
       createPanelDock("Timeline", "qrc:/src/timeline/TimelinePanel.qml",
                       {{"timelineModel", _timelineModel}});
@@ -813,6 +820,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
                               assetsArea);
+  // Next to Output: the two edit the same outputs, one as a list and one as a
+  // picture.
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, mappingDock,
+                              assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, timelineDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, sequencerDock,
@@ -821,8 +832,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
 
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock,  logDock,
-                 historyDock,   consoleDock,    outputDock, agentDock};
+  // Every fixed panel belongs here: this is the list the Window menu is built
+  // from, so a panel missing from it can be closed and never reopened.
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock,    logDock,
+                 historyDock,   consoleDock,    outputDock,   mappingDock,
+                 timelineDock,  sequencerDock,  agentDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();

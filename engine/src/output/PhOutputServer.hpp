@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhOutputConfig.hpp"
 #include "PhOutputLayout.hpp"
 #include "PhOutputTarget.hpp"
 #include "PhSubsystem.hpp"
@@ -80,6 +81,12 @@ public:
   void clear();
   size_t outputCount() const;
   std::vector<PhOutputInfo> getOutputs() const;
+
+  // Which target instance an output resolves to, whether or not it is running.
+  // The editor asks so that a mapping view can group outputs by target before
+  // any scene is open -- and asks *here* so the rule exists once.
+  std::string targetKeyFor(const PhOutputConfig &config,
+                           const PhOutputBinding &binding) const;
 
   // Reconcile the live outputs against PhOutputSettings / PhOutputBindings.
   // Cheap and idempotent: outputs that are already right are left running, so

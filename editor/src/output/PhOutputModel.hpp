@@ -17,11 +17,15 @@ class QTimer;
 class PhOutputModel : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantList outputs READ outputs NOTIFY outputsChanged)
+  // Outputs grouped by the target they share, for the mapping view. One entry
+  // per target surface, each carrying the rects that land on it.
+  Q_PROPERTY(QVariantList targets READ targets NOTIFY outputsChanged)
 
 public:
   explicit PhOutputModel(QObject *parent = nullptr);
 
   QVariantList outputs() const { return _outputs; }
+  QVariantList targets() const { return _targets; }
 
   // Native menu: open 2D-scene canvas -> display (windowed) / Fullscreen.
   Q_INVOKABLE void showAddMenu();
@@ -55,5 +59,6 @@ private:
   QTimer *_refreshTimer = nullptr;
   bool _editing = false; // a live edit gesture is in progress
   QVariantList _outputs;
+  QVariantList _targets;
   QString _signature; // structural fingerprint; rebuild rows only when it changes
 };
