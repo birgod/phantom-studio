@@ -120,6 +120,21 @@ struct PhSceneRuntime::Impl {
   std::atomic<bool> loopRunning{false};
 
   std::atomic<float> currentFPS{0.0f};
+  // Numerator in the high half, denominator in the low: both halves change
+  // together, so a reader never sees one rate's numerator with another's
+  // denominator.
+  std::atomic<uint64_t> targetRatio{(uint64_t{60} << 32) | 1};
+
+  // Caller is the runtime thread, which is the only one allowed to ask the
+  // scene.
+  void publishTargetRatio() {
+    if (!scene)
+      return;
+    const PhFrameRatio ratio = scene->resolvedFrameRatio();
+    targetRatio.store((static_cast<uint64_t>(ratio.numerator) << 32) |
+                          static_cast<uint32_t>(ratio.denominator),
+                      std::memory_order_relaxed);
+  }
 
   mutable std::mutex renderMutex;
   std::unordered_map<uint64_t, RuntimeViewportRenderState> renderStates;
@@ -615,6 +630,21 @@ float PhSceneRuntime::getCurrentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
 
+PhFrameRatio PhSceneRuntime::getTargetFrameRatio() const {
+  // Published by the runtime thread rather than read from the scene here: the
+  // rate belongs to the scene, and scene objects are only touched on the thread
+  // that owns them.
+  const uint64_t packed = _impl->targetRatio.load(std::memory_order_relaxed);
+  PhFrameRatio ratio;
+  ratio.numerator = static_cast<int>(packed >> 32);
+  ratio.denominator = static_cast<int>(packed & 0xffffffffu);
+  return ratio;
+}
+
+float PhSceneRuntime::getTargetFPS() const {
+  return static_cast<float>(getTargetFrameRatio().toFps());
+}
+
 void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   {
     std::lock_guard lock(_impl->threadIdentityMutex);
@@ -675,6 +705,9 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 }
 
 void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
+  // Every path into a step comes through here, and here is the runtime thread
+  // by definition -- which is the only thread allowed to ask the scene.
+  _impl->publishTargetRatio();
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
@@ -973,7 +1006,6 @@ void PhSceneRuntime::update() {
   if (frameTime > 0.0)
     _impl->currentFPS.store(static_cast<float>(1.0 / frameTime),
                             std::memory_order_relaxed);
-
   stepRuntime(frameTime);
 }
 

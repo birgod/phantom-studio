@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhFrameRate.hpp"
 #include "PhLayerCompositor.hpp"
 #include <cstdint>
 #include <string>
@@ -56,6 +57,17 @@ public:
   // Layers draw back-to-front (first = bottom). Main thread.
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
+
+  // The rate frames are arriving at (the source scene's target rate). A target
+  // that declares a rate to whatever is downstream -- NDI writes one into every
+  // frame, and receivers pace themselves by it -- uses this instead of assuming
+  // one. Called when the rate becomes known and again when it changes; targets
+  // whose rate is fixed by hardware ignore it. Main thread.
+  //
+  // A ratio rather than a number of frames per second, because that is what the
+  // rate is: 59.94 means 60000/1001, and the nearest double is a different
+  // rate that drifts a frame every quarter of an hour (see PhFrameRatio).
+  virtual void setFrameRate(PhFrameRatio ratio) { (void)ratio; }
 
   // Where this target's sound comes from, when caps().acceptsAudio. The tap is
   // a ring the mixer writes one bus into; the target drains it on whatever

@@ -140,6 +140,10 @@ float PhScene::resolvedFps() const {
   return phFrameRateToFps(_impl->frameRate, _impl->customFrameRate);
 }
 
+PhFrameRatio PhScene::resolvedFrameRatio() const {
+  return phFrameRateToRatio(_impl->frameRate, _impl->customFrameRate);
+}
+
 void PhScene::onSceneLoad() {}
 void PhScene::onSceneUnload() {}
 void PhScene::onSceneStart() {}

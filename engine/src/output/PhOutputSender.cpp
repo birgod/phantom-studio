@@ -43,6 +43,9 @@ struct PhOutputSender::Impl {
   std::unique_ptr<Buffer> readback;   // the GPU's next destination
   std::unique_ptr<Buffer> completing; // being filled by the read-back now
   std::unique_ptr<Buffer> queued;     // ready to send (newest wins)
+  // The fourth buffer when a consumer pulls: what takeLatest() handed out and
+  // the caller may still be reading.
+  std::unique_ptr<Buffer> taken;
   uint64_t dropped = 0;
 
   // Caller holds `mutex`.
@@ -120,6 +123,7 @@ void PhOutputSender::stop() {
   _impl->thread.join();
 
   std::lock_guard lock(_impl->mutex);
+  _impl->recycle(std::move(_impl->taken));
   _impl->recycle(std::move(_impl->queued));
   _impl->recycle(std::move(_impl->completing));
   _impl->recycle(std::move(_impl->readback));
@@ -156,6 +160,21 @@ void PhOutputSender::publishReadback(int width, int height) {
   }
   _impl->queued = std::move(_impl->completing);
   _impl->wake.notify_one();
+}
+
+const uint8_t *PhOutputSender::takeLatest(int &width, int &height) {
+  std::lock_guard lock(_impl->mutex);
+  if (_impl->queued) {
+    // The one handed out before is free the moment a newer one replaces it:
+    // the contract is "valid until the next call".
+    _impl->recycle(std::move(_impl->taken));
+    _impl->taken = std::move(_impl->queued);
+  }
+  if (!_impl->taken)
+    return nullptr;
+  width = _impl->taken->width;
+  height = _impl->taken->height;
+  return _impl->taken->pixels.data();
 }
 
 void PhOutputSender::withSenderParked(const std::function<void()> &fn) {

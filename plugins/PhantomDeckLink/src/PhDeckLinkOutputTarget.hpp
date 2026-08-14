@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhOutputTarget.hpp>
+#include <cstdint>
 #include <memory>
 
 // One DeckLink output: the composited picture and one audio bus, out of an SDI
@@ -22,6 +23,13 @@ public:
                const std::vector<PhCompositeLayer> &layers) override;
   void setAudioTap(PhAudioTap *tap) override;
   std::string describe() const override;
+
+  // How many frames the card has taken off the queue, and how many of those
+  // were late or dropped. Together they are what "the card is clocking us"
+  // looks like from outside: the first rises on its own once playback starts,
+  // and the second stays put while the queue is kept fed.
+  uint64_t framesDisplayed() const;
+  uint64_t framesLate() const;
 
 private:
   struct Impl;

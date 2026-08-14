@@ -19,6 +19,7 @@ public:
   void close() override;
   void present(PhLayerCompositor &compositor,
                const std::vector<PhCompositeLayer> &layers) override;
+  void setFrameRate(PhFrameRatio ratio) override;
   void setAudioTap(PhAudioTap *tap) override;
   std::string describe() const override;
 

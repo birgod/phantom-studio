@@ -3,6 +3,12 @@
 #include "PhDeckLinkCaptures.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
 #include <PhEngine.hpp>
+#include <PhGpuDevice.hpp>
+#include <PhGpuServer.hpp>
+#include <PhGpuTexture.hpp>
+#include <PhLayerCompositor.hpp>
+#include <chrono>
+#include <thread>
 #include <gtest/gtest.h>
 
 // Without a card in the machine there is no picture to check, so what these
@@ -109,4 +115,54 @@ TEST_F(PhantomDeckLinkTest, OneCardIsCapturedOnce) {
   first.reset();
   second.reset();
   PhDeckLinkCaptures::collect();
+}
+
+// Scheduled playback means the card asks for frames rather than being handed
+// them, which is the difference between `providesClock` being a comment and
+// being true. Nothing here looks at the SDI signal -- what it establishes is
+// that the completion callback fires on its own, at about the mode's rate,
+// while nothing on this thread is waiting for it.
+TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
+  const auto devices = phDeckLinkDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink hardware on this machine";
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    GTEST_SKIP() << "no GPU device";
+  auto *device = gs->getDevice();
+
+  PhOutputTargetParams params;
+  params.title = "Phantom Clock Test";
+  params.width = 1920;
+  params.height = 1080;
+  PhDeckLinkOutputTarget target(params);
+  ASSERT_TRUE(target.open());
+  EXPECT_TRUE(target.caps().providesClock)
+      << "the card's clock drives presentation now";
+
+  auto texture = device->newTexture();
+  texture->setFormat(PhGpuTextureFormat::BGRA8);
+  texture->setSize(1920, 1080);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(texture->create());
+
+  PhLayerCompositor compositor;
+  PhCompositeLayer layer;
+  layer.texture = texture.get();
+
+  // Feed it for a while, the way the output server would.
+  const auto begin = std::chrono::steady_clock::now();
+  const uint64_t before = target.framesDisplayed();
+  while (std::chrono::steady_clock::now() - begin <
+         std::chrono::milliseconds(500)) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  const uint64_t taken = target.framesDisplayed() - before;
+
+  // Half a second of any broadcast mode is at least a dozen frames, and this
+  // thread never asked for a single one of them.
+  EXPECT_GT(taken, 10u) << "the card never came back for a frame";
+  target.close();
 }

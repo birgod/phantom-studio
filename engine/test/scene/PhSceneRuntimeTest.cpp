@@ -2,6 +2,7 @@
 #include <PhEngine.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
+#include <PhFrameRate.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhScene.hpp>
@@ -1215,4 +1216,47 @@ TEST(PhSceneRuntimePlayTest, StepAdvancesOneTickWhilePaused) {
 
   runtime.stop();
   runtime.setThreaded(false);
+}
+
+// An NTSC rate is 1000/1001 of an integer one, and the nearest double is a
+// different rate: declare 59.94 to a device that runs at 60000/1001 and the two
+// part company by a frame every quarter of an hour. So the ratio is what
+// travels, and this pins that it survives the trip out of the scene.
+TEST(PhFrameRateTest, NtscRatesKeepTheirExactRatio) {
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_5994, 0.0f).numerator, 60000);
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_5994, 0.0f).denominator, 1001);
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_2997, 0.0f).numerator, 30000);
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_2997, 0.0f).denominator, 1001);
+  // 59.94 is not 60000/1001, which is the whole reason the ratio exists.
+  EXPECT_NE(phFrameRateToRatio(PhFrameRate::Fps_5994, 0.0f).toFps(), 59.94);
+
+  // Integer rates say themselves.
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_60, 0.0f).numerator, 60);
+  EXPECT_EQ(phFrameRateToRatio(PhFrameRate::Fps_60, 0.0f).denominator, 1);
+
+  // One table: the float is derived from the ratio, so the two cannot disagree.
+  for (const PhFrameRate rate :
+       {PhFrameRate::Fps_2398, PhFrameRate::Fps_25, PhFrameRate::Fps_2997,
+        PhFrameRate::Fps_5994, PhFrameRate::Fps_120})
+    EXPECT_FLOAT_EQ(phFrameRateToFps(rate, 0.0f),
+                    static_cast<float>(phFrameRateToRatio(rate, 0.0f).toFps()));
+
+  // A rate somebody typed has no exact form; thousandths, and honest about it.
+  const PhFrameRatio custom =
+      phFrameRateToRatio(PhFrameRate::Fps_Custom, 12.5f);
+  EXPECT_EQ(custom.numerator, 12500);
+  EXPECT_EQ(custom.denominator, 1000);
+}
+
+// The runtime publishes the rate for outputs to read from their own thread, and
+// it has to be the ratio all the way -- not a float that gets turned back.
+TEST(PhFrameRateTest, TheRuntimePublishesTheRatioNotANumber) {
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setFrameRate(PhFrameRate::Fps_5994);
+  PhSceneRuntime runtime(scene);
+
+  runtime.update(); // non-threaded: this call publishes
+  const PhFrameRatio ratio = runtime.getTargetFrameRatio();
+  EXPECT_EQ(ratio.numerator, 60000);
+  EXPECT_EQ(ratio.denominator, 1001);
 }

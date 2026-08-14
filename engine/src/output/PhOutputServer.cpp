@@ -1,15 +1,15 @@
 #include "PhOutputServer.hpp"
-#include "PhCompositeWindow.hpp"
-#include "PhEngine.hpp"
-#include "PhLayerCompositor.hpp"
 #include "PhAudioBus.hpp"
 #include "PhAudioServer.hpp"
+#include "PhCompositeWindow.hpp"
 #include "PhDisplay.hpp"
+#include "PhEngine.hpp"
+#include "PhLayerCompositor.hpp"
 #include "PhOutputSettings.hpp"
 #include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
+#include "PhSettingsServer.hpp"
 #include <algorithm>
 #include <chrono>
 #include <limits>
@@ -43,6 +43,9 @@ struct TargetEntry {
   // thread and clock. Owned here so it outlives the target's use of it.
   std::unique_ptr<PhAudioTap> tap;
   std::string tapBus;
+  // Last rate handed to the target, so it is told when it changes and not once
+  // per frame.
+  PhFrameRatio frameRate{0, 1};
 };
 
 struct TargetType {
@@ -249,12 +252,13 @@ void attachAudio(TargetEntry &entry, const std::string &audioBus) {
   auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!audio)
     return;
-  PhAudioBus *bus = audioBus.empty() ? audio->masterBus() : audio->bus(audioBus);
+  PhAudioBus *bus =
+      audioBus.empty() ? audio->masterBus() : audio->bus(audioBus);
   if (!bus)
     return;
 
-  entry.tap = std::make_unique<PhAudioTap>(audio->sampleRate(),
-                                           audio->channels());
+  entry.tap =
+      std::make_unique<PhAudioTap>(audio->sampleRate(), audio->channels());
   entry.tapBus = audioBus;
   bus->addTap(entry.tap.get());
   audio->busChanged();
@@ -266,8 +270,8 @@ void detachAudio(TargetEntry &entry) {
   if (!entry.tap)
     return;
   if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>()) {
-    PhAudioBus *bus = entry.tapBus.empty() ? audio->masterBus()
-                                           : audio->getBus(entry.tapBus);
+    PhAudioBus *bus =
+        entry.tapBus.empty() ? audio->masterBus() : audio->getBus(entry.tapBus);
     if (bus)
       bus->removeTap(entry.tap.get());
     audio->busChanged();
@@ -309,9 +313,9 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
 
   // Find or create the target this output shares.
   const std::string key = keyForTarget(type->info, params);
-  bool haveTarget = std::any_of(
-      _impl->targets.begin(), _impl->targets.end(),
-      [&](const TargetEntry &t) { return t.key == key; });
+  bool haveTarget =
+      std::any_of(_impl->targets.begin(), _impl->targets.end(),
+                  [&](const TargetEntry &t) { return t.key == key; });
   if (!haveTarget) {
     auto target = type->factory(params);
     if (!target || !target->open())
@@ -467,9 +471,9 @@ void PhOutputServer::driveAudioIfUnclocked() {
   auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!audio || audio->isDeviceOpen())
     return;
-  const bool wanted = std::any_of(
-      _impl->targets.begin(), _impl->targets.end(),
-      [](const TargetEntry &t) { return t.tap != nullptr; });
+  const bool wanted =
+      std::any_of(_impl->targets.begin(), _impl->targets.end(),
+                  [](const TargetEntry &t) { return t.tap != nullptr; });
   if (!wanted)
     return;
 
@@ -483,8 +487,8 @@ void PhOutputServer::driveAudioIfUnclocked() {
   _impl->lastAudioTick = now;
 
   const int channels = audio->channels();
-  const int frames = std::min(
-      static_cast<int>(elapsed * audio->sampleRate()), audio->sampleRate() / 4);
+  const int frames = std::min(static_cast<int>(elapsed * audio->sampleRate()),
+                              audio->sampleRate() / 4);
   if (frames <= 0 || channels <= 0)
     return;
 
@@ -523,12 +527,22 @@ void PhOutputServer::present() {
     // a still canvas costs nothing.
     std::vector<PhCompositeLayer> layers;
     bool changed = false;
+    // Frames reach this target as fast as its fastest source publishes them,
+    // which is the rate it should be declaring downstream.
+    PhFrameRatio frameRate{0, 1};
     for (auto &o : _impl->outputs) {
       if (o.targetKey != entry.key)
         continue;
       auto runtime = runtimeFor(o.sceneId);
       if (!runtime)
         continue;
+      // Compared by cross-multiplication: two ratios are ordered without
+      // turning either into the floating-point number it is not.
+      const PhFrameRatio candidate = runtime->getTargetFrameRatio();
+      if (candidate.denominator > 0 &&
+          static_cast<int64_t>(candidate.numerator) * frameRate.denominator >
+              static_cast<int64_t>(frameRate.numerator) * candidate.denominator)
+        frameRate = candidate;
       auto frame = runtime->latestGpuFrame(o.viewportId);
       if (!frame || !frame->isValid())
         continue;
@@ -548,6 +562,12 @@ void PhOutputServer::present() {
       layer.dstH = o.layout.dstH;
       layer.blend = o.layout.blend;
       layers.push_back(layer);
+    }
+    if (frameRate.numerator > 0 &&
+        (frameRate.numerator != entry.frameRate.numerator ||
+         frameRate.denominator != entry.frameRate.denominator)) {
+      entry.frameRate = frameRate;
+      entry.target->setFrameRate(frameRate);
     }
     if (changed && !layers.empty())
       entry.target->present(_impl->compositor, layers);

@@ -86,6 +86,9 @@ public:
   void setCustomFrameRate(float fps);
   // Resolved playback rate in frames-per-second, honoring Fps_Custom.
   float resolvedFps() const;
+  // The same rate as the ratio it actually is, for anything that has to declare
+  // it outside the engine (see PhFrameRatio).
+  PhFrameRatio resolvedFrameRatio() const;
 
 protected:
   virtual void onSceneLoad();

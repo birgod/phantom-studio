@@ -1,42 +1,49 @@
 #include "PhFrameRate.hpp"
 #include "PhReflection.hpp"
+#include <cmath>
 
-float phFrameRateToFps(PhFrameRate rate, float customFps) {
+PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps) {
   switch (rate) {
   case PhFrameRate::Fps_2398:
-    return 24000.0f / 1001.0f;
+    return {24000, 1001};
   case PhFrameRate::Fps_24:
-    return 24.0f;
+    return {24, 1};
   case PhFrameRate::Fps_25:
-    return 25.0f;
+    return {25, 1};
   case PhFrameRate::Fps_2997:
-    return 30000.0f / 1001.0f;
+    return {30000, 1001};
   case PhFrameRate::Fps_30:
-    return 30.0f;
+    return {30, 1};
   case PhFrameRate::Fps_4795:
-    return 48000.0f / 1001.0f;
+    return {48000, 1001};
   case PhFrameRate::Fps_48:
-    return 48.0f;
+    return {48, 1};
   case PhFrameRate::Fps_50:
-    return 50.0f;
+    return {50, 1};
   case PhFrameRate::Fps_5994:
-    return 60000.0f / 1001.0f;
+    return {60000, 1001};
   case PhFrameRate::Fps_60:
-    return 60.0f;
+    return {60, 1};
   case PhFrameRate::Fps_9590:
-    return 96000.0f / 1001.0f;
+    return {96000, 1001};
   case PhFrameRate::Fps_96:
-    return 96.0f;
+    return {96, 1};
   case PhFrameRate::Fps_100:
-    return 100.0f;
+    return {100, 1};
   case PhFrameRate::Fps_11988:
-    return 120000.0f / 1001.0f;
+    return {120000, 1001};
   case PhFrameRate::Fps_120:
-    return 120.0f;
+    return {120, 1};
   case PhFrameRate::Fps_Custom:
-    return customFps;
+    break;
   }
-  return customFps;
+  // Thousandths: enough for anything a person types into the field, and honest
+  // about being an approximation of one.
+  return {static_cast<int>(std::lround(customFps * 1000.0f)), 1000};
+}
+
+float phFrameRateToFps(PhFrameRate rate, float customFps) {
+  return static_cast<float>(phFrameRateToRatio(rate, customFps).toFps());
 }
 
 PH_REGISTRATION {

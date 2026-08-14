@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhEvent.hpp"
+#include "PhFrameRate.hpp"
 #include "PhRef.hpp"
 #include "PhScene.hpp"
 #include "PhShadingMode.hpp"
@@ -168,6 +169,15 @@ public:
   // Measured loop rate. The target rate is owned by the scene (resolvedFps),
   // read on the runtime thread each step.
   float getCurrentFPS() const;
+
+  // The rate the scene is aiming for, i.e. the rate frames are published at.
+  // Safe from any thread: the runtime thread publishes it.
+  //
+  // An output that has to declare a rate to something outside the engine asks
+  // for the ratio, not the float: 59.94 is 60000/1001 and saying it in
+  // floating point is saying a different number (see PhFrameRatio).
+  PhFrameRatio getTargetFrameRatio() const;
+  float getTargetFPS() const;
 
 private:
   // Play-state transitions. The threaded loop stays running independent of

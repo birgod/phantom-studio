@@ -23,6 +23,33 @@ enum class PhFrameRate {
   Fps_Custom,
 };
 
+// A rate as what it actually is: a ratio. The NTSC entries are 1000/1001 of an
+// integer rate, and no floating-point number is equal to one of them -- 59.94
+// is 59.940059940..., so a stream that declares 59.94 and a card running at
+// 60000/1001 drift apart by a frame roughly every quarter of an hour.
+//
+// Anything that hands a rate to something outside the engine says it this way,
+// because that is how those interfaces ask: NDI writes frame_rate_N /
+// frame_rate_D into every frame, and DeckLink expresses scheduled playback in
+// the mode's BMDTimeValue / BMDTimeScale.
+struct PhFrameRatio {
+  int numerator = 60;
+  int denominator = 1;
+
+  double toFps() const {
+    return denominator > 0 ? static_cast<double>(numerator) /
+                                 static_cast<double>(denominator)
+                           : 0.0;
+  }
+};
+
+// The exact ratio. Fps_Custom has no exact form to give -- it is a number
+// somebody typed -- so it comes back as thousandths.
+PH_API PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps);
+
 // Resolve a frame rate to its actual frames-per-second. Fps_Custom returns the
 // supplied customFps; every other entry ignores it.
+//
+// Derived from phFrameRateToRatio so there is one table, not two that can
+// disagree.
 PH_API float phFrameRateToFps(PhFrameRate rate, float customFps);

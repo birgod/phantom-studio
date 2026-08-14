@@ -10,6 +10,7 @@
 #include <PhOutputSender.hpp>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <vector>
 
 namespace {
@@ -42,6 +43,16 @@ struct PhNdiOutputTarget::Impl {
   // is inside, so the count is taken there and only read here.
   std::atomic<int> receivers{0};
 
+  // What the stream tells receivers it runs at, as the ratio NDI's own frame
+  // asks for. ⚠️ This is not decoration: clock_video paces the sender thread to
+  // the rate declared *in the frame*, so claiming 60 for a scene rendering at
+  // 30 makes the thread wait for frames that are not coming, and claiming 30
+  // for a scene at 60 throttles it below what it could send.
+  //
+  // Packed into one word (numerator high, denominator low) so the sender thread
+  // never reads one rate's numerator beside another's denominator.
+  std::atomic<uint64_t> frameRate{(uint64_t{60} << 32) | 1};
+
   bool ensureSurface(PhGpuDevice &device, int w, int h) {
     if (surface && width == w && height == h)
       return true;
@@ -67,8 +78,11 @@ struct PhNdiOutputTarget::Impl {
     // The composited surface is already RGBA8, which NDI takes as-is: no pixel
     // conversion anywhere on this path.
     frame.FourCC = NDIlib_FourCC_video_type_RGBA;
-    frame.frame_rate_N = 60000;
-    frame.frame_rate_D = 1000;
+    // Straight through: the scene's rate is already a ratio and this field is a
+    // ratio, so 60000/1001 reaches the wire as 60000/1001 -- nothing rounds.
+    const uint64_t packed = frameRate.load(std::memory_order_relaxed);
+    frame.frame_rate_N = static_cast<int>(packed >> 32);
+    frame.frame_rate_D = static_cast<int>(packed & 0xffffffffu);
     frame.picture_aspect_ratio = static_cast<float>(w) / static_cast<float>(h);
     frame.frame_format_type = NDIlib_frame_format_type_progressive;
     frame.timecode = NDIlib_send_timecode_synthesize;
@@ -176,6 +190,14 @@ void PhNdiOutputTarget::close() {
   }
   _impl->surface.reset();
   _impl->tap = nullptr;
+}
+
+void PhNdiOutputTarget::setFrameRate(PhFrameRatio ratio) {
+  if (ratio.numerator <= 0 || ratio.denominator <= 0)
+    return;
+  _impl->frameRate.store((static_cast<uint64_t>(ratio.numerator) << 32) |
+                             static_cast<uint32_t>(ratio.denominator),
+                         std::memory_order_relaxed);
 }
 
 void PhNdiOutputTarget::setAudioTap(PhAudioTap *tap) {
