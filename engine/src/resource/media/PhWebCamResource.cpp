@@ -1,9 +1,25 @@
 #include "PhWebCamResource.hpp"
 #include "PhReflection.hpp"
 #include "PhWebCam.hpp"
+#include "PhWebCamDevices.hpp"
 
 struct PhWebCamResource::Impl {
-  PhWebCam webcam;
+  // The settings live here rather than in the camera: the camera is shared and
+  // only exists while this resource is enabled, but a device can be chosen (and
+  // saved) long before anything opens it.
+  std::string deviceName;
+  std::string formatKey;
+  std::shared_ptr<PhWebCam> webcam;
+
+  void reopenIfOpen() {
+    if (!webcam)
+      return;
+    // Let the old camera go first: holding both would keep an exclusive device
+    // open while asking for it again.
+    webcam.reset();
+    PhWebCamDevices::collect();
+    webcam = PhWebCamDevices::acquire(deviceName, formatKey);
+  }
 };
 
 PhWebCamResource::PhWebCamResource() : _impl(std::make_unique<Impl>()) {}
@@ -11,46 +27,57 @@ PhWebCamResource::PhWebCamResource() : _impl(std::make_unique<Impl>()) {}
 PhWebCamResource::~PhWebCamResource() { disable(); }
 
 void PhWebCamResource::setDeviceName(const std::string &name) {
-  _impl->webcam.setDeviceName(name);
+  if (_impl->deviceName == name)
+    return;
+  _impl->deviceName = name;
+  _impl->reopenIfOpen();
   notifyPropertyChanged("deviceName");
 }
 
 std::string PhWebCamResource::getDeviceName() const {
-  return _impl->webcam.getDeviceName();
+  return _impl->deviceName;
 }
 
 void PhWebCamResource::setFormatKey(const std::string &key) {
-  _impl->webcam.setFormatKey(key);
+  if (_impl->formatKey == key)
+    return;
+  _impl->formatKey = key;
+  _impl->reopenIfOpen();
   notifyPropertyChanged("formatKey");
 }
 
-std::string PhWebCamResource::getFormatKey() const {
-  return _impl->webcam.getFormatKey();
-}
+std::string PhWebCamResource::getFormatKey() const { return _impl->formatKey; }
 
 std::string PhWebCamResource::getDeviceListStr() const {
-  return _impl->webcam.getDeviceListStr();
+  return PhWebCam::listDevices();
 }
 
 std::string PhWebCamResource::getFormatListStr() const {
-  return _impl->webcam.getFormatListStr();
+  return PhWebCam::listFormats(_impl->deviceName);
 }
 
 bool PhWebCamResource::isCapturing() const {
-  return _impl->webcam.isCapturing();
+  return _impl->webcam && _impl->webcam->isCapturing();
 }
 
 bool PhWebCamResource::hasPermission() const {
-  return _impl->webcam.hasPermission();
+  return _impl->webcam && _impl->webcam->hasPermission();
 }
 
 std::shared_ptr<PhImage> PhWebCamResource::acquireFrame() const {
-  return _impl->webcam.acquireFrame();
+  return _impl->webcam ? _impl->webcam->acquireFrame() : nullptr;
 }
 
-void PhWebCamResource::onEnable() { _impl->webcam.open(); }
+void PhWebCamResource::onEnable() {
+  // Shared by device and format, so two resources naming one camera get one
+  // capture rather than fighting over the device.
+  _impl->webcam = PhWebCamDevices::acquire(_impl->deviceName, _impl->formatKey);
+}
 
-void PhWebCamResource::onDisable() { _impl->webcam.close(); }
+void PhWebCamResource::onDisable() {
+  _impl->webcam.reset();
+  PhWebCamDevices::collect();
+}
 
 PH_REGISTRATION {
   PhType<PhWebCamResource>("WebCamResource")

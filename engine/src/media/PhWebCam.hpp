@@ -33,8 +33,11 @@ public:
   void setFormatKey(const std::string &key);
   std::string getFormatKey() const;
 
-  std::string getDeviceListStr() const;
-  std::string getFormatListStr() const;
+  // Queries about what exists, not about this capture: neither needs a camera
+  // open, and asking through an instance is what forced one to exist just to
+  // fill a dropdown.
+  static std::string listDevices();
+  static std::string listFormats(const std::string &deviceName);
 
   void open();
   void close();

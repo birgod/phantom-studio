@@ -204,7 +204,7 @@ void PhWebCam::setFormatKey(const std::string &key) {
 
 std::string PhWebCam::getFormatKey() const { return _impl->formatKey; }
 
-std::string PhWebCam::getDeviceListStr() const {
+std::string PhWebCam::listDevices() {
   int count = 0;
   SDL_CameraID *cameras = SDL_GetCameras(&count);
   if (!cameras)
@@ -223,8 +223,8 @@ std::string PhWebCam::getDeviceListStr() const {
   return result;
 }
 
-std::string PhWebCam::getFormatListStr() const {
-  SDL_CameraID id = findCameraByName(_impl->deviceName);
+std::string PhWebCam::listFormats(const std::string &deviceName) {
+  SDL_CameraID id = findCameraByName(deviceName);
   if (!id)
     return {};
 
