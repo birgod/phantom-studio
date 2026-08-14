@@ -26,7 +26,7 @@ PhSharedRef<PhWebCamResource> PhWebCamTextureResource::getWebCam() const {
   return _impl->webcam.shared();
 }
 
-std::shared_ptr<PhImage> PhWebCamTextureResource::acquireImage() const {
+std::shared_ptr<const PhImage> PhWebCamTextureResource::acquireImage() const {
   return _impl->uploaded;
 }
 

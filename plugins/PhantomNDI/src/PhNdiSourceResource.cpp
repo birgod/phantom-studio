@@ -64,12 +64,16 @@ bool PhNdiSourceResource::isReceiving() const {
   return _impl->receiver && _impl->receiver->isReceiving();
 }
 
-std::shared_ptr<PhImage> PhNdiSourceResource::acquireFrame() const {
+uint64_t PhNdiSourceResource::frameCount() const {
+  return _impl->receiver ? _impl->receiver->frameCount() : 0;
+}
+
+PhVideoFrame PhNdiSourceResource::acquireFrame() const {
   // A sender that was absent when this was enabled may be here now, so keep
   // asking rather than deciding once that there is nothing to show.
   if (!_impl->receiver)
     _impl->connect();
-  return _impl->receiver ? _impl->receiver->acquireFrame() : nullptr;
+  return _impl->receiver ? _impl->receiver->acquireFrame() : PhVideoFrame{};
 }
 
 int PhNdiSourceResource::readAudio(float *out, int frames, int channels) {

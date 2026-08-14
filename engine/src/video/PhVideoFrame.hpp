@@ -43,7 +43,15 @@ struct PhVideoFrame {
   int planeStride[PhVideoMaxPlanes]{};
   int planeOffset[PhVideoMaxPlanes]{};
   int dataSize = 0;
+  // Whatever owns the bytes. Opaque because it is not always ours: an SDK frame
+  // released by its own call, a lease from a pool, a plain buffer.
   std::shared_ptr<void> storage;
+  // The same thing, typed, when the storage happens to be a PhImage -- which is
+  // what a pool hands out. It is the fast path for everything that already
+  // knows how to take an image (the texture upload, with its block-compressed
+  // and YCoCg cases), so that logic is not written a second time for frames.
+  // Null when the frame borrows memory of another shape.
+  std::shared_ptr<const PhImage> image;
 
   bool isValid() const {
     return width > 0 && height > 0 && format != PhPixelFormat::Unknown;

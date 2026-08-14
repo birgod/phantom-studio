@@ -57,7 +57,9 @@ public:
   // Current pixels as a CPU image, for consumers that process on the CPU (e.g.
   // a node graph). Texture types backed by a CPU image override this; GPU-only
   // targets (render textures) return null until async readback exists.
-  virtual std::shared_ptr<PhImage> acquireImage() const { return nullptr; }
+  virtual std::shared_ptr<const PhImage> acquireImage() const {
+    return nullptr;
+  }
 
 protected:
   void onEnable() override;

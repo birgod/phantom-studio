@@ -130,7 +130,7 @@ void PhRenderTextureResource::prepareGpuResources() {
     _impl->depthTarget.reset();
 }
 
-std::shared_ptr<PhImage> PhRenderTextureResource::acquireImage() const {
+std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
   PhGpuTexture *color = getColorTarget();
   if (!color || !color->isValid())
     return nullptr;

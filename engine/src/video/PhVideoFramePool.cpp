@@ -38,8 +38,8 @@ PhVideoFramePool::PhVideoFramePool(size_t capacity) : _impl(std::make_shared<Imp
 
 PhVideoFramePool::~PhVideoFramePool() = default;
 
-std::shared_ptr<PhImage> PhVideoFramePool::acquire(int width, int height,
-                                              PhPixelFormat format) {
+std::shared_ptr<PhImage> PhVideoFramePool::acquireImage(int width, int height,
+                                                        PhPixelFormat format) {
   if (width <= 0 || height <= 0)
     return nullptr;
 
@@ -62,4 +62,25 @@ std::shared_ptr<PhImage> PhVideoFramePool::acquire(int width, int height,
 size_t PhVideoFramePool::available() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->free.size();
+}
+
+PhVideoFrame PhVideoFramePool::acquire(int width, int height,
+                                       PhPixelFormat format) {
+  PhVideoFrame frame;
+  auto image = acquireImage(width, height, format);
+  if (!image)
+    return frame;
+
+  frame.width = image->width();
+  frame.height = image->height();
+  frame.format = image->format();
+  frame.memory = PhVideoFrameMemory::Cpu;
+  frame.planeCount = 1;
+  frame.planeData[0] = image->data();
+  frame.planeStride[0] =
+      static_cast<int>(phImageRowBytes(image->width(), image->format()));
+  frame.dataSize = static_cast<int>(image->totalBytes());
+  frame.image = image;
+  frame.storage = std::move(image);
+  return frame;
 }

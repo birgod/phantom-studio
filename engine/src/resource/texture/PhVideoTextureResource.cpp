@@ -112,7 +112,7 @@ void PhVideoTextureResource::prepareGpuResources() {
   }
 }
 
-std::shared_ptr<PhImage> PhVideoTextureResource::acquireImage() const {
+std::shared_ptr<const PhImage> PhVideoTextureResource::acquireImage() const {
   if (!_impl->uploaded || !phIsBlockCompressed(_impl->uploaded->format()))
     return _impl->uploaded;
 

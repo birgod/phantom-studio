@@ -1,10 +1,9 @@
 #pragma once
 
 #include <PhResource.hpp>
+#include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
-
-class PhImage;
 
 // An NDI stream as a project resource.
 //
@@ -35,7 +34,10 @@ public:
   std::string getSourceListStr() const;
 
   bool isReceiving() const;
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per received frame; consumers compare it to know there is
+  // something new without touching the pixels.
+  uint64_t frameCount() const;
+  PhVideoFrame acquireFrame() const;
 
   // Interleaved float audio received since the last call.
   int readAudio(float *out, int frames, int channels);

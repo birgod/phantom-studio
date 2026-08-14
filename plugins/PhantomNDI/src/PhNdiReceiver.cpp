@@ -2,6 +2,7 @@
 #include <PhImage.hpp>
 #include <PhLog.hpp>
 #include <PhThread.hpp>
+#include <PhVideoFramePool.hpp>
 #include <algorithm>
 #include <mutex>
 #include <thread>
@@ -18,7 +19,11 @@ struct PhNdiReceiver::Impl {
   std::jthread thread;
 
   mutable std::mutex frameMutex;
-  std::shared_ptr<PhImage> latest;
+  PhVideoFrame latest;
+  uint64_t frameCount = 0;
+  // Buffers are recycled: a 1080p frame is 8MB, and a receiver produces one
+  // every 16ms for as long as it runs.
+  PhVideoFramePool pool;
 
   std::mutex audioMutex;
   std::vector<float> audio; // interleaved, at `audioChannels`
@@ -47,16 +52,24 @@ struct PhNdiReceiver::Impl {
   void takeVideo(const NDIlib_video_frame_v2_t &frame) {
     if (!frame.p_data || frame.xres <= 0 || frame.yres <= 0)
       return;
-    auto image = std::make_shared<PhImage>();
-    image->resize(frame.xres, frame.yres, PhImage::Format::RGBA8);
+    PhVideoFrame published =
+        pool.acquire(frame.xres, frame.yres, PhPixelFormat::RGBA8);
+    if (!published.isValid())
+      return;
+
+    // The pool hands back a const view; filling it before publishing is the
+    // one moment this frame is not shared with anyone.
+    auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
     const int rowBytes = frame.xres * 4;
     for (int y = 0; y < frame.yres; ++y)
       std::copy_n(frame.p_data + static_cast<size_t>(y) *
                                      frame.line_stride_in_bytes,
-                  rowBytes, image->data() + static_cast<size_t>(y) * rowBytes);
+                  rowBytes, pixels + static_cast<size_t>(y) * rowBytes);
+    published.ptsSec = static_cast<double>(frame.timestamp) / 10000000.0;
 
     std::lock_guard lock(frameMutex);
-    latest = std::move(image);
+    latest = std::move(published);
+    ++frameCount;
   }
 
   void takeAudio(const NDIlib_audio_frame_v3_t &frame) {
@@ -129,12 +142,17 @@ void PhNdiReceiver::close() {
     _impl->receiver = nullptr;
   }
   std::lock_guard lock(_impl->frameMutex);
-  _impl->latest.reset();
+  _impl->latest = {};
 }
 
 bool PhNdiReceiver::isReceiving() const { return _impl->receiver != nullptr; }
 
-std::shared_ptr<PhImage> PhNdiReceiver::acquireFrame() const {
+uint64_t PhNdiReceiver::frameCount() const {
+  std::lock_guard lock(_impl->frameMutex);
+  return _impl->frameCount;
+}
+
+PhVideoFrame PhNdiReceiver::acquireFrame() const {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
 }

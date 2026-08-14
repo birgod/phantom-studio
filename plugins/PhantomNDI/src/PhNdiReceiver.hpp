@@ -1,11 +1,10 @@
 #pragma once
 
 #include "PhNdiRuntime.hpp"
+#include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
 #include <vector>
-
-class PhImage;
 
 // One NDI source being received: the capture core, not a resource.
 //
@@ -31,8 +30,14 @@ public:
   const std::string &sourceName() const;
   bool isReceiving() const;
 
-  // The most recent frame, or null before one arrives. RGBA8.
-  std::shared_ptr<PhImage> acquireFrame() const;
+  // Rises once per published frame. A consumer compares it rather than the
+  // pixels: it is the cheapest possible "is there anything new".
+  uint64_t frameCount() const;
+
+  // The most recent frame; invalid before one arrives. RGBA8, from a pool --
+  // holding it is what keeps its buffer out of circulation, so consumers keep
+  // it only while they need it.
+  PhVideoFrame acquireFrame() const;
 
   // Interleaved float audio received since the last call, at `channels`.
   // Returns the frames written. The receiver keeps a short backlog and drops

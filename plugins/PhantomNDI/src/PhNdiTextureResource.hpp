@@ -21,7 +21,7 @@ public:
   void setSource(PhSharedRef<PhNdiSourceResource> source);
   PhSharedRef<PhNdiSourceResource> getSource() const;
 
-  std::shared_ptr<PhImage> acquireImage() const override;
+  std::shared_ptr<const PhImage> acquireImage() const override;
 
   void prepareGpuResources() override;
   void update() override;

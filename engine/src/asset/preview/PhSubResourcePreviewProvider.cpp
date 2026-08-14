@@ -1,4 +1,5 @@
 #include "PhSubResourcePreviewProvider.hpp"
+#include <cstring>
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
@@ -36,8 +37,18 @@ std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(
     return nullptr;
   resource->load();
 
-  if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource))
-    return texture->acquireImage();
+  if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource)) {
+    // A texture lends its pixels; a preview is handed out and kept. Copying is
+    // what makes the second true without the first having to give up ownership
+    // -- and this runs once per thumbnail, not once per frame.
+    auto shared = texture->acquireImage();
+    if (!shared || !shared->isValid())
+      return nullptr;
+    auto copy = std::make_shared<PhImage>();
+    copy->resize(shared->width(), shared->height(), shared->format());
+    std::memcpy(copy->data(), shared->data(), shared->totalBytes());
+    return copy;
+  }
   if (auto material = std::dynamic_pointer_cast<PhMaterial3dResource>(resource))
     return _impl->materialPreview.render(material, size);
   if (auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(resource)) {

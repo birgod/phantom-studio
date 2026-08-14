@@ -196,16 +196,19 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   }
   ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
 
-  std::shared_ptr<PhImage> frame;
-  for (int attempt = 0; attempt < 100 && !frame; ++attempt) {
+  PhVideoFrame frame;
+  for (int attempt = 0; attempt < 100 && !frame.isValid(); ++attempt) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     frame = receiver->acquireFrame();
   }
-  ASSERT_NE(frame, nullptr) << "no frame arrived over NDI";
-  EXPECT_EQ(frame->width(), 320);
-  EXPECT_EQ(frame->height(), 180);
+  ASSERT_TRUE(frame.isValid()) << "no frame arrived over NDI";
+  ASSERT_TRUE(frame.isCpu()) << "a received frame is readable here";
+  EXPECT_EQ(frame.width, 320);
+  EXPECT_EQ(frame.height, 180);
 
+  // A pooled frame hands out the same buffers over and over; holding this one
+  // is what keeps the receiver from writing the pixels being checked.
   // Sample the middle, away from any edge the codec might treat differently.
   //
   // NDI is lossy -- SpeedHQ converts to YUV and subsamples chroma -- so what is
@@ -214,10 +217,10 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   // the most: 210 comes back as ~201) and far too narrow to miss the errors
   // worth catching. Swapped red and blue would land ~190 out, and a wrong
   // format would not resemble the colour at all.
-  const auto *pixels = frame->data();
+  const auto *pixels = frame.planeData[0];
   const size_t middle =
-      (static_cast<size_t>(frame->height() / 2) * frame->width() +
-       frame->width() / 2) * 4;
+      (static_cast<size_t>(frame.height / 2) * frame.width + frame.width / 2) *
+      4;
   EXPECT_NEAR(pixels[middle + 0], 20, 16) << "red";
   EXPECT_NEAR(pixels[middle + 1], 130, 16) << "green";
   EXPECT_NEAR(pixels[middle + 2], 210, 16) << "blue";

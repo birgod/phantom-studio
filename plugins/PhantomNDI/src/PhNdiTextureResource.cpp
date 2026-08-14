@@ -6,7 +6,10 @@
 
 struct PhNdiTextureResource::Impl {
   PhResourceRef<PhNdiSourceResource> source;
-  std::shared_ptr<PhImage> uploaded;
+  std::shared_ptr<const PhImage> uploaded;
+  // What was uploaded last. Comparing a counter beats comparing frames: it is
+  // an integer, and it stays right even when a pool hands the same buffer back.
+  uint64_t uploadedCount = 0;
 };
 
 PhNdiTextureResource::PhNdiTextureResource() : _impl(std::make_unique<Impl>()) {}
@@ -25,18 +28,26 @@ PhSharedRef<PhNdiSourceResource> PhNdiTextureResource::getSource() const {
   return _impl->source.shared();
 }
 
-std::shared_ptr<PhImage> PhNdiTextureResource::acquireImage() const {
+std::shared_ptr<const PhImage> PhNdiTextureResource::acquireImage() const {
   return _impl->uploaded;
 }
 
 void PhNdiTextureResource::prepareGpuResources() {
-  if (auto *source = _impl->source.get()) {
-    if (auto frame = source->acquireFrame()) {
-      // The receiver hands out the same frame until a new one arrives; only a
-      // new one is worth an upload.
-      if (frame != _impl->uploaded && uploadImageToGpu(*frame))
-        _impl->uploaded = std::move(frame);
-    }
+  auto *source = _impl->source.get();
+  if (!source)
+    return;
+  const uint64_t count = source->frameCount();
+  if (count == _impl->uploadedCount)
+    return; // nothing new arrived since the last upload
+
+  const PhVideoFrame frame = source->acquireFrame();
+  // Pooled frames are backed by an image, which is the path that already knows
+  // how to upload every format the engine has.
+  if (!frame.isValid() || !frame.image)
+    return;
+  if (uploadImageToGpu(*frame.image)) {
+    _impl->uploaded = frame.image;
+    _impl->uploadedCount = count;
   }
 }
 
@@ -50,6 +61,7 @@ void PhNdiTextureResource::onEnable() {
 void PhNdiTextureResource::onDisable() {
   _impl->source.setActive(false);
   _impl->uploaded.reset();
+  _impl->uploadedCount = 0;
   PhTextureResource::onDisable();
 }
 

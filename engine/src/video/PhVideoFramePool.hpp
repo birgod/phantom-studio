@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhImage.hpp"
+#include "PhVideoFrame.hpp"
 #include <memory>
 
 /**
@@ -38,7 +39,14 @@ public:
 
   // A frame of this shape, reused when one is free. Its contents are whatever
   // the previous user left: a producer overwrites every pixel it hands on.
-  std::shared_ptr<PhImage> acquire(int width, int height, PhPixelFormat format);
+  //
+  // The frame is ready to fill and to publish: storage, the typed image view
+  // and plane 0 all point at the same recycled buffer.
+  PhVideoFrame acquire(int width, int height, PhPixelFormat format);
+
+  // The buffer alone, for a producer that has no frame to describe yet.
+  std::shared_ptr<PhImage> acquireImage(int width, int height,
+                                        PhPixelFormat format);
 
   // Buffers currently held for reuse (not the ones in flight).
   size_t available() const;

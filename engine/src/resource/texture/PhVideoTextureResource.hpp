@@ -66,7 +66,7 @@ public:
   void prepareGpuResources() override;
   void update() override;
   bool isLive() const override { return true; }
-  std::shared_ptr<PhImage> acquireImage() const override;
+  std::shared_ptr<const PhImage> acquireImage() const override;
 
 protected:
   void onEnable() override;
