@@ -20,7 +20,8 @@ struct PhMediaPlayerComponent3d::Impl {
   bool playOnStart = true;
   std::shared_ptr<PhImageTextureResource> frameTexture =
       std::make_shared<PhImageTextureResource>();
-  std::shared_ptr<PhImage> lastFrame; // last frame pushed to the texture
+  std::shared_ptr<const PhImage> lastFrame;
+  uint64_t lastFrameCount = 0; // last frame pushed to the texture
   std::shared_ptr<PhMesh3dResource> quad;
   std::shared_ptr<PhUnlitMaterial3dResource> material;
   bool gpuReady = false;
@@ -156,10 +157,15 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
 }
 
 void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
-  auto frame = _impl->player.acquireFrame();
-  if (frame && frame.get() != _impl->lastFrame.get()) {
-    _impl->frameTexture->pushImage(frame);
-    _impl->lastFrame = std::move(frame);
+  // Acquire first: taking the frame is what advances the playhead.
+  const PhVideoFrame frame = _impl->player.acquireFrame();
+  const uint64_t count = _impl->player.frameCount();
+  if (count != _impl->lastFrameCount) {
+    if (frame.isValid() && frame.image) {
+      _impl->frameTexture->pushImage(frame.image);
+      _impl->lastFrame = frame.image;
+      _impl->lastFrameCount = count;
+    }
   }
   _impl->frameTexture->update();
 

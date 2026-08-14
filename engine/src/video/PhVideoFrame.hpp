@@ -61,3 +61,26 @@ struct PhVideoFrame {
   // planeData: a frame that lives elsewhere answers no.
   bool isCpu() const { return memory == PhVideoFrameMemory::Cpu; }
 };
+
+// Describe an image that already exists as a frame, without copying it. For
+// producers that do not allocate through a pool -- a decoder handing on what it
+// decoded, a still standing in for a stream.
+inline PhVideoFrame phVideoFrameFromImage(std::shared_ptr<const PhImage> image,
+                                          double ptsSec = 0.0) {
+  PhVideoFrame frame;
+  if (!image || !image->isValid())
+    return frame;
+  frame.width = image->width();
+  frame.height = image->height();
+  frame.format = image->format();
+  frame.ptsSec = ptsSec;
+  frame.memory = PhVideoFrameMemory::Cpu;
+  frame.planeCount = 1;
+  frame.planeData[0] = image->data();
+  frame.planeStride[0] =
+      static_cast<int>(phImageRowBytes(image->width(), image->format()));
+  frame.dataSize = static_cast<int>(image->totalBytes());
+  frame.image = image;
+  frame.storage = std::const_pointer_cast<PhImage>(image);
+  return frame;
+}

@@ -10,7 +10,7 @@ struct PhVideoFrameNode::Impl {
   PhMediaPlayer player; // owned playback core
   PhGraphTransportControl control;
   bool playOnStart = true;
-  std::shared_ptr<PhImage> lastFrame;
+  std::shared_ptr<const PhImage> lastFrame;
 };
 
 PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
@@ -61,14 +61,19 @@ void PhVideoFrameNode::onStop() {
 void PhVideoFrameNode::process() {
   _impl->control.apply(*this, _impl->player);
   auto outs = getOutputs();
-  if (auto frame = _impl->player.acquireFrame())
-    _impl->lastFrame = std::move(frame);
+  const PhVideoFrame frame = _impl->player.acquireFrame();
+  if (frame.isValid() && frame.image)
+    _impl->lastFrame = frame.image;
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->player.isPlaying()));
   if (outs.size() > 2)
     outs[2]->setValue(PhVariant(_impl->player.position()));
   if (!outs.empty())
-    outs[0]->setValue(_impl->lastFrame ? PhVariant(_impl->lastFrame)
+    // PhVariant cannot hold a const shared_ptr, so the const stops here --
+    // see PhTextureSourceNode.
+    outs[0]->setValue(_impl->lastFrame
+                          ? PhVariant(std::const_pointer_cast<PhImage>(
+                                _impl->lastFrame))
                                        : PhVariant());
 }
 

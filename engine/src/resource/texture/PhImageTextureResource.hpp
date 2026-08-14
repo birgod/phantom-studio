@@ -26,13 +26,19 @@ public:
   bool loadSource(const std::string &path) override;
 
   void setImage(std::shared_ptr<PhImage> image);
-  std::shared_ptr<PhImage> getImage() const;
+  std::shared_ptr<const PhImage> getImage() const;
+  // The same image as a mutable alias, for the reflected API only: PhVariant
+  // cannot hold a const shared_ptr (it erases the type through void). C++
+  // callers use getImage() -- a texture's pixels are not theirs to write.
+  std::shared_ptr<PhImage> getImageMutable() const;
 
   // Thread-safe live push: store a new frame from any thread; the owner thread
   // swaps it in and re-uploads to the GPU during update(). Turns this texture
   // "live" so a scene keeps redrawing while stopped. Used to drive a texture
   // from a node graph (PhImageToTextureNode) or other producers.
-  void pushImage(std::shared_ptr<PhImage> image);
+  // Const: a texture reads what it is handed. Live sources lend frames they
+  // still own (and recycle), so nothing here may write through it.
+  void pushImage(std::shared_ptr<const PhImage> image);
 
   void prepareGpuResources() override;
   void update() override;

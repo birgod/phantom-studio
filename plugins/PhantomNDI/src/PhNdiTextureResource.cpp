@@ -36,11 +36,13 @@ void PhNdiTextureResource::prepareGpuResources() {
   auto *source = _impl->source.get();
   if (!source)
     return;
+  // Acquire first, then compare -- the one rule for every media source (see
+  // PhMediaSource::frameCount).
+  const PhVideoFrame frame = source->acquireFrame();
   const uint64_t count = source->frameCount();
   if (count == _impl->uploadedCount)
     return; // nothing new arrived since the last upload
 
-  const PhVideoFrame frame = source->acquireFrame();
   // Pooled frames are backed by an image, which is the path that already knows
   // how to upload every format the engine has.
   if (!frame.isValid() || !frame.image)

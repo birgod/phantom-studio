@@ -9,7 +9,8 @@
 
 struct PhVideoTextureResource::Impl {
   PhMediaPlayer player;              // owned playback core
-  std::shared_ptr<PhImage> uploaded; // last frame uploaded to the GPU
+  std::shared_ptr<const PhImage> uploaded; // last frame uploaded to the GPU
+  uint64_t uploadedCount = 0;              // which one, by the playhead's count
 
   // acquireImage() promises pixels, but a HAP frame is uploaded as blocks.
   // Decompressed on demand and kept until the frame changes, so a CPU consumer
@@ -106,10 +107,13 @@ bool PhVideoTextureResource::loadSource(const std::string &path) {
 }
 
 void PhVideoTextureResource::prepareGpuResources() {
-  if (auto frame = _impl->player.acquireFrame()) {
-    if (uploadImageToGpu(*frame))
-      _impl->uploaded = std::move(frame);
-  }
+  // Deliberately does not acquire: taking a frame advances the playhead to the
+  // clock, and this runs at a different moment in the frame than update(). Two
+  // advances per displayed frame means the second can consume the frame the
+  // first just uploaded -- which is seen as dropped frames, not as speed.
+  // update() owns the playhead; this only re-uploads what it chose.
+  if (_impl->uploaded)
+    uploadImageToGpu(*_impl->uploaded);
 }
 
 std::shared_ptr<const PhImage> PhVideoTextureResource::acquireImage() const {
@@ -127,10 +131,16 @@ std::shared_ptr<const PhImage> PhVideoTextureResource::acquireImage() const {
 }
 
 void PhVideoTextureResource::update() {
-  auto frame = _impl->player.acquireFrame();
-  if (frame && frame.get() != _impl->uploaded.get()) {
-    if (uploadImageToGpu(*frame))
-      _impl->uploaded = std::move(frame);
+  // Acquire first: taking the frame is what advances the playhead to the one
+  // the clock has reached, so asking the count before acquiring would freeze
+  // playback on the frame that happened to be showing.
+  const PhVideoFrame frame = _impl->player.acquireFrame();
+  const uint64_t count = _impl->player.frameCount();
+  if (count == _impl->uploadedCount)
+    return;
+  if (frame.isValid() && frame.image && uploadImageToGpu(*frame.image)) {
+    _impl->uploaded = frame.image;
+    _impl->uploadedCount = count;
   }
 }
 

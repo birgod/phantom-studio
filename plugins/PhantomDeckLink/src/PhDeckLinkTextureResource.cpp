@@ -40,11 +40,13 @@ void PhDeckLinkTextureResource::prepareGpuResources() {
   auto *source = _impl->source.get();
   if (!source)
     return;
+  // Acquire first, then compare -- the one rule for every media source (see
+  // PhMediaSource::frameCount).
+  const PhVideoFrame frame = source->acquireFrame();
   const uint64_t count = source->frameCount();
   if (count == _impl->uploadedCount)
     return; // nothing new arrived since the last upload
 
-  const PhVideoFrame frame = source->acquireFrame();
   if (!frame.isValid() || !frame.image)
     return;
   if (uploadImageToGpu(*frame.image)) {

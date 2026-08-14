@@ -37,11 +37,13 @@ void PhWebCamTextureResource::prepareGpuResources() {
   auto *webcam = _impl->webcam.get();
   if (!webcam)
     return;
+  // Acquire first, then compare -- the one rule for every media source (see
+  // PhMediaSource::frameCount).
+  const PhVideoFrame frame = webcam->acquireFrame();
   const uint64_t count = webcam->frameCount();
   if (count == _impl->uploadedCount)
     return; // nothing new since the last upload
 
-  const PhVideoFrame frame = webcam->acquireFrame();
   if (!frame.isValid() || !frame.image)
     return;
   if (uploadImageToGpu(*frame.image)) {

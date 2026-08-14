@@ -248,14 +248,14 @@ std::string PhWebCam::listFormats(const std::string &deviceName) {
   return result;
 }
 
-void PhWebCam::open() {
+bool PhWebCam::open() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
   if (_impl->capturing.load())
-    return;
+    return true;
 
   SDL_CameraID id = findCameraByName(_impl->deviceName);
   if (!id)
-    return;
+    return false;
 
   SDL_CameraSpec requestedSpec{};
   bool specFound = false;
@@ -281,7 +281,7 @@ void PhWebCam::open() {
   if (!_impl->camera) {
     PH_LOG_WARN("PhWebCam: failed to open camera '{}': {}", _impl->deviceName,
                 SDL_GetError());
-    return;
+    return false;
   }
 
   SDL_CameraSpec actualSpec{};
@@ -293,6 +293,7 @@ void PhWebCam::open() {
   _impl->capturing = true;
   _impl->captureThread =
       std::jthread([this](std::stop_token st) { captureLoop(st); });
+  return true;
 }
 
 void PhWebCam::close() {
@@ -325,7 +326,7 @@ uint64_t PhWebCam::frameCount() const {
   return _impl->frameCount;
 }
 
-PhVideoFrame PhWebCam::acquireFrame() const {
+PhVideoFrame PhWebCam::acquireFrame() {
   // No copy: the frame is shared, and the capture loop publishes a new one from
   // the pool rather than overwriting what a consumer is holding. This used to
   // copy the whole image on every call -- and it is called once a frame.

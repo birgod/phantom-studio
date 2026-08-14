@@ -170,9 +170,12 @@ struct PhMediaPlayer::Impl {
     double pts;
     std::shared_ptr<PhImage> image;
   };
-  std::mutex videoMutex;
+  mutable std::mutex videoMutex;
   std::deque<VideoFrame> videoQueue;
   std::shared_ptr<PhImage> currentFrame;
+  // The presentation time of currentFrame, and how many times it has changed.
+  double currentPts = 0.0;
+  uint64_t frameCount = 0;
 
   // Decode thread.
   std::jthread thread;
@@ -233,12 +236,24 @@ struct PhMediaPlayer::Impl {
     videoQueue.clear();
   }
 
+  // Move the queue's front into currentFrame. **Counting belongs with the
+  // assignment**, never beside a call to this: two threads take frames -- the
+  // consumer to show one, the decode thread to make room -- and a consumer
+  // watching the count has to see the change whichever one caused it. Counting
+  // at only one of the two call sites means the frames the other took are
+  // assigned but never announced, so they are silently never displayed.
+  // Requires videoMutex.
+  void takeFrontLocked() {
+    currentFrame = videoQueue.front().image;
+    currentPts = videoQueue.front().pts;
+    videoQueue.pop_front();
+    ++frameCount;
+  }
+
   void dropStaleVideo(double clk) {
     std::lock_guard lock(videoMutex);
-    while (videoQueue.size() > 1 && videoQueue.front().pts < clk) {
-      currentFrame = videoQueue.front().image;
-      videoQueue.pop_front();
-    }
+    while (videoQueue.size() > 1 && videoQueue.front().pts < clk)
+      takeFrontLocked();
   }
 
   int videoCount() {
@@ -374,12 +389,13 @@ const std::string &PhMediaPlayer::getSourcePath() const {
   return _impl->sourcePath;
 }
 
-void PhMediaPlayer::open() {
+bool PhMediaPlayer::open() {
   if (_impl->active)
-    return;
+    return isOpen();
   _impl->active = true;
   _impl->source.setActive(true);
   openMedia();
+  return isOpen();
 }
 
 void PhMediaPlayer::close() {
@@ -527,14 +543,20 @@ bool PhMediaPlayer::mute() const { return _impl->mute; }
 void PhMediaPlayer::setRate(double rate) { _impl->rate = rate; }
 double PhMediaPlayer::rate() const { return _impl->rate; }
 
-std::shared_ptr<PhImage> PhMediaPlayer::acquireFrame() {
+uint64_t PhMediaPlayer::frameCount() const {
+  std::lock_guard lock(_impl->videoMutex);
+  return _impl->frameCount;
+}
+
+PhVideoFrame PhMediaPlayer::acquireFrame() {
   const double clk = _impl->masterClock();
   std::lock_guard lock(_impl->videoMutex);
-  while (!_impl->videoQueue.empty() && _impl->videoQueue.front().pts <= clk) {
-    _impl->currentFrame = _impl->videoQueue.front().image;
-    _impl->videoQueue.pop_front();
-  }
-  return _impl->currentFrame;
+  while (!_impl->videoQueue.empty() && _impl->videoQueue.front().pts <= clk)
+    _impl->takeFrontLocked();
+  // The decoder allocates these; wrapping rather than copying is what keeps
+  // that an implementation detail of the decode path. Pooling there is the
+  // remaining half of this change.
+  return phVideoFrameFromImage(_impl->currentFrame, _impl->currentPts);
 }
 
 std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {

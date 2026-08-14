@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMediaSource.hpp"
 #include "PhRef.hpp"
 #include "PhTransport.hpp"
 #include <memory>
@@ -25,7 +26,7 @@ class PhMediaSourceResource;
  * (acquireFrame); audio output feeds the device directly, independent of any
  * display.
  */
-class PH_API PhMediaPlayer : public PhTransport {
+class PH_API PhMediaPlayer : public PhTransport, public PhMediaSource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -57,9 +58,17 @@ public:
   // Lifecycle: open the decoder + device source + decode thread; close
   // reverses. Idempotent. The owner calls these from its own enable / disable
   // so the referenced source is reference-counted like any other resource use.
-  void open();
-  void close();
-  bool isOpen() const;
+  bool open() override;
+  void close() override;
+  bool isOpen() const override;
+
+  // The playhead this source has. A movie is the one media source that can be
+  // positioned in time, which is what makes it owned per consumer rather than
+  // shared: two textures may legitimately want different moments of one file.
+  PhTransport *transport() override { return this; }
+
+  // Rises when the frame matching the clock changes.
+  uint64_t frameCount() const override;
 
   // Stream info (valid after open)
   bool hasVideo() const;
@@ -94,8 +103,8 @@ public:
   void setPlaying(bool playing);
 
   // Display seam: the decoded frame matching the master clock (drops stale
-  // frames, holds the current one until the next is due). nullptr until ready.
-  std::shared_ptr<PhImage> acquireFrame();
+  // frames, holds the current one until the next is due). Invalid until ready.
+  PhVideoFrame acquireFrame() override;
 
   // Audio-graph seam: drains the samples played out to the device since the
   // last call into one block. Graph-rate, decoupled from the device by a ring

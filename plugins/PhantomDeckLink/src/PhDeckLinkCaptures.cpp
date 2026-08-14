@@ -19,7 +19,8 @@ PhDeckLinkCaptures::acquire(const std::string &deviceName) {
       return existing;
 
   auto capture = std::make_shared<PhDeckLinkCapture>();
-  if (!capture->open(deviceName))
+  capture->setDeviceName(deviceName);
+  if (!capture->open())
     return nullptr;
   g_captures[deviceName] = capture;
   return capture;

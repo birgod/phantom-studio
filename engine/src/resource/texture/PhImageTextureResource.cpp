@@ -6,11 +6,13 @@
 
 struct PhImageTextureResource::Impl {
   std::string sourcePath;
-  std::shared_ptr<PhImage> image;
+  // Const: images arrive from loaders that keep them and from live sources
+  // that recycle them, and a texture only ever reads.
+  std::shared_ptr<const PhImage> image;
 
   // Live push: written from a producer thread, consumed in update().
   std::mutex pushMutex;
-  std::shared_ptr<PhImage> pending;
+  std::shared_ptr<const PhImage> pending;
   bool hasPending = false;
   bool live = false;
 };
@@ -42,7 +44,11 @@ void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
   notifyPropertyChanged("image");
 }
 
-std::shared_ptr<PhImage> PhImageTextureResource::getImage() const {
+std::shared_ptr<PhImage> PhImageTextureResource::getImageMutable() const {
+  return std::const_pointer_cast<PhImage>(getImage());
+}
+
+std::shared_ptr<const PhImage> PhImageTextureResource::getImage() const {
   return _impl->image;
 }
 
@@ -65,7 +71,7 @@ void PhImageTextureResource::onReload() {
   onLoad();
 }
 
-void PhImageTextureResource::pushImage(std::shared_ptr<PhImage> image) {
+void PhImageTextureResource::pushImage(std::shared_ptr<const PhImage> image) {
   std::lock_guard lock(_impl->pushMutex);
   _impl->pending = std::move(image);
   _impl->hasPending = true;
@@ -80,7 +86,7 @@ void PhImageTextureResource::prepareGpuResources() {
 }
 
 void PhImageTextureResource::update() {
-  std::shared_ptr<PhImage> frame;
+  std::shared_ptr<const PhImage> frame;
   {
     std::lock_guard lock(_impl->pushMutex);
     if (!_impl->hasPending)
@@ -119,7 +125,9 @@ PH_REGISTRATION {
       .meta(PhMeta::PathFilter,
                      "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTextureResource::setImage)
-      .method("getImage", &PhImageTextureResource::getImage)
+      // The reflected form hands out a mutable alias -- the same boundary the
+      // image graph nodes have, and for the same reason.
+      .method("getImage", &PhImageTextureResource::getImageMutable)
       .method("prepareGpuResources",
               &PhImageTextureResource::prepareGpuResources);
 }

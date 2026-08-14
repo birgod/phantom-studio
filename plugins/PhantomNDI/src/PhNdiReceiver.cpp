@@ -100,9 +100,16 @@ const std::string &PhNdiReceiver::sourceName() const {
   return _impl->sourceName;
 }
 
-bool PhNdiReceiver::open(const std::string &resolvedName) {
+void PhNdiReceiver::setResolvedName(const std::string &name) {
+  _impl->sourceName = name;
+}
+
+bool PhNdiReceiver::open() {
   if (_impl->receiver)
     return true;
+  const std::string resolvedName = _impl->sourceName;
+  if (resolvedName.empty())
+    return false;
 
   NDIlib_source_t source;
   source.p_ndi_name = resolvedName.c_str();
@@ -152,7 +159,7 @@ uint64_t PhNdiReceiver::frameCount() const {
   return _impl->frameCount;
 }
 
-PhVideoFrame PhNdiReceiver::acquireFrame() const {
+PhVideoFrame PhNdiReceiver::acquireFrame() {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
 }

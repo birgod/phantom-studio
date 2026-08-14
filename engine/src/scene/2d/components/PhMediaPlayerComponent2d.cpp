@@ -13,7 +13,8 @@ struct PhMediaPlayerComponent2d::Impl {
   bool flipV = false;
   std::shared_ptr<PhImageTextureResource> frameTexture =
       std::make_shared<PhImageTextureResource>();
-  std::shared_ptr<PhImage> lastFrame; // last frame pushed to the texture
+  std::shared_ptr<const PhImage> lastFrame; // last frame pushed to the texture
+  uint64_t lastFrameCount = 0;              // which one, by the playhead's count
 };
 
 PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
@@ -119,10 +120,15 @@ bool PhMediaPlayerComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhMediaPlayerComponent2d::flipVertical() const { return _impl->flipV; }
 
 void PhMediaPlayerComponent2d::updateTextures() {
-  auto frame = _impl->player.acquireFrame();
-  if (frame && frame.get() != _impl->lastFrame.get()) {
-    _impl->frameTexture->pushImage(frame);
-    _impl->lastFrame = std::move(frame);
+  // Acquire first: taking the frame is what advances the playhead.
+  const PhVideoFrame frame = _impl->player.acquireFrame();
+  const uint64_t count = _impl->player.frameCount();
+  if (count != _impl->lastFrameCount) {
+    if (frame.isValid() && frame.image) {
+      _impl->frameTexture->pushImage(frame.image);
+      _impl->lastFrame = frame.image;
+      _impl->lastFrameCount = count;
+    }
   }
   _impl->frameTexture->update();
 }

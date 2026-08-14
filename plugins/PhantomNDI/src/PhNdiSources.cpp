@@ -68,7 +68,8 @@ std::shared_ptr<PhNdiReceiver> PhNdiSources::acquire(const std::string &name) {
     return nullptr; // not discovered yet; the caller retries
 
   auto receiver = std::make_shared<PhNdiReceiver>();
-  if (!receiver->open(resolved))
+  receiver->setResolvedName(resolved);
+  if (!receiver->open())
     return nullptr;
   g_receivers[name] = receiver;
   return receiver;

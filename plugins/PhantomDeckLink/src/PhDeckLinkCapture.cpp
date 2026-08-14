@@ -239,16 +239,21 @@ PhDeckLinkCapture::PhDeckLinkCapture() : _impl(std::make_unique<Impl>()) {}
 
 PhDeckLinkCapture::~PhDeckLinkCapture() { close(); }
 
-bool PhDeckLinkCapture::open(const std::string &deviceName) {
+void PhDeckLinkCapture::setDeviceName(const std::string &name) {
+  _impl->deviceName = name;
+}
+
+bool PhDeckLinkCapture::open() {
   if (_impl->input)
     return true;
 
+  const std::string requested = _impl->deviceName;
   _impl->input = static_cast<IDeckLinkInput *>(
-      phDeckLinkOpen(IID_IDeckLinkInput, deviceName, &_impl->deviceName));
+      phDeckLinkOpen(IID_IDeckLinkInput, requested, &_impl->deviceName));
   if (!_impl->input) {
     PH_LOG_WARN("PhantomDeckLink: no input device{}",
-                deviceName.empty() ? std::string()
-                                   : " named '" + deviceName + "'");
+                requested.empty() ? std::string()
+                                  : " named '" + requested + "'");
     return false;
   }
 
@@ -304,7 +309,7 @@ uint64_t PhDeckLinkCapture::frameCount() const {
   return _impl->frameCount;
 }
 
-PhVideoFrame PhDeckLinkCapture::acquireFrame() const {
+PhVideoFrame PhDeckLinkCapture::acquireFrame() {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
 }
