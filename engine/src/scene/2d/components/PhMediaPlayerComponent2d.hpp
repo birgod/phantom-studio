@@ -7,19 +7,21 @@
 #include "PhTransportProvider.hpp"
 #include <memory>
 
-class PhMovieResource;
-class PhMediaPlayer;
+class PhMediaResource;
 class PhTextureResource;
 class PhTransport;
 
 /**
- * @brief Scene media player: owns a PhMediaPlayer, exposes its frame as a source
+ * @brief Scene media player: shows a media input's frames as a 2D source
  *
- * Places a playback of a media file in a 2D scene. Owns the player (one per
- * component) and references a PhMovieResource (the shared data). A pure
- * content source (PhImageSource2d): it uploads the player's current frame to a
- * texture but does not draw — add a renderer (PhImageRenderer2d / warp / mask)
- * on the same node to show it. Exposes transport + mute.
+ * Places any media input — a movie, a camera, a stream, a card — in a 2D scene
+ * and exposes its current frame. A pure content source (PhImageSource2d): it
+ * uploads that frame to a texture but does not draw — add a renderer
+ * (PhImageRenderer2d / warp / mask) on the same node to show it.
+ *
+ * Transport reaches a movie and is inert on a live input, which is the same
+ * thing PhTransportProvider says by returning null there: a camera has no
+ * position for a timeline to conduct.
  */
 class PH_API PhMediaPlayerComponent2d : public PhComponent2d,
                                         public PhTextureProvider2d,
@@ -36,12 +38,8 @@ public:
   PhMediaPlayerComponent2d &
   operator=(const PhMediaPlayerComponent2d &) = delete;
 
-  void setSource(PhSharedRef<PhMovieResource> source);
-  PhSharedRef<PhMovieResource> getSource() const;
-
-  // The owned playback core (transport / frame access).
-  PhMediaPlayer &player();
-  const PhMediaPlayer &player() const;
+  void setSource(PhSharedRef<PhMediaResource> source);
+  PhSharedRef<PhMediaResource> getSource() const;
 
   void setLoop(bool loop);
   bool getLoop() const;
@@ -67,7 +65,8 @@ public:
   bool flipHorizontal() const override;
   bool flipVertical() const override;
 
-  // PhTransportProvider: the owned player, so a timeline can conduct it.
+  // PhTransportProvider: the open source's playhead, so a timeline can conduct
+  // it. Null for a live input, which the timeline reads as nothing to conduct.
   PhTransport *transport() override;
 
   void updateTextures() override;

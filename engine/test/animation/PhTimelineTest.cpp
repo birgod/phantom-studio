@@ -2,7 +2,8 @@
 #include <PhArchive.hpp>
 #include <PhKeyframe.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
-#include <PhMediaPlayer.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMovieResource.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
@@ -204,7 +205,8 @@ TEST(PhTimelineResourceTest, RegisteredAndHoldsTimeline) {
 
   PhTimelineResource res;
   PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), rampClip("x", 0.0, 10.0));
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation),
+              rampClip("x", 0.0, 10.0));
   res.setTimeline(tl);
   EXPECT_NEAR(res.duration(), 1.0, 1e-6);
   ASSERT_EQ(res.timeline().tracks().size(), 1u);
@@ -304,7 +306,18 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   auto *media = static_cast<PhMediaPlayerComponent3d *>(
       videoNode->createComponent("MediaPlayerComponent3d"));
   ASSERT_NE(media, nullptr);
-  EXPECT_EQ(media->player().clockMode(), PhClockMode::Internal);
+  // Nothing to play yet, so nothing to position: a component with no source
+  // offers no transport, the same answer a camera or a stream gives.
+  EXPECT_EQ(media->transport(), nullptr);
+
+  // A movie has a playhead whether or not the file opens, and the playhead is
+  // what a timeline conducts -- no decoding is involved in this test.
+  auto movie = std::make_shared<PhMovieResource>();
+  movie->setSourcePath("conducted-by-a-timeline.mp4");
+  media->setSource(std::static_pointer_cast<PhMediaResource>(movie));
+  media->load();
+  ASSERT_NE(media->transport(), nullptr);
+  EXPECT_EQ(media->transport()->clockMode(), PhClockMode::Internal);
 
   auto *host = scene.createNode("TL");
   auto *comp = static_cast<PhTimelineComponent3d *>(
@@ -323,5 +336,5 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   comp->setTime(1.0);
   comp->evaluateNow();
   // The timeline resolved the placed media component and conducts it.
-  EXPECT_EQ(media->player().clockMode(), PhClockMode::External);
+  EXPECT_EQ(media->transport()->clockMode(), PhClockMode::External);
 }

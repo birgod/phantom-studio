@@ -1,0 +1,180 @@
+#include "PhMediaPlayback.hpp"
+#include "PhMediaResource.hpp"
+#include "PhMediaSource.hpp"
+#include "PhResourceRef.hpp"
+#include "PhTransport.hpp"
+#include "PhVideoFrame.hpp"
+
+struct PhMediaPlayback::Impl {
+  PhResourceRef<PhMediaResource> source;
+  std::shared_ptr<PhMediaSource> opened;
+
+  bool loop = false;
+  bool autoPlay = false;
+  float volume = 1.0f;
+  bool mute = false;
+
+  PhTransport *transport() const {
+    return opened ? opened->transport() : nullptr;
+  }
+
+  // We run the lifecycle of what we own, and transport() already says what we
+  // own: a playhead was built for us, a capture belongs to the resource and is
+  // held open by the enable claim -- closing that here would close it for every
+  // other consumer of the same device.
+  void release() {
+    if (opened && !opened->isLive())
+      opened->close();
+    opened.reset();
+  }
+
+  void adopt(std::shared_ptr<PhMediaSource> next) {
+    opened = std::move(next);
+    if (!opened)
+      return;
+    // Frames go straight into a texture, so a codec that already stores
+    // GPU-ready blocks (HAP) should not have them expanded on the way.
+    opened->setAcceptCompressedVideo(true);
+
+    auto *transport = opened->transport();
+    if (!transport)
+      return; // live: already running, and nothing to position
+    transport->setLoop(loop);
+    transport->setVolume(volume);
+    transport->setMute(mute);
+    opened->open();
+    if (autoPlay)
+      transport->play();
+  }
+
+  void ensureSource() {
+    auto *resource = source.get();
+    if (!resource || !source.isActive()) {
+      release();
+      return;
+    }
+    // A live input is asked again every frame: the resource swaps its capture
+    // underneath when the device or the stream name changes, and holding the
+    // old one would keep showing something nobody selected any more. A playhead
+    // is ours and is never rebuilt behind our back.
+    if (opened && !opened->isLive())
+      return;
+    auto next = resource->openSource();
+    if (next == opened)
+      return;
+    release();
+    adopt(std::move(next));
+  }
+};
+
+PhMediaPlayback::PhMediaPlayback() : _impl(std::make_unique<Impl>()) {}
+
+PhMediaPlayback::~PhMediaPlayback() { _impl->release(); }
+
+bool PhMediaPlayback::setSource(PhSharedRef<PhMediaResource> source) {
+  if (_impl->source.shared() == source.shared())
+    return false;
+  _impl->release();
+  _impl->source.set(source.shared());
+  _impl->ensureSource();
+  return true;
+}
+
+PhSharedRef<PhMediaResource> PhMediaPlayback::getSource() const {
+  return _impl->source.shared();
+}
+
+void PhMediaPlayback::setActive(bool active) {
+  if (_impl->source.isActive() == active)
+    return;
+  if (!active)
+    _impl->release(); // before the claim goes, while the source is still ours
+  _impl->source.setActive(active);
+  if (active)
+    _impl->ensureSource();
+}
+
+bool PhMediaPlayback::isActive() const { return _impl->source.isActive(); }
+
+PhVideoFrame PhMediaPlayback::acquire() {
+  _impl->ensureSource();
+  if (!_impl->opened)
+    return {};
+  return _impl->opened->acquireFrame();
+}
+
+uint64_t PhMediaPlayback::frameCount() const {
+  return _impl->opened ? _impl->opened->frameCount() : 0;
+}
+
+PhTransport *PhMediaPlayback::transport() const { return _impl->transport(); }
+
+bool PhMediaPlayback::setLoop(bool loop) {
+  if (_impl->loop == loop)
+    return false;
+  _impl->loop = loop;
+  if (auto *transport = _impl->transport())
+    transport->setLoop(loop);
+  return true;
+}
+bool PhMediaPlayback::loop() const { return _impl->loop; }
+
+bool PhMediaPlayback::setAutoPlay(bool autoPlay) {
+  if (_impl->autoPlay == autoPlay)
+    return false;
+  _impl->autoPlay = autoPlay;
+  return true;
+}
+bool PhMediaPlayback::autoPlay() const { return _impl->autoPlay; }
+
+bool PhMediaPlayback::setVolume(float volume) {
+  if (_impl->volume == volume)
+    return false;
+  _impl->volume = volume;
+  if (auto *transport = _impl->transport())
+    transport->setVolume(volume);
+  return true;
+}
+float PhMediaPlayback::volume() const { return _impl->volume; }
+
+bool PhMediaPlayback::setMute(bool mute) {
+  if (_impl->mute == mute)
+    return false;
+  _impl->mute = mute;
+  if (auto *transport = _impl->transport())
+    transport->setMute(mute);
+  return true;
+}
+bool PhMediaPlayback::mute() const { return _impl->mute; }
+
+void PhMediaPlayback::setPlaying(bool playing) {
+  if (auto *transport = _impl->transport())
+    playing ? transport->play() : transport->pause();
+}
+
+bool PhMediaPlayback::isPlaying() const {
+  auto *transport = _impl->transport();
+  return transport && transport->isPlaying();
+}
+
+double PhMediaPlayback::duration() const {
+  auto *transport = _impl->transport();
+  return transport ? transport->duration() : 0.0;
+}
+
+void PhMediaPlayback::play() {
+  if (auto *transport = _impl->transport())
+    transport->play();
+}
+void PhMediaPlayback::pause() {
+  if (auto *transport = _impl->transport())
+    transport->pause();
+}
+void PhMediaPlayback::stop() {
+  if (auto *transport = _impl->transport())
+    transport->stop();
+}
+void PhMediaPlayback::seek(double seconds) {
+  if (auto *transport = _impl->transport())
+    transport->seek(seconds);
+}

@@ -5,18 +5,20 @@
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
-#include "PhMediaPlayer.hpp"
-#include "PhMovieResource.hpp"
+#include "PhMediaPlayback.hpp"
+#include "PhMediaResource.hpp"
 #include "PhMesh3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhUnlitMaterial3dResource.hpp"
+#include "PhVideoFrame.hpp"
 #include <memory>
 #include <vector>
 
 struct PhMediaPlayerComponent3d::Impl {
-  PhMediaPlayer player; // owned playback core
+  PhMediaPlayback playback;
   bool playOnStart = true;
   std::shared_ptr<PhImageTextureResource> frameTexture =
       std::make_shared<PhImageTextureResource>();
@@ -28,63 +30,49 @@ struct PhMediaPlayerComponent3d::Impl {
 };
 
 PhMediaPlayerComponent3d::PhMediaPlayerComponent3d()
-    : _impl(std::make_unique<Impl>()) {
-  // Frames go straight into a texture, so a codec that already stores GPU
-  // blocks (HAP) should not have them expanded on the way.
-  _impl->player.setAcceptCompressedVideo(true);
-}
+    : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayerComponent3d::~PhMediaPlayerComponent3d() = default;
 
-void PhMediaPlayerComponent3d::setSource(
-    PhSharedRef<PhMovieResource> source) {
-  if (_impl->player.getSource().shared() == source.shared())
-    return;
-  _impl->player.setSource(source);
-  notifyPropertyChanged("source");
+void PhMediaPlayerComponent3d::setSource(PhSharedRef<PhMediaResource> source) {
+  if (_impl->playback.setSource(std::move(source)))
+    notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMovieResource> PhMediaPlayerComponent3d::getSource() const {
-  return _impl->player.getSource();
-}
-
-PhMediaPlayer &PhMediaPlayerComponent3d::player() { return _impl->player; }
-const PhMediaPlayer &PhMediaPlayerComponent3d::player() const {
-  return _impl->player;
+PhSharedRef<PhMediaResource> PhMediaPlayerComponent3d::getSource() const {
+  return _impl->playback.getSource();
 }
 
 void PhMediaPlayerComponent3d::setLoop(bool loop) {
-  if (_impl->player.loop() == loop)
-    return;
-  _impl->player.setLoop(loop);
-  notifyPropertyChanged("loop");
+  if (_impl->playback.setLoop(loop))
+    notifyPropertyChanged("loop");
 }
-bool PhMediaPlayerComponent3d::getLoop() const { return _impl->player.loop(); }
+bool PhMediaPlayerComponent3d::getLoop() const {
+  return _impl->playback.loop();
+}
 
 void PhMediaPlayerComponent3d::setVolume(float volume) {
-  if (_impl->player.volume() == volume)
-    return;
-  _impl->player.setVolume(volume);
-  notifyPropertyChanged("volume");
+  if (_impl->playback.setVolume(volume))
+    notifyPropertyChanged("volume");
 }
 float PhMediaPlayerComponent3d::getVolume() const {
-  return _impl->player.volume();
+  return _impl->playback.volume();
 }
 
 void PhMediaPlayerComponent3d::setMute(bool mute) {
-  if (_impl->player.mute() == mute)
-    return;
-  _impl->player.setMute(mute);
-  notifyPropertyChanged("mute");
+  if (_impl->playback.setMute(mute))
+    notifyPropertyChanged("mute");
 }
-bool PhMediaPlayerComponent3d::getMute() const { return _impl->player.mute(); }
+bool PhMediaPlayerComponent3d::getMute() const {
+  return _impl->playback.mute();
+}
 
 void PhMediaPlayerComponent3d::setPlaying(bool playing) {
-  _impl->player.setPlaying(playing);
+  _impl->playback.setPlaying(playing);
   notifyPropertyChanged("playing");
 }
 bool PhMediaPlayerComponent3d::isPlaying() const {
-  return _impl->player.isPlaying();
+  return _impl->playback.isPlaying();
 }
 
 void PhMediaPlayerComponent3d::setPlayOnStart(bool playOnStart) {
@@ -98,17 +86,27 @@ bool PhMediaPlayerComponent3d::getPlayOnStart() const {
 }
 
 double PhMediaPlayerComponent3d::duration() const {
-  return _impl->player.duration();
+  return _impl->playback.duration();
 }
 
-void PhMediaPlayerComponent3d::play() { _impl->player.play(); }
-void PhMediaPlayerComponent3d::pause() { _impl->player.pause(); }
-void PhMediaPlayerComponent3d::stop() { _impl->player.stop(); }
+void PhMediaPlayerComponent3d::play() { _impl->playback.play(); }
+void PhMediaPlayerComponent3d::pause() { _impl->playback.pause(); }
+void PhMediaPlayerComponent3d::stop() { _impl->playback.stop(); }
 void PhMediaPlayerComponent3d::seek(double seconds) {
-  _impl->player.seek(seconds);
+  _impl->playback.seek(seconds);
 }
 
-PhTransport *PhMediaPlayerComponent3d::transport() { return &_impl->player; }
+PhTransport *PhMediaPlayerComponent3d::transport() {
+  return _impl->playback.transport();
+}
+
+bool PhMediaPlayerComponent3d::hasLiveContent() const {
+  // A stopped scene renders on demand, so a component whose picture arrives on
+  // its own has to say so or its frames never reach the viewport -- a camera
+  // shows one frame and freezes, a movie plays only while something else in the
+  // scene happens to be moving.
+  return _impl->playback.getSource().isValid();
+}
 
 bool PhMediaPlayerComponent3d::ensureGpu() {
   if (_impl->gpuReady)
@@ -121,30 +119,11 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
     return _impl->gpuReady;
   }
 
-  // Unit XY quad centred at origin, facing +Z. UV top-left origin; V is flipped
-  // so the frame shows upright (SDL3 GPU samples V=0 at the texture bottom).
-  auto mesh = std::make_shared<PhMesh3d>();
-  const PhVector3f n(0.0f, 0.0f, 1.0f);
-  const PhColor w(1.0f, 1.0f, 1.0f, 1.0f);
-  std::vector<PhMesh3d::Vertex> verts = {
-      {PhVector3f(-0.5f, -0.5f, 0.0f), n, w, PhVector2f(0.0f, 0.0f)},
-      {PhVector3f(0.5f, -0.5f, 0.0f), n, w, PhVector2f(1.0f, 0.0f)},
-      {PhVector3f(0.5f, 0.5f, 0.0f), n, w, PhVector2f(1.0f, 1.0f)},
-      {PhVector3f(-0.5f, 0.5f, 0.0f), n, w, PhVector2f(0.0f, 1.0f)},
-  };
-  std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
-
-  mesh->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()),
-                  verts.size() * sizeof(PhMesh3d::Vertex)),
-      static_cast<uint32_t>(verts.size()));
-  mesh->setIndexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                  indices.size() * sizeof(uint32_t)),
-      static_cast<uint32_t>(indices.size()));
-
+  // The upright picture surface, shared with everything else that shows one --
+  // including the test that reads a rendered pixel back to keep the picture the
+  // right way up.
   _impl->quad = std::make_shared<PhMesh3dResource>();
-  _impl->quad->setMesh(mesh);
+  _impl->quad->setMesh(PhPrimitiveMesh3d::makeQuadGeometry());
   _impl->quad->prepareGpuResources();
 
   _impl->material = std::make_shared<PhUnlitMaterial3dResource>();
@@ -157,9 +136,9 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
 }
 
 void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
-  // Acquire first: taking the frame is what advances the playhead.
-  const PhVideoFrame frame = _impl->player.acquireFrame();
-  const uint64_t count = _impl->player.frameCount();
+  // Acquire first, then compare (see PhMediaPlayback::acquire).
+  const PhVideoFrame frame = _impl->playback.acquire();
+  const uint64_t count = _impl->playback.frameCount();
   if (count != _impl->lastFrameCount) {
     if (frame.isValid() && frame.image) {
       _impl->frameTexture->pushImage(frame.image);
@@ -194,16 +173,16 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   cb.drawIndexed(_impl->quad->getIndexCount(), 1, 0, 0, 0);
 }
 
-void PhMediaPlayerComponent3d::onLoad() { _impl->player.open(); }
-void PhMediaPlayerComponent3d::onUnload() { _impl->player.close(); }
+void PhMediaPlayerComponent3d::onLoad() { _impl->playback.setActive(true); }
+void PhMediaPlayerComponent3d::onUnload() { _impl->playback.setActive(false); }
 
 void PhMediaPlayerComponent3d::onStart() {
   if (_impl->playOnStart)
-    _impl->player.play();
+    _impl->playback.play();
 }
 
 void PhMediaPlayerComponent3d::onStop() {
-  _impl->player.stop();
+  _impl->playback.stop();
   _impl->quad.reset();
   _impl->material.reset();
   _impl->gpuReady = false;

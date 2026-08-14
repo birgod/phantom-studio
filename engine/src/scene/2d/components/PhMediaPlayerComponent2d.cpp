@@ -2,79 +2,66 @@
 #include "PhComponentRules.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
-#include "PhMediaPlayer.hpp"
-#include "PhMovieResource.hpp"
+#include "PhMediaPlayback.hpp"
+#include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
+#include "PhVideoFrame.hpp"
 
 struct PhMediaPlayerComponent2d::Impl {
-  PhMediaPlayer player; // owned playback core
+  PhMediaPlayback playback;
   bool playOnStart = true;
   bool flipH = false;
   bool flipV = false;
   std::shared_ptr<PhImageTextureResource> frameTexture =
       std::make_shared<PhImageTextureResource>();
   std::shared_ptr<const PhImage> lastFrame; // last frame pushed to the texture
-  uint64_t lastFrameCount = 0;              // which one, by the playhead's count
+  uint64_t lastFrameCount = 0;              // which one, by the source's count
 };
 
 PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
-    : _impl(std::make_unique<Impl>()) {
-  // Frames go straight into a texture, so a codec that already stores GPU
-  // blocks (HAP) should not have them expanded on the way.
-  _impl->player.setAcceptCompressedVideo(true);
-}
+    : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
-void PhMediaPlayerComponent2d::setSource(
-    PhSharedRef<PhMovieResource> source) {
-  if (_impl->player.getSource().shared() == source.shared())
-    return;
-  _impl->player.setSource(source);
-  notifyPropertyChanged("source");
+void PhMediaPlayerComponent2d::setSource(PhSharedRef<PhMediaResource> source) {
+  if (_impl->playback.setSource(std::move(source)))
+    notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMovieResource> PhMediaPlayerComponent2d::getSource() const {
-  return _impl->player.getSource();
-}
-
-PhMediaPlayer &PhMediaPlayerComponent2d::player() { return _impl->player; }
-const PhMediaPlayer &PhMediaPlayerComponent2d::player() const {
-  return _impl->player;
+PhSharedRef<PhMediaResource> PhMediaPlayerComponent2d::getSource() const {
+  return _impl->playback.getSource();
 }
 
 void PhMediaPlayerComponent2d::setLoop(bool loop) {
-  if (_impl->player.loop() == loop)
-    return;
-  _impl->player.setLoop(loop);
-  notifyPropertyChanged("loop");
+  if (_impl->playback.setLoop(loop))
+    notifyPropertyChanged("loop");
 }
-bool PhMediaPlayerComponent2d::getLoop() const { return _impl->player.loop(); }
+bool PhMediaPlayerComponent2d::getLoop() const {
+  return _impl->playback.loop();
+}
 
 void PhMediaPlayerComponent2d::setVolume(float volume) {
-  if (_impl->player.volume() == volume)
-    return;
-  _impl->player.setVolume(volume);
-  notifyPropertyChanged("volume");
+  if (_impl->playback.setVolume(volume))
+    notifyPropertyChanged("volume");
 }
 float PhMediaPlayerComponent2d::getVolume() const {
-  return _impl->player.volume();
+  return _impl->playback.volume();
 }
 
 void PhMediaPlayerComponent2d::setMute(bool mute) {
-  if (_impl->player.mute() == mute)
-    return;
-  _impl->player.setMute(mute);
-  notifyPropertyChanged("mute");
+  if (_impl->playback.setMute(mute))
+    notifyPropertyChanged("mute");
 }
-bool PhMediaPlayerComponent2d::getMute() const { return _impl->player.mute(); }
+bool PhMediaPlayerComponent2d::getMute() const {
+  return _impl->playback.mute();
+}
 
 void PhMediaPlayerComponent2d::setPlaying(bool playing) {
-  _impl->player.setPlaying(playing);
+  _impl->playback.setPlaying(playing);
   notifyPropertyChanged("playing");
 }
 bool PhMediaPlayerComponent2d::isPlaying() const {
-  return _impl->player.isPlaying();
+  return _impl->playback.isPlaying();
 }
 
 void PhMediaPlayerComponent2d::setPlayOnStart(bool playOnStart) {
@@ -88,14 +75,14 @@ bool PhMediaPlayerComponent2d::getPlayOnStart() const {
 }
 
 double PhMediaPlayerComponent2d::duration() const {
-  return _impl->player.duration();
+  return _impl->playback.duration();
 }
 
-void PhMediaPlayerComponent2d::play() { _impl->player.play(); }
-void PhMediaPlayerComponent2d::pause() { _impl->player.pause(); }
-void PhMediaPlayerComponent2d::stop() { _impl->player.stop(); }
+void PhMediaPlayerComponent2d::play() { _impl->playback.play(); }
+void PhMediaPlayerComponent2d::pause() { _impl->playback.pause(); }
+void PhMediaPlayerComponent2d::stop() { _impl->playback.stop(); }
 void PhMediaPlayerComponent2d::seek(double seconds) {
-  _impl->player.seek(seconds);
+  _impl->playback.seek(seconds);
 }
 
 void PhMediaPlayerComponent2d::setFlipHorizontal(bool flip) {
@@ -115,14 +102,16 @@ PhTextureResource *PhMediaPlayerComponent2d::texture() const {
   return _impl->frameTexture.get();
 }
 
-PhTransport *PhMediaPlayerComponent2d::transport() { return &_impl->player; }
+PhTransport *PhMediaPlayerComponent2d::transport() {
+  return _impl->playback.transport();
+}
 bool PhMediaPlayerComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhMediaPlayerComponent2d::flipVertical() const { return _impl->flipV; }
 
 void PhMediaPlayerComponent2d::updateTextures() {
-  // Acquire first: taking the frame is what advances the playhead.
-  const PhVideoFrame frame = _impl->player.acquireFrame();
-  const uint64_t count = _impl->player.frameCount();
+  // Acquire first, then compare (see PhMediaPlayback::acquire).
+  const PhVideoFrame frame = _impl->playback.acquire();
+  const uint64_t count = _impl->playback.frameCount();
   if (count != _impl->lastFrameCount) {
     if (frame.isValid() && frame.image) {
       _impl->frameTexture->pushImage(frame.image);
@@ -133,15 +122,15 @@ void PhMediaPlayerComponent2d::updateTextures() {
   _impl->frameTexture->update();
 }
 
-void PhMediaPlayerComponent2d::onLoad() { _impl->player.open(); }
-void PhMediaPlayerComponent2d::onUnload() { _impl->player.close(); }
+void PhMediaPlayerComponent2d::onLoad() { _impl->playback.setActive(true); }
+void PhMediaPlayerComponent2d::onUnload() { _impl->playback.setActive(false); }
 
 void PhMediaPlayerComponent2d::onStart() {
   if (_impl->playOnStart)
-    _impl->player.play();
+    _impl->playback.play();
 }
 
-void PhMediaPlayerComponent2d::onStop() { _impl->player.stop(); }
+void PhMediaPlayerComponent2d::onStop() { _impl->playback.stop(); }
 
 PH_REGISTRATION {
   PhType<PhMediaPlayerComponent2d>("MediaPlayerComponent2d")

@@ -1,0 +1,94 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhRef.hpp"
+#include <memory>
+
+class PhImage;
+class PhMediaResource;
+class PhMediaSource;
+class PhTransport;
+class PhVideoFrame;
+
+/**
+ * @brief A media input, held open and read: the part every consumer repeats
+ *
+ * A media texture, a 2D player component and a 3D player component all do the
+ * same four things with a media input — hold the asset reference, open a source
+ * from it, keep the authored transport, and take the frames it produces. None
+ * of the four is difficult, but each has a rule that is wrong in a way nothing
+ * catches (see below), and writing them three times is how two of the copies
+ * drift.
+ *
+ * Not a resource and not a component: this is the shared middle, owned by
+ * whoever shows the frames.
+ *
+ * **What the owner still decides**: what to do with a frame. A texture uploads
+ * it, a component pushes it into one — and either can fail, which is why the
+ * record of "what has actually been shown" stays with the owner.
+ */
+class PH_API PhMediaPlayback {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMediaPlayback();
+  ~PhMediaPlayback();
+
+  PhMediaPlayback(const PhMediaPlayback &) = delete;
+  PhMediaPlayback &operator=(const PhMediaPlayback &) = delete;
+
+  // The asset to read from. Returns whether it changed, so the owner can notify
+  // its property without repeating the comparison.
+  bool setSource(PhSharedRef<PhMediaResource> source);
+  PhSharedRef<PhMediaResource> getSource() const;
+
+  // Follows the owner's lifecycle: takes the resource's enable claim (which is
+  // what starts a live input) and opens what this owns (a movie's playhead).
+  void setActive(bool active);
+  bool isActive() const;
+
+  // ⚠️ Acquires unconditionally, because for a positioned source **taking the
+  // frame is what advances the playhead**. Gating this on frameCount() is
+  // circular — nothing advances, the count never changes, and playback stops on
+  // whatever frame was showing. Acquire first, then compare.
+  //
+  // Also re-asks a live resource for its source, since a device or stream name
+  // change swaps the capture underneath.
+  PhVideoFrame acquire();
+
+  // Rises once per published frame. Compare this against what was last shown:
+  // it is an integer, and it stays right when a pool hands the same buffer back
+  // at the address an earlier frame had.
+  uint64_t frameCount() const;
+
+  // The playhead, when the open source has one. Null for a live input — there
+  // is nothing to position, so a timeline has nothing to conduct either.
+  PhTransport *transport() const;
+
+  // ── Authored transport ────────────────────────────────────────────────────
+  // Kept here rather than on the source: the source is built when the owner
+  // becomes active and released when it stops, so a value chosen in the
+  // property panel has to outlive it. A live input accepts these and simply has
+  // nowhere to use them. Setters return whether the value changed.
+  bool setLoop(bool loop);
+  bool loop() const;
+  bool setAutoPlay(bool autoPlay);
+  bool autoPlay() const;
+  bool setVolume(float volume);
+  float volume() const;
+  bool setMute(bool mute);
+  bool mute() const;
+
+  // Runtime state, read from the source rather than stored: there is no such
+  // thing as "playing" without something to play.
+  void setPlaying(bool playing);
+  bool isPlaying() const;
+  double duration() const;
+
+  void play();
+  void pause();
+  void stop();
+  void seek(double seconds);
+};

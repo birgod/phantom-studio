@@ -6,18 +6,20 @@
 #include "PhTransportProvider.hpp"
 #include <memory>
 
-class PhMovieResource;
-class PhMediaPlayer;
+class PhMediaResource;
 class PhTransport;
 
 /**
- * @brief Scene media player: owns a PhMediaPlayer, references a media source
+ * @brief Scene media player: draws a media input's frames on a world quad
  *
- * The 3D counterpart of PhMediaPlayerComponent2d. Owns the player (one per
- * component) and references a PhMovieResource (the shared data), so each
- * component plays the file independently. Drives the player with the scene
- * lifecycle and exposes transport + mute. For on-screen video, point a
- * PhMediaTextureResource at the same source.
+ * The 3D counterpart of PhMediaPlayerComponent2d. Places any media input — a
+ * movie, a camera, a stream, a card — in a 3D scene and draws its current frame
+ * as an unlit quad. A movie gets a playhead of its own per component, so two
+ * components play one file independently; a live input is shared, because there
+ * is only one "now" to show.
+ *
+ * Transport reaches a movie and is inert on a live input, which is the same
+ * thing PhTransportProvider says by returning null there.
  */
 class PH_API PhMediaPlayerComponent3d : public PhComponent3d,
                                         public PhTransportProvider {
@@ -33,12 +35,8 @@ public:
   PhMediaPlayerComponent3d &
   operator=(const PhMediaPlayerComponent3d &) = delete;
 
-  void setSource(PhSharedRef<PhMovieResource> source);
-  PhSharedRef<PhMovieResource> getSource() const;
-
-  // The owned playback core (transport / frame access).
-  PhMediaPlayer &player();
-  const PhMediaPlayer &player() const;
+  void setSource(PhSharedRef<PhMediaResource> source);
+  PhSharedRef<PhMediaResource> getSource() const;
 
   void setLoop(bool loop);
   bool getLoop() const;
@@ -57,12 +55,16 @@ public:
   void stop();
   void seek(double seconds);
 
-  // PhTransportProvider: the owned player, so a timeline can conduct it.
+  // PhTransportProvider: the open source's playhead, so a timeline can conduct
+  // it. Null for a live input, which the timeline reads as nothing to conduct.
   PhTransport *transport() override;
 
-  // Drawable: presents the player's current frame and draws it as a world-space
-  // quad (unlit), so a placed media player shows its video in a 3D scene.
+  // Drawable: presents the source's current frame and draws it as a world-space
+  // quad (unlit), so a placed media player shows its picture in a 3D scene.
   void render3d(const PhRender3dContext &context) override;
+
+  // Streams on its own, so a stopped scene must keep redrawing.
+  bool hasLiveContent() const override;
 
   void onLoad() override;
   void onUnload() override;

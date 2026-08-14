@@ -2,23 +2,14 @@
 #include "PhAssetServer.hpp"
 #include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
+#include "PhMediaPlayback.hpp"
 #include "PhMediaResource.hpp"
-#include "PhMediaSource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
-#include "PhTransport.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhVideoFrame.hpp"
 
 struct PhMediaTextureResource::Impl {
-  PhResourceRef<PhMediaResource> source;
-  std::shared_ptr<PhMediaSource> opened;
-
-  // Authored transport. The source comes and goes with enable / disable, so
-  // these are the values, not a cache of the source's.
-  bool loop = false;
-  bool autoPlay = false;
-  float volume = 1.0f;
-  bool mute = false;
+  PhMediaPlayback playback;
 
   std::shared_ptr<const PhImage> uploaded; // last frame put on the GPU
   uint64_t uploadedCount = 0;              // which one, by the source's count
@@ -33,70 +24,16 @@ struct PhMediaTextureResource::Impl {
   std::shared_ptr<PhImage> decompressed;
   uint64_t decompressedCount = 0;
   bool hasDecompressed = false;
-
-  PhTransport *transport() const {
-    return opened ? opened->transport() : nullptr;
-  }
-
-  // We run the lifecycle of what we own, and transport() already says what we
-  // own: a playhead was built for us, a capture belongs to the resource and is
-  // held open by the enable claim.
-  void release() {
-    if (opened && !opened->isLive())
-      opened->close();
-    opened.reset();
-  }
-
-  void adopt(std::shared_ptr<PhMediaSource> next) {
-    opened = std::move(next);
-    if (!opened)
-      return;
-    // Frames go straight to a texture here, so a codec that already stores GPU
-    // blocks (HAP) should not have them expanded on the way.
-    opened->setAcceptCompressedVideo(true);
-
-    auto *transport = opened->transport();
-    if (!transport)
-      return; // live: already running, and nothing to position
-    transport->setLoop(loop);
-    transport->setVolume(volume);
-    transport->setMute(mute);
-    opened->open();
-    if (autoPlay)
-      transport->play();
-  }
-
-  PhMediaSource *ensureSource() {
-    auto *resource = source.get();
-    if (!resource) {
-      release();
-      return nullptr;
-    }
-    // A live input is asked again every frame: the resource swaps its capture
-    // underneath when the device or the stream name changes, and holding the
-    // old one would keep showing a camera nobody selected any more. A playhead
-    // is ours and is never rebuilt behind our back.
-    if (!opened || opened->isLive()) {
-      auto next = resource->openSource();
-      if (next != opened) {
-        release();
-        adopt(std::move(next));
-      }
-    }
-    return opened.get();
-  }
 };
 
 PhMediaTextureResource::PhMediaTextureResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhMediaTextureResource::~PhMediaTextureResource() { _impl->release(); }
+PhMediaTextureResource::~PhMediaTextureResource() = default;
 
 void PhMediaTextureResource::setSource(PhSharedRef<PhMediaResource> source) {
-  if (_impl->source.shared() == source.shared())
+  if (!_impl->playback.setSource(std::move(source)))
     return;
-  _impl->release();
-  _impl->source.set(source.shared());
   _impl->uploaded.reset();
   _impl->uploadedCount = 0;
   _impl->hasDecompressed = false;
@@ -104,76 +41,53 @@ void PhMediaTextureResource::setSource(PhSharedRef<PhMediaResource> source) {
 }
 
 PhSharedRef<PhMediaResource> PhMediaTextureResource::getSource() const {
-  return _impl->source.shared();
+  return _impl->playback.getSource();
 }
 
 void PhMediaTextureResource::setLoop(bool loop) {
-  if (_impl->loop == loop)
-    return;
-  _impl->loop = loop;
-  if (auto *transport = _impl->transport())
-    transport->setLoop(loop);
-  notifyPropertyChanged("loop");
+  if (_impl->playback.setLoop(loop))
+    notifyPropertyChanged("loop");
 }
-bool PhMediaTextureResource::getLoop() const { return _impl->loop; }
+bool PhMediaTextureResource::getLoop() const { return _impl->playback.loop(); }
 
 void PhMediaTextureResource::setAutoPlay(bool autoPlay) {
-  if (_impl->autoPlay == autoPlay)
-    return;
-  _impl->autoPlay = autoPlay;
-  notifyPropertyChanged("autoPlay");
+  if (_impl->playback.setAutoPlay(autoPlay))
+    notifyPropertyChanged("autoPlay");
 }
-bool PhMediaTextureResource::getAutoPlay() const { return _impl->autoPlay; }
+bool PhMediaTextureResource::getAutoPlay() const {
+  return _impl->playback.autoPlay();
+}
 
 void PhMediaTextureResource::setVolume(float volume) {
-  if (_impl->volume == volume)
-    return;
-  _impl->volume = volume;
-  if (auto *transport = _impl->transport())
-    transport->setVolume(volume);
-  notifyPropertyChanged("volume");
+  if (_impl->playback.setVolume(volume))
+    notifyPropertyChanged("volume");
 }
-float PhMediaTextureResource::getVolume() const { return _impl->volume; }
+float PhMediaTextureResource::getVolume() const {
+  return _impl->playback.volume();
+}
 
 void PhMediaTextureResource::setMute(bool mute) {
-  if (_impl->mute == mute)
-    return;
-  _impl->mute = mute;
-  if (auto *transport = _impl->transport())
-    transport->setMute(mute);
-  notifyPropertyChanged("mute");
+  if (_impl->playback.setMute(mute))
+    notifyPropertyChanged("mute");
 }
-bool PhMediaTextureResource::getMute() const { return _impl->mute; }
+bool PhMediaTextureResource::getMute() const { return _impl->playback.mute(); }
 
 void PhMediaTextureResource::setPlaying(bool playing) {
-  if (auto *transport = _impl->transport())
-    playing ? transport->play() : transport->pause();
+  _impl->playback.setPlaying(playing);
   notifyPropertyChanged("playing");
 }
 bool PhMediaTextureResource::isPlaying() const {
-  auto *transport = _impl->transport();
-  return transport && transport->isPlaying();
+  return _impl->playback.isPlaying();
 }
 double PhMediaTextureResource::duration() const {
-  auto *transport = _impl->transport();
-  return transport ? transport->duration() : 0.0;
+  return _impl->playback.duration();
 }
 
-void PhMediaTextureResource::play() {
-  if (auto *transport = _impl->transport())
-    transport->play();
-}
-void PhMediaTextureResource::pause() {
-  if (auto *transport = _impl->transport())
-    transport->pause();
-}
-void PhMediaTextureResource::stop() {
-  if (auto *transport = _impl->transport())
-    transport->stop();
-}
+void PhMediaTextureResource::play() { _impl->playback.play(); }
+void PhMediaTextureResource::pause() { _impl->playback.pause(); }
+void PhMediaTextureResource::stop() { _impl->playback.stop(); }
 void PhMediaTextureResource::seek(double seconds) {
-  if (auto *transport = _impl->transport())
-    transport->seek(seconds);
+  _impl->playback.seek(seconds);
 }
 
 bool PhMediaTextureResource::loadSource(const std::string &path) {
@@ -210,16 +124,8 @@ std::shared_ptr<const PhImage> PhMediaTextureResource::acquireImage() const {
 }
 
 void PhMediaTextureResource::update() {
-  auto *source = _impl->ensureSource();
-  if (!source)
-    return;
-
-  // Acquire first, then compare -- the one rule for every media source (see
-  // PhMediaSource::frameCount). For a positioned source, taking the frame is
-  // what advances the playhead to the one the clock has reached, so asking the
-  // count first would freeze playback on whatever frame was showing.
-  const PhVideoFrame frame = source->acquireFrame();
-  const uint64_t count = source->frameCount();
+  const PhVideoFrame frame = _impl->playback.acquire();
+  const uint64_t count = _impl->playback.frameCount();
   if (count == _impl->uploadedCount)
     return; // nothing new since the last upload
 
@@ -234,14 +140,12 @@ void PhMediaTextureResource::update() {
 }
 
 void PhMediaTextureResource::onEnable() {
-  _impl->source.setActive(true);
-  _impl->ensureSource();
+  _impl->playback.setActive(true);
   PhTextureResource::onEnable();
 }
 
 void PhMediaTextureResource::onDisable() {
-  _impl->release();
-  _impl->source.setActive(false);
+  _impl->playback.setActive(false);
   _impl->uploaded.reset();
   _impl->uploadedCount = 0;
   _impl->decompressed.reset();

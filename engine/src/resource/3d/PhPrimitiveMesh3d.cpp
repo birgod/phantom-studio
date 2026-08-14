@@ -126,6 +126,20 @@ std::shared_ptr<PhMesh3d> makePlaneGeometry(float width, float depth) {
   return makeGeometry(vertices, indices);
 }
 
+std::shared_ptr<PhMesh3d> makeQuadGeometry(float width, float height) {
+  const float x = width * 0.5f, y = height * 0.5f;
+  // V=0 on the top edge: the sampler reads V upwards from the first row, so the
+  // top of the picture belongs on the top of the quad.
+  const std::vector<Vertex> vertices = {
+      makeVertex(-x, -y, 0, 0, 0, 1, 0, 1),
+      makeVertex(x, -y, 0, 0, 0, 1, 1, 1),
+      makeVertex(x, y, 0, 0, 0, 1, 1, 0),
+      makeVertex(-x, y, 0, 0, 0, 1, 0, 0),
+  };
+  const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
+  return makeGeometry(vertices, indices);
+}
+
 std::shared_ptr<PhMesh3d> makeSphereGeometry(float radius, int segments,
                                              int rings) {
   std::vector<Vertex> vertices;
@@ -250,7 +264,8 @@ std::shared_ptr<PhMesh3d> makeCapsuleGeometry(float radius, float height,
     ringList.push_back({h + radius * ny, radius * nr, ny, nr, 0.0f});
   }
   for (int j = 0; j <= rings; ++j) {
-    const float phi = kPi * 0.5f + (static_cast<float>(j) / rings) * (kPi * 0.5f);
+    const float phi =
+        kPi * 0.5f + (static_cast<float>(j) / rings) * (kPi * 0.5f);
     const float ny = std::cos(phi), nr = std::sin(phi);
     ringList.push_back({-h + radius * ny, radius * nr, ny, nr, 0.0f});
   }
@@ -295,14 +310,13 @@ std::shared_ptr<PhMesh3d> makeEllipsoidGeometry(float radiusX, float radiusY,
       const float ux = std::cos(a) * us, uz = std::sin(a) * us;
       // Ellipsoid surface normal is the gradient (x/rx^2, y/ry^2, z/rz^2).
       float nx = ux / radiusX, ny = uy / radiusY, nz = uz / radiusZ;
-      const float inv =
-          1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + 1e-20f);
+      const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + 1e-20f);
       nx *= inv;
       ny *= inv;
       nz *= inv;
-      vertices.push_back(makeVertex(ux * radiusX, uy * radiusY, uz * radiusZ, nx,
-                                    ny, nz, static_cast<float>(i) / segments,
-                                    static_cast<float>(r) / rings));
+      vertices.push_back(makeVertex(
+          ux * radiusX, uy * radiusY, uz * radiusZ, nx, ny, nz,
+          static_cast<float>(i) / segments, static_cast<float>(r) / rings));
     }
   }
   for (int r = 0; r < rings; ++r) {
@@ -352,7 +366,8 @@ std::shared_ptr<PhMesh3dResource> createCapsule(float radius, float height,
 std::shared_ptr<PhMesh3dResource> createEllipsoid(float radiusX, float radiusY,
                                                   float radiusZ, int segments,
                                                   int rings) {
-  return wrap(makeEllipsoidGeometry(radiusX, radiusY, radiusZ, segments, rings));
+  return wrap(
+      makeEllipsoidGeometry(radiusX, radiusY, radiusZ, segments, rings));
 }
 
 std::shared_ptr<PhMesh3dResource> unitBox() {

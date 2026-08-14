@@ -209,3 +209,16 @@ set_target_properties(PhLayerCompositorTest PROPERTIES
 
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhLayerCompositorTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhQuadOrientationRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhQuadOrientationRenderTest.cpp)
+
+target_link_libraries(PhQuadOrientationRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhQuadOrientationRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhQuadOrientationRenderTest PROPERTIES RUN_SERIAL TRUE)
