@@ -93,11 +93,8 @@ void PhWebCamResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhWebCamResource>("WebCamResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhMediaResource>()
-      .type_meta(PhMeta::AssetKind, "media")
-      .type_meta(PhMeta::AssetPreview, "webcam")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .method("getDeviceListStr", &PhWebCamResource::getDeviceListStr)

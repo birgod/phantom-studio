@@ -104,10 +104,8 @@ void PhNdiInputResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhNdiInputResource>("NdiInputResource")
       .module("NDI")
-      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhMediaResource>()
-      .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .method("getSourceListStr", &PhNdiInputResource::getSourceListStr)

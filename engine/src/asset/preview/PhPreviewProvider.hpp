@@ -28,7 +28,7 @@ public:
   virtual ~PhPreviewProvider() = default;
 
   // Viewer the editor should show for this family ("image", "video", "audio",
-  // "scene3d", "material", "webcam", ...). Empty falls back to the type's
+  // "scene3d", "material", "media", ...). Empty falls back to the type's
   // type_meta("assetPreview"), then to the static image viewer.
   virtual std::string surface() const { return {}; }
 

@@ -33,7 +33,8 @@ class PhMaterial3dPreview;
 class PhMediaDecoder;
 class PhAudioPlayer;
 class PhTextureResource;
-class PhWebCamResource;
+class PhMediaResource;
+class PhMediaSource;
 class QTimer;
 
 class PH_EDITOR_API PhPropertyModel : public QObject {
@@ -556,7 +557,7 @@ private:
   void stepVideoPreview();
   void stepAudioPreview();
   void stepTexturePreview();
-  void stepWebCamPreview();
+  void stepMediaPreview();
 
   // Route a Resource-owned property write through the active edit gesture (live
   // apply) or emit a single command when no gesture is active. Scene-owned
@@ -642,9 +643,12 @@ private:
   std::shared_ptr<PhTextureResource> _previewTexture;
   const void *_lastTextureFrame = nullptr;
   QTimer *_textureTimer = nullptr;
-  std::shared_ptr<PhWebCamResource> _previewWebCam;
-  const void *_lastWebCamFrame = nullptr;
-  QTimer *_webCamTimer = nullptr;
+  // Live media preview: any media input (camera / stream / card), read through
+  // the source it opens rather than through a type-specific accessor.
+  std::shared_ptr<PhMediaResource> _previewMedia;
+  std::shared_ptr<PhMediaSource> _previewMediaSource;
+  bool _mediaThumbnailStored = false;
+  QTimer *_mediaTimer = nullptr;
   std::string _nodeId;
   std::string _node2dId;
   std::string _objectId;

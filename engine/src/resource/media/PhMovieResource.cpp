@@ -76,7 +76,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhMediaResource>()
       .type_meta(PhMeta::Extensions, "mp4 mov mkv webm avi m4v")
-      .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetPreview, "video")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")

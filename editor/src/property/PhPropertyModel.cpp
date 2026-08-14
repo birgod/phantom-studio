@@ -32,6 +32,8 @@
 #include <PhMath.hpp>
 #include <PhMatrix.hpp>
 #include <PhMediaDecoder.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMediaSource.hpp>
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
@@ -59,7 +61,6 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
-#include <PhWebCamResource.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -1355,21 +1356,22 @@ void PhPropertyModel::updatePreview() {
         return;
       }
     }
-    if (kind == QStringLiteral("webcam")) {
-      if (auto webcam =
-              std::dynamic_pointer_cast<PhWebCamResource>(_resource)) {
-        if (_previewWebCam != webcam) {
+    if (kind == QStringLiteral("media")) {
+      // Any media input, not a camera in particular: enabling it is what starts
+      // whatever it is, and the frames come back through its source.
+      if (auto media = std::dynamic_pointer_cast<PhMediaResource>(_resource)) {
+        if (_previewMedia != media) {
           resetInteractivePreview();
-          _previewWebCam = webcam;
-          _lastWebCamFrame = nullptr;
-          webcam->enable();
-          if (!_webCamTimer) {
-            _webCamTimer = new QTimer(this);
-            _webCamTimer->setInterval(33);
-            connect(_webCamTimer, &QTimer::timeout, this,
-                    &PhPropertyModel::stepWebCamPreview);
+          _previewMedia = media;
+          _mediaThumbnailStored = false;
+          media->enable();
+          if (!_mediaTimer) {
+            _mediaTimer = new QTimer(this);
+            _mediaTimer->setInterval(33);
+            connect(_mediaTimer, &QTimer::timeout, this,
+                    &PhPropertyModel::stepMediaPreview);
           }
-          _webCamTimer->start();
+          _mediaTimer->start();
         }
         if (assetPath != _previewAssetPath || kind != _previewKind ||
             info != _previewInfo) {
@@ -1379,7 +1381,7 @@ void PhPropertyModel::updatePreview() {
           _previewSource.clear();
           emit previewChanged();
         }
-        stepWebCamPreview();
+        stepMediaPreview();
         return;
       }
     }
@@ -1442,13 +1444,16 @@ void PhPropertyModel::resetInteractivePreview() {
   _lastTextureFrame = nullptr;
   if (_textureTimer)
     _textureTimer->stop();
-  if (_previewWebCam) {
-    _previewWebCam->disable();
-    _previewWebCam.reset();
+  if (_previewMedia) {
+    // The source goes first: a movie's playhead is ours to close, and letting
+    // the resource go while still holding what it opened outlives its claim.
+    _previewMediaSource.reset();
+    _previewMedia->disable();
+    _previewMedia.reset();
   }
-  _lastWebCamFrame = nullptr;
-  if (_webCamTimer)
-    _webCamTimer->stop();
+  _mediaThumbnailStored = false;
+  if (_mediaTimer)
+    _mediaTimer->stop();
   PhLiveImageProvider::unpublish(kLivePreviewKey);
 }
 
@@ -1480,16 +1485,29 @@ void PhPropertyModel::stepTexturePreview() {
   emit previewChanged();
 }
 
-void PhPropertyModel::stepWebCamPreview() {
-  if (!_previewWebCam)
+void PhPropertyModel::stepMediaPreview() {
+  if (!_previewMedia)
     return;
-  // The camera publishes pooled frames now: this holds the frame's own view of
-  // its pixels, which keeps that buffer out of circulation while it is shown.
-  const PhVideoFrame captured = _previewWebCam->acquireFrame();
+  // A live input is asked again every step: the resource swaps its capture
+  // underneath when the device or the stream name changes, and holding the old
+  // one would keep showing something nobody selected any more (the same rule
+  // the media texture follows). Enabling the resource is what started it, so
+  // there is nothing to open here -- a positioned source needs a playhead
+  // driven, which is why a movie declares the "video" surface instead.
+  if (!_previewMediaSource || _previewMediaSource->isLive()) {
+    if (auto source = _previewMedia->openSource();
+        source != _previewMediaSource)
+      _previewMediaSource = std::move(source);
+  }
+  if (!_previewMediaSource)
+    return;
+  // The source publishes pooled frames: this holds the frame's own view of its
+  // pixels, which keeps that buffer out of circulation while it is shown.
+  const PhVideoFrame captured = _previewMediaSource->acquireFrame();
   if (!captured.isValid() || !captured.image)
     return;
   auto frame = captured.image;
-  if (!_lastWebCamFrame) {
+  if (!_mediaThumbnailStored) {
     auto *as =
         _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
     auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
@@ -1497,8 +1515,8 @@ void PhPropertyModel::stepWebCamPreview() {
         as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
     if (asset && ts)
       ts->storeThumbnail(*asset, 128, frame);
+    _mediaThumbnailStored = true;
   }
-  _lastWebCamFrame = frame.get();
   PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
   _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
   emit previewChanged();

@@ -24,8 +24,7 @@ TEST(PhAssetTypeDescTest, KindsMatchTheDeclaredMetadata) {
   EXPECT_EQ(PhAssetTypes::describe("WebCamResource").kind, "media");
   EXPECT_EQ(PhAssetTypes::describe("ScriptResource").kind, "script");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").kind, "mesh3d");
-  EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").kind,
-            "scene3d");
+  EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").kind, "scene3d");
 }
 
 TEST(PhAssetTypeDescTest, KindIsInheritedFromTheNearestDeclaringBase) {
@@ -42,10 +41,12 @@ TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   // PhImageTextureResource overrides the surface its base declares.
   EXPECT_EQ(PhAssetTypes::describe("TextureResource").preview, "texture");
   EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").preview, "image");
-  EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").preview,
-            "texture");
+  EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").preview, "texture");
+  // Every media input inherits the live surface from PhMediaResource; a movie
+  // overrides it because it has a poster frame and a playhead to offer.
+  EXPECT_EQ(PhAssetTypes::describe("MediaResource").preview, "media");
+  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "media");
   EXPECT_EQ(PhAssetTypes::describe("MovieResource").preview, "video");
-  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "webcam");
   EXPECT_EQ(PhAssetTypes::describe("AudioClipResource").preview, "audio");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").preview, "mesh");
   EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").preview,
@@ -69,8 +70,7 @@ TEST(PhAssetTypeDescTest, SceneKindDistinguishesSceneTypes) {
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").sceneKind, "3D");
   EXPECT_EQ(PhAssetTypes::describe("Scene2d").sceneKind, "2D");
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").sceneKind, "Graph");
-  EXPECT_TRUE(
-      PhAssetTypes::describe("ImageTextureResource").sceneKind.empty());
+  EXPECT_TRUE(PhAssetTypes::describe("ImageTextureResource").sceneKind.empty());
 }
 
 TEST(PhAssetTypeDescTest, IconAndColourAreInherited) {
@@ -86,8 +86,7 @@ TEST(PhAssetTypeDescTest, IconAndColourAreInherited) {
 }
 
 TEST(PhAssetTypeDescTest, Extensions) {
-  const PhAssetTypeDesc &image =
-      PhAssetTypes::describe("ImageTextureResource");
+  const PhAssetTypeDesc &image = PhAssetTypes::describe("ImageTextureResource");
   ASSERT_FALSE(image.extensions.empty());
   EXPECT_EQ(image.extensions.front(), "png");
   // File-backed types come in through import, not the New Asset menu.

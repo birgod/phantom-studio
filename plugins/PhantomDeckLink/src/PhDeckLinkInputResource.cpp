@@ -102,10 +102,8 @@ void PhDeckLinkInputResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhDeckLinkInputResource>("DeckLinkInputResource")
       .module("DeckLink")
-      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhMediaResource>()
-      .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#ff9d5c")
       .method("getDeviceListStr", &PhDeckLinkInputResource::getDeviceListStr)

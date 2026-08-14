@@ -619,7 +619,7 @@ TEST_F(PhPreviewTest, BuiltInSurfaces) {
   EXPECT_EQ(surfaceOf("SceneContainer3dResource"), "scene3d");
   EXPECT_EQ(surfaceOf("MediaTextureResource"), "texture");
   // Types with no provider still get their declared surface from metadata.
-  EXPECT_EQ(surfaceOf("WebCamResource"), "webcam");
+  EXPECT_EQ(surfaceOf("WebCamResource"), "media");
   EXPECT_EQ(surfaceOf("Mesh3dResource"), "mesh");
 }
 

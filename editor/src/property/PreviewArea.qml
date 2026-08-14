@@ -21,7 +21,7 @@ Rectangle {
             return videoViewer
         if (kind === "audio")
             return audioViewer
-        if (kind === "material" || kind === "texture" || kind === "webcam")
+        if (kind === "material" || kind === "texture" || kind === "media")
             return liveViewer
         return imageViewer
     }
@@ -104,7 +104,7 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: propertyModel.previewSource === ""
-                text: (propertyModel.previewKind === "texture" || propertyModel.previewKind === "webcam")
+                text: (propertyModel.previewKind === "texture" || propertyModel.previewKind === "media")
                       ? "No frames yet"
                       : "Generating…"
                 color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal
