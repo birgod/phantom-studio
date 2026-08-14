@@ -261,7 +261,7 @@ bool PhRendererComponent2d::hasLiveContent() const {
   return tex && tex->isLive();
 }
 
-void PhRendererComponent2d::updateTextures() {
+void PhRendererComponent2d::onUpdateContent() {
   auto *node = getNode();
   if (!node)
     return;

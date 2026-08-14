@@ -83,7 +83,7 @@ PhMaterial2d *PhVectorShapeComponent2d::material() const {
   return &_impl->material;
 }
 
-void PhVectorShapeComponent2d::updateTextures() {
+void PhVectorShapeComponent2d::onUpdateContent() {
   if (_impl->meshDirty)
     _impl->rebuild();
 }

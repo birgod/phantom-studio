@@ -38,7 +38,7 @@ public:
   bool flipHorizontal() const override;
   bool flipVertical() const override;
 
-  void updateTextures() override;
+  void onUpdateContent() override;
   void onLoad() override;
   void onUnload() override;
 };

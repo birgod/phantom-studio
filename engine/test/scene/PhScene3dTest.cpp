@@ -4,6 +4,9 @@
 #include <PhGpuCommandBuffer.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhLightComponent3d.hpp>
+#include <PhMediaPlayerComponent3d.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMediaSource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -1477,4 +1480,73 @@ TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);
   EXPECT_NE(sceneType->getMethod("describeComponentType"), nullptr);
+}
+
+namespace {
+
+// A source that only counts. What is under test is how often it is asked, which
+// is the whole difference between a picture that plays and one that stutters.
+struct CountingMediaSource : PhMediaSource {
+  int acquires = 0;
+  bool open() override { return true; }
+  void close() override {}
+  bool isOpen() const override { return true; }
+  uint64_t frameCount() const override {
+    return static_cast<uint64_t>(acquires);
+  }
+  PhVideoFrame acquireFrame() override {
+    ++acquires;
+    return {};
+  }
+};
+
+struct CountingMediaResource : PhMediaResource {
+  std::shared_ptr<CountingMediaSource> source =
+      std::make_shared<CountingMediaSource>();
+  std::shared_ptr<PhMediaSource> openSource() override { return source; }
+};
+
+} // namespace
+
+// A scene is drawn once per view -- a 3D panel has a main view and a camera
+// preview, and an output adds more -- while a source with a playhead advances
+// every time it is asked. So taking frames must happen in the content phase,
+// once per step, not while drawing: this pins that split, which is invisible
+// until a second view appears and halves the frame rate of every video.
+TEST(PhScene3dContentTest, FramesAreTakenOncePerStepNotOncePerView) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Media");
+  auto *media = static_cast<PhMediaPlayerComponent3d *>(
+      node->createComponent("MediaPlayerComponent3d"));
+  ASSERT_NE(media, nullptr);
+
+  auto resource = std::make_shared<CountingMediaResource>();
+  media->setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  media->load();
+
+  scene.updateContent();
+  EXPECT_EQ(resource->source->acquires, 1);
+
+  scene.updateContent();
+  EXPECT_EQ(resource->source->acquires, 2);
+
+  // One call, one frame: the runtime makes exactly one of these per step, so
+  // the number of views cannot change how fast a source is consumed. (That
+  // render3d takes nothing is not asserted here -- it needs a GPU command
+  // buffer, and a test that fabricates one proves less than it costs.)
+}
+
+// The pair has to agree: an object whose content is live but never updated
+// leaves the viewport redrawing an unchanging picture forever.
+TEST(PhScene3dContentTest, AMediaPlayerWithASourceReportsLiveContent) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Media");
+  auto *media = static_cast<PhMediaPlayerComponent3d *>(
+      node->createComponent("MediaPlayerComponent3d"));
+  ASSERT_NE(media, nullptr);
+  EXPECT_FALSE(scene.hasLiveContent());
+
+  auto resource = std::make_shared<CountingMediaResource>();
+  media->setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  EXPECT_TRUE(scene.hasLiveContent());
 }

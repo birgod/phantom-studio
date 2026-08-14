@@ -63,7 +63,7 @@ public:
   const PhShape2d *shape() const override;
   PhMaterial2d *material() const override;
 
-  void updateTextures() override;
+  void onUpdateContent() override;
   void onLoad() override;
   void onUnload() override;
 

@@ -150,6 +150,7 @@ public:
   // True when any component streams, so the runtime keeps rendering a scene
   // that is not running.
   bool hasLiveContent() const override;
+  void updateContent() override;
 
   // Register a component to receive events before the normal tree traversal.
   // Useful for editor-only components (gizmo) that need guaranteed priority.

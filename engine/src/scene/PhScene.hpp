@@ -67,6 +67,13 @@ public:
   // while stopped. Default false; overridden by scene types that can hold it.
   virtual bool hasLiveContent() const { return false; }
 
+  // Bring every object's content up to date for this step: decoded frames,
+  // captures, anything that arrives on its own. Runs once per step, before any
+  // view is drawn, so a source with a playhead advances once no matter how many
+  // views there are (or whether there are any). Default does nothing; scene
+  // types walk their own objects. See PhSceneObject::updateContent.
+  virtual void updateContent() {}
+
   bool isRunning() const;
   void setRunning(bool running);
 

@@ -33,7 +33,6 @@ public:
   // Drawable components (sprite, text, ...) override these. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
   virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {}
-  virtual void updateTextures() {}
 
   // Editor overlays (gizmo, warp handles, ...) draw on top of the scene after
   // all canvases. Called for every registered priority event handler with the

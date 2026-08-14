@@ -21,7 +21,7 @@ public:
   virtual ~PhTextureProvider2d() = default;
 
   // The GPU texture the renderer should sample (nullptr until ready). Kept
-  // uploaded by the provider in updateTextures().
+  // uploaded by the provider in onUpdateContent().
   virtual PhTextureResource *texture() const = 0;
 
   // Texture orientation on the default rect (a source concern). The renderer

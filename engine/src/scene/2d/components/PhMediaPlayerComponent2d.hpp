@@ -69,7 +69,7 @@ public:
   // it. Null for a live input, which the timeline reads as nothing to conduct.
   PhTransport *transport() override;
 
-  void updateTextures() override;
+  void onUpdateContent() override;
 
   void onLoad() override;
   void onUnload() override;

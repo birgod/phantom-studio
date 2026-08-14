@@ -135,7 +135,12 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
   return _impl->gpuReady;
 }
 
-void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
+void PhMediaPlayerComponent3d::onUpdateContent() {
+  // Taking the frame belongs here rather than in render3d: the scene is drawn
+  // once per view (a 3D panel has a main view and a camera preview), and a
+  // source with a playhead advances every time it is asked -- so taking frames
+  // while drawing consumed one per view and showed one of them.
+  //
   // Acquire first, then compare (see PhMediaPlayback::acquire).
   const PhVideoFrame frame = _impl->playback.acquire();
   const uint64_t count = _impl->playback.frameCount();
@@ -147,7 +152,9 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
     }
   }
   _impl->frameTexture->update();
+}
 
+void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   if (!ensureGpu())
     return;
 

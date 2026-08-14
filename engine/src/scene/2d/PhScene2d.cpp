@@ -315,13 +315,21 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
   }
 }
 
-void PhScene2d::updateTextures() {
-  std::vector<PhNode2d *> nodes;
-  collectRenderNodes(_impl->root.get(), nodes);
-  for (auto *node : nodes)
-    for (auto *comp : node->getAllComponents())
-      comp->updateTextures();
+// Visits exactly what nodeHasLiveContent below asks. The two have to agree: an
+// object that says its content is live but is never updated leaves the scene
+// redrawing an unchanging picture forever, and one updated without saying so
+// changes while nothing redraws.
+static void updateNodeContent(PhNode2d *node) {
+  if (!node)
+    return;
+  for (auto *comp : node->getAllComponents())
+    if (comp)
+      comp->updateContent();
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    updateNodeContent(node->getChild(i));
 }
+
+void PhScene2d::updateContent() { updateNodeContent(_impl->root.get()); }
 
 void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhScene2d::renderEpoch() const { return _impl->renderEpoch; }

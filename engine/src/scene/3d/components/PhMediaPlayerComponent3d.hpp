@@ -66,6 +66,9 @@ public:
   // Streams on its own, so a stopped scene must keep redrawing.
   bool hasLiveContent() const override;
 
+  // Takes the frame for this step. The other half of hasLiveContent.
+  void onUpdateContent() override;
+
   void onLoad() override;
   void onUnload() override;
   void onStart() override;

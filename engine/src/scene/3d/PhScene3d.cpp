@@ -287,6 +287,26 @@ bool PhScene3d::hasLiveContent() const {
   return nodeHasLiveContent(getRootNode());
 }
 
+namespace {
+
+// Visits exactly what nodeHasLiveContent asks. The two have to agree: an object
+// that says its content is live but is never updated leaves the scene redrawing
+// an unchanging picture forever, and one updated without saying so changes
+// while nothing redraws.
+void updateNodeContent(PhNode3d *node) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  for (auto *component : node->getAllComponents())
+    if (component)
+      component->updateContent();
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    updateNodeContent(node->getChild(i));
+}
+
+} // namespace
+
+void PhScene3d::updateContent() { updateNodeContent(getRootNode()); }
+
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
                               const PhCameraComponent3d &camera,
                               uint32_t viewportWidth, uint32_t viewportHeight,

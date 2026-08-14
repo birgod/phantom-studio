@@ -45,10 +45,10 @@ public:
   int getTessellation() const;
   void setTessellation(int tessellation);
 
-  // PhShapeProvider2d: the warp mesh (rebuilt in updateTextures when dirty).
+  // PhShapeProvider2d: the warp mesh (rebuilt in onUpdateContent when dirty).
   const PhShape2d *shape() const override;
 
-  void updateTextures() override;
+  void onUpdateContent() override;
   void onLoad() override;
   void onStart() override;
 };

@@ -122,6 +122,15 @@ void PhSceneObject::update(double deltaTime) {
   onUpdate(deltaTime);
 }
 
+void PhSceneObject::updateContent() {
+  // Loaded rather than started: a stopped scene still shows a camera, and the
+  // editor expects the picture to be live before anything is played.
+  if (!_impl->loaded || !isEnabled()) {
+    return;
+  }
+  onUpdateContent();
+}
+
 void PhSceneObject::lateUpdate(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
@@ -140,6 +149,9 @@ void PhSceneObject::onStart() { phCallScriptHook(this, "onStart"); }
 void PhSceneObject::onStop() { phCallScriptHook(this, "onStop"); }
 void PhSceneObject::onUpdate(double deltaTime) {
   phCallScriptHook(this, "onUpdate", deltaTime);
+}
+void PhSceneObject::onUpdateContent() {
+  phCallScriptHook(this, "onUpdateContent");
 }
 void PhSceneObject::onEnable() {}
 void PhSceneObject::onDisable() {}
@@ -175,7 +187,8 @@ PH_REGISTRATION {
       .virtual_method("onStart", &PhSceneObject::onStart)
       .virtual_method("onStop", &PhSceneObject::onStop)
       .virtual_method("onUpdate", &PhSceneObject::onUpdate)
-      .params({"deltaTime"});
+      .params({"deltaTime"})
+      .virtual_method("onUpdateContent", &PhSceneObject::onUpdateContent);
 }
 
 PH_REGISTRATION {

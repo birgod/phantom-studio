@@ -66,8 +66,7 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
   return a.width == b.width && a.height == b.height &&
          a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
          a.editorView == b.editorView &&
-         a.selectedObjectIds == b.selectedObjectIds &&
-         a.canvasId == b.canvasId;
+         a.selectedObjectIds == b.selectedObjectIds && a.canvasId == b.canvasId;
 }
 
 std::shared_ptr<const PhSceneRenderFrame>
@@ -774,6 +773,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         requests.push_back(state.request);
   }
 
+  // Content arrives on its own clock, so it is brought up to date once per step
+  // -- before any view is drawn and whether or not any is. Doing it per view
+  // would take one frame per view from a source with a playhead and show one of
+  // them; doing it inside the render would freeze a hidden viewport's video
+  // while its audio kept playing.
+  {
+    std::lock_guard gpuLock(gpuRenderMutex());
+    _impl->scene->updateContent();
+  }
+
   // New render epoch: scene state is now fixed for this step, so each canvas
   // renders its master once and the requests below (viewport + outputs) share
   // it instead of re-rendering.
@@ -818,7 +827,6 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     {
       std::lock_guard gpuLock(gpuRenderMutex());
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
-        scene2d->updateTextures();
         if (!request.canvasId.empty()) {
           // Raw canvas output: render the master texture and share it directly
           // (zero-copy). Outputs composite on the GPU, so even one that ends up

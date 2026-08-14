@@ -59,7 +59,7 @@ PhScene2dPreviewProvider::generate(const PhAsset &asset,
   scene.setViewOffset(-zoom * center.x(), zoom * center.y());
 
   std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
-  scene.updateTextures();
+  scene.updateContent();
   if (_impl->renderer.width() != size || _impl->renderer.height() != size)
     _impl->renderer.setSize(size, size);
   _impl->renderer.setClearColor(PhColor::Transparent);

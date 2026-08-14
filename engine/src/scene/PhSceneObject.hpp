@@ -47,6 +47,21 @@ public:
   virtual void stop();
   virtual void update(double deltaTime);
   virtual void lateUpdate(double deltaTime);
+
+  // Make this object's content current for the step. Content that arrives on
+  // its own -- a video, a camera, a stream, a capture card -- keeps arriving
+  // whether or not the scene is playing and whether or not anyone is looking,
+  // so this runs every step while loaded, unlike update().
+  //
+  // The other half of the pair is hasLiveContent(), which says an object has
+  // such content and so the viewport must keep redrawing.
+  //
+  // ⚠️ Taking a frame belongs here and **not in render**: a scene is drawn once
+  // per view (a 3D panel has a main view and a camera preview), and a source
+  // with a playhead advances every time it is asked, so taking frames while
+  // drawing consumes one per view and shows one of them.
+  virtual void updateContent();
+
   virtual bool onEvent(const PhEvent &event);
 
   // --- Extension points -----------------------------------------------------
@@ -59,6 +74,7 @@ public:
   virtual void onStart();
   virtual void onStop();
   virtual void onUpdate(double deltaTime);
+  virtual void onUpdateContent();
 
 protected:
   virtual void onEnable();

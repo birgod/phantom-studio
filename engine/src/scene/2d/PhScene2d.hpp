@@ -59,7 +59,7 @@ public:
   // canvases.
   std::optional<PhRectf> canvasesBounds() const;
 
-  void updateTextures();
+  void updateContent() override;
   bool hasLiveContent() const override;
 
   // Render epoch: bumped once per runtime step. Canvases render their master

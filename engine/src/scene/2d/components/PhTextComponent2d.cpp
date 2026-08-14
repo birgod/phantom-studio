@@ -237,7 +237,7 @@ void PhTextComponent2d::rebuild() {
 const PhShape2d *PhTextComponent2d::shape() const { return &_impl->shape; }
 PhMaterial2d *PhTextComponent2d::material() const { return &_impl->material; }
 
-void PhTextComponent2d::updateTextures() {
+void PhTextComponent2d::onUpdateContent() {
   if (_impl->layoutDirty)
     updateLayout();
   if (_impl->dirty)

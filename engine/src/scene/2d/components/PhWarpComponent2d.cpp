@@ -83,7 +83,7 @@ void PhWarpComponent2d::setTessellation(int tessellation) {
 
 const PhShape2d *PhWarpComponent2d::shape() const { return &_impl->shape; }
 
-void PhWarpComponent2d::updateTextures() {
+void PhWarpComponent2d::onUpdateContent() {
   if (_impl->meshDirty)
     _impl->rebuild();
 }

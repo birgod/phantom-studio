@@ -43,7 +43,7 @@ PhTextureResource *PhSpriteComponent2d::texture() const {
 bool PhSpriteComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhSpriteComponent2d::flipVertical() const { return _impl->flipV; }
 
-void PhSpriteComponent2d::updateTextures() {
+void PhSpriteComponent2d::onUpdateContent() {
   if (_impl->texture)
     _impl->texture->update();
 }

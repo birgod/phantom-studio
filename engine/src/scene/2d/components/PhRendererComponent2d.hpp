@@ -38,7 +38,7 @@ public:
   PhColor getTint() const;
 
   bool hasLiveContent() const override;
-  void updateTextures() override;
+  void onUpdateContent() override;
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
   void onStop() override;
 };
