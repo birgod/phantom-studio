@@ -6,7 +6,7 @@
 #include "PhTransportProvider.hpp"
 #include <memory>
 
-class PhMediaSourceResource;
+class PhMovieResource;
 class PhMediaPlayer;
 class PhTransport;
 
@@ -14,10 +14,10 @@ class PhTransport;
  * @brief Scene media player: owns a PhMediaPlayer, references a media source
  *
  * The 3D counterpart of PhMediaPlayerComponent2d. Owns the player (one per
- * component) and references a PhMediaSourceResource (the shared data), so each
+ * component) and references a PhMovieResource (the shared data), so each
  * component plays the file independently. Drives the player with the scene
  * lifecycle and exposes transport + mute. For on-screen video, point a
- * PhVideoTextureResource at the same source.
+ * PhMediaTextureResource at the same source.
  */
 class PH_API PhMediaPlayerComponent3d : public PhComponent3d,
                                         public PhTransportProvider {
@@ -33,8 +33,8 @@ public:
   PhMediaPlayerComponent3d &
   operator=(const PhMediaPlayerComponent3d &) = delete;
 
-  void setSource(PhSharedRef<PhMediaSourceResource> source);
-  PhSharedRef<PhMediaSourceResource> getSource() const;
+  void setSource(PhSharedRef<PhMovieResource> source);
+  PhSharedRef<PhMovieResource> getSource() const;
 
   // The owned playback core (transport / frame access).
   PhMediaPlayer &player();

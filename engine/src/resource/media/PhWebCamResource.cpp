@@ -72,6 +72,13 @@ PhVideoFrame PhWebCamResource::acquireFrame() const {
   return _impl->webcam ? _impl->webcam->acquireFrame() : PhVideoFrame{};
 }
 
+std::shared_ptr<PhMediaSource> PhWebCamResource::openSource() {
+  // The capture itself, not a copy of it: PhWebCam is already the source, and
+  // sharing it is the point -- one device, one stream of frames. Null until the
+  // resource is enabled, which is when there is a device to speak of.
+  return _impl->webcam;
+}
+
 void PhWebCamResource::onEnable() {
   // Shared by device and format, so two resources naming one camera get one
   // capture rather than fighting over the device.
@@ -88,7 +95,7 @@ PH_REGISTRATION {
       .module("Resource")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
-      .base_class<PhResource>()
+      .base_class<PhMediaResource>()
       .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetPreview, "webcam")
       .type_meta(PhMeta::AssetIcon, "player-play")

@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhRef.hpp"
+#include "PhTextureResource.hpp"
+#include <memory>
+
+class PhImage;
+class PhMediaResource;
+
+/**
+ * @brief Texture that shows a media input: a movie, a camera, a stream, a card
+ *
+ * There is one of these rather than one per kind of input because a texture
+ * only ever does two things with a source -- ask for the current frame and put
+ * it on the GPU -- and neither depends on where the frames come from. What did
+ * differ was written on PhMediaResource and PhMediaSource instead, so it is
+ * answered once for everyone:
+ *
+ * - **Who owns the source.** A movie's playhead is built for this texture by
+ *   openSource(), so this runs its lifecycle. A camera or a stream is the
+ *   resource's shared capture -- every consumer wants the same "now" -- so the
+ *   enable claim starts and stops it and this only reads from it.
+ * - **What transport means.** loop / volume / playing reach a movie and are
+ *   inert on a live input, because a live input has nothing to position.
+ *
+ * Authored transport lives here, not on the source: the source is created when
+ * this texture is enabled and released when it is disabled, so values chosen in
+ * the property panel have to outlive it.
+ */
+class PH_API PhMediaTextureResource : public PhTextureResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMediaTextureResource();
+  ~PhMediaTextureResource() override;
+
+  PhMediaTextureResource(const PhMediaTextureResource &) = delete;
+  PhMediaTextureResource &operator=(const PhMediaTextureResource &) = delete;
+  PhMediaTextureResource(PhMediaTextureResource &&) = delete;
+  PhMediaTextureResource &operator=(PhMediaTextureResource &&) = delete;
+
+  // The input to show (refType): serialized by id, edited as an object ref.
+  void setSource(PhSharedRef<PhMediaResource> source);
+  PhSharedRef<PhMediaResource> getSource() const;
+
+  // Authoring transport. Applied to the source when one opens and kept here
+  // afterwards, so a live input accepts them and simply has nowhere to use
+  // them.
+  void setLoop(bool loop);
+  bool getLoop() const;
+  void setAutoPlay(bool autoPlay);
+  bool getAutoPlay() const;
+  void setVolume(float volume);
+  float getVolume() const;
+  void setMute(bool mute);
+  bool getMute() const;
+  void setPlaying(bool playing);
+  bool isPlaying() const;
+  double duration() const;
+
+  void play();
+  void pause();
+  void stop();
+  void seek(double seconds);
+
+  bool loadSource(const std::string &path) override;
+
+  void prepareGpuResources() override;
+  void update() override;
+  bool isLive() const override { return true; }
+  std::shared_ptr<const PhImage> acquireImage() const override;
+
+protected:
+  void onEnable() override;
+  void onDisable() override;
+};

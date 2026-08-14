@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaSourceResource;
+class PhMovieResource;
 
 // Source node: references a media file and owns a PhMediaPlayer that decodes it,
 // emitting the current frame as a CPU image (plus playing/position). Drives the
@@ -19,8 +19,8 @@ public:
   PhVideoFrameNode();
   ~PhVideoFrameNode() override;
 
-  PhSharedRef<PhMediaSourceResource> source() const;
-  void setSource(PhSharedRef<PhMediaSourceResource> source);
+  PhSharedRef<PhMovieResource> source() const;
+  void setSource(PhSharedRef<PhMovieResource> source);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

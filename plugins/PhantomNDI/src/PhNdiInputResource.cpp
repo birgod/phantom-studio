@@ -1,11 +1,11 @@
-#include "PhNdiSourceResource.hpp"
+#include "PhNdiInputResource.hpp"
 #include "PhNdiReceiver.hpp"
 #include "PhNdiSources.hpp"
 #include <PhImage.hpp>
 #include <PhReflection.hpp>
 #include <chrono>
 
-struct PhNdiSourceResource::Impl {
+struct PhNdiInputResource::Impl {
   std::string sourceName;
   std::shared_ptr<PhNdiReceiver> receiver;
   // A sender that is not on the network yet will be later, so connecting is
@@ -27,11 +27,11 @@ struct PhNdiSourceResource::Impl {
   }
 };
 
-PhNdiSourceResource::PhNdiSourceResource() : _impl(std::make_unique<Impl>()) {}
+PhNdiInputResource::PhNdiInputResource() : _impl(std::make_unique<Impl>()) {}
 
-PhNdiSourceResource::~PhNdiSourceResource() = default;
+PhNdiInputResource::~PhNdiInputResource() = default;
 
-void PhNdiSourceResource::setSourceName(const std::string &name) {
+void PhNdiInputResource::setSourceName(const std::string &name) {
   if (_impl->sourceName == name)
     return;
   _impl->sourceName = name;
@@ -44,11 +44,11 @@ void PhNdiSourceResource::setSourceName(const std::string &name) {
   notifyPropertyChanged("sourceName");
 }
 
-std::string PhNdiSourceResource::getSourceName() const {
+std::string PhNdiInputResource::getSourceName() const {
   return _impl->sourceName;
 }
 
-std::string PhNdiSourceResource::getSourceListStr() const {
+std::string PhNdiInputResource::getSourceListStr() const {
   // Newline separated: that is what the property panel splits on. A comma
   // makes the whole list one option, which then gets set as the value.
   std::string list;
@@ -60,15 +60,15 @@ std::string PhNdiSourceResource::getSourceListStr() const {
   return list;
 }
 
-bool PhNdiSourceResource::isReceiving() const {
+bool PhNdiInputResource::isReceiving() const {
   return _impl->receiver && _impl->receiver->isReceiving();
 }
 
-uint64_t PhNdiSourceResource::frameCount() const {
+uint64_t PhNdiInputResource::frameCount() const {
   return _impl->receiver ? _impl->receiver->frameCount() : 0;
 }
 
-PhVideoFrame PhNdiSourceResource::acquireFrame() const {
+PhVideoFrame PhNdiInputResource::acquireFrame() const {
   // A sender that was absent when this was enabled may be here now, so keep
   // asking rather than deciding once that there is nothing to show.
   if (!_impl->receiver)
@@ -76,34 +76,42 @@ PhVideoFrame PhNdiSourceResource::acquireFrame() const {
   return _impl->receiver ? _impl->receiver->acquireFrame() : PhVideoFrame{};
 }
 
-int PhNdiSourceResource::readAudio(float *out, int frames, int channels) {
+std::shared_ptr<PhMediaSource> PhNdiInputResource::openSource() {
+  // Keep trying to connect for the same reason acquireFrame() does: a sender
+  // absent when this was enabled may be on the network now.
+  if (!_impl->receiver)
+    _impl->connect();
+  return _impl->receiver;
+}
+
+int PhNdiInputResource::readAudio(float *out, int frames, int channels) {
   return _impl->receiver ? _impl->receiver->readAudio(out, frames, channels)
                          : 0;
 }
 
-void PhNdiSourceResource::onEnable() {
+void PhNdiInputResource::onEnable() {
   // A connection is a copy of the stream over the network, so it is open only
   // while something is actually using this resource.
   _impl->connect();
   PhResource::onEnable();
 }
 
-void PhNdiSourceResource::onDisable() {
+void PhNdiInputResource::onDisable() {
   _impl->disconnect();
   PhResource::onDisable();
 }
 
 PH_REGISTRATION {
-  PhType<PhNdiSourceResource>("NdiSourceResource")
+  PhType<PhNdiInputResource>("NdiInputResource")
       .module("NDI")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
-      .base_class<PhResource>()
+      .base_class<PhMediaResource>()
       .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .method("getSourceListStr", &PhNdiSourceResource::getSourceListStr)
-      .property("sourceName", &PhNdiSourceResource::getSourceName,
-                &PhNdiSourceResource::setSourceName)
+      .method("getSourceListStr", &PhNdiInputResource::getSourceListStr)
+      .property("sourceName", &PhNdiInputResource::getSourceName,
+                &PhNdiInputResource::setSourceName)
       .meta("options_method", "getSourceListStr");
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhResource.hpp>
+#include <PhMediaResource.hpp>
 #include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
@@ -17,13 +17,13 @@
 // stream, so two connections to it) is answered underneath instead: the
 // receiver comes from PhNdiSources, keyed by name, so two resources naming one
 // stream share one connection.
-class PhNdiSourceResource : public PhResource {
+class PhNdiInputResource : public PhMediaResource {
 public:
-  PhNdiSourceResource();
-  ~PhNdiSourceResource() override;
+  PhNdiInputResource();
+  ~PhNdiInputResource() override;
 
-  PhNdiSourceResource(const PhNdiSourceResource &) = delete;
-  PhNdiSourceResource &operator=(const PhNdiSourceResource &) = delete;
+  PhNdiInputResource(const PhNdiInputResource &) = delete;
+  PhNdiInputResource &operator=(const PhNdiInputResource &) = delete;
 
   // Empty means the first source found, which is what a single-sender setup
   // wants and what a fresh resource should do rather than nothing.
@@ -41,6 +41,10 @@ public:
 
   // Interleaved float audio received since the last call.
   int readAudio(float *out, int frames, int channels);
+
+  // The shared receiver. Two resources naming one stream already share one
+  // connection (PhNdiSources), so this hands out what is running.
+  std::shared_ptr<PhMediaSource> openSource() override;
 
 protected:
   void onEnable() override;

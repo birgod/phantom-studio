@@ -3,7 +3,7 @@
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMediaPlayer.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
 
 struct PhMediaPlayerComponent2d::Impl {
@@ -27,14 +27,14 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
 void PhMediaPlayerComponent2d::setSource(
-    PhSharedRef<PhMediaSourceResource> source) {
+    PhSharedRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);
   notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaSourceResource> PhMediaPlayerComponent2d::getSource() const {
+PhSharedRef<PhMovieResource> PhMediaPlayerComponent2d::getSource() const {
   return _impl->player.getSource();
 }
 

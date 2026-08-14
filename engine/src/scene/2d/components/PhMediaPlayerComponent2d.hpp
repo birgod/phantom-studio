@@ -7,7 +7,7 @@
 #include "PhTransportProvider.hpp"
 #include <memory>
 
-class PhMediaSourceResource;
+class PhMovieResource;
 class PhMediaPlayer;
 class PhTextureResource;
 class PhTransport;
@@ -16,7 +16,7 @@ class PhTransport;
  * @brief Scene media player: owns a PhMediaPlayer, exposes its frame as a source
  *
  * Places a playback of a media file in a 2D scene. Owns the player (one per
- * component) and references a PhMediaSourceResource (the shared data). A pure
+ * component) and references a PhMovieResource (the shared data). A pure
  * content source (PhImageSource2d): it uploads the player's current frame to a
  * texture but does not draw — add a renderer (PhImageRenderer2d / warp / mask)
  * on the same node to show it. Exposes transport + mute.
@@ -36,8 +36,8 @@ public:
   PhMediaPlayerComponent2d &
   operator=(const PhMediaPlayerComponent2d &) = delete;
 
-  void setSource(PhSharedRef<PhMediaSourceResource> source);
-  PhSharedRef<PhMediaSourceResource> getSource() const;
+  void setSource(PhSharedRef<PhMovieResource> source);
+  PhSharedRef<PhMovieResource> getSource() const;
 
   // The owned playback core (transport / frame access).
   PhMediaPlayer &player();

@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaSourceResource;
+class PhMovieResource;
 
 // Source node: references a media file and owns a PhMediaPlayer, tapping the
 // audio it plays out to the device and emitting it as graph-rate PhAudioBuffer
@@ -19,8 +19,8 @@ public:
   PhMediaAudioNode();
   ~PhMediaAudioNode() override;
 
-  PhSharedRef<PhMediaSourceResource> source() const;
-  void setSource(PhSharedRef<PhMediaSourceResource> source);
+  PhSharedRef<PhMovieResource> source() const;
+  void setSource(PhSharedRef<PhMovieResource> source);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

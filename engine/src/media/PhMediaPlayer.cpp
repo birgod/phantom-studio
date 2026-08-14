@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhAudioServer.hpp"
@@ -137,7 +137,7 @@ private:
 };
 
 struct PhMediaPlayer::Impl {
-  PhResourceRef<PhMediaSourceResource> source;
+  PhResourceRef<PhMovieResource> source;
   std::string sourcePath; // fallback when no source ref
   bool active = false;
   bool loop = false;
@@ -359,7 +359,7 @@ PhMediaPlayer::PhMediaPlayer() : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayer::~PhMediaPlayer() { close(); }
 
-void PhMediaPlayer::setSource(PhSharedRef<PhMediaSourceResource> source) {
+void PhMediaPlayer::setSource(PhSharedRef<PhMovieResource> source) {
   if (_impl->source.shared() == source.shared())
     return;
   const bool active = _impl->active;
@@ -370,7 +370,7 @@ void PhMediaPlayer::setSource(PhSharedRef<PhMediaSourceResource> source) {
     openMedia();
 }
 
-PhSharedRef<PhMediaSourceResource> PhMediaPlayer::getSource() const {
+PhSharedRef<PhMovieResource> PhMediaPlayer::getSource() const {
   return _impl->source.shared();
 }
 

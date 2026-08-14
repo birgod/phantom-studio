@@ -6,7 +6,7 @@
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMediaPlayer.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhMesh3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
@@ -37,14 +37,14 @@ PhMediaPlayerComponent3d::PhMediaPlayerComponent3d()
 PhMediaPlayerComponent3d::~PhMediaPlayerComponent3d() = default;
 
 void PhMediaPlayerComponent3d::setSource(
-    PhSharedRef<PhMediaSourceResource> source) {
+    PhSharedRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);
   notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaSourceResource> PhMediaPlayerComponent3d::getSource() const {
+PhSharedRef<PhMovieResource> PhMediaPlayerComponent3d::getSource() const {
   return _impl->player.getSource();
 }
 

@@ -2,7 +2,7 @@
 #include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>

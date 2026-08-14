@@ -20,7 +20,7 @@ TEST(PhAssetTypeDescTest, KindsMatchTheDeclaredMetadata) {
   EXPECT_EQ(PhAssetTypes::describe("TextureResource").kind, "texture");
   EXPECT_EQ(PhAssetTypes::describe("FontResource").kind, "font");
   EXPECT_EQ(PhAssetTypes::describe("Material3dResource").kind, "material");
-  EXPECT_EQ(PhAssetTypes::describe("MediaSourceResource").kind, "media");
+  EXPECT_EQ(PhAssetTypes::describe("MovieResource").kind, "media");
   EXPECT_EQ(PhAssetTypes::describe("WebCamResource").kind, "media");
   EXPECT_EQ(PhAssetTypes::describe("ScriptResource").kind, "script");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").kind, "mesh3d");
@@ -31,7 +31,7 @@ TEST(PhAssetTypeDescTest, KindsMatchTheDeclaredMetadata) {
 TEST(PhAssetTypeDescTest, KindIsInheritedFromTheNearestDeclaringBase) {
   // Both texture subclasses inherit the kind declared on PhTextureResource.
   EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").kind, "texture");
-  EXPECT_EQ(PhAssetTypes::describe("VideoTextureResource").kind, "texture");
+  EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").kind, "texture");
   // Scenes all report the kind declared on PhScene.
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").kind, "scene");
   EXPECT_EQ(PhAssetTypes::describe("Scene2d").kind, "scene");
@@ -42,9 +42,9 @@ TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   // PhImageTextureResource overrides the surface its base declares.
   EXPECT_EQ(PhAssetTypes::describe("TextureResource").preview, "texture");
   EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").preview, "image");
-  EXPECT_EQ(PhAssetTypes::describe("VideoTextureResource").preview,
+  EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").preview,
             "texture");
-  EXPECT_EQ(PhAssetTypes::describe("MediaSourceResource").preview, "video");
+  EXPECT_EQ(PhAssetTypes::describe("MovieResource").preview, "video");
   EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "webcam");
   EXPECT_EQ(PhAssetTypes::describe("AudioClipResource").preview, "audio");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").preview, "mesh");

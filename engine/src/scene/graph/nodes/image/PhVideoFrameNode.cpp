@@ -3,7 +3,7 @@
 #include "PhGraphTransportControl.hpp"
 #include "PhImage.hpp"
 #include "PhMediaPlayer.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
 
 struct PhVideoFrameNode::Impl {
@@ -24,11 +24,11 @@ PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
 
 PhVideoFrameNode::~PhVideoFrameNode() = default;
 
-PhSharedRef<PhMediaSourceResource> PhVideoFrameNode::source() const {
+PhSharedRef<PhMovieResource> PhVideoFrameNode::source() const {
   return _impl->player.getSource();
 }
 
-void PhVideoFrameNode::setSource(PhSharedRef<PhMediaSourceResource> source) {
+void PhVideoFrameNode::setSource(PhSharedRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);

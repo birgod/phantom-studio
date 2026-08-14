@@ -22,7 +22,7 @@
 #include <PhSetPropertyCommand.hpp>
 #include <PhTextResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
-#include <PhVideoTextureResource.hpp>
+#include <PhMediaTextureResource.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -609,8 +609,8 @@ TEST(PhResourceRefTest, InactiveSwapDoesNotEnableUntilActivated) {
   EXPECT_EQ(b->getEnableCount(), 1);
 }
 
-TEST(PhVideoTextureTest, AuthoringAndPlayingSettersNotify) {
-  PhVideoTextureResource texture;
+TEST(PhMediaTextureTest, AuthoringAndPlayingSettersNotify) {
+  PhMediaTextureResource texture;
   std::vector<std::string> changed;
   texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);

@@ -112,7 +112,7 @@ struct PanoramaSceneFixture {
 // The panorama is drawn as part of an ordinary frame, so rendering the scene at
 // all is what produces it. The viewport itself is incidental here -- what is
 // being read is the camera's target texture.
-std::shared_ptr<PhImage> renderPanorama(PanoramaSceneFixture &fixture) {
+std::shared_ptr<const PhImage> renderPanorama(PanoramaSceneFixture &fixture) {
   PhScene3dRenderer renderer;
   renderer.setSize(32, 32);
   if (!renderer.render(fixture.scene)) {

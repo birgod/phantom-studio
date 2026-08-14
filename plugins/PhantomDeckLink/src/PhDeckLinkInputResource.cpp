@@ -1,11 +1,11 @@
-#include "PhDeckLinkSourceResource.hpp"
+#include "PhDeckLinkInputResource.hpp"
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
 #include <PhImage.hpp>
 #include <PhReflection.hpp>
 #include <chrono>
 
-struct PhDeckLinkSourceResource::Impl {
+struct PhDeckLinkInputResource::Impl {
   // The setting lives here rather than in the capture: the capture is shared
   // and only exists while this resource is enabled, but a card can be chosen
   // (and saved) long before anything opens it.
@@ -30,12 +30,12 @@ struct PhDeckLinkSourceResource::Impl {
   }
 };
 
-PhDeckLinkSourceResource::PhDeckLinkSourceResource()
+PhDeckLinkInputResource::PhDeckLinkInputResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhDeckLinkSourceResource::~PhDeckLinkSourceResource() = default;
+PhDeckLinkInputResource::~PhDeckLinkInputResource() = default;
 
-void PhDeckLinkSourceResource::setDeviceName(const std::string &name) {
+void PhDeckLinkInputResource::setDeviceName(const std::string &name) {
   if (_impl->deviceName == name)
     return;
   _impl->deviceName = name;
@@ -48,11 +48,11 @@ void PhDeckLinkSourceResource::setDeviceName(const std::string &name) {
   notifyPropertyChanged("deviceName");
 }
 
-std::string PhDeckLinkSourceResource::getDeviceName() const {
+std::string PhDeckLinkInputResource::getDeviceName() const {
   return _impl->deviceName;
 }
 
-std::string PhDeckLinkSourceResource::getDeviceListStr() const {
+std::string PhDeckLinkInputResource::getDeviceListStr() const {
   // Newline separated: that is what the property panel splits on.
   std::string list;
   for (const auto &device : phDeckLinkInputDevices()) {
@@ -63,49 +63,53 @@ std::string PhDeckLinkSourceResource::getDeviceListStr() const {
   return list;
 }
 
-bool PhDeckLinkSourceResource::isCapturing() const {
+bool PhDeckLinkInputResource::isCapturing() const {
   return _impl->capture && _impl->capture->isCapturing();
 }
 
-std::string PhDeckLinkSourceResource::getSignal() const {
+std::string PhDeckLinkInputResource::getSignal() const {
   return _impl->capture ? _impl->capture->describeSignal() : std::string();
 }
 
-uint64_t PhDeckLinkSourceResource::frameCount() const {
+uint64_t PhDeckLinkInputResource::frameCount() const {
   return _impl->capture ? _impl->capture->frameCount() : 0;
 }
 
-PhVideoFrame PhDeckLinkSourceResource::acquireFrame() const {
+PhVideoFrame PhDeckLinkInputResource::acquireFrame() const {
   if (!_impl->capture)
     _impl->connect();
   return _impl->capture ? _impl->capture->acquireFrame() : PhVideoFrame{};
 }
 
-int PhDeckLinkSourceResource::readAudio(float *out, int frames, int channels) {
+std::shared_ptr<PhMediaSource> PhDeckLinkInputResource::openSource() {
+  return _impl->capture;
+}
+
+int PhDeckLinkInputResource::readAudio(float *out, int frames, int channels) {
   return _impl->capture ? _impl->capture->readAudio(out, frames, channels) : 0;
 }
 
-void PhDeckLinkSourceResource::onEnable() {
+void PhDeckLinkInputResource::onEnable() {
   _impl->connect();
   PhResource::onEnable();
 }
 
-void PhDeckLinkSourceResource::onDisable() {
+void PhDeckLinkInputResource::onDisable() {
   _impl->disconnect();
   PhResource::onDisable();
 }
 
 PH_REGISTRATION {
-  PhType<PhDeckLinkSourceResource>("DeckLinkSourceResource")
+  PhType<PhDeckLinkInputResource>("DeckLinkInputResource")
       .module("DeckLink")
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
-      .base_class<PhResource>()
+      .base_class<PhMediaResource>()
       .type_meta(PhMeta::AssetKind, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#ff9d5c")
-      .method("getDeviceListStr", &PhDeckLinkSourceResource::getDeviceListStr)
-      .property("deviceName", &PhDeckLinkSourceResource::getDeviceName,
-                &PhDeckLinkSourceResource::setDeviceName)
+      .method("getDeviceListStr", &PhDeckLinkInputResource::getDeviceListStr)
+      .property("deviceName", &PhDeckLinkInputResource::getDeviceName,
+                &PhDeckLinkInputResource::setDeviceName)
       .meta("options_method", "getDeviceListStr");
 }

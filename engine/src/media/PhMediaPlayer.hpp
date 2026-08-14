@@ -9,7 +9,7 @@
 
 class PhImage;
 class PhAudioBuffer;
-class PhMediaSourceResource;
+class PhMovieResource;
 
 /**
  * @brief Media playback core (decode + clock + A/V sync + transport)
@@ -19,8 +19,8 @@ class PhMediaSourceResource;
  * PhAudioServer. The master clock is the audio clock when audio is playing,
  * otherwise wall time — so playback works both in the editor and headless.
  *
- * Not a resource: it references a PhMediaSourceResource (the shared data asset)
- * and is owned by whatever needs its output — a PhVideoTextureResource for
+ * Not a resource: it references a PhMovieResource (the shared data asset)
+ * and is owned by whatever needs its output — a PhMediaTextureResource for
  * video, a graph source node for CPU frames/audio. One source can back many
  * players, so each owner plays it independently. Display is decoupled
  * (acquireFrame); audio output feeds the device directly, independent of any
@@ -41,8 +41,8 @@ public:
   PhMediaPlayer &operator=(PhMediaPlayer &&) = delete;
 
   // Source: the shared data asset this playhead decodes. Reopens when open.
-  void setSource(PhSharedRef<PhMediaSourceResource> source);
-  PhSharedRef<PhMediaSourceResource> getSource() const;
+  void setSource(PhSharedRef<PhMovieResource> source);
+  PhSharedRef<PhMovieResource> getSource() const;
 
   // Convenience path fallback used when no source ref is set (programmatic /
   // headless). The source ref takes precedence when present.
@@ -52,7 +52,7 @@ public:
   // Take frames in their compressed form when the codec stores GPU-ready blocks
   // (HAP). Set by owners that hand frames to a texture; a CPU consumer leaves
   // it off and keeps the RGBA8 guarantee. Applied at the next open().
-  void setAcceptCompressedVideo(bool accept);
+  void setAcceptCompressedVideo(bool accept) override;
   bool acceptCompressedVideo() const;
 
   // Lifecycle: open the decoder + device source + decode thread; close

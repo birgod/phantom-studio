@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "PhMediaResource.hpp"
 #include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
@@ -14,7 +14,7 @@ class PhWebCam;
  * Owns a PhWebCam runtime object and exposes it through the resource lifecycle
  * so scenes, node graphs, and textures can share one capture device.
  */
-class PH_API PhWebCamResource : public PhResource {
+class PH_API PhWebCamResource : public PhMediaResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -43,6 +43,10 @@ public:
   // Rises once per captured frame; consumers compare it rather than the pixels.
   uint64_t frameCount() const;
   PhVideoFrame acquireFrame() const;
+
+  // The shared capture. Every consumer of one camera gets the same object --
+  // there is one device and one "now".
+  std::shared_ptr<PhMediaSource> openSource() override;
 
 protected:
   void onEnable() override;

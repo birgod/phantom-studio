@@ -10,6 +10,7 @@
 #include "PhImagePreviewProvider.hpp"
 #include "PhMaterialPreviewProvider.hpp"
 #include "PhMediaPreviewProvider.hpp"
+#include "PhMediaTexturePreviewProvider.hpp"
 #include "PhPreviewProvider.hpp"
 #include "PhReflection.hpp"
 #include "PhScene2dPreviewProvider.hpp"
@@ -18,7 +19,6 @@
 #include "PhSubResourcePreviewProvider.hpp"
 #include "PhThread.hpp"
 #include "PhTypeHandlerRegistry.hpp"
-#include "PhVideoTexturePreviewProvider.hpp"
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -157,9 +157,9 @@ bool PhPreviewServer::initialize() {
   registerSubResourceProvider(std::make_shared<PhSubResourcePreviewProvider>());
   registerProvider("ImageTextureResource",
                    std::make_shared<PhImagePreviewProvider>());
-  registerProvider("VideoTextureResource",
-                   std::make_shared<PhVideoTexturePreviewProvider>());
-  registerProvider("MediaSourceResource",
+  registerProvider("MediaTextureResource",
+                   std::make_shared<PhMediaTexturePreviewProvider>());
+  registerProvider("MovieResource",
                    std::make_shared<PhMediaPreviewProvider>());
   registerProvider("FontResource", std::make_shared<PhFontPreviewProvider>());
   registerProvider("AudioClipResource",

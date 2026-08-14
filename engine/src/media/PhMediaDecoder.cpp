@@ -4,6 +4,7 @@
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
+#include "PhVideoFramePool.hpp"
 #include <avbridge.h>
 #include <cstring>
 #include <libyuv/convert_argb.h>
@@ -245,9 +246,10 @@ static PhPixelFormat blockFormatOf(const avb_video_frame &frame) {
 }
 
 static std::shared_ptr<PhImage> frameToBlocks(const avb_video_frame &frame,
-                                              PhPixelFormat format) {
-  auto image = std::make_shared<PhImage>(frame.width, frame.height, format);
-  if (!image->isValid())
+                                              PhPixelFormat format,
+                                              PhVideoFramePool &pool) {
+  auto image = pool.acquireImage(frame.width, frame.height, format);
+  if (!image || !image->isValid())
     return nullptr;
 
   // A frame may carry several compressed planes (Hap Q Alpha: YCoCg plus a
@@ -281,13 +283,16 @@ static std::shared_ptr<PhImage> frameToBlocks(const avb_video_frame &frame,
 // Convert a CPU avb_video_frame into an RGBA8 PhImage (bytes R,G,B,A).
 // libyuv "ABGR" is byte order R,G,B,A, so the *ToABGR family is the RGBA
 // target.
-static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame) {
+static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame,
+                                            PhVideoFramePool &pool) {
   const int w = frame.width;
   const int h = frame.height;
   if (w <= 0 || h <= 0 || frame.memory_type != AVB_VIDEO_MEMORY_CPU)
     return nullptr;
 
-  auto image = std::make_shared<PhImage>(w, h, PhImage::Format::RGBA8);
+  auto image = pool.acquireImage(w, h, PhPixelFormat::RGBA8);
+  if (!image)
+    return nullptr;
   uint8_t *dst = image->data();
   const int dstStride = w * 4;
   int result = -1;
@@ -333,6 +338,11 @@ struct PhMediaDecoder::Impl {
   Info info;
   std::string error;
   bool acceptCompressed = false;
+  // Frames leave here and live in the player's queue until they are shown, so
+  // the buffer count in flight is the queue depth -- not one. The pool holds
+  // the ones that came back; anything beyond that is allocated and dropped as
+  // before, which is what a burst should cost and a steady state should not.
+  PhVideoFramePool pool;
 };
 
 PhMediaDecoder::PhMediaDecoder() : _impl(std::make_unique<Impl>()) {}
@@ -422,14 +432,18 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
   const PhPixelFormat blockFormat = blockFormatOf(frame);
   std::shared_ptr<PhImage> image;
   if (blockFormat == PhPixelFormat::Unknown) {
-    image = frameToRgba(frame);
+    image = frameToRgba(frame, _impl->pool);
   } else {
-    auto blocks = frameToBlocks(frame, blockFormat);
+    auto blocks = frameToBlocks(frame, blockFormat, _impl->pool);
     if (_impl->acceptCompressed || !blocks) {
       image = std::move(blocks);
     } else {
-      auto rgba = std::make_shared<PhImage>();
-      if (phDecompressBlockImage(*blocks, *rgba))
+      // The blocks are scratch on this path: they go back to the pool as this
+      // scope ends, so the two shapes trade the same buffers frame after frame.
+      auto rgba =
+          _impl->pool.acquireImage(frame.width, frame.height,
+                                   PhPixelFormat::RGBA8);
+      if (rgba && phDecompressBlockImage(*blocks, *rgba))
         image = std::move(rgba);
     }
   }

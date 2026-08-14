@@ -2,7 +2,7 @@
 
 #include "PhPreviewProvider.hpp"
 
-// Thumbnails for video files (PhMediaSourceResource and derived): decode one
+// Thumbnails for video files (PhMovieResource and derived): decode one
 // frame near the start as the poster.
 class PH_API PhMediaPreviewProvider : public PhPreviewProvider {
 public:

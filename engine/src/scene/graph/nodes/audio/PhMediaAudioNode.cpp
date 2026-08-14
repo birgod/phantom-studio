@@ -3,7 +3,7 @@
 #include "PhGraphPort.hpp"
 #include "PhGraphTransportControl.hpp"
 #include "PhMediaPlayer.hpp"
-#include "PhMediaSourceResource.hpp"
+#include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
 
 struct PhMediaAudioNode::Impl {
@@ -23,11 +23,11 @@ PhMediaAudioNode::PhMediaAudioNode() : _impl(std::make_unique<Impl>()) {
 
 PhMediaAudioNode::~PhMediaAudioNode() = default;
 
-PhSharedRef<PhMediaSourceResource> PhMediaAudioNode::source() const {
+PhSharedRef<PhMovieResource> PhMediaAudioNode::source() const {
   return _impl->player.getSource();
 }
 
-void PhMediaAudioNode::setSource(PhSharedRef<PhMediaSourceResource> source) {
+void PhMediaAudioNode::setSource(PhSharedRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);

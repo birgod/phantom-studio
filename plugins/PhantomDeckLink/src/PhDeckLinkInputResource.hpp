@@ -1,22 +1,21 @@
 #pragma once
 
-#include <PhResource.hpp>
+#include <PhMediaResource.hpp>
 #include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
 
 // A DeckLink input as a project resource.
 //
-// The same two levels as the webcam and the NDI source: a media resource that
+// The same two levels as the webcam and the NDI input: a media resource that
 // owns the capture, and texture/graph consumers that reference it.
-class PhDeckLinkSourceResource : public PhResource {
+class PhDeckLinkInputResource : public PhMediaResource {
 public:
-  PhDeckLinkSourceResource();
-  ~PhDeckLinkSourceResource() override;
+  PhDeckLinkInputResource();
+  ~PhDeckLinkInputResource() override;
 
-  PhDeckLinkSourceResource(const PhDeckLinkSourceResource &) = delete;
-  PhDeckLinkSourceResource &
-  operator=(const PhDeckLinkSourceResource &) = delete;
+  PhDeckLinkInputResource(const PhDeckLinkInputResource &) = delete;
+  PhDeckLinkInputResource &operator=(const PhDeckLinkInputResource &) = delete;
 
   // Empty means the first card with an input.
   void setDeviceName(const std::string &name);
@@ -33,6 +32,9 @@ public:
   uint64_t frameCount() const;
   PhVideoFrame acquireFrame() const;
   int readAudio(float *out, int frames, int channels);
+
+  // The shared capture: one card, one signal, one stream of frames.
+  std::shared_ptr<PhMediaSource> openSource() override;
 
 protected:
   void onEnable() override;
