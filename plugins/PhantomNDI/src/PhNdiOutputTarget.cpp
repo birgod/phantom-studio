@@ -220,12 +220,15 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
   if (!_impl->ensureSurface(*device, w, h))
     return;
 
-  // Null means the sender still holds every buffer, i.e. the stream is behind
-  // the scene. Skipping this frame is the answer -- waiting for it would put
-  // the block back on this thread, which is what the thread exists to avoid.
-  uint8_t *destination =
-      _impl->thread.acquireReadbackBuffer(static_cast<size_t>(w) * h * 4);
-  if (!destination)
+  // Give back what the sender has finished reading before asking for more: the
+  // mapping is undone here because it was made here.
+  _impl->thread.collectReleased(
+      [this](uint32_t slot) { _impl->surface->releaseBorrowed(slot); });
+
+  // Every slot still held means the stream is behind the scene. Skipping the
+  // frame is the answer -- and skipping it before compositing means not paying
+  // for a picture nothing can take.
+  if (!_impl->surface->canDownloadBorrowed())
     return;
 
   auto cb = device->acquireCommandBuffer();
@@ -234,12 +237,13 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
   if (!compositor.render(*cb, *_impl->surface, layers))
     return;
 
-  // Pipelined: this call hands back the previous frame's pixels and issues this
-  // one without waiting, so the readback overlaps the next render instead of
-  // stalling this thread on the GPU. It costs one frame of latency and returns
-  // false until the pipeline has primed.
-  if (_impl->surface->download(*cb, destination, /*pipelined=*/true))
-    _impl->thread.publishReadback(w, h);
+  // Borrowed, not copied: the pixels stay in the transfer buffer the GPU wrote
+  // them into and the sender reads them there, so the 8 MB copy this used to
+  // make on the main thread is not made anywhere. Invalid while the pipeline
+  // primes.
+  const auto frame = _impl->surface->downloadBorrowed(*cb);
+  if (frame.isValid())
+    _impl->thread.submit(frame.pixels, w, h, frame.slot);
 }
 
 std::string PhNdiOutputTarget::describe() const {

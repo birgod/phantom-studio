@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
+#include <vector>
 
 bool phIsBlockCompressed(PhGpuTextureFormat format) {
   switch (format) {
@@ -40,6 +41,45 @@ struct PhGpuTexture::Impl {
   SDL_GPUFence *pendingFence = nullptr;
   void *pendingDest = nullptr;
   uint32_t pendingSize = 0;
+
+  // Borrowed read-back (downloadBorrowed): the same pipeline, except the pixels
+  // are left where the GPU put them and a consumer reads them there.
+  //
+  // A ring, because a slot being read by a consumer cannot be read back into:
+  // one is being written, one is waiting for its fence, and a consumer may hold
+  // two (the frame it is sending and the newer one queued behind it).
+  static constexpr uint32_t kReadbackSlots = 4;
+  struct ReadbackSlot {
+    SDL_GPUTransferBuffer *buffer = nullptr;
+    uint32_t size = 0;
+    SDL_GPUFence *fence = nullptr; // the GPU is writing into it
+    void *mapped = nullptr;        // a consumer is reading it
+  };
+  ReadbackSlot readbackSlots[kReadbackSlots];
+  // Slots with a fence, oldest first: read-backs complete in the order they
+  // were encoded, so the oldest is always the next one ready.
+  std::vector<uint32_t> readbackInFlight;
+
+  void releaseReadbackSlots() {
+    for (uint32_t i = 0; i < kReadbackSlots; ++i) {
+      auto &slot = readbackSlots[i];
+      if (slot.fence && device) {
+        SDL_WaitForGPUFences(device, true, &slot.fence, 1);
+        SDL_ReleaseGPUFence(device, slot.fence);
+        slot.fence = nullptr;
+      }
+      if (slot.mapped && device && slot.buffer) {
+        SDL_UnmapGPUTransferBuffer(device, slot.buffer);
+        slot.mapped = nullptr;
+      }
+      if (slot.buffer && device) {
+        SDL_ReleaseGPUTransferBuffer(device, slot.buffer);
+        slot.buffer = nullptr;
+        slot.size = 0;
+      }
+    }
+    readbackInFlight.clear();
+  }
 };
 
 PhGpuTexture::PhGpuTexture() : _impl(std::make_unique<Impl>()) {}
@@ -55,6 +95,7 @@ void PhGpuTexture::destroy() {
     SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
     _impl->pendingFence = nullptr;
   }
+  _impl->releaseReadbackSlots();
   if (_impl->downloadBuffer && _impl->device) {
     SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
     _impl->downloadBuffer = nullptr;
@@ -375,6 +416,122 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
 
   return true;
+}
+
+PhGpuTexture::Borrowed
+PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
+  Borrowed borrowed;
+  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+    return borrowed;
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
+  const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
+
+  // Take the oldest finished read-back. Its fence has had a whole frame to
+  // signal, so this rarely waits -- that is the point of the pipeline.
+  if (!_impl->readbackInFlight.empty()) {
+    const uint32_t ready = _impl->readbackInFlight.front();
+    auto &slot = _impl->readbackSlots[ready];
+    if (slot.fence) {
+      SDL_WaitForGPUFences(_impl->device, true, &slot.fence, 1);
+      SDL_ReleaseGPUFence(_impl->device, slot.fence);
+      slot.fence = nullptr;
+    }
+    _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
+    slot.mapped = SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
+    if (slot.mapped) {
+      borrowed.pixels = static_cast<const uint8_t *>(slot.mapped);
+      borrowed.bytes = slot.size;
+      borrowed.slot = ready;
+    }
+  }
+
+  // A slot to write this frame into: not being written, not being read.
+  uint32_t free = PhGpuTexture::Impl::kReadbackSlots;
+  for (uint32_t i = 0; i < PhGpuTexture::Impl::kReadbackSlots; ++i) {
+    const auto &slot = _impl->readbackSlots[i];
+    if (!slot.fence && !slot.mapped) {
+      free = i;
+      break;
+    }
+  }
+
+  if (free == PhGpuTexture::Impl::kReadbackSlots) {
+    // Every slot is spoken for, so nothing new can be read back this frame.
+    // The command buffer still carries the caller's rendering, so it is
+    // submitted regardless -- dropping it would drop the frame that was drawn.
+    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    commandBuffer.invalidate();
+    return borrowed;
+  }
+
+  auto &slot = _impl->readbackSlots[free];
+  if (slot.buffer && slot.size != size) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, slot.buffer);
+    slot.buffer = nullptr;
+    slot.size = 0;
+  }
+  if (!slot.buffer) {
+    SDL_GPUTransferBufferCreateInfo transferInfo{};
+    transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    transferInfo.size = size;
+    slot.buffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    if (!slot.buffer) {
+      SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+      commandBuffer.invalidate();
+      return borrowed;
+    }
+    slot.size = size;
+  }
+
+  SDL_GPUTextureTransferInfo transferDst{};
+  transferDst.transfer_buffer = slot.buffer;
+  transferDst.offset = 0;
+
+  SDL_GPUTextureRegion textureRegion{};
+  textureRegion.texture = _impl->texture;
+  textureRegion.w = _impl->desc.width;
+  textureRegion.h = _impl->desc.height;
+  textureRegion.d = 1;
+
+  SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
+  if (!copyPass) {
+    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    commandBuffer.invalidate();
+    return borrowed;
+  }
+  SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
+  SDL_EndGPUCopyPass(copyPass);
+
+  SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  commandBuffer.invalidate();
+  if (!fence)
+    return borrowed;
+  slot.fence = fence;
+  _impl->readbackInFlight.push_back(free);
+  return borrowed;
+}
+
+bool PhGpuTexture::canDownloadBorrowed() const {
+  for (uint32_t i = 0; i < PhGpuTexture::Impl::kReadbackSlots; ++i) {
+    const auto &slot = _impl->readbackSlots[i];
+    if (!slot.fence && !slot.mapped)
+      return true;
+  }
+  return false;
+}
+
+void PhGpuTexture::releaseBorrowed(uint32_t slot) {
+  if (!_impl->device || slot >= PhGpuTexture::Impl::kReadbackSlots)
+    return;
+  auto &entry = _impl->readbackSlots[slot];
+  if (!entry.mapped || !entry.buffer)
+    return;
+  // Undone here rather than where the pixels were read: SDL wants the mapping
+  // gone before the buffer is used in a copy again, and that copy is encoded on
+  // this thread.
+  SDL_UnmapGPUTransferBuffer(_impl->device, entry.buffer);
+  entry.mapped = nullptr;
 }
 
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }

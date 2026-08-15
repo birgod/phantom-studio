@@ -389,12 +389,15 @@ void PhDeckLinkOutputTarget::present(
   if (!_impl->ensureSurface(*gs->getDevice(), w, h))
     return;
 
-  // Null means every buffer is spoken for -- the card has not taken the ones
-  // already waiting. Skipping this frame is the answer: it would be replaced
-  // unsent anyway.
-  uint8_t *destination =
-      _impl->sender.acquireReadbackBuffer(static_cast<size_t>(w) * h * 4);
-  if (!destination)
+  // Give back what the card has finished reading before asking for more: the
+  // mapping is undone here because it was made here.
+  _impl->sender.collectReleased(
+      [this](uint32_t slot) { _impl->surface->releaseBorrowed(slot); });
+
+  // Every slot still held means the card has not taken what is already waiting.
+  // Skipping before compositing means not paying for a picture nothing can
+  // take.
+  if (!_impl->surface->canDownloadBorrowed())
     return;
 
   auto cb = gs->getDevice()->acquireCommandBuffer();
@@ -403,10 +406,11 @@ void PhDeckLinkOutputTarget::present(
   if (!compositor.render(*cb, *_impl->surface, layers))
     return;
 
-  // Pipelined: this hands back the previous frame and issues this one without
-  // waiting. One frame of latency, no GPU stall on the present path.
-  if (_impl->surface->download(*cb, destination, /*pipelined=*/true))
-    _impl->sender.publishReadback(w, h);
+  // Borrowed, not copied: the card's callback reads the transfer buffer
+  // directly, so the 8 MB copy this used to make on the main thread is gone.
+  const auto frame = _impl->surface->downloadBorrowed(*cb);
+  if (frame.isValid())
+    _impl->sender.submit(frame.pixels, w, h, frame.slot);
 }
 
 uint64_t PhDeckLinkOutputTarget::framesDisplayed() const {

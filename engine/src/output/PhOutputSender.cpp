@@ -3,16 +3,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
 namespace {
-
-// One picture each: the one the GPU will write next, the one it is writing now,
-// the one waiting to be sent, and the one being sent. A fifth would only let
-// the producer run further ahead of a device that is already behind, and these
-// are whole frames -- 8 MB apiece at 1080p.
-constexpr size_t kMaxBuffers = 4;
 
 // How often the thread wakes with no frame to send. Sound is drained on these,
 // so it is short enough not to starve a tap and long enough to cost nothing.
@@ -21,79 +16,61 @@ constexpr auto kIdleTick = std::chrono::milliseconds(5);
 } // namespace
 
 struct PhOutputSender::Impl {
-  struct Buffer {
-    std::vector<uint8_t> pixels;
+  // A frame the GPU wrote, borrowed from whatever read it back.
+  struct Frame {
+    const uint8_t *pixels = nullptr;
     int width = 0;
     int height = 0;
+    uint32_t slot = 0;
   };
 
   std::jthread thread;
   FrameFn onFrame;
   TickFn onTick;
 
-  mutable std::mutex mutex; // buffer bookkeeping; held briefly
+  mutable std::mutex mutex; // frame bookkeeping; held briefly
   std::condition_variable wake;
   // Held around the callbacks rather than `mutex`: a send blocks for a frame
-  // period, and holding the bookkeeping lock across it would put the main
-  // thread's acquire right back where it started.
+  // period, and holding the bookkeeping lock across it would put the producer
+  // right back where it started.
   std::mutex callbackMutex;
 
-  std::vector<std::unique_ptr<Buffer>> free;
-  size_t created = 0;
-  std::unique_ptr<Buffer> readback;   // the GPU's next destination
-  std::unique_ptr<Buffer> completing; // being filled by the read-back now
-  std::unique_ptr<Buffer> queued;     // ready to send (newest wins)
-  // The fourth buffer when a consumer pulls: what takeLatest() handed out and
-  // the caller may still be reading.
-  std::unique_ptr<Buffer> taken;
+  std::optional<Frame> queued; // ready to send (newest wins)
+  std::optional<Frame> taken;  // handed to a puller, still being read
+  std::vector<uint32_t> released;
   uint64_t dropped = 0;
 
   // Caller holds `mutex`.
-  std::unique_ptr<Buffer> takeFree(size_t bytes) {
-    std::unique_ptr<Buffer> buffer;
-    if (!free.empty()) {
-      buffer = std::move(free.back());
-      free.pop_back();
-    } else if (created < kMaxBuffers) {
-      buffer = std::make_unique<Buffer>();
-      ++created;
-    } else {
-      return nullptr;
-    }
-    if (buffer->pixels.size() != bytes)
-      buffer->pixels.assign(bytes, 0);
-    return buffer;
-  }
-
-  void recycle(std::unique_ptr<Buffer> buffer) {
-    if (buffer)
-      free.push_back(std::move(buffer));
+  void retire(std::optional<Frame> &frame) {
+    if (frame)
+      released.push_back(frame->slot);
+    frame.reset();
   }
 
   void run(std::stop_token stop) {
     for (;;) {
-      std::unique_ptr<Buffer> frame;
+      std::optional<Frame> frame;
       {
         std::unique_lock lock(mutex);
         wake.wait_for(lock, kIdleTick, [&] {
-          return queued != nullptr || stop.stop_requested();
+          return queued.has_value() || stop.stop_requested();
         });
         if (stop.stop_requested())
           break;
-        frame = std::move(queued); // the fourth buffer: the thread holds it
+        frame.swap(queued);
       }
 
       {
         std::lock_guard callbackLock(callbackMutex);
         if (frame && onFrame)
-          onFrame(frame->pixels.data(), frame->width, frame->height);
+          onFrame(frame->pixels, frame->width, frame->height);
         if (onTick)
           onTick();
       }
 
       if (frame) {
         std::lock_guard lock(mutex);
-        recycle(std::move(frame));
+        retire(frame);
       }
     }
   }
@@ -112,8 +89,8 @@ void PhOutputSender::start(const std::string &name, FrameFn onFrame,
   _impl->thread = std::jthread([this, name](std::stop_token stop) {
     PhThread::setCurrentThreadName(name);
     // This thread has a deadline it does not set: a device period. It spends
-    // almost all of it blocked, and the work between two blocks is a memcpy and
-    // an API call, so being scheduled late is the only way it misses.
+    // almost all of it blocked, and the work between two blocks is small, so
+    // being scheduled late is the only way it misses.
     //
     // ⚠️ Asking is all this is: a desktop Linux refuses to raise a thread's
     // priority (see PhThread). What keeps this thread on time there is that the
@@ -131,58 +108,52 @@ void PhOutputSender::stop() {
   _impl->thread.join();
 
   std::lock_guard lock(_impl->mutex);
-  _impl->recycle(std::move(_impl->taken));
-  _impl->recycle(std::move(_impl->queued));
-  _impl->recycle(std::move(_impl->completing));
-  _impl->recycle(std::move(_impl->readback));
+  _impl->retire(_impl->taken);
+  _impl->retire(_impl->queued);
 }
 
 bool PhOutputSender::isRunning() const { return _impl->thread.joinable(); }
 
-uint8_t *PhOutputSender::acquireReadbackBuffer(size_t bytes) {
-  std::lock_guard lock(_impl->mutex);
-  // Taken before anything is rotated: with nothing free the sender is behind,
-  // and the honest answer is to skip this frame rather than to disturb the one
-  // the GPU is already filling.
-  auto next = _impl->takeFree(bytes);
-  if (!next)
-    return nullptr;
-
-  // Whatever was still `completing` was never published -- the read-back had
-  // not primed yet -- so it holds nothing worth keeping.
-  _impl->recycle(std::move(_impl->completing));
-  _impl->completing = std::move(_impl->readback);
-  _impl->readback = std::move(next);
-  return _impl->readback->pixels.data();
-}
-
-void PhOutputSender::publishReadback(int width, int height) {
-  std::lock_guard lock(_impl->mutex);
-  if (!_impl->completing)
+void PhOutputSender::submit(const uint8_t *pixels, int width, int height,
+                            uint32_t slot) {
+  if (!pixels)
     return;
-  _impl->completing->width = width;
-  _impl->completing->height = height;
+  std::lock_guard lock(_impl->mutex);
   if (_impl->queued) {
     ++_impl->dropped; // newest wins: the device is behind the scene
-    _impl->recycle(std::move(_impl->queued));
+    _impl->retire(_impl->queued);
   }
-  _impl->queued = std::move(_impl->completing);
+  _impl->queued = Impl::Frame{pixels, width, height, slot};
   _impl->wake.notify_one();
+}
+
+void PhOutputSender::collectReleased(
+    const std::function<void(uint32_t)> &release) {
+  std::vector<uint32_t> slots;
+  {
+    std::lock_guard lock(_impl->mutex);
+    slots.swap(_impl->released);
+  }
+  if (!release)
+    return;
+  for (const uint32_t slot : slots)
+    release(slot);
 }
 
 const uint8_t *PhOutputSender::takeLatest(int &width, int &height) {
   std::lock_guard lock(_impl->mutex);
   if (_impl->queued) {
-    // The one handed out before is free the moment a newer one replaces it:
+    // The one handed out before is finished the moment a newer one replaces it:
     // the contract is "valid until the next call".
-    _impl->recycle(std::move(_impl->taken));
-    _impl->taken = std::move(_impl->queued);
+    _impl->retire(_impl->taken);
+    _impl->taken.swap(_impl->queued);
+    _impl->queued.reset();
   }
   if (!_impl->taken)
     return nullptr;
   width = _impl->taken->width;
   height = _impl->taken->height;
-  return _impl->taken->pixels.data();
+  return _impl->taken->pixels;
 }
 
 void PhOutputSender::withSenderParked(const std::function<void()> &fn) {

@@ -29,6 +29,12 @@
  * **The tick runs whether or not a frame arrives**, because sound does not stop
  * when the picture stands still. Draining audio from the same thread that sends
  * video is also what keeps the two on one clock.
+ *
+ * **Frames are borrowed, not owned.** They stay in the GPU transfer buffer they
+ * were read back into and this carries only the pointer, so an 8 MB copy that
+ * used to be paid on the main thread is not paid anywhere at all. The price is
+ * bookkeeping: every frame has to be given back (collectReleased), and a device
+ * that falls behind holds slots the next read-back needs.
  */
 class PH_API PhOutputSender {
 private:
@@ -65,24 +71,23 @@ public:
   void stop();
   bool isRunning() const;
 
-  // ── Frames (main thread) ──────────────────────────────────────────────────
+  // ── Frames (the thread that owns the GPU) ─────────────────────────────────
   //
-  // The buffer the next read-back should write into. Null means the sender is
-  // still busy with the frames it has, which is a reason to skip this one
-  // rather than to wait for it.
-  //
-  // The buffer handed out *last* time is the one this read-back completes (that
-  // is what a pipelined download does), so that one is what publishReadback()
-  // sends.
-  uint8_t *acquireReadbackBuffer(size_t bytes);
-  void publishReadback(int width, int height);
+  // Hand over a frame the GPU read back, borrowed rather than copied: `pixels`
+  // belongs to the texture that read it, and `slot` is how it gets it back.
+  // Newest wins, so a frame still waiting is released and replaced.
+  void submit(const uint8_t *pixels, int width, int height, uint32_t slot);
 
-  // ── Frames (a consumer with its own clock) ────────────────────────────────
-  //
-  // The newest frame, for a device that asks rather than being told. Null when
-  // nothing new has arrived since the last call, which means the caller should
-  // repeat what it already has: a genlocked output owes the wire a frame every
-  // period, and skipping one is worse than showing the last one twice.
+  // Slots the consumer has finished with, for the owner to give back. Drained
+  // here rather than released where the pixels were read, because undoing a GPU
+  // mapping belongs on the thread that made it.
+  void collectReleased(const std::function<void(uint32_t)> &release);
+
+  // The newest frame, for a device that asks rather than being told (a hardware
+  // clock's completion callback). Null when nothing new has arrived since the
+  // last call, which means the caller should repeat what it already has: a
+  // genlocked output owes the wire a frame every period, and skipping one is
+  // worse than showing the last one twice.
   //
   // The pixels stay valid until the next call. Any thread.
   const uint8_t *takeLatest(int &width, int &height);

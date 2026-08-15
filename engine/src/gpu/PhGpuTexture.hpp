@@ -156,6 +156,33 @@ public:
   bool download(PhGpuCommandBuffer &commandBuffer, void *destination,
                 bool pipelined = false);
 
+  // The same pipelined read-back without the copy: the pixels stay in the
+  // transfer buffer the GPU wrote them into, and the caller reads them there.
+  //
+  // Worth it because that copy is not small -- 8.3 MB at 1080p, measured at
+  // 1.3-1.8 ms -- and it was being paid on the thread that also runs the UI.
+  // Reading the mapped memory is no slower than reading ordinary heap
+  // (measured: same GB/s), so whoever consumes the frame can just read it here
+  // and the copy disappears from the pipeline rather than moving.
+  //
+  // ⚠️ **Release every borrow.** A slot still held cannot be read back into, so
+  // holding them all stops new frames: an invalid return means exactly that,
+  // and skipping the frame is the answer.
+  //
+  // ⚠️ **Both calls belong on the thread that owns the GPU.** The pixels may be
+  // read from any thread, but the mapping is made and undone here.
+  struct Borrowed {
+    const uint8_t *pixels = nullptr;
+    size_t bytes = 0;
+    uint32_t slot = 0;
+    bool isValid() const { return pixels != nullptr; }
+  };
+  Borrowed downloadBorrowed(PhGpuCommandBuffer &commandBuffer);
+  void releaseBorrowed(uint32_t slot);
+  // Whether a read-back could be started at all, so a caller that is behind can
+  // skip compositing a frame it would not be able to take.
+  bool canDownloadBorrowed() const;
+
   // Native handle access (for debugging/interop)
   void *nativeTexture() const;
 
