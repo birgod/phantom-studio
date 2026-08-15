@@ -1,5 +1,6 @@
 #include "PhPluginServer.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
 #include "PhCodecs.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
@@ -9,6 +10,7 @@
 #include "PhPluginSettings.hpp"
 #include "PhReflection.hpp"
 #include "PhSettingsServer.hpp"
+#include "PhTypeRegistry.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdlib>
@@ -174,6 +176,23 @@ struct PhPluginServer::Impl {
     // Codecs found by reflection are objects of this module's classes; they go
     // before its code does, or their destructors run in unmapped memory.
     PhRefreshCodecs();
+
+    // ⚠️ And so do its types. The registry is process-global and outlives every
+    // plugin, but a PhTypeInfo is little more than pointers into the module
+    // that registered it -- its constructor, its property accessors -- so an
+    // entry left behind is a call into an unmapped library the next time
+    // anything walks the registry.
+    //
+    // That was a real crash and not a theoretical one: a second
+    // PhEngine::initialize() had PhSettingsServer walk the registry for
+    // PhSettings subclasses and construct one, and seven plugins register a
+    // settings section. The constructor it called had been unmapped by the
+    // first finalize.
+    for (const std::string &type : plugin.info.providedTypes)
+      PhTypeRegistry::unregisterType(type);
+    // Descriptors are cached by type name, and some of those names just stopped
+    // being types.
+    PhAssetTypes::invalidate();
 
     plugin.instance.reset();
     if (plugin.handle) {

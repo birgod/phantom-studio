@@ -131,10 +131,16 @@ protected:
 
     const fs::path real = fs::path(PH_TEST_PLUGIN_DIR) / ("Test" + module) /
                           "bin" / PH_TEST_PLATFORM_TAG;
+    // The stem carries whatever prefix the platform's linker adds -- "lib" on
+    // Linux and macOS, nothing on Windows. Matching it exactly found no module
+    // at all here, which left every test in this fixture failing on a build
+    // that was otherwise fine.
+    const std::string expected = "PhTestPlugin" + module;
     fs::path modulePath;
     for (const auto &entry : fs::directory_iterator(real)) {
       const auto &path = entry.path();
-      if (path.stem() == "PhTestPlugin" + module &&
+      const std::string stem = path.stem().string();
+      if ((stem == expected || stem == "lib" + expected) &&
 #ifdef _WIN32
           path.extension() == ".dll"
 #elif defined(__APPLE__)
@@ -145,7 +151,8 @@ protected:
       )
         modulePath = entry.path();
     }
-    ASSERT_FALSE(modulePath.empty());
+    ASSERT_FALSE(modulePath.empty())
+        << "no test plugin module in " << real.string();
 
     std::ofstream manifest(bundle / "plugin.toml");
     manifest << "[plugin]\nid = \"" << id << "\"\nversion = \"1.0.0\"\napi = \""

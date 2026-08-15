@@ -110,6 +110,16 @@ public:
   // The caller is responsible for there being no live instances left: their
   // getTypeInfo() would dangle.
   static bool unregisterDynamicType(std::string_view name);
+
+  // Forget a type registered by code that is about to go away -- a plugin being
+  // unloaded. ⚠️ Not an optional tidy-up: a PhTypeInfo is little more than
+  // pointers into that code (its constructor, its property accessors), so a
+  // registry entry left behind is a call into an unmapped library the next time
+  // anything walks it. Enums go the same way; they are registry entries too.
+  //
+  // The caller is responsible for there being no live instances and no held
+  // PhTypeInfo pointers left.
+  static bool unregisterType(std::string_view name);
   static bool isDynamicType(const PhTypeInfo *type);
 
   static void clear();

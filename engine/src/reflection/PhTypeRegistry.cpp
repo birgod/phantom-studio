@@ -376,6 +376,47 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
   return true;
 }
 
+bool PhTypeRegistry::unregisterType(std::string_view name) {
+  auto &registry = getInstance();
+  std::unique_lock lock(registry._impl->mutex);
+
+  const std::string key(name);
+  auto byName = registry._impl->typesByName.find(key);
+  if (byName == registry._impl->typesByName.end())
+    return false;
+  PhTypeInfo *type = byName->second;
+  registry._impl->typesByName.erase(byName);
+
+  // Both directions, or a later getAllDerivedTypes hands out a freed type --
+  // and a base that outlives the plugin keeps a pointer to code that is gone.
+  for (PhTypeInfo *base : registry._impl->baseTypes[type])
+    std::erase(registry._impl->derivedTypes[base], type);
+  for (PhTypeInfo *derived : registry._impl->derivedTypes[type])
+    std::erase(registry._impl->baseTypes[derived], type);
+  registry._impl->baseTypes.erase(type);
+  registry._impl->derivedTypes.erase(type);
+
+  if (PhModuleInfo *module = type->getModule())
+    module->removeType(type);
+
+  // Owned either by type_index (a C++ class) or by name (a script class); the
+  // entry is destroyed here, while the code that would run its members is still
+  // mapped.
+  if (auto dynamic = registry._impl->dynamicTypes.find(key);
+      dynamic != registry._impl->dynamicTypes.end()) {
+    registry._impl->dynamicTypes.erase(dynamic);
+    return true;
+  }
+  for (auto it = registry._impl->typesByIndex.begin();
+       it != registry._impl->typesByIndex.end(); ++it) {
+    if (it->second.get() == type) {
+      registry._impl->typesByIndex.erase(it);
+      return true;
+    }
+  }
+  return true;
+}
+
 bool PhTypeRegistry::isDynamicType(const PhTypeInfo *type) {
   return type && type->getTypeInfo() == typeid(PhDynamicType);
 }

@@ -50,6 +50,8 @@ public:
   // registry does), but it does set their owning-module back-pointer, so this
   // is the one place membership is established from either direction.
   void addType(PhTypeInfo *type);
+  // The reverse, for a module whose code is going away (a plugin unloading).
+  void removeType(PhTypeInfo *type);
   const std::vector<PhTypeInfo *> &getTypes() const;
 
 private:
