@@ -26,13 +26,17 @@ struct PhOutputTargetTypeInfo {
   bool usesDisplay = false; // whether a screen selection applies
 };
 
-using PhOutputTargetFactory =
-    std::function<std::unique_ptr<PhOutputTarget>(const PhOutputTargetParams &)>;
+using PhOutputTargetFactory = std::function<std::unique_ptr<PhOutputTarget>(
+    const PhOutputTargetParams &)>;
 
 // Routes canvas frames to output targets. Each output binds a canvas
-// {sceneId, canvasId} to a target with a layout (crop / placement / edge
-// blend); the runtime renders that canvas's master texture and the server hands
-// every target the layers destined for it.
+// {sceneId, canvasId} to a target; the runtime renders that canvas's master
+// texture and the server hands every target the layers destined for it.
+//
+// Which canvases those are comes from the output layout scene: a canvas
+// carrying a PhOutputComponent2d is a target surface, and what is placed on it
+// is what that device shows. So crop, placement and edge blending are the
+// ordinary 2D scene tools rather than an output editor of their own.
 //
 // Outputs sharing a target -- same type and same group (a display for windows,
 // a stream name for NDI) -- become layers of one presentation. That is not a
@@ -82,16 +86,11 @@ public:
   size_t outputCount() const;
   std::vector<PhOutputInfo> getOutputs() const;
 
-  // Which target instance an output resolves to, whether or not it is running.
-  // The editor asks so that a mapping view can group outputs by target before
-  // any scene is open -- and asks *here* so the rule exists once.
-  std::string targetKeyFor(const PhOutputConfig &config,
-                           const PhOutputBinding &binding) const;
-
-  // Reconcile the live outputs against PhOutputSettings / PhOutputBindings.
-  // Cheap and idempotent: outputs that are already right are left running, so
-  // this is also what re-binds an output when its scene finally opens.
-  void syncFromSettings();
+  // Reconcile the live outputs against the screens of every open output scene,
+  // placed by PhOutputBindings. Cheap and idempotent: outputs that are already
+  // right are left running, so this is also what binds them when an output
+  // scene is opened and retires them when it is closed.
+  void syncOutputs();
 
   // Present the latest frame of every output's canvas. Main thread.
   void present();

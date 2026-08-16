@@ -10,7 +10,7 @@
 #include <vector>
 
 // Which scene a preset can be created in.
-enum class PhSceneKind { Scene3d, Scene2d, Graph };
+enum class PhSceneKind { Scene3d, Scene2d, Graph, Output };
 
 // One entry in the "what can I add here?" catalog, whatever it is made of.
 //

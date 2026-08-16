@@ -147,11 +147,13 @@ struct PhScene2d::Impl {
   uint64_t renderEpoch = 0;
 };
 
-PhScene2d::PhScene2d()
-    : PhScene(SceneType::Scene2D), _impl(std::make_unique<Impl>()) {
+PhScene2d::PhScene2d(SceneType type)
+    : PhScene(type), _impl(std::make_unique<Impl>()) {
   _impl->root = std::make_unique<PhNode2d>("Root");
   _impl->root->setScene(this);
 }
+
+PhScene2d::PhScene2d() : PhScene2d(SceneType::Scene2D) {}
 
 PhScene2d::~PhScene2d() {
   if (getSceneState() != SceneState::Stopped)

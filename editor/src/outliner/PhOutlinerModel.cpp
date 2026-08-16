@@ -23,9 +23,8 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
+#include <PhOutputBindings.hpp>
 #include <PhOutputServer.hpp>
-#include <PhOutputSettings.hpp>
-#include <PhSettingsServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
@@ -39,10 +38,12 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScreenComponent2d.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhSetPropertyCommand.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <QAction>
@@ -89,6 +90,8 @@ QString sceneTypeName(PhScene::SceneType type) {
     return "3D";
   case PhScene::SceneType::Scene2D:
     return "2D";
+  case PhScene::SceneType::Output:
+    return "Output";
   case PhScene::SceneType::SceneGraph:
     return "Graph";
   case PhScene::SceneType::Custom:
@@ -524,7 +527,7 @@ QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
             : std::string{};
     return addNode3d(sceneId, parentId, name);
   }
-  if (*sceneType == PhScene::SceneType::Scene2D) {
+  if (PhScene::isScene2dType(*sceneType)) {
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
             ? parentItem->objectId.toStdString()
@@ -556,6 +559,11 @@ PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
     break;
   case PhScene::SceneType::SceneGraph:
     kind = PhSceneKind::Graph;
+    break;
+  // An output scene is a 2D scene, but not for this: what may be created in it
+  // is the output family, not the content one.
+  case PhScene::SceneType::Output:
+    kind = PhSceneKind::Output;
     break;
   default:
     return list;
@@ -613,7 +621,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
       companions.push_back(t);
   }
 
-  if (*sceneType == PhScene::SceneType::Scene2D) {
+  if (PhScene::isScene2dType(*sceneType)) {
     auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
@@ -750,7 +758,7 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
   if (!drops || !scripting)
     return false;
 
-  const bool is2d = sceneType == PhScene::SceneType::Scene2D;
+  const bool is2d = PhScene::isScene2dType(sceneType);
   const PhDropTarget target =
       is2d ? PhDropTarget::Component2d : PhDropTarget::Component3d;
 
@@ -851,17 +859,16 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
 
   // Dropped ON a node (rather than on the scene row) and the payload is a
   // script: the class becomes a component of that node instead of a new node.
-  if (!parentId.empty() &&
-      drops->canAccept(*sceneType == PhScene::SceneType::Scene2D
-                           ? PhDropTarget::Component2d
-                           : PhDropTarget::Component3d,
-                       payload)) {
+  if (!parentId.empty() && drops->canAccept(PhScene::isScene2dType(*sceneType)
+                                                ? PhDropTarget::Component2d
+                                                : PhDropTarget::Component3d,
+                                            payload)) {
     if (addScriptComponent(sceneId, parentId, *sceneType, payload, item))
       return indexFromObjectId(QString::fromStdString(parentId));
     return {};
   }
 
-  if (*sceneType == PhScene::SceneType::Scene2D) {
+  if (PhScene::isScene2dType(*sceneType)) {
     auto outcome = drops->resolve(PhDropTarget::Scene2d, payload);
     PhNode2d *node = outcome.node2d.release();
     if (!node)
@@ -872,7 +879,7 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
         std::unique_ptr<PhNode2d>(node));
     const bool synchronized = runSceneTaskSync(
         sceneId, [cs = _cs, nodeBox, name, parentId](PhScene &taskScene) {
-          if (taskScene.getSceneType() != PhScene::SceneType::Scene2D)
+          if (!PhScene::isScene2dType(taskScene.getSceneType()))
             return;
           auto &scene2d = static_cast<PhScene2d &>(taskScene);
           auto *root = scene2d.getRootNode();
@@ -971,6 +978,7 @@ bool PhOutlinerModel::canDropItem(const QString &descriptor,
     return false;
 
   switch (*sceneType) {
+  case PhScene::SceneType::Output:
   case PhScene::SceneType::Scene2D:
     return drops->canAccept(PhDropTarget::Scene2d, item.toPayload());
   case PhScene::SceneType::Scene3D:
@@ -1181,6 +1189,7 @@ QString clipboardKindForScene(PhScene::SceneType type) {
   switch (type) {
   case PhScene::SceneType::Scene3D:
     return "scene3d";
+  case PhScene::SceneType::Output:
   case PhScene::SceneType::Scene2D:
     return "scene2d";
   case PhScene::SceneType::SceneGraph:
@@ -1906,6 +1915,35 @@ void PhOutlinerModel::removeSubtree(Item *root) {
   });
 }
 
+void PhOutlinerModel::sendScreenToDisplay(const std::string &screenNodeId,
+                                          uint32_t displayId,
+                                          const std::string &displayName,
+                                          bool fullscreen) {
+  auto *bindings = PhSettingsServer::section<PhOutputBindings>();
+  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  if (!bindings || !outputs)
+    return;
+
+  // Keyed on the node id, not the name: renaming a screen must not move the
+  // show to another display.
+  auto it = std::find_if(
+      bindings->bindings.begin(), bindings->bindings.end(),
+      [&](const PhOutputBinding &b) { return b.output == screenNodeId; });
+  if (it == bindings->bindings.end()) {
+    bindings->bindings.push_back(PhOutputBinding{});
+    it = std::prev(bindings->bindings.end());
+  }
+  it->output = screenNodeId;
+  it->display = displayId;
+  it->displayName = displayName;
+  it->fullscreen = fullscreen;
+
+  outputs->syncOutputs();
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    server->saveScope(PhSettingsScope::User);
+  refresh();
+}
+
 void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
   QMenu menu(parentWidget);
@@ -1992,23 +2030,25 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     menu.addAction(tr("Save as Prefab"), this,
                    [this, index] { emit requestSavePrefab(index); });
 
-  // Canvas nodes can be sent to a video output window (per display).
+  // A screen in an output scene is a device's picture; this is where that
+  // device is chosen. Content canvases are not offered: what a screen shows is
+  // a source placed on it, which is the routing panel's job.
   if (item && item->kind == ItemKind::Node2d) {
     const std::string sceneId = sceneIdForName(item->sceneName);
-    const std::string canvasId = item->objectId.toStdString();
-    bool isCanvas = false;
+    const std::string screenId = item->objectId.toStdString();
+    bool isScreen = false;
     if (auto dir = latestObjectDirectoryForSceneId(sceneId)) {
       for (const auto *comp :
-           dir->childObjects(canvasId, PhSceneObjectKind::Component2d, true))
-        if (comp->typeName == "CanvasComponent2d") {
-          isCanvas = true;
+           dir->childObjects(screenId, PhSceneObjectKind::Component2d, true))
+        if (comp->typeName == "ScreenComponent2d") {
+          isScreen = true;
           break;
         }
     }
-    if (isCanvas) {
+    if (isScreen) {
       if (!menu.isEmpty())
         menu.addSeparator();
-      QMenu *out = menu.addMenu(tr("Output to Window"));
+      QMenu *out = menu.addMenu(tr("Send to Display"));
       const std::vector<PhDisplayInfo> displays = PhDisplay::list();
       auto addDisplayItems = [&](QMenu *target, bool fullscreen) {
         for (const auto &d : displays) {
@@ -2020,60 +2060,11 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
           // for this run, so a restart could otherwise restore the output onto
           // a different monitor.
           const std::string displayName = d.name;
-          const QString canvasName = item->displayName;
-          const std::string scenePath = item->sceneName.toStdString();
           target->addAction(
               label, this,
-              [scenePath, canvasId, canvasName, displayId, displayName,
-               fullscreen] {
-                // Define the output rather than just opening a window: it is
-                // part of the project from here on, and comes back with it.
-                auto *settings = PhSettingsServer::section<PhOutputSettings>();
-                auto *bindings = PhSettingsServer::section<PhOutputBindings>();
-                auto *server =
-                    PhEngine::getInstance().getSubsystem<PhSettingsServer>();
-                auto *outputs =
-                    PhEngine::getInstance().getSubsystem<PhOutputServer>();
-                if (!settings || !outputs)
-                  return;
-
-                QString name =
-                    canvasName.isEmpty() ? QStringLiteral("Output") : canvasName;
-                const QString base = name;
-                for (int n = 2;; ++n) {
-                  const std::string key = name.toStdString();
-                  const bool taken =
-                      std::any_of(settings->outputs.begin(),
-                                  settings->outputs.end(),
-                                  [&](const PhOutputConfig &c) {
-                                    return c.name == key;
-                                  });
-                  if (!taken)
-                    break;
-                  name = base + ' ' + QString::number(n);
-                }
-
-                PhOutputConfig config;
-                config.name = name.toStdString();
-                config.targetType = "window";
-                config.source.scene = scenePath;
-                config.source.objectId = canvasId;
-                settings->outputs.push_back(std::move(config));
-
-                if (bindings) {
-                  PhOutputBinding binding;
-                  binding.output = name.toStdString();
-                  binding.display = displayId;
-                  binding.displayName = displayName;
-                  binding.fullscreen = fullscreen;
-                  bindings->bindings.push_back(std::move(binding));
-                }
-
-                outputs->syncFromSettings();
-                if (server) {
-                  server->saveScope(PhSettingsScope::Project);
-                  server->saveScope(PhSettingsScope::User);
-                }
+              [this, screenId, displayId, displayName, fullscreen] {
+                sendScreenToDisplay(screenId, displayId, displayName,
+                                    fullscreen);
               });
         }
       };
@@ -2238,7 +2229,7 @@ bool PhOutlinerModel::acceptsScene(const std::string &sceneId,
   case SceneFilter::BoundToSelection:
     return true;
   case SceneFilter::ObjectScenes:
-    return *sceneType == PhScene::SceneType::Scene2D ||
+    return PhScene::isScene2dType(*sceneType) ||
            *sceneType == PhScene::SceneType::Scene3D;
   case SceneFilter::GraphScenes:
     return *sceneType == PhScene::SceneType::SceneGraph;

@@ -13,6 +13,9 @@
 
 struct PhTextureResource::Impl {
   std::unique_ptr<PhGpuTexture> gpuTexture;
+  // Set when the pixels are drawn by someone else (a canvas master frame).
+  // Takes precedence over gpuTexture, which stays null in that case.
+  std::shared_ptr<PhGpuTexture> adoptedTexture;
   std::unique_ptr<PhGpuSampler> gpuSampler;
   // Only for the YCoCg route: the compressed planes the resolve pass reads.
   // [0] is the BC3 YCoCg plane, [1] the BC4 alpha of Hap Q Alpha (null when the
@@ -363,10 +366,43 @@ bool PhTextureResource::createColorTarget(int width, int height,
   return true;
 }
 
+bool PhTextureResource::adoptGpuTexture(std::shared_ptr<PhGpuTexture> texture) {
+  std::lock_guard lock(_impl->gpuMutex);
+
+  if (_impl->adoptedTexture == texture)
+    return texture != nullptr;
+
+  // Whatever we drew ourselves is no longer what this resource shows.
+  if (_impl->gpuTexture) {
+    _impl->gpuTexture->destroy();
+    _impl->gpuTexture.reset();
+  }
+
+  _impl->adoptedTexture = std::move(texture);
+  if (!_impl->adoptedTexture) {
+    _impl->gpuReady = false;
+    _impl->gpuWidth = 0;
+    _impl->gpuHeight = 0;
+    return false;
+  }
+
+  if (!_impl->gpuSampler && !createSampler())
+    return false;
+
+  _impl->gpuWidth = static_cast<int>(_impl->adoptedTexture->width());
+  _impl->gpuHeight = static_cast<int>(_impl->adoptedTexture->height());
+  _impl->imageFormat = PhImage::Format::Unknown;
+  _impl->gpuReady = true;
+  clearDirty();
+  incrementVersion();
+  return true;
+}
+
 PhGpuTexture *PhTextureResource::getGpuTexture() const {
   if (!_impl->gpuReady)
     const_cast<PhTextureResource *>(this)->prepareGpuResources();
-  return _impl->gpuTexture.get();
+  return _impl->adoptedTexture ? _impl->adoptedTexture.get()
+                               : _impl->gpuTexture.get();
 }
 
 PhGpuSampler *PhTextureResource::getGpuSampler() const {
@@ -435,6 +471,8 @@ void PhTextureResource::destroyGpuResources() {
     _impl->gpuTexture->destroy();
     _impl->gpuTexture.reset();
   }
+  // Only ever release an adopted texture -- its owner destroys it.
+  _impl->adoptedTexture.reset();
   if (_impl->gpuSampler) {
     _impl->gpuSampler->destroy();
     _impl->gpuSampler.reset();

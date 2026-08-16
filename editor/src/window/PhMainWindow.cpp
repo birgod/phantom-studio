@@ -17,7 +17,7 @@
 #include "PhLspClient.hpp"
 #include "PhMcpSettings.hpp"
 #include "PhOutlinerModel.hpp"
-#include "PhOutputModel.hpp"
+#include "PhOutputRoutingModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
 #include "PhScene2dView.hpp"
@@ -44,6 +44,7 @@
 #include <PhMeta.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhOutputScene.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
@@ -53,6 +54,7 @@
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScreenComponent2d.hpp>
 #include <PhScriptEditorSettings.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptStubGenerator.hpp>
@@ -362,12 +364,12 @@ QString dockIconName(const QString &title) {
     return "folder";
   if (title == "Log")
     return "report";
+  if (title == "Output")
+    return "share-2";
   if (title == "History")
     return "history";
   if (title == "Console")
     return "terminal-2";
-  if (title == "Output")
-    return "share-2";
   if (title == "Mapping")
     return "layout-board-split";
   if (title == "Timeline")
@@ -530,6 +532,7 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
 bool saveSceneToFile(PhScene &scene, const std::string &path) {
   scene.setAutoStart(scene.isRunning());
   switch (scene.getSceneType()) {
+  case PhScene::SceneType::Output:
   case PhScene::SceneType::Scene2D:
     if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene))
       return PhScene2dArchive::saveToFile(*scene2d, path);
@@ -579,7 +582,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
   _consoleModel = new PhConsoleModel(this);
-  _outputModel = new PhOutputModel(this);
+  _routingModel = new PhOutputRoutingModel(this);
   _editorState = new PhEditorState(this);
   connect(_editorState, &PhEditorState::newProjectRequested, this,
           &PhMainWindow::newProject);
@@ -606,6 +609,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
   _historyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _routingModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
+  _routingModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
@@ -637,6 +642,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
+  _routingModel->setSelectionModel(_selection);
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
             activateSceneForId(sel.sceneId);
@@ -781,11 +787,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                       {{"consoleModel", _consoleModel}});
 
   auto *outputDock =
-      createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
-                      {{"outputModel", _outputModel}});
-  auto *mappingDock =
-      createPanelDock("Mapping", "qrc:/src/output/OutputMappingPanel.qml",
-                      {{"outputModel", _outputModel}});
+      createPanelDock("Output", "qrc:/src/output/OutputRoutingPanel.qml",
+                      {{"routingModel", _routingModel}});
   auto *timelineDock =
       createPanelDock("Timeline", "qrc:/src/timeline/TimelinePanel.qml",
                       {{"timelineModel", _timelineModel}});
@@ -820,10 +823,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
                               assetsArea);
-  // Next to Output: the two edit the same outputs, one as a list and one as a
-  // picture.
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, mappingDock,
-                              assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, timelineDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, sequencerDock,
@@ -834,8 +833,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   // Every fixed panel belongs here: this is the list the Window menu is built
   // from, so a panel missing from it can be closed and never reopened.
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock,    logDock,
-                 historyDock,   consoleDock,    outputDock,   mappingDock,
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock,
+                 logDock,       historyDock,    consoleDock,
                  timelineDock,  sequencerDock,  agentDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
@@ -1164,9 +1163,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   const QString sceneName = QFileInfo(assetPath).completeBaseName();
 
-  // --- Scene2d path ---
-  if (asset->typeName == "Scene2d") {
-    auto scene = std::make_shared<PhScene2d>();
+  // --- Scene2d path (an output layout comes through here too: it is a 2D
+  // scene, edited with the same viewport and saved by the same archive) ---
+  if (asset->typeName == "Scene2d" || asset->typeName == "OutputScene") {
+    const bool isOutput = asset->typeName == "OutputScene";
+    std::shared_ptr<PhScene2d> scene =
+        isOutput ? std::static_pointer_cast<PhScene2d>(
+                       std::make_shared<PhOutputScene>())
+                 : std::make_shared<PhScene2d>();
     scene->setAutoStart(false);
 
     const QString sourcePath2d =
@@ -1175,11 +1179,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       PhScene2dArchive::loadFromFile(*scene, sourcePath2d.toStdString(), as);
 
     // A fresh scene (no file, or a file with no canvas) needs at least one
-    // canvas to host content.
+    // canvas to host content -- a screen, in an output layout, so a new venue
+    // opens with something that can already be sent somewhere.
     if (scene->getCanvases().empty()) {
-      auto *canvasNode = new PhNode2d("Canvas");
+      auto *canvasNode = new PhNode2d(isOutput ? "Screen" : "Canvas");
       canvasNode->setSize({1920.0f, 1080.0f});
-      canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+      if (isOutput)
+        canvasNode->addComponent(std::make_shared<PhScreenComponent2d>());
+      else
+        canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
       scene->getRootNode()->addChild(canvasNode);
     }
 
@@ -1224,7 +1232,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     SceneEntry entry;
     entry.sceneId = sceneId;
-    entry.sceneType = PhScene::SceneType::Scene2D;
+    // Taken from the scene, not assumed: an output layout opens through this
+    // same path and is a 2D scene of a different type.
+    entry.sceneType = scene->getSceneType();
     entry.dock = dock;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
@@ -2327,6 +2337,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
         valid = true;
       }
     break;
+  case PhScene::SceneType::Output:
   case PhScene::SceneType::Scene2D:
     if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
       state.kind = "2d";
@@ -2544,6 +2555,18 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
     if (entry.dock && entry.dock->isClosed() && _viewportArea)
       _dockManager->addDockWidgetTabToArea(entry.dock, _viewportArea);
 
+  // A panel the captured layout never heard of is a panel that did not exist
+  // when the layout was saved -- a new one in this build. restoreState closes
+  // it, so without this it is invisible to everyone with an existing session,
+  // which is exactly the people who would go looking for it. A panel the user
+  // deliberately closed *is* in the layout, so it stays closed.
+  const QSet<QString> known = layoutWidgetNames(state);
+  if (auto *area = _assetsDock ? _assetsDock->dockAreaWidget() : nullptr) {
+    for (auto *dock : _panelDocks)
+      if (dock && dock->isClosed() && !known.contains(dock->objectName()))
+        _dockManager->addDockWidgetTabToArea(dock, area);
+  }
+
   _restoringLayout = false;
   _layoutRestored = true;
 
@@ -2588,6 +2611,20 @@ QByteArray PhMainWindow::sanitizeLayoutState(const QByteArray &state) {
   if (reader.hasError() || !changed)
     return state;
   return out;
+}
+
+// The dock objectNames a captured layout mentions, open or closed.
+QSet<QString> PhMainWindow::layoutWidgetNames(const QByteArray &state) {
+  QSet<QString> names;
+  const QByteArray xml = state.startsWith("<?xml") ? state : qUncompress(state);
+  if (xml.isEmpty())
+    return names;
+  QXmlStreamReader reader(xml);
+  while (!reader.atEnd())
+    if (reader.readNext() == QXmlStreamReader::StartElement &&
+        reader.name() == QLatin1String("Widget"))
+      names.insert(reader.attributes().value("Name").toString());
+  return names;
 }
 
 void PhMainWindow::rebindViewportArea() {

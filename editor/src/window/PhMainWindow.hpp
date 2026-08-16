@@ -24,6 +24,7 @@ class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
 class PhOutlinerModel;
+class PhOutputRoutingModel;
 class PhPropertyModel;
 class PhTextEditorModel;
 class PhLspClient;
@@ -34,7 +35,6 @@ class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhConsoleModel;
-class PhOutputModel;
 class PhEditorState;
 namespace ads {
 class CDockManager;
@@ -154,6 +154,7 @@ private:
   void applyLayoutState(const QByteArray &state);
   // Strip duplicate dock entries from a serialized layout before restoring it.
   static QByteArray sanitizeLayoutState(const QByteArray &state);
+  static QSet<QString> layoutWidgetNames(const QByteArray &state);
   void saveLayoutTemplate();
   // Re-resolve _viewportArea after restoreState recreates the dock areas.
   void rebindViewportArea();
@@ -211,7 +212,7 @@ private:
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
-  PhOutputModel *_outputModel = nullptr;
+  PhOutputRoutingModel *_routingModel = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorSession _session;

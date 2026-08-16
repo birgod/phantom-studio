@@ -25,6 +25,13 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
+protected:
+  // For scene types that are a 2D scene with a different job (the output
+  // layout). They share the whole 2D toolchain -- renderer, canvas, warp,
+  // gizmos, undo, serialization -- and differ only in what the scene means,
+  // which is exactly what the type says.
+  explicit PhScene2d(SceneType type);
+
 public:
   PhScene2d();
   ~PhScene2d() override;

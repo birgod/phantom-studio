@@ -16,9 +16,11 @@ class PhGpuCommandBuffer;
  * same node and draws:
  *   - shape   from a PhShapeProvider2d   (warp / mask), else a unit rect
  *   - texture from a PhTextureProvider2d (sprite / media)
- *   - material from a PhMaterialProvider2d (mask), else the default sprite material
+ *   - material from a PhMaterialProvider2d (mask / edge blend), else the
+ *     default sprite material
  * So content composes: media (texture) + warp (shape) draws warped video; mask
- * supplies its own shape + shader. Pipelines are cached per (shader × layout).
+ * supplies its own shape + shader. Pipelines are cached per
+ * (shader × layout × blend).
  */
 class PH_API PhRendererComponent2d : public PhComponent2d {
 private:
@@ -26,6 +28,15 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
+  // How the drawn result combines with what is already on the canvas. The
+  // authored value lives here rather than on PhMaterial2d because 2D materials
+  // are stateless shader selectors shared between nodes (3D differs: there the
+  // material is an asset, so PhMaterial3dResource owns its blend mode).
+  //   Normal   alpha over
+  //   Additive light adds up — overlapping projections sum to one, which is
+  //            what edge blending is defined against
+  enum class BlendMode { Normal, Additive };
+
   PhRendererComponent2d();
   ~PhRendererComponent2d() override;
 
@@ -36,6 +47,9 @@ public:
   // its own shader). Flip comes from the texture source (PhTextureProvider2d).
   void setTint(const PhColor &tint);
   PhColor getTint() const;
+
+  void setBlendMode(BlendMode mode);
+  BlendMode getBlendMode() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

@@ -1,56 +1,21 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhOutputLayout.hpp"
 #include <cstdint>
 #include <string>
 
-// What feeds an output. Only a canvas is implemented; a camera or a render
-// texture is another value here, not another shape.
-enum class PhOutputSourceKind {
-  Canvas, // a 2D canvas node's master texture
-};
-
-// Which picture an output carries, named so it survives save and load: the
-// scene by asset path, the object by its id (both stable, unlike a runtime
-// scene id). Nothing is resolved here -- the scene may not even be open.
-struct PhOutputSource {
-  PhOutputSourceKind kind = PhOutputSourceKind::Canvas;
-  std::string scene;    // scene asset path
-  std::string objectId; // node id within that scene
-};
-
-// One output as the project defines it: what goes out, through what kind of
-// target, laid out how.
-//
-// Which physical device it lands on is deliberately absent. A display index or
-// a capture card is a fact about one machine, so it lives in PhOutputBindings
-// (User scope) keyed by `name`; committing it would send the show to the wrong
-// screen on everyone else's computer.
-struct PhOutputConfig {
-  // Unique and user-visible. It is the key bindings refer to, so renaming an
-  // output means rebinding it.
-  std::string name;
-  // Registered target type ("window", or a plugin's).
-  std::string targetType = "window";
-  // Which instance of that target this shares. Outputs naming the same target
-  // composite into it: several canvases in one stream, or one video wall. Empty
-  // means the output's own name, i.e. a target of its own. Ignored by targets
-  // that occupy a screen -- those group by display, which is a binding.
-  std::string targetName;
-  PhOutputSource source;
-  PhOutputLayout layout;
-  // Which mix this output carries, for targets that take sound (NDI, SDI).
-  // Empty means the master mix -- the same thing the speakers get. A separate
-  // bus is what lets the programme go out while the desk monitors something
-  // else.
-  std::string audioBus;
-  bool enabled = true;
-};
-
 // Where an output physically lands on this machine.
+//
+// This is the whole of what settings still hold about an output. What goes out
+// and how it is laid out is the output layout scene's job -- a canvas is a
+// target surface and what is placed on it is what that device shows -- so the
+// only thing left to record is the part a scene must not carry: a display index
+// or a capture card is true of one computer, and committing it would send the
+// show to the wrong screen on everyone else's.
 struct PhOutputBinding {
-  std::string output; // PhOutputConfig::name
+  // The canvas node's id. Not its name: renaming a canvas must not move the
+  // show to another screen.
+  std::string output;
   // SDL_DisplayID. Only meaningful within one run: SDL numbers displays as it
   // enumerates them, so the id that named the right screen yesterday can name
   // another one today.

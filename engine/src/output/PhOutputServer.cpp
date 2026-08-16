@@ -5,11 +5,14 @@
 #include "PhDisplay.hpp"
 #include "PhEngine.hpp"
 #include "PhLayerCompositor.hpp"
-#include "PhOutputSettings.hpp"
+#include "PhOutputBindings.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceServer.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
+#include "PhTextureResource.hpp"
 #include <algorithm>
 #include <chrono>
 #include <limits>
@@ -22,12 +25,13 @@ constexpr uint64_t kOutputViewportTag = 0xACE0ull << 48;
 // The built-in target: an SDL window, one per display.
 constexpr const char *kWindowType = "window";
 
-// One canvas going to one target, at one layout.
+// One canvas going to one target.
 struct Output {
   uint64_t id = 0;
-  // Empty for outputs created imperatively (tests, transient editor actions);
-  // set to PhOutputConfig::name for the ones the settings own.
-  std::string configName;
+  // The layout scene canvas that declared this. Empty for outputs created
+  // imperatively (tests, transient editor actions), which syncOutputs
+  // therefore leaves alone.
+  std::string canvasNodeId;
   std::string sceneId;
   std::string canvasId;
   uint64_t viewportId = 0;
@@ -35,6 +39,24 @@ struct Output {
   std::string targetKey;
   PhOutputLayout layout;
 };
+
+// One canvas in the layout scene that carries a PhOutputComponent2d: a target
+// surface and the target it goes out through.
+struct LayoutOutput {
+  // Which open output scene declared it: two profiles can be open at once.
+  std::string sceneId;
+  std::string canvasId;
+  // The canvas node's name: the window title, and the target group when the
+  // component does not name one. Two canvases called the same thing meaning one
+  // target with two layers is the intended reading, not a collision.
+  std::string canvasName;
+  std::string targetType;
+  std::string targetName;
+  std::string audioBus;
+};
+
+// What lastFrameIndex holds before anything has been shown.
+constexpr uint64_t kNeverPresented = std::numeric_limits<uint64_t>::max();
 
 struct TargetEntry {
   std::string key;
@@ -65,24 +87,11 @@ std::string keyForTarget(const PhOutputTargetTypeInfo &info,
   return info.type + ":" + params.title;
 }
 
-const PhOutputConfig *findConfig(const PhOutputSettings &settings,
-                                 const std::string &name) {
-  for (const auto &c : settings.outputs)
-    if (c.name == name)
-      return &c;
-  return nullptr;
-}
-
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
-// Register the canvas-output render request so the runtime produces this
-// canvas's master-texture frame (size comes from the canvas). The frame is
-// always a GPU texture: compositing is a render pass, so even a target that
-// ends up sending pixels over the network composites first and reads back its
-// own result.
 // Which display a binding means *now*. The stored id is only valid within the
 // run that wrote it, so the name decides whenever the two disagree: a display
 // list can be renumbered by a reboot or a cable, and an output that was put on
@@ -110,20 +119,70 @@ uint32_t resolveDisplay(const PhOutputBinding &binding) {
   return 0;
 }
 
-// Params for a config on this machine: what the project says, plus where this
-// machine puts it.
-PhOutputTargetParams paramsFor(const PhOutputConfig &config,
-                               const PhOutputBinding &binding) {
-  PhOutputTargetParams params;
-  params.title = config.targetName.empty() ? config.name : config.targetName;
-  params.display = resolveDisplay(binding);
-  params.fullscreen = binding.fullscreen;
-  params.width = binding.width;
-  params.height = binding.height;
-  params.deviceId = binding.deviceId;
-  return params;
+// What one output scene currently declares. Read from the runtime's published
+// object directory rather than the scene tree: only the owning runtime thread
+// may touch the objects, and the directory is exactly the readonly view of them
+// that crosses that boundary.
+std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
+                                         const std::string &sceneId) {
+  std::vector<LayoutOutput> out;
+  auto directory = runtime.latestObjectDirectory();
+  if (!directory)
+    return out;
+
+  auto stringProperty = [](const PhSceneObjectDirectoryEntry &entry,
+                           const char *name) -> std::string {
+    auto it = entry.propertyValues.find(name);
+    return it == entry.propertyValues.end() ? std::string()
+                                            : it->second.toString();
+  };
+
+  for (const auto &entry : directory->objects) {
+    if (entry.typeName != "ScreenComponent2d" || !entry.active ||
+        entry.parentId.empty())
+      continue;
+
+    LayoutOutput screen;
+    screen.sceneId = sceneId;
+    screen.canvasId = entry.parentId;
+    if (const auto *node = directory->findObject(entry.parentId))
+      screen.canvasName = node->name;
+    screen.targetType = stringProperty(entry, "targetType");
+    screen.targetName = stringProperty(entry, "targetName");
+    screen.audioBus = stringProperty(entry, "audioBus");
+    if (screen.targetType.empty())
+      screen.targetType = kWindowType;
+    out.push_back(std::move(screen));
+  }
+  return out;
 }
 
+// Every screen of every open output scene. There is no setting naming an active
+// one: a project can hold several profiles (main venue, rehearsal room) and the
+// one you open is the one that goes out. Only PhOutputScene counts, so opening
+// a content scene never puts anything on a projector.
+std::vector<LayoutOutput> collectOpenScreens() {
+  std::vector<LayoutOutput> out;
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scenes)
+    return out;
+  for (const auto &info : scenes->getSceneInfos()) {
+    if (info.type != PhScene::SceneType::Output)
+      continue;
+    auto runtime = scenes->getRuntimeForSceneId(info.id);
+    if (!runtime)
+      continue;
+    for (auto &screen : collectScreens(*runtime, info.id))
+      out.push_back(std::move(screen));
+  }
+  return out;
+}
+
+// Register the canvas-output render request so the runtime produces this
+// canvas's master-texture frame (size comes from the canvas). The frame is
+// always a GPU texture: compositing is a render pass, so even a target that
+// ends up sending pixels over the network composites first and reads back its
+// own result.
 void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
                             const std::string &canvasId) {
   PhSceneRenderRequest request;
@@ -160,17 +219,17 @@ struct PhOutputServer::Impl {
     return nullptr;
   }
 
-  Output *findByConfigName(const std::string &name) {
-    if (name.empty())
+  Output *findByCanvasNodeId(const std::string &nodeId) {
+    if (nodeId.empty())
       return nullptr;
     for (auto &o : outputs)
-      if (o.configName == name)
+      if (o.canvasNodeId == nodeId)
         return &o;
     return nullptr;
   }
 
-  // Runtime scene ids of the last sync, so present() can notice a scene opening
-  // or closing without asking the settings every frame.
+  // The screens declared at the last sync, so present() notices a screen being
+  // added or an output scene opening without rebuilding anything each frame.
   std::string sceneSignature;
 
   // Only used when no playback device is open and the frame loop has to pace
@@ -404,60 +463,61 @@ void PhOutputServer::clear() {
   _impl->compositor.invalidate();
 }
 
-std::string PhOutputServer::targetKeyFor(const PhOutputConfig &config,
-                                         const PhOutputBinding &binding) const {
-  const TargetType *type = _impl->findType(config.targetType);
-  if (!type)
-    return config.targetType + ":" + config.name;
-  return keyForTarget(type->info, paramsFor(config, binding));
-}
-
-void PhOutputServer::syncFromSettings() {
-  auto *settings = PhSettingsServer::section<PhOutputSettings>();
-  if (!settings)
-    return;
+void PhOutputServer::syncOutputs() {
   auto *bindings = PhSettingsServer::section<PhOutputBindings>();
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  if (!scenes)
-    return;
 
-  // Retire outputs the settings no longer describe, or whose scene closed.
+  // Every screen of every open output scene. Closing a profile retires its
+  // outputs; opening another one raises them. Nothing names an active profile,
+  // because "which venue this machine is at" is not a project decision.
+  //
+  // The master switch works by producing no screens at all, so turning output
+  // off closes the windows rather than freezing the last frame in them --
+  // otherwise "off" would still look like a running show from the audience.
+  const std::vector<LayoutOutput> screens =
+      (bindings && !bindings->outputEnabled) ? std::vector<LayoutOutput>{}
+                                             : collectOpenScreens();
+
+  // Retire outputs no longer declared, or whose scene closed.
   std::vector<uint64_t> stale;
   for (const auto &o : _impl->outputs) {
-    if (o.configName.empty())
-      continue; // not ours to reconcile
-    const auto *config = findConfig(*settings, o.configName);
-    if (!config || !config->enabled ||
-        scenes->getSceneId(config->source.scene) != o.sceneId)
+    if (o.canvasNodeId.empty())
+      continue; // created imperatively; not ours to reconcile
+    const bool stillDeclared =
+        std::any_of(screens.begin(), screens.end(), [&](const LayoutOutput &s) {
+          return s.canvasId == o.canvasNodeId && s.sceneId == o.sceneId;
+        });
+    if (!stillDeclared)
       stale.push_back(o.id);
   }
   for (uint64_t id : stale)
     removeOutput(id);
 
-  for (const auto &config : settings->outputs) {
-    if (!config.enabled || config.name.empty())
+  // A screen is a target surface: the whole of it goes to the whole of the
+  // target, because placement is the sources laid out on it.
+  for (const auto &screen : screens) {
+    if (_impl->findByCanvasNodeId(screen.canvasId))
       continue;
-
-    // Already running: the layout is the one thing that can change without
-    // rebuilding anything, so take it live.
-    if (auto *live = _impl->findByConfigName(config.name)) {
-      live->layout = config.layout;
-      continue;
-    }
-
-    // Not running. The usual reason is that its scene is not open yet, which is
-    // not an error -- it will bind on a later sync.
-    const std::string sceneId = scenes->getSceneId(config.source.scene);
-    if (sceneId.empty() || config.source.objectId.empty())
-      continue;
-
+    // The binding is keyed on the node id so that renaming a screen does not
+    // move the show to another display; the name is only what the window is
+    // called and how targets group.
     const PhOutputBinding binding =
-        bindings ? bindings->forOutput(config.name) : PhOutputBinding{};
+        bindings ? bindings->forOutput(screen.canvasId) : PhOutputBinding{};
+    PhOutputTargetParams params;
+    params.title =
+        screen.targetName.empty()
+            ? (screen.canvasName.empty() ? screen.canvasId : screen.canvasName)
+            : screen.targetName;
+    params.display = resolveDisplay(binding);
+    params.fullscreen = binding.fullscreen;
+    params.width = binding.width;
+    params.height = binding.height;
+    params.deviceId = binding.deviceId;
+
     const uint64_t id =
-        addOutput(sceneId, config.source.objectId, config.targetType,
-                  paramsFor(config, binding), config.layout, config.audioBus);
+        addOutput(screen.sceneId, screen.canvasId, screen.targetType, params,
+                  PhOutputLayout{}, screen.audioBus);
     if (auto *added = _impl->findOutput(id))
-      added->configName = config.name;
+      added->canvasNodeId = screen.canvasId;
   }
 }
 
@@ -497,15 +557,17 @@ void PhOutputServer::driveAudioIfUnclocked() {
 }
 
 void PhOutputServer::present() {
-  // Scenes open and close while outputs wait to be bound to them; noticing that
-  // is what makes an output survive its scene being closed and reopened.
-  if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+  // Output scenes open and close, and screens are added to and removed from
+  // them, while outputs wait to be bound. Noticing both is what makes a screen
+  // appear the moment it is created and survive its scene closing and
+  // reopening. Only output scenes are walked, and they are small.
+  {
     std::string signature;
-    for (const auto &info : scenes->getSceneInfos())
-      signature += info.id + ';';
+    for (const auto &screen : collectOpenScreens())
+      signature += screen.sceneId + '/' + screen.canvasId + ';';
     if (signature != _impl->sceneSignature) {
       _impl->sceneSignature = std::move(signature);
-      syncFromSettings();
+      syncOutputs();
     }
   }
 

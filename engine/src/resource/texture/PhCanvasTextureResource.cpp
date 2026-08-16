@@ -1,0 +1,24 @@
+#include "PhCanvasTextureResource.hpp"
+#include "PhReflection.hpp"
+
+PhCanvasTextureResource::PhCanvasTextureResource() = default;
+PhCanvasTextureResource::~PhCanvasTextureResource() = default;
+
+void PhCanvasTextureResource::publish(std::shared_ptr<PhGpuTexture> texture) {
+  adoptGpuTexture(std::move(texture));
+}
+
+void PhCanvasTextureResource::prepareGpuResources() {
+  // Nothing to create: the canvas owns the texture and hands it over when it
+  // has one. Until then there is nothing to show, which is the honest answer
+  // for a canvas whose scene is not open.
+}
+
+PH_REGISTRATION {
+  // No constructor on purpose: it is not something a user creates. The type is
+  // registered so a published frame still describes itself to the property
+  // panel and to reflection-driven tools.
+  PhType<PhCanvasTextureResource>("CanvasTextureResource")
+      .module("Resource")
+      .base_class<PhTextureResource>();
+}

@@ -32,6 +32,7 @@ struct VertUniform {
 struct PhRendererComponent2d::Impl {
   PhSpriteMaterial2d defaultMaterial;   // used when no material provider
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f}; // universal colour modulation
+  BlendMode blendMode = BlendMode::Normal;
   PhShape2d defaultShape = PhShape2d::rect();
 
   struct Pipeline {
@@ -54,20 +55,20 @@ struct PhRendererComponent2d::Impl {
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
   PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
-                                PhVertexLayout2d layout);
+                                PhVertexLayout2d layout, BlendMode blend);
   // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
   // applies to any shape (rect or warp), not just the default rect.
   bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
   bool ensureWhite();
 };
 
-PhGpuPipeline *
-PhRendererComponent2d::Impl::ensurePipeline(const PhMaterial2d &mat,
-                                            PhVertexLayout2d layout) {
+PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
+    const PhMaterial2d &mat, PhVertexLayout2d layout, BlendMode blend) {
   const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
                           : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
                                                                  : "/pos";
-  std::string key = std::string(mat.shaderKey()) + layoutTag;
+  const char *blendTag = blend == BlendMode::Additive ? "/add" : "/over";
+  std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag;
   if (auto it = pipelines.find(key); it != pipelines.end())
     return it->second.pipeline.get();
 
@@ -122,12 +123,20 @@ PhRendererComponent2d::Impl::ensurePipeline(const PhMaterial2d &mat,
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
   desc.blendEnable = true;
-  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.colorBlendOp = PhGpuBlendOp::Add;
-  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.alphaBlendOp = PhGpuBlendOp::Add;
+  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+  if (blend == BlendMode::Additive) {
+    // Opaque content sums exactly (SrcAlpha == One), so overlapping layers add
+    // up the way projected light does; alpha below 1 still fades the addition.
+    desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  } else {
+    desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  }
 
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
@@ -252,6 +261,16 @@ void PhRendererComponent2d::setTint(const PhColor &tint) {
 }
 PhColor PhRendererComponent2d::getTint() const { return _impl->tint; }
 
+void PhRendererComponent2d::setBlendMode(BlendMode mode) {
+  if (_impl->blendMode == mode)
+    return;
+  _impl->blendMode = mode;
+  notifyPropertyChanged("blendMode");
+}
+PhRendererComponent2d::BlendMode PhRendererComponent2d::getBlendMode() const {
+  return _impl->blendMode;
+}
+
 bool PhRendererComponent2d::hasLiveContent() const {
   auto *node = getNode();
   if (!node)
@@ -293,7 +312,8 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
 
-  auto *pipeline = _impl->ensurePipeline(*material, shape->layout);
+  auto *pipeline =
+      _impl->ensurePipeline(*material, shape->layout, _impl->blendMode);
   if (!pipeline)
     return;
   if (!_impl->uploadShape(*shape, fh, fv))
@@ -351,5 +371,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .property(
           "tint", [](const PhRendererComponent2d &r) { return r.getTint(); },
-          [](PhRendererComponent2d &r, const PhColor &v) { r.setTint(v); });
+          [](PhRendererComponent2d &r, const PhColor &v) { r.setTint(v); })
+      .begin_enum<PhRendererComponent2d::BlendMode>("Renderer2dBlendMode")
+      .value("Normal", PhRendererComponent2d::BlendMode::Normal)
+      .value("Additive", PhRendererComponent2d::BlendMode::Additive)
+      .end_enum()
+      .property(
+          "blendMode",
+          [](const PhRendererComponent2d &r) {
+            return static_cast<int>(r.getBlendMode());
+          },
+          [](PhRendererComponent2d &r, int v) {
+            r.setBlendMode(static_cast<PhRendererComponent2d::BlendMode>(v));
+          })
+      .meta(PhMeta::Enum, "Renderer2dBlendMode");
 }

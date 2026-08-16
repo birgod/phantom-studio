@@ -77,6 +77,12 @@ protected:
   // upload.
   bool createColorTarget(int width, int height, PhGpuTextureFormat format);
 
+  // Publish a texture drawn and owned elsewhere as this resource's contents
+  // (a 2D canvas master frame). The shared_ptr keeps it alive for as long as
+  // this resource shows it; the sampler stays ours, so filter and wrap still
+  // apply. Passing null goes back to having nothing to show.
+  bool adoptGpuTexture(std::shared_ptr<PhGpuTexture> texture);
+
   void markGpuDirty();
   void destroyGpuResources();
 
