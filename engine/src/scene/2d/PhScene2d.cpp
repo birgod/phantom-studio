@@ -406,6 +406,16 @@ PhVector2f PhScene2d::viewportToWorld(float x, float y) const {
 
 void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb,
                                const PhMatrix4f &ortho) {
+  // Scene overlays first, so the selection's handles land on top of them: a
+  // guide is something to line up against, not something to work over.
+  std::vector<PhNode2d *> nodes;
+  collectRenderNodes(_impl->root.get(), nodes);
+  for (auto *node : nodes)
+    for (auto *component : node->getAllComponents())
+      if (component && component->isEnabled() &&
+          component->drawsSceneOverlay())
+        component->renderOverlay(cb, ortho);
+
   for (auto *h : _impl->priorityHandlers)
     if (h && h->isEnabled())
       h->renderOverlay(cb, ortho);

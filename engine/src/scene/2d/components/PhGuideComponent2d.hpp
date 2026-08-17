@@ -40,28 +40,24 @@ public:
   void setColor(const PhColor &color);
   PhColor getColor() const;
 
-  // Whether dragging snaps to these lines.
-  void setSnapEnabled(bool enabled);
-  bool isSnapEnabled() const;
-  // How near a line has to be, in world units, before a drag takes it.
-  void setSnapDistance(float distance);
-  float getSnapDistance() const;
-
-  // The guide lines in world coordinates, as the values a coordinate can snap
-  // to. Two lists rather than points: the axes snap independently, which is
-  // what lets an edge line up on one axis while it is still free on the other.
+  // The guide lines in world coordinates. Empty while the component or its node
+  // is disabled: switching a guide off should stop it drawing and stop it
+  // pulling in one act, because to a person those are the same thing.
+  //
+  // Two lists rather than points: the axes snap independently, which is what
+  // lets an edge line up on one axis while it is still free on the other. How
+  // near counts is not decided here -- the drag owns that, and one reach for
+  // every kind of snap is what makes it feel like one behaviour.
   void collectSnapLines(std::vector<float> &outX,
                         std::vector<float> &outY) const;
 
+  bool drawsSceneOverlay() const override { return true; }
   void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
-  void onStart() override;
-  void onStop() override;
 };
 
-// The nearest guide line to `world` across every guide in the scene, or `world`
-// unchanged where nothing is near enough. Each axis is decided on its own.
-//
-// Free function rather than a method on the scene: snapping is a question the
-// drag asks, and the scene has no reason to know the answer exists.
-PH_API PhVector2f phSnapToGuides(const class PhScene2d &scene,
-                                 const PhVector2f &world);
+// Every guide line in the scene, in world coordinates. Free function rather
+// than a method on the scene: snapping is a question the drag asks, and the
+// scene has no reason to know the answer exists.
+PH_API void phCollectGuideLines(const class PhScene2d &scene,
+                                std::vector<float> &outX,
+                                std::vector<float> &outY);

@@ -184,3 +184,19 @@ set_target_properties(PhAudio3dTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhAudio3dTest)
+
+add_executable(PhGuideSnapTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGuideSnapTest.cpp)
+
+target_link_libraries(PhGuideSnapTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhGuideSnapTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhGuideSnapTest)

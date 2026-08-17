@@ -3,8 +3,9 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhPrimitiveBatch.hpp"
+#include "PhGuideComponent2d.hpp"
 #include "PhNode2d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
@@ -528,7 +529,7 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
     PhVector2f delta = local - _impl->moveDragStartLocal;
     node->setPosition(_impl->moveDragStartPos + delta);
     if (!(e.modifiers & PhModCtrl)) // Ctrl: no snapping
-      snapMoveToCanvasEdges();
+      snapMoveToGuides();
     break;
   }
   case DragMode2d::Rotate: {
@@ -552,23 +553,28 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
     break;
   }
   case DragMode2d::Resize: {
-    // Snap the dragged point to the containing canvas edges
+    // The corner being dragged lands on the same lines a move does: canvas
+    // edges and guides. Sizing a surface to a cell is the other half of laying
+    // a wall out, so it would be strange for only one of them to snap.
     auto *s = static_cast<PhScene2d *>(node->getScene());
-    if (auto bounds = s ? containingCanvasBounds() : std::nullopt) {
-      const PhVector2f cmin = bounds->min(), cmax = bounds->max();
-      float z = std::max(s->getViewZoom(), 1e-4f);
-      float threshold = kSnapThresholdPx / z;
-      auto canvas = localToCanvas(local);
-      float cx = canvas.x(), cy = canvas.y();
-      if (std::abs(cx - cmin.x()) <= threshold)
-        cx = cmin.x();
-      else if (std::abs(cx - cmax.x()) <= threshold)
-        cx = cmax.x();
-      if (std::abs(cy - cmin.y()) <= threshold)
-        cy = cmin.y();
-      else if (std::abs(cy - cmax.y()) <= threshold)
-        cy = cmax.y();
-      local = canvasToLocal({cx, cy});
+    if (s && !(e.modifiers & PhModCtrl)) {
+      std::vector<float> xs;
+      std::vector<float> ys;
+      collectSnapLines(xs, ys);
+      const float z = std::max(s->getViewZoom(), 1e-4f);
+      const float threshold = kSnapThresholdPx / z;
+      auto nearest = [&](const std::vector<float> &lines, float value) {
+        float best = value;
+        float bestGap = threshold;
+        for (float line : lines)
+          if (const float gap = std::abs(line - value); gap < bestGap) {
+            bestGap = gap;
+            best = line;
+          }
+        return best;
+      };
+      const PhVector2f canvas = localToCanvas(local);
+      local = canvasToLocal({nearest(xs, canvas.x()), nearest(ys, canvas.y())});
     }
     // Corner handles keep the aspect ratio unless Shift is held
     applyResize(local.x(), local.y(), !(e.modifiers & PhModShift));
@@ -581,34 +587,57 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
 }
 
 // Snap the node's world-space bounding box to the containing canvas edges.
-void PhTransformGizmoComponent2d::snapMoveToCanvasEdges() {
+void PhTransformGizmoComponent2d::collectSnapLines(
+    std::vector<float> &outX, std::vector<float> &outY) const {
+  if (auto bounds = containingCanvasBounds()) {
+    outX.push_back(bounds->min().x());
+    outX.push_back(bounds->max().x());
+    outY.push_back(bounds->min().y());
+    outY.push_back(bounds->max().y());
+  }
   auto *node = getNode();
-  auto *s = static_cast<PhScene2d *>(node->getScene());
+  if (auto *s = node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr)
+    phCollectGuideLines(*s, outX, outY);
+}
+
+void PhTransformGizmoComponent2d::snapMoveToGuides() {
+  auto *node = getNode();
+  auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
   if (!s)
     return;
-  auto bounds = containingCanvasBounds();
-  if (!bounds)
+
+  std::vector<float> xs;
+  std::vector<float> ys;
+  collectSnapLines(xs, ys);
+  if (xs.empty() && ys.empty())
     return;
-  const PhVector2f cmin = bounds->min(), cmax = bounds->max();
-  float z = std::max(s->getViewZoom(), 1e-4f);
-  float threshold = kMoveSnapThresholdPx / z;
 
+  const float z = std::max(s->getViewZoom(), 1e-4f);
+  const float threshold = kMoveSnapThresholdPx / z;
+
+  // Three places on the node can land on a line: either edge, or its middle.
+  // The middle is what centres a surface in a cell, which is most of what a
+  // video wall is made of.
   const PhRectf nb = node->worldBounds();
-  const float minX = nb.min().x(), maxX = nb.max().x();
-  const float minY = nb.min().y(), maxY = nb.max().y();
+  const float px[3] = {nb.min().x(), nb.center().x(), nb.max().x()};
+  const float py[3] = {nb.min().y(), nb.center().y(), nb.max().y()};
 
-  // Closest in-threshold edge per axis wins
-  auto pick = [&](float dA, float dB) {
+  // The smallest move that puts any of them on any line wins, so the node goes
+  // to the nearest agreement rather than to whichever candidate came first.
+  auto bestDelta = [&](const float (&points)[3],
+                       const std::vector<float> &lines) {
     float best = 0.0f;
-    if (std::abs(dA) <= threshold)
-      best = dA;
-    if (std::abs(dB) <= threshold &&
-        (best == 0.0f || std::abs(dB) < std::abs(best)))
-      best = dB;
+    float bestGap = threshold;
+    for (float point : points)
+      for (float line : lines)
+        if (const float gap = std::abs(line - point); gap < bestGap) {
+          bestGap = gap;
+          best = line - point;
+        }
     return best;
   };
-  float dx = pick(cmin.x() - minX, cmax.x() - maxX);
-  float dy = pick(cmin.y() - minY, cmax.y() - maxY);
+  const float dx = bestDelta(px, xs);
+  const float dy = bestDelta(py, ys);
   if (dx == 0.0f && dy == 0.0f)
     return;
 

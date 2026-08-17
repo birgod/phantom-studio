@@ -14,8 +14,6 @@ struct PhGuideComponent2d::Impl {
   int rows = 2;
   int columns = 2;
   PhColor color{0.35f, 0.75f, 1.0f, 0.55f};
-  bool snapEnabled = true;
-  float snapDistance = 8.0f;
   PhPrimitiveBatch batch;
 };
 
@@ -48,29 +46,10 @@ void PhGuideComponent2d::setColor(const PhColor &color) {
 }
 PhColor PhGuideComponent2d::getColor() const { return _impl->color; }
 
-void PhGuideComponent2d::setSnapEnabled(bool enabled) {
-  if (_impl->snapEnabled == enabled)
-    return;
-  _impl->snapEnabled = enabled;
-  notifyPropertyChanged("snapEnabled");
-}
-bool PhGuideComponent2d::isSnapEnabled() const { return _impl->snapEnabled; }
-
-void PhGuideComponent2d::setSnapDistance(float distance) {
-  distance = std::max(0.0f, distance);
-  if (_impl->snapDistance == distance)
-    return;
-  _impl->snapDistance = distance;
-  notifyPropertyChanged("snapDistance");
-}
-float PhGuideComponent2d::getSnapDistance() const {
-  return _impl->snapDistance;
-}
-
 void PhGuideComponent2d::collectSnapLines(std::vector<float> &outX,
                                           std::vector<float> &outY) const {
   auto *node = getNode();
-  if (!node || !_impl->snapEnabled || !node->isActiveInHierarchy())
+  if (!node || !isEnabled() || !node->isActiveInHierarchy())
     return;
 
   // The lattice includes its own outer edges: the outside of a video wall is
@@ -131,47 +110,11 @@ void PhGuideComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
               static_cast<float>(scene->getViewportHeight()));
 }
 
-void PhGuideComponent2d::onStart() {
-  auto *node = getNode();
-  if (auto *scene =
-          node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr)
-    scene->addPriorityEventHandler(this);
-}
-
-void PhGuideComponent2d::onStop() {
-  auto *node = getNode();
-  if (auto *scene =
-          node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr)
-    scene->removePriorityEventHandler(this);
-}
-
-PhVector2f phSnapToGuides(const PhScene2d &scene, const PhVector2f &world) {
-  std::vector<float> xs;
-  std::vector<float> ys;
-  float distance = 0.0f;
-  for (auto *object : scene.collectObjects()) {
-    auto *guide = dynamic_cast<PhGuideComponent2d *>(object);
-    if (!guide || !guide->isEnabled())
-      continue;
-    guide->collectSnapLines(xs, ys);
-    distance = std::max(distance, guide->getSnapDistance());
-  }
-  if (distance <= 0.0f)
-    return world;
-
-  // Each axis on its own: an edge that has found its column is still free to
-  // slide up and down it.
-  auto nearest = [&](const std::vector<float> &lines, float value) {
-    float best = value;
-    float bestGap = distance;
-    for (float line : lines)
-      if (const float gap = std::fabs(line - value); gap < bestGap) {
-        bestGap = gap;
-        best = line;
-      }
-    return best;
-  };
-  return {nearest(xs, world.x()), nearest(ys, world.y())};
+void phCollectGuideLines(const PhScene2d &scene, std::vector<float> &outX,
+                         std::vector<float> &outY) {
+  for (auto *object : scene.collectObjects())
+    if (auto *guide = dynamic_cast<PhGuideComponent2d *>(object))
+      guide->collectSnapLines(outX, outY);
 }
 
 PH_REGISTRATION {
@@ -189,10 +132,5 @@ PH_REGISTRATION {
                 &PhGuideComponent2d::setColumns)
       .meta(PhMeta::Min, 1)
       .property("color", &PhGuideComponent2d::getColor,
-                &PhGuideComponent2d::setColor)
-      .property("snapEnabled", &PhGuideComponent2d::isSnapEnabled,
-                &PhGuideComponent2d::setSnapEnabled)
-      .property("snapDistance", &PhGuideComponent2d::getSnapDistance,
-                &PhGuideComponent2d::setSnapDistance)
-      .meta(PhMeta::Min, 0);
+                &PhGuideComponent2d::setColor);
 }
