@@ -51,6 +51,11 @@ public:
   void collectSnapLines(std::vector<float> &outX,
                         std::vector<float> &outY) const;
 
+  // A guide covers what it is a guide for: the lattice is only useful over the
+  // whole surface, and one that came up 100x100 in the corner of an output
+  // would have to be resized before it guided anything.
+  PhVector2f preferredNodeSize() const override;
+
   bool drawsSceneOverlay() const override { return true; }
   void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
 };

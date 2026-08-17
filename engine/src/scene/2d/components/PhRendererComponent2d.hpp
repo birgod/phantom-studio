@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
+#include "PhMaterial2d.hpp"
 #include "PhMatrix.hpp"
 #include <memory>
 
@@ -28,15 +29,12 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  // How the drawn result combines with what is already on the canvas. The
-  // authored value lives here rather than on PhMaterial2d because 2D materials
-  // are stateless shader selectors shared between nodes (3D differs: there the
-  // material is an asset, so PhMaterial3dResource owns its blend mode).
-  //   Normal   alpha over
-  //   Additive light adds up, the way two projectors overlapping on a wall do
-  //   Multiply darkens what is under it -- how an edge-blend ramp is applied to
-  //            a finished output image
-  enum class BlendMode { Normal, Additive, Multiply };
+  // The authored blend lives here rather than on PhMaterial2d because 2D
+  // materials are stateless shader selectors shared between nodes (3D differs:
+  // there the material is an asset, so PhMaterial3dResource owns its blend
+  // mode). A material that only makes sense under one blend says so itself and
+  // that wins -- see PhMaterial2d::requiredBlendMode.
+  using BlendMode = PhBlendMode2d;
 
   PhRendererComponent2d();
   ~PhRendererComponent2d() override;

@@ -55,11 +55,6 @@ struct PhRendererComponent2d::Impl {
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
-  // The content size the node was last fitted to. Refitting is gated on this
-  // changing, which is what lets a hand-chosen size stick: the same picture
-  // arriving again every frame is not a reason to undo it.
-  PhVector2f fittedContentSize{0.0f, 0.0f};
-
   PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
                                 PhVertexLayout2d layout, BlendMode blend,
                                 PhGpuTextureFormat target);
@@ -319,18 +314,19 @@ void PhRendererComponent2d::onUpdateContent() {
     return;
   tex->update();
 
-  // Take the content's size the first time it is known, and again whenever it
-  // becomes something else -- a different movie, a camera that renegotiated.
+  // Take the content's size -- the first time it is known, and again whenever
+  // it becomes something else (a different movie, a camera that renegotiated).
+  //
+  // Only while nobody has chosen a size. That is what stops it fighting a hand
+  // resize, and what stops it overwriting a restored scene when the media
+  // finally loads a second after the file opened.
   auto *gpu = tex->getGpuTexture();
   if (!gpu || !gpu->isValid())
     return;
   const PhVector2f content{static_cast<float>(gpu->width()),
                            static_cast<float>(gpu->height())};
-  if (content.x() <= 0.0f || content.y() <= 0.0f ||
-      content == _impl->fittedContentSize)
-    return;
-  _impl->fittedContentSize = content;
-  node->setSize(content);
+  if (content.x() > 0.0f && content.y() > 0.0f)
+    node->setSizeIfUnauthored(content);
 }
 
 void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
@@ -356,10 +352,15 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
 
+  // A material that only works one way says so, and that wins over the
+  // authored mode: the alternative is a layer that silently paints over the
+  // show because nobody set the mode it needed.
+  const BlendMode blend =
+      material->requiredBlendMode().value_or(_impl->blendMode);
   auto *scene = dynamic_cast<PhScene2d *>(node->getScene());
-  auto *pipeline = _impl->ensurePipeline(
-      *material, shape->layout, _impl->blendMode,
-      scene ? scene->currentSurfaceFormat() : PhGpuTextureFormat::RGBA8);
+  auto *pipeline = _impl->ensurePipeline(*material, shape->layout, blend,
+                                         scene ? scene->currentSurfaceFormat()
+                                               : PhGpuTextureFormat::RGBA8);
   if (!pipeline)
     return;
   if (!_impl->uploadShape(*shape, fh, fv))

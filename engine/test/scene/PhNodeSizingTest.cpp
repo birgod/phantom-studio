@@ -1,9 +1,11 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhEngine.hpp>
+#include <PhGuideComponent2d.hpp>
 #include <PhNode2d.hpp>
 #include <PhOutputComponent2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene2dArchive.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -173,4 +175,110 @@ TEST_F(PhNodeSizingTest, ResolutionAndNodeSizeAreOneValue) {
   node->setSize({1919.6f, 1079.7f});
   EXPECT_EQ(raw->getResolution().x(), 1920);
   EXPECT_EQ(raw->getResolution().y(), 1080);
+}
+
+// Reported: a media player comes back at the wrong size after a save and
+// reload. The fit ran when the media finally loaded -- a second after the file
+// opened -- and overwrote the size the file had just restored.
+//
+// The distinction that fixes it: a restored size was *chosen*, so nothing may
+// fill it in afterwards.
+TEST_F(PhNodeSizingTest, ContentNeverResizesARestoredNode) {
+  PhScene2d scene;
+  auto *canvas = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(canvas);
+  canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
+
+  auto *layer = new PhNode2d("Media Player");
+  canvas->addChild(layer);
+  layer->addComponent(std::make_shared<PhRendererComponent2d>());
+  ASSERT_FALSE(layer->hasAuthoredSize()) << "the parent fit only filled it in";
+
+  // What loading a scene does: apply the saved size.
+  layer->setSize({480.0f, 270.0f});
+  ASSERT_TRUE(layer->hasAuthoredSize());
+
+  // What the media does when it finally arrives, a second later.
+  layer->setSizeIfUnauthored({1920.0f, 1080.0f});
+  EXPECT_FLOAT_EQ(layer->size().x(), 480.0f)
+      << "the restored size was overwritten by the content";
+  EXPECT_FLOAT_EQ(layer->size().y(), 270.0f);
+}
+
+// The other half: while nobody has chosen, content may keep sizing the node --
+// that is what makes a newly dropped movie appear at its own resolution, and
+// what lets swapping the source resize it again.
+TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
+  PhScene2d scene;
+  auto *canvas = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(canvas);
+  canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
+
+  auto *layer = new PhNode2d("Media Player");
+  canvas->addChild(layer);
+  layer->addComponent(std::make_shared<PhRendererComponent2d>());
+  EXPECT_FLOAT_EQ(layer->size().x(), 1920.0f) << "filled in from the parent";
+
+  layer->setSizeIfUnauthored({640.0f, 480.0f}); // first movie
+  EXPECT_FLOAT_EQ(layer->size().x(), 640.0f);
+
+  layer->setSizeIfUnauthored({320.0f, 240.0f}); // a different one
+  EXPECT_FLOAT_EQ(layer->size().x(), 320.0f);
+
+  layer->setSize({100.0f, 100.0f}); // and then a person
+  layer->setSizeIfUnauthored({320.0f, 240.0f});
+  EXPECT_FLOAT_EQ(layer->size().x(), 100.0f) << "the fit fought the author";
+}
+
+// Reported: a guide added to an output stayed 100x100. A lattice is only
+// useful over the whole surface.
+TEST_F(PhNodeSizingTest, AGuideCoversWhatItGuides) {
+  PhScene2d scene;
+  auto *output = new PhNode2d("Projector L");
+  scene.getRootNode()->addChild(output);
+  output->addComponent(std::make_shared<PhOutputComponent2d>());
+  ASSERT_FLOAT_EQ(output->size().x(), 1280.0f);
+
+  // Built, filled, then parented -- the way the editor does it.
+  auto *guide = new PhNode2d("Guide");
+  guide->addComponent(std::make_shared<PhGuideComponent2d>());
+  output->insertChild(guide, 0);
+
+  EXPECT_FLOAT_EQ(guide->size().x(), 1280.0f);
+  EXPECT_FLOAT_EQ(guide->size().y(), 720.0f);
+}
+
+// The same thing through the real archive, because that is where it bit: a
+// simulated restore is not a restore. A size that survives the file has to
+// survive the media loading a moment later too.
+TEST_F(PhNodeSizingTest, ASavedSizeSurvivesTheReloadAndTheMedia) {
+  PhArchive saved;
+  {
+    PhScene2d scene;
+    auto *canvas = new PhNode2d("Canvas");
+    scene.getRootNode()->addChild(canvas);
+    canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
+
+    auto *layer = new PhNode2d("Media Player");
+    canvas->addChild(layer);
+    layer->addComponent(std::make_shared<PhRendererComponent2d>());
+    layer->setSize({480.0f, 270.0f}); // scaled down by hand
+    saved = PhScene2dArchive::saveScene(scene);
+  }
+
+  PhScene2d restored;
+  ASSERT_TRUE(PhScene2dArchive::loadScene(restored, saved));
+
+  PhNode2d *layer = nullptr;
+  for (auto *canvas : restored.getCanvases())
+    for (size_t i = 0; i < canvas->getChildCount(); ++i)
+      if (canvas->getChild(i)->getName() == "Media Player")
+        layer = canvas->getChild(i);
+  ASSERT_NE(layer, nullptr) << "the layer did not come back at all";
+  EXPECT_FLOAT_EQ(layer->size().x(), 480.0f) << "the file did not restore it";
+
+  // And the media, arriving after the file opened, leaves it alone.
+  layer->setSizeIfUnauthored({1920.0f, 1080.0f});
+  EXPECT_FLOAT_EQ(layer->size().x(), 480.0f)
+      << "the content overwrote what the file restored";
 }

@@ -3,6 +3,18 @@
 #include "PhApi.hpp"
 #include "PhByteArray.hpp"
 #include "PhColor.hpp"
+#include <optional>
+
+// How a drawn result combines with what is already on the surface.
+//   Normal   alpha over
+//   Additive light adds up, the way two projectors overlapping on a wall do
+//   Multiply darkens what is under it -- how an edge-blend ramp is applied to
+//            a finished image
+//
+// Lives here rather than on the renderer because both sides need the word: the
+// renderer carries the authored choice, and a material may have no choice to
+// offer.
+enum class PhBlendMode2d { Normal, Additive, Multiply };
 
 /**
  * @brief How to shade a 2D shape (shader + fragment uniform + sampler use)
@@ -10,8 +22,8 @@
  * The "material" aspect of the source/renderer split. The vertex uniform is
  * always the mvp; this supplies the shader, whether it samples a texture, and
  * the per-draw fragment uniform. Concrete: PhSpriteMaterial2d (textured, tint),
- * PhVectorShapeMaterial2d (solid alpha shape). The renderer keys its pipeline on
- * shaderKey() × the shape's vertex layout.
+ * PhVectorShapeMaterial2d (solid alpha shape). The renderer keys its pipeline
+ * on shaderKey() × the shape's vertex layout.
  */
 class PH_API PhMaterial2d {
 public:
@@ -28,4 +40,16 @@ public:
   // base colour so a renderer tint applies to any content (sprite / text / …).
   virtual PhByteArray fragmentUniform(float opacity, bool hasTexture,
                                       const PhColor &tint) const = 0;
+
+  // The blend this material only makes sense under, if it has one. Most have
+  // none and the renderer's authored mode is used.
+  //
+  // ⚠️ Declared by the material rather than arranged by whoever adds it. The
+  // edge blend used to reach over and set its renderer's mode from onStart --
+  // which never runs in a stopped editor, and would have depended on the
+  // renderer already existing anyway. A ramp composited alpha-over is an opaque
+  // white rectangle across the show, so this cannot be left to go wrong.
+  virtual std::optional<PhBlendMode2d> requiredBlendMode() const {
+    return std::nullopt;
+  }
 };

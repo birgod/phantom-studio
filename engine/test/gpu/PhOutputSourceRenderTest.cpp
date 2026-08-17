@@ -74,9 +74,11 @@ protected:
     _output = output.get();
     outputNode->addComponent(std::move(output));
 
+    // Size left unchosen on purpose: the layer fills its parent, and content
+    // may then size it to itself. Setting it here would be choosing, which is
+    // exactly what stops the fit.
     auto *layer = new PhNode2d("Layer");
     outputNode->addChild(layer);
-    layer->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto source = std::make_shared<PhOutputSourceComponent2d>();
     _source = source.get();
     layer->addComponent(std::move(source));

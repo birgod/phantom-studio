@@ -31,6 +31,12 @@ public:
     return "exe://shader/sprite_blend.frag.spv";
   }
   bool usesTexture() const override { return true; }
+  // Only ever a dimming layer. Composited any other way, a ramp of white is a
+  // white rectangle over the show -- which is exactly what happened while this
+  // was left for the component to arrange.
+  std::optional<PhBlendMode2d> requiredBlendMode() const override {
+    return PhBlendMode2d::Multiply;
+  }
   PhByteArray fragmentUniform(float opacity, bool hasTexture,
                               const PhColor &tint) const override;
 };

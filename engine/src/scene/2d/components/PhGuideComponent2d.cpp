@@ -46,6 +46,12 @@ void PhGuideComponent2d::setColor(const PhColor &color) {
 }
 PhColor PhGuideComponent2d::getColor() const { return _impl->color; }
 
+PhVector2f PhGuideComponent2d::preferredNodeSize() const {
+  auto *node = getNode();
+  auto *parent = node ? node->getParent() : nullptr;
+  return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
+}
+
 void PhGuideComponent2d::collectSnapLines(std::vector<float> &outX,
                                           std::vector<float> &outY) const {
   auto *node = getNode();

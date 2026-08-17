@@ -134,6 +134,14 @@ void PhNode2d::setScale(const PhVector2f &s) {
 const PhVector2f &PhNode2d::size() const { return _impl->size; }
 bool PhNode2d::hasAuthoredSize() const { return _impl->sizeAuthored; }
 
+void PhNode2d::setSizeIfUnauthored(const PhVector2f &sz) {
+  if (_impl->sizeAuthored || (fuzzyEqual(_impl->size.x(), sz.x()) &&
+                              fuzzyEqual(_impl->size.y(), sz.y())))
+    return;
+  _impl->size = sz;
+  notifyPropertyChanged("size");
+}
+
 void PhNode2d::applyPreferredSize() {
   // A component may know what its node should be: a canvas is 1920x1080, an
   // output is whatever its device runs at, a layer fits its parent. It only
@@ -151,7 +159,7 @@ void PhNode2d::applyPreferredSize() {
       continue;
     const PhVector2f preferred = component->preferredNodeSize();
     if (preferred.x() > 0.0f && preferred.y() > 0.0f) {
-      setSize(preferred);
+      setSizeIfUnauthored(preferred);
       return;
     }
   }

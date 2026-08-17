@@ -236,3 +236,64 @@ TEST_F(PhBlend2dRender, AMultiplyLayerOnlyDarkens) {
     ASSERT_LE(image.getPixel(x, y).r, kHalf + 0.02f)
         << "a multiply layer brightened the picture at x=" << x;
 }
+
+// Reported: adding an edge blend covered everything in white. The ramp was
+// composited alpha-over, because the mode was arranged by the component from
+// onStart -- which never runs in a stopped editor, and which would have needed
+// the renderer to exist first anyway.
+//
+// The scene here is never started, exactly as an editor's is not.
+TEST_F(PhBlend2dRender, AFreshEdgeBlendDoesNotPaintOverTheShow) {
+  OverlapFixture fixture;
+
+  PhImage before;
+  ASSERT_TRUE(fixture.readBack(before));
+  const PhColor was = before.getPixel(kCanvasSize / 2, kCanvasSize / 2);
+  ASSERT_NEAR(was.r, kHalf, 0.02f);
+
+  // Added the way a person does: default settings, nothing configured.
+  auto *node = new PhNode2d("Blend");
+  fixture.canvas->getNode()->insertChild(node, 0);
+  node->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  node->addComponent(std::make_shared<PhEdgeBlendComponent2d>());
+  node->addComponent(std::make_shared<PhRendererComponent2d>());
+
+  PhImage after;
+  ASSERT_TRUE(fixture.readBack(after));
+  const PhColor now = after.getPixel(kCanvasSize / 2, kCanvasSize / 2);
+  EXPECT_NEAR(now.r, was.r, 0.02f)
+      << "adding an edge blend changed the picture before it was configured";
+  EXPECT_LT(now.r, 0.9f) << "the show went white";
+}
+
+// And the flat rows really drive it: this is what the property panel writes.
+TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
+  OverlapFixture fixture;
+
+  auto *node = new PhNode2d("Blend");
+  fixture.canvas->getNode()->insertChild(node, 0);
+  node->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  auto edge = std::make_shared<PhEdgeBlendComponent2d>();
+  auto *raw = edge.get();
+  node->addComponent(std::move(edge));
+  node->addComponent(std::make_shared<PhRendererComponent2d>());
+
+  raw->setWidthLeft(1.0f);
+  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 1.0f) << "the row missed the value";
+
+  // A slider cannot leave its track, and neither can a value typed into the
+  // field beside it: past 1 the ramp would run off the end of the node.
+  raw->setWidthLeft(3.0f);
+  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 1.0f);
+  raw->setWidthLeft(-1.0f);
+  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 0.0f);
+  raw->setWidthLeft(1.0f);
+
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  const int y = kCanvasSize / 2;
+  EXPECT_LT(image.getPixel(2, y).r, image.getPixel(kCanvasSize / 2, y).r)
+      << "the ramp the panel asked for is not there";
+}

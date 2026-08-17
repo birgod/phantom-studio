@@ -54,10 +54,19 @@ public:
   void setScale(const PhVector2f &scale);
   const PhVector2f &size() const; // bounding box in canvas pixels
   void setSize(const PhVector2f &size);
-  // Whether anyone has chosen this node's size -- an author, a drag, or a
-  // restored scene. False means it is still the bare default, which is what
-  // lets a newly added component fill it in without ever overruling a choice.
+  // Whether anyone has *chosen* this node's size -- an author, a drag, or a
+  // restored scene. setSize is choosing; setSizeIfUnauthored is not.
   bool hasAuthoredSize() const;
+  // Fill in a size while nobody has chosen one, without that counting as a
+  // choice. A filled-in size stays fillable, so a layer sized to its parent can
+  // still take the size of the content that arrives afterwards, and a new
+  // source can resize it again.
+  //
+  // ⚠️ This distinction is the whole of it. Doing this through setSize made the
+  // first fit look like a decision, which meant a *restored* scene -- whose
+  // size very much was a decision -- was overwritten the moment its media
+  // loaded.
+  void setSizeIfUnauthored(const PhVector2f &size);
   const PhVector2f &pivot() const; // normalized (0-1), default {0.5, 0.5}
   void setPivot(const PhVector2f &pivot);
   float opacity() const; // 0-1
