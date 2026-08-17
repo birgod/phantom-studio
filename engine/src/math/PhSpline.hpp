@@ -67,7 +67,8 @@ private:
   // difference of the neighbouring knots, with reflected phantom endpoints.
   V catmullTangent(int i) const;
   // Per-knot Fritsch-Carlson monotone tangents (one V per knot), computed
-  // independently per component over unit parameter spacing.
+  // independently per component over unit parameter spacing. Closed splines
+  // include the last-to-first segment and use periodic knot tangents.
   std::vector<V> monotoneTangents() const;
   const Knot &knotAt(int i) const;
 
@@ -116,33 +117,46 @@ template <typename V> std::vector<V> PhSpline<V>::monotoneTangents() const {
   if (n < 2)
     return m;
   constexpr int D = V::SizeAtCompileTime;
+  const int segments = _closed ? n : n - 1;
 
   // Each component is treated as a 1D function over unit-spaced parameters and
   // limited independently (Fritsch-Carlson), so no axis can overshoot.
   for (int d = 0; d < D; ++d) {
-    std::vector<float> delta(n - 1);
-    for (int i = 0; i < n - 1; ++i)
-      delta[i] = _knots[i + 1].position[d] - _knots[i].position[d];
+    std::vector<float> delta(segments);
+    for (int i = 0; i < segments; ++i)
+      delta[i] = _knots[(i + 1) % n].position[d] - _knots[i].position[d];
 
     std::vector<float> t(n);
-    t[0] = delta[0];
-    t[n - 1] = delta[n - 2];
-    for (int i = 1; i < n - 1; ++i)
-      t[i] = (delta[i - 1] + delta[i]) * 0.5f;
+    if (_closed) {
+      for (int i = 0; i < n; ++i) {
+        const float previous = delta[(i + n - 1) % n];
+        t[i] =
+            previous * delta[i] <= 0.0f ? 0.0f : (previous + delta[i]) * 0.5f;
+      }
+    } else {
+      t[0] = delta[0];
+      t[n - 1] = delta[n - 2];
+      for (int i = 1; i < n - 1; ++i) {
+        t[i] = delta[i - 1] * delta[i] <= 0.0f
+                   ? 0.0f
+                   : (delta[i - 1] + delta[i]) * 0.5f;
+      }
+    }
 
-    for (int i = 0; i < n - 1; ++i) {
+    for (int i = 0; i < segments; ++i) {
+      const int next = (i + 1) % n;
       if (delta[i] == 0.0f) {
         t[i] = 0.0f;
-        t[i + 1] = 0.0f;
+        t[next] = 0.0f;
         continue;
       }
       const float a = t[i] / delta[i];
-      const float b = t[i + 1] / delta[i];
+      const float b = t[next] / delta[i];
       const float s = a * a + b * b;
       if (s > 9.0f) {
         const float tau = 3.0f / std::sqrt(s);
         t[i] = tau * a * delta[i];
-        t[i + 1] = tau * b * delta[i];
+        t[next] = tau * b * delta[i];
       }
     }
     for (int i = 0; i < n; ++i)
@@ -185,8 +199,8 @@ template <typename V> V PhSpline<V>::evaluateSegment(int seg, float t) const {
     V m0, m1;
     if (_interp == PhSplineInterpolation::Monotone) {
       const std::vector<V> m = monotoneTangents();
-      m0 = m[std::min<int>(seg, n - 1)];
-      m1 = m[std::min<int>(seg + 1, n - 1)];
+      m0 = m[seg % n];
+      m1 = m[(seg + 1) % n];
     } else {
       m0 = catmullTangent(seg);
       m1 = catmullTangent(seg + 1);
@@ -226,8 +240,8 @@ template <typename V> V PhSpline<V>::tangentSegment(int seg, float t) const {
     V m0, m1;
     if (_interp == PhSplineInterpolation::Monotone) {
       const std::vector<V> m = monotoneTangents();
-      m0 = m[std::min<int>(seg, n - 1)];
-      m1 = m[std::min<int>(seg + 1, n - 1)];
+      m0 = m[seg % n];
+      m1 = m[(seg + 1) % n];
     } else {
       m0 = catmullTangent(seg);
       m1 = catmullTangent(seg + 1);

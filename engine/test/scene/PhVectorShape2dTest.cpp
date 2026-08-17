@@ -58,6 +58,20 @@ TEST(PhVectorShape2dTest, LinearContourIsVertices) {
   EXPECT_EQ(m.contour().size(), 4u);
 }
 
+TEST(PhVectorShape2dTest, ClosedMonotoneContourDoesNotBulgeAtSeam) {
+  PhVectorShape2d m;
+  m.setInterpolation(PhSplineInterpolation::Monotone);
+  m.setTessellation(8);
+
+  const std::vector<PhVector2f> contour = m.contour();
+  ASSERT_EQ(contour.size(), 32u);
+  for (size_t i = 24; i < contour.size(); ++i) {
+    EXPECT_NEAR(contour[i].x(), 0.2f, 1e-4f);
+    EXPECT_GE(contour[i].y(), 0.2f - 1e-4f);
+    EXPECT_LE(contour[i].y(), 0.8f + 1e-4f);
+  }
+}
+
 // Editing points preserves the closed outline.
 TEST(PhVectorShape2dTest, PointEditing) {
   PhVectorShape2d m;

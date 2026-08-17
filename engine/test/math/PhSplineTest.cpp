@@ -96,6 +96,32 @@ TEST(PhSplineTest, MonotonePassesThroughKnots) {
   }
 }
 
+TEST(PhSplineTest, ClosedMonotoneJoinsPeriodicallyWithoutOvershoot) {
+  PhSpline2f s;
+  s.setInterpolation(PhSplineInterpolation::Monotone);
+  s.setClosed(true);
+  s.addPoint(PhVector2f(0.0f, 0.0f));
+  s.addPoint(PhVector2f(1.0f, 2.0f));
+  s.addPoint(PhVector2f(3.0f, 1.0f));
+
+  const int closingSegment = s.segmentCount() - 1;
+  expectVecNear(s.tangentSegment(closingSegment, 1.0f),
+                s.tangentSegment(0, 0.0f));
+
+  for (int segment = 0; segment < s.segmentCount(); ++segment) {
+    const PhVector2f &a = s.knots()[segment].position;
+    const PhVector2f &b = s.knots()[(segment + 1) % s.knotCount()].position;
+    for (int i = 0; i <= 100; ++i) {
+      const PhVector2f p =
+          s.evaluateSegment(segment, static_cast<float>(i) / 100.0f);
+      EXPECT_GE(p.x(), std::min(a.x(), b.x()) - 1e-4f);
+      EXPECT_LE(p.x(), std::max(a.x(), b.x()) + 1e-4f);
+      EXPECT_GE(p.y(), std::min(a.y(), b.y()) - 1e-4f);
+      EXPECT_LE(p.y(), std::max(a.y(), b.y()) + 1e-4f);
+    }
+  }
+}
+
 TEST(PhSplineTest, EmptyAndSingle) {
   PhSpline2f empty;
   EXPECT_EQ(empty.segmentCount(), 0);
