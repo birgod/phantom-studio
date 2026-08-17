@@ -133,19 +133,31 @@ TEST(PhVectorShape2dTest, CurvedFadeBuildsAContinuousDistanceField) {
   EXPECT_TRUE(solid);
 }
 
-TEST(PhVectorShape2dTest, CurvedFadeComponentUsesDistanceFieldQuad) {
+TEST(PhVectorShape2dTest, EveryFadeComponentUsesDistanceFieldQuad) {
   PhVectorShapeComponent2d component;
-  component.setInterpolation(PhSplineInterpolation::Bezier);
-  component.setFadeWidth(0.2f);
+  PhVectorShape2d selfIntersecting;
+  selfIntersecting.setPoints(
+      {PhVector2f(0.2f, 0.4f), PhVector2f(0.3f, 0.8f),
+       PhVector2f(0.75f, 0.7f), PhVector2f(0.8f, 0.2f),
+       PhVector2f(0.6f, 1.3f)});
+  selfIntersecting.setFadeWidth(0.2f);
+  component.setVectorShape(std::move(selfIntersecting));
   component.onUpdateContent();
 
   ASSERT_NE(component.shape(), nullptr);
   EXPECT_EQ(component.shape()->layout, PhVertexLayout2d::PosUV);
+  EXPECT_EQ(component.shape()->vertices.size(), 16);
+  EXPECT_EQ(component.shape()->indices.size(), 6);
   auto *material =
       dynamic_cast<PhVectorShapeMaterial2d *>(component.material());
   ASSERT_NE(material, nullptr);
   EXPECT_TRUE(material->usesTexture());
   EXPECT_NE(material->textureResource(), nullptr);
+
+  component.setInterpolation(PhSplineInterpolation::Bezier);
+  component.onUpdateContent();
+  EXPECT_EQ(component.shape()->layout, PhVertexLayout2d::PosUV);
+  EXPECT_TRUE(material->usesTexture());
 }
 
 TEST(PhVectorShape2dTest, ConcaveFadeTrimsParallelStripsForEitherWinding) {

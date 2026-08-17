@@ -25,8 +25,7 @@ struct PhVectorShapeComponent2d::Impl {
   }
 
   void rebuild() {
-    if (mask.interpolation() != PhSplineInterpolation::Linear &&
-        mask.fadeWidth() > 0.0f) {
+    if (mask.fadeWidth() > 0.0f) {
       const PhVectorShapeDistanceField field = mask.buildDistanceField(1024);
       if (!field.empty()) {
         shape.layout = PhVertexLayout2d::PosUV;

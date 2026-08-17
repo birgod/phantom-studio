@@ -12,9 +12,9 @@ class PhShape2d;
 class PhMaterial2d;
 
 // A drawn polygon shape (MadMapper-style surface / mask). Contributes both the
-// shape and material to the node's PhRendererComponent2d. Linear fades use a
-// PosAlpha skirt; curved fades use a generated distance-field quad so their
-// offset geometry cannot fold. Editing flows through the viewport handles.
+// shape and material to the node's PhRendererComponent2d. Hard edges use the
+// polygon mesh; fades use a generated distance-field quad so offset geometry
+// cannot fold. Editing flows through the viewport handles.
 class PH_API PhVectorShapeComponent2d : public PhComponent2d,
                                         public PhShapeProvider2d,
                                         public PhMaterialProvider2d {

@@ -5,8 +5,8 @@
 
 class PhTextureResource;
 
-// Solid, edge-feathered shape material (mask / MadMapper surface). Linear
-// outlines use PosAlpha geometry; curved outlines sample generated coverage.
+// Solid, edge-feathered shape material (mask / MadMapper surface). Hard-edged
+// outlines use PosAlpha geometry; faded outlines sample generated coverage.
 class PH_API PhVectorShapeMaterial2d : public PhMaterial2d {
 public:
   PhColor fillColor{0.0f, 0.0f, 0.0f, 1.0f};

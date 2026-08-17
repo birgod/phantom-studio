@@ -299,7 +299,7 @@ TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
       << "the ramp the panel asked for is not there";
 }
 
-TEST_F(PhBlend2dRender, CurvedVectorShapeFadeRendersFromDistanceField) {
+TEST_F(PhBlend2dRender, LinearVectorShapeFadeRendersFromDistanceField) {
   PhScene2d scene;
   auto *canvasNode = new PhNode2d("Canvas");
   scene.getRootNode()->addChild(canvasNode);
@@ -318,7 +318,7 @@ TEST_F(PhBlend2dRender, CurvedVectorShapeFadeRendersFromDistanceField) {
   auto *shapeRaw = shape.get();
   shapeRaw->setFillColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   PhVectorShape2d vectorShape;
-  vectorShape.setInterpolation(PhSplineInterpolation::Bezier);
+  vectorShape.setInterpolation(PhSplineInterpolation::Linear);
   vectorShape.setPoints({PhVector2f(0.45f, 0.2f), PhVector2f(0.55f, 0.2f),
                          PhVector2f(0.85f, 0.8f), PhVector2f(0.15f, 0.8f)});
   vectorShape.setFadeWidth(0.1f);

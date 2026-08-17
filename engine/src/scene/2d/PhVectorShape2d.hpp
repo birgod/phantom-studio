@@ -76,8 +76,8 @@ public:
   // feather skirt when fadeWidth > 0. Empty for < 3 points.
   PhVectorShapeMesh buildMesh() const;
 
-  // Raster distance field used by curved fades, whose normal offsets can fold
-  // when the fade is wider than the local curvature radius.
+  // Raster distance field used by fades, whose offset geometry can overlap at
+  // concave corners, self-intersections, or tight curvature.
   PhVectorShapeDistanceField buildDistanceField(int maxResolution = 512) const;
 
   // Reset to a default centred quad inset within the unit square.
