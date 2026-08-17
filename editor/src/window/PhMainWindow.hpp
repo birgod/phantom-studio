@@ -24,7 +24,6 @@ class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
 class PhOutlinerModel;
-class PhOutputRoutingModel;
 class PhPropertyModel;
 class PhTextEditorModel;
 class PhLspClient;
@@ -212,7 +211,6 @@ private:
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
-  PhOutputRoutingModel *_routingModel = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorSession _session;

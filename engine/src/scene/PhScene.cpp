@@ -193,7 +193,6 @@ PH_REGISTRATION {
       .value("Scene3D", PhScene::SceneType::Scene3D)
       .value("Scene2D", PhScene::SceneType::Scene2D)
       .value("SceneGraph", PhScene::SceneType::SceneGraph)
-      .value("Output", PhScene::SceneType::Output)
       .value("Custom", PhScene::SceneType::Custom)
       .end_enum()
       .begin_enum<PhScene::SceneState>("SceneState")

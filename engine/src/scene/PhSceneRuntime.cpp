@@ -4,6 +4,8 @@
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
@@ -865,6 +867,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           // (zero-copy). Outputs composite on the GPU, so even one that ends up
           // sending pixels elsewhere reads back its own composited result
           // rather than this.
+          // An output composites canvases from this scene, and nothing else
+          // may be asking for them -- a projector does not need a viewport
+          // open. Free when one is: the epoch guard makes the repeat a no-op.
+          if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+            if (auto *device = gs->getDevice())
+              if (auto cb = device->acquireCommandBuffer()) {
+                scene2d->renderSourceCanvases(*cb);
+                cb->submit(/*waitForIdle=*/false);
+              }
           for (auto *node : scene2d->getCanvases()) {
             if (node->getId() != request.canvasId)
               continue;

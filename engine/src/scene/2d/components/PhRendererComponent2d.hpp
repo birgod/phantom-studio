@@ -33,9 +33,10 @@ public:
   // are stateless shader selectors shared between nodes (3D differs: there the
   // material is an asset, so PhMaterial3dResource owns its blend mode).
   //   Normal   alpha over
-  //   Additive light adds up — overlapping projections sum to one, which is
-  //            what edge blending is defined against
-  enum class BlendMode { Normal, Additive };
+  //   Additive light adds up, the way two projectors overlapping on a wall do
+  //   Multiply darkens what is under it -- how an edge-blend ramp is applied to
+  //            a finished output image
+  enum class BlendMode { Normal, Additive, Multiply };
 
   PhRendererComponent2d();
   ~PhRendererComponent2d() override;

@@ -162,74 +162,77 @@ TEST_F(PhBlend2dRender, BlendModeIsPerNode) {
   EXPECT_NEAR(normalOnly.r, kHalf, 0.02f);
 }
 
-// The point of the whole feature: where two projections overlap, the pair has
-// to come to exactly the brightness either one has on its own. Without the
-// ramp the overlap is twice as bright (a bright band); with a ramp that is not
-// the symmetric S-gain it is merely close, and "close" is a visible seam.
+// The claim the whole feature rests on: two complementary ramps sum to exactly
+// one, so where two projectors overlap the wall is as bright as it is anywhere
+// else. Each output is dimmed by its own ramp and the light adds up in the
+// room, so this reads the two surfaces and adds them -- no compositing
+// involved, which is the point of moving the ramp to a layer.
 //
-// Read with grey rather than white, because a doubled white would clip to the
-// same 1.0 the correct answer gives -- the error would hide in the clamp.
-TEST_F(PhBlend2dRender, OverlappingRampsSumToOne) {
+// Read with grey rather than white so a doubled value could not hide in the
+// clamp at 1.0.
+TEST_F(PhBlend2dRender, ComplementaryRampsSumToOne) {
+  auto rampedSurface = [](bool rightEdge, PhImage &out) {
+    OverlapFixture fixture;
+    // Child 0: siblings draw front-to-back by index, so a layer that dims what
+    // is under it has to be the first child, not the last one added.
+    auto *node = new PhNode2d("Blend");
+    fixture.canvas->getNode()->insertChild(node, 0);
+    node->setSize(
+        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+    PhEdgeBlend blend;
+    (rightEdge ? blend.widthR : blend.widthL) = 1.0f;
+    auto edge = std::make_shared<PhEdgeBlendComponent2d>();
+    edge->setBlend(blend);
+    node->addComponent(std::move(edge));
+    auto renderer = std::make_shared<PhRendererComponent2d>();
+    renderer->setBlendMode(PhRendererComponent2d::BlendMode::Multiply);
+    node->addComponent(std::move(renderer));
+    return fixture.readBack(out);
+  };
+
+  PhImage a;
+  PhImage b;
+  ASSERT_TRUE(rampedSurface(true, a));
+  ASSERT_TRUE(rampedSurface(false, b));
+
+  // Only where both plain layers cover, so the thing being dimmed is the same
+  // on both sides and the sum is the ramps alone.
+  const int y = kCanvasSize / 2;
+  for (int x : {kCanvasSize * 3 / 8, kCanvasSize / 2, kCanvasSize * 5 / 8}) {
+    const float sum = a.getPixel(x, y).r + b.getPixel(x, y).r;
+    EXPECT_NEAR(sum, kHalf, 0.03f)
+        << "the two ramps do not sum to one at x=" << x;
+  }
+}
+
+// A multiply layer may only ever darken. If it brightened anywhere, an overlap
+// would show as a bright band -- the exact artefact edge blending removes.
+TEST_F(PhBlend2dRender, AMultiplyLayerOnlyDarkens) {
   OverlapFixture fixture;
 
-  // Each rect is 3/4 of the canvas wide and they meet over the middle half, so
-  // the shared band is 2/3 of each rect: that is the ramp's width in its UVs.
-  constexpr float kBandUv = 2.0f / 3.0f;
-
-  PhEdgeBlend leftBlend;
-  leftBlend.widthR = kBandUv;
-  auto leftEdge = std::make_shared<PhEdgeBlendComponent2d>();
-  leftEdge->setBlend(leftBlend);
-  fixture.leftNode->addComponent(std::move(leftEdge));
-
-  PhEdgeBlend rightBlend;
-  rightBlend.widthL = kBandUv;
-  auto rightEdge = std::make_shared<PhEdgeBlendComponent2d>();
-  rightEdge->setBlend(rightBlend);
-  fixture.rightNode->addComponent(std::move(rightEdge));
-
-  fixture.left->setBlendMode(PhRendererComponent2d::BlendMode::Additive);
-  fixture.right->setBlendMode(PhRendererComponent2d::BlendMode::Additive);
+  // Child 0: siblings draw front-to-back by index, so a layer that dims what is
+  // under it has to be the first child, not the last one added.
+  auto *node = new PhNode2d("Blend");
+  fixture.canvas->getNode()->insertChild(node, 0);
+  node->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  PhEdgeBlend blend;
+  blend.widthL = 1.0f;
+  auto edge = std::make_shared<PhEdgeBlendComponent2d>();
+  edge->setBlend(blend);
+  node->addComponent(std::move(edge));
+  auto renderer = std::make_shared<PhRendererComponent2d>();
+  renderer->setBlendMode(PhRendererComponent2d::BlendMode::Multiply);
+  node->addComponent(std::move(renderer));
 
   PhImage image;
   ASSERT_TRUE(fixture.readBack(image));
 
   const int y = kCanvasSize / 2;
-  // Left of the band, the middle of it, and right of it: one uniform surface.
-  for (int x : {kCanvasSize / 8, kCanvasSize / 2, kCanvasSize * 7 / 8}) {
-    const PhColor pixel = image.getPixel(x, y);
-    EXPECT_NEAR(pixel.r, kHalf, 0.02f)
-        << "brightness is not uniform across the blend at x=" << x;
-  }
-
-  // A quarter and three quarters into the band, where the two ramps are at
-  // their most unequal. A curve that merely looks like a fade fails here.
-  for (int x : {kCanvasSize * 3 / 8, kCanvasSize * 5 / 8}) {
-    const PhColor pixel = image.getPixel(x, y);
-    EXPECT_NEAR(pixel.r, kHalf, 0.02f)
-        << "the two ramps do not sum to one at x=" << x;
-  }
-}
-
-// The ramp is not free-standing: it needs the additive mode to be what sums.
-// Left on Normal the overlap is covered rather than added, so the ramped edge
-// shows up as the dark band it was meant to remove.
-TEST_F(PhBlend2dRender, ARampWithoutAdditiveDarkensTheOverlap) {
-  OverlapFixture fixture;
-
-  PhEdgeBlend leftBlend;
-  leftBlend.widthR = 2.0f / 3.0f;
-  auto leftEdge = std::make_shared<PhEdgeBlendComponent2d>();
-  leftEdge->setBlend(leftBlend);
-  fixture.leftNode->addComponent(std::move(leftEdge));
-
-  PhImage image;
-  ASSERT_TRUE(fixture.readBack(image));
-
-  // Child 0 draws last, so the ramped left rect covers the plain right one.
-  const PhColor overlap = image.getPixel(kCanvasSize / 2, kCanvasSize / 2);
-  EXPECT_LT(overlap.r, kHalf * 0.75f)
-      << "a ramp composited with alpha-over has to darken -- if this passes, "
-         "the additive requirement is not actually load-bearing and the test "
-         "above proves less than it claims";
+  const PhColor left = image.getPixel(2, y);
+  const PhColor middle = image.getPixel(kCanvasSize / 2, y);
+  EXPECT_LT(left.r, middle.r) << "the ramp is not running the right way";
+  for (int x = 0; x < kCanvasSize; ++x)
+    ASSERT_LE(image.getPixel(x, y).r, kHalf + 0.02f)
+        << "a multiply layer brightened the picture at x=" << x;
 }

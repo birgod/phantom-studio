@@ -22,7 +22,8 @@
 
 namespace {
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
-  if (!scene || !PhScene::isScene2dType(scene->getSceneType()) || id.empty())
+  if (!scene || scene->getSceneType() != PhScene::SceneType::Scene2D ||
+      id.empty())
     return nullptr;
   return dynamic_cast<PhNode2d *>(scene->findObjectById(id));
 }
@@ -39,7 +40,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
   if (_hasScene2d && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
-      if (!PhScene::isScene2dType(scene.getSceneType()))
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       scene2d.getRootNode()->removeComponent(controller.get());
@@ -61,7 +62,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
       _canvasController = std::make_shared<PhCanvasControllerComponent2d>();
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
-      if (!PhScene::isScene2dType(scene.getSceneType()))
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       scene2d.getRootNode()->addComponent(controller);
@@ -91,7 +92,7 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
   if (_hasScene2d) {
     const std::string selectedId = _selectedObjectId;
     runSceneTask([selectedId](PhScene &scene) {
-      if (!PhScene::isScene2dType(scene.getSceneType()))
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       auto *hoverNode = scene2d.getHoverNode();
@@ -109,7 +110,7 @@ void PhScene2dView::detachOverlays(const std::string &nodeId) {
   auto gizmo = _gizmoComponent;
   auto editor = _editComponent;
   runSceneTask([gizmo, editor, nodeId](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     auto *node = findNode2dById(&scene2d, nodeId);
@@ -155,7 +156,7 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
     QPointer<PhScene2dView> view(this);
     const std::string sceneId = baseSceneId();
     runSceneTask([view, sceneId, nodeId](PhScene &scene) {
-      if (!PhScene::isScene2dType(scene.getSceneType()))
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       const std::string editType = editComponentTypeFor(scene2d, nodeId);
@@ -195,7 +196,7 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
   QPointer<PhScene2dView> view(this);
   const std::string sceneId = baseSceneId();
   runSceneTask([view, sceneId, gizmo, nodeId](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     if (auto *node = findNode2dById(&scene2d, nodeId))
@@ -244,7 +245,7 @@ void PhScene2dView::nudgeEditSelection(int dirX, int dirY, bool fine) {
   const float wx = static_cast<float>(dirX) * step;
   const float wy = static_cast<float>(dirY) * step;
   runSceneTask([editor, wx, wy](PhScene &scene) {
-    if (PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
       editor->nudgeSelection(wx, wy);
   });
   update();
@@ -255,7 +256,7 @@ void PhScene2dView::deleteEditSelection() {
   if (_toolMode != Edit || !editor)
     return;
   runSceneTask([editor](PhScene &scene) {
-    if (PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
       editor->removeSelection();
   });
   update();
@@ -290,7 +291,7 @@ void PhScene2dView::resetView() {
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, sceneId](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     scene2d.fitView();
@@ -337,7 +338,7 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, sceneId, w, h, fitView](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     scene2d.dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
@@ -373,7 +374,7 @@ void PhScene2dView::onHoverLeft() {
   postSceneTask([controller](PhScene &scene) {
     if (controller)
       controller->setInputActive(false);
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     static_cast<PhScene2d &>(scene).setHoverNode(nullptr);
   });
@@ -394,7 +395,7 @@ void PhScene2dView::onHoverMoved(float x, float y) {
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, gizmo, editor, selectedId, sceneId, x,
                  y](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     PhNode2d *hit = nullptr;
@@ -437,7 +438,7 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
     QPointer<PhSelectionModel> selection(_selection);
     postSceneTask([view, selection, sceneId, x = event.x,
                    y = event.y](PhScene &scene) {
-      if (!PhScene::isScene2dType(scene.getSceneType()))
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       PhNode2d *hit =
@@ -495,7 +496,7 @@ void PhScene2dView::refreshViewState(bool notify) {
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, sceneId, notify](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     const float zoom = scene2d.getViewZoom();
@@ -563,7 +564,7 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   // (else the first canvas), positioned in that canvas's local frame.
   runSceneTask([view, selection, cs, nodeBox, sceneId, name,
                 world](PhScene &scene) {
-    if (!PhScene::isScene2dType(scene.getSceneType()))
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     auto *root = scene2d.getRootNode();

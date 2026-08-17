@@ -75,6 +75,13 @@ public:
   void beginRenderEpoch();
   uint64_t renderEpoch() const;
 
+  // Draw the canvases an output shows, before the output itself. A viewport
+  // renders every canvas anyway, but an output does not need one open:
+  // headless, the only render request is the output's, and without this it
+  // would composite sources that were never drawn. The epoch guard makes the
+  // repeat free when a viewport did get there first.
+  void renderSourceCanvases(PhGpuCommandBuffer &cb);
+
   // Viewport ortho: maps scene world coords → NDC accounting for zoom/pan.
   PhMatrix4f computeOrtho() const;
 

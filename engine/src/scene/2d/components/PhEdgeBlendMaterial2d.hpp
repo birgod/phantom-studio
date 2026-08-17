@@ -3,10 +3,18 @@
 #include "PhEdgeBlend.hpp"
 #include "PhMaterial2d.hpp"
 
-// The sprite material with a soft-edge ramp on its four sides. Used where two
-// projections overlap: the ramp is shaped so the pair sums to uniform
-// brightness, which only works if the overlapping layers are drawn additively
-// (PhRendererComponent2d::BlendMode::Additive).
+// Draws nothing but the ramp: white shaped by the four edge curves, so that a
+// renderer set to Multiply dims whatever is underneath by exactly that amount.
+//
+// What is being blended is the picture already on the surface, not anything
+// this layer carries -- which is why one of these can cover an output built
+// from any number of sources.
+//
+// ⚠️ It still declares a texture. The shader ignores it (flags.x is 0, so the
+// sampled value is 1), but the sampler count is part of the *pipeline*, not
+// just the HLSL: saying "no texture" here while the shader still declares one
+// leaves a descriptor unbound, which no compiler catches and the validation
+// layer reports from inside the draw.
 //
 // The ramp runs across the shape's own UVs, so a warped surface blends along
 // the surface rather than along the screen -- which is the direction a

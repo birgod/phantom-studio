@@ -13,17 +13,8 @@ class PhGpuCommandBuffer;
 
 class PH_API PhScene : public PhObject {
 public:
-  enum class SceneType { Scene3D, Scene2D, SceneGraph, Output, Custom };
+  enum class SceneType { Scene3D, Scene2D, SceneGraph, Custom };
   enum class SceneState { Stopped, Running, Paused };
-
-  // Whether scenes of this type are PhScene2d: the ordinary sort and the output
-  // layout, which is a 2D scene with a different job. Everything that works on
-  // 2D nodes -- the viewport, the outliner, the archive -- asks this rather
-  // than comparing to Scene2D, which stopped being the same question the moment
-  // there was a second one.
-  static constexpr bool isScene2dType(SceneType type) {
-    return type == SceneType::Scene2D || type == SceneType::Output;
-  }
 
 private:
   struct Impl;

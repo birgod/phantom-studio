@@ -5190,26 +5190,10 @@ QStringList PhPropertyModel::componentTypes2d() const {
   if (!baseType)
     return {};
 
-  // Output scenes are 2D scenes, so the output components are Component2d and
-  // would otherwise be offered on any node anywhere -- where adding one does
-  // nothing. A component naming a scene kind is offered only in that kind; the
-  // rest go wherever their base fits.
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  const auto sceneType =
-      scenes ? scenes->getSceneTypeForId(_sceneId) : std::nullopt;
-  const bool outputScene =
-      sceneType && *sceneType == PhScene::SceneType::Output;
-
   QStringList result;
-  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType)) {
-    if (t->getConstructorCount() == 0 || t->metaBool(PhMeta::EditorOnly))
-      continue;
-    const std::string kind =
-        PhTypeChain::metadataString(t, PhMeta::SceneKind, "");
-    if (!kind.empty() && (kind == "Output") != outputScene)
-      continue;
-    result << QString::fromStdString(t->getName());
-  }
+  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType))
+    if (t->getConstructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
+      result << QString::fromStdString(t->getName());
   return result;
 }
 

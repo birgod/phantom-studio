@@ -46,6 +46,9 @@ PhGpuTexture *PhCanvasComponent2d::getGpuTexture() const {
 PhGpuSampler *PhCanvasComponent2d::getGpuSampler() const {
   return _impl->sampler.get();
 }
+std::shared_ptr<PhGpuTexture> PhCanvasComponent2d::getSharedGpuTexture() const {
+  return _impl->texture;
+}
 
 std::shared_ptr<PhGpuTexture>
 PhCanvasComponent2d::renderToTexture(int &outWidth, int &outHeight) {

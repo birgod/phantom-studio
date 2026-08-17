@@ -119,7 +119,7 @@ uint32_t resolveDisplay(const PhOutputBinding &binding) {
   return 0;
 }
 
-// What one output scene currently declares. Read from the runtime's published
+// What one scene currently declares. Read from the runtime's published
 // object directory rather than the scene tree: only the owning runtime thread
 // may touch the objects, and the directory is exactly the readonly view of them
 // that crosses that boundary.
@@ -138,8 +138,13 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
   };
 
   for (const auto &entry : directory->objects) {
-    if (entry.typeName != "ScreenComponent2d" || !entry.active ||
+    if (entry.typeName != "OutputComponent2d" || !entry.active ||
         entry.parentId.empty())
+      continue;
+    // A node that has been switched off still draws -- you can lay it out --
+    // but nothing is sent.
+    if (auto it = entry.propertyValues.find("outputEnabled");
+        it != entry.propertyValues.end() && !it->second.toBool())
       continue;
 
     LayoutOutput screen;
@@ -157,17 +162,18 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
   return out;
 }
 
-// Every screen of every open output scene. There is no setting naming an active
-// one: a project can hold several profiles (main venue, rehearsal room) and the
-// one you open is the one that goes out. Only PhOutputScene counts, so opening
-// a content scene never puts anything on a projector.
+// Every output node of every open 2D scene. There is no setting naming an
+// active one: the scene you open is the one that goes out, which also puts the
+// choice on the right side of the settings split -- which rig this machine is
+// driving is a fact about this machine, and the session already records which
+// scenes are open.
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!scenes)
     return out;
   for (const auto &info : scenes->getSceneInfos()) {
-    if (info.type != PhScene::SceneType::Output)
+    if (info.type != PhScene::SceneType::Scene2D)
       continue;
     auto runtime = scenes->getRuntimeForSceneId(info.id);
     if (!runtime)

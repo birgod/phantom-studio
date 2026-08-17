@@ -9,40 +9,7 @@ std::mutex g_mutex;
 std::vector<PhObjectPreset> g_registered;
 
 const char *componentBaseFor(PhSceneKind kind) {
-  return (kind == PhSceneKind::Scene2d || kind == PhSceneKind::Output)
-             ? "Component2d"
-             : "Component3d";
-}
-
-// The scene kinds, spelled the way the scene types themselves declare them
-// (PhScene2d says "2D", PhOutputScene says "Output"), so a component naming one
-// and a scene naming one are talking about the same thing.
-const char *sceneKindName(PhSceneKind kind) {
-  switch (kind) {
-  case PhSceneKind::Scene3d:
-    return "3D";
-  case PhSceneKind::Scene2d:
-    return "2D";
-  case PhSceneKind::Graph:
-    return "Graph";
-  case PhSceneKind::Output:
-    return "Output";
-  }
-  return "";
-}
-
-// A component may declare which kind of scene it belongs in. Output scenes are
-// 2D scenes, so an output component is a Component2d and would otherwise be
-// offered in every content scene -- where adding one does nothing, which is the
-// worst kind of nothing a menu can do.
-//
-// Declaring one means "only here". Saying nothing means "wherever the base
-// fits", which is what almost every component wants: a renderer, a warp and a
-// mask are as much at home on a screen as on a canvas.
-bool belongsInScene(PhTypeInfo *type, PhSceneKind kind) {
-  const std::string declared =
-      PhTypeChain::metadataString(type, PhMeta::SceneKind, "");
-  return declared.empty() || declared == sceneKindName(kind);
+  return kind == PhSceneKind::Scene2d ? "Component2d" : "Component3d";
 }
 
 // Components tagged type_meta("nodePreset") become "create a node carrying
@@ -54,7 +21,7 @@ void appendComponentPresets(PhSceneKind kind,
     return;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
     if (!type || type->getConstructorCount() == 0 ||
-        !type->hasMetadata("nodePreset") || !belongsInScene(type, kind))
+        !type->hasMetadata("nodePreset"))
       continue;
     PhObjectPreset preset;
     preset.id = type->getName();

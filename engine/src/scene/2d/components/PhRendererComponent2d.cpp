@@ -67,7 +67,9 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
   const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
                           : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
                                                                  : "/pos";
-  const char *blendTag = blend == BlendMode::Additive ? "/add" : "/over";
+  const char *blendTag = blend == BlendMode::Additive   ? "/add"
+                         : blend == BlendMode::Multiply ? "/mul"
+                                                        : "/over";
   std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag;
   if (auto it = pipelines.find(key); it != pipelines.end())
     return it->second.pipeline.get();
@@ -131,6 +133,14 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
     // up the way projected light does; alpha below 1 still fades the addition.
     desc.dstColorBlendFactor = PhGpuBlendFactor::One;
     desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  } else if (blend == BlendMode::Multiply) {
+    // dst * src, with nothing of src added. What is underneath is what gets
+    // shaped -- an edge-blend ramp dims the finished image rather than drawing
+    // anything of its own. Alpha is left alone: the surface keeps its coverage.
+    desc.srcColorBlendFactor = PhGpuBlendFactor::Zero;
+    desc.dstColorBlendFactor = PhGpuBlendFactor::SrcColor;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::Zero;
     desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
   } else {
     desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
@@ -375,6 +385,7 @@ PH_REGISTRATION {
       .begin_enum<PhRendererComponent2d::BlendMode>("Renderer2dBlendMode")
       .value("Normal", PhRendererComponent2d::BlendMode::Normal)
       .value("Additive", PhRendererComponent2d::BlendMode::Additive)
+      .value("Multiply", PhRendererComponent2d::BlendMode::Multiply)
       .end_enum()
       .property(
           "blendMode",

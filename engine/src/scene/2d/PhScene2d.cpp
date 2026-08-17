@@ -4,6 +4,7 @@
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhNode2d.hpp"
+#include "PhOutputComponent2d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -217,9 +218,19 @@ PhScene2d::describeComponentType(const std::string &typeName) const {
 
 std::vector<PhNode2d *> PhScene2d::getCanvases() const {
   std::vector<PhNode2d *> out;
-  for (auto *child : _impl->root->getChildren())
-    if (child && child->getComponent<PhCanvasComponent2d>())
+  std::vector<PhNode2d *> outputs;
+  for (auto *child : _impl->root->getChildren()) {
+    if (!child || !child->getComponent<PhCanvasComponent2d>())
+      continue;
+    // Outputs last. An output shows other canvases, so it has to be drawn
+    // after them or it shows the previous step's picture -- a frame of lag
+    // that only appears once something is moving.
+    if (child->getComponent<PhOutputComponent2d>())
+      outputs.push_back(child);
+    else
       out.push_back(child);
+  }
+  out.insert(out.end(), outputs.begin(), outputs.end());
   return out;
 }
 
@@ -332,6 +343,15 @@ static void updateNodeContent(PhNode2d *node) {
 }
 
 void PhScene2d::updateContent() { updateNodeContent(_impl->root.get()); }
+
+void PhScene2d::renderSourceCanvases(PhGpuCommandBuffer &cb) {
+  for (auto *node : getCanvases()) {
+    if (!node || node->getComponent<PhOutputComponent2d>())
+      continue;
+    if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+      canvas->render(cb);
+  }
+}
 
 void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhScene2d::renderEpoch() const { return _impl->renderEpoch; }

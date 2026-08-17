@@ -237,11 +237,11 @@ signals:
                         bool after);
 
 private:
-  // Put a screen on a display. Which one is a fact about this machine, so it
-  // is recorded in PhOutputBindings against the screen node's id rather than
+  // Put an output on a display. Which one is a fact about this machine, so it
+  // is recorded in PhOutputBindings against the output node's id rather than
   // in the scene -- committing it would send the show to the wrong screen on
   // everyone else's computer.
-  void sendScreenToDisplay(const std::string &screenNodeId, uint32_t displayId,
+  void sendOutputToDisplay(const std::string &outputNodeId, uint32_t displayId,
                            const std::string &displayName, bool fullscreen);
 
   struct Item {

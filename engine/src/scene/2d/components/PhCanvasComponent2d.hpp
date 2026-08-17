@@ -40,6 +40,9 @@ public:
   // Master frame texture/sampler (valid after a successful render()).
   PhGpuTexture *getGpuTexture() const;
   PhGpuSampler *getGpuSampler() const;
+  // The same texture, shared. An output showing this canvas holds one of these
+  // so the frame stays alive for as long as it is being shown.
+  std::shared_ptr<PhGpuTexture> getSharedGpuTexture() const;
 
   // Render the canvas and return its master texture directly (zero-copy output
   // path: no readback). The texture is shared so it stays alive while a

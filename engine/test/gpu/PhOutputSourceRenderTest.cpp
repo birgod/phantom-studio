@@ -7,36 +7,34 @@
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
 #include <PhNode2d.hpp>
-#include <PhOutputScene.hpp>
+#include <PhOutputComponent2d.hpp>
 #include <PhOutputSourceComponent2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhScreenComponent2d.hpp>
 #include <PhTextureResource.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
-// Routing points one way: the output scene names a canvas in a content scene,
-// and the content scene holds nothing pointing back. These check that the
-// reference actually carries pixels across -- a screen showing what another
-// scene drew, with nothing copied on the way.
+// The canvas being drawn and the output showing it live in one scene, so the
+// routing is a node reference and the whole of it is visible in one viewport.
+// These check that the reference actually carries pixels -- and that the two
+// surfaces are drawn in the right order, which is the one thing that is easy to
+// get wrong and only shows once something moves.
 namespace {
 
-constexpr const char *kContentPath = "scenes/show.scene";
-constexpr const char *kVenuePath = "output/venue.scene";
-constexpr int kCanvasSize = 32;
+constexpr const char *kScenePath = "scenes/show.scene";
+constexpr int kSize = 32;
 constexpr PhColor kFill{1.0f, 0.0f, 0.0f, 1.0f};
 
 class PhOutputSourceRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   PhSceneServer *_scenes = nullptr;
-  std::shared_ptr<PhScene2d> _content;
-  std::shared_ptr<PhOutputScene> _venue;
-  std::string _contentCanvasId;
-  PhScreenComponent2d *_screen = nullptr;
+  std::shared_ptr<PhScene2d> _scene;
+  PhNode2d *_canvasNode = nullptr;
+  PhOutputComponent2d *_output = nullptr;
   PhOutputSourceComponent2d *_source = nullptr;
 
   static void SetUpTestSuite() {
@@ -52,70 +50,70 @@ protected:
       GTEST_SKIP() << "engine init failed (no display/GPU)";
     _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
+    _scene = std::make_shared<PhScene2d>();
 
-    // The programme: a canvas with something on it.
-    _content = std::make_shared<PhScene2d>();
-    auto *canvasNode = new PhNode2d("Main");
-    _content->getRootNode()->addChild(canvasNode);
-    canvasNode->setSize(
-        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
-    canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-    _contentCanvasId = canvasNode->getId();
+    // The content: a canvas with something on it.
+    _canvasNode = new PhNode2d("Main");
+    _scene->getRootNode()->addChild(_canvasNode);
+    _canvasNode->setSize(
+        {static_cast<float>(kSize), static_cast<float>(kSize)});
+    _canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
 
     auto *fill = new PhNode2d("Fill");
-    canvasNode->addChild(fill);
-    fill->setSize(
-        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+    _canvasNode->addChild(fill);
+    fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto renderer = std::make_shared<PhRendererComponent2d>();
     renderer->setTint(kFill);
     fill->addComponent(std::move(renderer));
-    ASSERT_TRUE(_scenes->registerScene(kContentPath, _content));
 
-    // The venue: a screen with a source on it naming that canvas.
-    _venue = std::make_shared<PhOutputScene>();
-    auto *screenNode = new PhNode2d("Projector L");
-    _venue->getRootNode()->addChild(screenNode);
-    screenNode->setSize(
-        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
-    auto screen = std::make_shared<PhScreenComponent2d>();
-    _screen = screen.get();
-    screenNode->addComponent(std::move(screen));
+    // The device: an output surface with one layer showing that canvas.
+    auto *outputNode = new PhNode2d("Projector L");
+    _scene->getRootNode()->addChild(outputNode);
+    outputNode->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
+    auto output = std::make_shared<PhOutputComponent2d>();
+    _output = output.get();
+    outputNode->addComponent(std::move(output));
 
-    auto *sliceNode = new PhNode2d("Main");
-    screenNode->addChild(sliceNode);
-    sliceNode->setSize(
-        {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+    auto *layer = new PhNode2d("Layer");
+    outputNode->addChild(layer);
+    layer->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto source = std::make_shared<PhOutputSourceComponent2d>();
     _source = source.get();
-    sliceNode->addComponent(std::move(source));
-    sliceNode->addComponent(std::make_shared<PhRendererComponent2d>());
-    ASSERT_TRUE(_scenes->registerScene(kVenuePath, _venue));
+    layer->addComponent(std::move(source));
+    layer->addComponent(std::make_shared<PhRendererComponent2d>());
 
+    ASSERT_TRUE(_scenes->registerScene(kScenePath, _scene));
     // updateContent runs on loaded objects: a stopped scene still shows a
     // picture, but an unloaded one has nothing to show yet.
-    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kContentPath)));
-    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kVenuePath)));
+    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kScenePath)));
   }
 
   void TearDown() override {
     if (!_engineReady)
       return;
-    _scenes->unregisterScene(kVenuePath);
-    _scenes->unregisterScene(kContentPath);
-    _venue.reset();
-    _content.reset();
+    _scenes->unregisterScene(kScenePath);
+    _scene.reset();
   }
 
-  // Step both scenes the way the frame loop does. The venue goes first so its
-  // request is registered before the content scene draws, then again so it
-  // picks the frame up.
-  void stepBoth() {
-    for (const char *path : {kVenuePath, kContentPath, kVenuePath}) {
-      auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(path));
-      ASSERT_NE(runtime, nullptr);
-      ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
-      runtime->update();
-    }
+  // What the output server's render request does: draw the canvases this
+  // output shows, then the output itself.
+  void renderOutput() {
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    ASSERT_NE(gs, nullptr);
+    auto cb = gs->getDevice()->acquireCommandBuffer();
+    ASSERT_TRUE(cb && cb->isValid());
+    _scene->beginRenderEpoch();
+    _scene->renderSourceCanvases(*cb);
+    cb->submit(/*waitForIdle=*/true);
+    step();
+  }
+
+  void step() {
+    auto runtime =
+        _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath));
+    ASSERT_NE(runtime, nullptr);
+    ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
+    runtime->update();
   }
 
   static PhColor centrePixelOf(PhGpuTexture &texture) {
@@ -123,10 +121,10 @@ protected:
     EXPECT_NE(gs, nullptr);
     auto cb = gs->getDevice()->acquireCommandBuffer();
     EXPECT_TRUE(cb && cb->isValid());
-    PhImage image(kCanvasSize, kCanvasSize, PhImage::Format::RGBA8);
+    PhImage image(kSize, kSize, PhImage::Format::RGBA8);
     EXPECT_TRUE(texture.download(*cb, image.data()));
     cb->submit(/*waitForIdle=*/true);
-    return image.getPixel(kCanvasSize / 2, kCanvasSize / 2);
+    return image.getPixel(kSize / 2, kSize / 2);
   }
 };
 
@@ -134,19 +132,17 @@ bool PhOutputSourceRender::_engineReady = false;
 
 } // namespace
 
-// Naming the canvas is the whole of the routing: nobody in the content scene
-// was told, and nothing there was changed.
+// Naming the canvas is the whole of the routing. The canvas is drawn because
+// the output asks for it -- no viewport has to be open on either one.
 TEST_F(PhOutputSourceRender, NamingACanvasBringsItsPixelsAcross) {
-  _source->setSourceScene(kContentPath);
-  _source->setSourceCanvas(_contentCanvasId);
-
-  stepBoth();
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
 
   PhTextureResource *texture = _source->texture();
   ASSERT_NE(texture, nullptr) << "the source resolved to nothing";
   PhGpuTexture *gpu = texture->getGpuTexture();
   ASSERT_NE(gpu, nullptr) << "the canvas drew but the source shows nothing";
-  EXPECT_EQ(gpu->width(), static_cast<uint32_t>(kCanvasSize));
 
   const PhColor pixel = centrePixelOf(*gpu);
   EXPECT_NEAR(pixel.r, kFill.r, 0.02f);
@@ -154,67 +150,54 @@ TEST_F(PhOutputSourceRender, NamingACanvasBringsItsPixelsAcross) {
   EXPECT_NEAR(pixel.b, kFill.b, 0.02f);
 }
 
-// The request is what makes the content scene draw that canvas. So a screen
-// showing it is enough -- nobody has to have the content scene open in a
-// viewport for the projector to have a picture.
-TEST_F(PhOutputSourceRender, TheContentSceneDrawsBecauseItWasAsked) {
-  _source->setSourceScene(kContentPath);
-  _source->setSourceCanvas(_contentCanvasId);
-  stepBoth();
+// And the output surface really carries it: this is the picture that leaves the
+// machine, so reading it is reading what the projector would show.
+TEST_F(PhOutputSourceRender, TheOutputSurfaceCarriesTheSourcePicture) {
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
 
-  auto contentRuntime =
-      _scenes->getRuntimeForSceneId(_scenes->getSceneId(kContentPath));
-  ASSERT_NE(contentRuntime, nullptr);
-  bool drewSomething = false;
-  ASSERT_TRUE(contentRuntime->runTaskSync([&](PhScene &scene) {
-    auto *scene2d = dynamic_cast<PhScene2d *>(&scene);
-    ASSERT_NE(scene2d, nullptr);
-    for (auto *node : scene2d->getCanvases())
-      if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
-        drewSomething = drewSomething || canvas->getGpuTexture() != nullptr;
-  }));
-  EXPECT_TRUE(drewSomething);
+  int width = 0, height = 0;
+  auto surface = _output->renderToTexture(width, height);
+  ASSERT_NE(surface, nullptr);
+  EXPECT_EQ(width, kSize);
+  const PhColor pixel = centrePixelOf(*surface);
+  EXPECT_NEAR(pixel.r, kFill.r, 0.02f)
+      << "the output surface is not showing it";
 }
 
-// Naming a scene that is not open is not an error -- a venue is authored
-// against programmes that come and go.
-TEST_F(PhOutputSourceRender, AClosedSourceSceneIsEmptyRatherThanBroken) {
-  _source->setSourceScene("scenes/not-open.scene");
-  _source->setSourceCanvas("no-such-node");
-  stepBoth();
-
+// Naming nothing is not an error -- an output being rigged has no source yet.
+TEST_F(PhOutputSourceRender, NoSourceIsEmptyRatherThanBroken) {
+  step();
   PhTextureResource *texture = _source->texture();
   EXPECT_TRUE(texture == nullptr || texture->getGpuTexture() == nullptr);
 }
 
-// Closing the venue must leave the programme exactly as it was: the reference
-// went one way, so there is nothing in the content scene to clean up.
-TEST_F(PhOutputSourceRender, ClosingTheVenueLeavesTheContentIntact) {
-  _source->setSourceScene(kContentPath);
-  _source->setSourceCanvas(_contentCanvasId);
-  stepBoth();
+// An output must never be offered as a source to itself or to another output:
+// that is a loop, and it is never what was meant.
+TEST_F(PhOutputSourceRender, OutputsAreNotOfferedAsSources) {
+  const std::string options = _source->getSourceCanvasOptions();
+  EXPECT_NE(options.find("Main"), std::string::npos);
+  EXPECT_EQ(options.find("Projector L"), std::string::npos);
+}
+
+// Deleting the output leaves the content exactly as it was: the reference went
+// one way, so there is nothing in the canvas to clean up.
+TEST_F(PhOutputSourceRender, RemovingTheOutputLeavesTheCanvasIntact) {
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
   ASSERT_NE(_source->texture(), nullptr);
 
-  _scenes->unregisterScene(kVenuePath);
-  _venue.reset();
+  _scene->removeNodeSafe(_output->getNode());
+  _output = nullptr;
   _source = nullptr;
-  _screen = nullptr;
+  step();
 
-  auto contentRuntime =
-      _scenes->getRuntimeForSceneId(_scenes->getSceneId(kContentPath));
-  ASSERT_NE(contentRuntime, nullptr);
-  contentRuntime->update();
-  ASSERT_TRUE(contentRuntime->runTaskSync([&](PhScene &scene) {
-    auto *scene2d = dynamic_cast<PhScene2d *>(&scene);
-    ASSERT_NE(scene2d, nullptr);
-    for (auto *node : scene2d->getCanvases()) {
-      auto *canvas = node->getComponent<PhCanvasComponent2d>();
-      ASSERT_NE(canvas, nullptr);
-      int w = 0, h = 0;
-      auto master = canvas->renderToTexture(w, h);
-      ASSERT_NE(master, nullptr);
-      EXPECT_EQ(w, kCanvasSize);
-      EXPECT_NEAR(centrePixelOf(*master).r, kFill.r, 0.02f);
-    }
-  }));
+  auto *canvas = _canvasNode->getComponent<PhCanvasComponent2d>();
+  ASSERT_NE(canvas, nullptr);
+  int width = 0, height = 0;
+  auto master = canvas->renderToTexture(width, height);
+  ASSERT_NE(master, nullptr);
+  EXPECT_NEAR(centrePixelOf(*master).r, kFill.r, 0.02f);
 }
