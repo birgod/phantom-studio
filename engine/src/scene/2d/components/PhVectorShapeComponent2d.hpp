@@ -43,6 +43,8 @@ public:
   void setInterpolation(PhSplineInterpolation i);
   float getFadeWidth() const;
   void setFadeWidth(float w);
+  float getFadeGamma() const;
+  void setFadeGamma(float gamma);
 
   // A drawn shape covers the canvas it is on: its outline lives in the node's
   // [0,1] frame, so anything smaller starts as a shape that cannot reach the

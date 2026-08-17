@@ -45,6 +45,7 @@ PhVectorShape2d PhVectorShapeComponent2d::getVectorShape() const {
   return _impl->mask;
 }
 void PhVectorShapeComponent2d::setVectorShape(PhVectorShape2d m) {
+  _impl->material.fadeGamma = m.fadeGamma();
   _impl->mask = std::move(m);
   _impl->meshDirty = true;
   notifyPropertyChanged("vectorShape");
@@ -75,6 +76,15 @@ float PhVectorShapeComponent2d::getFadeWidth() const {
 void PhVectorShapeComponent2d::setFadeWidth(float w) {
   _impl->mask.setFadeWidth(w);
   _impl->meshDirty = true;
+  notifyPropertyChanged("vectorShape");
+}
+
+float PhVectorShapeComponent2d::getFadeGamma() const {
+  return _impl->mask.fadeGamma();
+}
+void PhVectorShapeComponent2d::setFadeGamma(float gamma) {
+  _impl->mask.setFadeGamma(gamma);
+  _impl->material.fadeGamma = _impl->mask.fadeGamma();
   notifyPropertyChanged("vectorShape");
 }
 
@@ -120,6 +130,10 @@ PH_REGISTRATION {
                 &PhVectorShapeComponent2d::setFadeWidth)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
+      .property("fadeGamma", &PhVectorShapeComponent2d::getFadeGamma,
+                &PhVectorShapeComponent2d::setFadeGamma)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0.01f)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape,

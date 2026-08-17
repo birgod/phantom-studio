@@ -2,6 +2,9 @@
 #include "PhReflection.hpp"
 #include "PhSerializer.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhVectorShapeComponent2d.hpp"
+#include "PhVectorShapeMaterial2d.hpp"
+#include <cstring>
 #include <gtest/gtest.h>
 
 namespace {
@@ -16,6 +19,7 @@ TEST(PhVectorShape2dTest, DefaultShape) {
   PhVectorShape2d m;
   EXPECT_EQ(m.pointCount(), 4u);
   EXPECT_FLOAT_EQ(m.fadeWidth(), 0.0f);
+  EXPECT_FLOAT_EQ(m.fadeGamma(), 1.0f);
   expectVecNear(m.point(0), PhVector2f(0.2f, 0.2f));
   expectVecNear(m.point(2), PhVector2f(0.8f, 0.8f));
 }
@@ -50,6 +54,29 @@ TEST(PhVectorShape2dTest, FadeAddsFeatherSkirt) {
   }
   EXPECT_TRUE(hasZero);
   EXPECT_TRUE(hasOne);
+}
+
+TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {
+  PhVectorShape2d shape;
+  shape.setFadeGamma(0.0f);
+  EXPECT_FLOAT_EQ(shape.fadeGamma(), 0.01f);
+
+  PhVectorShapeComponent2d component;
+  component.setFadeGamma(2.2f);
+  EXPECT_FLOAT_EQ(component.getFadeGamma(), 2.2f);
+  EXPECT_FLOAT_EQ(component.vectorShape().fadeGamma(), 2.2f);
+
+  auto *material =
+      dynamic_cast<PhVectorShapeMaterial2d *>(component.material());
+  ASSERT_NE(material, nullptr);
+  EXPECT_FLOAT_EQ(material->fadeGamma, 2.2f);
+
+  const PhByteArray uniform =
+      material->fragmentUniform(1.0f, false, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  ASSERT_EQ(uniform.size(), 32u);
+  float packedGamma = 0.0f;
+  std::memcpy(&packedGamma, uniform.data() + 16, sizeof(packedGamma));
+  EXPECT_FLOAT_EQ(packedGamma, 2.2f);
 }
 
 // Linear outlines keep their exact vertices; the contour is not over-sampled.
@@ -91,6 +118,7 @@ TEST(PhVectorShape2dTest, SerializationRoundtrip) {
   PhVectorShape2d src;
   src.setInterpolation(PhSplineInterpolation::Bezier);
   src.setFadeWidth(0.05f);
+  src.setFadeGamma(2.2f);
   src.setTessellation(12);
   src.setPoints({PhVector2f(0.1f, 0.1f), PhVector2f(0.9f, 0.2f),
                  PhVector2f(0.7f, 0.9f)});
@@ -105,6 +133,7 @@ TEST(PhVectorShape2dTest, SerializationRoundtrip) {
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.interpolation(), PhSplineInterpolation::Bezier);
   EXPECT_FLOAT_EQ(dst.fadeWidth(), 0.05f);
+  EXPECT_FLOAT_EQ(dst.fadeGamma(), 2.2f);
   EXPECT_EQ(dst.tessellation(), 12);
   ASSERT_EQ(dst.pointCount(), 3u);
   expectVecNear(dst.point(1), PhVector2f(0.9f, 0.2f));

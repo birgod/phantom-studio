@@ -218,6 +218,9 @@ PH_REGISTRATION {
           "fadeWidth", [](const PhVectorShape2d &m) { return m.fadeWidth(); },
           [](PhVectorShape2d &m, float v) { m.setFadeWidth(v); })
       .property(
+          "fadeGamma", [](const PhVectorShape2d &m) { return m.fadeGamma(); },
+          [](PhVectorShape2d &m, float v) { m.setFadeGamma(v); })
+      .property(
           "tessellation",
           [](const PhVectorShape2d &m) { return m.tessellation(); },
           [](PhVectorShape2d &m, int v) { m.setTessellation(v); })

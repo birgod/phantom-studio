@@ -27,9 +27,12 @@ public:
   PhVectorShape2d();
 
   // Soft edge width in local units (0 = hard edge). The feather extends outward
-  // from the outline.
+  // from the outline; gamma shapes its opacity curve without changing the
+  // geometry, and 1 preserves the default curve.
   float fadeWidth() const { return _fadeWidth; }
   void setFadeWidth(float w) { _fadeWidth = w < 0.0f ? 0.0f : w; }
+  float fadeGamma() const { return _fadeGamma; }
+  void setFadeGamma(float gamma) { _fadeGamma = gamma < 0.01f ? 0.01f : gamma; }
 
   PhSplineInterpolation interpolation() const {
     return _outline.interpolation();
@@ -69,5 +72,6 @@ public:
 private:
   PhSpline2f _outline;
   float _fadeWidth = 0.0f;
+  float _fadeGamma = 1.0f;
   int _tessellation = 16;
 };

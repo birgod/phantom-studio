@@ -9,6 +9,7 @@
 class PH_API PhVectorShapeMaterial2d : public PhMaterial2d {
 public:
   PhColor fillColor{0.0f, 0.0f, 0.0f, 1.0f};
+  float fadeGamma = 1.0f;
 
   const char *shaderKey() const override { return "shape2d"; }
   const char *vertShaderPath() const override {
