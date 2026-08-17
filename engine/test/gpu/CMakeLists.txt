@@ -249,3 +249,16 @@ set_target_properties(PhOutputSourceRenderTest PROPERTIES
 
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhOutputSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhGuideOverlayRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGuideOverlayRenderTest.cpp)
+
+target_link_libraries(PhGuideOverlayRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGuideOverlayRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhGuideOverlayRenderTest PROPERTIES RUN_SERIAL TRUE)

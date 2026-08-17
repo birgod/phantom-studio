@@ -3,9 +3,9 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
-#include "PhVectorShape2d.hpp"
 #include "PhMaterialProvider2d.hpp"
 #include "PhShapeProvider2d.hpp"
+#include "PhVectorShape2d.hpp"
 #include <memory>
 
 class PhShape2d;
@@ -17,8 +17,8 @@ class PhMaterial2d;
 // order. The outline lives in the node's [0,1]^2 local frame; the fade softens
 // the edge. Editing flows through the mask mutators (viewport handles).
 class PH_API PhVectorShapeComponent2d : public PhComponent2d,
-                                 public PhShapeProvider2d,
-                                 public PhMaterialProvider2d {
+                                        public PhShapeProvider2d,
+                                        public PhMaterialProvider2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -28,7 +28,8 @@ public:
   ~PhVectorShapeComponent2d() override;
 
   PhVectorShapeComponent2d(const PhVectorShapeComponent2d &) = delete;
-  PhVectorShapeComponent2d &operator=(const PhVectorShapeComponent2d &) = delete;
+  PhVectorShapeComponent2d &
+  operator=(const PhVectorShapeComponent2d &) = delete;
 
   const PhVectorShape2d &vectorShape() const;
   PhVectorShape2d getVectorShape() const;
@@ -42,6 +43,11 @@ public:
   void setInterpolation(PhSplineInterpolation i);
   float getFadeWidth() const;
   void setFadeWidth(float w);
+
+  // A drawn shape covers the canvas it is on: its outline lives in the node's
+  // [0,1] frame, so anything smaller starts as a shape that cannot reach the
+  // corners of the thing it is masking.
+  PhVector2f preferredNodeSize() const override;
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;

@@ -631,25 +631,14 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
         node->addComponent(companion);
     const QString insertedId = QString::fromStdString(node->getId());
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
-    const std::string compType = componentTypeName.toStdString();
-    const bool synchronized =
-        runSceneTask(sceneId, [cs = _cs, parentId, nodeBox, nodeName,
-                               compType](PhScene &taskScene) {
+    const bool synchronized = runSceneTask(
+        sceneId, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
           auto *parent = parentId.empty()
                              ? static_cast<PhScene2d &>(taskScene).getRootNode()
                              : findSceneNodeById<PhNode2d>(taskScene, parentId);
           if (!parent || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
-          // A mask has no texture to size it; default to the containing canvas
-          // so its [0,1]^2 outline covers the canvas.
-          if (compType == "VectorShapeComponent2d") {
-            for (PhNode2d *c = parent; c; c = c->getParent())
-              if (c->getComponent<PhCanvasComponent2d>()) {
-                inserted->setSize(c->size());
-                break;
-              }
-          }
           if (cs) {
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
                 parent, std::move(*nodeBox), "Add " + nodeName, 0));

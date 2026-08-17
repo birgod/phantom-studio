@@ -41,8 +41,10 @@ public:
   PhOutputComponent2d &operator=(const PhOutputComponent2d &) = delete;
 
   // Off means the surface still draws -- you can see it and lay it out -- but
-  // nothing is sent. Rigging an output should not require lighting up a
-  // projector, and during a show one node has to be silenceable on its own.
+  // nothing is sent. **Off by default**: adding an output is the first act of
+  // rigging one, and it should not put anything on a wall before it has been
+  // pointed anywhere. During a show it is also how one node goes quiet without
+  // taking the others with it.
   void setOutputEnabled(bool enabled);
   bool isOutputEnabled() const;
 
@@ -61,7 +63,29 @@ public:
   void setAudioBus(const std::string &bus);
   const std::string &getAudioBus() const;
 
+  // The resolution this output runs at, in whole pixels -- a device has a
+  // pixel count, not a fractional one, and typing 1920.0 to mean 1920 invites
+  // a 1919.9997 nobody asked for. The surface *is* the resolution (it is the
+  // node's size), so this is that same value under the name an output wants
+  // for it, not a second copy to disagree with.
+  void setResolution(const PhVector2i &resolution);
+  PhVector2i getResolution() const;
+
+  // The pixel layout of the surface. Not a conversion setting: choosing the
+  // one the device already speaks is what makes the read-back bytes go
+  // straight out (BGRA for a capture card, RGBA for a stream), so getting this
+  // right is how the pixel conversion stays absent rather than cheap.
+  enum class Format { RGBA8, BGRA8 };
+  void setFormat(Format format);
+  Format getFormat() const;
+
   // The target kinds this build can actually open, so the property offers what
   // exists rather than a fixed list a plugin may or may not back.
   std::string getTargetTypeOptions() const;
+
+  // A new output is whatever its target type runs at by default.
+  PhVector2f preferredNodeSize() const override;
+
+protected:
+  PhGpuTextureFormat surfaceFormat() const override;
 };

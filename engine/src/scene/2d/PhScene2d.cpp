@@ -146,6 +146,11 @@ struct PhScene2d::Impl {
   // Bumped once per runtime step so a canvas renders its master only once even
   // when several requests (viewport + outputs) consume it that step.
   uint64_t renderEpoch = 0;
+
+  // Which surface is being drawn into right now (canvases set this around
+  // their children). RGBA8 outside any canvas: that is what the viewport
+  // target and the overlays are.
+  PhGpuTextureFormat surfaceFormat = PhGpuTextureFormat::RGBA8;
 };
 
 PhScene2d::PhScene2d(SceneType type)
@@ -353,6 +358,13 @@ void PhScene2d::renderSourceCanvases(PhGpuCommandBuffer &cb) {
   }
 }
 
+void PhScene2d::setCurrentSurfaceFormat(PhGpuTextureFormat format) {
+  _impl->surfaceFormat = format;
+}
+PhGpuTextureFormat PhScene2d::currentSurfaceFormat() const {
+  return _impl->surfaceFormat;
+}
+
 void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhScene2d::renderEpoch() const { return _impl->renderEpoch; }
 
@@ -412,8 +424,7 @@ void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb,
   collectRenderNodes(_impl->root.get(), nodes);
   for (auto *node : nodes)
     for (auto *component : node->getAllComponents())
-      if (component && component->isEnabled() &&
-          component->drawsSceneOverlay())
+      if (component && component->isEnabled() && component->drawsSceneOverlay())
         component->renderOverlay(cb, ortho);
 
   for (auto *h : _impl->priorityHandlers)

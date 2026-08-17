@@ -52,6 +52,17 @@ public:
   void setBlendMode(BlendMode mode);
   BlendMode getBlendMode() const;
 
+  // A new layer fills its parent. A layer exists to put something on the
+  // surface it is on, so covering that surface is the state most edits start
+  // from -- and a layer that came up at some unrelated size would have to be
+  // fixed before it could be judged.
+  //
+  // Once content arrives it takes the content's size instead: a picture wants
+  // to be seen at its own resolution before anyone decides to scale it.
+  // Refitting happens only when the content's size *changes*, so a size chosen
+  // by hand afterwards survives every frame that follows.
+  PhVector2f preferredNodeSize() const override;
+
   bool hasLiveContent() const override;
   void onUpdateContent() override;
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
+#include "PhVector.hpp"
 #include <memory>
 
 class PhNode2d;
@@ -49,4 +50,13 @@ public:
   // Whether this component shows live streaming content (video / webcam), so
   // the owning scene must keep redrawing even while stopped.
   virtual bool hasLiveContent() const { return false; }
+
+  // The size this component wants its node to be, asked once when it is added
+  // to a node nobody has sized yet. Zero means "no opinion", which is what
+  // almost every component says.
+  //
+  // A suggestion, never a correction: a size that has been chosen -- by an
+  // author, a drag, or a restored scene -- is never overwritten, so this can
+  // be opinionated without being in the way.
+  virtual PhVector2f preferredNodeSize() const { return {0.0f, 0.0f}; }
 };

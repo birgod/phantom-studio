@@ -253,7 +253,10 @@ PhOutputServer::~PhOutputServer() { clear(); }
 bool PhOutputServer::initialize() {
   // The built-in window target. Plugins register theirs the same way, so
   // nothing here knows which types exist.
-  registerTargetType({kWindowType, "SDL Window", true},
+  // 1280x720 rather than the screen's own size: a window is the target you
+  // reach for while rigging, and one that opened full-screen-sized would cover
+  // the editor it was made from.
+  registerTargetType({kWindowType, "SDL Window", true, 1280, 720},
                      [](const PhOutputTargetParams &params) {
                        return std::make_unique<PhCompositeWindow>(params);
                      });

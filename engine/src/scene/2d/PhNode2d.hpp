@@ -24,6 +24,12 @@ enum class PhNode2dFlag : uint32_t {
 
 class PH_API PhNode2d : public PhSceneObject {
 private:
+  // Ask the components what size this node should be, and take the first
+  // answer -- but only while nobody has chosen one. Run when a component is
+  // added and again when the node is parented, because a preference that
+  // depends on the parent cannot be answered before there is one.
+  void applyPreferredSize();
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
@@ -48,6 +54,10 @@ public:
   void setScale(const PhVector2f &scale);
   const PhVector2f &size() const; // bounding box in canvas pixels
   void setSize(const PhVector2f &size);
+  // Whether anyone has chosen this node's size -- an author, a drag, or a
+  // restored scene. False means it is still the bare default, which is what
+  // lets a newly added component fill it in without ever overruling a choice.
+  bool hasAuthoredSize() const;
   const PhVector2f &pivot() const; // normalized (0-1), default {0.5, 0.5}
   void setPivot(const PhVector2f &pivot);
   float opacity() const; // 0-1

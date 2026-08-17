@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
+#include "PhGpuTexture.hpp"
 #include <memory>
 
 class PhGpuCommandBuffer;
@@ -31,6 +32,10 @@ public:
   void setBackgroundColor(const PhColor &color);
   PhColor getBackgroundColor() const;
 
+  // A new canvas is 1080p. Content has to be authored at some resolution, and
+  // the one nobody has to explain is the one everything else already is.
+  PhVector2f preferredNodeSize() const override;
+
   // Render the canvas content subtree into the owned GPU texture (transparent
   // clear, canvas-local ortho). Regenerates the mip chain. Recreates the
   // texture when the node size changes. Returns false when the GPU is
@@ -51,6 +56,12 @@ public:
   std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
 
   void onStop() override;
+
+protected:
+  // The pixel layout of the master texture. A plain canvas is RGBA8; an output
+  // uses whatever its device speaks, which is what keeps the read-back bytes
+  // ready to send without a conversion step.
+  virtual PhGpuTextureFormat surfaceFormat() const;
 
 private:
   bool ensureGpu(int width, int height);

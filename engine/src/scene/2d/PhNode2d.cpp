@@ -66,6 +66,7 @@ struct PhNode2d::Impl {
   float rotation = 0.0f; // degrees
   PhVector2f scale{1.0f, 1.0f};
   PhVector2f size{100.0f, 100.0f};
+  bool sizeAuthored = false;
   PhVector2f pivot{0.5f, 0.5f};
   float opacity = 1.0f;
 
@@ -131,7 +132,35 @@ void PhNode2d::setScale(const PhVector2f &s) {
   notifyPropertyChanged("scale");
 }
 const PhVector2f &PhNode2d::size() const { return _impl->size; }
+bool PhNode2d::hasAuthoredSize() const { return _impl->sizeAuthored; }
+
+void PhNode2d::applyPreferredSize() {
+  // A component may know what its node should be: a canvas is 1920x1080, an
+  // output is whatever its device runs at, a layer fits its parent. It only
+  // ever fills in a size nobody has chosen, so restoring a scene -- which sets
+  // the size either side of this -- is unaffected.
+  //
+  // Asked again when the node is parented, because that is when a preference
+  // that depends on the parent can first be answered: the editor builds a node
+  // and fills it before putting it anywhere, so a layer added that way would
+  // otherwise never learn what it was joining.
+  if (_impl->sizeAuthored)
+    return;
+  for (const auto &component : _impl->components) {
+    if (!component)
+      continue;
+    const PhVector2f preferred = component->preferredNodeSize();
+    if (preferred.x() > 0.0f && preferred.y() > 0.0f) {
+      setSize(preferred);
+      return;
+    }
+  }
+}
 void PhNode2d::setSize(const PhVector2f &sz) {
+  // Marked before the early-out: asking for the size it already has is still
+  // choosing it, and a node saved at exactly the default would otherwise look
+  // unchosen when it came back.
+  _impl->sizeAuthored = true;
   if (fuzzyEqual(_impl->size.x(), sz.x()) &&
       fuzzyEqual(_impl->size.y(), sz.y()))
     return;
@@ -216,6 +245,7 @@ void PhNode2d::setParent(PhNode2d *parent) {
     parent->_impl->children.push_back(this);
   setScene(parent ? parent->getScene() : nullptr);
   syncChildLifecycleToParent(*this, parent);
+  applyPreferredSize();
 }
 
 PhNode2d *PhNode2d::getParent() const { return _impl->parent; }
@@ -256,6 +286,7 @@ void PhNode2d::insertChild(PhNode2d *child, size_t index) {
   child->_impl->parent = this;
   child->setScene(getScene());
   syncChildLifecycleToParent(*child, this);
+  child->applyPreferredSize();
 }
 
 void PhNode2d::removeChild(PhNode2d *child) {
@@ -310,6 +341,7 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   }
   component->setNode(this);
   _impl->components.push_back(component);
+  applyPreferredSize();
   _impl->componentPropertyChangeConnections[component.get()] =
       component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
         notifyPropertyChanged(std::string("component.") + event.propertyPath);

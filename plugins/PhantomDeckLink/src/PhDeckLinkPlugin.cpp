@@ -25,7 +25,10 @@ bool PhDeckLinkPlugin::initialize() {
   // usesDisplay is false: a card is chosen by name in the machine-local
   // binding, not by screen. Outputs sharing one target name share the card.
   outputs->registerTargetType(
-      {"decklink", "DeckLink Output", false},
+      // 1080p: the mode the card is actually opened in is chosen from what
+      // it offers, but a surface has to start somewhere and this is the one
+      // that needs no changing on most cards.
+      {"decklink", "DeckLink Output", false, 1920, 1080},
       [](const PhOutputTargetParams &params) {
         return std::make_unique<PhDeckLinkOutputTarget>(params);
       });

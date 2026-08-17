@@ -1,5 +1,7 @@
 #include "PhVectorShapeComponent2d.hpp"
+#include "PhCanvasComponent2d.hpp"
 #include "PhComponentRules.hpp"
+#include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
@@ -74,6 +76,13 @@ void PhVectorShapeComponent2d::setFadeWidth(float w) {
   _impl->mask.setFadeWidth(w);
   _impl->meshDirty = true;
   notifyPropertyChanged("vectorShape");
+}
+
+PhVector2f PhVectorShapeComponent2d::preferredNodeSize() const {
+  for (const PhNode2d *n = getNode(); n; n = n->getParent())
+    if (n->getComponent<PhCanvasComponent2d>())
+      return n->size();
+  return {0.0f, 0.0f};
 }
 
 const PhShape2d *PhVectorShapeComponent2d::shape() const {

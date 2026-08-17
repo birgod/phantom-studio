@@ -1,14 +1,17 @@
 #include "PhOutputComponent2d.hpp"
 #include "PhEngine.hpp"
+#include "PhNode2d.hpp"
 #include "PhOutputServer.hpp"
 #include "PhOutputTarget.hpp"
 #include "PhReflection.hpp"
+#include <cmath>
 
 struct PhOutputComponent2d::Impl {
-  bool outputEnabled = true;
+  bool outputEnabled = false;
   std::string targetType = "window";
   std::string targetName;
   std::string audioBus;
+  Format format = Format::RGBA8;
 };
 
 PhOutputComponent2d::PhOutputComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -58,6 +61,50 @@ const std::string &PhOutputComponent2d::getAudioBus() const {
   return _impl->audioBus;
 }
 
+void PhOutputComponent2d::setResolution(const PhVector2i &resolution) {
+  if (auto *node = getNode(); node && resolution.x() > 0 && resolution.y() > 0)
+    node->setSize({static_cast<float>(resolution.x()),
+                   static_cast<float>(resolution.y())});
+}
+
+PhVector2i PhOutputComponent2d::getResolution() const {
+  auto *node = getNode();
+  if (!node)
+    return {0, 0};
+  // Rounded, not truncated: a surface dragged to 1919.6 is one someone meant
+  // to be 1920, and reporting 1919 would make the number look wrong.
+  return {static_cast<int>(std::lround(node->size().x())),
+          static_cast<int>(std::lround(node->size().y()))};
+}
+
+void PhOutputComponent2d::setFormat(Format format) {
+  if (_impl->format == format)
+    return;
+  _impl->format = format;
+  // The surface has to be rebuilt in the new layout; onStop drops it and the
+  // next render makes it again.
+  onStop();
+  notifyPropertyChanged("format");
+}
+
+PhOutputComponent2d::Format PhOutputComponent2d::getFormat() const {
+  return _impl->format;
+}
+
+PhGpuTextureFormat PhOutputComponent2d::surfaceFormat() const {
+  return _impl->format == Format::BGRA8 ? PhGpuTextureFormat::BGRA8
+                                        : PhGpuTextureFormat::RGBA8;
+}
+
+PhVector2f PhOutputComponent2d::preferredNodeSize() const {
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    for (const auto &info : server->getTargetTypes())
+      if (info.type == _impl->targetType)
+        return {static_cast<float>(info.defaultWidth),
+                static_cast<float>(info.defaultHeight)};
+  return PhCanvasComponent2d::preferredNodeSize();
+}
+
 std::string PhOutputComponent2d::getTargetTypeOptions() const {
   std::string options;
   if (auto *server = PhEngine::getInstance().getSubsystem<PhOutputServer>())
@@ -98,5 +145,28 @@ PH_REGISTRATION {
           [](const PhOutputComponent2d &o) { return o.getAudioBus(); },
           [](PhOutputComponent2d &o, const std::string &v) {
             o.setAudioBus(v);
-          });
+          })
+      // The node's size under the name an output wants for it. Transient: the
+      // node serializes its own size, and writing it twice would let the two
+      // copies disagree about which is true.
+      .property(
+          "resolution",
+          [](const PhOutputComponent2d &o) { return o.getResolution(); },
+          [](PhOutputComponent2d &o, const PhVector2i &v) {
+            o.setResolution(v);
+          })
+      .meta(PhMeta::Transient, true)
+      .begin_enum<PhOutputComponent2d::Format>("OutputFormat2d")
+      .value("RGBA8", PhOutputComponent2d::Format::RGBA8)
+      .value("BGRA8", PhOutputComponent2d::Format::BGRA8)
+      .end_enum()
+      .property(
+          "format",
+          [](const PhOutputComponent2d &o) {
+            return static_cast<int>(o.getFormat());
+          },
+          [](PhOutputComponent2d &o, int v) {
+            o.setFormat(static_cast<PhOutputComponent2d::Format>(v));
+          })
+      .meta(PhMeta::Enum, "OutputFormat2d");
 }

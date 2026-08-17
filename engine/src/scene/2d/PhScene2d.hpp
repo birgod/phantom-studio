@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhMatrix.hpp"
 #include "PhRect.hpp"
 #include "PhScene.hpp"
@@ -74,6 +75,14 @@ public:
   // compositor + window output) share one render instead of re-rendering it.
   void beginRenderEpoch();
   uint64_t renderEpoch() const;
+
+  // The pixel layout of the surface currently being drawn into, set by the
+  // canvas around its children. A pipeline is built against a colour
+  // attachment format, so a component that assumed one would be incompatible
+  // with a surface in another -- and the validation layer is the only thing
+  // that says so.
+  void setCurrentSurfaceFormat(PhGpuTextureFormat format);
+  PhGpuTextureFormat currentSurfaceFormat() const;
 
   // Draw the canvases an output shows, before the output itself. A viewport
   // renders every canvas anyway, but an output does not need one open:

@@ -24,6 +24,11 @@ struct PhOutputTargetTypeInfo {
   std::string type;         // stable key, e.g. "window"
   std::string displayName;  // "SDL Window"
   bool usesDisplay = false; // whether a screen selection applies
+  // What a new surface for this target should be. A device has a resolution it
+  // is happiest at, and starting there means the common case needs no typing:
+  // 1080p for a stream, whatever a card's mode is, a window's default size.
+  int defaultWidth = 1920;
+  int defaultHeight = 1080;
 };
 
 using PhOutputTargetFactory = std::function<std::unique_ptr<PhOutputTarget>(

@@ -24,7 +24,9 @@ bool PhNdiPlugin::initialize() {
   // outputs group by that name -- two of them naming one stream means one
   // stream with two layers in it.
   outputs->registerTargetType(
-      {"ndi", "NDI Sender", false}, [](const PhOutputTargetParams &params) {
+      // 1080p: what a stream is unless someone says otherwise.
+      {"ndi", "NDI Sender", false, 1920, 1080},
+      [](const PhOutputTargetParams &params) {
         return std::make_unique<PhNdiOutputTarget>(params);
       });
   return true;

@@ -14,6 +14,7 @@
 #include "PhMaterialProvider2d.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
+#include "PhScene2d.hpp"
 #include "PhShape2d.hpp"
 #include "PhShapeProvider2d.hpp"
 #include "PhSpriteMaterial2d.hpp"
@@ -54,8 +55,14 @@ struct PhRendererComponent2d::Impl {
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
+  // The content size the node was last fitted to. Refitting is gated on this
+  // changing, which is what lets a hand-chosen size stick: the same picture
+  // arriving again every frame is not a reason to undo it.
+  PhVector2f fittedContentSize{0.0f, 0.0f};
+
   PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
-                                PhVertexLayout2d layout, BlendMode blend);
+                                PhVertexLayout2d layout, BlendMode blend,
+                                PhGpuTextureFormat target);
   // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
   // applies to any shape (rect or warp), not just the default rect.
   bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
@@ -63,14 +70,20 @@ struct PhRendererComponent2d::Impl {
 };
 
 PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
-    const PhMaterial2d &mat, PhVertexLayout2d layout, BlendMode blend) {
+    const PhMaterial2d &mat, PhVertexLayout2d layout, BlendMode blend,
+    PhGpuTextureFormat target) {
   const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
                           : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
                                                                  : "/pos";
   const char *blendTag = blend == BlendMode::Additive   ? "/add"
                          : blend == BlendMode::Multiply ? "/mul"
                                                         : "/over";
-  std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag;
+  // The target format is part of the key: a pipeline is built against a colour
+  // attachment format, so one made for an RGBA surface cannot draw into a BGRA
+  // one. Forgetting this is not a compile error and not a visible one -- only
+  // the validation layer says anything.
+  std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag + "/" +
+                    std::to_string(static_cast<int>(target));
   if (auto it = pipelines.find(key); it != pipelines.end())
     return it->second.pipeline.get();
 
@@ -119,7 +132,7 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.colorAttachmentFormats.push_back(target);
   desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
@@ -281,6 +294,12 @@ PhRendererComponent2d::BlendMode PhRendererComponent2d::getBlendMode() const {
   return _impl->blendMode;
 }
 
+PhVector2f PhRendererComponent2d::preferredNodeSize() const {
+  auto *node = getNode();
+  auto *parent = node ? node->getParent() : nullptr;
+  return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
+}
+
 bool PhRendererComponent2d::hasLiveContent() const {
   auto *node = getNode();
   if (!node)
@@ -294,9 +313,24 @@ void PhRendererComponent2d::onUpdateContent() {
   auto *node = getNode();
   if (!node)
     return;
-  if (auto *tp = node->getComponent<PhTextureProvider2d>())
-    if (auto *tex = tp->texture())
-      tex->update();
+  auto *tp = node->getComponent<PhTextureProvider2d>();
+  auto *tex = tp ? tp->texture() : nullptr;
+  if (!tex)
+    return;
+  tex->update();
+
+  // Take the content's size the first time it is known, and again whenever it
+  // becomes something else -- a different movie, a camera that renegotiated.
+  auto *gpu = tex->getGpuTexture();
+  if (!gpu || !gpu->isValid())
+    return;
+  const PhVector2f content{static_cast<float>(gpu->width()),
+                           static_cast<float>(gpu->height())};
+  if (content.x() <= 0.0f || content.y() <= 0.0f ||
+      content == _impl->fittedContentSize)
+    return;
+  _impl->fittedContentSize = content;
+  node->setSize(content);
 }
 
 void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
@@ -322,8 +356,10 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
 
-  auto *pipeline =
-      _impl->ensurePipeline(*material, shape->layout, _impl->blendMode);
+  auto *scene = dynamic_cast<PhScene2d *>(node->getScene());
+  auto *pipeline = _impl->ensurePipeline(
+      *material, shape->layout, _impl->blendMode,
+      scene ? scene->currentSurfaceFormat() : PhGpuTextureFormat::RGBA8);
   if (!pipeline)
     return;
   if (!_impl->uploadShape(*shape, fh, fv))

@@ -22,6 +22,7 @@ struct PhCanvasComponent2d::Impl {
   std::unique_ptr<PhGpuSampler> sampler;
   int width = 0;
   int height = 0;
+  PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
 
   // Scene render epoch the master was last rendered at (per-step dedupe).
   uint64_t renderedEpoch = 0;
@@ -38,6 +39,14 @@ void PhCanvasComponent2d::setBackgroundColor(const PhColor &color) {
 }
 PhColor PhCanvasComponent2d::getBackgroundColor() const {
   return _impl->backgroundColor;
+}
+
+PhVector2f PhCanvasComponent2d::preferredNodeSize() const {
+  return {1920.0f, 1080.0f};
+}
+
+PhGpuTextureFormat PhCanvasComponent2d::surfaceFormat() const {
+  return PhGpuTextureFormat::RGBA8;
 }
 
 PhGpuTexture *PhCanvasComponent2d::getGpuTexture() const {
@@ -103,8 +112,9 @@ bool PhCanvasComponent2d::ensureGpu(int w, int h) {
   if (!gs || !gs->getDevice() || w <= 0 || h <= 0)
     return false;
 
+  const PhGpuTextureFormat format = surfaceFormat();
   if (impl.texture && impl.texture->isValid() && impl.width == w &&
-      impl.height == h)
+      impl.height == h && impl.format == format)
     return true;
 
   impl.texture.reset();
@@ -117,7 +127,7 @@ bool PhCanvasComponent2d::ensureGpu(int w, int h) {
 
   auto tex = dev->newTexture();
   tex->setType(PhGpuTextureType::Texture2D);
-  tex->setFormat(PhGpuTextureFormat::RGBA8);
+  tex->setFormat(format);
   tex->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   tex->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
   // Full mip chain: regenerated after each pass so minified (zoomed-out)
@@ -132,7 +142,7 @@ bool PhCanvasComponent2d::ensureGpu(int w, int h) {
   if (sampleCount != PhGpuSampleCount::Count1) {
     msaa = dev->newTexture();
     msaa->setType(PhGpuTextureType::Texture2D);
-    msaa->setFormat(PhGpuTextureFormat::RGBA8);
+    msaa->setFormat(format);
     msaa->setUsage(PhGpuTextureUsage::ColorTarget);
     msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     msaa->setMipLevels(1);
@@ -157,6 +167,7 @@ bool PhCanvasComponent2d::ensureGpu(int w, int h) {
   impl.sampler = std::move(sampler);
   impl.width = w;
   impl.height = h;
+  impl.format = format;
   return true;
 }
 
@@ -221,11 +232,22 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   local(1, 3) = 2.0f * piv.y() - 1.0f;
   PhMatrix4f ortho = local * node->getWorldMatrix().inverse();
 
+  // Tell the children what they are drawing into, and put it back afterwards:
+  // a nested render (the viewport's own target, another canvas) is a different
+  // surface, and a pipeline built for the wrong one is incompatible.
+  const PhGpuTextureFormat outerFormat =
+      scene ? scene->currentSurfaceFormat() : PhGpuTextureFormat::RGBA8;
+  if (scene)
+    scene->setCurrentSurfaceFormat(surfaceFormat());
+
   std::vector<PhNode2d *> nodes;
   collectContent(node, nodes);
   for (auto *n : nodes)
     for (auto *comp : n->getAllComponents())
       comp->render2d(cb, ortho);
+
+  if (scene)
+    scene->setCurrentSurfaceFormat(outerFormat);
 
   cb.endRenderPass();
 

@@ -201,3 +201,60 @@ TEST_F(PhOutputSourceRender, RemovingTheOutputLeavesTheCanvasIntact) {
   ASSERT_NE(master, nullptr);
   EXPECT_NEAR(centrePixelOf(*master).r, kFill.r, 0.02f);
 }
+
+// A layer takes its content's size when the content arrives -- a picture is
+// worth seeing at its own resolution before anyone decides to scale it. The
+// output here is 32x32 and the canvas it shows is too, so the check is the
+// mechanism firing at all rather than the number changing.
+TEST_F(PhOutputSourceRender, ALayerTakesItsContentsSize) {
+  // A canvas of a different size, so the fit has somewhere to move to.
+  _canvasNode->setSize({64.0f, 48.0f});
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
+
+  PhNode2d *layer = _source->getNode();
+  ASSERT_NE(layer, nullptr);
+  EXPECT_FLOAT_EQ(layer->size().x(), 64.0f);
+  EXPECT_FLOAT_EQ(layer->size().y(), 48.0f);
+}
+
+// And a size chosen afterwards survives: the same picture arriving again every
+// frame is not a reason to undo a decision.
+TEST_F(PhOutputSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
+  _canvasNode->setSize({64.0f, 48.0f});
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
+
+  PhNode2d *layer = _source->getNode();
+  ASSERT_NE(layer, nullptr);
+  layer->setSize({10.0f, 10.0f});
+  renderOutput();
+  step();
+  step();
+  EXPECT_FLOAT_EQ(layer->size().x(), 10.0f)
+      << "the fit fought the author on a later frame";
+}
+
+// The surface is built in the layout the device speaks, which is what keeps
+// the pixel conversion absent rather than cheap.
+TEST_F(PhOutputSourceRender, TheSurfaceTakesTheChosenFormat) {
+  _output->setFormat(PhOutputComponent2d::Format::BGRA8);
+  _source->setSourceCanvas("Main");
+  renderOutput();
+  step();
+
+  int width = 0, height = 0;
+  auto surface = _output->renderToTexture(width, height);
+  ASSERT_NE(surface, nullptr);
+  EXPECT_EQ(surface->format(), PhGpuTextureFormat::BGRA8);
+
+  // Read as RGBA, the red fill comes back blue -- the bytes really are in the
+  // other order. Which also proves it drew at all: the pipeline is built
+  // against the attachment format, and one made for the wrong surface draws
+  // nothing while saying nothing.
+  const PhColor pixel = centrePixelOf(*surface);
+  EXPECT_NEAR(pixel.b, kFill.r, 0.02f) << "nothing was drawn into the surface";
+  EXPECT_NEAR(pixel.r, kFill.b, 0.02f) << "the bytes are still in RGBA order";
+}

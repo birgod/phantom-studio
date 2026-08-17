@@ -131,6 +131,10 @@ protected:
     auto output = std::make_shared<PhOutputComponent2d>();
     output->setTargetType("stub");
     output->setTargetName(targetName);
+    // Switched on explicitly: an output arrives off, because adding one is the
+    // first act of rigging it and nothing should reach a wall before it has
+    // been pointed anywhere. Every test that wants a live target says so.
+    output->setOutputEnabled(true);
     auto *raw = output.get();
     node->addComponent(std::move(output));
     return raw;
@@ -161,6 +165,27 @@ TEST_F(PhOutputSceneTest, AnOutputNodeBecomesATarget) {
   EXPECT_EQ(_outputs->outputCount(), 1u);
   EXPECT_EQ(_stub.openCount, 1);
   EXPECT_EQ(_stub.params.title, "Projector L");
+}
+
+// A new output sends nothing until someone says so.
+TEST_F(PhOutputSceneTest, ANewOutputSendsNothingUntilSwitchedOn) {
+  auto scene = openScene(kShow);
+  auto *node = new PhNode2d("Projector L");
+  scene->getRootNode()->addChild(node);
+  auto output = std::make_shared<PhOutputComponent2d>();
+  output->setTargetType("stub");
+  auto *raw = output.get();
+  node->addComponent(std::move(output));
+  publish(kShow);
+
+  _outputs->syncOutputs();
+  EXPECT_EQ(_outputs->outputCount(), 0u);
+  EXPECT_EQ(_stub.openCount, 0) << "adding an output opened a target";
+
+  raw->setOutputEnabled(true);
+  publish(kShow);
+  _outputs->syncOutputs();
+  EXPECT_EQ(_outputs->outputCount(), 1u);
 }
 
 // A canvas is content, not a destination. The two being separate concepts is
