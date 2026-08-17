@@ -13,6 +13,7 @@ struct PhMediaPlayback::Impl {
   bool autoPlay = false;
   float volume = 1.0f;
   bool mute = false;
+  bool playing = false;
 
   PhTransport *transport() const {
     return opened ? opened->transport() : nullptr;
@@ -43,7 +44,7 @@ struct PhMediaPlayback::Impl {
     transport->setVolume(volume);
     transport->setMute(mute);
     opened->open();
-    if (autoPlay)
+    if (autoPlay || playing)
       transport->play();
   }
 
@@ -147,10 +148,15 @@ bool PhMediaPlayback::setMute(bool mute) {
 }
 bool PhMediaPlayback::mute() const { return _impl->mute; }
 
-void PhMediaPlayback::setPlaying(bool playing) {
+bool PhMediaPlayback::setPlaying(bool playing) {
+  const bool changed = _impl->playing != playing;
+  _impl->playing = playing;
   if (auto *transport = _impl->transport())
     playing ? transport->play() : transport->pause();
+  return changed;
 }
+
+bool PhMediaPlayback::requestedPlaying() const { return _impl->playing; }
 
 bool PhMediaPlayback::isPlaying() const {
   auto *transport = _impl->transport();
@@ -163,14 +169,17 @@ double PhMediaPlayback::duration() const {
 }
 
 void PhMediaPlayback::play() {
+  _impl->playing = true;
   if (auto *transport = _impl->transport())
     transport->play();
 }
 void PhMediaPlayback::pause() {
+  _impl->playing = false;
   if (auto *transport = _impl->transport())
     transport->pause();
 }
 void PhMediaPlayback::stop() {
+  _impl->playing = false;
   if (auto *transport = _impl->transport())
     transport->stop();
 }

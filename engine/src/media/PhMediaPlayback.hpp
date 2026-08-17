@@ -81,9 +81,12 @@ public:
   bool setMute(bool mute);
   bool mute() const;
 
-  // Runtime state, read from the source rather than stored: there is no such
-  // thing as "playing" without something to play.
-  void setPlaying(bool playing);
+  // Kept even before a source is active so a serialized component can restore
+  // its requested state before onLoad() opens the actual transport.
+  bool setPlaying(bool playing);
+  bool requestedPlaying() const;
+
+  // Actual state of the currently open transport.
   bool isPlaying() const;
   double duration() const;
 

@@ -57,11 +57,11 @@ bool PhMediaPlayerComponent2d::getMute() const {
 }
 
 void PhMediaPlayerComponent2d::setPlaying(bool playing) {
-  _impl->playback.setPlaying(playing);
-  notifyPropertyChanged("playing");
+  if (_impl->playback.setPlaying(playing))
+    notifyPropertyChanged("playing");
 }
 bool PhMediaPlayerComponent2d::isPlaying() const {
-  return _impl->playback.isPlaying();
+  return _impl->playback.requestedPlaying();
 }
 
 void PhMediaPlayerComponent2d::setPlayOnStart(bool playOnStart) {
@@ -152,7 +152,6 @@ PH_REGISTRATION {
                 &PhMediaPlayerComponent2d::setMute)
       .property("playing", &PhMediaPlayerComponent2d::isPlaying,
                 &PhMediaPlayerComponent2d::setPlaying)
-      .meta(PhMeta::Transient, true)
       .property("playOnStart", &PhMediaPlayerComponent2d::getPlayOnStart,
                 &PhMediaPlayerComponent2d::setPlayOnStart)
       .property(

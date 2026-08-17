@@ -4,6 +4,9 @@
 #include <PhEvent.hpp>
 #include <PhFileFontResource.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMediaSource.hpp>
 #include <PhNode2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
@@ -85,6 +88,11 @@ public:
 
   using PhNode2d::PhNode2d;
   ~CountingNode2d() override { ++destroyed; }
+};
+
+class EmptyMediaResource : public PhMediaResource {
+public:
+  std::shared_ptr<PhMediaSource> openSource() override { return {}; }
 };
 
 } // namespace
@@ -402,6 +410,47 @@ TEST(PhScene2dArchiveTest, LoadSceneDeletesExistingRootChildren) {
 
   EXPECT_EQ(CountingNode2d::destroyed, 1);
   EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+}
+
+TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
+  PhNode2d node("Media");
+  auto media = std::make_shared<PhMediaPlayerComponent2d>();
+  auto source = std::make_shared<EmptyMediaResource>();
+  media->setSource(std::static_pointer_cast<PhMediaResource>(source));
+  media->setLoop(true);
+  media->setVolume(0.35f);
+  media->setMute(true);
+  media->setPlaying(true);
+  media->setPlayOnStart(false);
+  media->setFlipHorizontal(true);
+  media->setFlipVertical(true);
+  node.addComponent(media);
+
+  const PhArchive archive = PhScene2dArchive::saveNode(node);
+  const PhArchive *components = archive.find("components");
+  ASSERT_NE(components, nullptr);
+  ASSERT_TRUE(components->isArray());
+  ASSERT_EQ(components->size(), 1u);
+  const PhArchive &saved = components->elements().front();
+
+  ASSERT_NE(saved.find("source"), nullptr);
+  EXPECT_EQ(saved.find("source")->asString(), source->getId());
+  ASSERT_NE(saved.find("playing"), nullptr);
+  EXPECT_TRUE(saved.find("playing")->asBool());
+  EXPECT_EQ(saved.find("duration"), nullptr);
+
+  std::unique_ptr<PhNode2d> restored(PhScene2dArchive::createNode(archive));
+  ASSERT_NE(restored, nullptr);
+  auto *loaded = dynamic_cast<PhMediaPlayerComponent2d *>(
+      restored->findComponent("MediaPlayerComponent2d"));
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_TRUE(loaded->getLoop());
+  EXPECT_FLOAT_EQ(loaded->getVolume(), 0.35f);
+  EXPECT_TRUE(loaded->getMute());
+  EXPECT_TRUE(loaded->isPlaying());
+  EXPECT_FALSE(loaded->getPlayOnStart());
+  EXPECT_TRUE(loaded->flipHorizontal());
+  EXPECT_TRUE(loaded->flipVertical());
 }
 
 // ============================================================================
