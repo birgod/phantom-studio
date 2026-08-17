@@ -1,19 +1,56 @@
 #include "PhVectorShapeComponent2d.hpp"
 #include "PhCanvasComponent2d.hpp"
 #include "PhComponentRules.hpp"
+#include "PhImage.hpp"
+#include "PhImageTextureResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
+#include <cstring>
 
 struct PhVectorShapeComponent2d::Impl {
   PhVectorShape2d mask;
   PhVectorShapeMaterial2d material; // holds the fill colour
-  PhShape2d shape;                  // cached feathered polygon (PosAlpha)
+  PhImageTextureResource distanceField;
+  PhShape2d shape; // cached polygon mesh or spline distance-field quad
   bool meshDirty = true;
   uint64_t revision = 0;
 
+  Impl() {
+    distanceField.setMinFilter(PhTextureResource::FilterMode::Linear);
+    distanceField.setMagFilter(PhTextureResource::FilterMode::Linear);
+    distanceField.setWrapU(PhTextureResource::WrapMode::ClampToEdge);
+    distanceField.setWrapV(PhTextureResource::WrapMode::ClampToEdge);
+  }
+
   void rebuild() {
+    if (mask.interpolation() != PhSplineInterpolation::Linear &&
+        mask.fadeWidth() > 0.0f) {
+      const PhVectorShapeDistanceField field = mask.buildDistanceField(1024);
+      if (!field.empty()) {
+        shape.layout = PhVertexLayout2d::PosUV;
+        shape.vertices = {
+            field.minimum.x(), field.minimum.y(), 0.0f, 0.0f,
+            field.maximum.x(), field.minimum.y(), 1.0f, 0.0f,
+            field.maximum.x(), field.maximum.y(), 1.0f, 1.0f,
+            field.minimum.x(), field.maximum.y(), 0.0f, 1.0f,
+        };
+        shape.indices = {0, 1, 2, 0, 2, 3};
+
+        auto image = std::make_shared<PhImage>(field.width, field.height,
+                                               PhPixelFormat::R8);
+        std::memcpy(image->data(), field.alphas.data(), field.alphas.size());
+        distanceField.setImage(std::move(image));
+        distanceField.prepareGpuResources();
+        material.setDistanceFieldTexture(&distanceField);
+        shape.revision = ++revision;
+        meshDirty = false;
+        return;
+      }
+    }
+
+    material.setDistanceFieldTexture(nullptr);
     PhVectorShapeMesh mesh = mask.buildMesh();
     shape.layout = PhVertexLayout2d::PosAlpha;
     shape.vertices.clear();

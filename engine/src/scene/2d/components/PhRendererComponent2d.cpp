@@ -336,12 +336,6 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
     return;
 
   auto *tp = node->getComponent<PhTextureProvider2d>();
-  PhTextureResource *tex = tp ? tp->texture() : nullptr;
-
-  // Flip is a source (texture) concern, applied to whatever shape is drawn
-  // (default rect or a warp) by mirroring UVs on upload.
-  const bool fh = tp && tp->flipHorizontal();
-  const bool fv = tp && tp->flipVertical();
 
   auto *sp = node->getComponent<PhShapeProvider2d>();
   const PhShape2d *shape = sp ? sp->shape() : nullptr;
@@ -351,6 +345,15 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   auto *mp = node->getComponent<PhMaterialProvider2d>();
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
+  PhTextureResource *tex = material->textureResource();
+  const bool materialTexture = tex != nullptr;
+  if (!tex)
+    tex = tp ? tp->texture() : nullptr;
+
+  // Flip belongs to an authored texture source. Generated material data has
+  // its own UV convention and must not inherit a neighbouring source's flip.
+  const bool fh = !materialTexture && tp && tp->flipHorizontal();
+  const bool fv = !materialTexture && tp && tp->flipVertical();
 
   // A material that only works one way says so, and that wins over the
   // authored mode: the alternative is a layer that silently paints over the

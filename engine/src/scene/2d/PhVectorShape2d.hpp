@@ -18,10 +18,20 @@ struct PhVectorShapeMesh {
   bool empty() const { return indices.empty(); }
 };
 
+struct PhVectorShapeDistanceField {
+  PhVector2f minimum{};
+  PhVector2f maximum{};
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> alphas;
+
+  bool empty() const { return width <= 0 || height <= 0 || alphas.empty(); }
+};
+
 // Reusable polygon shape: a closed outline (straight polygon or curved via the
 // shared spline) with a soft edge fade. Drawn as a filled surface (MadMapper-
 // style) — the fill colour lives on the component. Headless and reflection-
-// serialisable; the renderer consumes buildMesh().
+// serialisable; the renderer consumes either its mesh or curved-fade field.
 class PH_API PhVectorShape2d {
 public:
   PhVectorShape2d();
@@ -65,6 +75,10 @@ public:
   // Triangulated filled interior (libtess2, non-zero winding) plus an outward
   // feather skirt when fadeWidth > 0. Empty for < 3 points.
   PhVectorShapeMesh buildMesh() const;
+
+  // Raster distance field used by curved fades, whose normal offsets can fold
+  // when the fade is wider than the local curvature radius.
+  PhVectorShapeDistanceField buildDistanceField(int maxResolution = 512) const;
 
   // Reset to a default centred quad inset within the unit square.
   void reset();

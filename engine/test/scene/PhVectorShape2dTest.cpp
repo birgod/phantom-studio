@@ -1,6 +1,7 @@
 #include "PhVectorShape2d.hpp"
 #include "PhReflection.hpp"
 #include "PhSerializer.hpp"
+#include "PhShape2d.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVectorShapeComponent2d.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
@@ -93,7 +94,61 @@ TEST(PhVectorShape2dTest, FadeUsesParallelStripsAndRoundConvexJoins) {
   EXPECT_GE(outerArcVertices, 5);
 }
 
-TEST(PhVectorShape2dTest, ConcaveFadeJoinsAreTrimmedForEitherWinding) {
+TEST(PhVectorShape2dTest, CurvedFadeBuildsAContinuousDistanceField) {
+  PhVectorShape2d shape;
+  shape.setPoints({PhVector2f(0.0f, 0.0f), PhVector2f(2.0f, 0.0f),
+                   PhVector2f(2.0f, 2.0f), PhVector2f(1.0f, 1.0f),
+                   PhVector2f(0.0f, 2.0f)});
+  shape.setInterpolation(PhSplineInterpolation::Bezier);
+  shape.setFadeWidth(1.0f);
+  const PhVectorShapeDistanceField field = shape.buildDistanceField(128);
+
+  ASSERT_FALSE(field.empty());
+  EXPECT_LE(field.width, 128);
+  EXPECT_LE(field.height, 128);
+  EXPECT_EQ(field.alphas.size(),
+            static_cast<size_t>(field.width * field.height));
+  for (int x = 0; x < field.width; ++x) {
+    EXPECT_EQ(field.alphas[x], 0);
+    EXPECT_EQ(
+        field.alphas[static_cast<size_t>(field.height - 1) * field.width + x],
+        0);
+  }
+  for (int y = 0; y < field.height; ++y) {
+    EXPECT_EQ(field.alphas[static_cast<size_t>(y) * field.width], 0);
+    EXPECT_EQ(
+        field.alphas[static_cast<size_t>(y) * field.width + field.width - 1],
+        0);
+  }
+  bool transparent = false;
+  bool feather = false;
+  bool solid = false;
+  for (uint8_t alpha : field.alphas) {
+    transparent = transparent || alpha == 0;
+    feather = feather || (alpha > 0 && alpha < 255);
+    solid = solid || alpha == 255;
+  }
+  EXPECT_TRUE(transparent);
+  EXPECT_TRUE(feather);
+  EXPECT_TRUE(solid);
+}
+
+TEST(PhVectorShape2dTest, CurvedFadeComponentUsesDistanceFieldQuad) {
+  PhVectorShapeComponent2d component;
+  component.setInterpolation(PhSplineInterpolation::Bezier);
+  component.setFadeWidth(0.2f);
+  component.onUpdateContent();
+
+  ASSERT_NE(component.shape(), nullptr);
+  EXPECT_EQ(component.shape()->layout, PhVertexLayout2d::PosUV);
+  auto *material =
+      dynamic_cast<PhVectorShapeMaterial2d *>(component.material());
+  ASSERT_NE(material, nullptr);
+  EXPECT_TRUE(material->usesTexture());
+  EXPECT_NE(material->textureResource(), nullptr);
+}
+
+TEST(PhVectorShape2dTest, ConcaveFadeTrimsParallelStripsForEitherWinding) {
   const std::vector<std::vector<PhVector2f>> contours = {
       {PhVector2f(0.0f, 0.0f), PhVector2f(2.0f, 0.0f), PhVector2f(2.0f, 2.0f),
        PhVector2f(1.0f, 1.0f), PhVector2f(0.0f, 2.0f)},
@@ -107,7 +162,13 @@ TEST(PhVectorShape2dTest, ConcaveFadeJoinsAreTrimmedForEitherWinding) {
     shape.setFadeWidth(0.1f);
     const PhVectorShapeMesh mesh = shape.buildMesh();
 
-    // The two offset edges of the inward key meet at one trimmed outer point.
+    // The parallel strips stop before the key and two solid-edge triangles meet
+    // at the zero-alpha miter. No strip is skewed and no fan is generated.
+    const float offset = std::sqrt(0.5f) * 0.1f;
+    EXPECT_TRUE(
+        hasVertexNear(mesh, PhVector2f(1.0f - offset, 1.0f + offset), 1.0f));
+    EXPECT_TRUE(
+        hasVertexNear(mesh, PhVector2f(1.0f + offset, 1.0f + offset), 1.0f));
     EXPECT_TRUE(hasVertexNear(
         mesh, PhVector2f(1.0f, 1.0f + std::sqrt(2.0f) * 0.1f), 0.0f));
     for (uint32_t index : mesh.indices)

@@ -5,6 +5,8 @@
 #include "PhColor.hpp"
 #include <optional>
 
+class PhTextureResource;
+
 // How a drawn result combines with what is already on the surface.
 //   Normal   alpha over
 //   Additive light adds up, the way two projectors overlapping on a wall do
@@ -33,6 +35,10 @@ public:
   virtual const char *vertShaderPath() const = 0;
   virtual const char *fragShaderPath() const = 0;
   virtual bool usesTexture() const = 0; // sampler count 1 vs 0
+
+  // Materials with generated lookup data may provide their own texture. When
+  // null, the renderer uses the node's ordinary PhTextureProvider2d.
+  virtual PhTextureResource *textureResource() const { return nullptr; }
 
   // Fragment uniform bytes for this draw. `hasTexture` reflects whether a valid
   // texture is bound (textured materials gate sampling on it). `tint` is the

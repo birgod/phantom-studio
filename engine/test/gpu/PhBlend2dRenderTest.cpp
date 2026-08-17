@@ -11,6 +11,7 @@
 #include <PhNode2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
+#include <PhVectorShapeComponent2d.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -296,4 +297,61 @@ TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
   const int y = kCanvasSize / 2;
   EXPECT_LT(image.getPixel(2, y).r, image.getPixel(kCanvasSize / 2, y).r)
       << "the ramp the panel asked for is not there";
+}
+
+TEST_F(PhBlend2dRender, CurvedVectorShapeFadeRendersFromDistanceField) {
+  PhScene2d scene;
+  auto *canvasNode = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(canvasNode);
+  canvasNode->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  auto canvas = std::make_shared<PhCanvasComponent2d>();
+  canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto *canvasRaw = canvas.get();
+  canvasNode->addComponent(std::move(canvas));
+
+  auto *shapeNode = new PhNode2d("Vector Shape");
+  canvasNode->addChild(shapeNode);
+  shapeNode->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  auto shape = std::make_shared<PhVectorShapeComponent2d>();
+  auto *shapeRaw = shape.get();
+  shapeRaw->setFillColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  PhVectorShape2d vectorShape;
+  vectorShape.setInterpolation(PhSplineInterpolation::Bezier);
+  vectorShape.setPoints({PhVector2f(0.45f, 0.2f), PhVector2f(0.55f, 0.2f),
+                         PhVector2f(0.85f, 0.8f), PhVector2f(0.15f, 0.8f)});
+  vectorShape.setFadeWidth(0.1f);
+  shapeRaw->setVectorShape(std::move(vectorShape));
+  shapeNode->addComponent(std::move(shape));
+  shapeNode->addComponent(std::make_shared<PhRendererComponent2d>());
+  shapeRaw->onUpdateContent();
+
+  int width = 0;
+  int height = 0;
+  auto texture = canvasRaw->renderToTexture(width, height);
+  ASSERT_NE(texture, nullptr);
+  ASSERT_EQ(width, kCanvasSize);
+  ASSERT_EQ(height, kCanvasSize);
+
+  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  ASSERT_NE(gpu, nullptr);
+  ASSERT_NE(gpu->getDevice(), nullptr);
+  auto cb = gpu->getDevice()->acquireCommandBuffer();
+  ASSERT_NE(cb, nullptr);
+  PhImage image(width, height, PhImage::Format::RGBA8);
+  ASSERT_TRUE(texture->download(*cb, image.data()));
+  cb->submit(/*waitForIdle=*/true);
+
+  const int middleY = kCanvasSize / 2;
+  EXPECT_LT(image.getPixel(10, middleY).r, 0.05f);
+  EXPECT_GT(image.getPixel(16, middleY).r, 0.05f);
+  EXPECT_LT(image.getPixel(16, middleY).r, 0.95f);
+  EXPECT_GT(image.getPixel(24, middleY).r, 0.95f);
+
+  // GPU downloads are bottom-up: the broad local bottom is in the low rows and
+  // the narrow local top is in the high rows. Reversing the field V coordinate
+  // swaps these two samples and catches the on-screen vertical mirror.
+  EXPECT_GT(image.getPixel(16, 16).r, 0.95f);
+  EXPECT_LT(image.getPixel(16, 48).r, 0.05f);
 }

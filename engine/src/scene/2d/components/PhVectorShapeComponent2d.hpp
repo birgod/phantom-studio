@@ -12,10 +12,9 @@ class PhShape2d;
 class PhMaterial2d;
 
 // A drawn polygon shape (MadMapper-style surface / mask). Contributes both the
-// shape (feathered polygon, PosAlpha) and the material (solid shape2d fill) to
-// the node's PhRendererComponent2d, which draws it alpha-composited in node
-// order. The outline lives in the node's [0,1]^2 local frame; the fade softens
-// the edge. Editing flows through the mask mutators (viewport handles).
+// shape and material to the node's PhRendererComponent2d. Linear fades use a
+// PosAlpha skirt; curved fades use a generated distance-field quad so their
+// offset geometry cannot fold. Editing flows through the viewport handles.
 class PH_API PhVectorShapeComponent2d : public PhComponent2d,
                                         public PhShapeProvider2d,
                                         public PhMaterialProvider2d {
