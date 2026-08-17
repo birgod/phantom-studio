@@ -4,6 +4,7 @@
 #include "PhTypeRegistry.hpp"
 #include "PhVectorShapeComponent2d.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
+#include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
 
@@ -11,6 +12,17 @@ namespace {
 void expectVecNear(const PhVector2f &a, const PhVector2f &b, float eps = 1e-4f) {
   EXPECT_NEAR(a.x(), b.x(), eps);
   EXPECT_NEAR(a.y(), b.y(), eps);
+}
+
+bool hasVertexNear(const PhVectorShapeMesh &mesh, const PhVector2f &position,
+                   float alpha, float eps = 1e-4f) {
+  for (size_t i = 0; i < mesh.positions.size(); ++i) {
+    if (std::abs(mesh.positions[i].x() - position.x()) < eps &&
+        std::abs(mesh.positions[i].y() - position.y()) < eps &&
+        std::abs(mesh.alphas[i] - alpha) < eps)
+      return true;
+  }
+  return false;
 }
 } // namespace
 
@@ -54,6 +66,53 @@ TEST(PhVectorShape2dTest, FadeAddsFeatherSkirt) {
   }
   EXPECT_TRUE(hasZero);
   EXPECT_TRUE(hasOne);
+}
+
+TEST(PhVectorShape2dTest, FadeUsesParallelStripsAndRoundConvexJoins) {
+  PhVectorShape2d shape;
+  // The middle key has an interior angle of exactly 120 degrees.
+  shape.setPoints({PhVector2f(-1.0f, 0.0f), PhVector2f(0.0f, 0.0f),
+                   PhVector2f(0.5f, 0.8660254f)});
+  shape.setFadeWidth(0.1f);
+  const PhVectorShapeMesh mesh = shape.buildMesh();
+
+  // The incoming edge has an exactly parallel outer edge. The old averaged
+  // normals pulled both endpoints inward from these positions.
+  EXPECT_TRUE(hasVertexNear(mesh, PhVector2f(-1.0f, -0.1f), 0.0f));
+  EXPECT_TRUE(hasVertexNear(mesh, PhVector2f(0.0f, -0.1f), 0.0f));
+
+  // The 120-degree key is joined by an arc rather than one bisector vertex.
+  const PhVector2f key(0.0f, 0.0f);
+  int outerArcVertices = 0;
+  for (size_t i = 0; i < mesh.positions.size(); ++i) {
+    const PhVector2f delta = mesh.positions[i] - key;
+    if (mesh.alphas[i] < 1e-4f && delta.x() >= -1e-4f && delta.y() <= 1e-4f &&
+        std::abs(std::hypot(delta.x(), delta.y()) - 0.1f) < 1e-4f)
+      ++outerArcVertices;
+  }
+  EXPECT_GE(outerArcVertices, 5);
+}
+
+TEST(PhVectorShape2dTest, ConcaveFadeJoinsAreTrimmedForEitherWinding) {
+  const std::vector<std::vector<PhVector2f>> contours = {
+      {PhVector2f(0.0f, 0.0f), PhVector2f(2.0f, 0.0f), PhVector2f(2.0f, 2.0f),
+       PhVector2f(1.0f, 1.0f), PhVector2f(0.0f, 2.0f)},
+      {PhVector2f(0.0f, 2.0f), PhVector2f(1.0f, 1.0f), PhVector2f(2.0f, 2.0f),
+       PhVector2f(2.0f, 0.0f), PhVector2f(0.0f, 0.0f)},
+  };
+
+  for (const auto &points : contours) {
+    PhVectorShape2d shape;
+    shape.setPoints(points);
+    shape.setFadeWidth(0.1f);
+    const PhVectorShapeMesh mesh = shape.buildMesh();
+
+    // The two offset edges of the inward key meet at one trimmed outer point.
+    EXPECT_TRUE(hasVertexNear(
+        mesh, PhVector2f(1.0f, 1.0f + std::sqrt(2.0f) * 0.1f), 0.0f));
+    for (uint32_t index : mesh.indices)
+      EXPECT_LT(index, mesh.positions.size());
+  }
 }
 
 TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {

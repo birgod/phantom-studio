@@ -1,6 +1,8 @@
 #include "PhVectorShape2d.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <tesselator.h>
 
 PhVectorShape2d::PhVectorShape2d() {
@@ -138,11 +140,62 @@ float signedArea(const std::vector<PhVector2f> &p) {
   }
   return 0.5f * a;
 }
+
+float cross(const PhVector2f &a, const PhVector2f &b) {
+  return a.x() * b.y() - a.y() * b.x();
+}
+
+float dot(const PhVector2f &a, const PhVector2f &b) {
+  return a.x() * b.x() + a.y() * b.y();
+}
+
+float length(const PhVector2f &v) { return std::hypot(v.x(), v.y()); }
+
+PhVector2f normalized(const PhVector2f &v) {
+  const float l = length(v);
+  return l > 1e-9f ? v * (1.0f / l) : PhVector2f(0.0f, 0.0f);
+}
+
+PhVector2f outwardNormal(const PhVector2f &direction, float winding) {
+  return PhVector2f(winding * direction.y(), -winding * direction.x());
+}
+
+bool lineIntersection(const PhVector2f &a, const PhVector2f &directionA,
+                      const PhVector2f &b, const PhVector2f &directionB,
+                      PhVector2f &intersection) {
+  const float denominator = cross(directionA, directionB);
+  if (std::abs(denominator) < 1e-6f)
+    return false;
+  intersection = a + directionA * (cross(b - a, directionB) / denominator);
+  return true;
+}
+
+uint32_t appendFeatherVertex(PhVectorShapeMesh &mesh,
+                             const PhVector2f &position, float alpha) {
+  const uint32_t index = static_cast<uint32_t>(mesh.positions.size());
+  mesh.positions.push_back(position);
+  mesh.alphas.push_back(alpha);
+  return index;
+}
+
+struct FeatherJoin {
+  PhVector2f incomingOuter;
+  PhVector2f outgoingOuter;
+  PhVector2f incomingNormal;
+  PhVector2f outgoingNormal;
+  bool round = false;
+};
 } // namespace
 
 PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
   PhVectorShapeMesh mesh;
-  const std::vector<PhVector2f> ring = contour();
+  std::vector<PhVector2f> ring;
+  for (const PhVector2f &point : contour()) {
+    if (ring.empty() || length(point - ring.back()) > 1e-6f)
+      ring.push_back(point);
+  }
+  if (ring.size() > 1 && length(ring.front() - ring.back()) <= 1e-6f)
+    ring.pop_back();
   if (ring.size() < 3)
     return mesh;
 
@@ -154,49 +207,102 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
   if (_fadeWidth <= 0.0f)
     return mesh;
 
-  // Outward feather skirt: offset each outline vertex along its outward normal
-  // by fadeWidth and bridge with a quad strip going alpha 1 -> 0. Outward sense
-  // follows the polygon winding.
+  // Each edge gets its own parallel strip, so the two triangles in that strip
+  // interpolate exactly the same alpha plane and cannot expose their diagonal.
+  // Convex gaps are filled with round joins; distributing the changing gradient
+  // around an arc avoids the single radial crease produced by an averaged
+  // vertex normal. Concave offsets meet at their line intersection instead.
   const size_t n = ring.size();
-  const float outward = signedArea(ring) >= 0.0f ? 1.0f : -1.0f;
-  std::vector<PhVector2f> normal(n, PhVector2f(0.0f, 0.0f));
+  const float winding = signedArea(ring) >= 0.0f ? 1.0f : -1.0f;
+  std::vector<PhVector2f> direction(n);
+  std::vector<PhVector2f> normal(n);
   for (size_t i = 0; i < n; ++i) {
-    const PhVector2f &a = ring[i];
-    const PhVector2f &b = ring[(i + 1) % n];
-    PhVector2f e = b - a;
-    const float len = std::hypot(e.x(), e.y());
-    if (len < 1e-9f)
-      continue;
-    // Edge outward normal (rotate the edge direction by -90 for CCW winding).
-    const PhVector2f en(outward * e.y() / len, -outward * e.x() / len);
-    normal[i] = normal[i] + en;
-    normal[(i + 1) % n] = normal[(i + 1) % n] + en;
+    direction[i] = normalized(ring[(i + 1) % n] - ring[i]);
+    normal[i] = outwardNormal(direction[i], winding);
   }
 
-  const uint32_t base = static_cast<uint32_t>(mesh.positions.size());
+  constexpr float miterLimit = 4.0f;
+  std::vector<FeatherJoin> joins(n);
   for (size_t i = 0; i < n; ++i) {
-    PhVector2f nrm = normal[i];
-    const float l = std::hypot(nrm.x(), nrm.y());
-    if (l > 1e-9f)
-      nrm = PhVector2f(nrm.x() / l, nrm.y() / l);
-    // inner (on the outline, alpha 1) then outer (offset, alpha 0).
-    mesh.positions.push_back(ring[i]);
-    mesh.alphas.push_back(1.0f);
-    mesh.positions.push_back(ring[i] + nrm * _fadeWidth);
-    mesh.alphas.push_back(0.0f);
+    const size_t previous = (i + n - 1) % n;
+    FeatherJoin &join = joins[i];
+    join.incomingNormal = normal[previous];
+    join.outgoingNormal = normal[i];
+    join.incomingOuter = ring[i] + join.incomingNormal * _fadeWidth;
+    join.outgoingOuter = ring[i] + join.outgoingNormal * _fadeWidth;
+
+    const float turn = cross(direction[previous], direction[i]);
+    if (winding * turn > 1e-6f) {
+      join.round = true;
+      continue;
+    }
+
+    if (winding * turn < -1e-6f) {
+      PhVector2f intersection;
+      if (lineIntersection(join.incomingOuter, direction[previous],
+                           join.outgoingOuter, direction[i], intersection) &&
+          length(intersection - ring[i]) <= miterLimit * _fadeWidth) {
+        join.incomingOuter = intersection;
+        join.outgoingOuter = intersection;
+        continue;
+      }
+    }
+
+    const PhVector2f bisector =
+        normalized(join.incomingNormal + join.outgoingNormal);
+    const PhVector2f fallback =
+        ring[i] +
+        (length(bisector) > 0.0f ? bisector : join.outgoingNormal) * _fadeWidth;
+    join.incomingOuter = fallback;
+    join.outgoingOuter = fallback;
   }
+
+  // Parallel strip for every contour edge.
   for (size_t i = 0; i < n; ++i) {
-    const uint32_t i0 = base + static_cast<uint32_t>(i) * 2; // inner i
-    const uint32_t o0 = i0 + 1;                              // outer i
-    const uint32_t i1 =
-        base + static_cast<uint32_t>((i + 1) % n) * 2; // inner i+1
-    const uint32_t o1 = i1 + 1;                        // outer i+1
+    const size_t next = (i + 1) % n;
+    const uint32_t i0 = appendFeatherVertex(mesh, ring[i], 1.0f);
+    const uint32_t i1 = appendFeatherVertex(mesh, ring[next], 1.0f);
+    const uint32_t o1 =
+        appendFeatherVertex(mesh, joins[next].incomingOuter, 0.0f);
+    const uint32_t o0 = appendFeatherVertex(mesh, joins[i].outgoingOuter, 0.0f);
     mesh.indices.push_back(i0);
     mesh.indices.push_back(i1);
     mesh.indices.push_back(o1);
     mesh.indices.push_back(i0);
     mesh.indices.push_back(o1);
     mesh.indices.push_back(o0);
+  }
+
+  // Rounded convex joins approximate the true radial distance around a key.
+  constexpr float maxArcStep = std::numbers::pi_v<float> / 36.0f;
+  for (size_t i = 0; i < n; ++i) {
+    const FeatherJoin &join = joins[i];
+    if (!join.round)
+      continue;
+
+    const float sweep =
+        std::atan2(cross(join.incomingNormal, join.outgoingNormal),
+                   dot(join.incomingNormal, join.outgoingNormal));
+    const int segments =
+        std::max(1, static_cast<int>(std::ceil(std::abs(sweep) / maxArcStep)));
+    const float start =
+        std::atan2(join.incomingNormal.y(), join.incomingNormal.x());
+    const uint32_t center = appendFeatherVertex(mesh, ring[i], 1.0f);
+    uint32_t previous = appendFeatherVertex(mesh, join.incomingOuter, 0.0f);
+    for (int segment = 1; segment <= segments; ++segment) {
+      const PhVector2f outer =
+          segment == segments
+              ? join.outgoingOuter
+              : ring[i] +
+                    PhVector2f(std::cos(start + sweep * segment / segments),
+                               std::sin(start + sweep * segment / segments)) *
+                        _fadeWidth;
+      const uint32_t current = appendFeatherVertex(mesh, outer, 0.0f);
+      mesh.indices.push_back(center);
+      mesh.indices.push_back(previous);
+      mesh.indices.push_back(current);
+      previous = current;
+    }
   }
   return mesh;
 }
