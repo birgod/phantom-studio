@@ -122,6 +122,12 @@ public:
   // canvases span 90% of the viewport), centered.
   void fitView(float coverage = 0.9f);
 
+  // Whether drags in this scene are pulled onto the lines worth landing on
+  // (phCollectSnapLines2d). Editor state like the view transform, not authored
+  // content: it is never serialized, and headless nothing drags.
+  void setSnapEnabled(bool enabled);
+  bool isSnapEnabled() const;
+
   // Viewport transform state (maintained by PhCanvasControllerComponent2d).
   void setViewZoom(float zoom);
   float getViewZoom() const;

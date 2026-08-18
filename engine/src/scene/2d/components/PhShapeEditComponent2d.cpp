@@ -2,9 +2,13 @@
 #include "PhMatrix.hpp"
 #include "PhNode2d.hpp"
 #include "PhScene2d.hpp"
+#include "PhSnapLines2d.hpp"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 static constexpr float kHitRadiusPx = 9.0f;
+static constexpr float kSnapThresholdPx = 10.0f; // snap reach, viewport px
 
 namespace {
 PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
@@ -85,4 +89,33 @@ int PhShapeEditComponent2d::hitTest(const PhVector2f &viewportMouse) const {
     }
   }
   return best;
+}
+
+PhVector2f PhShapeEditComponent2d::snapLocalToLines(const PhVector2f &local,
+                                                    bool disableSnap) const {
+  auto *node = getNode();
+  auto *scene = node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr;
+  if (disableSnap || !scene)
+    return local;
+
+  std::vector<float> xs;
+  std::vector<float> ys;
+  phCollectSnapLines2d(*scene, node, xs, ys);
+  if (xs.empty() && ys.empty())
+    return local;
+
+  const float zoom = std::max(scene->getViewZoom(), 1e-4f);
+  const float threshold = kSnapThresholdPx / zoom;
+  auto nearest = [threshold](const std::vector<float> &lines, float value) {
+    float best = value;
+    float bestGap = threshold;
+    for (float line : lines)
+      if (const float gap = std::abs(line - value); gap < bestGap) {
+        bestGap = gap;
+        best = line;
+      }
+    return best;
+  };
+  const PhVector2f world = localToWorld(local);
+  return worldToLocal({nearest(xs, world.x()), nearest(ys, world.y())});
 }

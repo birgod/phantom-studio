@@ -26,6 +26,15 @@ Rectangle {
             // edit; when there is nothing it stays in Select rather than
             // switching to an empty overlay. Accepted either way, so Tab never
             // walks the focus chain out of the viewport.
+            // Shift+Tab (Qt reports it as Backtab) toggles snapping, the way
+            // Blender does. The modifier keys stay the per-drag escape hatch;
+            // this is the switch you leave where you put it.
+            if (event.key === Qt.Key_Backtab) {
+                scene2dView.snapEnabled = !scene2dView.snapEnabled
+                event.accepted = true
+                return
+            }
+
             if (event.key === Qt.Key_Tab) {
                 if (scene2dView.toolMode === PhScene2dView.Edit)
                     scene2dView.toolMode = PhScene2dView.Select
@@ -105,33 +114,6 @@ Rectangle {
         onTriggered: {
             fpsText.sceneFps = scene2dView.sceneFps
             fpsText.viewFps = scene2dView.renderFps
-        }
-    }
-
-    // Reset view button
-    Rectangle {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: 6
-        width: 24; height: 24
-        radius: 3
-        color: resetArea.containsMouse ? theme.color.viewport.buttonHover
-                                        : theme.color.viewport.button
-        border.color: theme.color.viewport.border
-        border.width: 1
-
-        Text {
-            anchors.centerIn: parent
-            text: "⌂"
-            color: theme.color.viewport.text
-            font.pixelSize: theme.font.size.large
-        }
-
-        MouseArea {
-            id: resetArea
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: scene2dView.resetView()
         }
     }
 
@@ -215,6 +197,31 @@ Rectangle {
             active: scene2dView.selectionEditable
             checked: scene2dView.toolMode === PhScene2dView.Edit
             onTapped: scene2dView.toolMode = PhScene2dView.Edit
+        }
+    }
+
+    // View controls (top-right). Snapping sits next to the home button rather
+    // than with Select/Edit: it is not a tool, it is how the viewport behaves
+    // while you use whichever tool you picked.
+    Row {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 6
+        spacing: 4
+
+        // The scene holds the switch, so it means the same thing to a move, a
+        // resize, a warp point and a shape point. Ctrl (Alt while editing a
+        // shape) stays the way to skip it for one drag without touching this.
+        ToolBtn {
+            icon: "magnet"
+            label: qsTr("Snap to canvas, layer centres and guides (Shift+Tab)")
+            checked: scene2dView.snapEnabled
+            onTapped: scene2dView.snapEnabled = !scene2dView.snapEnabled
+        }
+
+        ToolBtn {
+            label: "⌂"
+            onTapped: scene2dView.resetView()
         }
     }
 }

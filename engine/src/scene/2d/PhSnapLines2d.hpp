@@ -1,0 +1,35 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <vector>
+
+class PhNode2d;
+class PhScene2d;
+
+// Every line a 2D drag can land on, in world coordinates.
+//
+// Two lists rather than points: the axes snap independently, which is what lets
+// an edge line up on one axis while it is still free on the other. How near
+// counts is not decided here -- the drag owns that, so one reach serves every
+// kind of snap and two of them cannot disagree.
+//
+// What each kind of thing offers:
+//
+// | canvas / output | edges and centre | the surface is what content sits
+// |                 |                  | inside, its middle is what content
+// |                 |                  | centres on |
+// | layer           | centre           | a layer's edges are wherever its
+// |                 |                  | content happens to end; its middle is
+// |                 |                  | a thing to line another layer up with
+// | | guide           | its lattice      | that is what a guide is |
+//
+// `dragged` and everything under it is skipped. A node's own lines sit exactly
+// where the node already is, so they would win every contest by a zero-length
+// move and nothing would ever snap to anything else.
+//
+// Empty while the scene has snapping switched off. The switch is read here
+// rather than at each call site, so a drag cannot forget it.
+PH_API void phCollectSnapLines2d(const PhScene2d &scene,
+                                 const PhNode2d *dragged,
+                                 std::vector<float> &outX,
+                                 std::vector<float> &outY);

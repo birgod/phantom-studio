@@ -69,6 +69,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     });
     _pendingViewFit = true;
     refreshViewState(false);
+    pushSnapEnabled();
   }
 
   updateRuntimeRenderRequest();
@@ -222,6 +223,24 @@ void PhScene2dView::setSelectionEditable(bool editable) {
     return;
   _selectionEditable = editable;
   emit selectionEditableChanged();
+}
+
+void PhScene2dView::setSnapEnabled(bool enabled) {
+  if (_snapEnabled == enabled)
+    return;
+  _snapEnabled = enabled;
+  pushSnapEnabled();
+  emit snapEnabledChanged();
+}
+
+void PhScene2dView::pushSnapEnabled() {
+  if (!_hasScene2d)
+    return;
+  const bool enabled = _snapEnabled;
+  runSceneTask([enabled](PhScene &scene) {
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
+      static_cast<PhScene2d &>(scene).setSnapEnabled(enabled);
+  });
 }
 
 void PhScene2dView::setToolMode(ToolMode mode) {
@@ -469,6 +488,7 @@ void PhScene2dView::onAfterWheelScroll() { refreshViewState(true); }
 
 void PhScene2dView::onRuntimeChanged() {
   refreshViewState(false);
+  pushSnapEnabled();
   updateRuntimeRenderRequest();
 }
 void PhScene2dView::onPreRender() {}

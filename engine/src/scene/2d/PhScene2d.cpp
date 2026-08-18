@@ -143,6 +143,10 @@ struct PhScene2d::Impl {
 
   PhNode2d *hoverNode = nullptr;
 
+  // Snapping starts on: laying surfaces out on a lattice is what the 2D scene
+  // is for, and the drag modifier is there for the times it is in the way.
+  bool snapEnabled = true;
+
   // Bumped once per runtime step so a canvas renders its master only once even
   // when several requests (viewport + outputs) consume it that step.
   uint64_t renderEpoch = 0;
@@ -457,6 +461,9 @@ std::vector<PhNode2d *> PhScene2d::pickAllNodes(const PhVector2f &canvasPos,
   return hits;
 }
 
+void PhScene2d::setSnapEnabled(bool enabled) { _impl->snapEnabled = enabled; }
+bool PhScene2d::isSnapEnabled() const { return _impl->snapEnabled; }
+
 void PhScene2d::setHoverNode(PhNode2d *node) { _impl->hoverNode = node; }
 
 PhNode2d *PhScene2d::getHoverNode() const { return _impl->hoverNode; }
@@ -527,6 +534,9 @@ PH_REGISTRATION {
       .property(
           "viewZoom", [](const PhScene2d &s) { return s.getViewZoom(); },
           [](PhScene2d &s, float v) { s.setViewZoom(v); })
+      .property(
+          "snapEnabled", [](const PhScene2d &s) { return s.isSnapEnabled(); },
+          [](PhScene2d &s, bool v) { s.setSnapEnabled(v); })
       .readonly_property("viewOffsetX", &PhScene2d::getViewOffsetX)
       .readonly_property("viewOffsetY", &PhScene2d::getViewOffsetY)
       .property(

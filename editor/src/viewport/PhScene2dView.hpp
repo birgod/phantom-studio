@@ -28,6 +28,11 @@ class PhScene2dView : public PhSceneView {
   // the Edit affordance instead of switching to an empty overlay.
   Q_PROPERTY(bool selectionEditable READ selectionEditable NOTIFY
                  selectionEditableChanged)
+  // Whether drags are pulled onto canvas/output/layer centres, canvas edges and
+  // guide lines. One switch for the whole 2D editor: the scene holds it, every
+  // drag reads it there, so Select and Edit cannot disagree about it.
+  Q_PROPERTY(bool snapEnabled READ snapEnabled WRITE setSnapEnabled NOTIFY
+                 snapEnabledChanged)
 
 public:
   enum ToolMode { Select, Edit };
@@ -47,6 +52,8 @@ public:
   ToolMode toolMode() const { return _toolMode; }
   void setToolMode(ToolMode mode);
   bool selectionEditable() const { return _selectionEditable; }
+  bool snapEnabled() const { return _snapEnabled; }
+  void setSnapEnabled(bool enabled);
 
   Q_INVOKABLE void resetView();
   // Drop a unified drag descriptor at a viewport point; the engine instancer
@@ -64,6 +71,7 @@ signals:
   void viewChanged();
   void toolModeChanged();
   void selectionEditableChanged();
+  void snapEnabledChanged();
 
 protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
@@ -99,6 +107,10 @@ private:
   static std::string editComponentTypeFor(PhScene2d &scene,
                                           const std::string &nodeId);
   void setSelectionEditable(bool editable);
+  // Push the snap switch onto the scene, which is where every drag reads it.
+  // Also called when a scene is attached, so a switched-off toggle survives
+  // opening another scene.
+  void pushSnapEnabled();
 
   PhSceneFrameNode *_sceneNode = nullptr;
 
@@ -111,6 +123,7 @@ private:
 
   ToolMode _toolMode = Select;
   bool _selectionEditable = false;
+  bool _snapEnabled = true;
 
   std::shared_ptr<PhTransformGizmoComponent2d> _gizmoComponent;
   // The shape editor for the current selection, rebuilt whenever the selected

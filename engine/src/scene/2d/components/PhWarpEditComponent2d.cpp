@@ -1,11 +1,10 @@
 #include "PhWarpEditComponent2d.hpp"
-#include "PhCanvasComponent2d.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhMatrix.hpp"
 #include "PhNode2d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
@@ -20,8 +19,6 @@
 static constexpr float kHandlePx = 9.0f;
 static constexpr float kLineWidthPx = 1.5f;
 static constexpr int kLineSubdiv = 12; // samples per grid cell along a line
-static constexpr float kSnapThresholdPx =
-    10.0f; // canvas-edge snap, viewport px
 
 static const PhColor kLineColor{0.2f, 0.8f, 1.0f, 0.9f};
 static const PhColor kHandleColor{0.2f, 0.8f, 1.0f, 1.0f};
@@ -81,38 +78,6 @@ void PhWarpEditComponent2d::onStop() {
 PhWarpComponent2d *PhWarpEditComponent2d::warpComponent() const {
   auto *node = getNode();
   return node ? node->getComponent<PhWarpComponent2d>() : nullptr;
-}
-
-std::optional<PhRectf> PhWarpEditComponent2d::containingCanvasBounds() const {
-  for (auto *n = getNode() ? getNode()->getParent() : nullptr; n;
-       n = n->getParent()) {
-    if (n->getComponent<PhCanvasComponent2d>())
-      return n->worldBounds();
-  }
-  return std::nullopt;
-}
-
-PhVector2f PhWarpEditComponent2d::snapLocalToCanvas(const PhVector2f &local,
-                                                    bool disableSnap) const {
-  auto *node = getNode();
-  auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
-  auto bounds = disableSnap || !s ? std::nullopt : containingCanvasBounds();
-  if (!bounds)
-    return local;
-  const PhVector2f cmin = bounds->min(), cmax = bounds->max();
-
-  const float z = std::max(s->getViewZoom(), 1e-4f);
-  const float threshold = kSnapThresholdPx / z;
-  PhVector2f world = localToWorld(local);
-  if (std::abs(world.x() - cmin.x()) <= threshold)
-    world.x() = cmin.x();
-  else if (std::abs(world.x() - cmax.x()) <= threshold)
-    world.x() = cmax.x();
-  if (std::abs(world.y() - cmin.y()) <= threshold)
-    world.y() = cmin.y();
-  else if (std::abs(world.y() - cmax.y()) <= threshold)
-    world.y() = cmax.y();
-  return worldToLocal(world);
 }
 
 void PhWarpEditComponent2d::commitWarp(const PhWarp2d &before,
@@ -230,15 +195,16 @@ bool PhWarpEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
 
   PhVector2f delta = viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
 
-  // Snap the anchor point to the canvas edges (Alt disables), then move the
-  // whole selection by the resulting delta so relative offsets are preserved.
+  // Snap the anchor point to the lines worth landing on (Alt disables), then
+  // move the whole selection by the resulting delta so relative offsets are
+  // preserved.
   const auto anchorIt = std::find(_impl->selection.begin(),
                                   _impl->selection.end(), _impl->dragAnchor);
   if (anchorIt != _impl->selection.end()) {
     const size_t a = static_cast<size_t>(anchorIt - _impl->selection.begin());
     const PhVector2f anchorTarget = _impl->dragStartPoints[a] + delta;
     const PhVector2f snapped =
-        snapLocalToCanvas(anchorTarget, e.modifiers & PhModAlt);
+        snapLocalToLines(anchorTarget, e.modifiers & PhModAlt);
     delta = snapped - _impl->dragStartPoints[a];
   }
 

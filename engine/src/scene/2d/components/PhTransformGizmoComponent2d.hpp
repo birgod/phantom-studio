@@ -9,7 +9,6 @@
 #include "PhVector.hpp"
 #include <memory>
 #include <optional>
-#include <vector>
 
 class PhGpuCommandBuffer;
 
@@ -80,14 +79,12 @@ private:
 
   bool onMouseButton(const PhMouseButtonEvent &e);
   bool onMouseMove(const PhMouseMoveEvent &e);
-  void applyResize(float canvasMouseX, float canvasMouseY, bool keepAspect);
-  // Pull the dragged node onto the lines worth landing on: the containing
-  // canvas's edges, and every guide line in the scene. One reach for both, so
-  // a snap feels like one behaviour rather than two that disagree.
-  void snapMoveToGuides();
-  // The lines a drag can land on, in canvas space.
-  void collectSnapLines(std::vector<float> &outX,
-                        std::vector<float> &outY) const;
+  void applyResize(float canvasMouseX, float canvasMouseY, bool keepAspect,
+                   bool snap);
+  // Pull the dragged node onto the lines worth landing on (phCollectSnapLines2d
+  // says which). One reach for all of them, so a snap feels like one behaviour
+  // rather than several that disagree.
+  void snapMoveToLines();
   // World-space AABB of the canvas containing the gizmo's node, if any.
   std::optional<PhRectf> containingCanvasBounds() const;
 };

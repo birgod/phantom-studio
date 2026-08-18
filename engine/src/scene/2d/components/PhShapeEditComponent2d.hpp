@@ -16,9 +16,10 @@
 // without knowing which editor it got.
 //
 // Shared here: event dispatch, the [0,1]-local <-> viewport/world conversions,
-// and point hit testing. Selection, drag state and drawing stay in each
-// subclass: their gestures genuinely differ (canvas-edge snapping vs. edge
-// insertion and whole-shape dragging) and are not worth forcing into one.
+// point hit testing, and snapping. Selection, drag state and drawing stay in
+// each subclass: their gestures genuinely differ (edge insertion and
+// whole-shape dragging exist in one and not the other) and are not worth
+// forcing into one.
 class PH_API PhShapeEditComponent2d : public PhComponent2d {
 public:
   // True when the node actually carries the component this overlay edits.
@@ -54,4 +55,14 @@ protected:
 
   // Index of the control point under the cursor, or -1.
   int hitTest(const PhVector2f &viewportMouse) const;
+
+  // Pulls a local point onto the nearest snap line per axis within a pixel
+  // threshold (phCollectSnapLines2d says which lines, and holds the scene's
+  // snap switch). Returned unchanged when `disableSnap` -- Alt, the per-drag
+  // escape hatch -- or when nothing is offering a line.
+  //
+  // Here rather than in each editor because both drag control points across
+  // the same surface: an outline corner and a warp corner want the canvas edge
+  // for the same reason, and one reach means one behaviour.
+  PhVector2f snapLocalToLines(const PhVector2f &local, bool disableSnap) const;
 };

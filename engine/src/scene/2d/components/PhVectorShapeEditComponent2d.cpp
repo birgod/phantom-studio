@@ -2,8 +2,8 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode2d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
@@ -270,8 +270,21 @@ bool PhVectorShapeEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
       return true;
   }
 
-  const PhVector2f delta =
-      viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
+  PhVector2f delta = viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
+
+  // Snap the anchor point (Alt disables), then move the whole selection by the
+  // resulting delta so the shape keeps its form. Dragging inside the outline
+  // anchors on point 0, so the corner the person is carrying is the one that
+  // lands -- the same bargain the warp lattice makes.
+  const auto anchorIt = std::find(_impl->selection.begin(),
+                                  _impl->selection.end(), _impl->dragAnchor);
+  if (anchorIt != _impl->selection.end()) {
+    const size_t a = static_cast<size_t>(anchorIt - _impl->selection.begin());
+    const PhVector2f snapped = snapLocalToLines(
+        _impl->dragStartPoints[a] + delta, e.modifiers & PhModAlt);
+    delta = snapped - _impl->dragStartPoints[a];
+  }
+
   PhVectorShape2d m = _impl->dragStartMask;
   for (size_t k = 0; k < _impl->selection.size(); ++k)
     m.setPoint(_impl->selection[k], _impl->dragStartPoints[k] + delta);

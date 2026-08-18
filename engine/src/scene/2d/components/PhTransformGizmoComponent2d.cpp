@@ -3,12 +3,12 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGuideComponent2d.hpp"
 #include "PhNode2d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include "PhSnapLines2d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -529,7 +529,7 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
     PhVector2f delta = local - _impl->moveDragStartLocal;
     node->setPosition(_impl->moveDragStartPos + delta);
     if (!(e.modifiers & PhModCtrl)) // Ctrl: no snapping
-      snapMoveToGuides();
+      snapMoveToLines();
     break;
   }
   case DragMode2d::Rotate: {
@@ -553,14 +553,15 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
     break;
   }
   case DragMode2d::Resize: {
-    // The corner being dragged lands on the same lines a move does: canvas
-    // edges and guides. Sizing a surface to a cell is the other half of laying
-    // a wall out, so it would be strange for only one of them to snap.
+    // The corner being dragged lands on the same lines a move does. Sizing a
+    // surface to a cell is the other half of laying a wall out, so it would be
+    // strange for only one of them to snap.
     auto *s = static_cast<PhScene2d *>(node->getScene());
-    if (s && !(e.modifiers & PhModCtrl)) {
+    const bool snap = s && !(e.modifiers & PhModCtrl);
+    if (snap) {
       std::vector<float> xs;
       std::vector<float> ys;
-      collectSnapLines(xs, ys);
+      phCollectSnapLines2d(*s, node, xs, ys);
       const float z = std::max(s->getViewZoom(), 1e-4f);
       const float threshold = kSnapThresholdPx / z;
       auto nearest = [&](const std::vector<float> &lines, float value) {
@@ -577,7 +578,7 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
       local = canvasToLocal({nearest(xs, canvas.x()), nearest(ys, canvas.y())});
     }
     // Corner handles keep the aspect ratio unless Shift is held
-    applyResize(local.x(), local.y(), !(e.modifiers & PhModShift));
+    applyResize(local.x(), local.y(), !(e.modifiers & PhModShift), snap);
     break;
   }
   default:
@@ -586,21 +587,7 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   return true;
 }
 
-// Snap the node's world-space bounding box to the containing canvas edges.
-void PhTransformGizmoComponent2d::collectSnapLines(
-    std::vector<float> &outX, std::vector<float> &outY) const {
-  if (auto bounds = containingCanvasBounds()) {
-    outX.push_back(bounds->min().x());
-    outX.push_back(bounds->max().x());
-    outY.push_back(bounds->min().y());
-    outY.push_back(bounds->max().y());
-  }
-  auto *node = getNode();
-  if (auto *s = node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr)
-    phCollectGuideLines(*s, outX, outY);
-}
-
-void PhTransformGizmoComponent2d::snapMoveToGuides() {
+void PhTransformGizmoComponent2d::snapMoveToLines() {
   auto *node = getNode();
   auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
   if (!s)
@@ -608,7 +595,7 @@ void PhTransformGizmoComponent2d::snapMoveToGuides() {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  collectSnapLines(xs, ys);
+  phCollectSnapLines2d(*s, node, xs, ys);
   if (xs.empty() && ys.empty())
     return;
 
@@ -648,7 +635,7 @@ void PhTransformGizmoComponent2d::snapMoveToGuides() {
 }
 
 void PhTransformGizmoComponent2d::applyResize(float mx, float my,
-                                              bool keepAspect) {
+                                              bool keepAspect, bool snap) {
   auto *node = getNode();
   if (!node)
     return;
@@ -709,11 +696,14 @@ void PhTransformGizmoComponent2d::applyResize(float mx, float my,
     float startEy = std::max(_impl->resizeDragStartSize.y() * sc.y(), 1e-3f);
     float factor = std::max(newEx / startEx, newEy / startEy);
 
-    // Snap the corner onto a canvas edge by adjusting the uniform factor:
-    // plain point snapping would be overridden by the aspect constraint.
-    if (auto *s = static_cast<PhScene2d *>(node->getScene());
-        auto bounds = s ? containingCanvasBounds() : std::nullopt) {
-      const PhVector2f cmin = bounds->min(), cmax = bounds->max();
+    // Snap the corner onto a line by adjusting the uniform factor: plain point
+    // snapping would be overridden by the aspect constraint.
+    std::vector<float> xs;
+    std::vector<float> ys;
+    auto *s = static_cast<PhScene2d *>(node->getScene());
+    if (snap && s)
+      phCollectSnapLines2d(*s, node, xs, ys);
+    if (s && (!xs.empty() || !ys.empty())) {
       float sx = (_impl->resizeHandle == PhTransformGizmoHandle2d::TL ||
                   _impl->resizeHandle == PhTransformGizmoHandle2d::BL)
                      ? -1.0f
@@ -742,10 +732,10 @@ void PhTransformGizmoComponent2d::applyResize(float mx, float my,
           best = f;
         }
       };
-      consider(fixedC.x(), dirC.x(), cmin.x());
-      consider(fixedC.x(), dirC.x(), cmax.x());
-      consider(fixedC.y(), dirC.y(), cmin.y());
-      consider(fixedC.y(), dirC.y(), cmax.y());
+      for (float line : xs)
+        consider(fixedC.x(), dirC.x(), line);
+      for (float line : ys)
+        consider(fixedC.y(), dirC.y(), line);
       factor = best;
     }
 
