@@ -107,7 +107,9 @@ public:
 
   // Picking: nodes whose bounds contain the canvas-space point, topmost
   // (draw stacking order) first. Nodes carrying any excludeFlags bit are
-  // skipped; hidden/inactive nodes never hit.
+  // skipped; hidden/inactive and locked nodes never hit -- a lock is a person
+  // putting a finished thing out of the way, so the pick carries on to
+  // whatever is behind it.
   PhNode2d *pickNode(const PhVector2f &canvasPos,
                      uint32_t excludeFlags = 0) const;
   std::vector<PhNode2d *> pickAllNodes(const PhVector2f &canvasPos,

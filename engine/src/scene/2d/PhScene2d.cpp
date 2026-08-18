@@ -436,13 +436,29 @@ void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb,
       h->renderOverlay(cb, ortho);
 }
 
+namespace {
+
+// A click lands on a node when nothing says otherwise. A lock says otherwise:
+// it is a person putting a finished thing out of the way so they can work on
+// what is behind it, and a pick that still lands there gives them a selection
+// they cannot move -- which reads as the lock being broken.
+//
+// The pick simply carries on to the node underneath, so locking the backdrop
+// is how you get at the layer beneath it. Only the viewport is affected: the
+// outliner selects by id and never asks this question, so a locked node is
+// still reachable there -- which is where its lock is switched back off.
+bool pickable(const PhNode2d &node, uint32_t excludeFlags) {
+  return (node.getFlags() & excludeFlags) == 0 && !node.isLockedInHierarchy();
+}
+
+} // namespace
+
 PhNode2d *PhScene2d::pickNode(const PhVector2f &canvasPos,
                               uint32_t excludeFlags) const {
   std::vector<PhNode2d *> nodes;
   collectRenderNodes(_impl->root.get(), nodes);
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-    if (((*it)->getFlags() & excludeFlags) == 0 &&
-        (*it)->containsPoint(canvasPos))
+    if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
       return *it;
   }
   return nullptr;
@@ -454,8 +470,7 @@ std::vector<PhNode2d *> PhScene2d::pickAllNodes(const PhVector2f &canvasPos,
   collectRenderNodes(_impl->root.get(), nodes);
   std::vector<PhNode2d *> hits;
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-    if (((*it)->getFlags() & excludeFlags) == 0 &&
-        (*it)->containsPoint(canvasPos))
+    if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
       hits.push_back(*it);
   }
   return hits;

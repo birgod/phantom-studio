@@ -1,3 +1,4 @@
+#include <PhCanvasComponent2d.hpp>
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhComponent2d.hpp>
 #include <PhCursor.hpp>
@@ -530,4 +531,64 @@ TEST(PhScene2dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
   EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);
   EXPECT_NE(sceneType->getMethod("describeComponentType"), nullptr);
+}
+
+// A lock is a person putting a finished thing out of the way so they can work
+// on what is behind it. In the viewport that has to mean the click goes through
+// -- a selection you cannot move reads as the lock being broken.
+namespace {
+
+// Two overlapping layers on one canvas. Sibling index 0 is the one in front
+// (PhScene2d draws siblings front-to-back), so `front` is added first.
+struct PickFixture {
+  PhScene2d scene;
+  PhNode2d *canvas = nullptr;
+  PhNode2d *front = nullptr;
+  PhNode2d *back = nullptr;
+
+  PickFixture() {
+    canvas = new PhNode2d("Canvas");
+    scene.getRootNode()->addChild(canvas);
+    canvas->setSize({1000.0f, 1000.0f});
+    canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
+    front = addLayer("Front");
+    back = addLayer("Back");
+  }
+
+  PhNode2d *addLayer(const char *name) {
+    auto *node = new PhNode2d(name);
+    canvas->addChild(node);
+    node->setSize({200.0f, 200.0f});
+    node->addComponent(std::make_shared<PhRendererComponent2d>());
+    return node;
+  }
+};
+
+} // namespace
+
+TEST(PhScene2dPickTest, ALockedNodeLetsTheClickThroughToWhatIsBehindIt) {
+  PickFixture f;
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), f.front) << "topmost wins";
+
+  f.front->setLocked(true);
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), f.back)
+      << "the pick carries on past the lock";
+
+  f.back->setLocked(true);
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), f.canvas)
+      << "both layers out of the way: the surface under them answers";
+
+  // The lock is a switch, not a door: unlocking makes it pickable again.
+  f.front->setLocked(false);
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), f.front);
+}
+
+// Locking a canvas puts its layers out of the way too, which is what makes a
+// lock useful on a group: one switch, not one per child.
+TEST(PhScene2dPickTest, ALockIsInherited) {
+  PickFixture f;
+  f.canvas->setLocked(true);
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), nullptr);
+  EXPECT_TRUE(f.scene.pickAllNodes({0.0f, 0.0f}).empty())
+      << "pickAllNodes answers the same question";
 }
