@@ -1,0 +1,10 @@
+[plugin]
+id = "AJANTV2"
+name = "AJA NTV2"
+version = "0.1.0"
+module = "AJANTV2"
+api = "1"
+author = "Naoto Kondo"
+description = "SDI video and audio capture/output through AJA NTV2 hardware."
+category = "Media"
+default_enabled = false

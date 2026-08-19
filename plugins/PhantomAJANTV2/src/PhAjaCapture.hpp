@@ -1,0 +1,37 @@
+#pragma once
+
+#include "PhAjaApi.hpp"
+#include <PhMediaSource.hpp>
+#include <PhVideoFrame.hpp>
+
+#include <memory>
+
+// One SDI input channel captured through AJA AutoCirculate.
+class PhAjaCapture : public PhMediaSource {
+public:
+  PhAjaCapture();
+  ~PhAjaCapture() override;
+
+  PhAjaCapture(const PhAjaCapture &) = delete;
+  PhAjaCapture &operator=(const PhAjaCapture &) = delete;
+
+  void setDeviceReference(const std::string &reference);
+  const std::string &deviceReference() const;
+  void setChannel(int channel);
+  int channel() const;
+
+  bool open() override;
+  void close() override;
+  bool isOpen() const override;
+  std::string describeSignal() const;
+
+  uint64_t frameCount() const override;
+  PhVideoFrame acquireFrame() override;
+  int readAudio(float *out, int frames, int channels) override;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
+
+std::vector<PhAjaDeviceInfo> phAjaInputDevices();
