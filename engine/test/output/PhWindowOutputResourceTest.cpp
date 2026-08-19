@@ -1,7 +1,11 @@
 #include "PhWindowOutputResource.hpp"
+#include "PhAssetServer.hpp"
 #include "PhDisplay.hpp"
 #include "PhEngine.hpp"
+#include "PhFilePath.hpp"
+#include "PhResourceServer.hpp"
 
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -18,17 +22,26 @@
 // which is what a project opened at another venue looks like.
 namespace {
 
+namespace fs = std::filesystem;
+
 class PhWindowOutputResourceTest : public ::testing::Test {
 protected:
   static bool _engineReady;
+  static fs::path _root;
   std::shared_ptr<PhWindowOutputResource> _device;
 
   static void SetUpTestSuite() {
+    _root = fs::temp_directory_path() / "ph_window_output_resource_test";
+    fs::remove_all(_root);
+    fs::create_directories(_root / "assets");
+    PhFilePath::setProjectRoot(_root);
+    PhFilePath::setAssetsRoot(PhFilePath::toUtf8(_root / "assets"));
     _engineReady = PhEngine::getInstance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
       PhEngine::getInstance().finalize();
+    fs::remove_all(_root);
   }
 
   void SetUp() override {
@@ -42,6 +55,7 @@ protected:
 };
 
 bool PhWindowOutputResourceTest::_engineReady = false;
+fs::path PhWindowOutputResourceTest::_root;
 
 } // namespace
 
@@ -129,4 +143,44 @@ TEST_F(PhWindowOutputResourceTest, ReassigningInvalidatesTheLiveTarget) {
   _device->setFullscreen(true);
   EXPECT_NE(_device->getVersion(), before)
       << "the window would stay on the screen it was opened on";
+}
+
+// ⚠️ Everything above is worth nothing if it does not survive closing the
+// project, and it did not: an instance-backed .res is *saved* generically but
+// **loaded only for a type that asks**, by calling loadInstanceData from
+// loadSource. A device that does not ask saves perfectly well and comes back
+// with its defaults -- nothing fails, nothing is logged, and the file on disk
+// is correct, so the only way to see it is to reopen the project.
+TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(assets, nullptr);
+  ASSERT_NE(resources, nullptr);
+
+  const std::string path =
+      PhFilePath::toUtf8(_root / "assets" / "Projector L.asset");
+  ASSERT_TRUE(assets->createAsset("WindowOutputResource", path));
+  const PhAsset *asset = assets->getByPath(path);
+  ASSERT_NE(asset, nullptr);
+  const std::string id = asset->id;
+
+  {
+    auto device = std::dynamic_pointer_cast<PhWindowOutputResource>(
+        assets->openAsset(path));
+    ASSERT_NE(device, nullptr);
+    device->setScreen("DisplayPort-2");
+    device->setFullscreen(true);
+    device->setWindowSize({640, 480});
+    ASSERT_TRUE(assets->saveInstanceAsset(path));
+  }
+
+  // Drop it the way closing a project does, then open the asset again.
+  resources->destroy(id);
+  auto reopened = std::dynamic_pointer_cast<PhWindowOutputResource>(
+      assets->openAsset(path));
+  ASSERT_NE(reopened, nullptr);
+
+  EXPECT_EQ(reopened->getScreen(), "DisplayPort-2");
+  EXPECT_TRUE(reopened->getFullscreen());
+  EXPECT_EQ(reopened->getWindowSize(), PhVector2i(640, 480));
 }

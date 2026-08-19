@@ -66,3 +66,4 @@ set_target_properties(PhWindowOutputResourceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhWindowOutputResourceTest)
+

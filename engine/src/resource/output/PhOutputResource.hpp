@@ -45,6 +45,16 @@ public:
   PhOutputResource();
   ~PhOutputResource() override;
 
+  // An output device is authored in the project, so its asset is reflected
+  // instance data (.res) like any other internally created resource.
+  //
+  // Declared on the base and resolved through getTypeInfo(), so it restores the
+  // *most derived* type's properties -- a plugin's device kind is saved and
+  // loaded without writing this again. ⚠️ It is not automatic: nothing calls
+  // loadInstanceData for a type that does not ask, and a device that does not
+  // ask saves perfectly well and comes back with its defaults.
+  bool loadSource(const std::string &path) override;
+
   // Build the device this asset describes, combining what the project says
   // (this object's properties) with what this machine says (`binding`).
   //

@@ -1,4 +1,5 @@
 #include "PhOutputResource.hpp"
+#include "PhAssetServer.hpp"
 #include "PhReflection.hpp"
 
 struct PhOutputResource::Impl {
@@ -17,6 +18,10 @@ void PhOutputResource::setAudioBus(const std::string &bus) {
 
 const std::string &PhOutputResource::getAudioBus() const {
   return _impl->audioBus;
+}
+
+bool PhOutputResource::loadSource(const std::string &path) {
+  return PhAssetServer::loadInstanceData(this, getTypeInfo(), path);
 }
 
 void PhOutputResource::invalidateTarget() { incrementVersion(); }
