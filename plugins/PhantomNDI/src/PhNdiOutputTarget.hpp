@@ -2,6 +2,7 @@
 
 #include <PhOutputTarget.hpp>
 #include <memory>
+#include <string>
 
 // One NDI sender: the composited picture and one audio bus, on the network.
 //
@@ -11,7 +12,10 @@
 // a screen.
 class PhNdiOutputTarget : public PhOutputTarget {
 public:
-  explicit PhNdiOutputTarget(const PhOutputTargetParams &params);
+  // The stream name receivers see, and the size frames go out at. Both
+  // come from the PhNdiOutputResource that built this: they describe the
+  // signal, so they belong to the project rather than to one machine.
+  PhNdiOutputTarget(const std::string &streamName, int width, int height);
   ~PhNdiOutputTarget() override;
 
   PhOutputTargetCaps caps() const override;

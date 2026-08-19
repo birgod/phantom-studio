@@ -39,13 +39,14 @@ struct PhCompositeWindow::Impl {
   CloseWatch watch;
 };
 
-PhCompositeWindow::PhCompositeWindow(const PhOutputTargetParams &params)
+PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
+                                     bool fullscreen, int width, int height)
     : _impl(std::make_unique<Impl>()) {
-  _impl->width = params.width > 0 ? params.width : 1280;
-  _impl->height = params.height > 0 ? params.height : 720;
-  _impl->title = params.title.empty() ? "Phantom Output" : params.title;
-  _impl->displayId = params.display;
-  _impl->fullscreen = params.fullscreen;
+  _impl->width = width > 0 ? width : 1280;
+  _impl->height = height > 0 ? height : 720;
+  _impl->title = title.empty() ? "Phantom Output" : title;
+  _impl->displayId = display;
+  _impl->fullscreen = fullscreen;
 }
 
 PhCompositeWindow::~PhCompositeWindow() { close(); }

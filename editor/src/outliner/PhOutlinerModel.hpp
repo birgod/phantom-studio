@@ -241,8 +241,8 @@ private:
   // is recorded in PhOutputBindings against the output node's id rather than
   // in the scene -- committing it would send the show to the wrong screen on
   // everyone else's computer.
-  void sendOutputToDisplay(const std::string &outputNodeId, uint32_t displayId,
-                           const std::string &displayName, bool fullscreen);
+  void sendOutputToScreen(const std::string &targetId,
+                          const std::string &screen, bool fullscreen);
 
   struct Item {
     ItemKind kind = ItemKind::Scene;

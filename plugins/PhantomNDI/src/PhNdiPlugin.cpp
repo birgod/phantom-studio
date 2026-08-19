@@ -1,4 +1,5 @@
 #include "PhNdiPlugin.hpp"
+#include "PhNdiOutputResource.hpp"
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiRuntime.hpp"
 #include <PhEngine.hpp>
@@ -7,36 +8,26 @@
 #include <PhReflection.hpp>
 
 bool PhNdiPlugin::initialize() {
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  if (!outputs)
-    return false;
-
-  // Registering while the runtime cannot run would offer the user a target that
-  // can never open. The plugin answers the environment question here, once,
-  // rather than failing later.
-  if (!PhNdiOutputTarget::available()) {
-    PH_LOG_WARN("PhantomNDI: not offering NDI output -- {}",
+  // Nothing to register: PhNdiOutputResource is a reflected type, so it is an
+  // asset the moment this module is loaded.
+  //
+  // Whether *this* machine can send is a separate question from whether the
+  // project has an NDI output, and keeping them separate is the point: a show
+  // authored with one keeps it when opened on a machine with no runtime, and
+  // simply does not come up. Said once here, rather than by making the asset
+  // type vanish.
+  if (!PhNdiOutputTarget::available())
+    PH_LOG_WARN("PhantomNDI: NDI outputs will not open here -- {}",
                 PhNdiRuntime::error());
-    return true;
-  }
-
-  // usesDisplay is false: an NDI sender is named, not placed on a screen, so
-  // outputs group by that name -- two of them naming one stream means one
-  // stream with two layers in it.
-  outputs->registerTargetType(
-      // 1080p: what a stream is unless someone says otherwise.
-      {"ndi", "NDI Sender", false, 1920, 1080},
-      [](const PhOutputTargetParams &params) {
-        return std::make_unique<PhNdiOutputTarget>(params);
-      });
   return true;
 }
 
 void PhNdiPlugin::finalize() {
-  // The factory and every live target are this module's code, so they must go
-  // before it is unmapped -- the same reason codecs are refreshed on unload.
+  // Every live target is an object of this module's classes, so it must be
+  // destroyed before the module is unmapped -- the same reason codecs are
+  // refreshed on unload.
   if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->unregisterTargetType("ndi");
+    outputs->removeOutputsOfTargetType("NdiOutputResource");
 }
 
 PH_REGISTRATION {

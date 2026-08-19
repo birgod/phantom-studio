@@ -1,5 +1,6 @@
 #include "PhDeckLinkPlugin.hpp"
 #include "PhDeckLinkApi.hpp"
+#include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
@@ -7,12 +8,10 @@
 #include <PhReflection.hpp>
 
 bool PhDeckLinkPlugin::initialize() {
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  if (!outputs)
-    return false;
-
-  // No driver or no card means no target to offer. Both are ordinary states of
-  // a machine, so this is a log line and not a failure.
+  // Nothing to register: PhDeckLinkOutputResource is a reflected type, so it is
+  // an asset as soon as this module is loaded. Whether a card is present is a
+  // fact about this machine and does not decide whether the project may hold a
+  // DeckLink output -- which card fills the role is the binding's answer.
   const auto devices = phDeckLinkDevices();
   if (devices.empty()) {
     PH_LOG_WARN("PhantomDeckLink: no output device found (is the Desktop Video "
@@ -21,25 +20,13 @@ bool PhDeckLinkPlugin::initialize() {
   }
   for (const auto &device : devices)
     PH_LOG_INFO("PhantomDeckLink: found '{}'", device.name);
-
-  // usesDisplay is false: a card is chosen by name in the machine-local
-  // binding, not by screen. Outputs sharing one target name share the card.
-  outputs->registerTargetType(
-      // 1080p: the mode the card is actually opened in is chosen from what
-      // it offers, but a surface has to start somewhere and this is the one
-      // that needs no changing on most cards.
-      {"decklink", "DeckLink Output", false, 1920, 1080},
-      [](const PhOutputTargetParams &params) {
-        return std::make_unique<PhDeckLinkOutputTarget>(params);
-      });
   return true;
 }
 
 void PhDeckLinkPlugin::finalize() {
-  // The factory and any live target are this module's code, so they go before
-  // it is unmapped.
+  // Any live target is this module's code, so it goes before it is unmapped.
   if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    outputs->unregisterTargetType("decklink");
+    outputs->removeOutputsOfTargetType("DeckLinkOutputResource");
 }
 
 PH_REGISTRATION {

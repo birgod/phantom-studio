@@ -48,3 +48,21 @@ set_target_properties(PhOutputBindingsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhOutputBindingsTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhWindowOutputResourceTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhWindowOutputResourceTest.cpp)
+
+target_link_libraries(PhWindowOutputResourceTest PRIVATE
+    PhEngine
+    SDL3::SDL3
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhWindowOutputResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWindowOutputResourceTest)

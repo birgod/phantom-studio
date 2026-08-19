@@ -3,9 +3,10 @@
 #include "PhEvent.hpp"
 #include "PhNode2d.hpp"
 #include "PhOutputServer.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScene2d.hpp"
 #include "PhSceneServer.hpp"
-#include "PhOutputTarget.hpp"
+#include "PhWindowOutputResource.hpp"
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -21,8 +22,10 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
 
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_NE(outputs, nullptr);
+  ASSERT_NE(resources, nullptr);
 
   auto scene = std::make_shared<PhScene2d>();
   scene->setName("OutputTest");
@@ -39,23 +42,22 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   const std::string sceneId = scene->getId();
   scenes->loadScene(sceneId);
 
-  PhOutputTargetParams params;
-  params.title = "Phantom Composite Output";
-  params.width = 1280;
-  params.height = 720;
+  // One device, two outputs: both halves are layers of the same window, which
+  // is what sharing a screen means now that the asset is the identity.
+  auto device = resources->create<PhWindowOutputResource>("devices/composite");
+  ASSERT_NE(device, nullptr);
+  device->setName("Phantom Composite Output");
 
   PhOutputLayout left;
   left.dstX = 0.0f;
   left.dstW = 0.5f; // left half
-  const uint64_t leftId =
-      outputs->addOutput(sceneId, canvasId, "window", params, left);
+  const uint64_t leftId = outputs->addOutput(sceneId, canvasId, device, left);
   ASSERT_NE(leftId, 0u);
 
   PhOutputLayout right;
   right.dstX = 0.5f;
-  right.dstW = 0.5f; // right half, same display -> same window
-  const uint64_t rightId =
-      outputs->addOutput(sceneId, canvasId, "window", params, right);
+  right.dstW = 0.5f; // right half, same device -> same window
+  const uint64_t rightId = outputs->addOutput(sceneId, canvasId, device, right);
   ASSERT_NE(rightId, 0u);
 
   for (int frame = 0; frame < 180; ++frame) {
@@ -65,6 +67,8 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
 
   outputs->removeOutput(leftId);
   outputs->removeOutput(rightId);
+  device.reset();
+  resources->destroy("devices/composite");
   scenes->unloadScene(sceneId);
   scenes->unregisterScene("OutputTest");
   // Release every owner of the canvas GPU textures before the device dies.

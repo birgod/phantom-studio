@@ -2,10 +2,12 @@
 #include "PhAudioBus.hpp"
 #include "PhAudioServer.hpp"
 #include "PhCompositeWindow.hpp"
-#include "PhDisplay.hpp"
 #include "PhEngine.hpp"
 #include "PhLayerCompositor.hpp"
+#include "PhLog.hpp"
 #include "PhOutputBindings.hpp"
+#include "PhOutputResource.hpp"
+#include "PhOutputTarget.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include "PhSceneObjectDirectory.hpp"
@@ -22,8 +24,8 @@ namespace {
 // the editor's viewport render requests on the same runtime.
 constexpr uint64_t kOutputViewportTag = 0xACE0ull << 48;
 
-// The built-in target: an SDL window, one per display.
-constexpr const char *kWindowType = "window";
+// The property on PhOutputComponent2d that names the device.
+constexpr const char *kTargetProperty = "target";
 
 // One canvas going to one target.
 struct Output {
@@ -36,31 +38,46 @@ struct Output {
   std::string canvasId;
   uint64_t viewportId = 0;
   uint64_t lastFrameIndex = std::numeric_limits<uint64_t>::max();
-  std::string targetKey;
+  // The output resource's asset id: the target's identity, so two outputs
+  // pointing at one device land on one target without agreeing on a name.
+  std::string targetId;
+  // What the target was built from, both halves of it. A resource whose
+  // properties were edited bumps its version; the binding carries no version,
+  // so it is compared as it stands.
+  //
+  // ⚠️ The binding has to be here. Targets are keyed by the device asset, so
+  // moving an output to another screen changes nothing about the key -- and
+  // without this the window would stay where it was opened, which is exactly
+  // what "Send to Display" looks like when it silently does nothing.
+  uint64_t builtVersion = 0;
+  PhOutputBinding builtBinding;
   PhOutputLayout layout;
 };
 
 // One canvas in the layout scene that carries a PhOutputComponent2d: a target
-// surface and the target it goes out through.
+// surface and the device it goes out through.
 struct LayoutOutput {
   // Which open output scene declared it: two profiles can be open at once.
   std::string sceneId;
   std::string canvasId;
-  // The canvas node's name: the window title, and the target group when the
-  // component does not name one. Two canvases called the same thing meaning one
-  // target with two layers is the intended reading, not a collision.
-  std::string canvasName;
-  std::string targetType;
-  std::string targetName;
-  std::string audioBus;
+  // The output resource this points at. A screen with none is not a
+  // destination yet, so it is skipped rather than defaulted -- guessing would
+  // put an unrigged surface on a display.
+  std::string targetId;
 };
 
 // What lastFrameIndex holds before anything has been shown.
 constexpr uint64_t kNeverPresented = std::numeric_limits<uint64_t>::max();
 
 struct TargetEntry {
+  // The output resource's asset id.
   std::string key;
   std::unique_ptr<PhOutputTarget> target;
+  // Set when this target took over a screen, so a second device pointed at the
+  // same display can be refused rather than opening a window that could never
+  // present.
+  uint32_t display = 0;
+  bool occupiesDisplay = false;
   // A target that carries sound reads one bus through this ring, on its own
   // thread and clock. Owned here so it outlives the target's use of it.
   std::unique_ptr<PhAudioTap> tap;
@@ -70,72 +87,45 @@ struct TargetEntry {
   PhFrameRatio frameRate{0, 1};
 };
 
-struct TargetType {
-  PhOutputTargetTypeInfo info;
-  PhOutputTargetFactory factory;
-};
-
-// Which target instance an output lands on. Targets that occupy a screen group
-// by display -- a second window on the same screen could never be presented
-// anyway. Everything else groups by name, which is what a stream name or a
-// device name is: two outputs naming the same stream mean one stream with two
-// layers in it.
-std::string keyForTarget(const PhOutputTargetTypeInfo &info,
-                         const PhOutputTargetParams &params) {
-  if (info.usesDisplay)
-    return info.type + ":" + std::to_string(params.display);
-  return info.type + ":" + params.title;
-}
-
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
-// Which display a binding means *now*. The stored id is only valid within the
-// run that wrote it, so the name decides whenever the two disagree: a display
-// list can be renumbered by a reboot or a cable, and an output that was put on
-// the projector has to come back on the projector.
-uint32_t resolveDisplay(const PhOutputBinding &binding) {
-  if (binding.display == 0 && binding.displayName.empty())
-    return 0;
+// What this machine says about an output device: which screen or card fills
+// its role, and how it sits here. Unbound is a legitimate answer, not a missing
+// entry -- primary display, windowed.
+//
+PhOutputBinding bindingFor(const std::string &resourceId) {
+  auto *bindings = PhSettingsServer::section<PhOutputBindings>();
+  return bindings ? bindings->forTarget(resourceId) : PhOutputBinding{};
+}
 
-  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
-  if (binding.displayName.empty()) {
-    for (const auto &d : displays)
-      if (d.id == binding.display)
-        return d.id;
-    return 0; // that screen is gone; primary is the honest answer
-  }
-
-  // The id still names the same screen: nothing moved.
-  for (const auto &d : displays)
-    if (d.id == binding.display && d.name == binding.displayName)
-      return d.id;
-  // It does not, so go by name.
-  for (const auto &d : displays)
-    if (d.name == binding.displayName)
-      return d.id;
-  return 0;
+// The device asset an output points at, or null when it has been deleted --
+// which is a state to survive, not an error: the scene keeps its reference so
+// undoing the delete restores the output.
+std::shared_ptr<PhOutputResource> resourceFor(const std::string &resourceId) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!resources)
+    return nullptr;
+  return std::dynamic_pointer_cast<PhOutputResource>(
+      resources->getById(resourceId));
 }
 
 // What one scene currently declares. Read from the runtime's published
 // object directory rather than the scene tree: only the owning runtime thread
 // may touch the objects, and the directory is exactly the readonly view of them
 // that crosses that boundary.
+//
+// The device comes from the entry's resource references, which is the same
+// readonly view of "what asset does this property point at" that the property
+// panel and the asset browser read -- there is no second way to ask.
 std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
                                          const std::string &sceneId) {
   std::vector<LayoutOutput> out;
   auto directory = runtime.latestObjectDirectory();
   if (!directory)
     return out;
-
-  auto stringProperty = [](const PhSceneObjectDirectoryEntry &entry,
-                           const char *name) -> std::string {
-    auto it = entry.propertyValues.find(name);
-    return it == entry.propertyValues.end() ? std::string()
-                                            : it->second.toString();
-  };
 
   for (const auto &entry : directory->objects) {
     if (entry.typeName != "OutputComponent2d" || !entry.active ||
@@ -150,13 +140,12 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
     LayoutOutput screen;
     screen.sceneId = sceneId;
     screen.canvasId = entry.parentId;
-    if (const auto *node = directory->findObject(entry.parentId))
-      screen.canvasName = node->name;
-    screen.targetType = stringProperty(entry, "targetType");
-    screen.targetName = stringProperty(entry, "targetName");
-    screen.audioBus = stringProperty(entry, "audioBus");
-    if (screen.targetType.empty())
-      screen.targetType = kWindowType;
+    for (const auto &ref : entry.resourceReferences)
+      if (ref.propertyName == kTargetProperty)
+        screen.targetId = ref.resourceId;
+    // Pointed at nothing: a surface being rigged, not a destination.
+    if (screen.targetId.empty())
+      continue;
     out.push_back(std::move(screen));
   }
   return out;
@@ -205,18 +194,10 @@ void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
 struct PhOutputServer::Impl {
   std::vector<Output> outputs;
   std::vector<TargetEntry> targets;
-  std::vector<TargetType> types;
   // One compositor for every target: the pipeline cache is shared, and a target
   // that comes and goes does not rebuild it.
   PhLayerCompositor compositor;
   uint64_t nextId = 1;
-
-  const TargetType *findType(const std::string &type) const {
-    for (const auto &t : types)
-      if (t.info.type == type)
-        return &t;
-    return nullptr;
-  }
 
   Output *findOutput(uint64_t id) {
     for (auto &o : outputs)
@@ -250,50 +231,9 @@ struct PhOutputServer::Impl {
 PhOutputServer::PhOutputServer() : _impl(std::make_unique<Impl>()) {}
 PhOutputServer::~PhOutputServer() { clear(); }
 
-bool PhOutputServer::initialize() {
-  // The built-in window target. Plugins register theirs the same way, so
-  // nothing here knows which types exist.
-  // 1280x720 rather than the screen's own size: a window is the target you
-  // reach for while rigging, and one that opened full-screen-sized would cover
-  // the editor it was made from.
-  registerTargetType({kWindowType, "SDL Window", true, 1280, 720},
-                     [](const PhOutputTargetParams &params) {
-                       return std::make_unique<PhCompositeWindow>(params);
-                     });
-  return true;
-}
+bool PhOutputServer::initialize() { return true; }
 
 void PhOutputServer::finalize() { clear(); }
-
-void PhOutputServer::registerTargetType(const PhOutputTargetTypeInfo &info,
-                                        PhOutputTargetFactory factory) {
-  if (info.type.empty() || !factory)
-    return;
-  std::erase_if(_impl->types,
-                [&](const TargetType &t) { return t.info.type == info.type; });
-  _impl->types.push_back({info, std::move(factory)});
-}
-
-void PhOutputServer::unregisterTargetType(const std::string &type) {
-  // Outputs on this type go with it: their factory is about to be unmapped.
-  const std::string prefix = type + ":";
-  std::vector<uint64_t> orphaned;
-  for (const auto &o : _impl->outputs)
-    if (o.targetKey.compare(0, prefix.size(), prefix) == 0)
-      orphaned.push_back(o.id);
-  for (uint64_t id : orphaned)
-    removeOutput(id);
-  std::erase_if(_impl->types,
-                [&](const TargetType &t) { return t.info.type == type; });
-}
-
-std::vector<PhOutputTargetTypeInfo> PhOutputServer::getTargetTypes() const {
-  std::vector<PhOutputTargetTypeInfo> infos;
-  infos.reserve(_impl->types.size());
-  for (const auto &t : _impl->types)
-    infos.push_back(t.info);
-  return infos;
-}
 
 size_t PhOutputServer::outputCount() const { return _impl->outputs.size(); }
 
@@ -303,9 +243,9 @@ std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
   for (const auto &o : _impl->outputs) {
     std::string desc;
     for (const auto &t : _impl->targets)
-      if (t.key == o.targetKey && t.target)
+      if (t.key == o.targetId && t.target)
         desc = t.target->describe();
-    infos.push_back({o.id, o.sceneId, o.canvasId, std::move(desc)});
+    infos.push_back({o.id, o.sceneId, o.canvasId, o.targetId, std::move(desc)});
   }
   return infos;
 }
@@ -354,7 +294,7 @@ void PhOutputServer::Impl::pruneTargets() {
   std::erase_if(targets, [&](TargetEntry &t) {
     const bool used =
         std::any_of(outputs.begin(), outputs.end(),
-                    [&](const Output &o) { return o.targetKey == t.key; });
+                    [&](const Output &o) { return o.targetId == t.key; });
     if (!used) {
       detachAudio(t);
       if (t.target)
@@ -366,32 +306,48 @@ void PhOutputServer::Impl::pruneTargets() {
 
 uint64_t PhOutputServer::addOutput(const std::string &sceneId,
                                    const std::string &canvasId,
-                                   const std::string &targetType,
-                                   const PhOutputTargetParams &params,
-                                   const PhOutputLayout &layout,
-                                   const std::string &audioBus) {
-  if (sceneId.empty() || canvasId.empty())
-    return 0;
-  const TargetType *type = _impl->findType(targetType);
-  if (!type)
+                                   std::shared_ptr<PhOutputResource> target,
+                                   const PhOutputLayout &layout) {
+  if (sceneId.empty() || canvasId.empty() || !target)
     return 0;
   auto runtime = runtimeFor(sceneId);
   if (!runtime)
     return 0;
 
-  // Find or create the target this output shares.
-  const std::string key = keyForTarget(type->info, params);
+  // The asset is the identity: two outputs pointing at one device share its
+  // target, which is what a video wall and a two-layer stream both are.
+  const std::string key = target->getId();
+  const PhOutputBinding binding = bindingFor(key);
   bool haveTarget =
       std::any_of(_impl->targets.begin(), _impl->targets.end(),
                   [&](const TargetEntry &t) { return t.key == key; });
   if (!haveTarget) {
-    auto target = type->factory(params);
-    if (!target || !target->open())
+    // Two devices cannot share a screen: a swapchain is acquired once per
+    // window per frame, so the second window would never present. Saying so is
+    // better than opening one that stays black.
+    // Asked of the device, not read from a stored number: which screen a name
+    // means is only true for as long as the cables are what they are.
+    const uint32_t display = target->occupiedDisplay();
+    if (target->occupiesDisplay() &&
+        std::any_of(_impl->targets.begin(), _impl->targets.end(),
+                    [&](const TargetEntry &t) {
+                      return t.occupiesDisplay && t.display == display;
+                    })) {
+      PH_LOG_WARN("PhOutputServer: '{}' wants display {}, which another output "
+                  "already occupies -- one screen shows one output",
+                  target->getName(), display);
+      return 0;
+    }
+
+    auto created = target->createTarget(binding);
+    if (!created || !created->open())
       return 0;
     TargetEntry entry;
     entry.key = key;
-    entry.target = std::move(target);
-    attachAudio(entry, audioBus);
+    entry.target = std::move(created);
+    entry.display = display;
+    entry.occupiesDisplay = target->occupiesDisplay();
+    attachAudio(entry, target->getAudioBus());
     _impl->targets.push_back(std::move(entry));
   }
 
@@ -400,7 +356,9 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
   output.sceneId = sceneId;
   output.canvasId = canvasId;
   output.viewportId = kOutputViewportTag | output.id;
-  output.targetKey = key;
+  output.targetId = key;
+  output.builtVersion = target->getVersion();
+  output.builtBinding = binding;
   output.layout = layout;
   addCanvasRenderRequest(*runtime, output.viewportId, canvasId);
   _impl->outputs.push_back(std::move(output));
@@ -456,6 +414,20 @@ void PhOutputServer::removeOutput(uint64_t outputId) {
   _impl->pruneTargets();
 }
 
+void PhOutputServer::removeOutputsOfTargetType(const std::string &typeName) {
+  std::vector<uint64_t> doomed;
+  for (const auto &o : _impl->outputs) {
+    auto resource = resourceFor(o.targetId);
+    if (!resource)
+      continue;
+    auto *type = resource->getTypeInfo();
+    if (type && type->getName() == typeName)
+      doomed.push_back(o.id);
+  }
+  for (uint64_t id : doomed)
+    removeOutput(id);
+}
+
 void PhOutputServer::clear() {
   for (auto &output : _impl->outputs)
     if (auto runtime = runtimeFor(output.sceneId))
@@ -486,16 +458,24 @@ void PhOutputServer::syncOutputs() {
       (bindings && !bindings->outputEnabled) ? std::vector<LayoutOutput>{}
                                              : collectOpenScreens();
 
-  // Retire outputs no longer declared, or whose scene closed.
+  // Retire outputs no longer declared, whose scene closed, or whose device
+  // asset was edited -- a target built from properties that have since changed
+  // describes a device that is no longer the one the project asks for.
   std::vector<uint64_t> stale;
   for (const auto &o : _impl->outputs) {
     if (o.canvasNodeId.empty())
       continue; // created imperatively; not ours to reconcile
-    const bool stillDeclared =
-        std::any_of(screens.begin(), screens.end(), [&](const LayoutOutput &s) {
+    const auto declared = std::find_if(
+        screens.begin(), screens.end(), [&](const LayoutOutput &s) {
           return s.canvasId == o.canvasNodeId && s.sceneId == o.sceneId;
         });
-    if (!stillDeclared)
+    if (declared == screens.end() || declared->targetId != o.targetId) {
+      stale.push_back(o.id);
+      continue;
+    }
+    auto resource = resourceFor(o.targetId);
+    if (!resource || resource->getVersion() != o.builtVersion ||
+        bindingFor(o.targetId) != o.builtBinding)
       stale.push_back(o.id);
   }
   for (uint64_t id : stale)
@@ -506,25 +486,14 @@ void PhOutputServer::syncOutputs() {
   for (const auto &screen : screens) {
     if (_impl->findByCanvasNodeId(screen.canvasId))
       continue;
-    // The binding is keyed on the node id so that renaming a screen does not
-    // move the show to another display; the name is only what the window is
-    // called and how targets group.
-    const PhOutputBinding binding =
-        bindings ? bindings->forOutput(screen.canvasId) : PhOutputBinding{};
-    PhOutputTargetParams params;
-    params.title =
-        screen.targetName.empty()
-            ? (screen.canvasName.empty() ? screen.canvasId : screen.canvasName)
-            : screen.targetName;
-    params.display = resolveDisplay(binding);
-    params.fullscreen = binding.fullscreen;
-    params.width = binding.width;
-    params.height = binding.height;
-    params.deviceId = binding.deviceId;
+    // A device whose asset is gone is not an error to report every frame: the
+    // scene still points at it, so restoring the asset restores the output.
+    auto resource = resourceFor(screen.targetId);
+    if (!resource)
+      continue;
 
-    const uint64_t id =
-        addOutput(screen.sceneId, screen.canvasId, screen.targetType, params,
-                  PhOutputLayout{}, screen.audioBus);
+    const uint64_t id = addOutput(screen.sceneId, screen.canvasId,
+                                  std::move(resource), PhOutputLayout{});
     if (auto *added = _impl->findOutput(id))
       added->canvasNodeId = screen.canvasId;
   }
@@ -572,8 +541,15 @@ void PhOutputServer::present() {
   // reopening. Only output scenes are walked, and they are small.
   {
     std::string signature;
-    for (const auto &screen : collectOpenScreens())
-      signature += screen.sceneId + '/' + screen.canvasId + ';';
+    for (const auto &screen : collectOpenScreens()) {
+      signature +=
+          screen.sceneId + '/' + screen.canvasId + '#' + screen.targetId;
+      // The device's version too: editing an asset's properties has to rebuild
+      // the target, and nothing else here would notice that it had changed.
+      if (auto resource = resourceFor(screen.targetId))
+        signature += '@' + std::to_string(resource->getVersion());
+      signature += ';';
+    }
     if (signature != _impl->sceneSignature) {
       _impl->sceneSignature = std::move(signature);
       syncOutputs();
@@ -589,7 +565,7 @@ void PhOutputServer::present() {
       continue;
     if (entry.target->closeRequested()) {
       for (auto &o : _impl->outputs)
-        if (o.targetKey == entry.key)
+        if (o.targetId == entry.key)
           toRemove.push_back(o.id);
       continue;
     }
@@ -602,7 +578,7 @@ void PhOutputServer::present() {
     // which is the rate it should be declaring downstream.
     PhFrameRatio frameRate{0, 1};
     for (auto &o : _impl->outputs) {
-      if (o.targetKey != entry.key)
+      if (o.targetId != entry.key)
         continue;
       auto runtime = runtimeFor(o.sceneId);
       if (!runtime)

@@ -18,23 +18,13 @@ struct PhOutputTargetCaps {
   bool providesClock = false; // hardware clock drives presentation (DeckLink)
 };
 
-// Creation parameters passed to a target factory. Targets read the fields they
-// care about: a window uses display/fullscreen/size, a stream uses the title as
-// its stream name, a capture card uses it as the device name.
-struct PhOutputTargetParams {
-  std::string title = "Phantom Output";
-  uint32_t display = 0; // SDL_DisplayID (targets that occupy a screen)
-  bool fullscreen = false;
-  int width = 1280;
-  int height = 720;
-  // Which piece of hardware or endpoint, for targets that address one (a
-  // capture card, an interface). Empty means the target's own default. Comes
-  // from the machine-local binding, never from the project.
-  std::string deviceId;
-};
-
 // Somewhere the engine's picture goes: a window now, NDI / DeckLink / a
 // recorder as plugins. Lifecycle and presentation run on the main thread.
+//
+// Built by a PhOutputResource, which is the asset a scene points at and where
+// this device's parameters are authored. A target therefore takes no generic
+// parameter struct: whatever it needs it was handed by the resource that made
+// it, which is the only thing that knows what this kind of device has.
 //
 // A target is handed **layers**, not a finished image, and composites them with
 // the shared PhLayerCompositor into whatever surface it owns -- a swapchain, an

@@ -8,7 +8,9 @@
 #include <PhImage.hpp>
 #include <PhNode2d.hpp>
 #include <PhOutputComponent2d.hpp>
+#include <PhOutputResource.hpp>
 #include <PhOutputSourceComponent2d.hpp>
+#include <PhOutputTarget.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhSceneRuntime.hpp>
@@ -27,6 +29,19 @@ namespace {
 constexpr const char *kScenePath = "scenes/show.scene";
 constexpr int kSize = 32;
 constexpr PhColor kFill{1.0f, 0.0f, 0.0f, 1.0f};
+
+// A device that speaks BGRA. It never opens anything: the question here is what
+// layout the surface is built in, and that is answered before any target is.
+class BgraOutputResource : public PhOutputResource {
+public:
+  std::unique_ptr<PhOutputTarget>
+  createTarget(const PhOutputBinding &) override {
+    return nullptr;
+  }
+  PhGpuTextureFormat surfaceFormat() const override {
+    return PhGpuTextureFormat::BGRA8;
+  }
+};
 
 class PhOutputSourceRender : public ::testing::Test {
 protected:
@@ -240,9 +255,11 @@ TEST_F(PhOutputSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
 }
 
 // The surface is built in the layout the device speaks, which is what keeps
-// the pixel conversion absent rather than cheap.
-TEST_F(PhOutputSourceRender, TheSurfaceTakesTheChosenFormat) {
-  _output->setFormat(PhOutputComponent2d::Format::BGRA8);
+// the pixel conversion absent rather than cheap. Nobody chooses it here: the
+// device is asked, because it is the only thing that knows.
+TEST_F(PhOutputSourceRender, TheSurfaceTakesTheDevicesFormat) {
+  _output->setTarget(
+      PhSharedRef<PhOutputResource>(std::make_shared<BgraOutputResource>()));
   _source->setSourceCanvas("Main");
   renderOutput();
   step();

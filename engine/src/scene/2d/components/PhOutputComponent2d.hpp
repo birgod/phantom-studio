@@ -1,8 +1,11 @@
 #pragma once
 
 #include "PhCanvasComponent2d.hpp"
+#include "PhRef.hpp"
 #include <memory>
 #include <string>
+
+class PhOutputResource;
 
 /**
  * @brief A surface that leaves the machine: one device's picture
@@ -23,10 +26,15 @@
  * video wall, a multi-source stream and a soft-edged projector pair are all the
  * same shape -- an output with several children.
  *
+ * Where it goes is one field: a PhOutputResource, the same way a media player
+ * names a movie. That asset is the device -- its kind, its stream name, its
+ * video mode, the mix it carries -- and two output nodes pointing at one asset
+ * are two layers of one presentation.
+ *
  * What is deliberately absent: which display, which card, what size on screen.
  * Those are facts about one machine, so they live in PhOutputBindings (User
- * scope) keyed by this node's id. Committing them would send the show to the
- * wrong screen on everyone else's computer.
+ * scope) keyed by the device's asset id. Committing them would send the show to
+ * the wrong screen on everyone else's computer.
  */
 class PH_API PhOutputComponent2d : public PhCanvasComponent2d {
 private:
@@ -48,20 +56,11 @@ public:
   void setOutputEnabled(bool enabled);
   bool isOutputEnabled() const;
 
-  // Registered target type ("window", or a plugin's).
-  void setTargetType(const std::string &type);
-  const std::string &getTargetType() const;
-
-  // Which instance of that target this shares. Outputs naming the same target
-  // composite into it -- one stream carrying two layers. Empty means one of its
-  // own, named after the node.
-  void setTargetName(const std::string &name);
-  const std::string &getTargetName() const;
-
-  // Which mix this output carries, for targets that take sound. Empty means the
-  // master mix -- the same thing the speakers get.
-  void setAudioBus(const std::string &bus);
-  const std::string &getAudioBus() const;
+  // The device this surface goes out through. Null means nothing is sent:
+  // an output being rigged is a surface you can see and lay out before it has
+  // been pointed anywhere.
+  void setTarget(PhSharedRef<PhOutputResource> target);
+  PhSharedRef<PhOutputResource> getTarget() const;
 
   // The resolution this output runs at, in whole pixels -- a device has a
   // pixel count, not a fractional one, and typing 1920.0 to mean 1920 invites
@@ -71,21 +70,16 @@ public:
   void setResolution(const PhVector2i &resolution);
   PhVector2i getResolution() const;
 
-  // The pixel layout of the surface. Not a conversion setting: choosing the
-  // one the device already speaks is what makes the read-back bytes go
-  // straight out (BGRA for a capture card, RGBA for a stream), so getting this
-  // right is how the pixel conversion stays absent rather than cheap.
-  enum class Format { RGBA8, BGRA8 };
-  void setFormat(Format format);
-  Format getFormat() const;
-
-  // The target kinds this build can actually open, so the property offers what
-  // exists rather than a fixed list a plugin may or may not back.
-  std::string getTargetTypeOptions() const;
-
-  // A new output is whatever its target type runs at by default.
+  // A new output is whatever its device runs at by default.
   PhVector2f preferredNodeSize() const override;
 
 protected:
+  // The device's, not a choice made here. Choosing the pixel layout the device
+  // already speaks is what lets the read-back bytes go straight out, so it is
+  // the device that has to answer -- BGRA for a capture card, RGBA for a
+  // stream, and nobody asked to know which.
   PhGpuTextureFormat surfaceFormat() const override;
+
+  void onLoad() override;
+  void onUnload() override;
 };

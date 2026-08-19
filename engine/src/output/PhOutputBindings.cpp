@@ -2,31 +2,44 @@
 #include "PhEngine.hpp"
 #include "PhOutputServer.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
 
 void PhOutputBindings::applied() {
   if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
     outputs->syncOutputs();
 }
 
-PhOutputBinding PhOutputBindings::forOutput(const std::string &nodeId) const {
+PhOutputBinding
+PhOutputBindings::forTarget(const std::string &resourceId) const {
   for (const auto &b : bindings)
-    if (b.output == nodeId)
+    if (b.target == resourceId)
       return b;
   PhOutputBinding fallback;
-  fallback.output = nodeId;
+  fallback.target = resourceId;
   return fallback;
+}
+
+PhOutputBinding &PhOutputBindings::recordFor(const std::string &resourceId) {
+  for (auto &b : bindings)
+    if (b.target == resourceId)
+      return b;
+  PhOutputBinding fresh;
+  fresh.target = resourceId;
+  bindings.push_back(std::move(fresh));
+  return bindings.back();
+}
+
+void PhOutputBindings::forget(const std::string &resourceId) {
+  std::erase_if(bindings, [&](const PhOutputBinding &b) {
+    return b.target == resourceId;
+  });
 }
 
 PH_REGISTRATION {
   PhType<PhOutputBinding>("OutputBinding")
       .module("Output")
       .constructor<>()
-      .property("output", &PhOutputBinding::output)
-      .property("display", &PhOutputBinding::display)
-      .property("displayName", &PhOutputBinding::displayName)
-      .property("fullscreen", &PhOutputBinding::fullscreen)
-      .property("width", &PhOutputBinding::width)
-      .property("height", &PhOutputBinding::height)
+      .property("target", &PhOutputBinding::target)
       .property("deviceId", &PhOutputBinding::deviceId);
 
   PhType<PhOutputBindings>("OutputBindings")
@@ -36,10 +49,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsScope, "User")
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "Output")
+      // Its own page: what a person needs here is one row per output device
+      // the project defines -- including the ones nobody has cast yet, which a
+      // grid over this list cannot show because there is no row for them.
+      .type_meta(PhMeta::SettingsPage, "OutputBindingsPage.qml")
       .property("outputEnabled", &PhOutputBindings::outputEnabled)
       .meta(PhMeta::Description,
             "Whether this machine sends its outputs at all.")
       .property("bindings", &PhOutputBindings::bindings)
       .meta(PhMeta::Description,
-            "Which display or device each screen uses on this machine.");
+            "Which piece of hardware fills each output device's role on this\n"
+            "machine. How a device presents is on the device asset itself.");
 }

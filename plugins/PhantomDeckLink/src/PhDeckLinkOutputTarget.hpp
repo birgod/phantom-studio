@@ -3,6 +3,7 @@
 #include <PhOutputTarget.hpp>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 // One DeckLink output: the composited picture and one audio bus, out of an SDI
 // or HDMI port.
@@ -13,7 +14,10 @@
 // the whole conversion step.
 class PhDeckLinkOutputTarget : public PhOutputTarget {
 public:
-  explicit PhDeckLinkOutputTarget(const PhOutputTargetParams &params);
+  // `deviceId` names the card (empty = the first one found) and comes from
+  // this machine's binding; the size is the signal the project asks for,
+  // matched against the modes the card actually has.
+  PhDeckLinkOutputTarget(const std::string &deviceId, int width, int height);
   ~PhDeckLinkOutputTarget() override;
 
   PhOutputTargetCaps caps() const override;

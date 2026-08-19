@@ -21,7 +21,9 @@ constexpr int kMaxAudioFramesPerSend = 4096;
 } // namespace
 
 struct PhNdiOutputTarget::Impl {
-  PhOutputTargetParams params;
+  std::string streamName;
+  int sendWidth = 0;
+  int sendHeight = 0;
   NDIlib_send_instance_t sender = nullptr;
 
   // Where layers are composited before being read back.
@@ -131,9 +133,12 @@ struct PhNdiOutputTarget::Impl {
   }
 };
 
-PhNdiOutputTarget::PhNdiOutputTarget(const PhOutputTargetParams &params)
+PhNdiOutputTarget::PhNdiOutputTarget(const std::string &streamName, int width,
+                                     int height)
     : _impl(std::make_unique<Impl>()) {
-  _impl->params = params;
+  _impl->streamName = streamName.empty() ? "Phantom" : streamName;
+  _impl->sendWidth = width;
+  _impl->sendHeight = height;
 }
 
 PhNdiOutputTarget::~PhNdiOutputTarget() { close(); }
@@ -153,7 +158,7 @@ bool PhNdiOutputTarget::open() {
   }
 
   NDIlib_send_create_t desc;
-  desc.p_ndi_name = _impl->params.title.c_str();
+  desc.p_ndi_name = _impl->streamName.c_str();
   desc.p_groups = nullptr;
   // Video clocks the sender: frames are submitted from one thread, and clocking
   // both would have the two rate-limit each other.
@@ -162,8 +167,7 @@ bool PhNdiOutputTarget::open() {
 
   _impl->sender = NDIlib_send_create(&desc);
   if (!_impl->sender) {
-    PH_LOG_ERROR("PhantomNDI: could not create sender '{}'",
-                 _impl->params.title);
+    PH_LOG_ERROR("PhantomNDI: could not create sender '{}'", _impl->streamName);
     return false;
   }
   auto *impl = _impl.get();
@@ -174,7 +178,7 @@ bool PhNdiOutputTarget::open() {
       },
       [impl] { impl->sendAudio(); });
 
-  PH_LOG_INFO("PhantomNDI: sending as '{}'", _impl->params.title);
+  PH_LOG_INFO("PhantomNDI: sending as '{}'", _impl->streamName);
   return true;
 }
 
@@ -215,8 +219,8 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
     return;
   auto *device = gs->getDevice();
 
-  const int w = _impl->params.width > 0 ? _impl->params.width : 1280;
-  const int h = _impl->params.height > 0 ? _impl->params.height : 720;
+  const int w = _impl->sendWidth > 0 ? _impl->sendWidth : 1280;
+  const int h = _impl->sendHeight > 0 ? _impl->sendHeight : 720;
   if (!_impl->ensureSurface(*device, w, h))
     return;
 
@@ -247,7 +251,7 @@ void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
 }
 
 std::string PhNdiOutputTarget::describe() const {
-  std::string desc = "NDI \"" + _impl->params.title + "\"";
+  std::string desc = "NDI \"" + _impl->streamName + "\"";
   if (_impl->sender) {
     const int receivers = _impl->receivers.load(std::memory_order_relaxed);
     desc += receivers > 0 ? " — " + std::to_string(receivers) + " receiving"

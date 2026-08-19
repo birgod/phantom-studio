@@ -2,7 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhOutputTarget.hpp"
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 // An SDL window as an output target: acquire the swapchain once, composite its
@@ -15,7 +17,11 @@
 // "one window per tile at chosen coordinates" has nowhere to go.)
 class PH_API PhCompositeWindow : public PhOutputTarget {
 public:
-  explicit PhCompositeWindow(const PhOutputTargetParams &params);
+  // Everything it needs, handed over by the device that built it: the name the
+  // show calls this screen, the display id that name resolved to (0 = the
+  // primary one), and how it sits there.
+  PhCompositeWindow(const std::string &title, uint32_t display, bool fullscreen,
+                    int width, int height);
   ~PhCompositeWindow() override;
 
   PhCompositeWindow(const PhCompositeWindow &) = delete;

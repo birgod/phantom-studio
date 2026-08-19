@@ -8,8 +8,8 @@
 #include <PhGpuTexture.hpp>
 #include <PhLayerCompositor.hpp>
 #include <chrono>
-#include <thread>
 #include <gtest/gtest.h>
+#include <thread>
 
 // Without a card in the machine there is no picture to check, so what these
 // pin is the part that must hold on every machine: enumeration answers rather
@@ -41,7 +41,8 @@ bool PhantomDeckLinkTest::_engineReady = false;
 } // namespace
 
 // The driver is dlopened by the SDK's dispatch, so a machine without Desktop
-// Video reaches this code and must come back empty-handed rather than fall over.
+// Video reaches this code and must come back empty-handed rather than fall
+// over.
 TEST_F(PhantomDeckLinkTest, EnumerationSurvivesAMachineWithNoDriver) {
   const auto devices = phDeckLinkDevices();
   for (const auto &device : devices)
@@ -52,18 +53,14 @@ TEST_F(PhantomDeckLinkTest, EnumerationSurvivesAMachineWithNoDriver) {
 // Naming a device that is not there is a failure to open, not a crash and not a
 // silent fallback onto some other card.
 TEST_F(PhantomDeckLinkTest, OpeningAnAbsentDeviceFails) {
-  PhOutputTargetParams params;
-  params.title = "Phantom Test";
-  params.deviceId = "no such DeckLink device";
-  PhDeckLinkOutputTarget target(params);
+  PhDeckLinkOutputTarget target("no such DeckLink device", 1920, 1080);
   EXPECT_FALSE(target.open());
 }
 
 // A target carries sound: SDI embeds it in the same signal, so the output
 // server has to hand it a tap.
 TEST_F(PhantomDeckLinkTest, TargetDeclaresItTakesAudio) {
-  PhOutputTargetParams params;
-  PhDeckLinkOutputTarget target(params);
+  PhDeckLinkOutputTarget target("", 1920, 1080);
   EXPECT_TRUE(target.caps().acceptsAudio);
 }
 
@@ -73,11 +70,7 @@ TEST_F(PhantomDeckLinkTest, OpensTheFirstDeviceWhenOneIsFitted) {
   if (devices.empty())
     GTEST_SKIP() << "no DeckLink hardware on this machine";
 
-  PhOutputTargetParams params;
-  params.title = "Phantom Test";
-  params.width = 1920;
-  params.height = 1080;
-  PhDeckLinkOutputTarget target(params);
+  PhDeckLinkOutputTarget target("", 1920, 1080);
   ASSERT_TRUE(target.open());
   EXPECT_NE(target.describe().find(devices.front().name), std::string::npos)
       << "the description names the card it opened";
@@ -131,11 +124,7 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
     GTEST_SKIP() << "no GPU device";
   auto *device = gs->getDevice();
 
-  PhOutputTargetParams params;
-  params.title = "Phantom Clock Test";
-  params.width = 1920;
-  params.height = 1080;
-  PhDeckLinkOutputTarget target(params);
+  PhDeckLinkOutputTarget target("", 1920, 1080);
   ASSERT_TRUE(target.open());
   EXPECT_TRUE(target.caps().providesClock)
       << "the card's clock drives presentation now";

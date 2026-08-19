@@ -1,17 +1,15 @@
 #include "PhOutputComponent2d.hpp"
-#include "PhEngine.hpp"
 #include "PhNode2d.hpp"
-#include "PhOutputServer.hpp"
-#include "PhOutputTarget.hpp"
+#include "PhOutputResource.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 #include <cmath>
 
 struct PhOutputComponent2d::Impl {
   bool outputEnabled = false;
-  std::string targetType = "window";
-  std::string targetName;
-  std::string audioBus;
-  Format format = Format::RGBA8;
+  // Holds the enable claim while this component is loaded, so a device is
+  // online exactly while something is pointed at it.
+  PhResourceRef<PhOutputResource> target;
 };
 
 PhOutputComponent2d::PhOutputComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -28,37 +26,38 @@ bool PhOutputComponent2d::isOutputEnabled() const {
   return _impl->outputEnabled;
 }
 
-void PhOutputComponent2d::setTargetType(const std::string &type) {
-  if (_impl->targetType == type)
+void PhOutputComponent2d::setTarget(PhSharedRef<PhOutputResource> target) {
+  if (_impl->target.shared() == target.shared())
     return;
-  _impl->targetType = type;
-  notifyPropertyChanged("targetType");
+  _impl->target.set(target.shared());
+  // Take the device's resolution, unless a size has been chosen. Asking only
+  // when the component is added would never do: the device is picked *after*
+  // the node exists, so that is the moment the answer becomes available.
+  // setSizeIfUnauthored and not setSize -- a size someone typed, or a scene
+  // file restored, is a decision and outranks the device's suggestion.
+  if (auto *node = getNode(); node && _impl->target)
+    node->setSizeIfUnauthored(preferredNodeSize());
+  // A different device may want a different pixel layout, and the surface can
+  // only be in one -- onStop drops it and the next render builds it again.
+  onStop();
+  notifyPropertyChanged("target");
 }
 
-const std::string &PhOutputComponent2d::getTargetType() const {
-  return _impl->targetType;
+PhSharedRef<PhOutputResource> PhOutputComponent2d::getTarget() const {
+  return _impl->target.shared();
 }
 
-void PhOutputComponent2d::setTargetName(const std::string &name) {
-  if (_impl->targetName == name)
-    return;
-  _impl->targetName = name;
-  notifyPropertyChanged("targetName");
+// The base call is not ceremony: PhSceneObject::onLoad is where the script
+// hook is dispatched from, so an override that skips it silently stops
+// onLoad/onUnload reaching any script on this object.
+void PhOutputComponent2d::onLoad() {
+  PhCanvasComponent2d::onLoad();
+  _impl->target.setActive(true);
 }
 
-const std::string &PhOutputComponent2d::getTargetName() const {
-  return _impl->targetName;
-}
-
-void PhOutputComponent2d::setAudioBus(const std::string &bus) {
-  if (_impl->audioBus == bus)
-    return;
-  _impl->audioBus = bus;
-  notifyPropertyChanged("audioBus");
-}
-
-const std::string &PhOutputComponent2d::getAudioBus() const {
-  return _impl->audioBus;
+void PhOutputComponent2d::onUnload() {
+  _impl->target.setActive(false);
+  PhCanvasComponent2d::onUnload();
 }
 
 void PhOutputComponent2d::setResolution(const PhVector2i &resolution) {
@@ -77,40 +76,17 @@ PhVector2i PhOutputComponent2d::getResolution() const {
           static_cast<int>(std::lround(node->size().y()))};
 }
 
-void PhOutputComponent2d::setFormat(Format format) {
-  if (_impl->format == format)
-    return;
-  _impl->format = format;
-  // The surface has to be rebuilt in the new layout; onStop drops it and the
-  // next render makes it again.
-  onStop();
-  notifyPropertyChanged("format");
-}
-
-PhOutputComponent2d::Format PhOutputComponent2d::getFormat() const {
-  return _impl->format;
-}
-
 PhGpuTextureFormat PhOutputComponent2d::surfaceFormat() const {
-  return _impl->format == Format::BGRA8 ? PhGpuTextureFormat::BGRA8
-                                        : PhGpuTextureFormat::RGBA8;
+  return _impl->target ? _impl->target->surfaceFormat()
+                       : PhCanvasComponent2d::surfaceFormat();
 }
 
 PhVector2f PhOutputComponent2d::preferredNodeSize() const {
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    for (const auto &info : server->getTargetTypes())
-      if (info.type == _impl->targetType)
-        return {static_cast<float>(info.defaultWidth),
-                static_cast<float>(info.defaultHeight)};
-  return PhCanvasComponent2d::preferredNodeSize();
-}
-
-std::string PhOutputComponent2d::getTargetTypeOptions() const {
-  std::string options;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhOutputServer>())
-    for (const auto &info : server->getTargetTypes())
-      options += (options.empty() ? "" : "\n") + info.type;
-  return options;
+  if (!_impl->target)
+    return PhCanvasComponent2d::preferredNodeSize();
+  const PhVector2i resolution = _impl->target->defaultResolution();
+  return {static_cast<float>(resolution.x()),
+          static_cast<float>(resolution.y())};
 }
 
 PH_REGISTRATION {
@@ -121,31 +97,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Output")
       .type_meta(PhMeta::PresetCategory, "Output")
       .type_meta(PhMeta::Unique, true)
-      .method("getTargetTypeOptions",
-              &PhOutputComponent2d::getTargetTypeOptions)
       .property(
           "outputEnabled",
           [](const PhOutputComponent2d &o) { return o.isOutputEnabled(); },
           [](PhOutputComponent2d &o, bool v) { o.setOutputEnabled(v); })
-      .property(
-          "targetType",
-          [](const PhOutputComponent2d &o) { return o.getTargetType(); },
-          [](PhOutputComponent2d &o, const std::string &v) {
-            o.setTargetType(v);
-          })
-      .meta("options_method", "getTargetTypeOptions")
-      .property(
-          "targetName",
-          [](const PhOutputComponent2d &o) { return o.getTargetName(); },
-          [](PhOutputComponent2d &o, const std::string &v) {
-            o.setTargetName(v);
-          })
-      .property(
-          "audioBus",
-          [](const PhOutputComponent2d &o) { return o.getAudioBus(); },
-          [](PhOutputComponent2d &o, const std::string &v) {
-            o.setAudioBus(v);
-          })
+      .property("target", &PhOutputComponent2d::getTarget,
+                &PhOutputComponent2d::setTarget)
       // The node's size under the name an output wants for it. Transient: the
       // node serializes its own size, and writing it twice would let the two
       // copies disagree about which is true.
@@ -155,18 +112,5 @@ PH_REGISTRATION {
           [](PhOutputComponent2d &o, const PhVector2i &v) {
             o.setResolution(v);
           })
-      .meta(PhMeta::Transient, true)
-      .begin_enum<PhOutputComponent2d::Format>("OutputFormat2d")
-      .value("RGBA8", PhOutputComponent2d::Format::RGBA8)
-      .value("BGRA8", PhOutputComponent2d::Format::BGRA8)
-      .end_enum()
-      .property(
-          "format",
-          [](const PhOutputComponent2d &o) {
-            return static_cast<int>(o.getFormat());
-          },
-          [](PhOutputComponent2d &o, int v) {
-            o.setFormat(static_cast<PhOutputComponent2d::Format>(v));
-          })
-      .meta(PhMeta::Enum, "OutputFormat2d");
+      .meta(PhMeta::Transient, true);
 }

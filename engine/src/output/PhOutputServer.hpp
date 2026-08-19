@@ -1,52 +1,42 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhOutputConfig.hpp"
 #include "PhOutputLayout.hpp"
-#include "PhOutputTarget.hpp"
 #include "PhSubsystem.hpp"
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
+
+class PhOutputResource;
 
 struct PhOutputInfo {
   uint64_t id = 0;
   std::string sceneId;
   std::string canvasId;
+  std::string targetId;    // the output resource this goes through
   std::string description; // target-provided description
 };
 
-// A registered output target type (built-in "window"; plugins add NDI /
-// DeckLink / recorders).
-struct PhOutputTargetTypeInfo {
-  std::string type;         // stable key, e.g. "window"
-  std::string displayName;  // "SDL Window"
-  bool usesDisplay = false; // whether a screen selection applies
-  // What a new surface for this target should be. A device has a resolution it
-  // is happiest at, and starting there means the common case needs no typing:
-  // 1080p for a stream, whatever a card's mode is, a window's default size.
-  int defaultWidth = 1920;
-  int defaultHeight = 1080;
-};
-
-using PhOutputTargetFactory = std::function<std::unique_ptr<PhOutputTarget>(
-    const PhOutputTargetParams &)>;
-
 // Routes canvas frames to output targets. Each output binds a canvas
-// {sceneId, canvasId} to a target; the runtime renders that canvas's master
-// texture and the server hands every target the layers destined for it.
+// {sceneId, canvasId} to the device its PhOutputResource describes; the runtime
+// renders that canvas's master texture and the server hands every target the
+// layers destined for it.
+//
+// Nothing here knows which kinds of device exist. An output resource is a
+// reflected asset like any other, so a plugin adds a target by declaring a
+// class -- there is no registration call and no list to be left out of.
 //
 // Which canvases those are comes from the output layout scene: a canvas
 // carrying a PhOutputComponent2d is a target surface, and what is placed on it
 // is what that device shows. So crop, placement and edge blending are the
 // ordinary 2D scene tools rather than an output editor of their own.
 //
-// Outputs sharing a target -- same type and same group (a display for windows,
-// a stream name for NDI) -- become layers of one presentation. That is not a
-// window quirk: it is what a video wall, a multiviewer and a multi-source
-// stream all are.
+// Outputs pointing at the same resource become layers of one presentation.
+// That is not a window quirk: it is what a video wall, a multiviewer and a
+// multi-source stream all are. The device having an identity of its own is what
+// makes "the same one" a thing you can point at rather than a naming
+// convention.
 //
 // present() must run on the main thread (SDL window requirement).
 class PH_API PhOutputServer : public PhSubsystem {
@@ -61,23 +51,11 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Target type registry. Plugins register at load time; the editor enumerates
-  // them to build the "Add Output" UI.
-  void registerTargetType(const PhOutputTargetTypeInfo &info,
-                          PhOutputTargetFactory factory);
-  void unregisterTargetType(const std::string &type);
-  std::vector<PhOutputTargetTypeInfo> getTargetTypes() const;
-
-  // Bind a canvas to a target created by a registered type's factory. Outputs
-  // that resolve to the same target group share it. Returns an output id, or 0
-  // on failure.
-  // `audioBus` names the mix a sound-carrying target sends (empty = master);
-  // it is ignored by targets that only take pictures.
+  // Bind a canvas to the device `target` describes. Outputs naming the same
+  // resource share one target. Returns an output id, or 0 on failure.
   uint64_t addOutput(const std::string &sceneId, const std::string &canvasId,
-                     const std::string &targetType,
-                     const PhOutputTargetParams &params,
-                     const PhOutputLayout &layout = {},
-                     const std::string &audioBus = {});
+                     std::shared_ptr<PhOutputResource> target,
+                     const PhOutputLayout &layout = {});
 
   // Live layout edits. Safe between presents; the layout is read each present.
   void setOutputLayout(uint64_t outputId, const PhOutputLayout &layout);
@@ -87,6 +65,16 @@ public:
   PhOutputLayout getOutputLayout(uint64_t outputId) const;
 
   void removeOutput(uint64_t outputId);
+
+  // Drop every output whose device is of `typeName`, closing the targets built
+  // from them.
+  //
+  // For a plugin on its way out: a target is an object of that module's
+  // classes, so it has to be destroyed before the module is unmapped -- the
+  // same reason codecs are refreshed and types unregistered there. Nothing else
+  // needs this; an output going away in the ordinary course is noticed by
+  // syncOutputs.
+  void removeOutputsOfTargetType(const std::string &typeName);
   void clear();
   size_t outputCount() const;
   std::vector<PhOutputInfo> getOutputs() const;

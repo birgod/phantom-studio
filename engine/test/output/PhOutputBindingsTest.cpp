@@ -4,10 +4,11 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 
-// The only thing settings still hold about an output: where it lands on this
-// machine, and whether this machine is sending at all. What goes out and how it
-// is arranged is the output scene, which is a project asset -- see
-// PhOutputSceneTest.
+// The only thing settings still hold about an output: which piece of hardware
+// fills its role on this machine, and whether this machine is sending at all.
+// How a device presents -- which screen, fullscreen, how large -- belongs to
+// the show and lives on its PhOutputResource, and what goes out through it
+// belongs to the output scene. See PhOutputSceneTest.
 namespace {
 
 class PhOutputBindingsTest : public ::testing::Test {
@@ -44,17 +45,12 @@ bool PhOutputBindingsTest::_engineReady = false;
 
 } // namespace
 
-// This has to survive a restart, or a screen that was put on the projector
-// comes back on the desk monitor -- which is what "restored to the wrong
-// display" looks like from the outside.
+// This has to survive a restart, or a machine forgets which of its two capture
+// cards the show was patched to.
 TEST_F(PhOutputBindingsTest, BindingSurvivesSaveAndLoad) {
   PhOutputBinding binding;
-  // Keyed on the screen node's id, so renaming the screen does not move it.
-  binding.output = "screen-node-1";
-  binding.display = 3;
-  binding.fullscreen = true;
-  binding.width = 1920;
-  binding.height = 1080;
+  // Keyed on the device asset's id, so renaming the device does not move it.
+  binding.target = "output-device-1";
   binding.deviceId = "card0";
   _bindings->bindings.push_back(binding);
   _bindings->outputEnabled = false;
@@ -73,23 +69,35 @@ TEST_F(PhOutputBindingsTest, BindingSurvivesSaveAndLoad) {
 
   ASSERT_EQ(_bindings->bindings.size(), 1u);
   const PhOutputBinding &restored = _bindings->bindings.front();
-  EXPECT_EQ(restored.output, "screen-node-1");
-  EXPECT_EQ(restored.display, 3u) << "the display it was put on";
-  EXPECT_TRUE(restored.fullscreen);
-  EXPECT_EQ(restored.width, 1920);
-  EXPECT_EQ(restored.height, 1080);
-  EXPECT_EQ(restored.deviceId, "card0");
+  EXPECT_EQ(restored.target, "output-device-1");
+  EXPECT_EQ(restored.deviceId, "card0") << "the card it was patched to";
   EXPECT_FALSE(_bindings->outputEnabled)
       << "an operator who turned output off does not want it back on at launch";
 
   std::filesystem::remove(path);
 }
 
-// A screen nobody has bound is a legitimate answer, not a missing entry:
-// primary display, windowed.
-TEST_F(PhOutputBindingsTest, AnUnboundScreenGetsTheDefaultPlacement) {
-  const PhOutputBinding binding = _bindings->forOutput("screen-node-1");
-  EXPECT_EQ(binding.output, "screen-node-1");
-  EXPECT_EQ(binding.display, 0u);
-  EXPECT_FALSE(binding.fullscreen);
+// A device nobody has patched is a legitimate answer, not a missing entry:
+// whichever piece of hardware the target finds first.
+TEST_F(PhOutputBindingsTest, AnUnboundDeviceGetsTheDefaultHardware) {
+  const PhOutputBinding binding = _bindings->forTarget("output-device-1");
+  EXPECT_EQ(binding.target, "output-device-1");
+  EXPECT_TRUE(binding.deviceId.empty());
+  EXPECT_TRUE(_bindings->bindings.empty())
+      << "reading must not record an answer nobody gave";
+}
+
+// Writing is a separate act from reading, and forgetting takes the row away
+// rather than leaving a blank one behind.
+TEST_F(PhOutputBindingsTest, ARecordIsMadeOnDemandAndCanBeForgotten) {
+  _bindings->recordFor("output-device-1").deviceId = "card0";
+  ASSERT_EQ(_bindings->bindings.size(), 1u);
+  EXPECT_EQ(_bindings->forTarget("output-device-1").deviceId, "card0");
+
+  // Idempotent: asking again edits the row that is there.
+  _bindings->recordFor("output-device-1").deviceId = "card1";
+  EXPECT_EQ(_bindings->bindings.size(), 1u);
+
+  _bindings->forget("output-device-1");
+  EXPECT_TRUE(_bindings->bindings.empty());
 }

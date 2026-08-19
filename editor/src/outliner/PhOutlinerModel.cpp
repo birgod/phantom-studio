@@ -23,7 +23,6 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
-#include <PhOutputBindings.hpp>
 #include <PhOutputServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRef.hpp>
@@ -45,6 +44,7 @@
 #include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhWindowOutputResource.hpp>
 #include <QAction>
 #include <QClipboard>
 #include <QCoreApplication>
@@ -1895,32 +1895,30 @@ void PhOutlinerModel::removeSubtree(Item *root) {
   });
 }
 
-void PhOutlinerModel::sendOutputToDisplay(const std::string &outputNodeId,
-                                          uint32_t displayId,
-                                          const std::string &displayName,
-                                          bool fullscreen) {
-  auto *bindings = PhSettingsServer::section<PhOutputBindings>();
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  if (!bindings || !outputs)
+// Put an output on a display: a shortcut for the two properties on its device
+// asset, reached from the node someone is already looking at.
+//
+// The device is what is edited, not a per-machine binding -- which screen a
+// show plays on is part of the show, the same way a mapping file in any other
+// tool carries its own output setup.
+void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
+                                         const std::string &screen,
+                                         bool fullscreen) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    return;
+  auto device = std::dynamic_pointer_cast<PhWindowOutputResource>(
+      assets->openAssetById(targetId));
+  if (!device)
     return;
 
-  // Keyed on the node id, not the name: renaming an output must not move the
-  // show to another display.
-  auto it = std::find_if(
-      bindings->bindings.begin(), bindings->bindings.end(),
-      [&](const PhOutputBinding &b) { return b.output == outputNodeId; });
-  if (it == bindings->bindings.end()) {
-    bindings->bindings.push_back(PhOutputBinding{});
-    it = std::prev(bindings->bindings.end());
-  }
-  it->output = outputNodeId;
-  it->display = displayId;
-  it->displayName = displayName;
-  it->fullscreen = fullscreen;
+  device->setScreen(screen);
+  device->setFullscreen(fullscreen);
 
-  outputs->syncOutputs();
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
-    server->saveScope(PhSettingsScope::User);
+  // The device changed, so the window built from it is rebuilt on the spot
+  // rather than at the next thing that happens to sync.
+  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    outputs->syncOutputs();
   refresh();
 }
 
@@ -2016,16 +2014,23 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   if (item && item->kind == ItemKind::Node2d) {
     const std::string sceneId = sceneIdForName(item->sceneName);
     const std::string outputId = item->objectId.toStdString();
-    bool isOutput = false;
+    // Which device it is pointed at: the binding is keyed on that, not on this
+    // node, so that renaming a screen -- or showing one device from two nodes
+    // -- does not move the show to another display. A node pointed nowhere has
+    // nothing to place, so the menu stays away.
+    std::string targetId;
     if (auto dir = latestObjectDirectoryForSceneId(sceneId)) {
       for (const auto *comp :
-           dir->childObjects(outputId, PhSceneObjectKind::Component2d, true))
-        if (comp->typeName == "OutputComponent2d") {
-          isOutput = true;
-          break;
-        }
+           dir->childObjects(outputId, PhSceneObjectKind::Component2d, true)) {
+        if (comp->typeName != "OutputComponent2d")
+          continue;
+        for (const auto &ref : comp->resourceReferences)
+          if (ref.propertyName == "target")
+            targetId = ref.resourceId;
+        break;
+      }
     }
-    if (isOutput) {
+    if (!targetId.empty()) {
       if (!menu.isEmpty())
         menu.addSeparator();
       QMenu *out = menu.addMenu(tr("Send to Display"));
@@ -2035,17 +2040,12 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
           const QString label = QString::fromStdString(d.name) +
                                 QString(" (%1×%2)").arg(d.width).arg(d.height) +
                                 (d.primary ? tr(" — primary") : QString());
-          const uint32_t displayId = d.id;
-          // The screen's own name travels with its id: the id is only valid
-          // for this run, so a restart could otherwise restore the output onto
-          // a different monitor.
-          const std::string displayName = d.name;
-          target->addAction(
-              label, this,
-              [this, outputId, displayId, displayName, fullscreen] {
-                sendOutputToDisplay(outputId, displayId, displayName,
-                                    fullscreen);
-              });
+          // By name: an SDL_DisplayID is only valid for this run, so what is
+          // written down has to be the thing that outlives it.
+          const std::string screen = d.name;
+          target->addAction(label, this, [this, targetId, screen, fullscreen] {
+            sendOutputToScreen(targetId, screen, fullscreen);
+          });
         }
       };
       addDisplayItems(out, false);

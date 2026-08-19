@@ -1,7 +1,7 @@
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiReceiver.hpp"
-#include "PhNdiSources.hpp"
 #include "PhNdiRuntime.hpp"
+#include "PhNdiSources.hpp"
 #include <PhAudioBus.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -80,10 +80,9 @@ TEST_F(PhantomNDITest, AvailabilityMatchesTheRuntime) {
 // A sender that cannot be created must say so rather than half-exist.
 TEST_F(PhantomNDITest, OpenFailsWithoutRuntime) {
   if (PhNdiOutputTarget::available())
-    GTEST_SKIP() << "runtime runs here; this covers the machine where it cannot";
-  PhOutputTargetParams params;
-  params.title = "Phantom Test";
-  PhNdiOutputTarget target(params);
+    GTEST_SKIP()
+        << "runtime runs here; this covers the machine where it cannot";
+  PhNdiOutputTarget target("Phantom Test", 1280, 720);
   EXPECT_FALSE(target.open());
 }
 
@@ -98,12 +97,8 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
   ASSERT_NE(gs->getDevice(), nullptr);
   auto *device = gs->getDevice();
 
-  PhOutputTargetParams params;
-  params.title = "PhantomStudio Test Pattern";
-  params.width = 320;
-  params.height = 180;
-
-  PhNdiOutputTarget target(params);
+  constexpr const char *kStreamName = "PhantomStudio Test Pattern";
+  PhNdiOutputTarget target(kStreamName, 320, 180);
   ASSERT_TRUE(target.open());
   EXPECT_TRUE(target.caps().acceptsAudio) << "a stream carries sound too";
 
@@ -134,7 +129,7 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
         NDIlib_find_get_current_sources(finder, &count);
     for (uint32_t i = 0; i < count; ++i)
       if (sources[i].p_ndi_name &&
-          std::string(sources[i].p_ndi_name).find(params.title) !=
+          std::string(sources[i].p_ndi_name).find(kStreamName) !=
               std::string::npos)
         found = true;
     if (!found) {
@@ -163,12 +158,8 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   auto *device = gs->getDevice();
   ASSERT_NE(device, nullptr);
 
-  PhOutputTargetParams params;
-  params.title = "PhantomStudio Loopback";
-  params.width = 320;
-  params.height = 180;
-
-  PhNdiOutputTarget target(params);
+  constexpr const char *kStreamName = "PhantomStudio Loopback";
+  PhNdiOutputTarget target(kStreamName, 320, 180);
   ASSERT_TRUE(target.open());
 
   // A colour with three different channels: a swapped red and blue would pass
@@ -192,7 +183,7 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   for (int attempt = 0; attempt < 100 && !receiver; ++attempt) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    receiver = PhNdiSources::acquire(params.title);
+    receiver = PhNdiSources::acquire(kStreamName);
   }
   ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
 

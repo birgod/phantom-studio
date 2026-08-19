@@ -73,7 +73,8 @@ BMDDisplayMode chooseMode(IDeckLinkOutput &output, int width, int height,
 } // namespace
 
 struct PhDeckLinkOutputTarget::Impl {
-  PhOutputTargetParams params;
+  int signalWidth = 0;
+  int signalHeight = 0;
   std::string deviceName;   // requested, empty = first available
   std::string resolvedName; // what was actually opened
   std::string modeName;
@@ -235,11 +236,12 @@ struct PhDeckLinkOutputTarget::Impl {
   }
 };
 
-PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(
-    const PhOutputTargetParams &params)
+PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(const std::string &deviceId,
+                                               int width, int height)
     : _impl(std::make_unique<Impl>()) {
-  _impl->params = params;
-  _impl->deviceName = params.deviceId;
+  _impl->deviceName = deviceId;
+  _impl->signalWidth = width;
+  _impl->signalHeight = height;
 }
 
 PhDeckLinkOutputTarget::~PhDeckLinkOutputTarget() { close(); }
@@ -263,8 +265,8 @@ bool PhDeckLinkOutputTarget::open() {
     return false;
   }
 
-  const int w = _impl->params.width > 0 ? _impl->params.width : 1920;
-  const int h = _impl->params.height > 0 ? _impl->params.height : 1080;
+  const int w = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
+  const int h = _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
   const BMDDisplayMode mode =
       chooseMode(*_impl->output, w, h, &_impl->modeName, &_impl->frameDuration,
                  &_impl->timeScale);
@@ -384,8 +386,8 @@ void PhDeckLinkOutputTarget::present(
   if (!gs || !gs->getDevice())
     return;
 
-  const int w = _impl->params.width > 0 ? _impl->params.width : 1920;
-  const int h = _impl->params.height > 0 ? _impl->params.height : 1080;
+  const int w = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
+  const int h = _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
   if (!_impl->ensureSurface(*gs->getDevice(), w, h))
     return;
 

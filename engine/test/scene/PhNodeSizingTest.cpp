@@ -3,9 +3,11 @@
 #include <PhGuideComponent2d.hpp>
 #include <PhNode2d.hpp>
 #include <PhOutputComponent2d.hpp>
+#include <PhOutputResource.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
+#include <PhWindowOutputResource.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -49,18 +51,37 @@ TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
   EXPECT_FLOAT_EQ(node->size().y(), 1080.0f);
 }
 
-// An output starts at whatever its target type runs at, so the common case
-// needs no typing.
-TEST_F(PhNodeSizingTest, ANewOutputTakesItsTargetTypesSize) {
+// An output starts at whatever its device runs at, so the common case needs no
+// typing. The device is picked after the node exists, so pointing at one is
+// the moment that answer arrives -- asking only when the component was added
+// would be asking before anything could reply.
+TEST_F(PhNodeSizingTest, AnOutputTakesItsDevicesSize) {
+  PhScene2d scene;
+  auto *node = new PhNode2d("Projector L");
+  scene.getRootNode()->addChild(node);
+  auto output = std::make_shared<PhOutputComponent2d>();
+  auto *raw = output.get();
+  node->addComponent(std::move(output));
+
+  raw->setTarget(PhSharedRef<PhOutputResource>(
+      std::make_shared<PhWindowOutputResource>()));
+
+  // A window: small enough not to cover the editor it was rigged from.
+  EXPECT_FLOAT_EQ(node->size().x(), 1280.0f);
+  EXPECT_FLOAT_EQ(node->size().y(), 720.0f);
+}
+
+// Pointed nowhere there is no device to ask, so an output is a surface like
+// any other. Guessing a device's size before one is chosen would be inventing
+// an answer, and 1080p is what every other surface starts at.
+TEST_F(PhNodeSizingTest, AnOutputWithNoDeviceIs1080p) {
   PhScene2d scene;
   auto *node = new PhNode2d("Projector L");
   scene.getRootNode()->addChild(node);
   node->addComponent(std::make_shared<PhOutputComponent2d>());
 
-  // The built-in window target: small enough not to cover the editor it was
-  // rigged from.
-  EXPECT_FLOAT_EQ(node->size().x(), 1280.0f);
-  EXPECT_FLOAT_EQ(node->size().y(), 720.0f);
+  EXPECT_FLOAT_EQ(node->size().x(), 1920.0f);
+  EXPECT_FLOAT_EQ(node->size().y(), 1080.0f);
 }
 
 // A layer exists to put something on the surface it is on, so it starts by
@@ -236,7 +257,11 @@ TEST_F(PhNodeSizingTest, AGuideCoversWhatItGuides) {
   PhScene2d scene;
   auto *output = new PhNode2d("Projector L");
   scene.getRootNode()->addChild(output);
-  output->addComponent(std::make_shared<PhOutputComponent2d>());
+  auto outputComponent = std::make_shared<PhOutputComponent2d>();
+  auto *raw = outputComponent.get();
+  output->addComponent(std::move(outputComponent));
+  raw->setTarget(PhSharedRef<PhOutputResource>(
+      std::make_shared<PhWindowOutputResource>()));
   ASSERT_FLOAT_EQ(output->size().x(), 1280.0f);
 
   // Built, filled, then parented -- the way the editor does it.
