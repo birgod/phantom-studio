@@ -28,6 +28,9 @@ public:
   int readAudio(float *out, int frames, int channels);
   std::shared_ptr<PhMediaSource> openSource() override;
 
+  // A capture: a card has only "now", nothing to seek to.
+  bool isPositioned() const override { return false; }
+
 protected:
   void onEnable() override;
   void onDisable() override;

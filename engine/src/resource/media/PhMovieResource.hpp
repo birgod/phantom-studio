@@ -49,6 +49,8 @@ public:
   // which is exactly what makes this asset the positioned one.
   std::shared_ptr<PhMediaSource> openSource() override;
 
+  bool isPositioned() const override { return true; }
+
 protected:
   void onLoad() override;
 };

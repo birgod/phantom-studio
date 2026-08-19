@@ -1,19 +1,29 @@
 #include "PhPropertyEdits.hpp"
 #include "PhFakeScriptLanguage.hpp"
 #include "PhPropertyModel.hpp"
+#include "PhReflectedProperties.hpp"
 
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaPlayerComponent3d.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMovieResource.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhReflection.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhWebCamResource.hpp>
 #include <gtest/gtest.h>
 #include <scripting/PhScriptingServer.hpp>
 
+#include <algorithm>
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -27,6 +37,44 @@
 // corner so far has had that shape, and every one of them was found by a person
 // clicking a button rather than by anything here.
 namespace {
+
+struct ConditionalRowsFixture {
+  bool enabled = false;
+  int mode = 0;
+  std::string enabledValue = "enabled";
+  std::string modeValue = "mode";
+  std::string derivedValue = "derived";
+
+  // The shape a condition takes when it is not already a property: the type
+  // answers it, and the metadata only names the answer.
+  bool ready() const { return enabled && mode > 0; }
+};
+
+bool hasProperty(const QVariantList &rows, const QString &name) {
+  return std::any_of(rows.begin(), rows.end(), [&name](const QVariant &row) {
+    return row.toMap().value("name").toString() == name;
+  });
+}
+
+template <typename Player>
+void expectMediaTransportRows(Player &player, bool visible) {
+  PhTypeInfo *type = PhTypeRegistry::getType<Player>();
+  ASSERT_NE(type, nullptr);
+
+  const std::array rows = {
+      phReflectedPropertiesFor(&player, type),
+      phReflectedPropertiesFor(describeSceneObject(player)),
+  };
+  constexpr std::array<const char *, 6> transportProperties = {
+      "loop", "volume", "mute", "playing", "playOnStart", "duration"};
+  // Never a row of its own -- it exists to be named by the six above.
+  EXPECT_FALSE(hasProperty(rows.front(), "hasPositionedSource"));
+  for (const QVariantList &rowSet : rows) {
+    EXPECT_TRUE(hasProperty(rowSet, "source"));
+    for (const char *name : transportProperties)
+      EXPECT_EQ(hasProperty(rowSet, name), visible) << name;
+  }
+}
 
 class PhPropertyEditsTest : public ::testing::Test {
 protected:
@@ -231,6 +279,103 @@ TEST_F(PhPropertyEditsTest, ResourceEditKeepsItsRowsUntilTheGestureEnds) {
   model.endEdit();
   EXPECT_EQ(resourceChanges, 1);
   EXPECT_EQ(revisionChanges, 1);
+}
+
+TEST_F(PhPropertyEditsTest, ReflectionControlsWhichPropertyRowsAreVisible) {
+  PhType<ConditionalRowsFixture> registration("ConditionalRowsFixture");
+  registration.property("enabled", &ConditionalRowsFixture::enabled)
+      .property("mode", &ConditionalRowsFixture::mode)
+      // Naming a bool property: shown while it is true.
+      .property("enabledValue", &ConditionalRowsFixture::enabledValue)
+      .meta(PhMeta::EditorVisibleWhen, "enabled")
+      // Naming a property that is not a bool needs the value to match.
+      .property("modeValue", &ConditionalRowsFixture::modeValue)
+      .meta(PhMeta::EditorVisibleWhen, "mode")
+      .meta(PhMeta::EditorVisibleEquals, 2)
+      // Naming an answer the type derives, for a condition no single property
+      // holds.
+      .property("derivedValue", &ConditionalRowsFixture::derivedValue)
+      .meta(PhMeta::EditorVisibleWhen, "ready")
+      .readonly_property("ready", &ConditionalRowsFixture::ready)
+      .meta(PhMeta::EditorVisible, false);
+
+  ConditionalRowsFixture fixture;
+  PhTypeInfo *type = PhTypeRegistry::getType<ConditionalRowsFixture>();
+  ASSERT_NE(type, nullptr);
+
+  QVariantList rows = phReflectedPropertiesFor(&fixture, type);
+  EXPECT_FALSE(hasProperty(rows, "enabledValue"));
+  EXPECT_FALSE(hasProperty(rows, "modeValue"));
+  EXPECT_FALSE(hasProperty(rows, "derivedValue"));
+  // Naming a property does not change whether it is a row: "enabled" is one
+  // and also answers for another, "ready" only answers.
+  EXPECT_TRUE(hasProperty(rows, "enabled"));
+  EXPECT_FALSE(hasProperty(rows, "ready"));
+
+  fixture.enabled = true;
+  rows = phReflectedPropertiesFor(&fixture, type);
+  EXPECT_TRUE(hasProperty(rows, "enabledValue"));
+  EXPECT_FALSE(hasProperty(rows, "modeValue"));
+  EXPECT_FALSE(hasProperty(rows, "derivedValue"));
+
+  // Equality, not truthiness: a non-zero mode that is not the expected one
+  // leaves the row hidden, while the derived answer already says yes.
+  fixture.mode = 1;
+  rows = phReflectedPropertiesFor(&fixture, type);
+  EXPECT_FALSE(hasProperty(rows, "modeValue"));
+  EXPECT_TRUE(hasProperty(rows, "derivedValue"));
+
+  fixture.mode = 2;
+  rows = phReflectedPropertiesFor(&fixture, type);
+  EXPECT_TRUE(hasProperty(rows, "enabledValue"));
+  EXPECT_TRUE(hasProperty(rows, "modeValue"));
+  EXPECT_TRUE(hasProperty(rows, "derivedValue"));
+}
+
+TEST_F(PhPropertyEditsTest, AnUndecidableConditionHidesTheRow) {
+  struct MissingConditionFixture {
+    std::string value = "value";
+  };
+
+  PhType<MissingConditionFixture> registration("MissingConditionFixture");
+  registration.property("value", &MissingConditionFixture::value)
+      .meta(PhMeta::EditorVisibleWhen, "typoed");
+
+  MissingConditionFixture fixture;
+  PhTypeInfo *type = PhTypeRegistry::getType<MissingConditionFixture>();
+  ASSERT_NE(type, nullptr);
+
+  // A key is a string, so a condition can name nothing at all. Hiding the row
+  // is what makes that visible instead of silently showing it unconditionally.
+  EXPECT_FALSE(hasProperty(phReflectedPropertiesFor(&fixture, type), "value"));
+}
+
+TEST_F(PhPropertyEditsTest,
+       MediaPlayerOnlyShowsTransportRowsForPositionedSources) {
+  PhMediaPlayerComponent2d player2d;
+  PhMediaPlayerComponent3d player3d;
+
+  expectMediaTransportRows(player2d, false);
+  expectMediaTransportRows(player3d, false);
+
+  auto movie = std::make_shared<PhMovieResource>();
+  auto movieSource = std::static_pointer_cast<PhMediaResource>(movie);
+  player2d.setSource(movieSource);
+  player3d.setSource(movieSource);
+  expectMediaTransportRows(player2d, true);
+  expectMediaTransportRows(player3d, true);
+
+  auto webcam = std::make_shared<PhWebCamResource>();
+  auto liveSource = std::static_pointer_cast<PhMediaResource>(webcam);
+  player2d.setSource(liveSource);
+  player3d.setSource(liveSource);
+  expectMediaTransportRows(player2d, false);
+  expectMediaTransportRows(player3d, false);
+
+  const QVariantList rows = phReflectedPropertiesFor(
+      &player2d, PhTypeRegistry::getType<PhMediaPlayerComponent2d>());
+  EXPECT_TRUE(hasProperty(rows, "flipHorizontal"));
+  EXPECT_TRUE(hasProperty(rows, "flipVertical"));
 }
 
 // The addressing itself, which is what the edits above are made of.

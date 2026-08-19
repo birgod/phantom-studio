@@ -78,6 +78,11 @@ double PhMediaPlayerComponent2d::duration() const {
   return _impl->playback.duration();
 }
 
+bool PhMediaPlayerComponent2d::hasPositionedSource() const {
+  const PhSharedRef<PhMediaResource> source = _impl->playback.getSource();
+  return source && source->isPositioned();
+}
+
 void PhMediaPlayerComponent2d::play() { _impl->playback.play(); }
 void PhMediaPlayerComponent2d::pause() { _impl->playback.pause(); }
 void PhMediaPlayerComponent2d::stop() { _impl->playback.stop(); }
@@ -144,16 +149,26 @@ PH_REGISTRATION {
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .property("source", &PhMediaPlayerComponent2d::getSource,
                 &PhMediaPlayerComponent2d::setSource)
+      // What EditorVisibleWhen below asks. Not a row of its own -- it says
+      // something about the source, which already has one.
+      .readonly_property("hasPositionedSource",
+                         &PhMediaPlayerComponent2d::hasPositionedSource)
+      .meta(PhMeta::EditorVisible, false)
       .property("loop", &PhMediaPlayerComponent2d::getLoop,
                 &PhMediaPlayerComponent2d::setLoop)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("volume", &PhMediaPlayerComponent2d::getVolume,
                 &PhMediaPlayerComponent2d::setVolume)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("mute", &PhMediaPlayerComponent2d::getMute,
                 &PhMediaPlayerComponent2d::setMute)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("playing", &PhMediaPlayerComponent2d::isPlaying,
                 &PhMediaPlayerComponent2d::setPlaying)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("playOnStart", &PhMediaPlayerComponent2d::getPlayOnStart,
                 &PhMediaPlayerComponent2d::setPlayOnStart)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property(
           "flipHorizontal",
           [](const PhMediaPlayerComponent2d &m) { return m.flipHorizontal(); },
@@ -163,6 +178,7 @@ PH_REGISTRATION {
           [](const PhMediaPlayerComponent2d &m) { return m.flipVertical(); },
           [](PhMediaPlayerComponent2d &m, bool v) { m.setFlipVertical(v); })
       .readonly_property("duration", &PhMediaPlayerComponent2d::duration)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .method("play", &PhMediaPlayerComponent2d::play)
       .method("pause", &PhMediaPlayerComponent2d::pause)
       .method("stop", &PhMediaPlayerComponent2d::stop)

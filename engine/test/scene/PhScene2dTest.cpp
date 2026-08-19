@@ -94,6 +94,7 @@ public:
 class EmptyMediaResource : public PhMediaResource {
 public:
   std::shared_ptr<PhMediaSource> openSource() override { return {}; }
+  bool isPositioned() const override { return false; }
 };
 
 } // namespace

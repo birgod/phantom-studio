@@ -50,6 +50,13 @@ public:
   bool getPlayOnStart() const;
   double duration() const;
 
+  // Whether the current source has a playhead, which is what makes loop,
+  // volume, playing and duration mean anything here. Asked of the asset rather
+  // than of transport(): those rows have to be decidable on a stopped scene,
+  // where nothing is open yet. Named on the reflection surface so the property
+  // panel -- and a script -- can ask the same question.
+  bool hasPositionedSource() const;
+
   void play();
   void pause();
   void stop();

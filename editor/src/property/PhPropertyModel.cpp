@@ -230,7 +230,6 @@ struct SceneSnapshot {
 };
 
 QVariantList phReflectedProperties(PhObject *object);
-QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry);
 Node3dSnapshot buildNode3dSnapshot(PhNode3d *node);
 std::optional<Node3dSnapshot>
 buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
@@ -3142,6 +3141,47 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   return meta;
 }
 
+// Whether a row is shown: the unconditional PhMeta::EditorVisible, then the
+// conditional PhMeta::EditorVisibleWhen, which names another property on the
+// same object and shows the row while that one answers yes (true, or equal to
+// PhMeta::EditorVisibleEquals when an expected value is given).
+//
+// The named property is looked up rather than evaluated here, so both callers
+// below reach it the way they already reach every other value -- live through
+// the type, or mirrored in a runtime's published directory -- and neither has
+// to touch a scene object off its owning thread. A condition naming something
+// that is not there hides the row: a row whose visibility nobody can decide is
+// the row not to show.
+//
+// The condition has to be declared on the same type as the row it governs, and
+// both lookups below are restricted to that type so they agree. Rows are per
+// type here -- a base class contributes its own section -- so a directory entry
+// mirrors one type's values and has nothing to answer a base class's name
+// with. Reaching further live would make the panel and the published directory
+// disagree, and only for the threaded one, which is the one nobody tests by
+// hand.
+template <typename PropertyValueLookup>
+bool phPropertyEditorVisible(const PhPropertyInfo *property,
+                             PropertyValueLookup &&lookup) {
+  if (!property->metaBool(PhMeta::EditorVisible, true))
+    return false;
+
+  const PhVariant condition = property->getMetadata(PhMeta::EditorVisibleWhen);
+  if (!condition.isValid())
+    return true;
+  if (!condition.isString())
+    return false;
+
+  const PhVariant value = lookup(condition.toString());
+  if (!value.isValid())
+    return false;
+
+  const PhVariant expected = property->getMetadata(PhMeta::EditorVisibleEquals);
+  if (expected.isValid())
+    return value == expected;
+  return value.isBool() && value.toBool();
+}
+
 // Addressable objects across all registered scenes, for the object-reference
 // pickers of graph nodes (which reference scene objects by id). Mirrors the
 // graph editor's own target enumeration so both panels offer the same choices.
@@ -3366,7 +3406,11 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
-    if (!prop->metaBool(PhMeta::EditorVisible, true))
+    if (!phPropertyEditorVisible(
+            prop, [object, typeInfo](std::string_view name) {
+              auto *condition = typeInfo->getProperty(name);
+              return condition ? condition->getValue(object) : PhVariant();
+            }))
       continue;
     auto val = prop->getValue(object);
     auto *enumInfo = phPropertyEnumInfo(prop);
@@ -3510,7 +3554,10 @@ QVariantList phReflectedProperties(PhObject *object) {
                 : QVariantList{};
 }
 
-QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
+} // namespace
+
+QVariantList
+phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
   QVariantList props;
   auto *typeInfo = PhTypeRegistry::getTypeByName(entry.typeName);
   if (!typeInfo)
@@ -3520,7 +3567,11 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
-    if (!prop->metaBool(PhMeta::EditorVisible, true))
+    if (!phPropertyEditorVisible(prop, [&entry](std::string_view name) {
+          const auto value = entry.propertyValues.find(std::string(name));
+          return value != entry.propertyValues.end() ? value->second
+                                                     : PhVariant();
+        }))
       continue;
     auto valueIt = entry.propertyValues.find(prop->getName());
     PhVariant val =
@@ -3664,8 +3715,6 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
 
   return props;
 }
-
-} // namespace
 
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue) {
@@ -3963,7 +4012,7 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["error"] = QString::fromStdString(entry->error);
     phFillScriptSlot(m, *entry);
-    m["properties"] = phReflectedProperties(*entry);
+    m["properties"] = phReflectedPropertiesFor(*entry);
     list.append(m);
   }
   return list;
@@ -3988,7 +4037,7 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["error"] = QString::fromStdString(entry->error);
     phFillScriptSlot(m, *entry);
-    m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
+    m["properties"] = QVariant::fromValue(phReflectedPropertiesFor(*entry));
     list.append(m);
   }
   return list;

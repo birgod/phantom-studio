@@ -15,6 +15,7 @@ PH_REGISTRATION {
             "built-in one.")
       .property("externalEditorCommand",
                 &PhScriptEditorSettings::externalEditorCommand)
+      .meta(PhMeta::EditorVisibleWhen, "useExternalEditor")
       .meta(PhMeta::Description,
             "Command that opens a script, e.g. \"code -g {file}:{line}\". "
             "{file} and {line} are substituted; the project folder is passed "

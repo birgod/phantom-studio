@@ -1504,6 +1504,8 @@ struct CountingMediaResource : PhMediaResource {
   std::shared_ptr<CountingMediaSource> source =
       std::make_shared<CountingMediaSource>();
   std::shared_ptr<PhMediaSource> openSource() override { return source; }
+  // Matches its source, which declares no transport.
+  bool isPositioned() const override { return false; }
 };
 
 } // namespace

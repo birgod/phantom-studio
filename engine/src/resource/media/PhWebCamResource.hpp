@@ -48,6 +48,9 @@ public:
   // there is one device and one "now".
   std::shared_ptr<PhMediaSource> openSource() override;
 
+  // There is one device and one "now": nothing to seek to.
+  bool isPositioned() const override { return false; }
+
 protected:
   void onEnable() override;
   void onDisable() override;

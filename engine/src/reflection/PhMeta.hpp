@@ -19,6 +19,17 @@ inline constexpr std::string_view Description = "description";
 inline constexpr std::string_view Widget = "widget";
 // Hides a member from the property panel while keeping it reflected.
 inline constexpr std::string_view EditorVisible = "editorVisible";
+// Property-level. Names another reflected property on the same object; the row
+// is shown only while that property answers yes -- its value is true, or equals
+// EditorVisibleEquals when an expected value is given.
+//
+// A name rather than a predicate, for the reason PhMeta::OmitWhen is a name:
+// what the condition means belongs to the type that has to know it, and a
+// property is something a scripted class can declare too. Both are also why
+// this stays plain data, which is what lets it travel to every consumer that
+// reads reflection.
+inline constexpr std::string_view EditorVisibleWhen = "editorVisibleWhen";
+inline constexpr std::string_view EditorVisibleEquals = "editorVisibleEquals";
 
 // --- Numeric ranges ---------------------------------------------------------
 inline constexpr std::string_view Min = "min";

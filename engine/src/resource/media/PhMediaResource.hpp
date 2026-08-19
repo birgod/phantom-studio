@@ -32,4 +32,11 @@ public:
   // gets rather than asking per frame -- except for live inputs, where asking
   // again is how a swapped device is noticed.
   virtual std::shared_ptr<PhMediaSource> openSource() = 0;
+
+  // Whether what this opens has a position -- a playhead to seek, loop and
+  // report a duration for. The asset-side half of PhMediaSource::transport(),
+  // and the reason it is asked here as well: transport() only answers once a
+  // source is open, while an editor sitting on a stopped scene has to decide
+  // what a transport means for this asset before anything is opened.
+  virtual bool isPositioned() const = 0;
 };

@@ -36,6 +36,9 @@ public:
   // The shared capture: one card, one signal, one stream of frames.
   std::shared_ptr<PhMediaSource> openSource() override;
 
+  // A capture: a card has only "now", nothing to seek to.
+  bool isPositioned() const override { return false; }
+
 protected:
   void onEnable() override;
   void onDisable() override;

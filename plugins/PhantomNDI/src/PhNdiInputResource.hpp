@@ -46,6 +46,9 @@ public:
   // connection (PhNdiSources), so this hands out what is running.
   std::shared_ptr<PhMediaSource> openSource() override;
 
+  // A capture: a stream has only "now", nothing to seek to.
+  bool isPositioned() const override { return false; }
+
 protected:
   void onEnable() override;
   void onDisable() override;
