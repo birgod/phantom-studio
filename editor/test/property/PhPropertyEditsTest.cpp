@@ -10,24 +10,33 @@
 #include <PhMediaPlayerComponent3d.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMovieResource.hpp>
+#include <PhNode2d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhReflection.hpp>
+#include <PhScene2d.hpp>
 #include <PhSceneObjectDirectory.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhWarpComponent2d.hpp>
 #include <PhWebCamResource.hpp>
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <gtest/gtest.h>
 #include <scripting/PhScriptingServer.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 // The panel's own edits, with no panel.
@@ -75,6 +84,40 @@ void expectMediaTransportRows(Player &player, bool visible) {
     for (const char *name : transportProperties)
       EXPECT_EQ(hasProperty(rowSet, name), visible) << name;
   }
+}
+
+// Publishing the directory is what a refresh reads, so a test for "did the
+// refresh wait for it" needs the publish to be slow enough that not waiting is
+// guaranteed to lose. Same device as PhOutlinerModelTest.
+class SlowDirectoryScene2d : public PhScene2d {
+public:
+  void delayNextDirectoryPublish() {
+    _delayNextPublish.store(true, std::memory_order_release);
+  }
+
+  std::vector<PhObject *> collectObjects() const override {
+    if (_delayNextPublish.exchange(false, std::memory_order_acq_rel))
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    return PhScene2d::collectObjects();
+  }
+
+private:
+  mutable std::atomic<bool> _delayNextPublish{false};
+};
+
+// Runs the Qt event loop until `done` or the deadline: the model's refresh
+// arrives through a queued connection.
+bool pumpUntil(const std::function<bool()> &done, int timeoutMs = 4000) {
+  QElapsedTimer timer;
+  timer.start();
+  while (timer.elapsed() < timeoutMs) {
+    QCoreApplication::processEvents();
+    if (done())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  QCoreApplication::processEvents();
+  return done();
 }
 
 class PhPropertyEditsTest : public ::testing::Test {
@@ -411,6 +454,120 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
   expectSplineRows(rowsNow(), false);
 }
 
+// End to end over a threaded runtime: an edit made the way the panel makes one
+// reaches the rows the panel draws, without a second interaction.
+//
+// What this does NOT pin: which of the two refreshes gets it there. The
+// per-commit refresh in setComponent2dProperty already waits for the publish,
+// so the test passes even when the gesture-end refresh in finishEdit does not.
+// Anything that relies on the gesture-end refresh alone needs its own test.
+TEST_F(PhPropertyEditsTest,
+       AThreadedEditReachesTheRowsWithoutASecondInteraction) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "property-visibility-publish-test";
+  auto scene = std::make_shared<SlowDirectoryScene2d>();
+  auto *node = scene->createNodeWithComponent("WarpComponent2d", "Warp");
+  ASSERT_NE(node, nullptr);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  PhPropertyModel model;
+  model.setNode2dId(scene->getId(), node->getId());
+
+  const auto warpRows = [&model] {
+    const QVariantList components = model.components2d();
+    return components.isEmpty()
+               ? QVariantList()
+               : components.front().toMap()["properties"].toList();
+  };
+
+  ASSERT_TRUE(pumpUntil([&] { return hasProperty(warpRows(), "warpMode"); }));
+  EXPECT_FALSE(hasProperty(warpRows(), "interpolation"));
+
+  // One gesture, as the panel makes it: begin, commit, end.
+  scene->delayNextDirectoryPublish();
+  model.beginEdit();
+  model.setComponent2dProperty(0, "warpMode",
+                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.endEdit();
+
+  // No second interaction: the refresh the gesture itself queued has to be the
+  // one that shows the spline rows.
+  const bool appeared =
+      pumpUntil([&] { return hasProperty(warpRows(), "interpolation"); });
+
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+  EXPECT_TRUE(appeared);
+}
+
+// Why a discrete control must close its edit gesture.
+//
+// Refreshes are suppressed while a gesture is open, so the field being dragged
+// is not torn down mid-drag (see ResourceEditKeepsItsRowsUntilTheGestureEnds).
+// That is deliberate here -- and it is why a control that finishes its edit in
+// one action has to say so. PhComboField kept focus after a pick and waited for
+// focus to leave, which left the gesture open: the value reached the scene (the
+// viewport showed it) while the panel kept drawing the pre-edit rows until the
+// user clicked something else.
+TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+
+  constexpr auto sceneName = "property-open-gesture-test";
+  auto scene = std::make_shared<SlowDirectoryScene2d>();
+  auto *node = scene->createNodeWithComponent("WarpComponent2d", "Warp");
+  ASSERT_NE(node, nullptr);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  PhPropertyModel model;
+  model.setNode2dId(scene->getId(), node->getId());
+
+  const auto warpRows = [&model] {
+    const QVariantList components = model.components2d();
+    return components.isEmpty()
+               ? QVariantList()
+               : components.front().toMap()["properties"].toList();
+  };
+  ASSERT_TRUE(pumpUntil([&] { return hasProperty(warpRows(), "warpMode"); }));
+
+  // The sequence a dropdown used to produce: begin, commit, and no end,
+  // because the field still had focus.
+  model.beginEdit();
+  model.setComponent2dProperty(0, "warpMode",
+                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+
+  // The edit reaches the scene either way -- this is what the viewport draws.
+  PhWarpMode liveMode = PhWarpMode::Keystone;
+  ASSERT_TRUE(pumpUntil([&] {
+    runtime->runTaskSync([&](PhScene &) {
+      if (auto *warp = node->getComponent<PhWarpComponent2d>())
+        liveMode = warp->getWarpMode();
+    });
+    return liveMode == PhWarpMode::Warp;
+  }));
+
+  // The rows do not, while the gesture is open.
+  EXPECT_FALSE(hasProperty(warpRows(), "interpolation"));
+
+  model.endEdit();
+  const bool appeared =
+      pumpUntil([&] { return hasProperty(warpRows(), "interpolation"); });
+
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+  EXPECT_TRUE(appeared);
+}
+
 // The addressing itself, which is what the edits above are made of.
 TEST_F(PhPropertyEditsTest, RowsAreAddressedTheWayTheirContainerAddressesThem) {
   declare("dictprop marks double\n");
@@ -457,3 +614,12 @@ TEST_F(PhPropertyEditsTest, TheRowEditorComesFromTheDeclaredElementType) {
 }
 
 } // namespace
+
+int main(int argc, char **argv) {
+  // Not GTest::gtest_main: the refreshes under test here arrive as queued
+  // connections, and without a QCoreApplication processEvents() delivers
+  // nothing -- every such test would "fail" for a reason that is not the code.
+  QCoreApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

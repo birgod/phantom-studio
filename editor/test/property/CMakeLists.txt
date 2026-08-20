@@ -6,7 +6,7 @@ add_executable(PhPropertyEditsTest
 # ride -- a component with a list or a dictionary on it is what an edit needs,
 # and the fake language is where one comes from.
 target_link_libraries(PhPropertyEditsTest PRIVATE
-    PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
+    PhEditor PhEngine Qt6::Core GTest::gtest)
 
 target_include_directories(PhPropertyEditsTest PRIVATE
     ${CMAKE_SOURCE_DIR}/editor/src/property

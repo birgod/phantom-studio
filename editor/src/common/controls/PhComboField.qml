@@ -40,6 +40,9 @@ RowLayout {
     }
     function open() {
         root.opened()
+        // Opening is the start of an edit even when the field already had
+        // focus, which is the case for every pick after the first.
+        root.beginEditing()
         root._menuOpen = true
         var options = []
         for (var i = 0; i < count; ++i) options.push(textAt(i))
@@ -52,6 +55,15 @@ RowLayout {
                 fieldRect.forceActiveFocus()
                 root.currentIndex = idx
                 root.activated(idx)
+                // A pick is a finished edit, not the middle of one. The field
+                // keeps focus so it can be used again, so waiting for focus to
+                // leave (as a text field does) leaves the gesture open -- and
+                // an open gesture suppresses the panel refresh that rebuilds
+                // the rows, so the panel stays on the pre-edit state until the
+                // user clicks somewhere else. Deferred because the consumer's
+                // commit is itself deferred (PropertyField.doCommit), and the
+                // gesture has to outlast the value it brackets.
+                Qt.callLater(root.endEditing)
             } else if (!fieldRect.activeFocus) root.endEditing()
         }, fieldRect)
     }

@@ -440,21 +440,13 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
       const bool threaded = runtime->isThreaded();
       runtime->endPropertyEdit(sessionId, _cs);
       if (refreshAfterCommit) {
-        if (threaded) {
-          runtime->postTask([guard](PhScene &) {
-            if (guard)
-              QMetaObject::invokeMethod(
-                  guard,
-                  [guard]() {
-                    if (guard)
-                      guard->refreshSelection();
-                  },
-                  Qt::QueuedConnection);
-          });
-        } else {
-          runtime->flush();
-          refreshSelection();
-        }
+        // The same wait every refresh that reads the published directory needs.
+        // This one matters most: the refreshes during the gesture are
+        // suppressed by _editGestureActive, so this is the only one that gets
+        // to rebuild the rows, and reading a pre-publish directory here leaves
+        // the panel a step behind until something else refreshes it.
+        refreshAfterRuntimePropertyEdit(runtime,
+                                        [this] { refreshSelection(); });
       } else if (!threaded) {
         runtime->flush();
       }
@@ -577,11 +569,14 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
     QPointer<PhPropertyModel> guard(this);
-    const bool threaded = runtime->isThreaded();
-    runtime->postTask([task = std::move(task), refresh = std::move(refresh),
-                       guard, threaded](PhScene &runtimeScene) {
-      task(runtimeScene);
-      if (threaded && guard && refresh)
+    if (runtime->isThreaded()) {
+      // Completion, not the task body: the refresh rebuilds from the published
+      // object directory, and the step publishes after its tasks have run.
+      // Queuing from inside the task reads the directory from the step before
+      // the mutation -- an added component would not be in it.
+      runtime->postTask(std::move(task), [guard, refresh]() {
+        if (!guard || !refresh)
+          return;
         QMetaObject::invokeMethod(
             guard,
             [guard, refresh]() {
@@ -589,12 +584,14 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
                 refresh();
             },
             Qt::QueuedConnection);
-    });
-    if (!threaded) {
-      runtime->flush();
-      if (refresh)
-        refresh();
+      });
+      return;
     }
+
+    runtime->postTask(std::move(task));
+    runtime->flush();
+    if (refresh)
+      refresh();
     return;
   }
 }
