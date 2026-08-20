@@ -12,13 +12,9 @@ bool PhDeckLinkPlugin::initialize() {
   // an asset as soon as this module is loaded. Whether a card is present is a
   // fact about this machine and does not decide whether the project may hold a
   // DeckLink output -- which card fills the role is the binding's answer.
-  const auto devices = phDeckLinkDevices();
-  if (devices.empty()) {
-    PH_LOG_WARN("PhantomDeckLink: no output device found (is the Desktop Video "
-                "driver installed?)");
-    return true;
-  }
-  for (const auto &device : devices)
+  // No card is not a problem to report: a machine without one simply offers no
+  // device to bind to.
+  for (const auto &device : phDeckLinkDevices())
     PH_LOG_INFO("PhantomDeckLink: found '{}'", device.name);
   return true;
 }

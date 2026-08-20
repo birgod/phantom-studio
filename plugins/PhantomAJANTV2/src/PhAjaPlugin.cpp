@@ -7,13 +7,9 @@
 #include <PhReflection.hpp>
 
 bool PhAjaPlugin::initialize() {
-  const auto devices = phAjaDevices();
-  if (devices.empty()) {
-    PH_LOG_WARN("PhantomAJANTV2: no AJA device found (is the AJA retail driver "
-                "installed?)");
-    return true;
-  }
-  for (const auto &device : devices)
+  // No card is not a problem to report: a machine without one simply offers no
+  // device to bind to.
+  for (const auto &device : phAjaDevices())
     PH_LOG_INFO("PhantomAJANTV2: found '{}' ({}, {} input(s), {} output(s))",
                 device.reference,
                 device.displayName.empty() ? device.modelName

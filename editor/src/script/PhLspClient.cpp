@@ -152,7 +152,8 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
 
   const auto result = _impl->peer->call("initialize", initialize, 15000);
   if (!result.ok) {
-    PH_LOG_ERROR("Language server did not initialize: {}", result.errorMessage);
+    // Not having completion is a degraded editor, not a broken one.
+    PH_LOG_WARN("Language server did not initialize: {}", result.errorMessage);
     stop();
     return false;
   }
