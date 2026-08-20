@@ -127,6 +127,10 @@ PH_REGISTRATION {
       .property("tessellation", &PhWarpComponent2d::getTessellation,
                 &PhWarpComponent2d::setTessellation)
       .meta(PhMeta::Transient, true)
+      // The stored value. Edited through the flat rows above and the viewport
+      // handles; a value object has no editor of its own, so showing it would
+      // be an empty row.
       .property("warp", &PhWarpComponent2d::getWarp,
-                &PhWarpComponent2d::setWarp);
+                &PhWarpComponent2d::setWarp)
+      .meta(PhMeta::EditorVisible, false);
 }

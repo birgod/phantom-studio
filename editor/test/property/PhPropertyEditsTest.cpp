@@ -440,6 +440,10 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
       EXPECT_TRUE(hasProperty(rowSet, "tessellation"));
       EXPECT_EQ(hasProperty(rowSet, "interpolation"), visible);
       EXPECT_EQ(hasProperty(rowSet, "grid"), visible);
+      // The stored value object: serialized, but never a row -- the panel
+      // resolves editors by type name and has none for it, so it would draw a
+      // label with nothing beside it.
+      EXPECT_FALSE(hasProperty(rowSet, "warp"));
     }
   };
 
