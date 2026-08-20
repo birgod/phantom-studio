@@ -107,12 +107,23 @@ PH_REGISTRATION {
       .property("warpMode", &PhWarpComponent2d::getWarpMode,
                 &PhWarpComponent2d::setWarpMode)
       .meta(PhMeta::Transient, true)
+      // Both belong to the spline surface: a keystone is a homography through
+      // the four corners, so it reads neither the interpolation nor anything
+      // the grid holds beyond those corners -- which is why switching to it
+      // collapses the grid to 2x2.
       .property("interpolation", &PhWarpComponent2d::getWarpInterpolation,
                 &PhWarpComponent2d::setWarpInterpolation)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "warpMode")
+      .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhWarpMode::Warp))
       .property("grid", &PhWarpComponent2d::getGrid,
                 &PhWarpComponent2d::setGrid)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "warpMode")
+      .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhWarpMode::Warp))
+      // Stays: buildMesh() subdivides in both modes, and a keystone needs it
+      // most -- a homography is projective, so too few vertices interpolate the
+      // perspective wrongly.
       .property("tessellation", &PhWarpComponent2d::getTessellation,
                 &PhWarpComponent2d::setTessellation)
       .meta(PhMeta::Transient, true)

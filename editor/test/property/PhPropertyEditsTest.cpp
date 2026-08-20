@@ -18,6 +18,7 @@
 #include <PhScriptType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhWarpComponent2d.hpp>
 #include <PhWebCamResource.hpp>
 #include <gtest/gtest.h>
 #include <scripting/PhScriptingServer.hpp>
@@ -376,6 +377,38 @@ TEST_F(PhPropertyEditsTest,
       &player2d, PhTypeRegistry::getType<PhMediaPlayerComponent2d>());
   EXPECT_TRUE(hasProperty(rows, "flipHorizontal"));
   EXPECT_TRUE(hasProperty(rows, "flipVertical"));
+}
+
+TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
+  PhWarpComponent2d warp;
+  PhTypeInfo *type = PhTypeRegistry::getType<PhWarpComponent2d>();
+  ASSERT_NE(type, nullptr);
+
+  const auto rowsNow = [&] {
+    return std::array{
+        phReflectedPropertiesFor(&warp, type),
+        phReflectedPropertiesFor(describeSceneObject(warp)),
+    };
+  };
+  const auto expectSplineRows = [](const auto &rows, bool visible) {
+    for (const QVariantList &rowSet : rows) {
+      // The mode itself, and the one setting both modes use.
+      EXPECT_TRUE(hasProperty(rowSet, "warpMode"));
+      EXPECT_TRUE(hasProperty(rowSet, "tessellation"));
+      EXPECT_EQ(hasProperty(rowSet, "interpolation"), visible);
+      EXPECT_EQ(hasProperty(rowSet, "grid"), visible);
+    }
+  };
+
+  // A keystone is a homography through four corners: it reads neither.
+  ASSERT_EQ(warp.getWarpMode(), PhWarpMode::Keystone);
+  expectSplineRows(rowsNow(), false);
+
+  warp.setWarpMode(PhWarpMode::Warp);
+  expectSplineRows(rowsNow(), true);
+
+  warp.setWarpMode(PhWarpMode::Keystone);
+  expectSplineRows(rowsNow(), false);
 }
 
 // The addressing itself, which is what the edits above are made of.
