@@ -40,11 +40,13 @@ struct PhAjaOutputTarget::Impl {
   std::string requestedReference;
   std::string resolvedReference;
   int channelIndex = 0;
-  int signalWidth = 0;
-  int signalHeight = 0;
+  std::string requestedOutputDestination;
+  std::string requestedVideoFormat;
+  std::string requestedPixelFormat;
 
   CNTV2Card card;
   NTV2Channel channel = NTV2_CHANNEL1;
+  NTV2OutputDestination outputDestination = NTV2_OUTPUTDESTINATION_INVALID;
   NTV2VideoFormat videoFormat = NTV2_FORMAT_UNKNOWN;
   NTV2FrameRate frameRate = NTV2_FRAMERATE_UNKNOWN;
   NTV2PixelFormat pixelFormat = NTV2_FBF_INVALID;
@@ -55,6 +57,7 @@ struct PhAjaOutputTarget::Impl {
   int height = 0;
   int deviceStride = 0;
   int audioChannels = 0;
+  std::string destinationName;
   std::string modeName;
 
   std::unique_ptr<PhGpuTexture> surface;
@@ -173,13 +176,18 @@ struct PhAjaOutputTarget::Impl {
 };
 
 PhAjaOutputTarget::PhAjaOutputTarget(const std::string &deviceReference,
-                                     int channel, int width, int height)
+                                     int legacyChannel,
+                                     const std::string &outputDestination,
+                                     const std::string &videoFormat,
+                                     const std::string &pixelFormat)
     : _impl(std::make_unique<Impl>()) {
   _impl->requestedReference = deviceReference;
   _impl->channelIndex =
-      std::clamp(channel, 0, static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
-  _impl->signalWidth = width;
-  _impl->signalHeight = height;
+      std::clamp(legacyChannel, 0,
+                 static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
+  _impl->requestedOutputDestination = outputDestination;
+  _impl->requestedVideoFormat = videoFormat;
+  _impl->requestedPixelFormat = pixelFormat;
 }
 
 PhAjaOutputTarget::~PhAjaOutputTarget() { close(); }
@@ -194,7 +202,13 @@ PhOutputTargetCaps PhAjaOutputTarget::caps() const {
 bool PhAjaOutputTarget::open() {
   if (_impl->outputting.load(std::memory_order_acquire))
     return true;
-  if (!phAjaOpen(_impl->requestedReference, _impl->card,
+  std::string deviceReference = _impl->requestedReference;
+  if (deviceReference.empty() || deviceReference == "Auto") {
+    const auto devices = phAjaOutputDevices();
+    if (!devices.empty())
+      deviceReference = devices.front().reference;
+  }
+  if (!phAjaOpen(deviceReference, _impl->card,
                  &_impl->resolvedReference)) {
     PH_LOG_ERROR("PhantomAJANTV2: no output device{}",
                  _impl->requestedReference.empty()
@@ -202,11 +216,54 @@ bool PhAjaOutputTarget::open() {
                      : " matching '" + _impl->requestedReference + "'");
     return false;
   }
-  if (!_impl->card.features().CanDoPlayback() ||
-      _impl->channelIndex >=
-          static_cast<int>(_impl->card.features().GetNumVideoOutputs())) {
-    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no output channel {}",
-                 _impl->resolvedReference, _impl->channelIndex + 1);
+  if (!_impl->card.features().CanDoPlayback()) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not support playback",
+                 _impl->resolvedReference);
+    close();
+    return false;
+  }
+
+  NTV2OutputDestinations supportedDestinations;
+  NTV2DeviceGetSupportedOutputDests(_impl->card.GetDeviceID(),
+                                    supportedDestinations);
+  const bool automaticDestination =
+      _impl->requestedOutputDestination.empty() ||
+      _impl->requestedOutputDestination == "Auto";
+  _impl->outputDestination = automaticDestination
+                                 ? NTV2ChannelToOutputDestination(
+                                       phAjaChannel(_impl->channelIndex))
+                                 : phAjaOutputDestinationFromString(
+                                       _impl->requestedOutputDestination);
+  if (automaticDestination &&
+      !supportedDestinations.contains(_impl->outputDestination)) {
+    _impl->outputDestination = NTV2_OUTPUTDESTINATION_INVALID;
+    for (const NTV2OutputDestination destination : supportedDestinations)
+      if (NTV2_OUTPUT_DEST_IS_SDI(destination) ||
+          NTV2_OUTPUT_DEST_IS_HDMI(destination)) {
+        _impl->outputDestination = destination;
+        break;
+      }
+  }
+  if (!NTV2_IS_VALID_OUTPUT_DEST(_impl->outputDestination) ||
+      (!NTV2_OUTPUT_DEST_IS_SDI(_impl->outputDestination) &&
+       !NTV2_OUTPUT_DEST_IS_HDMI(_impl->outputDestination)) ||
+      !supportedDestinations.contains(_impl->outputDestination)) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not have output destination '{}'",
+                 _impl->resolvedReference,
+                 _impl->requestedOutputDestination.empty()
+                     ? std::string("Auto")
+                     : _impl->requestedOutputDestination);
+    close();
+    return false;
+  }
+  _impl->channel = NTV2OutputDestinationToChannel(_impl->outputDestination);
+  _impl->channelIndex = static_cast<int>(_impl->channel);
+  _impl->destinationName =
+      phAjaOutputDestinationToString(_impl->outputDestination);
+  if (_impl->channelIndex >=
+      static_cast<int>(_impl->card.features().GetNumFrameStores())) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no frame store for '{}'",
+                 _impl->resolvedReference, _impl->destinationName);
     close();
     return false;
   }
@@ -218,22 +275,31 @@ bool PhAjaOutputTarget::open() {
   }
   _impl->acquired = true;
 
-  _impl->channel = phAjaChannel(_impl->channelIndex);
   if (_impl->card.features().CanDoMultiFormat())
     _impl->card.SetMultiFormatMode(true);
-  if (_impl->card.features().HasBiDirectionalSDI()) {
+  if (NTV2_OUTPUT_DEST_IS_SDI(_impl->outputDestination) &&
+      _impl->card.features().HasBiDirectionalSDI()) {
     _impl->card.SetSDITransmitEnable(_impl->channel, true);
     _impl->card.WaitForOutputVerticalInterrupt(NTV2_CHANNEL1, 10);
   }
 
-  const int requestedWidth = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
-  const int requestedHeight =
-      _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
+  const bool automaticVideoFormat = _impl->requestedVideoFormat.empty() ||
+                                    _impl->requestedVideoFormat == "Auto";
   _impl->videoFormat =
-      phAjaChooseVideoFormat(_impl->card, requestedWidth, requestedHeight);
+      automaticVideoFormat
+          ? phAjaChooseVideoFormat(_impl->card, 1920, 1080)
+          : phAjaVideoFormatFromString(_impl->requestedVideoFormat);
+  if (!automaticVideoFormat &&
+      (!NTV2_IS_VALID_VIDEO_FORMAT(_impl->videoFormat) ||
+       !_impl->card.features().CanDoVideoFormat(_impl->videoFormat))) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not support video format '{}'",
+                 _impl->resolvedReference, _impl->requestedVideoFormat);
+    close();
+    return false;
+  }
   if (!NTV2_IS_VALID_VIDEO_FORMAT(_impl->videoFormat)) {
-    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no {}x{} output format",
-                 _impl->resolvedReference, requestedWidth, requestedHeight);
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no automatic 1920x1080 format",
+                 _impl->resolvedReference);
     close();
     return false;
   }
@@ -242,7 +308,24 @@ bool PhAjaOutputTarget::open() {
   const bool canUseRgb =
       _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_ARGB) &&
       static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
-  _impl->pixelFormat = canUseRgb ? NTV2_FBF_ARGB : NTV2_FBF_8BIT_YCBCR;
+  const bool automaticOutputFormat = _impl->requestedPixelFormat.empty() ||
+                                     _impl->requestedPixelFormat == "Auto";
+  _impl->pixelFormat =
+      automaticOutputFormat
+          ? (canUseRgb ? NTV2_FBF_ARGB : NTV2_FBF_8BIT_YCBCR)
+          : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
+  const bool outputFormatSupported =
+      _impl->card.features().CanDoFrameBufferFormat(_impl->pixelFormat) &&
+      (_impl->pixelFormat != NTV2_FBF_ARGB || canUseRgb);
+  if (!NTV2_IS_VALID_FRAME_BUFFER_FORMAT(_impl->pixelFormat) ||
+      !outputFormatSupported) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' output {} does not support output "
+                 "format '{}'",
+                 _impl->resolvedReference, _impl->destinationName,
+                 _impl->requestedPixelFormat);
+    close();
+    return false;
+  }
   const NTV2FormatDescriptor descriptor(_impl->videoFormat, _impl->pixelFormat,
                                         NTV2_VANCMODE_OFF);
   if (!descriptor.IsValid()) {
@@ -259,17 +342,20 @@ bool PhAjaOutputTarget::open() {
   _impl->card.SetVideoFormat(_impl->videoFormat, false, false, _impl->channel);
   _impl->card.SetFrameBufferFormat(_impl->channel, _impl->pixelFormat);
   _impl->card.SetReference(NTV2_REFERENCE_FREERUN);
-  _impl->card.SetSDIOutputStandard(
-      _impl->channel, GetNTV2StandardFromVideoFormat(_impl->videoFormat));
+  if (NTV2_OUTPUT_DEST_IS_SDI(_impl->outputDestination))
+    _impl->card.SetSDIOutputStandard(
+        _impl->channel, GetNTV2StandardFromVideoFormat(_impl->videoFormat));
+  const NTV2InputXptID destinationInput =
+      GetOutputDestInputXpt(_impl->outputDestination);
   if (_impl->pixelFormat == NTV2_FBF_ARGB) {
     _impl->card.Connect(
         GetCSCInputXptFromChannel(_impl->channel),
         GetFrameStoreOutputXptFromChannel(_impl->channel, true));
     _impl->card.Connect(
-        GetSDIOutputInputXpt(_impl->channel),
+        destinationInput,
         GetCSCOutputXptFromChannel(_impl->channel, false, false));
   } else {
-    _impl->card.Connect(GetSDIOutputInputXpt(_impl->channel),
+    _impl->card.Connect(destinationInput,
                         GetFrameStoreOutputXptFromChannel(_impl->channel));
   }
   _impl->card.EnableChannel(_impl->channel);
@@ -287,8 +373,16 @@ bool PhAjaOutputTarget::open() {
         static_cast<ULWord>(_impl->audioChannels), _impl->audioSystem);
     _impl->card.SetAudioRate(NTV2_AUDIO_48K, _impl->audioSystem);
     _impl->card.SetAudioBufferSize(NTV2_AUDIO_BUFFER_BIG, _impl->audioSystem);
-    _impl->card.SetSDIOutputAudioSystem(_impl->channel, _impl->audioSystem);
-    _impl->card.SetSDIOutputDS2AudioSystem(_impl->channel, _impl->audioSystem);
+    if (NTV2_OUTPUT_DEST_IS_HDMI(_impl->outputDestination)) {
+      _impl->card.SetHDMIOutAudioRate(NTV2_AUDIO_48K);
+      _impl->card.SetHDMIOutAudioFormat(NTV2_AUDIO_FORMAT_LPCM);
+      _impl->card.SetHDMIOutAudioSource8Channel(NTV2_AudioChannel1_8,
+                                                _impl->audioSystem);
+    } else {
+      _impl->card.SetSDIOutputAudioSystem(_impl->channel, _impl->audioSystem);
+      _impl->card.SetSDIOutputDS2AudioSystem(_impl->channel,
+                                             _impl->audioSystem);
+    }
     _impl->card.SetAudioLoopBack(NTV2_AUDIO_LOOPBACK_OFF, _impl->audioSystem);
   }
 
@@ -301,8 +395,8 @@ bool PhAjaOutputTarget::open() {
   _impl->card.AutoCirculateStop(_impl->channel);
   if (!_impl->card.AutoCirculateInitForOutput(_impl->channel, kFrameQueueDepth,
                                               _impl->audioSystem, 0)) {
-    PH_LOG_ERROR("PhantomAJANTV2: could not initialize '{}' output {}",
-                 _impl->resolvedReference, _impl->channelIndex + 1);
+    PH_LOG_ERROR("PhantomAJANTV2: could not initialize '{}' output '{}'",
+                 _impl->resolvedReference, _impl->destinationName);
     close();
     return false;
   }
@@ -312,8 +406,8 @@ bool PhAjaOutputTarget::open() {
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
       });
-  PH_LOG_INFO("PhantomAJANTV2: sending on '{}' output {} ({}, {})",
-              _impl->resolvedReference, _impl->channelIndex + 1,
+  PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {})",
+              _impl->resolvedReference, _impl->destinationName,
               _impl->modeName,
               _impl->pixelFormat == NTV2_FBF_ARGB ? "BGRA" : "UYVY");
   return true;
@@ -374,8 +468,8 @@ void PhAjaOutputTarget::setAudioTap(PhAudioTap *tap) {
 std::string PhAjaOutputTarget::describe() const {
   if (_impl->resolvedReference.empty())
     return "AJA NTV2";
-  std::string result = "AJA \"" + _impl->resolvedReference + "\" output " +
-                       std::to_string(_impl->channelIndex + 1);
+  std::string result = "AJA \"" + _impl->resolvedReference + "\" " +
+                       _impl->destinationName;
   if (!_impl->modeName.empty())
     result += " — " + _impl->modeName;
   return result;

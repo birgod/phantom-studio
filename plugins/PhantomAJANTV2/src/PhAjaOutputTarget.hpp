@@ -6,11 +6,13 @@
 #include <memory>
 #include <string>
 
-// One AJA SDI output channel, paced by the card's AutoCirculate queue.
+// One AJA SDI/HDMI output, paced by the card's AutoCirculate queue.
 class PhAjaOutputTarget : public PhOutputTarget {
 public:
-  PhAjaOutputTarget(const std::string &deviceReference, int channel, int width,
-                    int height);
+  PhAjaOutputTarget(const std::string &deviceReference, int legacyChannel,
+                    const std::string &outputDestination,
+                    const std::string &videoFormat,
+                    const std::string &pixelFormat);
   ~PhAjaOutputTarget() override;
 
   PhOutputTargetCaps caps() const override;

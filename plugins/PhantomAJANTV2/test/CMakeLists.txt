@@ -15,6 +15,10 @@ target_link_libraries(PhantomAJANTV2Test PRIVATE
     GTest::gtest
     GTest::gtest_main)
 
+if(WIN32)
+    target_compile_definitions(PhantomAJANTV2Test PRIVATE NOMINMAX)
+endif()
+
 set_target_properties(PhantomAJANTV2Test PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

@@ -25,6 +25,7 @@ struct PhAjaDeviceInfo {
 
 // Every AJA device visible through the installed driver, in scanner order.
 std::vector<PhAjaDeviceInfo> phAjaDevices();
+std::vector<PhAjaDeviceInfo> phAjaOutputDevices();
 
 // Open one device by scanner reference. Empty means the first device. The
 // resolved reference is the stable name of the device actually opened.
@@ -46,3 +47,24 @@ void phAjaRelease(CNTV2Card &card);
 // Choose the highest-rate supported format whose visible raster is exactly the
 // requested size. NTV2_FORMAT_UNKNOWN means the device has no such mode.
 NTV2VideoFormat phAjaChooseVideoFormat(CNTV2Card &card, int width, int height);
+
+// Stable, human-readable names used by the output resource. Concrete choices
+// are limited to capabilities reported by the selected device. "Auto" remains
+// available for unconfigured and legacy resources.
+std::string phAjaOutputDeviceOptions();
+std::string phAjaVideoFormatOptions(const std::string &deviceReference);
+std::string phAjaVideoFormatToString(NTV2VideoFormat format);
+NTV2VideoFormat phAjaVideoFormatFromString(const std::string &name);
+
+// Frame-buffer formats that the compositor can currently feed without losing
+// information. AJA calls BGRA byte data NTV2_FBF_ARGB on little-endian hosts.
+std::string phAjaPixelFormatOptions(const std::string &deviceReference,
+                                    NTV2Channel channel);
+NTV2FrameBufferFormat phAjaOutputFormatFromString(const std::string &name);
+
+// Physical SDI/HDMI connectors exposed by the selected playback device.
+std::string phAjaOutputDestinationOptions(const std::string &deviceReference);
+std::string
+phAjaOutputDestinationToString(NTV2OutputDestination destination);
+NTV2OutputDestination
+phAjaOutputDestinationFromString(const std::string &name);

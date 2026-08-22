@@ -1,6 +1,7 @@
 #include "PhAjaApi.hpp"
 
 #include <ajabase/system/process.h>
+#include <ntv2debug.h>
 
 #include <algorithm>
 #include <mutex>
@@ -15,6 +16,13 @@ struct DeviceLease {
 
 std::mutex deviceLeasesMutex;
 std::unordered_map<std::string, DeviceLease> deviceLeases;
+
+std::string outputDeviceReference(const std::string &deviceReference) {
+  if (!deviceReference.empty() && deviceReference != "Auto")
+    return deviceReference;
+  const auto devices = phAjaOutputDevices();
+  return devices.empty() ? std::string() : devices.front().reference;
+}
 
 } // namespace
 
@@ -36,6 +44,13 @@ std::vector<PhAjaDeviceInfo> phAjaDevices() {
     result.push_back(std::move(info));
   }
   return result;
+}
+
+std::vector<PhAjaDeviceInfo> phAjaOutputDevices() {
+  auto devices = phAjaDevices();
+  std::erase_if(devices,
+                [](const PhAjaDeviceInfo &device) { return !device.canPlayback; });
+  return devices;
 }
 
 bool phAjaOpen(const std::string &deviceReference, CNTV2Card &card,
@@ -124,4 +139,120 @@ NTV2VideoFormat phAjaChooseVideoFormat(CNTV2Card &card, int width, int height) {
     }
   }
   return best;
+}
+
+std::string phAjaOutputDeviceOptions() {
+  std::string result = "Auto";
+  for (const auto &device : phAjaOutputDevices())
+    result += "\n" + device.reference;
+  return result;
+}
+
+std::string phAjaVideoFormatOptions(const std::string &deviceReference) {
+  std::string result = "Auto";
+  CNTV2Card card;
+  const std::string reference = outputDeviceReference(deviceReference);
+  if (!phAjaOpen(reference, card))
+    return result;
+
+  NTV2VideoFormatSet formats;
+  NTV2DeviceGetSupportedVideoFormats(card.GetDeviceID(), formats);
+  for (const NTV2VideoFormat format : formats) {
+    const std::string name = phAjaVideoFormatToString(format);
+    if (!name.empty())
+      result += "\n" + name;
+  }
+  return result;
+}
+
+std::string phAjaVideoFormatToString(NTV2VideoFormat format) {
+  if (!NTV2_IS_VALID_VIDEO_FORMAT(format))
+    return {};
+  const std::string display = NTV2VideoFormatToString(format, true);
+  const std::string key = NTV2VideoFormatString(format);
+  if (display.empty())
+    return key;
+  if (key.empty())
+    return display;
+  return display + " [" + key + "]";
+}
+
+NTV2VideoFormat phAjaVideoFormatFromString(const std::string &name) {
+  if (name.empty() || name == "Auto")
+    return NTV2_FORMAT_UNKNOWN;
+  for (int value = 0; value < static_cast<int>(NTV2_MAX_NUM_VIDEO_FORMATS);
+       ++value) {
+    const auto format = static_cast<NTV2VideoFormat>(value);
+    if (NTV2_IS_VALID_VIDEO_FORMAT(format) &&
+        (phAjaVideoFormatToString(format) == name ||
+         NTV2VideoFormatToString(format, true) == name))
+      return format;
+  }
+  return NTV2_FORMAT_UNKNOWN;
+}
+
+std::string phAjaPixelFormatOptions(const std::string &deviceReference,
+                                    NTV2Channel channel) {
+  std::string result = "Auto";
+  CNTV2Card card;
+  const std::string reference = outputDeviceReference(deviceReference);
+  if (!phAjaOpen(reference, card))
+    return result;
+
+  NTV2PixelFormats formats;
+  NTV2DeviceGetSupportedPixelFormats(card.GetDeviceID(), formats);
+  if (formats.contains(NTV2_FBF_ARGB) &&
+      static_cast<UWord>(channel) < card.features().GetNumCSCs())
+    result += "\nBGRA";
+  if (formats.contains(NTV2_FBF_8BIT_YCBCR))
+    result += "\nUYVY";
+  return result;
+}
+
+NTV2FrameBufferFormat
+phAjaOutputFormatFromString(const std::string &name) {
+  if (name == "BGRA")
+    return NTV2_FBF_ARGB;
+  if (name == "UYVY")
+    return NTV2_FBF_8BIT_YCBCR;
+  return NTV2_FBF_INVALID;
+}
+
+std::string
+phAjaOutputDestinationToString(NTV2OutputDestination destination) {
+  if (!NTV2_IS_VALID_OUTPUT_DEST(destination) ||
+      (!NTV2_OUTPUT_DEST_IS_SDI(destination) &&
+       !NTV2_OUTPUT_DEST_IS_HDMI(destination)))
+    return {};
+  return NTV2OutputDestinationToString(destination, true);
+}
+
+NTV2OutputDestination
+phAjaOutputDestinationFromString(const std::string &name) {
+  if (name.empty() || name == "Auto")
+    return NTV2_OUTPUTDESTINATION_INVALID;
+  for (int value = 0; value < static_cast<int>(NTV2_NUM_OUTPUTDESTINATIONS);
+       ++value) {
+    const auto destination = static_cast<NTV2OutputDestination>(value);
+    if (phAjaOutputDestinationToString(destination) == name)
+      return destination;
+  }
+  return NTV2_OUTPUTDESTINATION_INVALID;
+}
+
+std::string phAjaOutputDestinationOptions(const std::string &deviceReference) {
+  std::string result = "Auto";
+  CNTV2Card card;
+  const std::string reference = outputDeviceReference(deviceReference);
+  if (!phAjaOpen(reference, card))
+    return result;
+
+  NTV2OutputDestinations destinations;
+  NTV2DeviceGetSupportedOutputDests(card.GetDeviceID(), destinations);
+  for (const NTV2OutputDestination destination : destinations) {
+    const std::string name = phAjaOutputDestinationToString(destination);
+    if (!name.empty())
+      result += "\n" + name;
+  }
+  return result;
 }

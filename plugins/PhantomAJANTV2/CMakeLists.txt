@@ -34,4 +34,18 @@ endif()
 
 add_subdirectory(3rdparty/libajantv2 EXCLUDE_FROM_ALL)
 
+# VS 2022 17.8 and newer can enable conforming goto scope checks through
+# /permissive-. The SDK's Windows system-info implementation predates that
+# check and intentionally jumps to one cleanup label across POD declarations.
+# Keep the compatibility switch local to the third-party target.
+if(MSVC)
+    target_compile_options(ajantv2 PRIVATE /Zc:gotoScope-)
+endif()
+
 ph_add_plugin(AJANTV2 LINK ajantv2 libyuv::libyuv)
+
+if(WIN32)
+    # AJA's Windows headers include windows.h. Do not let its legacy min/max
+    # macros replace std::min/std::max in the plugin implementation.
+    target_compile_definitions(PhantomAJANTV2 PRIVATE NOMINMAX)
+endif()
