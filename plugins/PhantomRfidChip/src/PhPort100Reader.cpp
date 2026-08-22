@@ -9,6 +9,12 @@ namespace {
 constexpr auto kPollInterval = std::chrono::milliseconds(50);
 constexpr auto kExchangeTimeout = std::chrono::milliseconds(30);
 
+// Consecutive empty polls before a card counts as gone. The reader loop calls
+// waitRemoval in 100 ms slices, so this is roughly a third of a second of
+// silence -- long enough to ride out one flaky exchange, short enough that
+// taking a card away still feels immediate.
+constexpr int kMissesBeforeRemoval = 3;
+
 std::string bytes(std::initializer_list<int> values) {
   std::string out;
   for (int value : values)
@@ -79,6 +85,13 @@ struct PhPort100Reader::Impl {
   std::unique_ptr<PhPort100Chipset> chipset;
 
   bool cardPresent = false;
+  // Whether a card is currently SELECTed, so HLTA is only sent when there is
+  // something to halt.
+  bool selected = false;
+  // Consecutive polls that found nothing. One miss is not a departure: RF is
+  // noisy, and a card that flickers out for a frame would otherwise be
+  // reported as removed and immediately rediscovered, over and over.
+  int misses = 0;
   PhRfidTag tag;
 };
 
@@ -109,7 +122,7 @@ bool PhPort100Reader::open() {
   return true;
 }
 
-bool PhPort100Reader::activateTypeA(PhRfidTag &tag) {
+bool PhPort100Reader::activateTypeA(PhRfidTag &tag, bool leaveActive) {
   PhPort100Chipset &chip = *_impl->chipset;
   if (!chip.setRf("106A") || !chip.setProtocolDefaults())
     return false;
@@ -122,7 +135,7 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag) {
     return false;
 
   std::string sensRes;
-  if (!chip.communicate(bytes({0x26}), kExchangeTimeout, sensRes) ||
+  if (!chip.communicate(bytes({0x52}), kExchangeTimeout, sensRes) ||
       sensRes.size() != 2)
     return false;
 
@@ -169,6 +182,7 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag) {
   tag.uid = phRfidToHex(uid);
   tag.technology = PhRfidTechnology::Iso14443A;
   describeFromSak(sak, tag);
+  _impl->selected = true;
 
   // A Type 2 tag knows its own size. Asking is one command and saves guessing
   // 16 pages for a 216-page tag, which would refuse most of its memory.
@@ -188,7 +202,7 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag) {
       chip.setProtocol(
           protocol({PhPort100Chipset::kAddCrc, 0, PhPort100Chipset::kCheckCrc,
                     0, PhPort100Chipset::kLastByteBitCount, 7}));
-      chip.communicate(bytes({0x26}), kExchangeTimeout, sensAgain);
+      chip.communicate(bytes({0x52}), kExchangeTimeout, sensAgain);
       chip.setProtocol(
           protocol({PhPort100Chipset::kAddCrc, 1, PhPort100Chipset::kCheckCrc,
                     1, PhPort100Chipset::kLastByteBitCount, 8}));
@@ -212,7 +226,20 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag) {
       }
     }
   }
+  if (!leaveActive)
+    haltTypeA();
   return true;
+}
+
+void PhPort100Reader::haltTypeA() {
+  if (!_impl->selected)
+    return;
+  // HLTA is not answered when it works -- silence is the acknowledgement -- so
+  // there is nothing to check. What matters is the state the card is left in.
+  std::string ignored;
+  _impl->chipset->communicate(bytes({0x50, 0x00}), std::chrono::milliseconds(5),
+                              ignored);
+  _impl->selected = false;
 }
 
 bool PhPort100Reader::senseFeliCa(PhRfidTag &tag) {
@@ -285,9 +312,11 @@ bool PhPort100Reader::waitInsertion(std::chrono::milliseconds timeout,
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   do {
     PhRfidTag found;
-    if (activateTypeA(found) || senseTypeB(found) || senseFeliCa(found)) {
+    if (activateTypeA(found, false) || senseTypeB(found) ||
+        senseFeliCa(found)) {
       _impl->tag = found;
       _impl->cardPresent = true;
+      _impl->misses = 0;
       tag = found;
       return true;
     }
@@ -318,11 +347,16 @@ bool PhPort100Reader::waitRemoval(std::chrono::milliseconds timeout) {
       present = senseTypeB(stillThere);
       break;
     default:
-      present = activateTypeA(stillThere);
+      present = activateTypeA(stillThere, false);
       break;
     }
-    if (!present) {
+
+    if (present) {
+      _impl->misses = 0;
+    } else if (++_impl->misses >= kMissesBeforeRemoval) {
+      _impl->misses = 0;
       _impl->cardPresent = false;
+      _impl->selected = false;
       _impl->chipset->switchRf(false);
       return true;
     }
@@ -349,7 +383,7 @@ bool PhPort100Reader::readBlocks(int block, int count,
   // Every activation leaves the tag selected, and the removal poll re-activates
   // it -- so a read starts from a known state without carrying any across.
   PhRfidTag ignored;
-  if (!activateTypeA(ignored))
+  if (!activateTypeA(ignored, true))
     return false;
 
   // READ returns four pages at a time whatever is asked, so pages are taken in
@@ -376,7 +410,7 @@ bool PhPort100Reader::writeBlocks(int block, const std::string &data,
     return false;
 
   PhRfidTag ignored;
-  if (!activateTypeA(ignored))
+  if (!activateTypeA(ignored, true))
     return false;
 
   // ⚠️ A Type 2 tag answers WRITE with a 4-bit ACK, not a CRC-protected frame,

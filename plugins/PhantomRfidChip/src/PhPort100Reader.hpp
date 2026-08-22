@@ -26,9 +26,16 @@ public:
                    const PhRfidKeyBytes &key) override;
 
 private:
-  // One full ISO14443A activation: SENS_REQ, then the SDD/SEL cascade. Leaves
-  // the tag selected and ready for Type 2 commands.
-  bool activateTypeA(PhRfidTag &tag);
+  // One full ISO14443A activation: WUPA, then the SDD/SEL cascade.
+  //
+  // ⚠️ `leaveActive` decides what state the card is left in, and getting it
+  // wrong is not visible until a card sits on the reader for a second. A
+  // selected card is ACTIVE and answers no further wake-up, so a presence poll
+  // must park it in HALT (leaveActive = false) to be able to find it again --
+  // while a read has to keep it ACTIVE to talk to it at all.
+  bool activateTypeA(PhRfidTag &tag, bool leaveActive);
+  // Park a selected card in HALT, where the next WUPA wakes it.
+  void haltTypeA();
   // FeliCa polling. The IDm is the identity; its memory needs service codes and
   // is not addressed as blocks.
   bool senseFeliCa(PhRfidTag &tag);
