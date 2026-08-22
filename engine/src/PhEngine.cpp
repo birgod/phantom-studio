@@ -1,6 +1,7 @@
 #include "PhEngine.hpp"
 #include "PhAiServer.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConsoleServer.hpp"
 #include "PhDropServer.hpp"
@@ -20,11 +21,11 @@
 #include "PhPreviewServer.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
+#include "PhRfidServer.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
 #include "PhSettingsServer.hpp"
-#include "PhAudioServer.hpp"
 #include "PhSubsystem.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -110,6 +111,7 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhNetworkServer)));
     addIfExists(std::type_index(typeid(PhSerialServer)));
     addIfExists(std::type_index(typeid(PhPeripheralServer)));
+    addIfExists(std::type_index(typeid(PhRfidServer)));
     addIfExists(std::type_index(typeid(PhGpuServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
@@ -172,6 +174,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhNetworkServer>());
   registerSubsystem(std::make_unique<PhSerialServer>());
   registerSubsystem(std::make_unique<PhPeripheralServer>());
+  registerSubsystem(std::make_unique<PhRfidServer>());
   registerSubsystem(std::make_unique<PhGpuServer>());
   registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
