@@ -52,8 +52,11 @@ TEST(PhantomRfidChip, TheChipAnswersInitialization) {
   // version and turns the field off. Every one of those is a round trip, so
   // this passing means the frame layer is right in both directions.
   PhPort100Reader reader(devices.front());
-  ASSERT_TRUE(reader.open()) << "the chip did not answer -- permissions, or a "
-                                "kernel driver holding the interface";
+  ASSERT_TRUE(reader.open())
+      << "the chip did not answer. A USB interface is claimed exclusively, so "
+         "the usual cause is that something else already has the reader -- the "
+         "editor, or another copy of this test. The log names the libusb "
+         "error.";
 }
 
 TEST(PhantomRfidChip, PollingComesBackWhenItSaidItWould) {

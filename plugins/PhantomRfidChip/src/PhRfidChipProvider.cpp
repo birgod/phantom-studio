@@ -1,5 +1,14 @@
 #include "PhRfidChipProvider.hpp"
+#include "PhMfrc522Reader.hpp"
+#include "PhPn532.hpp"
 #include "PhPort100Reader.hpp"
+#include "PhRdm6300.hpp"
+#include "PhRfidChipSettings.hpp"
+#include <PhEngine.hpp>
+#include <PhLog.hpp>
+#include <PhPeripheralServer.hpp>
+#include <PhSerialServer.hpp>
+#include <PhSettingsServer.hpp>
 
 std::string PhPort100Provider::name() const { return kName; }
 
@@ -25,4 +34,202 @@ PhPort100Provider::openReader(const std::string &id) {
     return reader;
   }
   return nullptr;
+}
+
+// ── MFRC522 ──────────────────────────────────────────────────────────────
+
+namespace {
+
+// Where these boards are conventionally wired on a Raspberry Pi / Jetson
+// header. A non-standard wiring is a setting, not a guess -- but the standard
+// one is worth finding without being told.
+struct SpiBusCandidate {
+  int bus;
+  int chipSelect;
+};
+constexpr SpiBusCandidate kSpiCandidates[] = {{0, 0}, {0, 1}, {1, 0}};
+
+// "mfrc522:0.0" -- bus and chip select, which is what identifies a chip that
+// cannot introduce itself.
+std::string spiId(const SpiBusCandidate &candidate) {
+  return std::to_string(candidate.bus) + "." +
+         std::to_string(candidate.chipSelect);
+}
+
+} // namespace
+
+struct PhMfrc522Provider::Probe {
+  std::vector<PhRfidReaderInfo> readers;
+};
+
+std::string PhMfrc522Provider::name() const { return kName; }
+
+void PhMfrc522Provider::probeOnce() const {
+  if (_probe)
+    return;
+  _probe = std::make_shared<Probe>();
+
+  auto *peripherals =
+      PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
+  if (!peripherals)
+    return;
+
+  for (const SpiBusCandidate &candidate : kSpiCandidates) {
+    if (peripherals->isSpiAcquired(candidate.bus, candidate.chipSelect))
+      continue; // someone is using it; do not interrupt them to ask
+
+    PhSpiMfrc522Bus bus(*peripherals, candidate.bus, candidate.chipSelect);
+    PhMfrc522 chip(bus);
+    const uint8_t version = chip.version();
+    // 0x00 and 0xFF are an empty bus. The mock backend loops SPI back, which
+    // reads as 0x00 -- so a desktop with no header finds nothing, correctly.
+    if (version == 0x00 || version == 0xFF)
+      continue;
+
+    PhRfidReaderInfo info;
+    info.id = spiId(candidate);
+    info.name = "MFRC522 on SPI" + spiId(candidate);
+    _probe->readers.push_back(std::move(info));
+    PH_LOG_INFO("mfrc522: found a chip on SPI{} (version {:#04x})",
+                spiId(candidate), version);
+  }
+}
+
+void PhMfrc522Provider::rescan() { _probe.reset(); }
+
+std::vector<PhRfidReaderInfo> PhMfrc522Provider::listReaders() const {
+  probeOnce();
+  return _probe->readers;
+}
+
+std::unique_ptr<PhRfidReader>
+PhMfrc522Provider::openReader(const std::string &id) {
+  auto *peripherals =
+      PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
+  if (!peripherals)
+    return nullptr;
+
+  for (const SpiBusCandidate &candidate : kSpiCandidates) {
+    if (spiId(candidate) != id)
+      continue;
+    auto reader =
+        std::make_unique<PhMfrc522Reader>(std::make_unique<PhSpiMfrc522Bus>(
+            *peripherals, candidate.bus, candidate.chipSelect));
+    if (!reader->open())
+      return nullptr;
+    return reader;
+  }
+  return nullptr;
+}
+
+// ── RDM6300 ──────────────────────────────────────────────────────────────
+
+std::string PhRdm6300Provider::name() const { return kName; }
+
+std::vector<PhRfidReaderInfo> PhRdm6300Provider::listReaders() const {
+  std::vector<PhRfidReaderInfo> readers;
+  const PhRfidChipSettings *settings =
+      PhSettingsServer::section<PhRfidChipSettings>();
+  if (!settings)
+    return readers;
+  for (const std::string &port : settings->rdm6300Ports) {
+    if (port.empty())
+      continue;
+    PhRfidReaderInfo info;
+    info.id = port;
+    info.name = "RDM6300 on " + port;
+    readers.push_back(std::move(info));
+  }
+  return readers;
+}
+
+std::unique_ptr<PhRfidReader>
+PhRdm6300Provider::openReader(const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  if (!serial)
+    return nullptr;
+
+  // Any path, declared or not: the reader field is editable, and a port typed
+  // into it is as good an answer as one from the settings.
+  auto source = std::make_unique<PhSerialRdm6300Source>(*serial, id);
+  if (!source->open())
+    return nullptr;
+  return std::make_unique<PhRdm6300Reader>(std::move(source));
+}
+
+// ── PN532 ────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Open a declared port and ask the chip who it is. Returns an empty string
+// when nothing on the other end is a PN532.
+std::string probePn532(PhSerialServer &serial, const std::string &port) {
+  PhSerialPn532Transport transport(serial, port);
+  if (!transport.open())
+    return {};
+  PhPn532 chip(transport);
+  return chip.firmwareVersion();
+}
+
+} // namespace
+
+struct PhPn532Provider::Probe {
+  std::vector<PhRfidReaderInfo> readers;
+};
+
+std::string PhPn532Provider::name() const { return kName; }
+
+void PhPn532Provider::probeOnce() const {
+  if (_probe)
+    return;
+  _probe = std::make_shared<Probe>();
+
+  const PhRfidChipSettings *settings =
+      PhSettingsServer::section<PhRfidChipSettings>();
+  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  if (!settings || !serial)
+    return;
+
+  for (const std::string &port : settings->pn532Ports) {
+    if (port.empty())
+      continue;
+    // ⚠️ Asked once and remembered. A serial port cannot be shared between two
+    // conversations -- both would read each other's frames -- so probing every
+    // time the dropdown opens would interfere with a reader already running.
+    const std::string version = probePn532(*serial, port);
+    if (version.empty()) {
+      PH_LOG_WARN("pn532: nothing answered on {}", port);
+      continue;
+    }
+    PhRfidReaderInfo info;
+    info.id = port;
+    info.name = "PN532 on " + port;
+    _probe->readers.push_back(std::move(info));
+    PH_LOG_INFO("pn532: found firmware {} on {}", version, port);
+  }
+}
+
+void PhPn532Provider::rescan() { _probe.reset(); }
+
+std::vector<PhRfidReaderInfo> PhPn532Provider::listReaders() const {
+  probeOnce();
+  return _probe->readers;
+}
+
+std::unique_ptr<PhRfidReader>
+PhPn532Provider::openReader(const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  if (!serial)
+    return nullptr;
+  auto transport = std::make_unique<PhSerialPn532Transport>(*serial, id);
+  if (!transport->open())
+    return nullptr;
+  auto reader = std::make_unique<PhPn532Reader>(std::move(transport));
+  if (!reader->open())
+    return nullptr;
+  return reader;
 }

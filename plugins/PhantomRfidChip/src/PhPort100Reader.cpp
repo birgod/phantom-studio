@@ -1,4 +1,5 @@
 #include "PhPort100Reader.hpp"
+#include "PhIso14443a.hpp"
 #include <PhLog.hpp>
 #include <thread>
 
@@ -8,12 +9,6 @@ namespace {
 // immediate, long enough not to spin.
 constexpr auto kPollInterval = std::chrono::milliseconds(50);
 constexpr auto kExchangeTimeout = std::chrono::milliseconds(30);
-
-// Consecutive empty polls before a card counts as gone. The reader loop calls
-// waitRemoval in 100 ms slices, so this is roughly a third of a second of
-// silence -- long enough to ride out one flaky exchange, short enough that
-// taking a card away still feels immediate.
-constexpr int kMissesBeforeRemoval = 3;
 
 std::string bytes(std::initializer_list<int> values) {
   std::string out;
@@ -25,56 +20,6 @@ std::string bytes(std::initializer_list<int> values) {
 // (key, value) pairs for PhPort100Chipset::setProtocol.
 std::string protocol(std::initializer_list<int> keyValues) {
   return bytes(keyValues);
-}
-
-// What the card is, from the SAK byte the selection returned. The table is
-// short because it only has to name what this driver can then do.
-void describeFromSak(unsigned char sak, PhRfidTag &tag) {
-  switch (sak) {
-  case 0x00:
-    tag.cardType = "NTAG/Ultralight";
-    // Pages of 4 bytes, no sectors. The count is refined by GET_VERSION.
-    tag.layout = {.blockCount = 16, .blockSize = 4, .blocksPerSector = 0};
-    break;
-  case 0x08:
-    tag.cardType = "Mifare1K";
-    tag.layout = {.blockCount = 64, .blockSize = 16, .blocksPerSector = 4};
-    break;
-  case 0x18:
-    tag.cardType = "Mifare4K";
-    tag.layout = {.blockCount = 256, .blockSize = 16, .blocksPerSector = 4};
-    break;
-  case 0x20:
-    tag.cardType = "ISO14443-4";
-    break;
-  case 0x28:
-    tag.cardType = "Mifare1K+ISO14443-4";
-    tag.layout = {.blockCount = 64, .blockSize = 16, .blocksPerSector = 4};
-    break;
-  default:
-    tag.cardType = "ISO14443A";
-    break;
-  }
-}
-
-// Total pages, from the storage-size byte GET_VERSION reports. Only the parts
-// that exist are listed; anything else keeps the Ultralight assumption, which
-// is the smallest and therefore the safe one.
-int pagesFromVersion(unsigned char storageSize) {
-  switch (storageSize) {
-  case 0x0B:
-    return 20; // NTAG210 / MF0UL11
-  case 0x0E:
-    return 41; // NTAG212 / MF0UL21
-  case 0x0F:
-    return 45; // NTAG213
-  case 0x11:
-    return 135; // NTAG215
-  case 0x13:
-    return 231; // NTAG216
-  default:
-    return 0;
-  }
 }
 
 } // namespace
@@ -181,7 +126,7 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag, bool leaveActive) {
   tag = PhRfidTag{};
   tag.uid = phRfidToHex(uid);
   tag.technology = PhRfidTechnology::Iso14443A;
-  describeFromSak(sak, tag);
+  phDescribeIso14443aCard(sak, tag);
   _impl->selected = true;
 
   // A Type 2 tag knows its own size. Asking is one command and saves guessing
@@ -191,7 +136,7 @@ bool PhPort100Reader::activateTypeA(PhRfidTag &tag, bool leaveActive) {
     if (chip.communicate(bytes({0x60}), kExchangeTimeout, version) &&
         version.size() >= 7) {
       const int pages =
-          pagesFromVersion(static_cast<unsigned char>(version[6]));
+          phType2PageCount(static_cast<unsigned char>(version[6]));
       if (pages > 0)
         tag.layout.blockCount = pages;
     } else {
@@ -353,7 +298,7 @@ bool PhPort100Reader::waitRemoval(std::chrono::milliseconds timeout) {
 
     if (present) {
       _impl->misses = 0;
-    } else if (++_impl->misses >= kMissesBeforeRemoval) {
+    } else if (++_impl->misses >= kRfidMissesBeforeRemoval) {
       _impl->misses = 0;
       _impl->cardPresent = false;
       _impl->selected = false;

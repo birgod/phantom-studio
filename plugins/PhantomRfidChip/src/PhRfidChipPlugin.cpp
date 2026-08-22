@@ -7,8 +7,12 @@
 bool PhRfidChipPlugin::initialize() {
   if (_initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>())
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>()) {
     server->registerProvider(std::make_shared<PhPort100Provider>());
+    server->registerProvider(std::make_shared<PhMfrc522Provider>());
+    server->registerProvider(std::make_shared<PhRdm6300Provider>());
+    server->registerProvider(std::make_shared<PhPn532Provider>());
+  }
   _initialized = true;
   return true;
 }
@@ -18,8 +22,12 @@ void PhRfidChipPlugin::finalize() {
     return;
   // Closes every reader this backend opened and joins their threads before the
   // module is unmapped.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>())
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>()) {
     server->unregisterProvider(PhPort100Provider::kName);
+    server->unregisterProvider(PhMfrc522Provider::kName);
+    server->unregisterProvider(PhRdm6300Provider::kName);
+    server->unregisterProvider(PhPn532Provider::kName);
+  }
   _initialized = false;
 }
 

@@ -161,7 +161,15 @@ bool PhPort100Transport::open(const PhPort100Device &device) {
   if (target && libusb_open(target, &_impl->handle) == 0) {
     // The kernel may have bound its own NFC driver (port100) to this device.
     libusb_set_auto_detach_kernel_driver(_impl->handle, 1);
-    if (libusb_claim_interface(_impl->handle, 0) == 0) {
+    const int claim = libusb_claim_interface(_impl->handle, 0);
+    if (claim != 0) {
+      // Worth naming: LIBUSB_ERROR_BUSY means another process -- very often
+      // this application's own editor -- already has the reader, and no amount
+      // of looking at the driver will explain it.
+      PH_LOG_WARN("port100: cannot claim {}: {}", device.id(),
+                  libusb_error_name(claim));
+    }
+    if (claim == 0) {
       _impl->claimed = true;
 
       libusb_config_descriptor *config = nullptr;
