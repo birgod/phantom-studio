@@ -205,7 +205,9 @@ std::string phAjaPixelFormatOptions(const std::string &deviceReference,
       static_cast<UWord>(channel) < card.features().GetNumCSCs())
     result += "\nBGRA";
   if (formats.contains(NTV2_FBF_8BIT_YCBCR))
-    result += "\nUYVY";
+    result += "\nYUV8";
+  if (formats.contains(NTV2_FBF_10BIT_YCBCR))
+    result += "\nYUV10";
   return result;
 }
 
@@ -213,8 +215,10 @@ NTV2FrameBufferFormat
 phAjaOutputFormatFromString(const std::string &name) {
   if (name == "BGRA")
     return NTV2_FBF_ARGB;
-  if (name == "UYVY")
+  if (name == "YUV8" || name == "UYVY")
     return NTV2_FBF_8BIT_YCBCR;
+  if (name == "YUV10")
+    return NTV2_FBF_10BIT_YCBCR;
   return NTV2_FBF_INVALID;
 }
 

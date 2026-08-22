@@ -56,8 +56,9 @@ std::string phAjaVideoFormatOptions(const std::string &deviceReference);
 std::string phAjaVideoFormatToString(NTV2VideoFormat format);
 NTV2VideoFormat phAjaVideoFormatFromString(const std::string &name);
 
-// Frame-buffer formats that the compositor can currently feed without losing
-// information. AJA calls BGRA byte data NTV2_FBF_ARGB on little-endian hosts.
+// Frame-buffer formats that the compositor can feed. AJA calls BGRA byte data
+// NTV2_FBF_ARGB on little-endian hosts. YUV10 is packed 10-bit YCbCr (v210),
+// though a BGRA8 compositor source still contains at most 8 bits of precision.
 std::string phAjaPixelFormatOptions(const std::string &deviceReference,
                                     NTV2Channel channel);
 NTV2FrameBufferFormat phAjaOutputFormatFromString(const std::string &name);

@@ -1,5 +1,6 @@
 #include "PhAjaOutputTarget.hpp"
 #include "PhAjaApi.hpp"
+#include "PhAjaVideoConverter.hpp"
 
 #include <PhAudioBus.hpp>
 #include <PhAudioServer.hpp>
@@ -11,7 +12,6 @@
 #include <PhLog.hpp>
 #include <PhOutputSender.hpp>
 #include <PhThread.hpp>
-#include <libyuv/convert_from_argb.h>
 
 #include <algorithm>
 #include <atomic>
@@ -23,7 +23,13 @@
 
 namespace {
 
-constexpr int kFrameQueueDepth = 3;
+// AUTOCIRCULATE_STATUS::CanAcceptMoreOutputFrames deliberately keeps one
+// device frame free.  The device range therefore has to be larger than the
+// number of frames we want to preroll; using three for both values stalls at
+// two queued frames and AutoCirculateStart is never reached.
+constexpr int kDeviceFrameCount = 4;
+constexpr int kPrerollFrameCount = 3;
+static_assert(kDeviceFrameCount > kPrerollFrameCount);
 
 NTV2AudioSystem outputAudioSystemFor(CNTV2Card &card, NTV2Channel channel) {
   if (!card.features().CanDoAudioOutput() ||
@@ -32,6 +38,16 @@ NTV2AudioSystem outputAudioSystemFor(CNTV2Card &card, NTV2Channel channel) {
   if (card.features().GetNumAudioSystems() > static_cast<UWord>(channel))
     return NTV2ChannelToAudioSystem(channel);
   return NTV2_AUDIOSYSTEM_1;
+}
+
+const char *pixelFormatName(NTV2FrameBufferFormat format) {
+  if (format == NTV2_FBF_ARGB)
+    return "BGRA";
+  if (format == NTV2_FBF_8BIT_YCBCR)
+    return "YUV8";
+  if (format == NTV2_FBF_10BIT_YCBCR)
+    return "YUV10";
+  return "Unknown";
 }
 
 } // namespace
@@ -68,7 +84,7 @@ struct PhAjaOutputTarget::Impl {
   std::atomic<uint64_t> failures{0};
 
   std::vector<uint8_t> black;
-  std::vector<uint8_t> yuv;
+  PhAjaVideoConverter videoConverter;
 
   std::mutex audioMutex;
   PhAudioTap *tap = nullptr;
@@ -150,22 +166,26 @@ struct PhAjaOutputTarget::Impl {
             reinterpret_cast<ULWord *>(const_cast<uint8_t *>(pixels)),
             static_cast<ULWord>(static_cast<size_t>(width) * height * 4));
       } else {
-        if (libyuv::ARGBToUYVY(pixels, width * 4, yuv.data(), deviceStride,
-                               width, height) != 0) {
+        if (!videoConverter.convert(pixels)) {
           failures.fetch_add(1, std::memory_order_relaxed);
           continue;
         }
-        transfer.SetVideoBuffer(reinterpret_cast<ULWord *>(yuv.data()),
-                                static_cast<ULWord>(yuv.size()));
+        transfer.SetVideoBuffer(videoConverter.data(),
+                                static_cast<ULWord>(videoConverter.size()));
       }
       addAudio(transfer);
 
       if (card.AutoCirculateTransfer(channel, transfer)) {
         transferred.fetch_add(1, std::memory_order_relaxed);
-        if (preroll < kFrameQueueDepth) {
+        if (preroll < kPrerollFrameCount) {
           ++preroll;
-          if (preroll == kFrameQueueDepth && !card.AutoCirculateStart(channel))
+          if (preroll == kPrerollFrameCount &&
+              !card.AutoCirculateStart(channel)) {
             failures.fetch_add(1, std::memory_order_relaxed);
+            PH_LOG_ERROR("PhantomAJANTV2: could not start AutoCirculate "
+                         "playout on channel {}",
+                         static_cast<int>(channel) + 1);
+          }
         }
       } else {
         failures.fetch_add(1, std::memory_order_relaxed);
@@ -308,12 +328,20 @@ bool PhAjaOutputTarget::open() {
   const bool canUseRgb =
       _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_ARGB) &&
       static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
+  const bool canUseYuv8 = _impl->card.features().CanDoFrameBufferFormat(
+      NTV2_FBF_8BIT_YCBCR);
+  const bool canUseYuv10 = _impl->card.features().CanDoFrameBufferFormat(
+      NTV2_FBF_10BIT_YCBCR);
   const bool automaticOutputFormat = _impl->requestedPixelFormat.empty() ||
                                      _impl->requestedPixelFormat == "Auto";
-  _impl->pixelFormat =
-      automaticOutputFormat
-          ? (canUseRgb ? NTV2_FBF_ARGB : NTV2_FBF_8BIT_YCBCR)
-          : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
+  if (automaticOutputFormat)
+    _impl->pixelFormat = canUseRgb      ? NTV2_FBF_ARGB
+                         : canUseYuv8   ? NTV2_FBF_8BIT_YCBCR
+                         : canUseYuv10  ? NTV2_FBF_10BIT_YCBCR
+                                        : NTV2_FBF_INVALID;
+  else
+    _impl->pixelFormat =
+        phAjaOutputFormatFromString(_impl->requestedPixelFormat);
   const bool outputFormatSupported =
       _impl->card.features().CanDoFrameBufferFormat(_impl->pixelFormat) &&
       (_impl->pixelFormat != NTV2_FBF_ARGB || canUseRgb);
@@ -389,11 +417,19 @@ bool PhAjaOutputTarget::open() {
   _impl->black.assign(static_cast<size_t>(_impl->width) * _impl->height * 4, 0);
   for (size_t i = 3; i < _impl->black.size(); i += 4)
     _impl->black[i] = 255;
-  if (_impl->pixelFormat == NTV2_FBF_8BIT_YCBCR)
-    _impl->yuv.resize(descriptor.GetTotalBytes());
+  if (_impl->pixelFormat != NTV2_FBF_ARGB &&
+      !_impl->videoConverter.prepare(
+          _impl->width, _impl->height, _impl->deviceStride,
+          descriptor.GetTotalBytes(), _impl->pixelFormat)) {
+    PH_LOG_ERROR("PhantomAJANTV2: could not prepare {} conversion",
+                 pixelFormatName(_impl->pixelFormat));
+    close();
+    return false;
+  }
 
   _impl->card.AutoCirculateStop(_impl->channel);
-  if (!_impl->card.AutoCirculateInitForOutput(_impl->channel, kFrameQueueDepth,
+  if (!_impl->card.AutoCirculateInitForOutput(_impl->channel,
+                                              kDeviceFrameCount,
                                               _impl->audioSystem, 0)) {
     PH_LOG_ERROR("PhantomAJANTV2: could not initialize '{}' output '{}'",
                  _impl->resolvedReference, _impl->destinationName);
@@ -408,8 +444,7 @@ bool PhAjaOutputTarget::open() {
       });
   PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {})",
               _impl->resolvedReference, _impl->destinationName,
-              _impl->modeName,
-              _impl->pixelFormat == NTV2_FBF_ARGB ? "BGRA" : "UYVY");
+              _impl->modeName, pixelFormatName(_impl->pixelFormat));
   return true;
 }
 

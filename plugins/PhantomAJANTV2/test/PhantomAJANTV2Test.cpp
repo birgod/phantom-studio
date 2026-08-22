@@ -2,9 +2,13 @@
 #include "PhAjaCapture.hpp"
 #include "PhAjaCaptures.hpp"
 #include "PhAjaOutputTarget.hpp"
+#include "PhAjaVideoConverter.hpp"
 
 #include <PhEngine.hpp>
 #include <gtest/gtest.h>
+
+#include <chrono>
+#include <thread>
 
 namespace {
 
@@ -52,10 +56,62 @@ TEST_F(PhantomAJANTV2Test, TargetDeclaresHardwareClockAndAudio) {
 
 TEST(PhantomAJANTV2Formats, OutputFormatNamesRoundTrip) {
   EXPECT_EQ(phAjaOutputFormatFromString("BGRA"), NTV2_FBF_ARGB);
+  EXPECT_EQ(phAjaOutputFormatFromString("YUV8"), NTV2_FBF_8BIT_YCBCR);
+  // Preserve resources saved before the public option was renamed to YUV8.
   EXPECT_EQ(phAjaOutputFormatFromString("UYVY"), NTV2_FBF_8BIT_YCBCR);
+  EXPECT_EQ(phAjaOutputFormatFromString("YUV10"), NTV2_FBF_10BIT_YCBCR);
   EXPECT_EQ(phAjaOutputFormatFromString("Auto"), NTV2_FBF_INVALID);
   EXPECT_EQ(phAjaPixelFormatOptions("no-such-aja-device", NTV2_CHANNEL1),
             "Auto");
+}
+
+TEST(PhantomAJANTV2Formats, ConvertsBlackBgraToPackedYuv10) {
+  constexpr int width = 6;
+  constexpr int height = 1;
+  constexpr int stride = 16;
+  std::vector<uint8_t> bgra(static_cast<size_t>(width) * height * 4, 0);
+  for (size_t alpha = 3; alpha < bgra.size(); alpha += 4)
+    bgra[alpha] = 255;
+
+  PhAjaVideoConverter converter;
+  ASSERT_TRUE(converter.prepare(width, height, stride, stride,
+                                NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(converter.convert(bgra.data()));
+
+  std::vector<UWord> unpacked(static_cast<size_t>(width) * 2);
+  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(), width);
+  for (int pixel = 0; pixel < width; pixel += 2) {
+    const size_t sample = static_cast<size_t>(pixel) * 2;
+    EXPECT_EQ(unpacked[sample], 512);
+    EXPECT_EQ(unpacked[sample + 1], 64);
+    EXPECT_EQ(unpacked[sample + 2], 512);
+    EXPECT_EQ(unpacked[sample + 3], 64);
+  }
+}
+
+TEST(PhantomAJANTV2Formats, PadsPackedYuv10RowsToCompleteV210Groups) {
+  constexpr int width = 8;
+  constexpr int paddedWidth = 12;
+  constexpr int stride = 32;
+  std::vector<uint8_t> bgra(static_cast<size_t>(width) * 4, 0);
+  for (size_t alpha = 3; alpha < bgra.size(); alpha += 4)
+    bgra[alpha] = 255;
+
+  PhAjaVideoConverter converter;
+  ASSERT_TRUE(converter.prepare(width, 1, stride, stride,
+                                NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(converter.convert(bgra.data()));
+
+  std::vector<UWord> unpacked(static_cast<size_t>(paddedWidth) * 2);
+  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(),
+                                paddedWidth);
+  for (int pixel = width; pixel < paddedWidth; pixel += 2) {
+    const size_t sample = static_cast<size_t>(pixel) * 2;
+    EXPECT_EQ(unpacked[sample], 512);
+    EXPECT_EQ(unpacked[sample + 1], 64);
+    EXPECT_EQ(unpacked[sample + 2], 512);
+    EXPECT_EQ(unpacked[sample + 3], 64);
+  }
 }
 
 TEST(PhantomAJANTV2Formats, OutputDestinationNamesRoundTrip) {
@@ -80,6 +136,34 @@ TEST_F(PhantomAJANTV2Test, DeviceOptionsOnlyExposePlaybackHardware) {
     EXPECT_TRUE(device.canPlayback);
     EXPECT_NE(options.find(device.reference), std::string::npos);
   }
+}
+
+TEST_F(PhantomAJANTV2Test, OutputAdvancesPastAutoCirculatePreroll) {
+  const auto devices = phAjaOutputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no AJA playback hardware on this machine";
+
+  CNTV2Card card;
+  if (!phAjaOpen(devices.front().reference, card))
+    GTEST_SKIP() << "could not inspect AJA playback hardware";
+  const NTV2VideoFormat format = phAjaChooseVideoFormat(card, 1920, 1080);
+  card.Close();
+  if (!NTV2_IS_VALID_VIDEO_FORMAT(format))
+    GTEST_SKIP() << "device has no 1920x1080 output format";
+
+  const std::string destinations =
+      phAjaOutputDestinationOptions(devices.front().reference);
+  const std::string destination =
+      destinations.find("HDMI") != std::string::npos ? "HDMI" : "Auto";
+  PhAjaOutputTarget target(devices.front().reference, 0, destination,
+                           phAjaVideoFormatToString(format), "Auto");
+  if (!target.open())
+    GTEST_SKIP() << "AJA playback hardware is already in use";
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_GT(target.framesTransferred(), 3u);
+  EXPECT_EQ(target.transferFailures(), 0u);
+  target.close();
 }
 
 TEST(PhantomAJANTV2Formats, VideoFormatNamesRoundTrip) {

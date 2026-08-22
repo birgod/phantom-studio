@@ -3,6 +3,7 @@ add_executable(PhantomAJANTV2Test
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAjaApi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAjaCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAjaCaptures.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAjaVideoConverter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAjaOutputTarget.cpp)
 
 target_include_directories(PhantomAJANTV2Test PRIVATE
