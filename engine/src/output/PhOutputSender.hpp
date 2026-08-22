@@ -90,7 +90,10 @@ public:
   // worse than showing the last one twice.
   //
   // The pixels stay valid until the next call. Any thread.
-  const uint8_t *takeLatest(int &width, int &height);
+  // `changed`, when supplied, reports whether this call advanced to a newly
+  // submitted frame. Pull-style devices can then avoid re-converting or
+  // copying the same pixels when their wire clock is faster than the source.
+  const uint8_t *takeLatest(int &width, int &height, bool *changed = nullptr);
 
   // Run `fn` with the sender thread held outside its callbacks, for swapping
   // something they read (an audio tap). Waits for a send in progress.

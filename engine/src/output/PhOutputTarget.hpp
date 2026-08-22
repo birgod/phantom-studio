@@ -16,10 +16,15 @@ class PhAudioTap;
 struct PhOutputTargetCaps {
   bool acceptsAudio = false;  // carries sound as well as picture (NDI, SDI)
   bool providesClock = false; // hardware clock drives presentation (DeckLink)
+  // Windows/swapchains must present on the application thread. Hardware and
+  // network targets can opt out so editor UI load never limits their source
+  // frame delivery.
+  bool requiresMainThread = true;
 };
 
 // Somewhere the engine's picture goes: a window now, NDI / DeckLink / a
-// recorder as plugins. Lifecycle and presentation run on the main thread.
+// recorder as plugins. Lifecycle runs on the main thread; presentation runs
+// there by default, or on the output worker when caps() opts out.
 //
 // Built by a PhOutputResource, which is the asset a scene points at and where
 // this device's parameters are authored. A target therefore takes no generic
@@ -44,7 +49,8 @@ public:
   virtual void close() = 0;
 
   // Composite `layers` and put the result wherever this target presents to.
-  // Layers draw back-to-front (first = bottom). Main thread.
+  // Layers draw back-to-front (first = bottom). Main thread unless
+  // caps().requiresMainThread is false; never called concurrently.
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
 
@@ -52,7 +58,7 @@ public:
   // that declares a rate to whatever is downstream -- NDI writes one into every
   // frame, and receivers pace themselves by it -- uses this instead of assuming
   // one. Called when the rate becomes known and again when it changes; targets
-  // whose rate is fixed by hardware ignore it. Main thread.
+  // whose rate is fixed by hardware ignore it. Same thread as present().
   //
   // A ratio rather than a number of frames per second, because that is what the
   // rate is: 59.94 means 60000/1001, and the nearest double is a different

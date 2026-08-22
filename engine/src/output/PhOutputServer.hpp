@@ -38,7 +38,9 @@ struct PhOutputInfo {
 // makes "the same one" a thing you can point at rather than a naming
 // convention.
 //
-// present() must run on the main thread (SDL window requirement).
+// present() is called on the main thread for reconciliation and window
+// targets. Targets that opt out of the main-thread requirement are driven by a
+// dedicated worker so editor/UI load cannot reduce their input cadence.
 class PH_API PhOutputServer : public PhSubsystem {
 private:
   struct Impl;
@@ -85,10 +87,13 @@ public:
   // scene is opened and retires them when it is closed.
   void syncOutputs();
 
-  // Present the latest frame of every output's canvas. Main thread.
+  // Reconcile outputs and present main-thread targets. Worker-capable targets
+  // are presented independently by the server's presentation thread.
   void present();
 
 private:
+  void presentTargets(bool workerThread);
+
   // Pull the mixer from the frame loop when no audio device is doing it, so a
   // machine with no sound card can still send sound.
   void driveAudioIfUnclocked();

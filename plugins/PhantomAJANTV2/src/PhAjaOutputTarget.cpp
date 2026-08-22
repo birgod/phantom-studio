@@ -14,9 +14,11 @@
 #include <PhThread.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -78,6 +80,7 @@ struct PhAjaOutputTarget::Impl {
 
   std::unique_ptr<PhGpuTexture> surface;
   PhOutputSender sender;
+  std::jthread converterThread;
   std::jthread outputThread;
   std::atomic_bool outputting{false};
   std::atomic<uint64_t> transferred{0};
@@ -85,6 +88,12 @@ struct PhAjaOutputTarget::Impl {
 
   std::vector<uint8_t> black;
   PhAjaVideoConverter videoConverter;
+  std::array<NTV2Buffer, 2> transferVideos;
+  std::array<bool, 2> transferVideoLocked{};
+  std::mutex videoMutex;
+  int activeVideo = 0;
+  int stagingVideo = 1;
+  bool stagingVideoReady = false;
 
   std::mutex audioMutex;
   PhAudioTap *tap = nullptr;
@@ -141,6 +150,44 @@ struct PhAjaOutputTarget::Impl {
         static_cast<ULWord>(audioSamples.size() * sizeof(int32_t)));
   }
 
+  void runConverter(std::stop_token stop) {
+    PhThread::setCurrentThreadName("AJA conversion");
+    PhThread::setCurrentThreadPriority(PhThread::Priority::Normal);
+
+    while (!stop.stop_requested()) {
+      int frameWidth = 0;
+      int frameHeight = 0;
+      bool newFrame = false;
+      const uint8_t *pixels =
+          sender.takeLatest(frameWidth, frameHeight, &newFrame);
+      if (!newFrame) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      if (!pixels || frameWidth != width || frameHeight != height)
+        continue;
+
+      const void *converted = pixels;
+      size_t convertedBytes = static_cast<size_t>(width) * height * 4;
+      if (pixelFormat != NTV2_FBF_ARGB) {
+        if (!videoConverter.convert(pixels)) {
+          failures.fetch_add(1, std::memory_order_relaxed);
+          continue;
+        }
+        converted = videoConverter.data();
+        convertedBytes = videoConverter.size();
+      }
+
+      // Only this short copy is synchronized. The expensive color conversion
+      // stays off the card-clock thread, while the other locked buffer remains
+      // immutable for the synchronous DMA in run().
+      std::lock_guard lock(videoMutex);
+      std::memcpy(transferVideos[stagingVideo].GetHostPointer(), converted,
+                  convertedBytes);
+      stagingVideoReady = true;
+    }
+  }
+
   void run(std::stop_token stop) {
     PhThread::setCurrentThreadName("AJA output");
     PhThread::setCurrentThreadPriority(PhThread::Priority::High);
@@ -154,25 +201,20 @@ struct PhAjaOutputTarget::Impl {
         continue;
       }
 
-      int frameWidth = 0;
-      int frameHeight = 0;
-      const uint8_t *pixels = sender.takeLatest(frameWidth, frameHeight);
-      if (!pixels || frameWidth != width || frameHeight != height)
-        pixels = black.data();
+      NTV2Buffer *video = nullptr;
+      {
+        std::lock_guard lock(videoMutex);
+        if (stagingVideoReady) {
+          std::swap(activeVideo, stagingVideo);
+          stagingVideoReady = false;
+        }
+        video = &transferVideos[activeVideo];
+      }
 
       AUTOCIRCULATE_TRANSFER transfer;
-      if (pixelFormat == NTV2_FBF_ARGB) {
-        transfer.SetVideoBuffer(
-            reinterpret_cast<ULWord *>(const_cast<uint8_t *>(pixels)),
-            static_cast<ULWord>(static_cast<size_t>(width) * height * 4));
-      } else {
-        if (!videoConverter.convert(pixels)) {
-          failures.fetch_add(1, std::memory_order_relaxed);
-          continue;
-        }
-        transfer.SetVideoBuffer(videoConverter.data(),
-                                static_cast<ULWord>(videoConverter.size()));
-      }
+      transfer.SetVideoBuffer(
+          reinterpret_cast<ULWord *>(video->GetHostPointer()),
+          static_cast<ULWord>(video->GetByteCount()));
       addAudio(transfer);
 
       if (card.AutoCirculateTransfer(channel, transfer)) {
@@ -216,6 +258,7 @@ PhOutputTargetCaps PhAjaOutputTarget::caps() const {
   PhOutputTargetCaps result;
   result.acceptsAudio = true;
   result.providesClock = true;
+  result.requiresMainThread = false;
   return result;
 }
 
@@ -335,8 +378,11 @@ bool PhAjaOutputTarget::open() {
   const bool automaticOutputFormat = _impl->requestedPixelFormat.empty() ||
                                      _impl->requestedPixelFormat == "Auto";
   if (automaticOutputFormat)
-    _impl->pixelFormat = canUseRgb      ? NTV2_FBF_ARGB
-                         : canUseYuv8   ? NTV2_FBF_8BIT_YCBCR
+    // YUV8 is the native, bandwidth-efficient wire path. A 1080p60 BGRA
+    // frame is twice as large and some older cards (including Kona LHi) cannot
+    // sustain that host DMA rate, even though the format is advertised.
+    _impl->pixelFormat = canUseYuv8     ? NTV2_FBF_8BIT_YCBCR
+                         : canUseRgb    ? NTV2_FBF_ARGB
                          : canUseYuv10  ? NTV2_FBF_10BIT_YCBCR
                                         : NTV2_FBF_INVALID;
   else
@@ -414,6 +460,14 @@ bool PhAjaOutputTarget::open() {
     _impl->card.SetAudioLoopBack(NTV2_AUDIO_LOOPBACK_OFF, _impl->audioSystem);
   }
 
+  const size_t transferBytes = descriptor.GetTotalBytes();
+  for (auto &buffer : _impl->transferVideos)
+    if (!buffer.Allocate(transferBytes, true)) {
+      PH_LOG_ERROR("PhantomAJANTV2: could not allocate {}-byte DMA buffer",
+                   transferBytes);
+      close();
+      return false;
+    }
   _impl->black.assign(static_cast<size_t>(_impl->width) * _impl->height * 4, 0);
   for (size_t i = 3; i < _impl->black.size(); i += 4)
     _impl->black[i] = 255;
@@ -425,6 +479,35 @@ bool PhAjaOutputTarget::open() {
                  pixelFormatName(_impl->pixelFormat));
     close();
     return false;
+  }
+  _impl->transferred.store(0, std::memory_order_relaxed);
+  _impl->failures.store(0, std::memory_order_relaxed);
+  if (_impl->pixelFormat == NTV2_FBF_ARGB) {
+    for (auto &buffer : _impl->transferVideos) {
+      std::memset(buffer.GetHostPointer(), 0, transferBytes);
+      auto *pixels = static_cast<uint8_t *>(buffer.GetHostPointer());
+      for (size_t i = 3;
+           i < static_cast<size_t>(_impl->width) * _impl->height * 4; i += 4)
+        pixels[i] = 255;
+    }
+  } else {
+    if (!_impl->videoConverter.convert(_impl->black.data())) {
+      PH_LOG_ERROR("PhantomAJANTV2: could not create initial {} frame",
+                   pixelFormatName(_impl->pixelFormat));
+      close();
+      return false;
+    }
+    for (auto &buffer : _impl->transferVideos)
+      std::memcpy(buffer.GetHostPointer(), _impl->videoConverter.data(),
+                  _impl->videoConverter.size());
+  }
+  for (size_t i = 0; i < _impl->transferVideos.size(); ++i) {
+    _impl->transferVideoLocked[i] =
+        _impl->card.DMABufferLock(_impl->transferVideos[i], true);
+    if (!_impl->transferVideoLocked[i])
+      PH_LOG_WARN("PhantomAJANTV2: could not page-lock video DMA buffer {}; "
+                  "high-frame-rate output may drop frames",
+                  i);
   }
 
   _impl->card.AutoCirculateStop(_impl->channel);
@@ -438,6 +521,10 @@ bool PhAjaOutputTarget::open() {
   }
 
   _impl->outputting.store(true, std::memory_order_release);
+  _impl->converterThread =
+      std::jthread([impl = _impl.get()](std::stop_token stop) {
+        impl->runConverter(std::move(stop));
+      });
   _impl->outputThread =
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
@@ -452,19 +539,36 @@ void PhAjaOutputTarget::close() {
   if (!_impl)
     return;
   _impl->outputting.store(false, std::memory_order_release);
+  if (_impl->converterThread.joinable())
+    _impl->converterThread.request_stop();
   if (_impl->outputThread.joinable()) {
     _impl->outputThread.request_stop();
     _impl->outputThread.join();
   }
+  if (_impl->converterThread.joinable())
+    _impl->converterThread.join();
+  _impl->sender.stop();
+  if (_impl->surface)
+    _impl->sender.collectReleased(
+        [this](uint32_t slot) { _impl->surface->releaseBorrowed(slot); });
   if (_impl->card.IsOpen()) {
     if (_impl->acquired) {
       _impl->card.AutoCirculateStop(_impl->channel);
+      for (size_t i = 0; i < _impl->transferVideos.size(); ++i)
+        if (_impl->transferVideoLocked[i])
+          _impl->card.DMABufferUnlock(_impl->transferVideos[i]);
       _impl->card.UnsubscribeOutputVerticalEvent(_impl->channel);
       _impl->card.DisableChannel(_impl->channel);
       phAjaRelease(_impl->card);
     }
     _impl->card.Close();
   }
+  _impl->transferVideoLocked.fill(false);
+  for (auto &buffer : _impl->transferVideos)
+    buffer.Deallocate();
+  _impl->activeVideo = 0;
+  _impl->stagingVideo = 1;
+  _impl->stagingVideoReady = false;
   _impl->acquired = false;
   {
     std::lock_guard lock(_impl->audioMutex);

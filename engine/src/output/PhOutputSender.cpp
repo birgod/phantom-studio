@@ -101,11 +101,13 @@ void PhOutputSender::start(const std::string &name, FrameFn onFrame,
 }
 
 void PhOutputSender::stop() {
-  if (!_impl || !_impl->thread.joinable())
+  if (!_impl)
     return;
-  _impl->thread.request_stop();
-  _impl->wake.notify_all();
-  _impl->thread.join();
+  if (_impl->thread.joinable()) {
+    _impl->thread.request_stop();
+    _impl->wake.notify_all();
+    _impl->thread.join();
+  }
 
   std::lock_guard lock(_impl->mutex);
   _impl->retire(_impl->taken);
@@ -140,14 +142,19 @@ void PhOutputSender::collectReleased(
     release(slot);
 }
 
-const uint8_t *PhOutputSender::takeLatest(int &width, int &height) {
+const uint8_t *PhOutputSender::takeLatest(int &width, int &height,
+                                         bool *changed) {
   std::lock_guard lock(_impl->mutex);
+  if (changed)
+    *changed = false;
   if (_impl->queued) {
     // The one handed out before is finished the moment a newer one replaces it:
     // the contract is "valid until the next call".
     _impl->retire(_impl->taken);
     _impl->taken.swap(_impl->queued);
     _impl->queued.reset();
+    if (changed)
+      *changed = true;
   }
   if (!_impl->taken)
     return nullptr;

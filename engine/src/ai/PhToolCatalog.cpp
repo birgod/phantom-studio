@@ -513,19 +513,26 @@ void PhToolCatalog::installSceneTools() {
        }});
 
   add({"scene_list",
-       "List the engine's scenes (id, name, type, state, loaded).",
+       "List the engine's scenes (id, name, type, state, loaded, targetFps, "
+       "currentFps).",
        Json{{"type", "object"}, {"properties", Json::object()}},
        [](const Json &) -> Json {
          auto *server = sceneServer();
          if (!server)
            throw std::runtime_error("scene server unavailable");
          Json scenes = Json::array();
-         for (const auto &info : server->getSceneInfos())
+         for (const auto &info : server->getSceneInfos()) {
+           const auto runtime = server->getRuntimeForSceneId(info.id);
            scenes.push_back({{"id", info.id},
                              {"name", info.name},
                              {"type", sceneTypeName(info.type)},
                              {"state", sceneStateName(info.state)},
-                             {"loaded", info.loaded}});
+                             {"loaded", info.loaded},
+                             {"targetFps",
+                              runtime ? runtime->getTargetFPS() : 0.0f},
+                             {"currentFps",
+                              runtime ? runtime->getCurrentFPS() : 0.0f}});
+         }
          return scenes;
        }});
 

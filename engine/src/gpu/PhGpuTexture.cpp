@@ -328,12 +328,20 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 
   const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
 
-  // Pipelined path: first drain the previous frame's readback (it has had a
-  // full frame to finish, so this rarely blocks) into its destination, then
-  // reuse the transfer buffer for this frame's copy below.
+  // Pipelined path: first drain the previous frame's readback when it is ready,
+  // then reuse the transfer buffer for this frame's copy below. Never wait for
+  // it here: a busy GPU must make a preview drop a frame, not stall the scene
+  // and every hardware output fed by it.
   bool previousReadbackReady = false;
   if (_impl->pendingFence) {
-    SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
+    if (pipelined &&
+        !SDL_QueryGPUFence(_impl->device, _impl->pendingFence)) {
+      SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+      commandBuffer.invalidate();
+      return false;
+    }
+    if (!pipelined)
+      SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
     SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
     _impl->pendingFence = nullptr;
     if (_impl->pendingDest && _impl->downloadBuffer) {
@@ -427,22 +435,24 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
   const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
 
-  // Take the oldest finished read-back. Its fence has had a whole frame to
-  // signal, so this rarely waits -- that is the point of the pipeline.
+  // Take the oldest finished read-back. Do not wait for it: up to three copies
+  // can remain in flight, and a slow GPU should shed intermediate frames
+  // instead of blocking the main/output thread.
   if (!_impl->readbackInFlight.empty()) {
     const uint32_t ready = _impl->readbackInFlight.front();
     auto &slot = _impl->readbackSlots[ready];
-    if (slot.fence) {
-      SDL_WaitForGPUFences(_impl->device, true, &slot.fence, 1);
-      SDL_ReleaseGPUFence(_impl->device, slot.fence);
+    if (!slot.fence || SDL_QueryGPUFence(_impl->device, slot.fence)) {
+      if (slot.fence)
+        SDL_ReleaseGPUFence(_impl->device, slot.fence);
       slot.fence = nullptr;
-    }
-    _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
-    slot.mapped = SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
-    if (slot.mapped) {
-      borrowed.pixels = static_cast<const uint8_t *>(slot.mapped);
-      borrowed.bytes = slot.size;
-      borrowed.slot = ready;
+      _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
+      slot.mapped =
+          SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
+      if (slot.mapped) {
+        borrowed.pixels = static_cast<const uint8_t *>(slot.mapped);
+        borrowed.bytes = slot.size;
+        borrowed.slot = ready;
+      }
     }
   }
 
@@ -513,9 +523,12 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
 }
 
 bool PhGpuTexture::canDownloadBorrowed() const {
+  if (!_impl->device)
+    return false;
   for (uint32_t i = 0; i < PhGpuTexture::Impl::kReadbackSlots; ++i) {
     const auto &slot = _impl->readbackSlots[i];
-    if (!slot.fence && !slot.mapped)
+    if ((!slot.fence && !slot.mapped) ||
+        (slot.fence && SDL_QueryGPUFence(_impl->device, slot.fence)))
       return true;
   }
   return false;

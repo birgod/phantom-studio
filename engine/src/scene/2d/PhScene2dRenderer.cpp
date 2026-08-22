@@ -249,6 +249,7 @@ struct PhScene2dRenderer::Impl {
   PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
   CanvasCompositor compositor;
   PhPrimitiveBatch hoverBatch;
+  bool pipelinedReadback = false;
 };
 
 // Outline of the hover node's bounds (canvas space, world transform applied)
@@ -340,6 +341,10 @@ void PhScene2dRenderer::setClearColor(const PhColor &c) {
   _impl->clearColor = c;
 }
 
+void PhScene2dRenderer::setPipelinedReadback(bool on) {
+  _impl->pipelinedReadback = on;
+}
+
 bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!isReady())
     return false;
@@ -407,7 +412,8 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
 
   commandBuffer->endRenderPass();
 
-  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data()))
+  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data(),
+                                     _impl->pipelinedReadback))
     return false;
 
   return true;

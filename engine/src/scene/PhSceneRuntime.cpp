@@ -54,6 +54,7 @@ struct RuntimeViewportRenderState {
   std::shared_ptr<const PhSceneRenderFrame> latestFrame;
   std::shared_ptr<const PhSceneRenderGpuFrame> latestGpuFrame;
   uint64_t nextFrameIndex = 1;
+  uint64_t lastRenderAttemptTick = 0;
   PhSceneRenderRequest lastRenderedRequest;
   bool hasRenderedFrame = false;
   // Set by removeRenderRequest from any thread; the runtime thread does the
@@ -807,6 +808,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       if (state.request.enabled)
         requests.push_back(state.request);
   }
+  const bool hasCanvasOutputRequest =
+      std::any_of(requests.begin(), requests.end(), [](const auto &request) {
+        return request.enabled && !request.canvasId.empty();
+      });
 
   // Content arrives on its own clock, so it is brought up to date once per step
   // -- before any view is drawn and whether or not any is. Doing it per view
@@ -831,7 +836,6 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (request.viewportId == 0 ||
         (!canvasOutput && (request.width <= 0 || request.height <= 0)))
       continue;
-
     // Only `request` and the published frames are shared with other threads;
     // the renderers and the bookkeeping below belong to the runtime thread. So
     // the lock is taken to resolve the state and again to publish, never across
@@ -851,6 +855,22 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (state.hasRenderedFrame && !sceneMaybeDirty &&
         sameRenderOutput(state.lastRenderedRequest, request))
       continue;
+
+    // A CPU-backed editor viewport is expensive (GPU readback, an 8 MB copy at
+    // 1080p, then a Qt upload). When a raw canvas is also feeding a hardware
+    // output, keep that output at the scene rate and preview it at 30 fps. User
+    // edits and request changes bypass the throttle and render immediately.
+    if (hasCanvasOutputRequest && !canvasOutput && request.editorView &&
+        continuousRendering && !tasksRan && !eventsRan &&
+        state.hasRenderedFrame &&
+        sameRenderOutput(state.lastRenderedRequest, request) &&
+        state.lastRenderAttemptTick != 0) {
+      const uint64_t previewInterval = SDL_GetPerformanceFrequency() / 30;
+      if (SDL_GetPerformanceCounter() - state.lastRenderAttemptTick <
+          previewInterval)
+        continue;
+    }
+    state.lastRenderAttemptTick = SDL_GetPerformanceCounter();
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
@@ -887,6 +907,11 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         } else {
           state.renderer2d.setSize(request.width, request.height);
           state.renderer2d.setClearColor(scene2d->getClearColor());
+          // A continuously updating editor viewport must not make the scene
+          // thread wait for a full GPU readback every frame. Keep one frame in
+          // flight, as the 3D viewport does; one-shot renders stay synchronous
+          // so their requested image is available immediately.
+          state.renderer2d.setPipelinedReadback(continuousRendering);
           if (state.renderer2d.render(*scene2d))
             image = state.renderer2d.image();
         }
@@ -968,20 +993,23 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Republish the lifecycle snapshot and object directory only when the scene
   // may have changed this step. An idle, static scene would otherwise rebuild a
   // full reflected directory DTO every frame for no reason.
-  if (sceneMaybeDirty) {
+  if (running || tasksRan || eventsRan) {
     refreshLifecycleSnapshot();
     // Rebuilding the reflected object-directory DTO for every node each frame
     // is a real per-frame cost. Panels (outliner/property) don't need 60 Hz, so
-    // during play throttle the pure-motion refresh to ~15 Hz -- but publish
-    // immediately for edits (tasks/events) and whenever not running, so user
-    // changes reflect without lag.
+    // during continuous rendering throttle the pure-motion refresh to ~15 Hz
+    // -- but publish immediately for edits (tasks/events) and for an idle
+    // scene, so user changes reflect without lag. Live media also renders
+    // continuously while the scene is stopped; rebuilding the directory on
+    // every video frame would otherwise throttle that playback.
     const uint64_t now = SDL_GetPerformanceCounter();
     const double sincePublishMs =
         _impl->lastDirectoryPublishTick == 0
             ? 1e9
             : static_cast<double>(now - _impl->lastDirectoryPublishTick) /
                   static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
-    if (!running || tasksRan || eventsRan || sincePublishMs >= 66.0) {
+    if (!continuousRendering || tasksRan || eventsRan ||
+        sincePublishMs >= 66.0) {
       publishObjectDirectory();
       _impl->lastDirectoryPublishTick = now;
     }

@@ -22,6 +22,7 @@ public:
   bool isReady() const;
 
   void setClearColor(const PhColor &color);
+  void setPipelinedReadback(bool on);
   bool render(PhScene2d &scene);
   const PhImage *image() const;
 

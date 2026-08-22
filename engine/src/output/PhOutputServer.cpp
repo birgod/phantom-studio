@@ -3,6 +3,7 @@
 #include "PhAudioServer.hpp"
 #include "PhCompositeWindow.hpp"
 #include "PhEngine.hpp"
+#include "PhGpuServer.hpp"
 #include "PhLayerCompositor.hpp"
 #include "PhLog.hpp"
 #include "PhOutputBindings.hpp"
@@ -15,9 +16,12 @@
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
 #include "PhTextureResource.hpp"
+#include "PhThread.hpp"
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <mutex>
+#include <thread>
 
 namespace {
 // Output viewport ids live in a tagged high range so they never collide with
@@ -192,6 +196,8 @@ void addCanvasRenderRequest(PhSceneRuntime &runtime, uint64_t viewportId,
 } // namespace
 
 struct PhOutputServer::Impl {
+  mutable std::recursive_mutex mutex;
+  std::jthread presentationThread;
   std::vector<Output> outputs;
   std::vector<TargetEntry> targets;
   // One compositor for every target: the pipeline cache is shared, and a target
@@ -229,15 +235,37 @@ struct PhOutputServer::Impl {
 };
 
 PhOutputServer::PhOutputServer() : _impl(std::make_unique<Impl>()) {}
-PhOutputServer::~PhOutputServer() { clear(); }
+PhOutputServer::~PhOutputServer() { finalize(); }
 
-bool PhOutputServer::initialize() { return true; }
+bool PhOutputServer::initialize() {
+  if (_impl->presentationThread.joinable())
+    return true;
+  _impl->presentationThread =
+      std::jthread([this](std::stop_token stop) {
+        PhThread::setCurrentThreadName("Output presentation");
+        while (!stop.stop_requested()) {
+          presentTargets(true);
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+      });
+  return true;
+}
 
-void PhOutputServer::finalize() { clear(); }
+void PhOutputServer::finalize() {
+  if (_impl->presentationThread.joinable()) {
+    _impl->presentationThread.request_stop();
+    _impl->presentationThread.join();
+  }
+  clear();
+}
 
-size_t PhOutputServer::outputCount() const { return _impl->outputs.size(); }
+size_t PhOutputServer::outputCount() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->outputs.size();
+}
 
 std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
+  std::lock_guard lock(_impl->mutex);
   std::vector<PhOutputInfo> infos;
   infos.reserve(_impl->outputs.size());
   for (const auto &o : _impl->outputs) {
@@ -308,6 +336,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
                                    const std::string &canvasId,
                                    std::shared_ptr<PhOutputResource> target,
                                    const PhOutputLayout &layout) {
+  std::lock_guard lock(_impl->mutex);
   if (sceneId.empty() || canvasId.empty() || !target)
     return 0;
   auto runtime = runtimeFor(sceneId);
@@ -367,12 +396,14 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
 
 void PhOutputServer::setOutputLayout(uint64_t outputId,
                                      const PhOutputLayout &layout) {
+  std::lock_guard lock(_impl->mutex);
   if (auto *o = _impl->findOutput(outputId))
     o->layout = layout;
 }
 
 void PhOutputServer::setOutputCrop(uint64_t outputId, float x, float y, float w,
                                    float h) {
+  std::lock_guard lock(_impl->mutex);
   if (auto *o = _impl->findOutput(outputId)) {
     o->layout.cropX = x;
     o->layout.cropY = y;
@@ -383,6 +414,7 @@ void PhOutputServer::setOutputCrop(uint64_t outputId, float x, float y, float w,
 
 void PhOutputServer::setOutputDstRect(uint64_t outputId, float x, float y,
                                       float w, float h) {
+  std::lock_guard lock(_impl->mutex);
   if (auto *o = _impl->findOutput(outputId)) {
     o->layout.dstX = x;
     o->layout.dstY = y;
@@ -393,17 +425,20 @@ void PhOutputServer::setOutputDstRect(uint64_t outputId, float x, float y,
 
 void PhOutputServer::setOutputBlend(uint64_t outputId,
                                     const PhEdgeBlend &blend) {
+  std::lock_guard lock(_impl->mutex);
   if (auto *o = _impl->findOutput(outputId))
     o->layout.blend = blend;
 }
 
 PhOutputLayout PhOutputServer::getOutputLayout(uint64_t outputId) const {
+  std::lock_guard lock(_impl->mutex);
   if (auto *o = _impl->findOutput(outputId))
     return o->layout;
   return {};
 }
 
 void PhOutputServer::removeOutput(uint64_t outputId) {
+  std::lock_guard lock(_impl->mutex);
   auto it = std::find_if(_impl->outputs.begin(), _impl->outputs.end(),
                          [&](const Output &o) { return o.id == outputId; });
   if (it == _impl->outputs.end())
@@ -415,6 +450,7 @@ void PhOutputServer::removeOutput(uint64_t outputId) {
 }
 
 void PhOutputServer::removeOutputsOfTargetType(const std::string &typeName) {
+  std::lock_guard lock(_impl->mutex);
   std::vector<uint64_t> doomed;
   for (const auto &o : _impl->outputs) {
     auto resource = resourceFor(o.targetId);
@@ -429,6 +465,7 @@ void PhOutputServer::removeOutputsOfTargetType(const std::string &typeName) {
 }
 
 void PhOutputServer::clear() {
+  std::lock_guard lock(_impl->mutex);
   for (auto &output : _impl->outputs)
     if (auto runtime = runtimeFor(output.sceneId))
       runtime->removeRenderRequest(output.viewportId);
@@ -445,6 +482,7 @@ void PhOutputServer::clear() {
 }
 
 void PhOutputServer::syncOutputs() {
+  std::lock_guard lock(_impl->mutex);
   auto *bindings = PhSettingsServer::section<PhOutputBindings>();
 
   // Every screen of every open output scene. Closing a profile retires its
@@ -535,6 +573,7 @@ void PhOutputServer::driveAudioIfUnclocked() {
 }
 
 void PhOutputServer::present() {
+  std::lock_guard lock(_impl->mutex);
   // Output scenes open and close, and screens are added to and removed from
   // them, while outputs wait to be bound. Noticing both is what makes a screen
   // appear the moment it is created and survive its scene closing and
@@ -558,21 +597,34 @@ void PhOutputServer::present() {
 
   driveAudioIfUnclocked();
 
+  presentTargets(false);
+}
+
+void PhOutputServer::presentTargets(bool workerThread) {
+  std::lock_guard lock(_impl->mutex);
+
   std::vector<uint64_t> toRemove;
 
   for (auto &entry : _impl->targets) {
     if (!entry.target)
       continue;
     if (entry.target->closeRequested()) {
-      for (auto &o : _impl->outputs)
-        if (o.targetId == entry.key)
-          toRemove.push_back(o.id);
+      if (!workerThread)
+        for (auto &o : _impl->outputs)
+          if (o.targetId == entry.key)
+            toRemove.push_back(o.id);
       continue;
     }
+    const bool targetUsesWorker = !entry.target->caps().requiresMainThread;
+    if (targetUsesWorker != workerThread)
+      continue;
 
     // Gather this target's layers, and present only when one of them changed --
     // a still canvas costs nothing.
     std::vector<PhCompositeLayer> layers;
+    // Keep each published frame alive until present() has finished using the
+    // raw texture pointer stored in its layer.
+    std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
     bool changed = false;
     // Frames reach this target as fast as its fastest source publishes them,
     // which is the rate it should be declaring downstream.
@@ -593,6 +645,7 @@ void PhOutputServer::present() {
       auto frame = runtime->latestGpuFrame(o.viewportId);
       if (!frame || !frame->isValid())
         continue;
+      frameOwners.push_back(frame);
       if (frame->frameIndex != o.lastFrameIndex) {
         changed = true;
         o.lastFrameIndex = frame->frameIndex;
@@ -616,12 +669,19 @@ void PhOutputServer::present() {
       entry.frameRate = frameRate;
       entry.target->setFrameRate(frameRate);
     }
-    if (changed && !layers.empty())
-      entry.target->present(_impl->compositor, layers);
+    if (changed && !layers.empty()) {
+      if (workerThread) {
+        std::lock_guard gpuLock(PhGpuServer::renderMutex());
+        entry.target->present(_impl->compositor, layers);
+      } else {
+        entry.target->present(_impl->compositor, layers);
+      }
+    }
   }
 
-  for (uint64_t id : toRemove)
-    removeOutput(id);
+  if (!workerThread)
+    for (uint64_t id : toRemove)
+      removeOutput(id);
 }
 
 PH_REGISTRATION {
