@@ -22,3 +22,6 @@
 [submodule "plugins/PhantomAJANTV2/3rdparty/libajantv2"]
 	path = plugins/PhantomAJANTV2/3rdparty/libajantv2
 	url = https://github.com/aja-video/libajantv2.git
+[submodule "plugins/PhantomLogicalAccess/3rdparty/liblogicalaccess"]
+	path = plugins/PhantomLogicalAccess/3rdparty/liblogicalaccess
+	url = https://github.com/liblogicalaccess/liblogicalaccess.git

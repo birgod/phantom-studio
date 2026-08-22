@@ -54,6 +54,8 @@
 !PhantomDeckLink/**
 !PhantomAJANTV2/
 !PhantomAJANTV2/**
+!PhantomLogicalAccess/
+!PhantomLogicalAccess/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).
