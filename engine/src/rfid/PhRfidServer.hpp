@@ -71,6 +71,17 @@ public:
   // The tag currently in the field, if any.
   bool currentTag(const std::string &readerId, PhRfidTag &tag) const;
 
+  // ── Keys ───────────────────────────────────────────────────────────────
+  // Turn an authored key (a name) into the bytes a provider is given. The one
+  // place the secret is read, so it is also the one place that has to be
+  // trusted: everything upstream of here carries a name.
+  //
+  // An empty name resolves to empty bytes -- the factory default, which is not
+  // a secret and is not stored. An unknown name resolves the same way and logs,
+  // because "the key you named is not on this machine" is a setup mistake the
+  // failed authentication would otherwise report as a bad card.
+  PhRfidKeyBytes resolveKey(const PhRfidKey &key) const;
+
   // Run `request` on the reader's own thread, between insertion polls.
   //
   // Blocks the calling thread until it has run, which is the point: an async

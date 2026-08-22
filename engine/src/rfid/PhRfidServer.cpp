@@ -1,7 +1,10 @@
 #include "PhRfidServer.hpp"
+#include "PhLog.hpp"
 #include "PhMockRfidProvider.hpp"
 #include "PhReflection.hpp"
 #include "PhRfidProvider.hpp"
+#include "PhRfidSettings.hpp"
+#include "PhSettingsServer.hpp"
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -350,6 +353,29 @@ bool PhRfidServer::currentTag(const std::string &readerId,
     return false;
   tag = entry->tag;
   return true;
+}
+
+PhRfidKeyBytes PhRfidServer::resolveKey(const PhRfidKey &key) const {
+  PhRfidKeyBytes resolved;
+  resolved.kind = key.kind;
+  if (key.name.empty())
+    return resolved; // the factory default
+
+  const PhRfidSettings *settings = PhSettingsServer::section<PhRfidSettings>();
+  const auto entry = settings
+                         ? settings->keys.find(key.name)
+                         : std::map<std::string, std::string>::const_iterator();
+  if (!settings || entry == settings->keys.end()) {
+    PH_LOG_WARN("rfid key '{}' is not set on this machine -- falling back to "
+                "the factory default",
+                key.name);
+    return resolved;
+  }
+  if (!phRfidFromHex(entry->second, resolved.bytes)) {
+    PH_LOG_WARN("rfid key '{}' is not hex", key.name);
+    resolved.bytes.clear();
+  }
+  return resolved;
 }
 
 bool PhRfidServer::runOnReader(

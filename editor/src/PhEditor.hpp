@@ -152,6 +152,13 @@ public:
   // number is committed. Empty when no board/provider is active.
   Q_INVOKABLE QVariantList listGpioPins() const;
 
+  // Readers every registered RFID provider can currently open (for the
+  // rfidReader property widget). Each entry is { "label": "Mock Reader", "id":
+  // "mock:virtual0" } -- the label is shown, the id is committed. A finished
+  // USB reader announces itself; a reader IC on SPI is found by its provider
+  // probing, so this is a snapshot either way.
+  Q_INVOKABLE QVariantList listRfidReaders() const;
+
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's

@@ -148,6 +148,10 @@ ColumnLayout {
             Component { id: stringRow
                 PhTextField {
                     text: row.modelData ?? ""
+                    // A credential stays masked in a list too: PhMeta::Secret
+                    // is a property of the value, not of how it is laid out.
+                    echoMode: field.meta.secret === true
+                              ? TextInput.Password : TextInput.Normal
                     font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
                     background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                     onEditingFinished: field.doValue(row.index, text)
