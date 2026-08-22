@@ -1,5 +1,6 @@
 #include "PhRfidAccessNode.hpp"
 #include "PhEngine.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhRfidServer.hpp"
 
@@ -54,12 +55,23 @@ void PhRfidAccessNode::onStart() {
   PhRfidServer *server =
       _impl->injected ? _impl->injected
                       : PhEngine::getInstance().getSubsystem<PhRfidServer>();
-  if (!server || _impl->readerId.empty())
+  if (!server) {
+    PH_LOG_WARN("rfid: '{}' has no RFID server", getName());
     return;
+  }
+  if (_impl->readerId.empty()) {
+    PH_LOG_WARN("rfid: '{}' has no reader selected", getName());
+    return;
+  }
   _impl->server = server;
   // A claim with no callback: this node does not watch for tags, it only needs
   // the reader to stay open for as long as the graph runs.
   _impl->claim = server->subscribe(_impl->readerId);
+  if (_impl->claim == 0) {
+    PH_LOG_WARN("rfid: '{}' could not open reader '{}'", getName(),
+                _impl->readerId);
+    _impl->server = nullptr;
+  }
 }
 
 void PhRfidAccessNode::onStop() {

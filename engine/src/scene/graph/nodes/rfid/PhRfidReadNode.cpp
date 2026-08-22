@@ -1,6 +1,7 @@
 #include "PhRfidReadNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhRfidServer.hpp"
 #include <mutex>
@@ -51,8 +52,17 @@ void PhRfidReadNode::onStart() {
   PhRfidServer *server =
       _impl->injected ? _impl->injected
                       : PhEngine::getInstance().getSubsystem<PhRfidServer>();
-  if (!server || _impl->readerId.empty())
+  // A node that cannot do its job says so. Silence here is what "I put a card
+  // on the reader and nothing happened" looks like from the outside, and it
+  // points at nothing.
+  if (!server) {
+    PH_LOG_WARN("rfid: '{}' has no RFID server", getName());
     return;
+  }
+  if (_impl->readerId.empty()) {
+    PH_LOG_WARN("rfid: '{}' has no reader selected", getName());
+    return;
+  }
   _impl->server = server;
   _impl->subscription = server->subscribe(
       _impl->readerId, [this](const PhRfidTag &tag, bool present) {
@@ -62,6 +72,11 @@ void PhRfidReadNode::onStart() {
         _impl->present = present;
         ++(present ? _impl->detected : _impl->removed);
       });
+  if (_impl->subscription == 0) {
+    PH_LOG_WARN("rfid: '{}' could not open reader '{}'", getName(),
+                _impl->readerId);
+    _impl->server = nullptr;
+  }
 }
 
 void PhRfidReadNode::onStop() {
