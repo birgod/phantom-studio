@@ -9,70 +9,37 @@
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
 #include <PhOutputSender.hpp>
+#include <libyuv/convert_from_argb.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstring>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
 
 constexpr int kMaxAudioFramesPerWrite = 4096;
 
-// Frames in the card's queue. Three is the usual depth for scheduled playback:
-// one on the wire, one ready behind it, one being refilled. Fewer and a late
-// refill shows as a dropped frame; more only adds latency.
-constexpr int kFrameQueueDepth = 3;
-
-// The card decides which formats exist, so the mode is chosen from what it
-// offers rather than assumed. Among the modes of the requested size, the
-// highest frame rate wins -- a video wall fed at 30 when the card can do 60 is
-// a downgrade nobody asked for.
-BMDDisplayMode chooseMode(IDeckLinkOutput &output, int width, int height,
-                          std::string *outName, BMDTimeValue *outDuration,
-                          BMDTimeScale *outScale) {
-  IDeckLinkDisplayModeIterator *iterator = nullptr;
-  if (output.GetDisplayModeIterator(&iterator) != S_OK || !iterator)
-    return bmdModeUnknown;
-
-  BMDDisplayMode best = bmdModeUnknown;
-  double bestRate = 0.0;
-  IDeckLinkDisplayMode *mode = nullptr;
-  while (iterator->Next(&mode) == S_OK) {
-    if (mode->GetWidth() == width && mode->GetHeight() == height) {
-      BMDTimeValue duration = 0;
-      BMDTimeScale scale = 0;
-      double rate = 0.0;
-      if (mode->GetFrameRate(&duration, &scale) == S_OK && duration > 0)
-        rate = static_cast<double>(scale) / static_cast<double>(duration);
-      if (rate > bestRate) {
-        bestRate = rate;
-        best = mode->GetDisplayMode();
-        // Scheduled playback is expressed in the mode's own timing, so it is
-        // taken here rather than derived from the rate afterwards: 59.94 is
-        // 60000/1001, which no floating-point rate says exactly.
-        if (outDuration)
-          *outDuration = duration;
-        if (outScale)
-          *outScale = scale;
-        if (outName)
-          *outName = phDeckLinkModeName(*mode);
-      }
-    }
-    phDeckLinkRelease(mode);
-  }
-  phDeckLinkRelease(iterator);
-  return best;
-}
+// Five frames absorb a short editor/GPU scheduling hiccup without starving the
+// hardware queue. The two extra periods are much cheaper than a visible drop.
+constexpr int kFrameQueueDepth = 5;
 
 } // namespace
 
 struct PhDeckLinkOutputTarget::Impl {
   int signalWidth = 0;
   int signalHeight = 0;
+  int rowBytes = 0;
   std::string deviceName;   // requested, empty = first available
   std::string resolvedName; // what was actually opened
+  std::string requestedOutputFormat = "Auto";
+  std::string requestedPixelFormat = "Auto";
   std::string modeName;
+  BMDDisplayMode displayMode = bmdModeUnknown;
+  BMDPixelFormat pixelFormat = bmdFormatUnspecified;
 
   IDeckLinkOutput *output = nullptr;
   bool audioEnabled = false;
@@ -89,8 +56,17 @@ struct PhDeckLinkOutputTarget::Impl {
     // the frame itself, bracketed by StartAccess/EndAccess -- the card may have
     // the buffer mapped, so writing to it is a period, not a pointer.
     IDeckLinkVideoBuffer *buffer = nullptr;
+    uint64_t generation = 0;
   };
   std::vector<CardFrame> frames;
+  uint64_t sourceGeneration = 0;
+
+  // YUV conversion is deliberately kept off the DeckLink completion callback.
+  // That callback is the hardware clock and must get the next frame scheduled
+  // promptly; a slow conversion there shows up directly as a late frame.
+  std::jthread yuvConverter;
+  std::mutex convertedMutex;
+  std::vector<uint8_t> convertedPixels;
 
   std::unique_ptr<PhGpuTexture> surface;
   int width = 0;
@@ -110,6 +86,7 @@ struct PhDeckLinkOutputTarget::Impl {
 
   std::atomic<uint64_t> displayed{0};
   std::atomic<uint64_t> lateOrDropped{0};
+  std::atomic<uint64_t> sourceFramesPrepared{0};
 
   // The card asking for its next frame, on the driver's thread.
   class Callback : public IDeckLinkVideoOutputCallback {
@@ -157,8 +134,8 @@ struct PhDeckLinkOutputTarget::Impl {
     if (surface && width == w && height == h)
       return true;
     auto texture = device.newTexture();
-    // BGRA8, because that is what the card takes: the compositor writes the
-    // card's pixel format directly and nothing converts anything afterwards.
+    // Keep one compositor/readback format. BGRA output copies this directly;
+    // YUV output converts it while filling the card's staging frame.
     texture->setFormat(PhGpuTextureFormat::BGRA8);
     texture->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     texture->setUsage(PhGpuTextureUsage::ColorTarget |
@@ -171,24 +148,122 @@ struct PhDeckLinkOutputTarget::Impl {
     return true;
   }
 
-  // Put the newest composited picture into one of the card's frames, or leave
-  // it holding what it had. A genlocked output owes the wire a frame every
-  // period, so "nothing new" means repeat -- never skip.
+  bool initializeBlack(CardFrame &card) {
+    if (!card.buffer || card.buffer->StartAccess(bmdBufferAccessWrite) != S_OK)
+      return false;
+    void *bytes = nullptr;
+    bool initialized = card.buffer->GetBytes(&bytes) == S_OK && bytes;
+    if (initialized && pixelFormat == bmdFormat8BitBGRA) {
+      std::memset(bytes, 0, static_cast<size_t>(rowBytes) * signalHeight);
+      auto *pixels = static_cast<uint8_t *>(bytes);
+      for (int y = 0; y < signalHeight; ++y)
+        for (int x = 0; x < signalWidth; ++x)
+          pixels[static_cast<size_t>(y) * rowBytes + x * 4 + 3] = 255;
+    } else if (initialized && pixelFormat == bmdFormat8BitYUV) {
+      auto *pixels = static_cast<uint8_t *>(bytes);
+      for (int y = 0; y < signalHeight; ++y) {
+        uint8_t *line = pixels + static_cast<size_t>(y) * rowBytes;
+        for (int x = 0; x < signalWidth; x += 2) {
+          line[x * 2] = 128;
+          line[x * 2 + 1] = 16;
+          line[x * 2 + 2] = 128;
+          line[x * 2 + 3] = 16;
+        }
+      }
+    } else {
+      initialized = false;
+    }
+    card.buffer->EndAccess(bmdBufferAccessWrite);
+    return initialized;
+  }
+
+  // Put the newest composited picture into one of the card's frames. Each card
+  // remembers the source generation it contains, so a still image is copied at
+  // most once into each queue slot instead of every hardware tick.
   void fill(CardFrame &card) {
     if (!card.buffer)
       return;
+
+    if (pixelFormat == bmdFormat8BitYUV) {
+      std::lock_guard lock(convertedMutex);
+      if (convertedPixels.empty() || card.generation == sourceGeneration)
+        return;
+      if (card.buffer->StartAccess(bmdBufferAccessWrite) != S_OK)
+        return;
+      void *destination = nullptr;
+      const bool copied = card.buffer->GetBytes(&destination) == S_OK &&
+                          destination &&
+                          convertedPixels.size() ==
+                              static_cast<size_t>(rowBytes) * signalHeight;
+      if (copied)
+        std::memcpy(destination, convertedPixels.data(),
+                    convertedPixels.size());
+      card.buffer->EndAccess(bmdBufferAccessWrite);
+      if (copied)
+        card.generation = sourceGeneration;
+      return;
+    }
+
     int w = 0;
     int h = 0;
-    const uint8_t *pixels = sender.takeLatest(w, h);
+    bool changed = false;
+    const uint8_t *pixels = sender.takeLatest(w, h, &changed);
     if (!pixels || w != width || h != height)
+      return;
+    if (changed)
+      ++sourceGeneration;
+    if (card.generation == sourceGeneration)
       return;
     if (card.buffer->StartAccess(bmdBufferAccessWrite) != S_OK)
       return;
     void *destination = nullptr;
-    if (card.buffer->GetBytes(&destination) == S_OK && destination)
-      std::copy(pixels, pixels + static_cast<size_t>(w) * h * 4,
-                static_cast<uint8_t *>(destination));
+    bool copied = false;
+    if (card.buffer->GetBytes(&destination) == S_OK && destination) {
+      if (pixelFormat == bmdFormat8BitBGRA) {
+        std::memcpy(destination, pixels,
+                    static_cast<size_t>(rowBytes) * h);
+        copied = true;
+      }
+    }
     card.buffer->EndAccess(bmdBufferAccessWrite);
+    if (copied) {
+      card.generation = sourceGeneration;
+      if (changed)
+        sourceFramesPrepared.fetch_add(1, std::memory_order_relaxed);
+    }
+  }
+
+  void runYuvConverter(std::stop_token stop) {
+    const size_t convertedBytes = static_cast<size_t>(rowBytes) * signalHeight;
+    std::vector<uint8_t> staging(convertedBytes);
+    // Both sides of the swap must own a full-sized buffer. Leaving the
+    // published side empty makes `staging` empty after the first swap, so every
+    // later conversion receives a zero-sized/null destination and the picture
+    // freezes on frame one.
+    {
+      std::lock_guard lock(convertedMutex);
+      convertedPixels.resize(convertedBytes);
+    }
+    while (!stop.stop_requested()) {
+      int w = 0;
+      int h = 0;
+      bool changed = false;
+      const uint8_t *pixels = sender.takeLatest(w, h, &changed);
+      if (!changed) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      if (!pixels || w != signalWidth || h != signalHeight)
+        continue;
+      if (libyuv::ARGBToUYVY(pixels, w * 4, staging.data(), rowBytes, w, h) !=
+          0)
+        continue;
+
+      std::lock_guard lock(convertedMutex);
+      convertedPixels.swap(staging);
+      ++sourceGeneration;
+      sourceFramesPrepared.fetch_add(1, std::memory_order_relaxed);
+    }
   }
 
   void schedule(CardFrame &card) {
@@ -231,13 +306,20 @@ struct PhDeckLinkOutputTarget::Impl {
   }
 };
 
-PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(const std::string &deviceId,
-                                               int width, int height)
+PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(
+    const std::string &deviceId, const std::string &outputFormat,
+    const std::string &pixelFormat, int preferredWidth, int preferredHeight)
     : _impl(std::make_unique<Impl>()) {
   _impl->deviceName = deviceId;
-  _impl->signalWidth = width;
-  _impl->signalHeight = height;
+  _impl->requestedOutputFormat = outputFormat.empty() ? "Auto" : outputFormat;
+  _impl->requestedPixelFormat = pixelFormat.empty() ? "Auto" : pixelFormat;
+  _impl->signalWidth = preferredWidth;
+  _impl->signalHeight = preferredHeight;
 }
+
+PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(const std::string &deviceId,
+                                               int width, int height)
+    : PhDeckLinkOutputTarget(deviceId, "Auto", "Auto", width, height) {}
 
 PhDeckLinkOutputTarget::~PhDeckLinkOutputTarget() { close(); }
 
@@ -247,11 +329,19 @@ PhOutputTargetCaps PhDeckLinkOutputTarget::caps() const {
   // The card's clock drives presentation: its completion callback asks for the
   // next frame rather than being handed one.
   caps.providesClock = true;
+  // No window-system work happens here. Keeping compositing/readback on the
+  // output worker prevents editor UI and main-loop load from pacing SDI.
+  caps.requiresMainThread = false;
   return caps;
 }
 
 bool PhDeckLinkOutputTarget::open() {
-  _impl->output = phDeckLinkOpenOutput(_impl->deviceName, &_impl->resolvedName);
+  if (_impl->output)
+    return true;
+  const std::string requestedDevice =
+      _impl->deviceName == "Auto" ? std::string() : _impl->deviceName;
+  _impl->output =
+      phDeckLinkOpenOutput(requestedDevice, &_impl->resolvedName);
   if (!_impl->output) {
     PH_LOG_ERROR("PhantomDeckLink: no output device{}",
                  _impl->deviceName.empty()
@@ -260,21 +350,33 @@ bool PhDeckLinkOutputTarget::open() {
     return false;
   }
 
-  const int w = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
-  const int h = _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
-  const BMDDisplayMode mode =
-      chooseMode(*_impl->output, w, h, &_impl->modeName, &_impl->frameDuration,
-                 &_impl->timeScale);
-  if (mode == bmdModeUnknown || _impl->frameDuration <= 0 ||
-      _impl->timeScale <= 0) {
-    PH_LOG_ERROR("PhantomDeckLink: '{}' has no {}x{} mode", _impl->resolvedName,
-                 w, h);
+  const int preferredWidth =
+      _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
+  const int preferredHeight =
+      _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
+  PhDeckLinkOutputModeInfo mode;
+  if (!phDeckLinkResolveOutputMode(
+          *_impl->output, _impl->requestedOutputFormat,
+          _impl->requestedPixelFormat, preferredWidth, preferredHeight, mode,
+          _impl->pixelFormat)) {
+    PH_LOG_ERROR("PhantomDeckLink: '{}' does not support output format '{}' "
+                 "with pixel format '{}'",
+                 _impl->resolvedName, _impl->requestedOutputFormat,
+                 _impl->requestedPixelFormat);
     phDeckLinkRelease(_impl->output);
     return false;
   }
+  _impl->displayMode = mode.mode;
+  _impl->modeName = mode.name;
+  _impl->signalWidth = mode.width;
+  _impl->signalHeight = mode.height;
+  _impl->frameDuration = mode.frameDuration;
+  _impl->timeScale = mode.timeScale;
+  _impl->rowBytes = _impl->signalWidth *
+                    (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
 
-  if (_impl->output->EnableVideoOutput(mode, bmdVideoOutputFlagDefault) !=
-      S_OK) {
+  if (_impl->output->EnableVideoOutput(_impl->displayMode,
+                                       bmdVideoOutputFlagDefault) != S_OK) {
     PH_LOG_ERROR("PhantomDeckLink: could not enable video output on '{}'",
                  _impl->resolvedName);
     phDeckLinkRelease(_impl->output);
@@ -284,14 +386,18 @@ bool PhDeckLinkOutputTarget::open() {
   // A queue of frames rather than one: scheduled playback hands each back once
   // it has been displayed, and there must already be another behind it or the
   // wire runs dry.
+  _impl->frames.reserve(kFrameQueueDepth);
   for (int i = 0; i < kFrameQueueDepth; ++i) {
     Impl::CardFrame card;
-    if (_impl->output->CreateVideoFrame(w, h, w * 4, bmdFormat8BitBGRA,
+    if (_impl->output->CreateVideoFrame(_impl->signalWidth,
+                                        _impl->signalHeight, _impl->rowBytes,
+                                        _impl->pixelFormat,
                                         bmdFrameFlagDefault,
                                         &card.frame) != S_OK ||
         card.frame->QueryInterface(IID_IDeckLinkVideoBuffer,
                                    reinterpret_cast<void **>(&card.buffer)) !=
-            S_OK) {
+            S_OK ||
+        !_impl->initializeBlack(card)) {
       PH_LOG_ERROR("PhantomDeckLink: could not create a writable video frame");
       phDeckLinkRelease(card.buffer);
       phDeckLinkRelease(card.frame);
@@ -314,6 +420,10 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->callback = new Impl::Callback(*_impl);
   _impl->output->SetScheduledFrameCompletionCallback(_impl->callback);
 
+  if (_impl->pixelFormat == bmdFormat8BitYUV)
+    _impl->yuvConverter = std::jthread(
+        [this](std::stop_token stop) { _impl->runYuvConverter(stop); });
+
   // Preroll: the queue has to be full before playback starts, or the first
   // completion arrives with nothing behind it.
   _impl->nextDisplayTime = 0;
@@ -327,8 +437,9 @@ bool PhDeckLinkOutputTarget::open() {
   }
   _impl->playing = true;
 
-  PH_LOG_INFO("PhantomDeckLink: sending on '{}' ({})", _impl->resolvedName,
-              _impl->modeName.empty() ? "unknown mode" : _impl->modeName);
+  PH_LOG_INFO("PhantomDeckLink: sending on '{}' ({}, {})", _impl->resolvedName,
+              _impl->modeName.empty() ? "unknown mode" : _impl->modeName,
+              phDeckLinkPixelFormatToString(_impl->pixelFormat));
   return true;
 }
 
@@ -347,6 +458,10 @@ void PhDeckLinkOutputTarget::close() {
       _impl->output->DisableAudioOutput();
     _impl->output->DisableVideoOutput();
   }
+  if (_impl->yuvConverter.joinable()) {
+    _impl->yuvConverter.request_stop();
+    _impl->yuvConverter.join();
+  }
   if (_impl->callback) {
     _impl->callback->Release();
     _impl->callback = nullptr;
@@ -358,6 +473,18 @@ void PhDeckLinkOutputTarget::close() {
   _impl->frames.clear();
   phDeckLinkRelease(_impl->output);
   _impl->audioEnabled = false;
+  _impl->displayMode = bmdModeUnknown;
+  _impl->pixelFormat = bmdFormatUnspecified;
+  _impl->rowBytes = 0;
+  _impl->sourceGeneration = 0;
+  {
+    std::lock_guard lock(_impl->convertedMutex);
+    _impl->convertedPixels.clear();
+  }
+  _impl->sender.stop();
+  if (_impl->surface)
+    _impl->sender.collectReleased(
+        [this](uint32_t slot) { _impl->surface->releaseBorrowed(slot); });
   _impl->surface.reset();
   {
     std::lock_guard lock(_impl->audioMutex);
@@ -381,8 +508,8 @@ void PhDeckLinkOutputTarget::present(
   if (!gs || !gs->getDevice())
     return;
 
-  const int w = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
-  const int h = _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
+  const int w = _impl->signalWidth;
+  const int h = _impl->signalHeight;
   if (!_impl->ensureSurface(*gs->getDevice(), w, h))
     return;
 
@@ -418,11 +545,17 @@ uint64_t PhDeckLinkOutputTarget::framesLate() const {
   return _impl->lateOrDropped.load(std::memory_order_relaxed);
 }
 
+uint64_t PhDeckLinkOutputTarget::sourceFramesPrepared() const {
+  return _impl->sourceFramesPrepared.load(std::memory_order_relaxed);
+}
+
 std::string PhDeckLinkOutputTarget::describe() const {
   if (_impl->resolvedName.empty())
     return "DeckLink";
   std::string desc = "DeckLink \"" + _impl->resolvedName + "\"";
   if (!_impl->modeName.empty())
     desc += " — " + _impl->modeName;
+  if (_impl->pixelFormat != bmdFormatUnspecified)
+    desc += " / " + phDeckLinkPixelFormatToString(_impl->pixelFormat);
   return desc;
 }

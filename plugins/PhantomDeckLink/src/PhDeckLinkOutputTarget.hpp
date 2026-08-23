@@ -9,14 +9,17 @@
 // or HDMI port.
 //
 // Like NDI this has no surface of its own, so it composites into an offscreen
-// texture and reads that back -- but into a BGRA8 one, because that is a pixel
-// format the card takes directly. Choosing the compositor's target format is
-// the whole conversion step.
+// texture and reads that back as BGRA8. A BGRA signal uses it directly; a YUV
+// signal is converted only when the selected card mode requires it.
 class PhDeckLinkOutputTarget : public PhOutputTarget {
 public:
   // `deviceId` names the card (empty = the first one found) and comes from
-  // this machine's binding; the size is the signal the project asks for,
-  // matched against the modes the card actually has.
+  // this machine's binding. The format supplies the exact raster and wire
+  // frame rate; width and height are only the legacy Auto-mode preference.
+  PhDeckLinkOutputTarget(const std::string &deviceId,
+                         const std::string &outputFormat,
+                         const std::string &pixelFormat, int preferredWidth,
+                         int preferredHeight);
   PhDeckLinkOutputTarget(const std::string &deviceId, int width, int height);
   ~PhDeckLinkOutputTarget() override;
 
@@ -34,6 +37,7 @@ public:
   // and the second stays put while the queue is kept fed.
   uint64_t framesDisplayed() const;
   uint64_t framesLate() const;
+  uint64_t sourceFramesPrepared() const;
 
 private:
   struct Impl;

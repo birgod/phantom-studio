@@ -3,6 +3,7 @@ add_executable(PhantomDeckLinkTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkApi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkCaptures.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkOutputResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDeckLinkOutputTarget.cpp
 )
 
@@ -13,6 +14,7 @@ target_include_directories(PhantomDeckLinkTest PRIVATE
 target_link_libraries(PhantomDeckLinkTest PRIVATE
     PhEngine
     ${DECKLINK_LIBS}
+    libyuv::libyuv
     GTest::gtest
     GTest::gtest_main
 )

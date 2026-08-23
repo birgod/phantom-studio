@@ -17,19 +17,34 @@ public:
   std::unique_ptr<PhOutputTarget>
   createTarget(const PhOutputBinding &binding) override;
 
-  PhVector2i defaultResolution() const override { return _resolution; }
+  PhVector2i defaultResolution() const override;
 
-  // BGRA because that is what the card takes directly: choosing the layout the
-  // device already speaks is the whole of the pixel conversion.
+  // The compositor and GPU readback use BGRA. BGRA output takes that data
+  // directly; optional YUV output converts it before writing the card buffer.
   PhGpuTextureFormat surfaceFormat() const override {
     return PhGpuTextureFormat::BGRA8;
   }
 
-  // Matched against the modes the card actually has -- the nearest it offers
-  // wins, because a mode it does not have cannot be opened.
+  void setDeviceName(const std::string &name);
+  const std::string &getDeviceName() const { return _deviceName; }
+  std::string getDeviceOptions() const;
+
+  void setOutputFormat(const std::string &format);
+  const std::string &getOutputFormat() const { return _outputFormat; }
+  std::string getOutputFormatOptions() const;
+
+  void setPixelFormat(const std::string &format);
+  const std::string &getPixelFormat() const { return _pixelFormat; }
+  std::string getPixelFormatOptions() const;
+
+  // Compatibility for projects authored before the output mode supplied the
+  // raster. It is only the Auto-mode preference now and is hidden in the UI.
   void setResolution(const PhVector2i &resolution);
   PhVector2i getResolution() const { return _resolution; }
 
 private:
+  std::string _deviceName = "Auto";
+  std::string _outputFormat = "Auto";
+  std::string _pixelFormat = "Auto";
   PhVector2i _resolution{1920, 1080};
 };

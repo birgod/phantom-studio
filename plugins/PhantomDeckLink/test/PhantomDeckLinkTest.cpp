@@ -1,12 +1,14 @@
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
+#include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
 #include <PhEngine.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLayerCompositor.hpp>
+#include <algorithm>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <thread>
@@ -62,6 +64,45 @@ TEST_F(PhantomDeckLinkTest, OpeningAnAbsentDeviceFails) {
 TEST_F(PhantomDeckLinkTest, TargetDeclaresItTakesAudio) {
   PhDeckLinkOutputTarget target("", 1920, 1080);
   EXPECT_TRUE(target.caps().acceptsAudio);
+  EXPECT_FALSE(target.caps().requiresMainThread)
+      << "DeckLink rendering must stay off the editor/main thread";
+}
+
+TEST_F(PhantomDeckLinkTest, PropertyChoicesAlwaysHaveSafeAutomaticDefaults) {
+  PhDeckLinkOutputResource resource;
+  EXPECT_EQ(resource.getDeviceName(), "Auto");
+  EXPECT_EQ(resource.getOutputFormat(), "Auto");
+  EXPECT_EQ(resource.getPixelFormat(), "Auto");
+  EXPECT_EQ(resource.getDeviceOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.getOutputFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.getPixelFormatOptions().substr(0, 4), "Auto");
+}
+
+TEST_F(PhantomDeckLinkTest, PixelFormatNamesRoundTripToTheSdk) {
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("Auto"), bmdFormatUnspecified);
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit BGRA"),
+            bmdFormat8BitBGRA);
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit YUV 4:2:2"),
+            bmdFormat8BitYUV);
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitBGRA), "8-bit BGRA");
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitYUV),
+            "8-bit YUV 4:2:2");
+}
+
+// The output format is now authoritative: its SDK mode supplies both the
+// raster and timing, rather than retaining an independently editable size.
+TEST_F(PhantomDeckLinkTest, SelectedOutputFormatSuppliesItsResolution) {
+  const auto devices = phDeckLinkDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink hardware on this machine";
+  const auto modes = phDeckLinkOutputModes(devices.front().name);
+  ASSERT_FALSE(modes.empty());
+
+  PhDeckLinkOutputResource resource;
+  resource.setDeviceName(devices.front().name);
+  resource.setOutputFormat(modes.front().name);
+  EXPECT_EQ(resource.defaultResolution(),
+            PhVector2i(modes.front().width, modes.front().height));
 }
 
 // With a card present, opening it must settle on a real mode and say which.
@@ -119,19 +160,38 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
   const auto devices = phDeckLinkDevices();
   if (devices.empty())
     GTEST_SKIP() << "no DeckLink hardware on this machine";
+  const auto modes = phDeckLinkOutputModes(devices.front().name);
+  if (modes.empty())
+    GTEST_SKIP() << "the DeckLink card reports no output modes";
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     GTEST_SKIP() << "no GPU device";
   auto *device = gs->getDevice();
 
-  PhDeckLinkOutputTarget target("", 1920, 1080);
+  // Prefer YUV here so the asynchronous conversion path is exercised on cards
+  // that support it. Otherwise this still verifies an explicit BGRA choice.
+  auto selected = std::find_if(modes.begin(), modes.end(), [](const auto &mode) {
+    return mode.width == 1920 && mode.height == 1080 && mode.supportsYuv8;
+  });
+  if (selected == modes.end())
+    selected = std::find_if(modes.begin(), modes.end(),
+                            [](const auto &mode) { return mode.supportsYuv8; });
+  if (selected == modes.end())
+    selected = modes.begin();
+  const std::string pixelFormat =
+      selected->supportsYuv8 ? "8-bit YUV 4:2:2" : "8-bit BGRA";
+
+  PhDeckLinkOutputTarget target(devices.front().name, selected->name,
+                                pixelFormat, selected->width,
+                                selected->height);
   ASSERT_TRUE(target.open());
   EXPECT_TRUE(target.caps().providesClock)
       << "the card's clock drives presentation now";
 
   auto texture = device->newTexture();
   texture->setFormat(PhGpuTextureFormat::BGRA8);
-  texture->setSize(1920, 1080);
+  texture->setSize(static_cast<uint32_t>(selected->width),
+                   static_cast<uint32_t>(selected->height));
   texture->setUsage(PhGpuTextureUsage::ColorTarget |
                     PhGpuTextureUsage::Sampler);
   ASSERT_TRUE(texture->create());
@@ -143,15 +203,25 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
   // Feed it for a while, the way the output server would.
   const auto begin = std::chrono::steady_clock::now();
   const uint64_t before = target.framesDisplayed();
+  const uint64_t lateBefore = target.framesLate();
   while (std::chrono::steady_clock::now() - begin <
-         std::chrono::milliseconds(500)) {
+         std::chrono::milliseconds(1200)) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   const uint64_t taken = target.framesDisplayed() - before;
+  const uint64_t late = target.framesLate() - lateBefore;
 
-  // Half a second of any broadcast mode is at least a dozen frames, and this
-  // thread never asked for a single one of them.
-  EXPECT_GT(taken, 10u) << "the card never came back for a frame";
+  // Allow the hardware pipeline to consume its preroll, then require at least
+  // half of the mode's nominal one-second count. This works for 23.98 through
+  // 60 fps instead of baking a 60 fps assumption into the test.
+  const double frameRate = static_cast<double>(selected->timeScale) /
+                           static_cast<double>(selected->frameDuration);
+  const uint64_t minimumFrames = static_cast<uint64_t>(frameRate * 0.6);
+  EXPECT_GT(taken, minimumFrames)
+      << "the card did not keep asking for frames at " << frameRate << " fps";
+  EXPECT_LE(late, 1u) << "scheduled playback reported late/dropped frames";
+  EXPECT_GT(target.sourceFramesPrepared(), 2u)
+      << "only the first source frame reached the DeckLink staging buffers";
   target.close();
 }
