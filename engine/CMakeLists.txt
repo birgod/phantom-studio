@@ -270,10 +270,20 @@ target_compile_definitions(PhEngine
 )
 
 # Build stamp, read back through PhVersion.
+#
+# The commit goes through a generated header, not a compile definition. A
+# definition belongs to the whole target, and every object depends on the
+# target's flags, so a new commit rebuilt all of PhEngine to restamp the one
+# file that reads it. file(GENERATE) rewrites only when the content differs,
+# and CMAKE_INCLUDE_CURRENT_DIR already has this target's binary dir on the
+# include path.
 target_compile_definitions(PhEngine PRIVATE
     PH_APP_NAME="Phantom Studio"
     PH_APP_VERSION="${PROJECT_VERSION}"
-    PH_GIT_COMMIT="${PH_GIT_COMMIT}"
+)
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/PhBuildStamp.hpp"
+    CONTENT "#define PH_GIT_COMMIT \"${PH_GIT_COMMIT}\"\n"
 )
 
 # SDL brings its own xkbcommon, linked in here as a static archive. Its symbols

@@ -19,24 +19,39 @@ list(APPEND CMAKE_MODULE_PATH
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # Build stamp: the commit the binaries were built from, for the About dialog and
 # for anything reporting a build (logs, bug reports, an AI asked what it is
-# driving). Re-read whenever HEAD moves, so committing restamps on the next
-# build instead of leaving a stale hash behind.
-set(PH_GIT_COMMIT "unknown")
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
-    find_package(Git QUIET)
-    if(GIT_FOUND)
-        execute_process(
-            COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-            OUTPUT_VARIABLE PH_GIT_COMMIT
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET
-        )
-        if(NOT PH_GIT_COMMIT)
-            set(PH_GIT_COMMIT "unknown")
-        endif()
+# driving). Read once per configure -- a released build configures from scratch,
+# so what it stamps is always the commit being packaged. No git, no repository
+# and no commit all answer the same way.
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE PH_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT PH_GIT_COMMIT)
+    set(PH_GIT_COMMIT "unknown")
+endif()
+
+# Restamp on the next build after a commit. HEAD itself does not move when you
+# commit on a branch -- only the ref it points at does -- but the reflog is
+# appended to by commits, checkouts and resets alike. Ask git where it is: a
+# worktree keeps it outside .git. Nothing to watch (reflog off, no repository)
+# just leaves the stamp waiting for the next configure, which is what a release
+# build does anyway.
+execute_process(
+    COMMAND git rev-parse --git-path logs/HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE PH_GIT_REFLOG
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(PH_GIT_REFLOG)
+    get_filename_component(PH_GIT_REFLOG "${PH_GIT_REFLOG}" ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(EXISTS "${PH_GIT_REFLOG}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+            "${PH_GIT_REFLOG}")
     endif()
 endif()
 message(STATUS "Build stamp: ${PROJECT_NAME} ${PROJECT_VERSION} (${PH_GIT_COMMIT})")

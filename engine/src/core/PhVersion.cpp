@@ -1,4 +1,5 @@
 #include "PhVersion.hpp"
+#include "PhBuildStamp.hpp"
 #include "PhReflection.hpp"
 
 #ifndef PH_APP_NAME
@@ -6,9 +7,6 @@
 #endif
 #ifndef PH_APP_VERSION
 #define PH_APP_VERSION "0.0.0"
-#endif
-#ifndef PH_GIT_COMMIT
-#define PH_GIT_COMMIT "unknown"
 #endif
 
 std::string PhVersion::name() { return PH_APP_NAME; }
