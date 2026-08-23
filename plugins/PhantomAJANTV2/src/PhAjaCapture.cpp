@@ -18,6 +18,51 @@ constexpr int kFrameQueueDepth = 3;
 constexpr int kAudioBacklogSeconds = 1;
 constexpr size_t kMaxAudioTransferBytes = 512 * 1024;
 
+const char *pixelFormatName(NTV2FrameBufferFormat format) {
+  if (format == NTV2_FBF_ARGB)
+    return "BGRA";
+  if (format == NTV2_FBF_10BIT_RGB)
+    return "RGB10";
+  if (format == NTV2_FBF_8BIT_YCBCR)
+    return "YUV8";
+  return "Unknown";
+}
+
+NTV2InputSource chooseInputSource(CNTV2Card &card,
+                                  const std::string &requestedSource,
+                                  int legacyChannel) {
+  NTV2InputSourceSet sources;
+  NTV2DeviceGetSupportedInputSources(card.GetDeviceID(), sources,
+                                     NTV2_IOKINDS_ALL);
+  std::erase_if(sources, [](NTV2InputSource source) {
+    return !NTV2_INPUT_SOURCE_IS_SDI(source) &&
+           !NTV2_INPUT_SOURCE_IS_HDMI(source);
+  });
+  const bool automatic = requestedSource.empty() || requestedSource == "Auto";
+  const NTV2InputSource requested = phAjaInputSourceFromString(requestedSource);
+  if (!automatic)
+    return sources.contains(requested) ? requested : NTV2_INPUTSOURCE_INVALID;
+
+  const NTV2InputSource preferred =
+      NTV2ChannelToInputSource(phAjaChannel(legacyChannel), NTV2_IOKINDS_SDI);
+  // "Auto" means the connector carrying a valid signal, rather than merely
+  // the first connector exposed by the card (normally SDI1).  Keep the legacy
+  // channel as the tie-breaker when more than one input is live.
+  if (sources.contains(preferred) &&
+      NTV2_IS_VALID_VIDEO_FORMAT(card.GetInputVideoFormat(preferred)))
+    return preferred;
+  const auto live = std::find_if(sources.begin(), sources.end(),
+                                 [&card](NTV2InputSource source) {
+                                   return NTV2_IS_VALID_VIDEO_FORMAT(
+                                       card.GetInputVideoFormat(source));
+                                 });
+  if (live != sources.end())
+    return *live;
+  if (sources.contains(preferred))
+    return preferred;
+  return sources.empty() ? NTV2_INPUTSOURCE_INVALID : *sources.begin();
+}
+
 NTV2AudioSystem audioSystemFor(CNTV2Card &card, NTV2Channel channel) {
   if (!card.features().CanDoAudioInput() ||
       card.features().GetNumAudioSystems() == 0)
@@ -41,6 +86,9 @@ struct PhAjaCapture::Impl {
   std::string requestedReference;
   std::string resolvedReference;
   int channelIndex = 0;
+  std::string requestedInputSource = "Auto";
+  std::string requestedVideoFormat = "Auto";
+  std::string requestedPixelFormat = "Auto";
   std::string signal;
 
   CNTV2Card card;
@@ -79,11 +127,40 @@ struct PhAjaCapture::Impl {
 
     bool converted = false;
     if (pixelFormat == NTV2_FBF_ARGB) {
-      for (int y = 0; y < height; ++y)
+      for (int y = 0; y < height; ++y) {
         std::copy_n(transferVideo.data() +
                         static_cast<size_t>(y) * sourceStride,
                     static_cast<size_t>(width) * 4,
                     destination + static_cast<size_t>(y) * destinationStride);
+        // HDMI carries RGB but no alpha.  AJA's direct RGB input route leaves
+        // the ARGB frame-store alpha undefined (and commonly zero), while a
+        // CSC-generated RGB frame happens to be opaque.  Phantom composites
+        // BGRA using its alpha byte, so normalize capture frames regardless of
+        // which hardware route produced them.
+        auto *row = destination + static_cast<size_t>(y) * destinationStride;
+        for (int x = 0; x < width; ++x)
+          row[static_cast<size_t>(x) * 4 + 3] = 255;
+      }
+      converted = true;
+    } else if (pixelFormat == NTV2_FBF_10BIT_RGB) {
+      for (int y = 0; y < height; ++y) {
+        const auto *source = reinterpret_cast<const uint32_t *>(
+            transferVideo.data() + static_cast<size_t>(y) * sourceStride);
+        auto *row = destination + static_cast<size_t>(y) * destinationStride;
+        for (int x = 0; x < width; ++x) {
+          // NTV2_FBF_10BIT_RGB packs R, G and B into bits 0..9, 10..19
+          // and 20..29 respectively. Drop the two least-significant bits
+          // while publishing the engine's BGRA8 frame.
+          const uint32_t rgb = source[x];
+          row[static_cast<size_t>(x) * 4 + 0] =
+              static_cast<uint8_t>((rgb >> 22) & 0xff);
+          row[static_cast<size_t>(x) * 4 + 1] =
+              static_cast<uint8_t>((rgb >> 12) & 0xff);
+          row[static_cast<size_t>(x) * 4 + 2] =
+              static_cast<uint8_t>((rgb >> 2) & 0xff);
+          row[static_cast<size_t>(x) * 4 + 3] = 255;
+        }
+      }
       converted = true;
     } else {
       converted =
@@ -165,6 +242,18 @@ void PhAjaCapture::setChannel(int channel) {
 
 int PhAjaCapture::channel() const { return _impl->channelIndex; }
 
+void PhAjaCapture::setInputSource(const std::string &source) {
+  _impl->requestedInputSource = source.empty() ? "Auto" : source;
+}
+
+void PhAjaCapture::setVideoFormat(const std::string &format) {
+  _impl->requestedVideoFormat = format.empty() ? "Auto" : format;
+}
+
+void PhAjaCapture::setPixelFormat(const std::string &format) {
+  _impl->requestedPixelFormat = format.empty() ? "Auto" : format;
+}
+
 bool PhAjaCapture::open() {
   if (_impl->capturing.load(std::memory_order_acquire))
     return true;
@@ -176,11 +265,29 @@ bool PhAjaCapture::open() {
                     : " matching '" + _impl->requestedReference + "'");
     return false;
   }
-  if (!_impl->card.features().CanDoCapture() ||
+  if (!_impl->card.features().CanDoCapture()) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not support capture",
+                 _impl->resolvedReference);
+    close();
+    return false;
+  }
+
+  _impl->inputSource = chooseInputSource(
+      _impl->card, _impl->requestedInputSource, _impl->channelIndex);
+  if (!NTV2_IS_VALID_INPUT_SOURCE(_impl->inputSource)) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not have input source '{}'",
+                 _impl->resolvedReference, _impl->requestedInputSource);
+    close();
+    return false;
+  }
+  _impl->channel = NTV2InputSourceToChannel(_impl->inputSource);
+  _impl->channelIndex = static_cast<int>(_impl->channel);
+  if (!NTV2_IS_VALID_CHANNEL(_impl->channel) ||
       _impl->channelIndex >=
-          static_cast<int>(_impl->card.features().GetNumVideoInputs())) {
-    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no input channel {}",
-                 _impl->resolvedReference, _impl->channelIndex + 1);
+          static_cast<int>(_impl->card.features().GetNumFrameStores())) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' has no frame store for '{}'",
+                 _impl->resolvedReference,
+                 phAjaInputSourceToString(_impl->inputSource));
     close();
     return false;
   }
@@ -193,28 +300,101 @@ bool PhAjaCapture::open() {
   }
   _impl->acquired = true;
 
-  _impl->channel = phAjaChannel(_impl->channelIndex);
-  _impl->inputSource =
-      NTV2ChannelToInputSource(_impl->channel, NTV2_IOKINDS_SDI);
   if (_impl->card.features().CanDoMultiFormat())
-    _impl->card.SetMultiFormatMode(true);
-  if (_impl->card.features().HasBiDirectionalSDI()) {
+    _impl->card.SetMultiFormatMode(
+        !NTV2_INPUT_SOURCE_IS_HDMI(_impl->inputSource));
+  if (NTV2_INPUT_SOURCE_IS_SDI(_impl->inputSource) &&
+      _impl->card.features().HasBiDirectionalSDI()) {
     _impl->card.SetSDITransmitEnable(_impl->channel, false);
     _impl->card.WaitForOutputVerticalInterrupt(NTV2_CHANNEL1, 10);
   }
 
-  _impl->videoFormat = _impl->card.GetInputVideoFormat(_impl->inputSource);
+  const NTV2VideoFormat detectedFormat =
+      _impl->card.GetInputVideoFormat(_impl->inputSource);
+  const bool automaticVideoFormat = _impl->requestedVideoFormat.empty() ||
+                                    _impl->requestedVideoFormat == "Auto";
+  _impl->videoFormat =
+      automaticVideoFormat
+          ? detectedFormat
+          : phAjaVideoFormatFromString(_impl->requestedVideoFormat);
+  if (!automaticVideoFormat &&
+      (!NTV2_IS_VALID_VIDEO_FORMAT(_impl->videoFormat) ||
+       !_impl->card.features().CanDoVideoFormat(_impl->videoFormat))) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' does not support video format '{}'",
+                 _impl->resolvedReference, _impl->requestedVideoFormat);
+    close();
+    return false;
+  }
+  if (!automaticVideoFormat && NTV2_IS_VALID_VIDEO_FORMAT(detectedFormat) &&
+      detectedFormat != _impl->videoFormat) {
+    PH_LOG_WARN("PhantomAJANTV2: '{}' on {} is {}, expected {}",
+                _impl->resolvedReference,
+                phAjaInputSourceToString(_impl->inputSource),
+                NTV2VideoFormatToString(detectedFormat, true),
+                NTV2VideoFormatToString(_impl->videoFormat, true));
+    close();
+    return false;
+  }
   if (!NTV2_IS_VALID_VIDEO_FORMAT(_impl->videoFormat)) {
-    PH_LOG_WARN("PhantomAJANTV2: no valid signal on '{}' input {}",
-                _impl->resolvedReference, _impl->channelIndex + 1);
+    PH_LOG_WARN("PhantomAJANTV2: no valid signal on '{}' {}",
+                _impl->resolvedReference,
+                phAjaInputSourceToString(_impl->inputSource));
     close();
     return false;
   }
 
+  bool inputIsRgb = false;
+  NTV2HDMIBitDepth inputBitDepth = NTV2_INVALID_HDMIBitDepth;
+  if (NTV2_INPUT_SOURCE_IS_HDMI(_impl->inputSource)) {
+    NTV2LHIHDMIColorSpace color = NTV2_LHIHDMIColorSpaceYCbCr;
+    const bool colorRead = _impl->card.GetHDMIInputColor(color, _impl->channel);
+    inputIsRgb = color == NTV2_LHIHDMIColorSpaceRGB;
+    const bool depthRead =
+        _impl->card.GetHDMIInBitDepth(inputBitDepth, _impl->channel);
+    PH_LOG_INFO("PhantomAJANTV2: {} HDMI status: color={} (read={}), "
+                "depth={} (read={})",
+                phAjaInputSourceToString(_impl->inputSource),
+                inputIsRgb ? "RGB" : "YCbCr", colorRead,
+                depthRead ? NTV2HDMIBitDepthToString(inputBitDepth, true)
+                          : std::string("unknown"),
+                depthRead);
+  }
+  const bool hasCsc =
+      static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
   const bool canUseRgb =
       _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_ARGB) &&
-      static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
-  _impl->pixelFormat = canUseRgb ? NTV2_FBF_ARGB : NTV2_FBF_8BIT_YCBCR;
+      (inputIsRgb || hasCsc);
+  const bool canUseRgb10 =
+      _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_10BIT_RGB) &&
+      (inputIsRgb || hasCsc);
+  const bool canUseYuv8 =
+      _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_8BIT_YCBCR) &&
+      (!inputIsRgb || hasCsc);
+  const bool automaticPixelFormat = _impl->requestedPixelFormat.empty() ||
+                                    _impl->requestedPixelFormat == "Auto";
+  _impl->pixelFormat =
+      automaticPixelFormat
+          ? (inputIsRgb && inputBitDepth == NTV2_HDMI10Bit && canUseRgb10
+                 ? NTV2_FBF_10BIT_RGB
+             : canUseRgb  ? NTV2_FBF_ARGB
+             : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
+                          : NTV2_FBF_INVALID)
+          : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
+  if (!NTV2_IS_VALID_FRAME_BUFFER_FORMAT(_impl->pixelFormat) ||
+      (_impl->pixelFormat == NTV2_FBF_ARGB && !canUseRgb) ||
+      (_impl->pixelFormat == NTV2_FBF_10BIT_RGB && !canUseRgb10) ||
+      (_impl->pixelFormat == NTV2_FBF_8BIT_YCBCR && !canUseYuv8) ||
+      (_impl->pixelFormat != NTV2_FBF_ARGB &&
+       _impl->pixelFormat != NTV2_FBF_10BIT_RGB &&
+       _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR)) {
+    PH_LOG_ERROR("PhantomAJANTV2: '{}' {} does not support capture pixel "
+                 "format '{}'",
+                 _impl->resolvedReference,
+                 phAjaInputSourceToString(_impl->inputSource),
+                 _impl->requestedPixelFormat);
+    close();
+    return false;
+  }
   const NTV2FormatDescriptor descriptor(_impl->videoFormat, _impl->pixelFormat,
                                         NTV2_VANCMODE_OFF);
   if (!descriptor.IsValid()) {
@@ -227,23 +407,39 @@ bool PhAjaCapture::open() {
   _impl->frameRate =
       GetFramesPerSecond(GetNTV2FrameRateFromVideoFormat(_impl->videoFormat));
 
-  _impl->card.DisableChannel(_impl->channel);
-  _impl->card.SetVANCMode(NTV2_VANCMODE_OFF, _impl->channel);
+  _impl->card.EnableChannel(_impl->channel);
   _impl->card.SetVideoFormat(_impl->videoFormat, false, false, _impl->channel);
+  _impl->card.SetVANCMode(NTV2_VANCMODE_OFF, _impl->channel);
+  // Reference controls the device/output clock, not which connector is
+  // captured.  Using the HDMI input as reference produces zero-filled DMA
+  // frames on KONA LHi; AJA's capture sample also uses free-run here.
   _impl->card.SetReference(NTV2_REFERENCE_FREERUN);
   _impl->card.SetFrameBufferFormat(_impl->channel, _impl->pixelFormat);
-  if (_impl->pixelFormat == NTV2_FBF_ARGB) {
-    _impl->card.Connect(GetCSCInputXptFromChannel(_impl->channel),
-                        GetSDIInputOutputXptFromChannel(_impl->channel));
-    _impl->card.Connect(
-        GetFrameStoreInputXptFromChannel(_impl->channel),
-        GetCSCOutputXptFromChannel(_impl->channel, false, true));
+  const bool frameIsRgb = NTV2_IS_FBF_RGB(_impl->pixelFormat);
+  const NTV2OutputXptID sourceOutput =
+      GetInputSourceOutputXpt(_impl->inputSource, false, inputIsRgb);
+  bool routed = false;
+  if (inputIsRgb != frameIsRgb) {
+    routed = _impl->card.Connect(GetCSCInputXptFromChannel(_impl->channel),
+                                 sourceOutput) &&
+             _impl->card.Connect(
+                 GetFrameStoreInputXptFromChannel(_impl->channel),
+                 GetCSCOutputXptFromChannel(_impl->channel, false, frameIsRgb));
   } else {
-    _impl->card.Connect(GetFrameStoreInputXptFromChannel(_impl->channel),
-                        GetSDIInputOutputXptFromChannel(_impl->channel));
+    routed = _impl->card.Connect(
+        GetFrameStoreInputXptFromChannel(_impl->channel), sourceOutput);
   }
-  _impl->card.EnableChannel(_impl->channel);
-  _impl->card.SetSDIInLevelBtoLevelAConversion(_impl->channel, false);
+  if (!routed) {
+    PH_LOG_ERROR("PhantomAJANTV2: could not route {} from {} to {} frame "
+                 "store",
+                 phAjaInputSourceToString(_impl->inputSource),
+                 NTV2OutputCrosspointIDToString(sourceOutput, true),
+                 frameIsRgb ? "RGB" : "YUV");
+    close();
+    return false;
+  }
+  if (NTV2_INPUT_SOURCE_IS_SDI(_impl->inputSource))
+    _impl->card.SetSDIInLevelBtoLevelAConversion(_impl->channel, false);
   _impl->card.EnableInputInterrupt(_impl->channel);
   _impl->card.SubscribeInputVerticalEvent(_impl->channel);
 
@@ -266,8 +462,9 @@ bool PhAjaCapture::open() {
   if (!_impl->card.AutoCirculateInitForInput(_impl->channel, kFrameQueueDepth,
                                              _impl->audioSystem, 0) ||
       !_impl->card.AutoCirculateStart(_impl->channel)) {
-    PH_LOG_ERROR("PhantomAJANTV2: could not start '{}' input {}",
-                 _impl->resolvedReference, _impl->channelIndex + 1);
+    PH_LOG_ERROR("PhantomAJANTV2: could not start '{}' {}",
+                 _impl->resolvedReference,
+                 phAjaInputSourceToString(_impl->inputSource));
     close();
     return false;
   }
@@ -278,9 +475,10 @@ bool PhAjaCapture::open() {
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
       });
-  PH_LOG_INFO("PhantomAJANTV2: capturing '{}' input {} ({}, {})",
-              _impl->resolvedReference, _impl->channelIndex + 1, _impl->signal,
-              _impl->pixelFormat == NTV2_FBF_ARGB ? "BGRA" : "UYVY");
+  PH_LOG_INFO("PhantomAJANTV2: capturing '{}' {} ({}, {})",
+              _impl->resolvedReference,
+              phAjaInputSourceToString(_impl->inputSource), _impl->signal,
+              pixelFormatName(_impl->pixelFormat));
   return true;
 }
 

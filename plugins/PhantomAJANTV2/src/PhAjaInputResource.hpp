@@ -21,6 +21,18 @@ public:
   void setChannel(int channel);
   int getChannel() const;
 
+  void setInputSource(const std::string &source);
+  std::string getInputSource() const;
+  std::string getInputSourceOptions() const;
+
+  void setVideoFormat(const std::string &format);
+  std::string getVideoFormat() const;
+  std::string getVideoFormatOptions() const;
+
+  void setPixelFormat(const std::string &format);
+  std::string getPixelFormat() const;
+  std::string getPixelFormatOptions() const;
+
   bool isCapturing() const;
   std::string getSignal() const;
   uint64_t frameCount() const;

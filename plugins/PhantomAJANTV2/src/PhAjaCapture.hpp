@@ -19,6 +19,9 @@ public:
   const std::string &deviceReference() const;
   void setChannel(int channel);
   int channel() const;
+  void setInputSource(const std::string &source);
+  void setVideoFormat(const std::string &format);
+  void setPixelFormat(const std::string &format);
 
   bool open() override;
   void close() override;

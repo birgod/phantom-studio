@@ -5,6 +5,10 @@
 #include "PhAjaVideoConverter.hpp"
 
 #include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaResource.hpp>
+#include <PhTextureResource.hpp>
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -33,6 +37,16 @@ protected:
 
 bool PhantomAJANTV2Test::_engineReady = false;
 
+struct OpenCaptureResource : PhMediaResource {
+  explicit OpenCaptureResource(std::shared_ptr<PhAjaCapture> value)
+      : capture(std::move(value)) {}
+
+  std::shared_ptr<PhMediaSource> openSource() override { return capture; }
+  bool isPositioned() const override { return false; }
+
+  std::shared_ptr<PhAjaCapture> capture;
+};
+
 } // namespace
 
 TEST_F(PhantomAJANTV2Test, EnumerationSurvivesAMachineWithNoDriver) {
@@ -43,8 +57,7 @@ TEST_F(PhantomAJANTV2Test, EnumerationSurvivesAMachineWithNoDriver) {
 }
 
 TEST_F(PhantomAJANTV2Test, OpeningAnAbsentOutputFails) {
-  PhAjaOutputTarget target("no-such-aja-device", 0, "Auto", "Auto",
-                           "Auto");
+  PhAjaOutputTarget target("no-such-aja-device", 0, "Auto", "Auto", "Auto");
   EXPECT_FALSE(target.open());
 }
 
@@ -74,8 +87,8 @@ TEST(PhantomAJANTV2Formats, ConvertsBlackBgraToPackedYuv10) {
     bgra[alpha] = 255;
 
   PhAjaVideoConverter converter;
-  ASSERT_TRUE(converter.prepare(width, height, stride, stride,
-                                NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(
+      converter.prepare(width, height, stride, stride, NTV2_FBF_10BIT_YCBCR));
   ASSERT_TRUE(converter.convert(bgra.data()));
 
   std::vector<UWord> unpacked(static_cast<size_t>(width) * 2);
@@ -98,13 +111,12 @@ TEST(PhantomAJANTV2Formats, PadsPackedYuv10RowsToCompleteV210Groups) {
     bgra[alpha] = 255;
 
   PhAjaVideoConverter converter;
-  ASSERT_TRUE(converter.prepare(width, 1, stride, stride,
-                                NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(
+      converter.prepare(width, 1, stride, stride, NTV2_FBF_10BIT_YCBCR));
   ASSERT_TRUE(converter.convert(bgra.data()));
 
   std::vector<UWord> unpacked(static_cast<size_t>(paddedWidth) * 2);
-  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(),
-                                paddedWidth);
+  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(), paddedWidth);
   for (int pixel = width; pixel < paddedWidth; pixel += 2) {
     const size_t sample = static_cast<size_t>(pixel) * 2;
     EXPECT_EQ(unpacked[sample], 512);
@@ -128,6 +140,29 @@ TEST(PhantomAJANTV2Formats, OutputDestinationNamesRoundTrip) {
             NTV2_OUTPUTDESTINATION_INVALID);
 }
 
+TEST(PhantomAJANTV2Formats, InputSourceNamesRoundTrip) {
+  for (int value = 0; value < static_cast<int>(NTV2_NUM_INPUTSOURCES);
+       ++value) {
+    const auto source = static_cast<NTV2InputSource>(value);
+    const std::string name = phAjaInputSourceToString(source);
+    if (name.empty())
+      continue;
+    SCOPED_TRACE(name);
+    EXPECT_TRUE(NTV2_INPUT_SOURCE_IS_SDI(source) ||
+                NTV2_INPUT_SOURCE_IS_HDMI(source));
+    EXPECT_EQ(phAjaInputSourceFromString(name), source);
+  }
+  EXPECT_EQ(phAjaInputSourceFromString("Auto"), NTV2_INPUTSOURCE_INVALID);
+  EXPECT_EQ(phAjaInputSourceFromString("Analog1"), NTV2_INPUTSOURCE_INVALID);
+}
+
+TEST(PhantomAJANTV2Formats, MissingInputDeviceOnlyOffersAuto) {
+  EXPECT_EQ(phAjaInputSourceOptions("no-such-aja-device"), "Auto");
+  EXPECT_EQ(phAjaInputVideoFormatOptions("no-such-aja-device"), "Auto");
+  EXPECT_EQ(phAjaInputPixelFormatOptions("no-such-aja-device", "Auto", 0),
+            "Auto");
+}
+
 TEST_F(PhantomAJANTV2Test, DeviceOptionsOnlyExposePlaybackHardware) {
   const auto devices = phAjaOutputDevices();
   const std::string options = phAjaOutputDeviceOptions();
@@ -135,6 +170,20 @@ TEST_F(PhantomAJANTV2Test, DeviceOptionsOnlyExposePlaybackHardware) {
   for (const auto &device : devices) {
     EXPECT_TRUE(device.canPlayback);
     EXPECT_NE(options.find(device.reference), std::string::npos);
+  }
+}
+
+TEST_F(PhantomAJANTV2Test, InputOptionsFollowCaptureHardware) {
+  for (const auto &device : phAjaInputDevices()) {
+    const std::string sources = phAjaInputSourceOptions(device.reference);
+    EXPECT_TRUE(sources.starts_with("Auto"));
+    EXPECT_NE(sources, "Auto");
+    EXPECT_TRUE(
+        phAjaInputVideoFormatOptions(device.reference).starts_with("Auto"));
+    const std::string pixels =
+        phAjaInputPixelFormatOptions(device.reference, "Auto", 0);
+    EXPECT_TRUE(pixels.starts_with("Auto"));
+    EXPECT_EQ(pixels.find("YUV10"), std::string::npos);
   }
 }
 
@@ -194,4 +243,76 @@ TEST_F(PhantomAJANTV2Test, OneInputChannelIsCapturedOnce) {
   first.reset();
   second.reset();
   PhAjaCaptures::collect();
+}
+
+TEST_F(PhantomAJANTV2Test, HdmiInputPublishesOpaqueFrames) {
+  const auto devices = phAjaInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no AJA capture hardware on this machine";
+  if (phAjaInputSourceOptions(devices.front().reference).find("HDMI1") ==
+      std::string::npos)
+    GTEST_SKIP() << "device has no HDMI1 input";
+
+  PhAjaCapture capture;
+  capture.setDeviceReference(devices.front().reference);
+  capture.setInputSource("HDMI1");
+  capture.setVideoFormat("Auto");
+  capture.setPixelFormat("Auto");
+  if (!capture.open())
+    GTEST_SKIP() << "device has no signal on HDMI1";
+
+  PhVideoFrame frame;
+  for (int attempt = 0; attempt < 120 && !frame.isValid(); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    frame = capture.acquireFrame();
+  }
+  ASSERT_TRUE(frame.isValid()) << "no HDMI1 frame arrived";
+  ASSERT_EQ(frame.format, PhPixelFormat::BGRA8);
+  ASSERT_NE(frame.planeData[0], nullptr);
+  for (int y = 0; y < frame.height; ++y) {
+    const uint8_t *row =
+        frame.planeData[0] + static_cast<size_t>(y) * frame.planeStride[0];
+    for (int x = 0; x < frame.width; ++x)
+      ASSERT_EQ(row[static_cast<size_t>(x) * 4 + 3], 255)
+          << "transparent pixel at " << x << "," << y;
+  }
+  capture.close();
+}
+
+TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayer2d) {
+  const auto devices = phAjaInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no AJA capture hardware on this machine";
+  if (phAjaInputSourceOptions(devices.front().reference).find("HDMI1") ==
+      std::string::npos)
+    GTEST_SKIP() << "device has no HDMI1 input";
+
+  auto capture = std::make_shared<PhAjaCapture>();
+  capture->setDeviceReference(devices.front().reference);
+  capture->setInputSource("HDMI1");
+  capture->setVideoFormat("Auto");
+  capture->setPixelFormat("Auto");
+  if (!capture->open())
+    GTEST_SKIP() << "could not open HDMI1";
+
+  auto resource = std::make_shared<OpenCaptureResource>(capture);
+  PhMediaPlayerComponent2d player;
+  player.setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  player.load();
+
+  std::shared_ptr<const PhImage> image;
+  for (int attempt = 0; attempt < 120 && !image; ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    player.onUpdateContent();
+    image = player.texture()->acquireImage();
+  }
+  ASSERT_NE(image, nullptr) << "MediaPlayer2d did not accept the HDMI frame";
+  EXPECT_TRUE(image->isValid());
+  EXPECT_EQ(image->format(), PhPixelFormat::BGRA8);
+  EXPECT_GT(image->width(), 0);
+  EXPECT_GT(image->height(), 0);
+  EXPECT_TRUE(player.texture()->isGpuReady());
+
+  player.unload();
+  capture->close();
 }

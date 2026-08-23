@@ -56,6 +56,18 @@ std::string phAjaVideoFormatOptions(const std::string &deviceReference);
 std::string phAjaVideoFormatToString(NTV2VideoFormat format);
 NTV2VideoFormat phAjaVideoFormatFromString(const std::string &name);
 
+// Physical SDI/HDMI connectors exposed by the selected capture device.
+std::string phAjaInputSourceOptions(const std::string &deviceReference);
+std::string phAjaInputSourceToString(NTV2InputSource source);
+NTV2InputSource phAjaInputSourceFromString(const std::string &name);
+
+// Capture choices are kept separate from the playback helpers because an
+// input-only device must remain usable when "Auto" is selected.
+std::string phAjaInputVideoFormatOptions(const std::string &deviceReference);
+std::string phAjaInputPixelFormatOptions(const std::string &deviceReference,
+                                         const std::string &inputSource,
+                                         int legacyChannel);
+
 // Frame-buffer formats that the compositor can feed. AJA calls BGRA byte data
 // NTV2_FBF_ARGB on little-endian hosts. YUV10 is packed 10-bit YCbCr (v210),
 // though a BGRA8 compositor source still contains at most 8 bits of precision.
@@ -65,7 +77,5 @@ NTV2FrameBufferFormat phAjaOutputFormatFromString(const std::string &name);
 
 // Physical SDI/HDMI connectors exposed by the selected playback device.
 std::string phAjaOutputDestinationOptions(const std::string &deviceReference);
-std::string
-phAjaOutputDestinationToString(NTV2OutputDestination destination);
-NTV2OutputDestination
-phAjaOutputDestinationFromString(const std::string &name);
+std::string phAjaOutputDestinationToString(NTV2OutputDestination destination);
+NTV2OutputDestination phAjaOutputDestinationFromString(const std::string &name);
