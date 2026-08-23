@@ -344,20 +344,31 @@ bool PhAjaCapture::open() {
   }
 
   bool inputIsRgb = false;
+  bool hdmiConvertsToYuv = false;
   NTV2HDMIBitDepth inputBitDepth = NTV2_INVALID_HDMIBitDepth;
   if (NTV2_INPUT_SOURCE_IS_HDMI(_impl->inputSource)) {
+    const ULWord hdmiVersion =
+        NTV2DeviceGetHDMIVersion(_impl->card.GetDeviceID());
     NTV2LHIHDMIColorSpace color = NTV2_LHIHDMIColorSpaceYCbCr;
     const bool colorRead = _impl->card.GetHDMIInputColor(color, _impl->channel);
     inputIsRgb = color == NTV2_LHIHDMIColorSpaceRGB;
     const bool depthRead =
         _impl->card.GetHDMIInBitDepth(inputBitDepth, _impl->channel);
-    PH_LOG_INFO("PhantomAJANTV2: {} HDMI status: color={} (read={}), "
-                "depth={} (read={})",
+    PH_LOG_INFO("PhantomAJANTV2: {} HDMI status: version={}, color={} "
+                "(read={}), depth={} (read={})",
                 phAjaInputSourceToString(_impl->inputSource),
-                inputIsRgb ? "RGB" : "YCbCr", colorRead,
+                hdmiVersion, inputIsRgb ? "RGB" : "YCbCr", colorRead,
                 depthRead ? NTV2HDMIBitDepthToString(inputBitDepth, true)
                           : std::string("unknown"),
                 depthRead);
+    // First-generation HDMI widgets (including KONA LHi) convert RGB input to
+    // YCbCr internally.  Their RGB output crosspoint is black even though the
+    // HDMI status correctly reports an RGB signal.  OBS applies the same
+    // HDMI-v1 exception when detecting its AJA capture pixel format.
+    if (hdmiVersion == 1) {
+      hdmiConvertsToYuv = true;
+      inputIsRgb = false;
+    }
   }
   const bool hasCsc =
       static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
@@ -374,12 +385,24 @@ bool PhAjaCapture::open() {
                                     _impl->requestedPixelFormat == "Auto";
   _impl->pixelFormat =
       automaticPixelFormat
-          ? (inputIsRgb && inputBitDepth == NTV2_HDMI10Bit && canUseRgb10
-                 ? NTV2_FBF_10BIT_RGB
-             : canUseRgb  ? NTV2_FBF_ARGB
-             : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
-                          : NTV2_FBF_INVALID)
+          ? (inputIsRgb
+                 ? (inputBitDepth == NTV2_HDMI10Bit && canUseRgb10
+                        ? NTV2_FBF_10BIT_RGB
+                    : canUseRgb  ? NTV2_FBF_ARGB
+                    : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
+                                 : NTV2_FBF_INVALID)
+                 : (canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
+                    : canUseRgb ? NTV2_FBF_ARGB
+                                : NTV2_FBF_INVALID))
           : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
+  if (hdmiConvertsToYuv &&
+      _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR && canUseYuv8) {
+    PH_LOG_WARN("PhantomAJANTV2: {} uses a first-generation HDMI widget; "
+                "capturing '{}' as YUV8",
+                phAjaInputSourceToString(_impl->inputSource),
+                _impl->requestedPixelFormat);
+    _impl->pixelFormat = NTV2_FBF_8BIT_YCBCR;
+  }
   if (!NTV2_IS_VALID_FRAME_BUFFER_FORMAT(_impl->pixelFormat) ||
       (_impl->pixelFormat == NTV2_FBF_ARGB && !canUseRgb) ||
       (_impl->pixelFormat == NTV2_FBF_10BIT_RGB && !canUseRgb10) ||
