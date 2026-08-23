@@ -47,7 +47,9 @@ if(DECKLINK_FOUND)
         # Windows has no dispatch source: the API is COM, and its header and
         # proxy have to be generated from the IDL by MIDL.
         find_program(MIDL_EXECUTABLE NAMES midl
-            HINTS "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin"
+            HINTS "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}"
+                  "$ENV{ProgramFiles}/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}"
+                  "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin"
                   "$ENV{ProgramFiles}/Windows Kits/10/bin"
             PATH_SUFFIXES x64 x86 arm64
             DOC "Microsoft Interface Definition Language compiler")

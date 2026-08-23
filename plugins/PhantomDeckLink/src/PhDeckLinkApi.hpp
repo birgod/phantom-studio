@@ -7,7 +7,27 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+// DeckLinkAPI.h includes the Windows SDK headers. Keep their min/max macros
+// from breaking calls to the C++ standard library in plugin translation units.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+#endif
+
 #include <DeckLinkAPI.h>
+
+#ifdef _WIN32
+using PhDeckLinkBool = BOOL;
+#else
+using PhDeckLinkBool = bool;
+#endif
 
 // COM's reference counting reaches Linux through the SDK's own emulation, so
 // every interface here is released by hand. This makes that one line.
@@ -22,6 +42,12 @@ template <typename T> void phDeckLinkRelease(T *&object) {
 struct PhDeckLinkDeviceInfo {
   std::string name; // display name, as the driver reports it
 };
+
+// DeckLink strings are BSTR on Windows, CFStringRef on macOS and allocated
+// UTF-8 C strings on Linux. These helpers keep that ABI difference in one
+// translation unit and always return UTF-8.
+std::string phDeckLinkDisplayName(IDeckLink &device);
+std::string phDeckLinkModeName(IDeckLinkDisplayMode &mode);
 
 // Devices carrying the given interface, in driver order. Empty when the Desktop
 // Video driver is not installed or no card is fitted -- both are ordinary

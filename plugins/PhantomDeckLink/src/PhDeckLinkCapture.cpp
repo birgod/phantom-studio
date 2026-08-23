@@ -72,7 +72,7 @@ struct PhDeckLinkCapture::Impl {
     IDeckLinkProfileAttributes *attributes = nullptr;
     if (input->QueryInterface(IID_IDeckLinkProfileAttributes,
                               reinterpret_cast<void **>(&attributes)) == S_OK) {
-      bool supported = false;
+      PhDeckLinkBool supported = false;
       if (attributes->GetFlag(BMDDeckLinkSupportsInputFormatDetection,
                               &supported) == S_OK)
         detectsFormat = supported;
@@ -82,7 +82,7 @@ struct PhDeckLinkCapture::Impl {
     // BGRA costs no conversion anywhere, so it is asked for first; YUV is what
     // most cards actually capture.
     for (BMDPixelFormat candidate : {bmdFormat8BitBGRA, bmdFormat8BitYUV}) {
-      bool supported = false;
+      PhDeckLinkBool supported = false;
       BMDDisplayMode actual = bmdModeUnknown;
       if (input->DoesSupportVideoMode(bmdVideoConnectionUnspecified, probeMode,
                                       candidate, bmdNoVideoInputConversion,
@@ -217,11 +217,7 @@ HRESULT PhDeckLinkCaptureCallback::VideoInputFormatChanged(
   // What arrives is the source's decision, so the card is told to follow it.
   // Without this a capture shows nothing whenever the signal is not what was
   // guessed at open time.
-  const char *name = nullptr;
-  if (newMode->GetName(&name) == S_OK && name) {
-    _owner.signal = name;
-    free(const_cast<char *>(name));
-  }
+  _owner.signal = phDeckLinkModeName(*newMode);
   _owner.startStreams(newMode->GetDisplayMode());
   return S_OK;
 }

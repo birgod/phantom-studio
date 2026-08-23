@@ -55,13 +55,8 @@ BMDDisplayMode chooseMode(IDeckLinkOutput &output, int width, int height,
           *outDuration = duration;
         if (outScale)
           *outScale = scale;
-        if (outName) {
-          const char *name = nullptr;
-          if (mode->GetName(&name) == S_OK && name) {
-            *outName = name;
-            free(const_cast<char *>(name));
-          }
-        }
+        if (outName)
+          *outName = phDeckLinkModeName(*mode);
       }
     }
     phDeckLinkRelease(mode);
