@@ -455,6 +455,23 @@ TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
   EXPECT_TRUE(loaded->flipVertical());
 }
 
+TEST(PhScene2dContentTest, AMediaPlayerReportsLiveBeforeItsFirstFrame) {
+  PhScene2d scene;
+  auto *node = scene.createNode("Media");
+  auto *media = static_cast<PhMediaPlayerComponent2d *>(
+      node->createComponent("MediaPlayerComponent2d"));
+  ASSERT_NE(media, nullptr);
+  EXPECT_FALSE(scene.hasLiveContent());
+
+  auto source = std::make_shared<EmptyMediaResource>();
+  media->setSource(std::static_pointer_cast<PhMediaResource>(source));
+
+  // This must be true before a frame is pushed to the texture. Otherwise a
+  // stopped scene never calls onUpdateContent(), so that first frame can never
+  // make the texture live.
+  EXPECT_TRUE(scene.hasLiveContent());
+}
+
 // ============================================================================
 // Node / component factories and the component-type catalog. These are the
 // reflection surface the editor and the AI tools build "add a node with this

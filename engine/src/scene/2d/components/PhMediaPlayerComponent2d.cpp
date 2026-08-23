@@ -113,6 +113,11 @@ PhTransport *PhMediaPlayerComponent2d::transport() {
 bool PhMediaPlayerComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhMediaPlayerComponent2d::flipVertical() const { return _impl->flipV; }
 
+bool PhMediaPlayerComponent2d::hasLiveContent() const {
+  const PhSharedRef<PhMediaResource> source = _impl->playback.getSource();
+  return source && !source->isPositioned();
+}
+
 void PhMediaPlayerComponent2d::onUpdateContent() {
   // Acquire first, then compare (see PhMediaPlayback::acquire).
   const PhVideoFrame frame = _impl->playback.acquire();

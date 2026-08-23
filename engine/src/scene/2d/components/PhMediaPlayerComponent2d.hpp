@@ -76,6 +76,11 @@ public:
   // it. Null for a live input, which the timeline reads as nothing to conduct.
   PhTransport *transport() override;
 
+  // A live input must keep a stopped scene updating before its first frame has
+  // reached the texture. Waiting for texture()->isLive() creates a deadlock:
+  // the texture only becomes live after onUpdateContent() pushes that frame.
+  bool hasLiveContent() const override;
+
   void onUpdateContent() override;
 
   void onLoad() override;

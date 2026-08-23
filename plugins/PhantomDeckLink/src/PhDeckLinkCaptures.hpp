@@ -16,9 +16,13 @@ class PhDeckLinkCapture;
 // go.
 namespace PhDeckLinkCaptures {
 
-// The capture for `deviceName` (empty = the first card with an input), opened
-// on the first ask. Null when there is no such device.
-std::shared_ptr<PhDeckLinkCapture> acquire(const std::string &deviceName);
+// The capture for one device, opened on the first ask. Media consumers may keep
+// it alive after a resource property changes, so a different format request
+// reconfigures that same object instead of opening the exclusive card twice.
+std::shared_ptr<PhDeckLinkCapture>
+acquire(const std::string &deviceName, const std::string &inputFormat = "Auto",
+        const std::string &pixelFormat = "Auto",
+        const std::string &inputConnection = "Auto");
 
 // Drop captures nobody holds anymore.
 void collect();

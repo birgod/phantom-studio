@@ -54,6 +54,24 @@ struct PhDeckLinkOutputModeInfo {
   bool supportsYuv8 = false;
 };
 
+struct PhDeckLinkInputModeInfo {
+  std::string name;
+  BMDDisplayMode mode = bmdModeUnknown;
+  int width = 0;
+  int height = 0;
+  BMDTimeValue frameDuration = 0;
+  BMDTimeScale timeScale = 0;
+  bool supportsBgra = false;
+  bool supportsYuv8 = false;
+  bool supportsRgb8 = false;
+  bool supportsRgb10 = false;
+};
+
+struct PhDeckLinkInputConnectionInfo {
+  std::string name;
+  BMDVideoConnection connection = bmdVideoConnectionUnspecified;
+};
+
 // DeckLink strings are BSTR on Windows, CFStringRef on macOS and allocated
 // UTF-8 C strings on Linux. These helpers keep that ABI difference in one
 // translation unit and always return UTF-8.
@@ -61,8 +79,7 @@ std::string phDeckLinkDisplayName(IDeckLink &device);
 std::string phDeckLinkModeName(IDeckLinkDisplayMode &mode);
 
 // Property-editor options and their SDK values. Auto is represented by
-// bmdFormatUnspecified and chooses the direct BGRA path when the mode supports
-// it, then the bandwidth-efficient 8-bit YUV path.
+// bmdFormatUnspecified and chooses a format the selected mode supports.
 std::string phDeckLinkOutputDeviceOptions();
 std::string phDeckLinkOutputFormatOptions(const std::string &deviceName,
                                           const std::string &pixelFormat);
@@ -92,6 +109,36 @@ bool phDeckLinkResolveOutputMode(const std::string &deviceName,
                                  PhDeckLinkOutputModeInfo &resolvedMode,
                                  BMDPixelFormat &resolvedPixelFormat);
 
+// Input-side property options. Auto format enables signal-format detection on
+// cards that support it; an explicit format fixes the capture raster and rate.
+std::string phDeckLinkInputDeviceOptions();
+std::string phDeckLinkInputConnectionOptions(const std::string &deviceName);
+std::string
+phDeckLinkInputFormatOptions(const std::string &deviceName,
+                             const std::string &pixelFormat,
+                             const std::string &inputConnection = "Auto");
+std::string
+phDeckLinkInputPixelFormatOptions(const std::string &deviceName,
+                                  const std::string &inputFormat,
+                                  const std::string &inputConnection = "Auto");
+std::vector<PhDeckLinkInputConnectionInfo>
+phDeckLinkInputConnections(const std::string &deviceName);
+BMDVideoConnection phDeckLinkInputConnectionFromString(const std::string &name);
+std::string phDeckLinkInputConnectionToString(BMDVideoConnection connection);
+std::vector<PhDeckLinkInputModeInfo> phDeckLinkInputModes(
+    IDeckLinkInput &input,
+    BMDVideoConnection connection = bmdVideoConnectionUnspecified);
+std::vector<PhDeckLinkInputModeInfo>
+phDeckLinkInputModes(const std::string &deviceName,
+                     const std::string &inputConnection = "Auto");
+bool phDeckLinkResolveInputMode(IDeckLinkInput &input,
+                                BMDVideoConnection inputConnection,
+                                const std::string &inputFormat,
+                                const std::string &pixelFormat,
+                                BMDDisplayMode preferredMode,
+                                PhDeckLinkInputModeInfo &resolvedMode,
+                                BMDPixelFormat &resolvedPixelFormat);
+
 // Devices carrying the given interface, in driver order. Empty when the Desktop
 // Video driver is not installed or no card is fitted -- both are ordinary
 // answers, not errors: the SDK's dispatch dlopens the driver at runtime, so
@@ -108,6 +155,10 @@ inline std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices() {
 
 // Open one interface of the named device (empty = the first that has it). Null
 // when there is none. The caller releases it.
+IDeckLink *phDeckLinkOpenDevice(REFIID interfaceId,
+                                const std::string &deviceName,
+                                std::string *outResolvedName = nullptr);
+
 void *phDeckLinkOpen(REFIID interfaceId, const std::string &deviceName,
                      std::string *outResolvedName = nullptr);
 

@@ -5,11 +5,33 @@
 #include <PhReflection.hpp>
 #include <chrono>
 
+namespace {
+
+bool optionListContains(const std::string &options, const std::string &value) {
+  if (value.empty())
+    return false;
+  size_t begin = 0;
+  while (begin <= options.size()) {
+    const size_t end = options.find('\n', begin);
+    if (options.substr(begin, end - begin) == value)
+      return true;
+    if (end == std::string::npos)
+      break;
+    begin = end + 1;
+  }
+  return false;
+}
+
+} // namespace
+
 struct PhDeckLinkInputResource::Impl {
   // The setting lives here rather than in the capture: the capture is shared
   // and only exists while this resource is enabled, but a card can be chosen
   // (and saved) long before anything opens it.
-  std::string deviceName;
+  std::string deviceName = "Auto";
+  std::string inputConnection = "Auto";
+  std::string inputFormat = "Auto";
+  std::string pixelFormat = "Auto";
   std::shared_ptr<PhDeckLinkCapture> capture;
   // A card that was busy or absent may be free later, so opening is retried --
   // but not on every frame.
@@ -20,7 +42,8 @@ struct PhDeckLinkInputResource::Impl {
     if (now < nextAttempt)
       return;
     nextAttempt = now + std::chrono::milliseconds(500);
-    capture = PhDeckLinkCaptures::acquire(deviceName);
+    capture = PhDeckLinkCaptures::acquire(deviceName, inputFormat, pixelFormat,
+                                          inputConnection);
   }
 
   void disconnect() {
@@ -36,16 +59,23 @@ PhDeckLinkInputResource::PhDeckLinkInputResource()
 PhDeckLinkInputResource::~PhDeckLinkInputResource() = default;
 
 void PhDeckLinkInputResource::setDeviceName(const std::string &name) {
-  if (_impl->deviceName == name)
+  const std::string value = name.empty() ? "Auto" : name;
+  if (_impl->deviceName == value)
     return;
-  _impl->deviceName = name;
+  _impl->deviceName = value;
+  if (!optionListContains(getInputConnectionOptions(), _impl->inputConnection))
+    _impl->inputConnection = "Auto";
+  if (!optionListContains(getInputFormatOptions(), _impl->inputFormat))
+    _impl->inputFormat = "Auto";
+  if (!optionListContains(getPixelFormatOptions(), _impl->pixelFormat))
+    _impl->pixelFormat = "Auto";
   // Let the old card go before asking for the new one: a capture device is
   // exclusive, so holding both would fail on a machine with one card.
   if (_impl->capture) {
     _impl->disconnect();
     _impl->connect();
   }
-  notifyPropertyChanged("deviceName");
+  notifyPropertyChanged();
 }
 
 std::string PhDeckLinkInputResource::getDeviceName() const {
@@ -53,14 +83,82 @@ std::string PhDeckLinkInputResource::getDeviceName() const {
 }
 
 std::string PhDeckLinkInputResource::getDeviceListStr() const {
-  // Newline separated: that is what the property panel splits on.
-  std::string list;
-  for (const auto &device : phDeckLinkInputDevices()) {
-    if (!list.empty())
-      list += "\n";
-    list += device.name;
+  return getDeviceOptions();
+}
+
+std::string PhDeckLinkInputResource::getDeviceOptions() const {
+  return phDeckLinkInputDeviceOptions();
+}
+
+void PhDeckLinkInputResource::setInputConnection(
+    const std::string &connection) {
+  const std::string value = connection.empty() ? "Auto" : connection;
+  if (_impl->inputConnection == value)
+    return;
+  _impl->inputConnection = value;
+  if (!optionListContains(getInputFormatOptions(), _impl->inputFormat))
+    _impl->inputFormat = "Auto";
+  if (!optionListContains(getPixelFormatOptions(), _impl->pixelFormat))
+    _impl->pixelFormat = "Auto";
+  if (_impl->capture) {
+    _impl->disconnect();
+    _impl->connect();
   }
-  return list;
+  notifyPropertyChanged();
+}
+
+std::string PhDeckLinkInputResource::getInputConnection() const {
+  return _impl->inputConnection;
+}
+
+std::string PhDeckLinkInputResource::getInputConnectionOptions() const {
+  return phDeckLinkInputConnectionOptions(_impl->deviceName);
+}
+
+void PhDeckLinkInputResource::setInputFormat(const std::string &format) {
+  const std::string value = format.empty() ? "Auto" : format;
+  if (_impl->inputFormat == value)
+    return;
+  _impl->inputFormat = value;
+  if (!optionListContains(getPixelFormatOptions(), _impl->pixelFormat))
+    _impl->pixelFormat = "Auto";
+  if (_impl->capture) {
+    _impl->disconnect();
+    _impl->connect();
+  }
+  notifyPropertyChanged();
+}
+
+std::string PhDeckLinkInputResource::getInputFormat() const {
+  return _impl->inputFormat;
+}
+
+std::string PhDeckLinkInputResource::getInputFormatOptions() const {
+  return phDeckLinkInputFormatOptions(_impl->deviceName, _impl->pixelFormat,
+                                      _impl->inputConnection);
+}
+
+void PhDeckLinkInputResource::setPixelFormat(const std::string &format) {
+  const std::string value = format.empty() ? "Auto" : format;
+  if (_impl->pixelFormat == value)
+    return;
+  _impl->pixelFormat = value;
+  if (!optionListContains(getInputFormatOptions(), _impl->inputFormat))
+    _impl->inputFormat = "Auto";
+  if (_impl->capture) {
+    _impl->disconnect();
+    _impl->connect();
+  }
+  notifyPropertyChanged();
+}
+
+std::string PhDeckLinkInputResource::getPixelFormat() const {
+  return _impl->pixelFormat;
+}
+
+std::string PhDeckLinkInputResource::getPixelFormatOptions() const {
+  return phDeckLinkInputPixelFormatOptions(
+      _impl->deviceName, _impl->inputFormat, _impl->inputConnection);
 }
 
 bool PhDeckLinkInputResource::isCapturing() const {
@@ -82,6 +180,11 @@ PhVideoFrame PhDeckLinkInputResource::acquireFrame() const {
 }
 
 std::shared_ptr<PhMediaSource> PhDeckLinkInputResource::openSource() {
+  // A failed reconnect leaves the resource without a capture. MediaPlayer asks
+  // live resources for their source every update, so retry here just like NDI
+  // and AJA do instead of leaving its texture permanently empty.
+  if (!_impl->capture)
+    _impl->connect();
   return _impl->capture;
 }
 
@@ -106,8 +209,35 @@ PH_REGISTRATION {
       .base_class<PhMediaResource>()
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#ff9d5c")
+      .method("getDeviceOptions", &PhDeckLinkInputResource::getDeviceOptions)
       .method("getDeviceListStr", &PhDeckLinkInputResource::getDeviceListStr)
+      .method("getInputConnectionOptions",
+              &PhDeckLinkInputResource::getInputConnectionOptions)
+      .method("getInputFormatOptions",
+              &PhDeckLinkInputResource::getInputFormatOptions)
+      .method("getPixelFormatOptions",
+              &PhDeckLinkInputResource::getPixelFormatOptions)
       .property("deviceName", &PhDeckLinkInputResource::getDeviceName,
                 &PhDeckLinkInputResource::setDeviceName)
-      .meta("options_method", "getDeviceListStr");
+      .meta("options_method", "getDeviceOptions")
+      .meta(PhMeta::Description,
+            "DeckLink capture device. Auto uses the first available input.")
+      .property("inputConnection", &PhDeckLinkInputResource::getInputConnection,
+                &PhDeckLinkInputResource::setInputConnection)
+      .meta("options_method", "getInputConnectionOptions")
+      .meta(PhMeta::Description,
+            "Physical video input connector. Select HDMI, SDI, or the actual "
+            "connector carrying the signal.")
+      .property("inputFormat", &PhDeckLinkInputResource::getInputFormat,
+                &PhDeckLinkInputResource::setInputFormat)
+      .meta("options_method", "getInputFormatOptions")
+      .meta(PhMeta::Description,
+            "Input signal mode. Auto follows format changes when supported by "
+            "the selected DeckLink device.")
+      .property("pixelFormat", &PhDeckLinkInputResource::getPixelFormat,
+                &PhDeckLinkInputResource::setPixelFormat)
+      .meta("options_method", "getPixelFormatOptions")
+      .meta(PhMeta::Description,
+            "Capture pixel layout supported by the selected input mode. YUV "
+            "is converted to the engine's BGRA format using SIMD.");
 }

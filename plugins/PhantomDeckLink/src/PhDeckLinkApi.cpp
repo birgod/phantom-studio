@@ -100,15 +100,36 @@ bool supportsPixelFormat(IDeckLinkOutput &output, BMDDisplayMode mode,
                          BMDPixelFormat format) {
   BMDDisplayMode actual = bmdModeUnknown;
   PhDeckLinkBool supported = false;
-  return output.DoesSupportVideoMode(
-             bmdVideoConnectionUnspecified, mode, format,
-             bmdNoVideoOutputConversion, bmdSupportedVideoModeDefault, &actual,
-             &supported) == S_OK &&
+  return output.DoesSupportVideoMode(bmdVideoConnectionUnspecified, mode,
+                                     format, bmdNoVideoOutputConversion,
+                                     bmdSupportedVideoModeDefault, &actual,
+                                     &supported) == S_OK &&
          supported;
 }
 
-bool modeSupports(const PhDeckLinkOutputModeInfo &mode,
-                  BMDPixelFormat format) {
+bool supportsPixelFormat(IDeckLinkInput &input, BMDVideoConnection connection,
+                         BMDDisplayMode mode, BMDPixelFormat format) {
+  BMDDisplayMode actual = bmdModeUnknown;
+  PhDeckLinkBool supported = false;
+  return input.DoesSupportVideoMode(
+             connection, mode, format, bmdNoVideoInputConversion,
+             bmdSupportedVideoModeDefault, &actual, &supported) == S_OK &&
+         supported;
+}
+
+const PhDeckLinkInputConnectionInfo kInputConnections[] = {
+    {"SDI", bmdVideoConnectionSDI},
+    {"HDMI", bmdVideoConnectionHDMI},
+    {"Optical SDI", bmdVideoConnectionOpticalSDI},
+    {"Component", bmdVideoConnectionComponent},
+    {"Composite", bmdVideoConnectionComposite},
+    {"S-Video", bmdVideoConnectionSVideo},
+    {"Ethernet", bmdVideoConnectionEthernet},
+    {"Optical Ethernet", bmdVideoConnectionOpticalEthernet},
+    {"Internal", bmdVideoConnectionInternal},
+};
+
+bool modeSupports(const PhDeckLinkOutputModeInfo &mode, BMDPixelFormat format) {
   switch (format) {
   case bmdFormat8BitBGRA:
     return mode.supportsBgra;
@@ -121,20 +142,40 @@ bool modeSupports(const PhDeckLinkOutputModeInfo &mode,
   }
 }
 
+bool modeSupports(const PhDeckLinkInputModeInfo &mode, BMDPixelFormat format) {
+  switch (format) {
+  case bmdFormat8BitBGRA:
+    return mode.supportsBgra;
+  case bmdFormat8BitYUV:
+    return mode.supportsYuv8;
+  case bmdFormat8BitARGB:
+    return mode.supportsRgb8;
+  case bmdFormat10BitRGB:
+    return mode.supportsRgb10;
+  case bmdFormatUnspecified:
+    return mode.supportsBgra || mode.supportsYuv8 || mode.supportsRgb8 ||
+           mode.supportsRgb10;
+  default:
+    return false;
+  }
+}
+
 std::string normalizedDeviceName(const std::string &name) {
   return name == "Auto" ? std::string() : name;
 }
 
-const PhDeckLinkOutputModeInfo *chooseAutomaticMode(
-    const std::vector<PhDeckLinkOutputModeInfo> &modes,
-    BMDPixelFormat pixelFormat, int preferredWidth, int preferredHeight) {
+const PhDeckLinkOutputModeInfo *
+chooseAutomaticMode(const std::vector<PhDeckLinkOutputModeInfo> &modes,
+                    BMDPixelFormat pixelFormat, int preferredWidth,
+                    int preferredHeight) {
   const auto distanceFromPreferred = [&](const auto &mode) {
     const int64_t dx = mode.width >= preferredWidth
                            ? static_cast<int64_t>(mode.width) - preferredWidth
                            : static_cast<int64_t>(preferredWidth) - mode.width;
-    const int64_t dy = mode.height >= preferredHeight
-                           ? static_cast<int64_t>(mode.height) - preferredHeight
-                           : static_cast<int64_t>(preferredHeight) - mode.height;
+    const int64_t dy =
+        mode.height >= preferredHeight
+            ? static_cast<int64_t>(mode.height) - preferredHeight
+            : static_cast<int64_t>(preferredHeight) - mode.height;
     return dx + dy;
   };
   const auto isFaster = [](const auto &left, const auto &right) {
@@ -187,6 +228,11 @@ BMDPixelFormat phDeckLinkPixelFormatFromString(const std::string &name) {
     return bmdFormat8BitBGRA;
   if (name == "8-bit YUV 4:2:2" || name == "8-bit YUV")
     return bmdFormat8BitYUV;
+  if (name == "8-bit RGB 4:4:4" || name == "8-bit RGB" || name == "8-bit ARGB")
+    return bmdFormat8BitARGB;
+  if (name == "10-bit RGB 4:4:4" || name == "10-bit RGB" ||
+      name == "10-bit RGB (r210)")
+    return bmdFormat10BitRGB;
   return bmdFormatUnspecified;
 }
 
@@ -196,6 +242,10 @@ std::string phDeckLinkPixelFormatToString(BMDPixelFormat format) {
     return "8-bit BGRA";
   case bmdFormat8BitYUV:
     return "8-bit YUV 4:2:2";
+  case bmdFormat8BitARGB:
+    return "8-bit RGB 4:4:4";
+  case bmdFormat10BitRGB:
+    return "10-bit RGB 4:4:4";
   default:
     return "Auto";
   }
@@ -253,8 +303,7 @@ phDeckLinkOutputModes(const std::string &deviceName) {
 
 std::string phDeckLinkOutputFormatOptions(const std::string &deviceName,
                                           const std::string &pixelFormat) {
-  const BMDPixelFormat requested =
-      phDeckLinkPixelFormatFromString(pixelFormat);
+  const BMDPixelFormat requested = phDeckLinkPixelFormatFromString(pixelFormat);
   std::string options = "Auto";
   for (const auto &mode : phDeckLinkOutputModes(deviceName))
     if (modeSupports(mode, requested))
@@ -292,9 +341,10 @@ bool phDeckLinkResolveOutputMode(IDeckLinkOutput &output,
       phDeckLinkPixelFormatFromString(pixelFormat);
   const PhDeckLinkOutputModeInfo *mode = nullptr;
   if (!outputFormat.empty() && outputFormat != "Auto") {
-    const auto found = std::find_if(modes.begin(), modes.end(), [&](const auto &m) {
-      return m.name == outputFormat && modeSupports(m, requestedPixel);
-    });
+    const auto found =
+        std::find_if(modes.begin(), modes.end(), [&](const auto &m) {
+          return m.name == outputFormat && modeSupports(m, requestedPixel);
+        });
     if (found != modes.end())
       mode = &*found;
   } else {
@@ -306,8 +356,8 @@ bool phDeckLinkResolveOutputMode(IDeckLinkOutput &output,
 
   resolvedPixelFormat = requestedPixel;
   if (resolvedPixelFormat == bmdFormatUnspecified)
-    resolvedPixelFormat = mode->supportsBgra ? bmdFormat8BitBGRA
-                                             : bmdFormat8BitYUV;
+    resolvedPixelFormat =
+        mode->supportsBgra ? bmdFormat8BitBGRA : bmdFormat8BitYUV;
   if (!modeSupports(*mode, resolvedPixelFormat))
     return false;
   resolvedMode = *mode;
@@ -331,6 +381,211 @@ bool phDeckLinkResolveOutputMode(const std::string &deviceName,
   return resolved;
 }
 
+std::string phDeckLinkInputDeviceOptions() {
+  std::string options = "Auto";
+  for (const auto &device : phDeckLinkDevices(IID_IDeckLinkInput))
+    options = appendOption(std::move(options), device.name);
+  return options;
+}
+
+BMDVideoConnection
+phDeckLinkInputConnectionFromString(const std::string &name) {
+  const auto found =
+      std::find_if(std::begin(kInputConnections), std::end(kInputConnections),
+                   [&](const auto &entry) { return entry.name == name; });
+  return found == std::end(kInputConnections) ? bmdVideoConnectionUnspecified
+                                              : found->connection;
+}
+
+std::string phDeckLinkInputConnectionToString(BMDVideoConnection connection) {
+  const auto found = std::find_if(
+      std::begin(kInputConnections), std::end(kInputConnections),
+      [&](const auto &entry) { return entry.connection == connection; });
+  return found == std::end(kInputConnections) ? "Auto" : found->name;
+}
+
+std::vector<PhDeckLinkInputConnectionInfo>
+phDeckLinkInputConnections(const std::string &deviceName) {
+  auto *input = static_cast<IDeckLinkInput *>(
+      phDeckLinkOpen(IID_IDeckLinkInput, normalizedDeviceName(deviceName)));
+  if (!input)
+    return {};
+
+  int64_t available = 0;
+  IDeckLinkProfileAttributes *attributes = nullptr;
+  if (input->QueryInterface(IID_IDeckLinkProfileAttributes,
+                            reinterpret_cast<void **>(&attributes)) == S_OK &&
+      attributes) {
+    attributes->GetInt(BMDDeckLinkVideoInputConnections, &available);
+    phDeckLinkRelease(attributes);
+  }
+  phDeckLinkRelease(input);
+
+  std::vector<PhDeckLinkInputConnectionInfo> connections;
+  for (const auto &entry : kInputConnections)
+    if ((static_cast<BMDVideoConnection>(available) & entry.connection) != 0)
+      connections.push_back(entry);
+  return connections;
+}
+
+std::string phDeckLinkInputConnectionOptions(const std::string &deviceName) {
+  std::string options = "Auto";
+  for (const auto &connection : phDeckLinkInputConnections(deviceName))
+    options = appendOption(std::move(options), connection.name);
+  return options;
+}
+
+std::vector<PhDeckLinkInputModeInfo>
+phDeckLinkInputModes(IDeckLinkInput &input, BMDVideoConnection connection) {
+  std::vector<PhDeckLinkInputModeInfo> modes;
+  IDeckLinkDisplayModeIterator *iterator = nullptr;
+  if (input.GetDisplayModeIterator(&iterator) != S_OK || !iterator)
+    return modes;
+
+  IDeckLinkDisplayMode *displayMode = nullptr;
+  while (iterator->Next(&displayMode) == S_OK) {
+    PhDeckLinkInputModeInfo info;
+    info.name = phDeckLinkModeName(*displayMode);
+    info.mode = displayMode->GetDisplayMode();
+    info.width = static_cast<int>(displayMode->GetWidth());
+    info.height = static_cast<int>(displayMode->GetHeight());
+    displayMode->GetFrameRate(&info.frameDuration, &info.timeScale);
+    info.supportsBgra =
+        supportsPixelFormat(input, connection, info.mode, bmdFormat8BitBGRA);
+    info.supportsYuv8 =
+        supportsPixelFormat(input, connection, info.mode, bmdFormat8BitYUV);
+    info.supportsRgb8 =
+        supportsPixelFormat(input, connection, info.mode, bmdFormat8BitARGB);
+    info.supportsRgb10 =
+        supportsPixelFormat(input, connection, info.mode, bmdFormat10BitRGB);
+    if (info.name.empty()) {
+      std::ostringstream generated;
+      generated << info.width << 'x' << info.height;
+      if (info.frameDuration > 0)
+        generated << " @ "
+                  << static_cast<double>(info.timeScale) /
+                         static_cast<double>(info.frameDuration)
+                  << " fps";
+      info.name = generated.str();
+    }
+    if (info.mode != bmdModeUnknown && info.width > 0 && info.height > 0 &&
+        info.frameDuration > 0 && info.timeScale > 0 &&
+        (info.supportsBgra || info.supportsYuv8 || info.supportsRgb8 ||
+         info.supportsRgb10))
+      modes.push_back(std::move(info));
+    phDeckLinkRelease(displayMode);
+  }
+  phDeckLinkRelease(iterator);
+  return modes;
+}
+
+std::vector<PhDeckLinkInputModeInfo>
+phDeckLinkInputModes(const std::string &deviceName,
+                     const std::string &inputConnection) {
+  auto *input = static_cast<IDeckLinkInput *>(
+      phDeckLinkOpen(IID_IDeckLinkInput, normalizedDeviceName(deviceName)));
+  if (!input)
+    return {};
+  auto modes = phDeckLinkInputModes(
+      *input, phDeckLinkInputConnectionFromString(inputConnection));
+  phDeckLinkRelease(input);
+  return modes;
+}
+
+std::string phDeckLinkInputFormatOptions(const std::string &deviceName,
+                                         const std::string &pixelFormat,
+                                         const std::string &inputConnection) {
+  const BMDPixelFormat requested = phDeckLinkPixelFormatFromString(pixelFormat);
+  std::string options = "Auto";
+  for (const auto &mode : phDeckLinkInputModes(deviceName, inputConnection))
+    if (modeSupports(mode, requested))
+      options = appendOption(std::move(options), mode.name);
+  return options;
+}
+
+std::string
+phDeckLinkInputPixelFormatOptions(const std::string &deviceName,
+                                  const std::string &inputFormat,
+                                  const std::string &inputConnection) {
+  bool bgra = false;
+  bool yuv8 = false;
+  bool rgb8 = false;
+  bool rgb10 = false;
+  for (const auto &mode : phDeckLinkInputModes(deviceName, inputConnection)) {
+    if (!inputFormat.empty() && inputFormat != "Auto" &&
+        mode.name != inputFormat)
+      continue;
+    bgra = bgra || mode.supportsBgra;
+    yuv8 = yuv8 || mode.supportsYuv8;
+    rgb8 = rgb8 || mode.supportsRgb8;
+    rgb10 = rgb10 || mode.supportsRgb10;
+  }
+  std::string options = "Auto";
+  if (bgra)
+    options = appendOption(std::move(options), "8-bit BGRA");
+  if (yuv8)
+    options = appendOption(std::move(options), "8-bit YUV 4:2:2");
+  if (rgb8)
+    options = appendOption(std::move(options), "8-bit RGB 4:4:4");
+  if (rgb10)
+    options = appendOption(std::move(options), "10-bit RGB 4:4:4");
+  return options;
+}
+
+bool phDeckLinkResolveInputMode(IDeckLinkInput &input,
+                                BMDVideoConnection inputConnection,
+                                const std::string &inputFormat,
+                                const std::string &pixelFormat,
+                                BMDDisplayMode preferredMode,
+                                PhDeckLinkInputModeInfo &resolvedMode,
+                                BMDPixelFormat &resolvedPixelFormat) {
+  const auto modes = phDeckLinkInputModes(input, inputConnection);
+  const BMDPixelFormat requestedPixel =
+      phDeckLinkPixelFormatFromString(pixelFormat);
+  const PhDeckLinkInputModeInfo *mode = nullptr;
+  if (!inputFormat.empty() && inputFormat != "Auto") {
+    const auto found =
+        std::find_if(modes.begin(), modes.end(), [&](const auto &m) {
+          return m.name == inputFormat && modeSupports(m, requestedPixel);
+        });
+    if (found != modes.end())
+      mode = &*found;
+  } else {
+    const auto preferred =
+        std::find_if(modes.begin(), modes.end(), [&](const auto &m) {
+          return m.mode == preferredMode && modeSupports(m, requestedPixel);
+        });
+    if (preferred != modes.end())
+      mode = &*preferred;
+    if (!mode) {
+      const auto first =
+          std::find_if(modes.begin(), modes.end(), [&](const auto &m) {
+            return modeSupports(m, requestedPixel);
+          });
+      if (first != modes.end())
+        mode = &*first;
+    }
+  }
+  if (!mode)
+    return false;
+
+  resolvedPixelFormat = requestedPixel;
+  if (resolvedPixelFormat == bmdFormatUnspecified) {
+    if (mode->supportsBgra)
+      resolvedPixelFormat = bmdFormat8BitBGRA;
+    else if (mode->supportsYuv8)
+      resolvedPixelFormat = bmdFormat8BitYUV;
+    else if (mode->supportsRgb8)
+      resolvedPixelFormat = bmdFormat8BitARGB;
+    else
+      resolvedPixelFormat = bmdFormat10BitRGB;
+  }
+  if (!modeSupports(*mode, resolvedPixelFormat))
+    return false;
+  resolvedMode = *mode;
+  return true;
+}
+
 std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices(REFIID interfaceId) {
   std::vector<PhDeckLinkDeviceInfo> devices;
   IDeckLinkIterator *iterator = makeIterator();
@@ -351,20 +606,23 @@ std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices(REFIID interfaceId) {
   return devices;
 }
 
-void *phDeckLinkOpen(REFIID interfaceId, const std::string &deviceName,
-                     std::string *outResolvedName) {
+IDeckLink *phDeckLinkOpenDevice(REFIID interfaceId,
+                                const std::string &deviceName,
+                                std::string *outResolvedName) {
   IDeckLinkIterator *iterator = makeIterator();
   if (!iterator)
     return nullptr;
 
-  void *found = nullptr;
+  IDeckLink *found = nullptr;
   IDeckLink *device = nullptr;
   while (!found && iterator->Next(&device) == S_OK) {
     const std::string name = phDeckLinkDisplayName(*device);
     if (deviceName.empty() || name == deviceName) {
       void *iface = nullptr;
-      if (device->QueryInterface(interfaceId, &iface) == S_OK) {
-        found = iface;
+      if (device->QueryInterface(interfaceId, &iface) == S_OK && iface) {
+        reinterpret_cast<IUnknown *>(iface)->Release();
+        found = device;
+        device = nullptr;
         if (outResolvedName)
           *outResolvedName = name;
       }
@@ -373,4 +631,16 @@ void *phDeckLinkOpen(REFIID interfaceId, const std::string &deviceName,
   }
   phDeckLinkRelease(iterator);
   return found;
+}
+
+void *phDeckLinkOpen(REFIID interfaceId, const std::string &deviceName,
+                     std::string *outResolvedName) {
+  IDeckLink *device =
+      phDeckLinkOpenDevice(interfaceId, deviceName, outResolvedName);
+  if (!device)
+    return nullptr;
+  void *iface = nullptr;
+  device->QueryInterface(interfaceId, &iface);
+  phDeckLinkRelease(device);
+  return iface;
 }

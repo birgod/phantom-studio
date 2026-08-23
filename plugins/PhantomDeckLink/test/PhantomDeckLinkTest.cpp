@@ -1,6 +1,7 @@
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
+#include "PhDeckLinkInputResource.hpp"
 #include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
 #include <PhEngine.hpp>
@@ -9,8 +10,10 @@
 #include <PhGpuTexture.hpp>
 #include <PhLayerCompositor.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <thread>
 
 // Without a card in the machine there is no picture to check, so what these
@@ -80,13 +83,37 @@ TEST_F(PhantomDeckLinkTest, PropertyChoicesAlwaysHaveSafeAutomaticDefaults) {
 
 TEST_F(PhantomDeckLinkTest, PixelFormatNamesRoundTripToTheSdk) {
   EXPECT_EQ(phDeckLinkPixelFormatFromString("Auto"), bmdFormatUnspecified);
-  EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit BGRA"),
-            bmdFormat8BitBGRA);
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit BGRA"), bmdFormat8BitBGRA);
   EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit YUV 4:2:2"),
             bmdFormat8BitYUV);
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("8-bit RGB 4:4:4"),
+            bmdFormat8BitARGB);
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("10-bit RGB 4:4:4"),
+            bmdFormat10BitRGB);
   EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitBGRA), "8-bit BGRA");
-  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitYUV),
-            "8-bit YUV 4:2:2");
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitYUV), "8-bit YUV 4:2:2");
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat8BitARGB),
+            "8-bit RGB 4:4:4");
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat10BitRGB),
+            "10-bit RGB 4:4:4");
+}
+
+TEST_F(PhantomDeckLinkTest, R210VideoRangeConvertsToBgra) {
+  const auto appendR210 = [](std::array<uint8_t, 8> &bytes, size_t offset,
+                             uint32_t red, uint32_t green, uint32_t blue) {
+    const uint32_t packed = (red << 20) | (green << 10) | blue;
+    bytes[offset] = static_cast<uint8_t>(packed >> 24);
+    bytes[offset + 1] = static_cast<uint8_t>(packed >> 16);
+    bytes[offset + 2] = static_cast<uint8_t>(packed >> 8);
+    bytes[offset + 3] = static_cast<uint8_t>(packed);
+  };
+  std::array<uint8_t, 8> r210{};
+  appendR210(r210, 0, 940, 64, 64);
+  appendR210(r210, 4, 64, 940, 940);
+  std::array<uint8_t, 8> bgra{};
+
+  ASSERT_TRUE(phDeckLinkConvertR210ToBgra(r210.data(), 8, 2, 1, bgra.data()));
+  EXPECT_EQ(bgra, (std::array<uint8_t, 8>{0, 0, 255, 255, 255, 255, 0, 255}));
 }
 
 // The output format is now authoritative: its SDK mode supplies both the
@@ -126,6 +153,284 @@ TEST_F(PhantomDeckLinkTest, InputEnumerationSurvivesAMachineWithNoDriver) {
   for (const auto &device : devices)
     EXPECT_FALSE(device.name.empty()) << "a listed device has to be nameable";
   SUCCEED() << devices.size() << " DeckLink input device(s)";
+}
+
+TEST_F(PhantomDeckLinkTest, InputPropertiesHaveSafeAutomaticDefaults) {
+  PhDeckLinkInputResource resource;
+  EXPECT_EQ(resource.getDeviceName(), "Auto");
+  EXPECT_EQ(resource.getInputConnection(), "Auto");
+  EXPECT_EQ(resource.getInputFormat(), "Auto");
+  EXPECT_EQ(resource.getPixelFormat(), "Auto");
+  EXPECT_EQ(resource.getDeviceOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.getInputConnectionOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.getInputFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.getPixelFormatOptions().substr(0, 4), "Auto");
+}
+
+TEST_F(PhantomDeckLinkTest, InputConnectionNamesRoundTripToTheSdk) {
+  EXPECT_EQ(phDeckLinkInputConnectionFromString("Auto"),
+            bmdVideoConnectionUnspecified);
+  EXPECT_EQ(phDeckLinkInputConnectionFromString("HDMI"),
+            bmdVideoConnectionHDMI);
+  EXPECT_EQ(phDeckLinkInputConnectionFromString("SDI"), bmdVideoConnectionSDI);
+  EXPECT_EQ(phDeckLinkInputConnectionToString(bmdVideoConnectionHDMI), "HDMI");
+}
+
+TEST_F(PhantomDeckLinkTest, InputConnectionChoicesComeFromTheSelectedCard) {
+  const auto devices = phDeckLinkInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink capture hardware on this machine";
+  const auto connections = phDeckLinkInputConnections(devices.front().name);
+  ASSERT_FALSE(connections.empty());
+  if (devices.front().name == "DeckLink HD Extreme 3D+")
+    EXPECT_NE(std::find_if(connections.begin(), connections.end(),
+                           [](const auto &connection) {
+                             return connection.connection ==
+                                    bmdVideoConnectionHDMI;
+                           }),
+              connections.end());
+
+  PhDeckLinkInputResource resource;
+  resource.setDeviceName(devices.front().name);
+  EXPECT_NE(resource.getInputConnectionOptions().find(connections.front().name),
+            std::string::npos);
+}
+
+TEST_F(PhantomDeckLinkTest, ReportsCurrentHardwareInputStatus) {
+  const auto devices = phDeckLinkInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "No DeckLink input is fitted";
+  auto *status = static_cast<IDeckLinkStatus *>(
+      phDeckLinkOpen(IID_IDeckLinkStatus, devices.front().name));
+  ASSERT_NE(status, nullptr);
+
+  PhDeckLinkBool locked = false;
+  int64_t detectedMode = 0;
+  int64_t currentMode = 0;
+  int64_t detectedFlags = 0;
+  int64_t currentPixelFormat = 0;
+  const HRESULT lockedResult =
+      status->GetFlag(bmdDeckLinkStatusVideoInputSignalLocked, &locked);
+  status->GetInt(bmdDeckLinkStatusDetectedVideoInputMode, &detectedMode);
+  status->GetInt(bmdDeckLinkStatusCurrentVideoInputMode, &currentMode);
+  status->GetInt(bmdDeckLinkStatusDetectedVideoInputFormatFlags,
+                 &detectedFlags);
+  status->GetInt(bmdDeckLinkStatusCurrentVideoInputPixelFormat,
+                 &currentPixelFormat);
+  std::cout << "DeckLink input status: locked="
+            << (lockedResult == S_OK ? (locked ? "true" : "false")
+                                     : "unavailable")
+            << ", detectedMode=0x" << std::hex << detectedMode
+            << ", currentMode=0x" << currentMode << ", detectedFlags=0x"
+            << detectedFlags << ", currentPixelFormat=0x" << currentPixelFormat
+            << std::dec << std::endl;
+  phDeckLinkRelease(status);
+}
+
+TEST_F(PhantomDeckLinkTest, InputFormatChoicesComeFromTheSelectedCard) {
+  const auto devices = phDeckLinkInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink capture hardware on this machine";
+  const auto modes = phDeckLinkInputModes(devices.front().name);
+  ASSERT_FALSE(modes.empty());
+
+  PhDeckLinkInputResource resource;
+  resource.setDeviceName(devices.front().name);
+  resource.setInputFormat(modes.front().name);
+  EXPECT_NE(resource.getInputFormatOptions().find(modes.front().name),
+            std::string::npos);
+  const std::string expectedPixel =
+      modes.front().supportsBgra   ? "8-bit BGRA"
+      : modes.front().supportsYuv8 ? "8-bit YUV 4:2:2"
+      : modes.front().supportsRgb8 ? "8-bit RGB 4:4:4"
+                                   : "10-bit RGB 4:4:4";
+  EXPECT_NE(resource.getPixelFormatOptions().find(expectedPixel),
+            std::string::npos);
+}
+
+TEST_F(PhantomDeckLinkTest, ExplicitInputModeAndPixelFormatCanOpen) {
+  const auto devices = phDeckLinkInputDevices();
+  if (devices.empty())
+    GTEST_SKIP() << "no DeckLink capture hardware on this machine";
+  const auto modes = phDeckLinkInputModes(devices.front().name);
+  ASSERT_FALSE(modes.empty());
+  const auto selected =
+      std::find_if(modes.begin(), modes.end(), [](const auto &mode) {
+        return mode.mode == bmdModeHD1080i50;
+      });
+  const auto &mode = selected != modes.end() ? *selected : modes.front();
+  const std::string pixelFormat = mode.supportsBgra   ? "8-bit BGRA"
+                                  : mode.supportsYuv8 ? "8-bit YUV 4:2:2"
+                                  : mode.supportsRgb8 ? "8-bit RGB 4:4:4"
+                                                      : "10-bit RGB 4:4:4";
+
+  PhDeckLinkCapture capture;
+  capture.setDeviceName(devices.front().name);
+  capture.setInputFormat(mode.name);
+  capture.setPixelFormat(pixelFormat);
+  ASSERT_TRUE(capture.open());
+  EXPECT_TRUE(capture.isCapturing());
+  EXPECT_EQ(capture.inputFormat(), mode.name);
+  EXPECT_EQ(capture.pixelFormat(), pixelFormat);
+  EXPECT_EQ(capture.describeSignal(), mode.name);
+  capture.close();
+}
+
+TEST_F(PhantomDeckLinkTest, Explicit1080p60InputCanOpenWhenAdvertised) {
+  const auto devices = phDeckLinkDevices(IID_IDeckLinkInput);
+  if (devices.empty())
+    GTEST_SKIP() << "No DeckLink input is fitted";
+
+  const auto connections = phDeckLinkInputConnections(devices.front().name);
+  const auto hdmi = std::find_if(
+      connections.begin(), connections.end(), [](const auto &connection) {
+        return connection.connection == bmdVideoConnectionHDMI;
+      });
+  if (hdmi == connections.end())
+    GTEST_SKIP() << "The fitted input has no HDMI connector";
+
+  const auto modes = phDeckLinkInputModes(devices.front().name, hdmi->name);
+  const auto selected =
+      std::find_if(modes.begin(), modes.end(),
+                   [](const auto &mode) { return mode.name == "1080p60"; });
+  if (selected == modes.end())
+    GTEST_SKIP() << "The fitted input does not advertise 1080p60";
+
+  PhDeckLinkCapture capture;
+  capture.setDeviceName(devices.front().name);
+  capture.setInputConnection(hdmi->name);
+  capture.setInputFormat(selected->name);
+  capture.setPixelFormat("Auto");
+  ASSERT_TRUE(capture.open());
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (capture.frameCount() == 0 &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  if (capture.frameCount() == 0)
+    GTEST_SKIP() << "No 1080p60 input signal is currently connected";
+  EXPECT_TRUE(capture.acquireFrame().isValid());
+
+  auto *status = static_cast<IDeckLinkStatus *>(
+      phDeckLinkOpen(IID_IDeckLinkStatus, devices.front().name));
+  ASSERT_NE(status, nullptr);
+  PhDeckLinkBool signalLocked = false;
+  const auto lockDeadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (std::chrono::steady_clock::now() < lockDeadline) {
+    if (status->GetFlag(bmdDeckLinkStatusVideoInputSignalLocked,
+                        &signalLocked) == S_OK &&
+        signalLocked)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  std::cout << "1080p60 HDMI signal locked after capture start: "
+            << (signalLocked ? "true" : "false") << std::endl;
+  phDeckLinkRelease(status);
+
+  const PhVideoFrame frame = capture.acquireFrame();
+  uint8_t sampledMax = 0;
+  if (frame.isValid() && frame.planeData[0]) {
+    const size_t pixelCount = static_cast<size_t>(frame.width) * frame.height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel += 256)
+      for (size_t channel = 0; channel < 3; ++channel)
+        sampledMax =
+            std::max(sampledMax, frame.planeData[0][pixel * 4 + channel]);
+  }
+  std::cout << "Latest sampled RGB maximum: "
+            << static_cast<unsigned>(sampledMax) << std::endl;
+}
+
+TEST_F(PhantomDeckLinkTest, AdvertisedRgb1080p60FormatsKeepProducingFrames) {
+  const auto devices = phDeckLinkDevices(IID_IDeckLinkInput);
+  if (devices.empty())
+    GTEST_SKIP() << "No DeckLink input is fitted";
+
+  const auto modes = phDeckLinkInputModes(devices.front().name, "HDMI");
+  const auto selected =
+      std::find_if(modes.begin(), modes.end(),
+                   [](const auto &mode) { return mode.name == "1080p60"; });
+  if (selected == modes.end())
+    GTEST_SKIP() << "The fitted HDMI input does not advertise 1080p60";
+
+  std::vector<std::string> formats;
+  if (selected->supportsRgb8)
+    formats.emplace_back("8-bit RGB 4:4:4");
+  if (selected->supportsRgb10)
+    formats.emplace_back("10-bit RGB 4:4:4");
+  if (formats.empty())
+    GTEST_SKIP() << "The fitted HDMI input advertises no RGB capture format";
+
+  for (const auto &format : formats) {
+    PhDeckLinkCapture capture;
+    capture.setDeviceName(devices.front().name);
+    capture.setInputConnection("HDMI");
+    capture.setInputFormat(selected->name);
+    capture.setPixelFormat(format);
+    ASSERT_TRUE(capture.open()) << format;
+
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (capture.frameCount() < 2 &&
+           std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_GE(capture.frameCount(), 2u) << format;
+    EXPECT_TRUE(capture.acquireFrame().isValid()) << format;
+    capture.close();
+  }
+}
+
+TEST_F(PhantomDeckLinkTest, AutomaticHdmiInputDetectsAConnectedSignal) {
+  const auto devices = phDeckLinkDevices(IID_IDeckLinkInput);
+  if (devices.empty())
+    GTEST_SKIP() << "No DeckLink input is fitted";
+  const auto connections = phDeckLinkInputConnections(devices.front().name);
+  const auto hdmi = std::find_if(
+      connections.begin(), connections.end(), [](const auto &connection) {
+        return connection.connection == bmdVideoConnectionHDMI;
+      });
+  if (hdmi == connections.end())
+    GTEST_SKIP() << "The fitted input has no HDMI connector";
+
+  PhDeckLinkCapture capture;
+  capture.setDeviceName(devices.front().name);
+  capture.setInputConnection(hdmi->name);
+  capture.setInputFormat("Auto");
+  capture.setPixelFormat("Auto");
+  ASSERT_TRUE(capture.open());
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (capture.frameCount() == 0 &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  if (capture.frameCount() == 0)
+    GTEST_SKIP() << "No HDMI input signal was detected";
+  EXPECT_TRUE(capture.acquireFrame().isValid());
+}
+
+TEST_F(PhantomDeckLinkTest,
+       ASharedCaptureIsReconfiguredInsteadOfOpeningTheCardTwice) {
+  const auto devices = phDeckLinkDevices(IID_IDeckLinkInput);
+  if (devices.empty())
+    GTEST_SKIP() << "No DeckLink input is fitted";
+
+  const auto modes = phDeckLinkInputModes(devices.front().name);
+  const auto selected =
+      std::find_if(modes.begin(), modes.end(),
+                   [](const auto &mode) { return mode.name == "1080p60"; });
+  if (selected == modes.end())
+    GTEST_SKIP() << "The fitted input does not advertise 1080p60";
+
+  auto original = PhDeckLinkCaptures::acquire(devices.front().name);
+  ASSERT_NE(original, nullptr);
+  auto consumerStillHoldingOriginal = original;
+
+  auto reconfigured =
+      PhDeckLinkCaptures::acquire(devices.front().name, selected->name, "Auto");
+  ASSERT_NE(reconfigured, nullptr);
+  EXPECT_EQ(reconfigured, consumerStillHoldingOriginal);
+  EXPECT_EQ(reconfigured->inputFormat(), selected->name);
+  EXPECT_TRUE(reconfigured->isCapturing());
 }
 
 // A card that is not there is a failure to open, not a crash -- and the
@@ -170,9 +475,10 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
 
   // Prefer YUV here so the asynchronous conversion path is exercised on cards
   // that support it. Otherwise this still verifies an explicit BGRA choice.
-  auto selected = std::find_if(modes.begin(), modes.end(), [](const auto &mode) {
-    return mode.width == 1920 && mode.height == 1080 && mode.supportsYuv8;
-  });
+  auto selected =
+      std::find_if(modes.begin(), modes.end(), [](const auto &mode) {
+        return mode.width == 1920 && mode.height == 1080 && mode.supportsYuv8;
+      });
   if (selected == modes.end())
     selected = std::find_if(modes.begin(), modes.end(),
                             [](const auto &mode) { return mode.supportsYuv8; });
@@ -182,8 +488,7 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
       selected->supportsYuv8 ? "8-bit YUV 4:2:2" : "8-bit BGRA";
 
   PhDeckLinkOutputTarget target(devices.front().name, selected->name,
-                                pixelFormat, selected->width,
-                                selected->height);
+                                pixelFormat, selected->width, selected->height);
   ASSERT_TRUE(target.open());
   EXPECT_TRUE(target.caps().providesClock)
       << "the card's clock drives presentation now";

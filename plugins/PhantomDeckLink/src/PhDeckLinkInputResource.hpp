@@ -17,12 +17,24 @@ public:
   PhDeckLinkInputResource(const PhDeckLinkInputResource &) = delete;
   PhDeckLinkInputResource &operator=(const PhDeckLinkInputResource &) = delete;
 
-  // Empty means the first card with an input.
+  // Auto means the first card with an input.
   void setDeviceName(const std::string &name);
   std::string getDeviceName() const;
-
-  // Cards on this machine, for the property panel's dropdown.
+  std::string getDeviceOptions() const;
+  // Compatibility name used by existing scripts/stubs.
   std::string getDeviceListStr() const;
+
+  void setInputConnection(const std::string &connection);
+  std::string getInputConnection() const;
+  std::string getInputConnectionOptions() const;
+
+  void setInputFormat(const std::string &format);
+  std::string getInputFormat() const;
+  std::string getInputFormatOptions() const;
+
+  void setPixelFormat(const std::string &format);
+  std::string getPixelFormat() const;
+  std::string getPixelFormatOptions() const;
 
   bool isCapturing() const;
   // What the card locked onto, once it has ("1080i50" and so on).

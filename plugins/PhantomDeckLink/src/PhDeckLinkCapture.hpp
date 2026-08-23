@@ -21,6 +21,12 @@ public:
   // opening.
   void setDeviceName(const std::string &name);
   const std::string &deviceName() const;
+  void setInputConnection(const std::string &connection);
+  const std::string &inputConnection() const;
+  void setInputFormat(const std::string &format);
+  const std::string &inputFormat() const;
+  void setPixelFormat(const std::string &format);
+  const std::string &pixelFormat() const;
 
   bool open() override;
   void close() override;
@@ -50,3 +56,9 @@ private:
 
 // Devices with an input interface, in driver order.
 std::vector<PhDeckLinkDeviceInfo> phDeckLinkInputDevices();
+
+// DeckLink's r210 rows are big-endian packed 2:10:10:10 RGB at video range.
+// Capture publishes BGRA8 frames, so this conversion is kept here and exposed
+// for a hardware-independent packing test.
+bool phDeckLinkConvertR210ToBgra(const uint8_t *source, long sourceRowBytes,
+                                 long width, long height, uint8_t *destination);

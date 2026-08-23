@@ -3,7 +3,10 @@
 #include <PhLog.hpp>
 #include <PhVideoFramePool.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <condition_variable>
+#include <libyuv/convert_argb.h>
 #include <mutex>
 
 namespace {
@@ -11,7 +14,55 @@ namespace {
 // ours, so without a ceiling a paused consumer would grow this forever.
 constexpr int kAudioBacklogSeconds = 1;
 constexpr int kAudioChannels = 2;
+
+const std::array<uint8_t, 1024> &videoRange10To8() {
+  static const std::array<uint8_t, 1024> table = [] {
+    std::array<uint8_t, 1024> values{};
+    for (size_t i = 0; i < values.size(); ++i) {
+      const int video = std::clamp(static_cast<int>(i), 64, 940) - 64;
+      values[i] = static_cast<uint8_t>((video * 255 + 438) / 876);
+    }
+    return values;
+  }();
+  return table;
+}
 } // namespace
+
+#ifdef _MSC_VER
+// This conversion runs once per captured pixel. Keep it optimized even when
+// PhantomStudio itself is a Debug build, which is the common editor setup.
+#pragma optimize("gt", on)
+#endif
+bool phDeckLinkConvertR210ToBgra(const uint8_t *source, long sourceRowBytes,
+                                 long width, long height,
+                                 uint8_t *destination) {
+  if (!source || !destination || width <= 0 || height <= 0 ||
+      sourceRowBytes < width * 4)
+    return false;
+
+  const auto &to8 = videoRange10To8();
+  for (long y = 0; y < height; ++y) {
+    const uint8_t *input = source + y * sourceRowBytes;
+    uint8_t *output = destination + y * width * 4;
+    for (long x = 0; x < width; ++x) {
+      // r210 is byte-addressed big-endian even on little-endian Windows.
+      const uint32_t packed = (static_cast<uint32_t>(input[0]) << 24) |
+                              (static_cast<uint32_t>(input[1]) << 16) |
+                              (static_cast<uint32_t>(input[2]) << 8) |
+                              static_cast<uint32_t>(input[3]);
+      output[0] = to8[packed & 0x3ff];
+      output[1] = to8[(packed >> 10) & 0x3ff];
+      output[2] = to8[(packed >> 20) & 0x3ff];
+      output[3] = 0xff;
+      input += 4;
+      output += 4;
+    }
+  }
+  return true;
+}
+#if defined(_MSC_VER) && defined(_DEBUG)
+#pragma optimize("", off)
+#endif
 
 std::vector<PhDeckLinkDeviceInfo> phDeckLinkInputDevices() {
   return phDeckLinkDevices(IID_IDeckLinkInput);
@@ -34,9 +85,10 @@ public:
     return remaining;
   }
 
-  HRESULT VideoInputFormatChanged(BMDVideoInputFormatChangedEvents,
-                                  IDeckLinkDisplayMode *newMode,
-                                  BMDDetectedVideoInputFormatFlags) override;
+  HRESULT
+  VideoInputFormatChanged(BMDVideoInputFormatChangedEvents,
+                          IDeckLinkDisplayMode *newMode,
+                          BMDDetectedVideoInputFormatFlags flags) override;
   HRESULT VideoInputFrameArrived(IDeckLinkVideoInputFrame *video,
                                  IDeckLinkAudioInputPacket *audio) override;
 
@@ -47,9 +99,23 @@ private:
 
 struct PhDeckLinkCapture::Impl {
   std::string deviceName;
+  std::string requestedInputConnection = "Auto";
+  std::string requestedInputFormat = "Auto";
+  std::string requestedPixelFormat = "Auto";
   std::string signal;
+  // Keep the parent device and its configuration alive for the entire capture.
+  // Some legacy cards lose their selected connector if either is released
+  // immediately after QueryInterface/SetInt.
+  IDeckLink *device = nullptr;
   IDeckLinkInput *input = nullptr;
+  IDeckLinkConfiguration *configuration = nullptr;
   PhDeckLinkCaptureCallback *callback = nullptr;
+  bool callbackInstalled = false;
+  bool streamsStarted = false;
+  std::atomic<bool> stopping{false};
+  std::atomic<uint32_t> callbacksInFlight{0};
+  std::mutex callbackMutex;
+  std::condition_variable callbackFinished;
 
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
@@ -57,6 +123,9 @@ struct PhDeckLinkCapture::Impl {
   // Buffers are recycled: a card produces a frame every field for as long as it
   // is running, and each one is megabytes.
   PhVideoFramePool pool;
+  std::atomic<bool> reportedNoInput{false};
+  std::atomic<bool> reportedFirstFrame{false};
+  std::atomic<bool> reportedUnsupportedPixelFormat{false};
 
   std::mutex audioMutex;
   std::vector<float> audio; // interleaved
@@ -66,9 +135,23 @@ struct PhDeckLinkCapture::Impl {
   // capture YUV only and have no format detection, and guessing either one
   // makes EnableVideoInput fail with nothing to say about why.
   BMDPixelFormat pixelFormat = bmdFormat8BitBGRA;
+  BMDVideoConnection inputConnection = bmdVideoConnectionUnspecified;
   bool detectsFormat = false;
 
-  void readCapabilities(BMDDisplayMode probeMode) {
+  bool beginCallback() {
+    callbacksInFlight.fetch_add(1, std::memory_order_acq_rel);
+    if (!stopping.load(std::memory_order_acquire))
+      return true;
+    endCallback();
+    return false;
+  }
+
+  void endCallback() {
+    if (callbacksInFlight.fetch_sub(1, std::memory_order_acq_rel) == 1)
+      callbackFinished.notify_all();
+  }
+
+  void readCapabilities() {
     IDeckLinkProfileAttributes *attributes = nullptr;
     if (input->QueryInterface(IID_IDeckLinkProfileAttributes,
                               reinterpret_cast<void **>(&attributes)) == S_OK) {
@@ -78,75 +161,214 @@ struct PhDeckLinkCapture::Impl {
         detectsFormat = supported;
       phDeckLinkRelease(attributes);
     }
-
-    // BGRA costs no conversion anywhere, so it is asked for first; YUV is what
-    // most cards actually capture.
-    for (BMDPixelFormat candidate : {bmdFormat8BitBGRA, bmdFormat8BitYUV}) {
-      PhDeckLinkBool supported = false;
-      BMDDisplayMode actual = bmdModeUnknown;
-      if (input->DoesSupportVideoMode(bmdVideoConnectionUnspecified, probeMode,
-                                      candidate, bmdNoVideoInputConversion,
-                                      bmdSupportedVideoModeDefault, &actual,
-                                      &supported) == S_OK &&
-          supported) {
-        pixelFormat = candidate;
-        return;
-      }
-    }
   }
 
-  // Start (or restart) the streams at a display mode. Capture does not get to
-  // choose what arrives, so the mode follows the signal rather than a setting.
-  bool startStreams(BMDDisplayMode mode) {
+  bool configureInputConnection() {
+    inputConnection =
+        phDeckLinkInputConnectionFromString(requestedInputConnection);
+    if (inputConnection == bmdVideoConnectionUnspecified)
+      return true;
+
+    if (!configuration &&
+        (device->QueryInterface(IID_IDeckLinkConfiguration,
+                                reinterpret_cast<void **>(&configuration)) !=
+             S_OK ||
+         !configuration))
+      return false;
+    const bool configured =
+        configuration->SetInt(bmdDeckLinkConfigVideoInputConnection,
+                              static_cast<int64_t>(inputConnection)) == S_OK;
+    // OBS selects embedded audio for this exact HDMI setup (value 1 in its
+    // scene JSON). A failure here is non-fatal, matching OBS.
+    configuration->SetInt(bmdDeckLinkConfigAudioInputConnection,
+                          static_cast<int64_t>(bmdAudioConnectionEmbedded));
+    int64_t appliedVideoConnection = 0;
+    int64_t appliedAudioConnection = 0;
+    configuration->GetInt(bmdDeckLinkConfigVideoInputConnection,
+                          &appliedVideoConnection);
+    configuration->GetInt(bmdDeckLinkConfigAudioInputConnection,
+                          &appliedAudioConnection);
+    PH_LOG_INFO("PhantomDeckLink: applied input connections video={}, audio={}",
+                appliedVideoConnection, appliedAudioConnection);
+    return configured;
+  }
+
+  bool resolveMode(const std::string &formatName,
+                   const std::string &pixelFormatName,
+                   BMDDisplayMode preferredMode,
+                   PhDeckLinkInputModeInfo &resolvedMode,
+                   BMDPixelFormat &resolvedPixelFormat) {
+    IDeckLinkDisplayModeIterator *iterator = nullptr;
+    if (!input || input->GetDisplayModeIterator(&iterator) != S_OK || !iterator)
+      return false;
+
+    std::vector<PhDeckLinkInputModeInfo> modes;
+    IDeckLinkDisplayMode *displayMode = nullptr;
+    while (iterator->Next(&displayMode) == S_OK) {
+      PhDeckLinkInputModeInfo mode;
+      mode.name = phDeckLinkModeName(*displayMode);
+      mode.mode = displayMode->GetDisplayMode();
+      mode.width = static_cast<int>(displayMode->GetWidth());
+      mode.height = static_cast<int>(displayMode->GetHeight());
+      displayMode->GetFrameRate(&mode.frameDuration, &mode.timeScale);
+      modes.push_back(std::move(mode));
+      phDeckLinkRelease(displayMode);
+    }
+    phDeckLinkRelease(iterator);
+
+    const PhDeckLinkInputModeInfo *selected = nullptr;
+    if (!formatName.empty() && formatName != "Auto") {
+      const auto found =
+          std::find_if(modes.begin(), modes.end(), [&](const auto &mode) {
+            return mode.name == formatName;
+          });
+      if (found != modes.end())
+        selected = &*found;
+    } else {
+      const auto preferred =
+          std::find_if(modes.begin(), modes.end(), [&](const auto &mode) {
+            return mode.mode == preferredMode;
+          });
+      if (preferred != modes.end())
+        selected = &*preferred;
+      else if (!modes.empty())
+        selected = &modes.front();
+    }
+    if (!selected)
+      return false;
+
+    resolvedMode = *selected;
+    resolvedPixelFormat = phDeckLinkPixelFormatFromString(pixelFormatName);
+    if (resolvedPixelFormat == bmdFormatUnspecified)
+      resolvedPixelFormat = bmdFormat8BitYUV;
+    return true;
+  }
+
+  // Start (or restart) at the requested combination. Detection is also needed
+  // for an explicit raster when its pixel format is Auto: HDMI may be RGB even
+  // though the width, height and rate were selected manually.
+  bool startStreams(BMDDisplayMode mode, BMDPixelFormat format) {
     if (!input)
       return false;
-    input->StopStreams();
-    input->DisableVideoInput();
+    if (streamsStarted)
+      input->PauseStreams();
+    reportedNoInput = false;
+    reportedFirstFrame = false;
+    reportedUnsupportedPixelFormat = false;
+    pixelFormat = format;
     const BMDVideoInputFlags flags =
-        detectsFormat ? bmdVideoInputEnableFormatDetection
-                      : bmdVideoInputFlagDefault;
+        detectsFormat && (requestedInputFormat == "Auto" ||
+                          requestedPixelFormat == "Auto")
+            ? bmdVideoInputEnableFormatDetection
+            : bmdVideoInputFlagDefault;
     if (input->EnableVideoInput(mode, pixelFormat, flags) != S_OK)
       return false;
-    input->EnableAudioInput(bmdAudioSampleRate48kHz,
-                            bmdAudioSampleType32bitInteger, kAudioChannels);
-    return input->StartStreams() == S_OK;
+    if (!streamsStarted)
+      input->EnableAudioInput(bmdAudioSampleRate48kHz,
+                              bmdAudioSampleType16bitInteger, kAudioChannels);
+    if (!callbackInstalled) {
+      if (!callback || input->SetCallback(callback) != S_OK)
+        return false;
+      callbackInstalled = true;
+    }
+    if (streamsStarted)
+      input->FlushStreams();
+    if (input->StartStreams() != S_OK)
+      return false;
+    streamsStarted = true;
+    return true;
+  }
+
+  bool followDetectedMode(IDeckLinkDisplayMode &detectedMode,
+                          BMDDetectedVideoInputFormatFlags detectedFlags) {
+    PhDeckLinkInputModeInfo mode;
+    BMDPixelFormat format = bmdFormatUnspecified;
+    const std::string modeName = phDeckLinkModeName(detectedMode);
+    const std::string formatToResolve =
+        requestedInputFormat == "Auto" ? modeName : requestedInputFormat;
+    std::string detectedPixelFormat = requestedPixelFormat;
+    if (detectedPixelFormat == "Auto") {
+      if ((detectedFlags & bmdDetectedVideoInputRGB444) != 0) {
+        detectedPixelFormat =
+            (detectedFlags & (bmdDetectedVideoInput10BitDepth |
+                              bmdDetectedVideoInput12BitDepth)) != 0
+                ? "10-bit RGB 4:4:4"
+                : "8-bit RGB 4:4:4";
+      } else if ((detectedFlags & bmdDetectedVideoInputYCbCr422) != 0) {
+        detectedPixelFormat = "8-bit YUV 4:2:2";
+      }
+    }
+    if (!resolveMode(formatToResolve, detectedPixelFormat,
+                     detectedMode.GetDisplayMode(), mode, format))
+      return false;
+    PH_LOG_INFO("PhantomDeckLink: detected '{}' as {}; switching capture to {}",
+                modeName, detectedPixelFormat,
+                phDeckLinkPixelFormatToString(format));
+    {
+      std::lock_guard lock(frameMutex);
+      signal = mode.name;
+    }
+    return startStreams(mode.mode, format);
   }
 
   void takeVideo(IDeckLinkVideoInputFrame &frame) {
-    if (frame.GetFlags() & bmdFrameHasNoInputSource)
-      return; // nothing plugged in yet; the last good frame stays
+    if (frame.GetFlags() & bmdFrameHasNoInputSource) {
+      if (!reportedNoInput.exchange(true))
+        PH_LOG_WARN("PhantomDeckLink: input status reports no signal on '{}' "
+                    "via {} for '{}'; continuing to consume frames for "
+                    "older-driver compatibility",
+                    deviceName, requestedInputConnection, requestedInputFormat);
+      // Some older cards/drivers set this flag while still supplying a usable
+      // frame. OBS also consumes such frames, so keep the diagnostic but do
+      // not starve MediaPlayer of updates.
+    } else if (reportedNoInput.exchange(false)) {
+      PH_LOG_INFO("PhantomDeckLink: input signal restored on '{}'", deviceName);
+    }
     const long width = frame.GetWidth();
     const long height = frame.GetHeight();
     if (width <= 0 || height <= 0)
       return;
 
-    // Since SDK 15 the pixels are reached through a buffer interface, bracketed
-    // by StartAccess/EndAccess -- the card may have it mapped.
     IDeckLinkVideoBuffer *buffer = nullptr;
     if (frame.QueryInterface(IID_IDeckLinkVideoBuffer,
-                             reinterpret_cast<void **>(&buffer)) != S_OK)
+                             reinterpret_cast<void **>(&buffer)) != S_OK ||
+        !buffer)
       return;
 
-    PhVideoFrame published = pool.acquire(
-        static_cast<int>(width), static_cast<int>(height), PhPixelFormat::BGRA8);
+    PhVideoFrame published =
+        pool.acquire(static_cast<int>(width), static_cast<int>(height),
+                     PhPixelFormat::BGRA8);
     bool filled = false;
     if (published.isValid() &&
         buffer->StartAccess(bmdBufferAccessRead) == S_OK) {
       void *bytes = nullptr;
       if (buffer->GetBytes(&bytes) == S_OK && bytes) {
-        // The pool hands back a const view; filling it before publishing is the
-        // one moment this frame is not shared with anyone.
         auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
         const long rowBytes = frame.GetRowBytes();
         const auto *source = static_cast<const uint8_t *>(bytes);
-        if (frame.GetPixelFormat() == bmdFormat8BitYUV)
-          convertUYVY(source, rowBytes, width, height, pixels);
-        else
+        if (frame.GetPixelFormat() == bmdFormat8BitYUV) {
+          filled = convertUYVY(source, rowBytes, width, height, pixels);
+        } else if (frame.GetPixelFormat() == bmdFormat8BitBGRA) {
           for (long y = 0; y < height; ++y)
             std::copy_n(source + y * rowBytes,
                         std::min<long>(rowBytes, width * 4),
                         pixels + y * width * 4);
-        filled = true;
+          filled = true;
+        } else if (frame.GetPixelFormat() == bmdFormat8BitARGB) {
+          // DeckLink ARGB is A,R,G,B byte order. In libyuv's little-endian
+          // naming that is BGRA, while PhPixelFormat::BGRA8 is libyuv ARGB.
+          filled = libyuv::BGRAToARGB(source, static_cast<int>(rowBytes),
+                                      pixels, static_cast<int>(width * 4),
+                                      static_cast<int>(width),
+                                      static_cast<int>(height)) == 0;
+        } else if (frame.GetPixelFormat() == bmdFormat10BitRGB) {
+          filled = phDeckLinkConvertR210ToBgra(source, rowBytes, width, height,
+                                               pixels);
+        } else if (!reportedUnsupportedPixelFormat.exchange(true)) {
+          PH_LOG_ERROR(
+              "PhantomDeckLink: unsupported captured pixel format '{}'",
+              phDeckLinkPixelFormatToString(frame.GetPixelFormat()));
+        }
       }
       buffer->EndAccess(bmdBufferAccessRead);
     }
@@ -154,9 +376,27 @@ struct PhDeckLinkCapture::Impl {
 
     if (!filled)
       return;
+    const bool firstFrame = !reportedFirstFrame.exchange(true);
+    uint8_t sampledMin = 255;
+    uint8_t sampledMax = 0;
+    if (firstFrame) {
+      const uint8_t *pixels = published.planeData[0];
+      const size_t pixelCount = static_cast<size_t>(width) * height;
+      for (size_t pixel = 0; pixel < pixelCount; pixel += 256)
+        for (size_t channel = 0; channel < 3; ++channel) {
+          sampledMin = std::min(sampledMin, pixels[pixel * 4 + channel]);
+          sampledMax = std::max(sampledMax, pixels[pixel * 4 + channel]);
+        }
+    }
     std::lock_guard lock(frameMutex);
     latest = std::move(published);
     ++frameCount;
+    if (firstFrame)
+      PH_LOG_INFO("PhantomDeckLink: first input frame received from '{}' "
+                  "({}x{}, {}, sampled RGB {}..{})",
+                  deviceName, width, height,
+                  phDeckLinkPixelFormatToString(frame.GetPixelFormat()),
+                  sampledMin, sampledMax);
   }
 
   // UYVY to BGRA. Most cards -- and every older one -- capture YUV only, so
@@ -164,30 +404,14 @@ struct PhDeckLinkCapture::Impl {
   //
   // On the CPU because this is already a CPU copy; a GPU resolve pass (the
   // shape PhYCoCgResolver uses) is the answer if this ever costs too much.
-  static void convertUYVY(const uint8_t *source, long rowBytes, long width,
+  static bool convertUYVY(const uint8_t *source, long rowBytes, long width,
                           long height, uint8_t *destination) {
-    auto clamp8 = [](int v) {
-      return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
-    };
-    for (long y = 0; y < height; ++y) {
-      const uint8_t *row = source + y * rowBytes;
-      uint8_t *out = destination + y * width * 4;
-      // UYVY packs two pixels per four bytes: one chroma pair, two lumas.
-      for (long x = 0; x + 1 < width; x += 2) {
-        const int u = row[x * 2 + 0] - 128;
-        const int y0 = row[x * 2 + 1] - 16;
-        const int v = row[x * 2 + 2] - 128;
-        const int y1 = row[x * 2 + 3] - 16;
-        for (int i = 0; i < 2; ++i) {
-          const int luma = 298 * (i == 0 ? y0 : y1);
-          uint8_t *pixel = out + (x + i) * 4;
-          pixel[0] = clamp8((luma + 516 * u + 128) >> 8);          // B
-          pixel[1] = clamp8((luma - 100 * u - 208 * v + 128) >> 8); // G
-          pixel[2] = clamp8((luma + 409 * v + 128) >> 8);           // R
-          pixel[3] = 255;
-        }
-      }
-    }
+    // SIMD conversion matters on input: unlike output, every captured YUV
+    // frame must become the engine's BGRA texture before it can be published.
+    return libyuv::UYVYToARGB(source, static_cast<int>(rowBytes), destination,
+                              static_cast<int>(width * 4),
+                              static_cast<int>(width),
+                              static_cast<int>(height)) == 0;
   }
 
   void takeAudio(IDeckLinkAudioInputPacket &packet) {
@@ -198,12 +422,12 @@ struct PhDeckLinkCapture::Impl {
     if (samples <= 0)
       return;
 
-    const auto *source = static_cast<const int32_t *>(bytes);
+    const auto *source = static_cast<const int16_t *>(bytes);
     std::lock_guard lock(audioMutex);
     const size_t limit =
         static_cast<size_t>(kAudioBacklogSeconds) * audioRate * kAudioChannels;
     for (long i = 0; i < samples * kAudioChannels; ++i)
-      audio.push_back(static_cast<float>(source[i]) / 2147483647.0f);
+      audio.push_back(static_cast<float>(source[i]) / 32767.0f);
     if (audio.size() > limit)
       audio.erase(audio.begin(), audio.begin() + (audio.size() - limit));
   }
@@ -211,23 +435,28 @@ struct PhDeckLinkCapture::Impl {
 
 HRESULT PhDeckLinkCaptureCallback::VideoInputFormatChanged(
     BMDVideoInputFormatChangedEvents, IDeckLinkDisplayMode *newMode,
-    BMDDetectedVideoInputFormatFlags) {
-  if (!newMode)
+    BMDDetectedVideoInputFormatFlags detectedFlags) {
+  if (!newMode || !_owner.beginCallback())
     return S_OK;
   // What arrives is the source's decision, so the card is told to follow it.
   // Without this a capture shows nothing whenever the signal is not what was
   // guessed at open time.
-  _owner.signal = phDeckLinkModeName(*newMode);
-  _owner.startStreams(newMode->GetDisplayMode());
+  if (!_owner.followDetectedMode(*newMode, detectedFlags))
+    PH_LOG_ERROR("PhantomDeckLink: could not follow detected input format '{}'",
+                 phDeckLinkModeName(*newMode));
+  _owner.endCallback();
   return S_OK;
 }
 
 HRESULT PhDeckLinkCaptureCallback::VideoInputFrameArrived(
     IDeckLinkVideoInputFrame *video, IDeckLinkAudioInputPacket *audio) {
+  if (!_owner.beginCallback())
+    return S_OK;
   if (video)
     _owner.takeVideo(*video);
   if (audio)
     _owner.takeAudio(*audio);
+  _owner.endCallback();
   return S_OK;
 }
 
@@ -236,39 +465,104 @@ PhDeckLinkCapture::PhDeckLinkCapture() : _impl(std::make_unique<Impl>()) {}
 PhDeckLinkCapture::~PhDeckLinkCapture() { close(); }
 
 void PhDeckLinkCapture::setDeviceName(const std::string &name) {
-  _impl->deviceName = name;
+  _impl->deviceName = name.empty() ? "Auto" : name;
+}
+
+void PhDeckLinkCapture::setInputFormat(const std::string &format) {
+  _impl->requestedInputFormat = format.empty() ? "Auto" : format;
+}
+
+const std::string &PhDeckLinkCapture::inputFormat() const {
+  return _impl->requestedInputFormat;
+}
+
+void PhDeckLinkCapture::setInputConnection(const std::string &connection) {
+  _impl->requestedInputConnection = connection.empty() ? "Auto" : connection;
+}
+
+const std::string &PhDeckLinkCapture::inputConnection() const {
+  return _impl->requestedInputConnection;
+}
+
+void PhDeckLinkCapture::setPixelFormat(const std::string &format) {
+  _impl->requestedPixelFormat = format.empty() ? "Auto" : format;
+}
+
+const std::string &PhDeckLinkCapture::pixelFormat() const {
+  return _impl->requestedPixelFormat;
 }
 
 bool PhDeckLinkCapture::open() {
   if (_impl->input)
     return true;
+  _impl->stopping.store(false, std::memory_order_release);
 
   const std::string requested = _impl->deviceName;
-  _impl->input = static_cast<IDeckLinkInput *>(
-      phDeckLinkOpen(IID_IDeckLinkInput, requested, &_impl->deviceName));
-  if (!_impl->input) {
+  const std::string requestedDevice =
+      requested.empty() || requested == "Auto" ? std::string() : requested;
+  _impl->device = phDeckLinkOpenDevice(IID_IDeckLinkInput, requestedDevice,
+                                       &_impl->deviceName);
+  if (!_impl->device ||
+      _impl->device->QueryInterface(IID_IDeckLinkInput,
+                                    reinterpret_cast<void **>(&_impl->input)) !=
+          S_OK ||
+      !_impl->input) {
     PH_LOG_WARN("PhantomDeckLink: no input device{}",
-                requested.empty() ? std::string()
-                                  : " named '" + requested + "'");
+                requestedDevice.empty() ? std::string()
+                                        : " named '" + requested + "'");
+    phDeckLinkRelease(_impl->device);
     return false;
   }
 
   _impl->callback = new PhDeckLinkCaptureCallback(*_impl);
-  _impl->input->SetCallback(_impl->callback);
 
-  // A starting guess only: format detection replaces it with whatever the
-  // source is actually sending (on cards that can detect it).
-  _impl->readCapabilities(bmdModeHD1080i50);
-  if (!_impl->startStreams(bmdModeHD1080i50)) {
-    PH_LOG_ERROR("PhantomDeckLink: could not start capture on '{}'",
-                 _impl->deviceName);
+  _impl->readCapabilities();
+  _impl->inputConnection =
+      phDeckLinkInputConnectionFromString(_impl->requestedInputConnection);
+  PhDeckLinkInputModeInfo mode;
+  BMDPixelFormat pixelFormat = bmdFormatUnspecified;
+  // Match Blackmagic's format-detection flow (and OBS): the mode is only a
+  // bootstrap value until the callback reports the real signal. Older cards
+  // do not reliably lock when auto detection is bootstrapped in an HD mode.
+  const BMDDisplayMode preferredMode =
+      _impl->requestedInputFormat == "Auto" ? bmdModeNTSC : bmdModeHD1080i50;
+  if (!_impl->resolveMode(_impl->requestedInputFormat,
+                          _impl->requestedPixelFormat, preferredMode, mode,
+                          pixelFormat)) {
+    PH_LOG_ERROR(
+        "PhantomDeckLink: could not resolve capture mode on '{}' ({}, {}, {})",
+        _impl->deviceName, _impl->requestedInputConnection,
+        _impl->requestedInputFormat, _impl->requestedPixelFormat);
     close();
     return false;
   }
-  PH_LOG_INFO("PhantomDeckLink: capturing from '{}' ({}{})",
-              _impl->deviceName,
-              _impl->pixelFormat == bmdFormat8BitYUV ? "YUV" : "BGRA",
-              _impl->detectsFormat ? ", auto format" : "");
+  // Match OBS's order on legacy hardware: connector selection must be the last
+  // capability/configuration operation before EnableVideoInput.
+  if (!_impl->configureInputConnection()) {
+    PH_LOG_ERROR("PhantomDeckLink: could not select {} input on '{}'",
+                 _impl->requestedInputConnection, _impl->deviceName);
+    close();
+    return false;
+  }
+  if (!_impl->startStreams(mode.mode, pixelFormat)) {
+    PH_LOG_ERROR(
+        "PhantomDeckLink: could not start capture on '{}' ({}, {}, {})",
+        _impl->deviceName, _impl->requestedInputConnection,
+        _impl->requestedInputFormat, _impl->requestedPixelFormat);
+    close();
+    return false;
+  }
+  if (_impl->requestedInputFormat != "Auto" || !_impl->detectsFormat) {
+    std::lock_guard lock(_impl->frameMutex);
+    _impl->signal = mode.name;
+  }
+  PH_LOG_INFO("PhantomDeckLink: capturing from '{}' via {} ({}, {}{})",
+              _impl->deviceName, _impl->requestedInputConnection, mode.name,
+              phDeckLinkPixelFormatToString(_impl->pixelFormat),
+              _impl->detectsFormat && (_impl->requestedInputFormat == "Auto" ||
+                                       _impl->requestedPixelFormat == "Auto")
+                  ? ", auto format"
+                  : "");
   return true;
 }
 
@@ -276,13 +570,27 @@ void PhDeckLinkCapture::close() {
   if (!_impl)
     return;
   if (_impl->input) {
-    // The callback runs on the card's thread and touches Impl, so it is
-    // detached before anything it reads goes away.
-    _impl->input->StopStreams();
-    _impl->input->SetCallback(nullptr);
-    _impl->input->DisableAudioInput();
+    // A current-API frame can be inside IDeckLinkVideoBuffer::StartAccess.
+    // Stop accepting work and let that access finish before asking an older
+    // driver to drain/detach its callback queue.
+    _impl->stopping.store(true, std::memory_order_release);
+    {
+      std::unique_lock lock(_impl->callbackMutex);
+      _impl->callbackFinished.wait(lock, [&] {
+        return _impl->callbacksInFlight.load(std::memory_order_acquire) == 0;
+      });
+    }
+    if (_impl->streamsStarted)
+      _impl->input->StopStreams();
+    _impl->streamsStarted = false;
     _impl->input->DisableVideoInput();
+    _impl->input->DisableAudioInput();
+    if (_impl->callbackInstalled)
+      _impl->input->SetCallback(nullptr);
+    _impl->callbackInstalled = false;
+    phDeckLinkRelease(_impl->configuration);
     phDeckLinkRelease(_impl->input);
+    phDeckLinkRelease(_impl->device);
   }
   if (_impl->callback) {
     _impl->callback->Release();
@@ -290,6 +598,7 @@ void PhDeckLinkCapture::close() {
   }
   std::lock_guard lock(_impl->frameMutex);
   _impl->latest = {};
+  _impl->signal.clear();
 }
 
 bool PhDeckLinkCapture::isCapturing() const { return _impl->input != nullptr; }
@@ -298,7 +607,10 @@ const std::string &PhDeckLinkCapture::deviceName() const {
   return _impl->deviceName;
 }
 
-std::string PhDeckLinkCapture::describeSignal() const { return _impl->signal; }
+std::string PhDeckLinkCapture::describeSignal() const {
+  std::lock_guard lock(_impl->frameMutex);
+  return _impl->signal;
+}
 
 uint64_t PhDeckLinkCapture::frameCount() const {
   std::lock_guard lock(_impl->frameMutex);
