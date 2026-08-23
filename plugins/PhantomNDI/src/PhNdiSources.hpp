@@ -35,4 +35,9 @@ std::shared_ptr<PhNdiReceiver> acquire(const std::string &name);
 // Drop receivers nobody holds anymore.
 void collect();
 
+// End discovery. ⚠️ Called once, just before the module is unmapped, and after
+// every receiver is gone: the finder owns a thread inside the SDK, and a
+// thread whose code has been unmapped is a crash with no stack.
+void shutdown();
+
 } // namespace PhNdiSources

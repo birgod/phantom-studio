@@ -12,6 +12,9 @@
 #include <PhLayerCompositor.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
+#if defined(__linux__)
+#include <dirent.h>
+#endif
 #include <thread>
 #include <vector>
 
@@ -64,6 +67,33 @@ std::unique_ptr<PhGpuTexture> makeSource(PhGpuDevice &device, int w, int h,
   cb->submit();
   return texture;
 }
+
+#if defined(__linux__)
+// The SDK's threads carry no name and no handle we hold, so counting is the
+// only way to see them from here.
+int liveThreads() {
+  DIR *dir = opendir("/proc/self/task");
+  if (!dir)
+    return -1;
+  int count = 0;
+  while (const dirent *entry = readdir(dir))
+    if (entry->d_name[0] != '.')
+      ++count;
+  closedir(dir);
+  return count;
+}
+
+// Threads are joined asynchronously, so a count is only meaningful once it has
+// had a moment to settle.
+bool waitForThreads(int wanted) {
+  for (int attempt = 0; attempt < 40; ++attempt) {
+    if (liveThreads() <= wanted)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  return false;
+}
+#endif
 
 } // namespace
 
@@ -221,3 +251,43 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   compositor.invalidate();
   target.close();
 }
+
+#if defined(__linux__)
+// ⚠️ Discovery is a thread inside the SDK (mDNS -- avahi on Linux), and the
+// finder that owns it belongs to no object, so nothing was ever destroying it.
+// The module is unmapped moments later at shutdown, and that thread went on
+// running code that no longer existed: the editor died with SIGSEGV every time
+// it was closed, in a stack made entirely of unmapped addresses.
+//
+// So what has to hold is not "the finder was freed" but "the thread is gone",
+// which is what this counts.
+TEST_F(PhantomNDITest, DiscoveryLeavesNoThreadBehind) {
+  if (!PhNdiRuntime::available())
+    GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
+
+  PhNdiSources::collect();
+  PhNdiSources::shutdown();
+  const int baseline = liveThreads();
+  ASSERT_GT(baseline, 0) << "/proc/self/task unreadable";
+
+  PhNdiSources::available(); // asking is what creates the finder
+  bool started = false;
+  for (int attempt = 0; attempt < 40 && !started; ++attempt) {
+    started = liveThreads() > baseline;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  if (!started)
+    GTEST_SKIP() << "discovery started no thread here; nothing to hand back";
+
+  PhNdiSources::shutdown();
+  EXPECT_TRUE(waitForThreads(baseline))
+      << "discovery is still running after shutdown(): " << liveThreads()
+      << " threads, " << baseline << " before it started";
+
+  // Closing the runtime is the other half, and it must leave the plugin able
+  // to start over -- an engine that finalizes and initializes again reloads
+  // this module rather than making a new process.
+  PhNdiRuntime::shutdown();
+  EXPECT_TRUE(PhNdiRuntime::available()) << PhNdiRuntime::error();
+}
+#endif

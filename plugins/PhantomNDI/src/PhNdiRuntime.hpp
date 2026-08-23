@@ -22,4 +22,9 @@ public:
 
   // Why it is unavailable, for the editor to show. Empty when it is available.
   static const std::string &error();
+
+  // Closes the runtime. ⚠️ Every NDI object -- senders, receivers, finders --
+  // must be gone first, and nothing may be created afterwards until the next
+  // available() initializes it again.
+  static void shutdown();
 };

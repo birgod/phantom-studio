@@ -75,6 +75,21 @@ std::shared_ptr<PhNdiReceiver> PhNdiSources::acquire(const std::string &name) {
   return receiver;
 }
 
+void PhNdiSources::shutdown() {
+  std::lock_guard lock(g_mutex);
+  // The finder is the SDK's discovery, and discovery is a thread of its own
+  // (mDNS -- avahi on Linux). Leaving it running is what used to kill the
+  // process on exit: the module is unmapped moments later, and the thread
+  // keeps executing code that is no longer there.
+  if (g_finder) {
+    NDIlib_find_destroy(g_finder);
+    g_finder = nullptr;
+  }
+  // Weak, so this closes nothing -- it only stops handing out receivers whose
+  // holders have already let go.
+  g_receivers.clear();
+}
+
 void PhNdiSources::collect() {
   std::lock_guard lock(g_mutex);
   std::erase_if(g_receivers,

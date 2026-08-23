@@ -2,10 +2,18 @@
 #include "PhNdiOutputResource.hpp"
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiRuntime.hpp"
+#include "PhNdiSources.hpp"
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
 #include <PhOutputServer.hpp>
 #include <PhReflection.hpp>
+
+PhNdiPlugin::~PhNdiPlugin() {
+  // Discovery first, then the runtime: the finder is an NDI object like any
+  // other, and NDIlib_destroy() may only be called once they are all gone.
+  PhNdiSources::shutdown();
+  PhNdiRuntime::shutdown();
+}
 
 bool PhNdiPlugin::initialize() {
   // Nothing to register: PhNdiOutputResource is a reflected type, so it is an

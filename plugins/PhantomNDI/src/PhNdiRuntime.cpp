@@ -3,10 +3,16 @@
 #include <mutex>
 
 namespace {
+std::mutex g_mutex;
+bool g_initialized = false;
 bool g_available = false;
 std::string g_error;
 
-void initializeOnce() {
+// Caller holds g_mutex.
+void ensureInitialized() {
+  if (g_initialized)
+    return;
+  g_initialized = true;
   // Documented to return false on a CPU without the instruction set the
   // runtime needs. Everything else about "is NDI here" is settled at link
   // time, since the library ships with the plugin.
@@ -21,12 +27,24 @@ void initializeOnce() {
 } // namespace
 
 bool PhNdiRuntime::available() {
-  static std::once_flag once;
-  std::call_once(once, initializeOnce);
+  std::lock_guard lock(g_mutex);
+  ensureInitialized();
   return g_available;
 }
 
 const std::string &PhNdiRuntime::error() {
-  available();
+  std::lock_guard lock(g_mutex);
+  ensureInitialized();
   return g_error;
+}
+
+void PhNdiRuntime::shutdown() {
+  std::lock_guard lock(g_mutex);
+  if (!g_initialized)
+    return;
+  if (g_available)
+    NDIlib_destroy();
+  g_initialized = false;
+  g_available = false;
+  g_error.clear();
 }
