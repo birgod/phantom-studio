@@ -14,6 +14,11 @@ set(AJANTV2_DISABLE_TESTS ON CACHE BOOL "" FORCE)
 set(AJANTV2_DISABLE_TOOLS ON CACHE BOOL "" FORCE)
 set(AJANTV2_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(AJANTV2_DISABLE_PLUGIN_LOAD ON CACHE BOOL "" FORCE)
+# ntv2version.h carries the wall-clock time of the configure that wrote it, so
+# regenerating it makes every reconfigure rebuild the 79 SDK translation units
+# that reach it through ntv2enums.h -- minutes of work to restamp a datetime
+# nothing here reads. libajantv2 still writes it once, when it is not there yet.
+set(AJANTV2_DISABLE_CONFIGURE_VERSION_FILE ON CACHE BOOL "" FORCE)
 set(AJA_INSTALL_CMAKE OFF CACHE BOOL "" FORCE)
 set(AJA_INSTALL_HEADERS OFF CACHE BOOL "" FORCE)
 set(AJA_INSTALL_LIBS OFF CACHE BOOL "" FORCE)
