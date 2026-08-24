@@ -282,7 +282,13 @@ bool PhWedgeReader::waitInsertion(std::chrono::milliseconds timeout,
       // which -- what is printed on the card is what came down the wire.
       tag.uid = identity;
       tag.technology = PhRfidTechnology::Unknown;
-      tag.cardType = "Keyboard reader";
+      // ⚠️ Not "keyboard reader": that describes the reader, and this field
+      // describes the card. Nothing in a stream of keystrokes says what kind
+      // of card was presented -- no SAK, no ATQA, not even which frequency it
+      // was read at -- and guessing from the number's length would be wrong
+      // often enough to matter, since a 125 kHz identity and a Mifare UID both
+      // land on ten decimal digits.
+      tag.cardType = "Unknown";
       return true;
     }
     if (std::chrono::steady_clock::now() >= deadline)

@@ -76,7 +76,10 @@ TEST(PhWedgeReader, ReportsATapAndThenTheSilenceAfterIt) {
   PhRfidTag tag;
   ASSERT_TRUE(reader.waitInsertion(std::chrono::milliseconds(200), tag));
   EXPECT_EQ(tag.uid, "0008675309");
-  EXPECT_EQ(tag.cardType, "Keyboard reader");
+  // The reader cannot say what the card was, and says so rather than
+  // guessing from the number's shape.
+  EXPECT_EQ(tag.cardType, "Unknown");
+  EXPECT_EQ(tag.technology, PhRfidTechnology::Unknown);
   // Nothing is addressable: the reader hands over a number and no more.
   EXPECT_EQ(tag.layout.blockCount, 0);
   std::string data;
