@@ -3,11 +3,13 @@ add_executable(PhantomRfidChipTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhMfrc522Test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhRdm6300Test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhPn532Test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhKeyboardWedgeTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhIso14443a.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMfrc522.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMfrc522Reader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRdm6300.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPn532.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKeyboardWedge.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPort100.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPort100Reader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRfidChipProvider.cpp

@@ -1,4 +1,5 @@
 #include "PhRfidChipProvider.hpp"
+#include "PhKeyboardWedge.hpp"
 #include "PhMfrc522Reader.hpp"
 #include "PhPn532.hpp"
 #include "PhPort100Reader.hpp"
@@ -9,6 +10,7 @@
 #include <PhPeripheralServer.hpp>
 #include <PhSerialServer.hpp>
 #include <PhSettingsServer.hpp>
+#include <algorithm>
 
 std::string PhPort100Provider::name() const { return kName; }
 
@@ -232,4 +234,52 @@ PhPn532Provider::openReader(const std::string &id) {
   if (!reader->open())
     return nullptr;
   return reader;
+}
+
+// ── Keyboard wedge ───────────────────────────────────────────────────────
+
+std::string PhWedgeProvider::name() const { return kName; }
+
+std::vector<PhRfidReaderInfo> PhWedgeProvider::listReaders() const {
+  std::vector<PhRfidReaderInfo> readers;
+  // Enumerating costs nothing here -- reading a device name is not opening it,
+  // so unlike the SPI and serial probes this can be asked every time.
+  for (const PhWedgeCandidate &candidate : phFindWedgeCandidates()) {
+    PhRfidReaderInfo info;
+    info.id = candidate.path;
+    info.name = candidate.name;
+    readers.push_back(std::move(info));
+  }
+
+  const PhRfidChipSettings *settings =
+      PhSettingsServer::section<PhRfidChipSettings>();
+  if (!settings)
+    return readers;
+  for (const std::string &path : settings->wedgeDevices) {
+    if (path.empty())
+      continue;
+    const bool alreadyFound =
+        std::any_of(readers.begin(), readers.end(),
+                    [&](const PhRfidReaderInfo &r) { return r.id == path; });
+    if (alreadyFound)
+      continue;
+    PhRfidReaderInfo info;
+    info.id = path;
+    info.name = "Keyboard reader on " + path;
+    readers.push_back(std::move(info));
+  }
+  return readers;
+}
+
+std::unique_ptr<PhRfidReader>
+PhWedgeProvider::openReader(const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  auto source = std::make_unique<PhEvdevWedgeSource>(id);
+  if (!source->open())
+    return nullptr;
+  PH_LOG_INFO("wedge: {} is now held exclusively; its keystrokes no longer "
+              "reach the desktop",
+              id);
+  return std::make_unique<PhWedgeReader>(std::move(source));
 }

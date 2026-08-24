@@ -12,6 +12,7 @@ bool PhRfidChipPlugin::initialize() {
     server->registerProvider(std::make_shared<PhMfrc522Provider>());
     server->registerProvider(std::make_shared<PhRdm6300Provider>());
     server->registerProvider(std::make_shared<PhPn532Provider>());
+    server->registerProvider(std::make_shared<PhWedgeProvider>());
   }
   _initialized = true;
   return true;
@@ -27,6 +28,7 @@ void PhRfidChipPlugin::finalize() {
     server->unregisterProvider(PhMfrc522Provider::kName);
     server->unregisterProvider(PhRdm6300Provider::kName);
     server->unregisterProvider(PhPn532Provider::kName);
+    server->unregisterProvider(PhWedgeProvider::kName);
   }
   _initialized = false;
 }

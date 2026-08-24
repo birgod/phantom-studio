@@ -16,5 +16,10 @@ PH_REGISTRATION {
       .property("pn532Ports", &PhRfidChipSettings::pn532Ports)
       .meta(PhMeta::Description,
             "Serial devices with a PN532 attached. Each is checked before it "
-            "is offered.");
+            "is offered.")
+      .property("wedgeDevices", &PhRfidChipSettings::wedgeDevices)
+      .meta(PhMeta::Description,
+            "Input devices that are keyboard-emulating card readers. Only "
+            "needed when the device name does not identify it -- a real "
+            "keyboard named here is taken from the desktop.");
 }

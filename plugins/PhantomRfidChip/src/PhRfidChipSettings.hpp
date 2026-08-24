@@ -25,4 +25,11 @@ public:
   // verified before it is offered -- a wrong entry disappears from the list
   // instead of failing later.
   std::vector<std::string> pn532Ports;
+
+  // Input devices that are card readers, e.g. "/dev/input/event19".
+  //
+  // ⚠️ Only for readers whose name does not say so already. Naming a real
+  // keyboard here takes it away from the desktop for as long as a scene holds
+  // it, which is why nothing is guessed.
+  std::vector<std::string> wedgeDevices;
 };

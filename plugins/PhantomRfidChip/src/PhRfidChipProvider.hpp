@@ -82,3 +82,18 @@ private:
   struct Probe;
   mutable std::shared_ptr<Probe> _probe;
 };
+
+// Keyboard-wedge readers.
+//
+// The fifth way of being found, and the only one where finding is dangerous:
+// these present as keyboards, so a wrong match means grabbing the user's
+// actual keyboard. Candidates therefore come from a narrow name match, plus
+// whatever the settings name explicitly.
+class PhWedgeProvider : public PhRfidProvider {
+public:
+  static constexpr const char *kName = "wedge";
+
+  std::string name() const override;
+  std::vector<PhRfidReaderInfo> listReaders() const override;
+  std::unique_ptr<PhRfidReader> openReader(const std::string &id) override;
+};
