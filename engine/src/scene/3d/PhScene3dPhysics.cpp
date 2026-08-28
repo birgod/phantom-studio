@@ -11,6 +11,7 @@
 #include "PhRigidBodyComponent3d.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dImpl.hpp"
+#include "PhTactileSensorComponent3d.hpp"
 #include "PhTendonComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -221,6 +222,30 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           snapshot.colliders.push_back(std::move(desc));
         }
 
+        for (auto *sensor : node->getComponents<PhTactileSensorComponent3d>()) {
+          if (!sensor || !sensor->isEnabled() || !owningBody ||
+              sensor->hasFlag(PhComponentFlag::EditorOnly) ||
+              sensor->getTaxelPositions().empty())
+            continue;
+          PhPhysicsTactileSensorDesc desc;
+          desc.sensorId = sensor->getId();
+          desc.nodeId = node->getId();
+          desc.bodyId = owningBody->getId();
+          if (owningBodyNode) {
+            PhMatrix4f relative = PhMatrix4f::Identity();
+            for (PhNode3d *n = node; n && n != owningBodyNode;
+                 n = n->getParent())
+              relative = n->transform().toMatrix() * relative;
+            desc.localTransform = PhTransformf(relative);
+          }
+          desc.positions = sensor->getTaxelPositions();
+          desc.normals = sensor->getTaxelNormals();
+          desc.tangent1 = sensor->getTaxelTangent1();
+          desc.tangent2 = sensor->getTaxelTangent2();
+          desc.triangles = sensor->getTriangles();
+          snapshot.tactileSensors.push_back(std::move(desc));
+        }
+
         for (auto *joint : node->getComponents<PhJointComponent3d>()) {
           if (!joint || !joint->isEnabled() ||
               joint->hasFlag(PhComponentFlag::EditorOnly) || !body)
@@ -429,5 +454,12 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
                        component->getId() != deformable.deformableId))
       continue;
     component->applyWorldVertices(deformable.worldVertices);
+  }
+  for (const auto &sensor : writeBack.tactileSensors) {
+    auto *component = dynamic_cast<PhTactileSensorComponent3d *>(
+        findObjectById(sensor.sensorId));
+    if (!component)
+      continue;
+    component->applyValues(sensor.values);
   }
 }

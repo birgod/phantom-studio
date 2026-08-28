@@ -274,6 +274,7 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
   drop(PhPhysicsFeature::Actuators, snapshot.actuators);
   drop(PhPhysicsFeature::Tendons, snapshot.tendons);
   drop(PhPhysicsFeature::Deformables, snapshot.deformables);
+  drop(PhPhysicsFeature::TactileSensors, snapshot.tactileSensors);
 
   const auto warnBodyOption = [&](PhPhysicsFeature feature, auto requested,
                                   auto clear) {

@@ -38,6 +38,8 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "aerodynamic lift";
   case PhPhysicsFeature::Deformables:
     return "deformables";
+  case PhPhysicsFeature::TactileSensors:
+    return "tactile sensors";
   }
   return "unknown";
 }
@@ -110,6 +112,7 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       {"MaterialCombine", PhPhysicsFeature::MaterialCombine},
       {"AerodynamicLift", PhPhysicsFeature::AerodynamicLift},
       {"Deformables", PhPhysicsFeature::Deformables},
+      {"TactileSensors", PhPhysicsFeature::TactileSensors},
   };
   for (const auto &[key, feature] : kFeatures)
     if (name == key) {
@@ -278,6 +281,76 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
   result.force += worldRotation * localForce;
   result.torque = worldRotation * localTorque;
   return result;
+}
+
+std::vector<float>
+phPhysicsSampleTactile(const PhPhysicsTactileSensorDesc &sensor,
+                       const PhTransformf &bodyWorldTransform,
+                       const std::vector<PhPhysicsContactEvent> &contacts) {
+  const size_t count = sensor.positions.size();
+  std::vector<float> values(3 * count, 0.0f);
+  if (count == 0)
+    return values;
+
+  PhVector3f minimum = sensor.positions.front();
+  PhVector3f maximum = minimum;
+  for (const auto &position : sensor.positions)
+    for (int axis = 0; axis < 3; ++axis) {
+      minimum[axis] = std::min(minimum[axis], position[axis]);
+      maximum[axis] = std::max(maximum[axis], position[axis]);
+    }
+  const float spacing = std::max((maximum - minimum).norm() /
+                                     std::sqrt(static_cast<float>(count)),
+                                 1.0e-4f);
+  const float radius = 2.5f * spacing;
+  const float radius2 = radius * radius;
+  const PhMatrix4f sensorWorld =
+      bodyWorldTransform.toMatrix() * sensor.localTransform.toMatrix();
+
+  std::vector<PhVector3f> worldPositions;
+  worldPositions.reserve(count);
+  for (const auto &position : sensor.positions) {
+    const PhVector4f world(sensorWorld * PhVector4f(position.x(), position.y(),
+                                                    position.z(), 1.0f));
+    worldPositions.emplace_back(world.x(), world.y(), world.z());
+  }
+
+  for (const auto &contact : contacts) {
+    if (contact.bodyA != sensor.bodyId && contact.bodyB != sensor.bodyId)
+      continue;
+    const float penetration = std::max(0.0f, contact.penetration);
+    const float pressureFromDepth =
+        penetration / std::max(0.05f + penetration, 1.0e-6f);
+    const float impulse = std::max(0.0f, contact.impulse);
+    const float pressureFromImpulse = impulse / (1.0f + impulse);
+    // A persistent manifold can report exactly zero penetration after the
+    // solver separates the shapes, while the resting contact still carries a
+    // tactile load. Keep the contact observable even when the backend does not
+    // expose its constraint impulse.
+    const float pressure =
+        std::max({pressureFromDepth, pressureFromImpulse, 1.0e-4f});
+
+    size_t nearest = 0;
+    float nearestDistance2 =
+        (worldPositions.front() - contact.point).squaredNorm();
+    bool distributed = false;
+    for (size_t taxel = 0; taxel < count; ++taxel) {
+      const float distance2 =
+          (worldPositions[taxel] - contact.point).squaredNorm();
+      if (distance2 < nearestDistance2) {
+        nearest = taxel;
+        nearestDistance2 = distance2;
+      }
+      if (distance2 > radius2)
+        continue;
+      const float weight = std::max(0.0f, 1.0f - std::sqrt(distance2) / radius);
+      values[taxel] -= pressure * weight;
+      distributed = true;
+    }
+    if (!distributed)
+      values[nearest] -= pressure;
+  }
+  return values;
 }
 
 PH_REGISTRATION {

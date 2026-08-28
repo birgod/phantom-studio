@@ -26,6 +26,7 @@
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhRigidBodyComponent3d.hpp>
+#include <PhTactileSensorComponent3d.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
 
@@ -34,6 +35,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -50,10 +52,73 @@
 #include <unordered_set>
 #include <vector>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 namespace {
 
 std::mutex mujocoXmlLoadMutex;
 std::atomic<mjfLogHandler> previousMujocoLogHandler = nullptr;
+std::unordered_set<std::string> loadedMujocoPluginDirectories;
+
+std::filesystem::path mujocoModuleDirectory() {
+#if defined(_WIN32)
+  HMODULE module = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&mujocoModuleDirectory),
+                          &module))
+    return {};
+  std::wstring path(32768, L'\0');
+  const DWORD size =
+      GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+  if (size == 0 || size >= path.size())
+    return {};
+  path.resize(size);
+  return std::filesystem::path(path).parent_path();
+#else
+  Dl_info info{};
+  if (dladdr(reinterpret_cast<const void *>(&mujocoModuleDirectory), &info) ==
+          0 ||
+      !info.dli_fname)
+    return {};
+  return std::filesystem::path(info.dli_fname).parent_path();
+#endif
+}
+
+void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
+  if (directory.empty())
+    return;
+  std::error_code error;
+  if (!std::filesystem::is_directory(directory, error))
+    return;
+  const auto canonical = std::filesystem::weakly_canonical(directory, error);
+  const std::string key = (error ? directory : canonical).string();
+  if (!loadedMujocoPluginDirectories.insert(key).second)
+    return;
+  mj_loadAllPluginLibraries(key.c_str(), nullptr);
+}
+
+void loadMujocoPluginsFor(const std::string &modelPath) {
+  if (const char *directory = std::getenv("MUJOCO_PLUGIN_DIR"))
+    loadMujocoPluginsFrom(directory);
+  loadMujocoPluginsFrom(mujocoModuleDirectory() / "mujoco_plugin");
+
+  // An official MuJoCo tree keeps models under <root>/model and plugins under
+  // <root>/bin/mujoco_plugin. Walking ancestors also covers nested samples.
+  std::filesystem::path ancestor =
+      std::filesystem::absolute(modelPath).parent_path();
+  for (int depth = 0; depth < 5 && !ancestor.empty(); ++depth) {
+    loadMujocoPluginsFrom(ancestor / "bin" / "mujoco_plugin");
+    const auto parent = ancestor.parent_path();
+    if (parent == ancestor)
+      break;
+    ancestor = parent;
+  }
+}
 
 bool isParentValueAttachConflict(const mjLogMessage *message) {
   if (!message || message->level != mjLOG_WARNING || !message->body)
@@ -90,6 +155,7 @@ void importMujocoLogHandler(const mjLogMessage *message) {
 
 mjModel *loadMujocoXml(const std::string &path, char *error, int errorSize) {
   std::lock_guard lock(mujocoXmlLoadMutex);
+  loadMujocoPluginsFor(path);
   const mjfLogHandler previous = mju_setLogHandler(importMujocoLogHandler);
   previousMujocoLogHandler.store(previous, std::memory_order_release);
   mjModel *model = mj_loadXML(path.c_str(), nullptr, error, errorSize);
@@ -402,7 +468,7 @@ std::string geomShapeKey(const mjModel *model, int geomIndex) {
   std::string key;
   const int type = model->geom_type[geomIndex];
   appendKeyValue(key, type);
-  if (type == mjGEOM_MESH) {
+  if (type == mjGEOM_MESH || type == mjGEOM_SDF) {
     appendKeyValue(key, model->geom_dataid[geomIndex]);
   } else {
     for (int axis = 0; axis < 3; ++axis)
@@ -413,7 +479,8 @@ std::string geomShapeKey(const mjModel *model, int geomIndex) {
 
 std::string geomVisualMeshKey(const mjModel *model, int geomIndex) {
   std::string key = geomShapeKey(model, geomIndex);
-  if (model->geom_type[geomIndex] == mjGEOM_MESH)
+  if (model->geom_type[geomIndex] == mjGEOM_MESH ||
+      model->geom_type[geomIndex] == mjGEOM_SDF)
     appendKeyValue(key, geomAlbedoTexId(model, geomIndex));
   return key;
 }
@@ -730,13 +797,79 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
 // concave or slender part collide at visibly wrong places.
 std::shared_ptr<PhCollisionShapeResource>
 makeMeshShape(const mjModel *m, int meshId,
-              std::shared_ptr<PhMesh3dResource> mesh) {
+              std::shared_ptr<PhMesh3dResource> mesh,
+              bool triangleMesh = false) {
   if (meshId < 0 || meshId >= m->nmesh || !mesh)
     return nullptr;
   auto shape = std::make_shared<PhCollisionShapeResource>();
-  shape->setShapeType(PhCollisionShapeType::ConvexHull);
+  shape->setShapeType(triangleMesh ? PhCollisionShapeType::TriangleMesh
+                                   : PhCollisionShapeType::ConvexHull);
   shape->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
   return shape;
+}
+
+std::shared_ptr<PhTactileSensorComponent3d>
+makeTactileSensor(const mjModel *model, int sensorIndex) {
+  if (model->sensor_type[sensorIndex] != mjSENS_TACTILE)
+    return nullptr;
+  const int meshId = model->sensor_objid[sensorIndex];
+  if (meshId < 0 || meshId >= model->nmesh)
+    return nullptr;
+  const int vertexAddress = model->mesh_vertadr[meshId];
+  const int vertexCount = model->mesh_vertnum[meshId];
+  if (vertexCount <= 0)
+    return nullptr;
+
+  auto sensor = std::make_shared<PhTactileSensorComponent3d>();
+  sensor->setId("mjsensor_" + std::to_string(sensorIndex));
+  if (const char *name = mj_id2name(model, mjOBJ_SENSOR, sensorIndex))
+    sensor->setName(name);
+
+  std::vector<PhVector3f> positions;
+  positions.reserve(static_cast<size_t>(vertexCount));
+  for (int vertex = 0; vertex < vertexCount; ++vertex) {
+    const float *value = model->mesh_vert + 3 * (vertexAddress + vertex);
+    positions.emplace_back(value[0], value[2], -value[1]);
+  }
+  sensor->setTaxelPositions(std::move(positions));
+
+  const int normalAddress = model->mesh_normaladr[meshId];
+  const int normalCount = model->mesh_normalnum[meshId];
+  const bool hasFrame = normalCount == 3 * vertexCount;
+  const int stride = hasFrame ? 9 : 3;
+  std::vector<PhVector3f> normals;
+  std::vector<PhVector3f> tangent1;
+  std::vector<PhVector3f> tangent2;
+  if (normalAddress >= 0 && normalCount >= vertexCount) {
+    normals.reserve(static_cast<size_t>(vertexCount));
+    if (hasFrame) {
+      tangent1.reserve(static_cast<size_t>(vertexCount));
+      tangent2.reserve(static_cast<size_t>(vertexCount));
+    }
+    const float *source = model->mesh_normal + 3 * normalAddress;
+    for (int vertex = 0; vertex < vertexCount; ++vertex) {
+      const float *normal = source + stride * vertex;
+      normals.emplace_back(normal[0], normal[2], -normal[1]);
+      if (hasFrame) {
+        tangent1.emplace_back(normal[3], normal[5], -normal[4]);
+        tangent2.emplace_back(normal[6], normal[8], -normal[7]);
+      }
+    }
+  }
+  sensor->setTaxelNormals(std::move(normals));
+  sensor->setTaxelTangent1(std::move(tangent1));
+  sensor->setTaxelTangent2(std::move(tangent2));
+
+  const int faceAddress = model->mesh_faceadr[meshId];
+  const int faceCount = model->mesh_facenum[meshId];
+  std::vector<uint32_t> triangles;
+  triangles.reserve(static_cast<size_t>(std::max(faceCount, 0)) * 3);
+  for (int face = 0; face < faceCount; ++face)
+    for (int corner = 0; corner < 3; ++corner)
+      triangles.push_back(static_cast<uint32_t>(
+          model->mesh_face[3 * (faceAddress + face) + corner]));
+  sensor->setTriangles(std::move(triangles));
+  return sensor;
 }
 
 // Bounding box of a mesh's vertices, the fallback when its geometry is not
@@ -1320,7 +1453,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     if (!isRenderableGeom(model, g))
       continue; // collision-only geom: no visual resources
     const int geomType = model->geom_type[g];
-    const bool isMesh = geomType == mjGEOM_MESH;
+    const bool isMesh = geomType == mjGEOM_MESH || geomType == mjGEOM_SDF;
     const int textureId = geomAlbedoTexId(model, g);
     const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
     const std::string name =
@@ -2012,7 +2145,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     const mjtNum *size = model->geom_size + 3 * g;
     const mjtNum *pos = model->geom_pos + 3 * g;
     const mjtNum *quat = model->geom_quat + 4 * g;
-    const bool isMesh = geomType == mjGEOM_MESH;
+    const bool isMesh = geomType == mjGEOM_MESH || geomType == mjGEOM_SDF;
     const int meshId = isMesh ? model->geom_dataid[g] : -1;
 
     // One node per geom, carrying both its collider and its visual mesh, posed
@@ -2040,7 +2173,8 @@ PhNode3d *importMujocoScene(const std::string &path,
               visuals ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
                       : buildMeshFromModel(model, meshId,
                                            geomAlbedoTexId(model, g));
-          shape = makeMeshShape(model, meshId, std::move(collisionMesh));
+          shape = makeMeshShape(model, meshId, std::move(collisionMesh),
+                                geomType == mjGEOM_SDF);
           if (!shape)
             shape = makeMeshAabbBox(model, meshId);
         } else {
@@ -2106,6 +2240,14 @@ PhNode3d *importMujocoScene(const std::string &path,
       }
       collider->setMaterial(PhSharedRef<PhPhysicsMaterialResource>(material));
       geomNode->addComponent(std::move(collider));
+    }
+
+    for (int sensorIndex = 0; sensorIndex < model->nsensor; ++sensorIndex) {
+      if (model->sensor_type[sensorIndex] != mjSENS_TACTILE ||
+          model->sensor_refid[sensorIndex] != g)
+        continue;
+      if (auto sensor = makeTactileSensor(model, sensorIndex))
+        geomNode->addComponent(std::move(sensor));
     }
 
     // Collision-only geoms (groups 3+) keep their collider but get no visual:

@@ -36,6 +36,7 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhTactileSensorComponent3d.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTransform.hpp>
@@ -54,6 +55,7 @@
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace {
@@ -7695,6 +7697,113 @@ TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
 #if defined(PH_TEST_BULLET)
   PhBulletProvider bullet;
   verifyDriven(bullet);
+#endif
+}
+
+TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "tactile.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+  EXPECT_NE(scene.findObjectById("mjsensor_0"), nullptr);
+  EXPECT_NE(scene.findObjectById("mjsensor_1"), nullptr);
+
+  char error[512] = {};
+  mjModel *sourceModel =
+      mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(sourceModel, nullptr) << error;
+  ASSERT_EQ(sourceModel->nsensor, 2);
+  EXPECT_EQ(sourceModel->sensor_type[0], mjSENS_TACTILE);
+  EXPECT_EQ(sourceModel->sensor_type[1], mjSENS_TACTILE);
+  mj_deleteModel(sourceModel);
+  auto snapshot = scene.buildPhysicsSnapshot();
+
+  ASSERT_EQ(snapshot.tactileSensors.size(), 2u);
+  std::unordered_map<std::string, size_t> taxelCounts;
+  for (const auto &sensor : snapshot.tactileSensors) {
+    EXPECT_FALSE(sensor.sensorId.empty());
+    EXPECT_FALSE(sensor.bodyId.empty());
+    ASSERT_FALSE(sensor.positions.empty());
+    EXPECT_EQ(sensor.normals.size(), sensor.positions.size());
+    EXPECT_FALSE(sensor.triangles.empty());
+    taxelCounts.emplace(sensor.sensorId, sensor.positions.size());
+  }
+
+  auto *gear = findDescendant(scene.getRootNode(), "gear");
+  ASSERT_NE(gear, nullptr);
+  auto *gearCollider = findCollider(gear);
+  ASSERT_NE(gearCollider, nullptr);
+  ASSERT_NE(gearCollider->getShape().get(), nullptr);
+  EXPECT_EQ(gearCollider->getShape()->getShapeType(),
+            PhCollisionShapeType::TriangleMesh);
+  EXPECT_NE(gear->getComponent<PhMeshComponent3d>(), nullptr);
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  snapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.tactileSensors.size(), 2u);
+  for (const auto &sensor : snapshot.tactileSensors) {
+    const auto found = taxelCounts.find(sensor.sensorId);
+    ASSERT_NE(found, taxelCounts.end());
+    EXPECT_EQ(sensor.positions.size(), found->second);
+    EXPECT_EQ(sensor.normals.size(), found->second);
+  }
+
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    auto world = provider.createWorld(snapshot.world);
+    ASSERT_NE(world, nullptr);
+    world->rebuild(snapshot);
+
+    std::unordered_set<std::string> activeSensors;
+    PhPhysicsWriteBack latest;
+    for (int step = 0; step < 240; ++step) {
+      world->step(1.0 / 120.0);
+      latest = {};
+      world->writeBack(latest);
+      ASSERT_EQ(latest.tactileSensors.size(), 2u);
+      for (const auto &reading : latest.tactileSensors) {
+        const auto found = taxelCounts.find(reading.sensorId);
+        ASSERT_NE(found, taxelCounts.end());
+        ASSERT_EQ(reading.values.size(), 3u * found->second);
+        bool hasPressure = false;
+        for (size_t i = 0; i < found->second; ++i) {
+          EXPECT_TRUE(std::isfinite(reading.values[i]));
+          hasPressure = hasPressure || std::abs(reading.values[i]) > 1e-6f;
+        }
+        for (const float value : reading.values) {
+          EXPECT_TRUE(std::isfinite(value));
+          hasPressure = hasPressure || std::abs(value) > 1e-6f;
+        }
+        if (hasPressure)
+          activeSensors.insert(reading.sensorId);
+      }
+    }
+    for (const auto &[sensorId, _] : taxelCounts)
+      EXPECT_TRUE(activeSensors.contains(sensorId))
+          << sensorId << " did not observe its floor contact";
+
+    reloaded.applyPhysicsWriteBack(latest);
+    for (const auto &sensor : snapshot.tactileSensors) {
+      auto *component = dynamic_cast<PhTactileSensorComponent3d *>(
+          reloaded.findObjectById(sensor.sensorId));
+      ASSERT_NE(component, nullptr);
+      EXPECT_EQ(component->getValues().size(), 3u * sensor.positions.size());
+    }
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
 #endif
 }
 

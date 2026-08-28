@@ -84,6 +84,7 @@ enum class PhPhysicsFeature : uint32_t {
   MaterialCombine = 1u << 12,
   AerodynamicLift = 1u << 13,
   Deformables = 1u << 14,
+  TactileSensors = 1u << 15,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -472,6 +473,21 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
 };
 
+// A surface sampled at discrete taxels. Positions and frames are local to the
+// sensor; localTransform places that surface in the owning rigid body's frame.
+// Values are written channel-major as normal, tangent 1, tangent 2.
+struct PH_API PhPhysicsTactileSensorDesc {
+  std::string sensorId;
+  std::string nodeId;
+  std::string bodyId;
+  PhTransformf localTransform;
+  std::vector<PhVector3f> positions;
+  std::vector<PhVector3f> normals;
+  std::vector<PhVector3f> tangent1;
+  std::vector<PhVector3f> tangent2;
+  std::vector<uint32_t> triangles;
+};
+
 PH_API std::vector<uint32_t>
 phPhysicsDeformableSurfaceTriangles(const PhPhysicsDeformableDesc &deformable);
 
@@ -486,6 +502,7 @@ struct PH_API PhPhysicsSceneSnapshot {
   std::vector<PhPhysicsTendonDesc> tendons;
   std::vector<PhPhysicsJointCouplingDesc> jointCouplings;
   std::vector<PhPhysicsDeformableDesc> deformables;
+  std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
 };
 
 struct PH_API PhPhysicsBodyWriteBack {
@@ -506,9 +523,16 @@ struct PH_API PhPhysicsDeformableWriteBack {
   std::vector<PhVector3f> worldVertices;
 };
 
+struct PH_API PhPhysicsTactileSensorWriteBack {
+  std::string sensorId;
+  std::string nodeId;
+  std::vector<float> values;
+};
+
 struct PH_API PhPhysicsWriteBack {
   std::vector<PhPhysicsBodyWriteBack> bodies;
   std::vector<PhPhysicsDeformableWriteBack> deformables;
+  std::vector<PhPhysicsTactileSensorWriteBack> tactileSensors;
 };
 
 struct PH_API PhPhysicsRaycastQuery {
@@ -540,4 +564,13 @@ struct PH_API PhPhysicsContactEvent {
   PhVector3f point{0.0f, 0.0f, 0.0f};
   PhVector3f normal{0.0f, 1.0f, 0.0f};
   float impulse = 0.0f;
+  float penetration = 0.0f;
 };
+
+// Portable fallback used by providers without a native tactile field solver.
+// It distributes each live contact onto nearby taxels while preserving the
+// native sensor's negative inward-pressure convention.
+PH_API std::vector<float>
+phPhysicsSampleTactile(const PhPhysicsTactileSensorDesc &sensor,
+                       const PhTransformf &bodyWorldTransform,
+                       const std::vector<PhPhysicsContactEvent> &contacts);

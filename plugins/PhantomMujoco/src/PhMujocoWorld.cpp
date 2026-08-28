@@ -280,6 +280,26 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyString(out, pin.bodyId);
     }
   }
+  appendTopologyValue(out, snapshot.tactileSensors.size());
+  for (const auto &sensor : snapshot.tactileSensors) {
+    appendTopologyString(out, sensor.sensorId);
+    appendTopologyString(out, sensor.nodeId);
+    appendTopologyString(out, sensor.bodyId);
+    appendTopologyVector(out, sensor.localTransform.position());
+    appendTopologyRotation(out, sensor.localTransform.rotation());
+    appendTopologyValue(out, sensor.positions.size());
+    for (const auto &position : sensor.positions)
+      appendTopologyVector(out, position);
+    for (const auto &normal : sensor.normals)
+      appendTopologyVector(out, normal);
+    for (const auto &tangent : sensor.tangent1)
+      appendTopologyVector(out, tangent);
+    for (const auto &tangent : sensor.tangent2)
+      appendTopologyVector(out, tangent);
+    appendTopologyValue(out, sensor.triangles.size());
+    for (uint32_t index : sensor.triangles)
+      appendTopologyValue(out, index);
+  }
   const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
       snapshot.world.settings.get());
   appendTopologyValue(out, settings != nullptr);
@@ -625,6 +645,12 @@ struct PhMujocoWorld::Impl {
     int flexIndex = -1;
   };
 
+  struct TactileSensorRecord {
+    std::string sensorId;
+    std::string nodeId;
+    int sensorIndex = -1;
+  };
+
   explicit Impl(const PhPhysicsWorldDesc &worldDesc) : desc(worldDesc) {}
 
   ~Impl() { clearModel(); }
@@ -640,6 +666,8 @@ struct PhMujocoWorld::Impl {
     }
     bodiesById.clear();
     deformablesById.clear();
+    tactileSensorsById.clear();
+    tactileSensorsById.clear();
     geomRecordsById.clear();
     contactEvents.clear();
     authoredDofDamping.clear();
@@ -656,12 +684,15 @@ struct PhMujocoWorld::Impl {
     shapesById.clear();
     materialsById.clear();
     collidersByBodyId.clear();
+    tactileSensorsByBodyId.clear();
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
     for (const auto &material : snapshot.materials)
       materialsById[material.materialId] = material;
     for (const auto &collider : snapshot.colliders)
       collidersByBodyId[collider.bodyId].push_back(collider);
+    for (const auto &sensor : snapshot.tactileSensors)
+      tactileSensorsByBodyId[sensor.bodyId].push_back(sensor);
   }
 
   const char *jointTypeName(PhPhysicsJointType t) const {
@@ -918,6 +949,9 @@ struct PhMujocoWorld::Impl {
     // from the vertices, which is what makes a mesh collider follow the actual
     // geometry instead of a bounding box.
     meshNamesByShapeId.clear();
+    tactileMeshNamesBySensorId.clear();
+    tactileGeomNamesBySensorId.clear();
+    tactileSensorNamesById.clear();
     std::ostringstream assets;
     for (const auto &[shapeId, shape] : shapesById) {
       if (!usesMeshGeometry(shape.type) || !shape.mesh ||
@@ -938,7 +972,42 @@ struct PhMujocoWorld::Impl {
       assets << "\"/>\n";
       meshNamesByShapeId[shapeId] = meshName;
     }
-    if (!meshNamesByShapeId.empty())
+    for (const auto &sensor : snapshot.tactileSensors) {
+      if (sensor.positions.empty())
+        continue;
+      const std::string meshName = safeName(
+          "tactile_mesh", static_cast<int>(tactileMeshNamesBySensorId.size()));
+      assets << "    <mesh name=\"" << xmlEscape(meshName)
+             << "\" inertia=\"shell\" vertex=\"";
+      for (size_t i = 0; i < sensor.positions.size(); ++i)
+        assets << (i ? " " : "") << vec3(toMujoco(sensor.positions[i]));
+      if (sensor.normals.size() == sensor.positions.size()) {
+        assets << "\" normal=\"";
+        const bool hasFrame =
+            sensor.tangent1.size() == sensor.positions.size() &&
+            sensor.tangent2.size() == sensor.positions.size();
+        for (size_t i = 0; i < sensor.normals.size(); ++i) {
+          if (i)
+            assets << ' ';
+          assets << vec3(toMujoco(sensor.normals[i]));
+          if (hasFrame)
+            assets << ' ' << vec3(toMujoco(sensor.tangent1[i])) << ' '
+                   << vec3(toMujoco(sensor.tangent2[i]));
+        }
+      }
+      if (!sensor.triangles.empty()) {
+        assets << "\" face=\"";
+        for (size_t i = 0; i < sensor.triangles.size(); ++i)
+          assets << (i ? " " : "") << sensor.triangles[i];
+      }
+      assets << "\"/>\n";
+      tactileMeshNamesBySensorId[sensor.sensorId] = meshName;
+      tactileGeomNamesBySensorId[sensor.sensorId] = safeName(
+          "tactile_geom", static_cast<int>(tactileGeomNamesBySensorId.size()));
+      tactileSensorNamesById[sensor.sensorId] =
+          safeName("tactile", static_cast<int>(tactileSensorNamesById.size()));
+    }
+    if (!meshNamesByShapeId.empty() || !tactileMeshNamesBySensorId.empty())
       xml << "  <asset>\n" << assets.str() << "  </asset>\n";
 
     xml << "  <worldbody>\n";
@@ -1172,6 +1241,22 @@ struct PhMujocoWorld::Impl {
                 << vec3(toMujocoExtents(body.inertiaDiagonal)) << "\"/>\n";
 
           const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
+          if (auto sensors = tactileSensorsByBodyId.find(body.bodyId);
+              sensors != tactileSensorsByBodyId.end()) {
+            for (const auto &sensor : sensors->second) {
+              auto mesh = tactileMeshNamesBySensorId.find(sensor.sensorId);
+              auto geom = tactileGeomNamesBySensorId.find(sensor.sensorId);
+              if (mesh == tactileMeshNamesBySensorId.end() ||
+                  geom == tactileGeomNamesBySensorId.end())
+                continue;
+              xml << indent << "  <geom name=\"" << xmlEscape(geom->second)
+                  << "\" type=\"sphere\" size=\"0.001\" pos=\""
+                  << vec3(toMujoco(sensor.localTransform.position()))
+                  << "\" quat=\""
+                  << quat(toMujoco(sensor.localTransform.rotation()))
+                  << "\" contype=\"0\" conaffinity=\"0\" mass=\"0\"/>\n";
+            }
+          }
           if (!hasGeom && !hasInertia &&
               body.motion == PhPhysicsBodyMotion::Dynamic)
             xml << indent << "  <inertial pos=\"0 0 0\" mass=\""
@@ -1213,7 +1298,8 @@ struct PhMujocoWorld::Impl {
       // static world body, and dropping it leaves the tendon referencing a site
       // that was never declared.
       const bool hasSites = sitesByBody.count(body.bodyId) > 0;
-      if (!hasCollider && !hasChildren && !hasSites &&
+      const bool hasSensors = tactileSensorsByBodyId.count(body.bodyId) > 0;
+      if (!hasCollider && !hasChildren && !hasSites && !hasSensors &&
           body.motion == PhPhysicsBodyMotion::Static)
         continue; // nothing to contribute
       emitBody(body, nullptr, "    ");
@@ -1428,6 +1514,23 @@ struct PhMujocoWorld::Impl {
     if (wroteActuatorHeader)
       xml << "  </actuator>\n";
 
+    if (!tactileSensorNamesById.empty()) {
+      xml << "  <sensor>\n";
+      for (const auto &sensor : snapshot.tactileSensors) {
+        auto name = tactileSensorNamesById.find(sensor.sensorId);
+        auto geom = tactileGeomNamesBySensorId.find(sensor.sensorId);
+        auto mesh = tactileMeshNamesBySensorId.find(sensor.sensorId);
+        if (name == tactileSensorNamesById.end() ||
+            geom == tactileGeomNamesBySensorId.end() ||
+            mesh == tactileMeshNamesBySensorId.end())
+          continue;
+        xml << "    <tactile name=\"" << xmlEscape(name->second) << "\" geom=\""
+            << xmlEscape(geom->second) << "\" mesh=\""
+            << xmlEscape(mesh->second) << "\"/>\n";
+      }
+      xml << "  </sensor>\n";
+    }
+
     xml << "</mujoco>\n";
     return xml.str();
   }
@@ -1483,6 +1586,16 @@ struct PhMujocoWorld::Impl {
       if (flexIndex >= 0)
         deformablesById[deformable.deformableId] = {
             deformable.deformableId, deformable.nodeId, flexIndex};
+    }
+    for (const auto &sensor : snapshot.tactileSensors) {
+      auto name = tactileSensorNamesById.find(sensor.sensorId);
+      if (name == tactileSensorNamesById.end())
+        continue;
+      const int sensorIndex =
+          mj_name2id(model, mjOBJ_SENSOR, name->second.c_str());
+      if (sensorIndex >= 0)
+        tactileSensorsById[sensor.sensorId] = {sensor.sensorId, sensor.nodeId,
+                                               sensorIndex};
     }
   }
 
@@ -1661,6 +1774,11 @@ struct PhMujocoWorld::Impl {
       event.colliderB = bIt->second.colliderId;
       event.point = toPhantom(toMujocoVector3(contact.pos));
       event.normal = toPhantom(toMujocoVector3(contact.frame));
+      event.penetration = static_cast<float>(std::max(0.0, -contact.dist));
+      mjtNum wrench[6] = {};
+      mj_contactForce(model, data, i, wrench);
+      event.impulse =
+          static_cast<float>(std::abs(wrench[0]) * model->opt.timestep);
       contactEvents.push_back(std::move(event));
     }
   }
@@ -1670,9 +1788,14 @@ struct PhMujocoWorld::Impl {
   mjData *data = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
+  std::unordered_map<std::string, std::string> tactileMeshNamesBySensorId;
+  std::unordered_map<std::string, std::string> tactileGeomNamesBySensorId;
+  std::unordered_map<std::string, std::string> tactileSensorNamesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByBodyId;
+  std::unordered_map<std::string, std::vector<PhPhysicsTactileSensorDesc>>
+      tactileSensorsByBodyId;
   std::unordered_map<std::string, std::string> bodyNamesById;
   std::unordered_map<std::string, std::string> jointNamesById;
   std::unordered_map<std::string, std::string> tendonNamesById;
@@ -1683,6 +1806,7 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<std::string, std::string> deformableNamesById;
   std::unordered_map<std::string, DeformableRecord> deformablesById;
+  std::unordered_map<std::string, TactileSensorRecord> tactileSensorsById;
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<mjtNum> authoredDofDamping;
@@ -1830,6 +1954,20 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
       deformable.worldVertices.push_back(toPhantom(
           toMujocoVector3(_impl->data->flexvert_xpos + 3 * (address + i))));
     out.deformables.push_back(std::move(deformable));
+  }
+  for (const auto &[_, record] : _impl->tactileSensorsById) {
+    if (record.sensorIndex < 0 || record.sensorIndex >= _impl->model->nsensor)
+      continue;
+    PhPhysicsTactileSensorWriteBack sensor;
+    sensor.sensorId = record.sensorId;
+    sensor.nodeId = record.nodeId;
+    const int address = _impl->model->sensor_adr[record.sensorIndex];
+    const int count = _impl->model->sensor_dim[record.sensorIndex];
+    sensor.values.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i)
+      sensor.values.push_back(
+          static_cast<float>(_impl->data->sensordata[address + i]));
+    out.tactileSensors.push_back(std::move(sensor));
   }
 }
 

@@ -307,6 +307,22 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << 'c' << pin.controlPoint << ':' << pin.bodyId << ',';
     stream << ';';
   }
+  for (const auto &sensor : snapshot.tactileSensors) {
+    stream << 'x' << sensor.sensorId << ':' << sensor.nodeId << ':'
+           << sensor.bodyId << ':'
+           << sensor.localTransform.position().transpose() << ':'
+           << sensor.localTransform.rotation().w() << ':'
+           << sensor.localTransform.rotation().x() << ':'
+           << sensor.localTransform.rotation().y() << ':'
+           << sensor.localTransform.rotation().z() << ':';
+    for (const auto &position : sensor.positions)
+      stream << position.transpose() << ',';
+    for (const auto &normal : sensor.normals)
+      stream << 'n' << normal.transpose() << ',';
+    for (uint32_t index : sensor.triangles)
+      stream << index << ',';
+    stream << ';';
+  }
   return stream.str();
 }
 } // namespace
@@ -557,6 +573,8 @@ struct PhJoltWorld::Impl {
     spatialTendonStates.clear();
     jointConnectedBodyPairs.clear();
     contactEvents.clear();
+    tactileContacts.clear();
+    tactileSensors.clear();
   }
 
   static uint64_t bodyPairKey(JPH::BodyID bodyA, JPH::BodyID bodyB) {
@@ -2512,17 +2530,18 @@ struct PhJoltWorld::Impl {
         recordB->second.directStaticUpSupportAlignment =
             std::max(recordB->second.directStaticUpSupportAlignment, supportB);
     }
-    if (publishEvent) {
-      PhPhysicsContactEvent event;
-      event.bodyA = recordA->second.bodyId;
-      event.bodyB = recordB->second.bodyId;
-      event.colliderA = recordA->second.colliderId;
-      event.colliderB = recordB->second.colliderId;
-      event.normal = toPh(manifold.mWorldSpaceNormal);
-      if (manifold.mRelativeContactPointsOn1.size() > 0)
-        event.point = toPh(manifold.GetWorldSpaceContactPointOn1(0));
+    PhPhysicsContactEvent event;
+    event.bodyA = recordA->second.bodyId;
+    event.bodyB = recordB->second.bodyId;
+    event.colliderA = recordA->second.colliderId;
+    event.colliderB = recordB->second.colliderId;
+    event.normal = toPh(manifold.mWorldSpaceNormal);
+    event.penetration = std::max(0.0f, manifold.mPenetrationDepth);
+    if (manifold.mRelativeContactPointsOn1.size() > 0)
+      event.point = toPh(manifold.GetWorldSpaceContactPointOn1(0));
+    tactileContacts.push_back(event);
+    if (publishEvent)
       contactEvents.push_back(std::move(event));
-    }
 
     // Record contacts of adhesion-driven bodies so the step can pull them
     // together. The manifold normal points from shape A toward shape B.
@@ -2843,6 +2862,7 @@ struct PhJoltWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    tactileSensors = snapshot.tactileSensors;
     denseVolumetricDeformable =
         std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
           return deformable.dimension == 3 && deformable.vertices.size() >= 256;
@@ -3945,6 +3965,11 @@ struct PhJoltWorld::Impl {
     adhesionContactsByBody.clear();
   }
 
+  void clearTactileContacts() {
+    std::lock_guard lock(contactMutex);
+    tactileContacts.clear();
+  }
+
   // Pull each adhesion body toward its contacts, sharing the force across them,
   // with an equal-and-opposite pull on any dynamic partner so it is carried.
   void applyAdhesion(float timestep) {
@@ -4034,6 +4059,8 @@ struct PhJoltWorld::Impl {
       collidersByBodyId;
   std::mutex contactMutex;
   std::vector<PhPhysicsContactEvent> contactEvents;
+  std::vector<PhPhysicsContactEvent> tactileContacts;
+  std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
   std::vector<PlaneSurface> planeSurfaces;
   std::vector<StaticBoxSurface> staticBoxSurfaces;
   std::string topology;
@@ -4119,6 +4146,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->applySpatialTendonActuators(timestep);
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
+    _impl->clearTactileContacts();
     _impl->applyInterpolatedShapeMatching(timestep, true);
     _impl->captureSurfaceContactState();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
@@ -4184,6 +4212,26 @@ void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
     for (const auto &vertex : motion->GetVertices())
       deformable.worldVertices.push_back(toPh(transform * vertex.mPosition));
     out.deformables.push_back(std::move(deformable));
+  }
+  std::vector<PhPhysicsContactEvent> contacts;
+  {
+    std::lock_guard lock(_impl->contactMutex);
+    contacts = _impl->tactileContacts;
+  }
+  for (const auto &sensorDesc : _impl->tactileSensors) {
+    auto body = _impl->bodiesById.find(sensorDesc.bodyId);
+    if (body == _impl->bodiesById.end())
+      continue;
+    JPH::RVec3 position;
+    JPH::Quat rotation;
+    bodyInterface.GetPositionAndRotation(body->second.joltId, position,
+                                         rotation);
+    PhPhysicsTactileSensorWriteBack sensor;
+    sensor.sensorId = sensorDesc.sensorId;
+    sensor.nodeId = sensorDesc.nodeId;
+    sensor.values = phPhysicsSampleTactile(
+        sensorDesc, toPhTransform(position, rotation), contacts);
+    out.tactileSensors.push_back(std::move(sensor));
   }
 }
 

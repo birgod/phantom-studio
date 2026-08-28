@@ -246,6 +246,22 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << 'c' << pin.controlPoint << ':' << pin.bodyId << ',';
     stream << ';';
   }
+  for (const auto &sensor : snapshot.tactileSensors) {
+    stream << 'x' << sensor.sensorId << ':' << sensor.nodeId << ':'
+           << sensor.bodyId << ':'
+           << sensor.localTransform.position().transpose() << ':'
+           << sensor.localTransform.rotation().w() << ':'
+           << sensor.localTransform.rotation().x() << ':'
+           << sensor.localTransform.rotation().y() << ':'
+           << sensor.localTransform.rotation().z() << ':';
+    for (const auto &position : sensor.positions)
+      stream << position.transpose() << ',';
+    for (const auto &normal : sensor.normals)
+      stream << 'n' << normal.transpose() << ',';
+    for (uint32_t index : sensor.triangles)
+      stream << index << ',';
+    stream << ';';
+  }
   return stream.str();
 }
 } // namespace
@@ -457,6 +473,8 @@ struct PhBulletWorld::Impl {
     shapes.clear();
     triangleMeshes.clear();
     contactEvents.clear();
+    tactileContacts.clear();
+    tactileSensors.clear();
   }
 
   template <class Shape, class... Args> Shape *makeShape(Args &&...args) {
@@ -632,6 +650,7 @@ struct PhBulletWorld::Impl {
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
     desc = snapshot.world;
+    tactileSensors = snapshot.tactileSensors;
     denseVolumetricDeformable =
         std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
           return deformable.dimension == 3 && deformable.vertices.size() >= 256;
@@ -3758,6 +3777,7 @@ struct PhBulletWorld::Impl {
   }
 
   void collectContacts() {
+    tactileContacts.clear();
     const int manifoldCount = dispatcher->getNumManifolds();
     for (int i = 0; i < manifoldCount; ++i) {
       auto *manifold = dispatcher->getManifoldByIndexInternal(i);
@@ -3782,6 +3802,9 @@ struct PhBulletWorld::Impl {
         event.point = toPh(point.getPositionWorldOnB());
         event.normal = toPh(point.m_normalWorldOnB);
         event.impulse = point.getAppliedImpulse();
+        event.penetration =
+            std::max(0.0f, -static_cast<float>(point.getDistance()));
+        tactileContacts.push_back(event);
         contactEvents.push_back(std::move(event));
         break;
       }
@@ -3818,6 +3841,8 @@ struct PhBulletWorld::Impl {
   std::unordered_set<const BodyRecord *> deformableContactActuatedBodies;
   std::unordered_set<const BodyRecord *> deformableContactDrivenBodies;
   std::vector<PhPhysicsContactEvent> contactEvents;
+  std::vector<PhPhysicsContactEvent> tactileContacts;
+  std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
   std::string topology;
   bool denseVolumetricDeformable = false;
 };
@@ -3940,6 +3965,19 @@ void PhBulletWorld::writeBack(PhPhysicsWriteBack &out) {
     for (int i = 0; i < record.body->m_nodes.size(); ++i)
       deformable.worldVertices.push_back(toPh(record.body->m_nodes[i].m_x));
     out.deformables.push_back(std::move(deformable));
+  }
+  for (const auto &sensorDesc : _impl->tactileSensors) {
+    auto body = _impl->bodiesById.find(sensorDesc.bodyId);
+    if (body == _impl->bodiesById.end())
+      continue;
+    PhPhysicsTactileSensorWriteBack sensor;
+    sensor.sensorId = sensorDesc.sensorId;
+    sensor.nodeId = sensorDesc.nodeId;
+    const PhTransformf bodyWorld = toPh(body->second.body->getWorldTransform() *
+                                        body->second.bodyToPhysics.inverse());
+    sensor.values =
+        phPhysicsSampleTactile(sensorDesc, bodyWorld, _impl->tactileContacts);
+    out.tactileSensors.push_back(std::move(sensor));
   }
 }
 

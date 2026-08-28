@@ -23,7 +23,8 @@ PhPhysicsCapabilities PhBulletProvider::capabilities() const {
       .add(PhPhysicsFeature::Sleeping)
       .add(PhPhysicsFeature::MaterialCombine)
       .add(PhPhysicsFeature::AerodynamicLift)
-      .add(PhPhysicsFeature::Deformables);
+      .add(PhPhysicsFeature::Deformables)
+      .add(PhPhysicsFeature::TactileSensors);
   return caps;
 }
 
