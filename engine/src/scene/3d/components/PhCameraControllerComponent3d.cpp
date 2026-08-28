@@ -45,9 +45,6 @@ struct PhCameraControllerComponent3d::Impl {
   float zoomSensitivity = kScrollZoomSensitivity;
   bool invertZoom = false;
 
-  // Saved while the camera is orthographic (see setProjectionType).
-  float perspectiveNear = 0.1f;
-
   // True while the view is snapped to an axis preset (grid axis-aligned). Any
   // orbit breaks the alignment and returns the grid to the ground plane.
   bool axisView = false;
@@ -66,6 +63,9 @@ PhCameraControllerComponent3d::~PhCameraControllerComponent3d() = default;
 void PhCameraControllerComponent3d::setTarget(const PhVector3f &pos) {
   _impl->target = pos;
   _impl->targetInitialized = true;
+  // The target is what the orbit distance is measured to, so setting it moves
+  // the projection with it. This is the path a restored session arrives by.
+  syncProjection();
 }
 
 PhVector3f PhCameraControllerComponent3d::getTarget() {
@@ -173,7 +173,7 @@ void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
                                                                     : 2; // YZ
   setGrid(gridPlane, true);
 
-  syncOrthographicExtents();
+  syncProjection();
 }
 
 void PhCameraControllerComponent3d::setGrid(int planeMode, bool axisAligned) {
@@ -206,16 +206,12 @@ void PhCameraControllerComponent3d::setProjectionType(
   _impl->axisView = false;
   setGrid(0, false);
 
-  if (type == PhCameraComponent3d::ProjectionType::Orthographic) {
-    // The orthographic range borrows the near plane (it goes negative), so keep
-    // the perspective one to restore on the way back.
-    _impl->perspectiveNear = cam->getNearPlane();
-    cam->setProjectionType(type);
-    syncOrthographicExtents();
-    return;
-  }
+  // Nothing to save across the switch: the orthographic range overwrites the
+  // near plane on the way out (it goes negative), and on the way back the
+  // perspective one is derived from the orbit distance again -- which may have
+  // changed in between, so re-deriving is the more correct answer anyway.
   cam->setProjectionType(type);
-  cam->setNearPlane(_impl->perspectiveNear);
+  syncProjection();
 }
 
 PhCameraComponent3d::ProjectionType
@@ -486,8 +482,7 @@ void PhCameraControllerComponent3d::applyZoom(float delta) {
   PhVector3f dir =
       dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(_impl->target + dir * newDist);
-  syncOrthographicExtents();
-  updateNearPlane();
+  syncProjection();
 }
 
 void PhCameraControllerComponent3d::initTarget() {
@@ -496,6 +491,7 @@ void PhCameraControllerComponent3d::initTarget() {
   auto &t = getNode()->transform();
   _impl->target = t.position() + t.forward().normalized() * 5.0f;
   _impl->targetInitialized = true;
+  syncProjection();
 }
 
 void PhCameraControllerComponent3d::updateAspectRatio() {
@@ -504,6 +500,12 @@ void PhCameraControllerComponent3d::updateAspectRatio() {
   auto *cam = getNode()->getComponent<PhCameraComponent3d>();
   if (cam && _impl->viewH > 0)
     cam->setAspectRatio(float(_impl->viewW) / float(_impl->viewH));
+  syncProjection();
+}
+
+void PhCameraControllerComponent3d::syncProjection() {
+  // Each half returns immediately for the projection it does not describe.
+  updateNearPlane();
   syncOrthographicExtents();
 }
 
@@ -515,9 +517,7 @@ void PhCameraControllerComponent3d::updateNearPlane() {
     return;
   // Near ~ 1% of the orbit distance keeps small subjects from being clipped up
   // close while leaving depth precision ample; clamp so it never gets extreme.
-  const float near = std::clamp(orbitDistance() * 0.01f, 0.001f, 0.1f);
-  _impl->perspectiveNear = near;
-  cam->setNearPlane(near);
+  cam->setNearPlane(std::clamp(orbitDistance() * 0.01f, 0.001f, 0.1f));
 }
 
 float PhCameraControllerComponent3d::orbitDistance() {

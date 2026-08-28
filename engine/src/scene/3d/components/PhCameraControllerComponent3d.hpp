@@ -103,11 +103,19 @@ private:
   // Align the scene's editor grid to a plane (0 = XZ, 1 = XY, 2 = YZ) and mark
   // whether the view is axis-locked (so the grid can pick its density).
   void setGrid(int planeMode, bool axisAligned);
+  // Re-derive the projection from the orbit distance, whichever kind it is.
+  // Both halves matter and only one applies at a time, so they are always
+  // called together: keeping them apart is what let the near plane go stale --
+  // it was re-derived on zoom alone, so a restored session opened with the
+  // near plane the camera happened to be built with and clipped the foreground
+  // until the first scroll.
+  void syncProjection();
   // Re-derive the orthographic extents from the orbit distance, the field of
   // view and the aspect ratio. No-op while the camera is perspective.
   void syncOrthographicExtents();
   // Scale the perspective near plane with viewing distance so getting close to
   // small objects doesn't near-clip them (and expose their far side).
+  // No-op while the camera is orthographic.
   void updateNearPlane();
   float orbitDistance();
 };

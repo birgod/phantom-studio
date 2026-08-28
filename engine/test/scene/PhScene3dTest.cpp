@@ -611,6 +611,55 @@ makeControlledCamera(std::shared_ptr<PhCameraControllerComponent3d> &outCtrl) {
 
 } // namespace
 
+// The near plane is derived from the orbit distance, and it used to be
+// re-derived on zoom alone. So a restored session opened with whatever near
+// plane the camera had been built with -- at the editor's closer vantages that
+// clips the foreground away, and the first scroll silently put it right, which
+// is why it read as "the near part is cut off until you touch the wheel".
+TEST(PhCameraControllerComponent3dTest, TheNearPlaneFollowsARestoredVantage) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  auto *cam = node->getComponent<PhCameraComponent3d>();
+  ASSERT_NE(cam, nullptr);
+
+  // Exactly what the editor does when it restores a viewport: place the camera,
+  // aim it, hand the controller the pivot. No zoom anywhere.
+  const auto restore = [&](const PhVector3f &position,
+                           const PhVector3f &target) {
+    cam->setNearPlane(0.1f); // the value a freshly built camera carries
+    node->transform().setPosition(position);
+    node->transform().lookAt(target);
+    ctrl->setTarget(target);
+  };
+
+  restore(PhVector3f(0.0f, 0.0f, -5.0f), PhVector3f::Zero());
+  EXPECT_NEAR(cam->getNearPlane(), 0.05f, 1e-6f);
+
+  // Closer in, where a 0.1 near plane reaches a third of the way to the pivot.
+  restore(PhVector3f(0.0f, 0.0f, -0.3f), PhVector3f::Zero());
+  EXPECT_NEAR(cam->getNearPlane(), 0.003f, 1e-6f);
+}
+
+// Going to an axis view and back used to restore the near plane saved on the
+// way in. Nothing needs saving: it is derived, so it should come back from the
+// distance the camera is at now rather than the one it left.
+TEST(PhCameraControllerComponent3dTest,
+     ReturningFromAnAxisViewDerivesTheNearPlaneAfresh) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  auto *cam = node->getComponent<PhCameraComponent3d>();
+  ASSERT_NE(cam, nullptr);
+
+  ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
+  // Move in close while orthographic, which has no near plane of its own.
+  node->transform().setPosition(PhVector3f(0.0f, 0.0f, -0.4f));
+  ctrl->setTarget(PhVector3f::Zero());
+
+  ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Perspective);
+  EXPECT_NEAR(cam->getNearPlane(), 0.004f, 1e-6f)
+      << "the near plane came back from where the camera used to be";
+}
+
 TEST(PhCameraControllerComponent3dTest, ViewPresetsKeepPivotAndDistance) {
   std::shared_ptr<PhCameraControllerComponent3d> ctrl;
   auto node = makeControlledCamera(ctrl);
