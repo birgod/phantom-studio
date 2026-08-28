@@ -58,6 +58,8 @@
 !PhantomLogicalAccess/**
 !PhantomRfidChip/
 !PhantomRfidChip/**
+!PhantomFtdi/
+!PhantomFtdi/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).
