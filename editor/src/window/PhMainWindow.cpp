@@ -941,12 +941,24 @@ void PhMainWindow::applyDockTheme() {
   // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
   // subtle active/hover fill, and no hard title-bar underline (the panel
   // overlay already indicates focus). ADS tabs are QSS-painted (no custom
-  // paintEvent), so this styles cleanly. ADS's own loadStylesheet() runs once
-  // when the manager is constructed, hence appending to it rather than
-  // replacing; _dockBaseStyleSheet keeps that base around so re-theming
-  // doesn't stack our rules over and over.
-  if (_dockBaseStyleSheet.isNull())
+  // paintEvent), so this styles cleanly. ADS loads its own base stylesheet,
+  // hence appending to it rather than replacing; _dockBaseStyleSheet keeps
+  // that base around so re-theming doesn't stack our rules over and over.
+  //
+  // Which base it loads is ours to say. Left at FollowPalette, ADS reloads it
+  // from an ApplicationPaletteChange — which is exactly what applyToApplication
+  // posts, *after* changed() has already brought us here, so a dark<->light
+  // switch dropped every rule below until something else re-themed. Naming the
+  // scheme both silences that handler and reloads the base for the theme we are
+  // about to append to, which is the only moment styleSheet() is pristine.
+  const bool dark = theme()->isDark();
+  if (_dockBaseStyleSheet.isNull() || dark != _dockBaseIsDark) {
+    _dockBaseIsDark = dark;
+    _dockManager->setColorSchemeMode(
+        dark ? ads::CDockManager::ColorSchemeMode::Dark
+             : ads::CDockManager::ColorSchemeMode::Light);
     _dockBaseStyleSheet = _dockManager->styleSheet();
+  }
   _dockManager->setStyleSheet(_dockBaseStyleSheet + theme()->dockStyleSheet());
 
   // Dock tab icons are rasterized with a baked-in tint, so they have to be

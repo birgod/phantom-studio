@@ -188,8 +188,10 @@ private:
   // command. A language with none simply has no entry, and its documents keep
   // the engine's own completion.
   std::map<QString, PhLspClient *> _lspClients;
-  // ADS's own stylesheet, captured before our theme rules are appended.
+  // ADS's own stylesheet, captured before our theme rules are appended, and
+  // the colour scheme it was captured for (ADS ships a light and a dark one).
   QString _dockBaseStyleSheet;
+  bool _dockBaseIsDark = false;
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;

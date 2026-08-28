@@ -321,6 +321,15 @@ QString PhTheme::dockStyleSheet() const {
              " margin: %2px %3px 0px %3px; background: transparent; }"
              "\nads--CDockWidgetTab:hover { background: %4; }"
              "\nads--CDockWidgetTab[activeTab=\"true\"] { background: %5; }"
+             // ADS colours the tab label from palette roles that don't mean
+             // what they say here: the inactive one takes palette(light) — a
+             // surface, not a text colour — and the active one
+             // palette(foreground), which Qt's QSS parser doesn't know at all,
+             // so it paints black. Both states get the same text colour; the
+             // active tab is already told apart by its fill.
+             "\nads--CDockWidgetTab QLabel,"
+             "\nads--CDockWidgetTab[activeTab=\"true\"] QLabel,"
+             "\n#autoHideTitleLabel { color: %8; }"
              "\nads--CDockAreaTitleBar { border-bottom: none; }"
              "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
              " border-bottom: none; }"
@@ -338,5 +347,6 @@ QString PhTheme::dockStyleSheet() const {
       .arg(tabMarginH)
       .arg(qss(color(QStringLiteral("tabHover"))),
            qss(color(QStringLiteral("tabActive"))), background,
-           qss(color(QStringLiteral("splitterHover"))));
+           qss(color(QStringLiteral("splitterHover"))),
+           qss(color(QStringLiteral("text"))));
 }
