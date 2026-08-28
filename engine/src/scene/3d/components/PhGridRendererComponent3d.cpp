@@ -22,8 +22,10 @@ struct FragGridUniform {
   float originDepth;  // offset 160,  4 bytes
   float tMin;         // offset 164,  4 bytes
   float pad[2];       // offset 168,  8 bytes
+  float axisLineU[4]; // offset 176, 16 bytes
+  float axisLineV[4]; // offset 192, 16 bytes
 };
-static_assert(sizeof(FragGridUniform) == 176);
+static_assert(sizeof(FragGridUniform) == 208);
 
 struct PhGridRendererComponent3d::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
@@ -181,7 +183,46 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
   // orthographic case, so the near end of the depth range sits here.
   const float tMin = -originDepth / (1.0f - originDepth);
 
+  // The two world axes lying in the grid plane, projected once here rather than
+  // reconstructed per fragment. Both pass through the world origin, which is at
+  // -cameraPosition in the camera-relative frame everything else uses.
+  const Eigen::Vector3d axisDirU =
+      _impl->plane == 2 ? Eigen::Vector3d(0, 0, 1) : Eigen::Vector3d(1, 0, 0);
+  const Eigen::Vector3d axisDirV =
+      _impl->plane == 0 ? Eigen::Vector3d(0, 0, 1) : Eigen::Vector3d(0, 1, 0);
+  const Eigen::Vector3d originRel = -toWorld.block<3, 1>(0, 3);
+  const auto projectAxis = [&](const Eigen::Vector3d &direction) {
+    const Eigen::Vector4d point =
+        vpRel *
+        Eigen::Vector4d(originRel.x(), originRel.y(), originRel.z(), 1.0);
+    const Eigen::Vector4d along =
+        vpRel *
+        Eigen::Vector4d(direction.x(), direction.y(), direction.z(), 0.0);
+    // A 3D line projects to a 2D line, whose homogeneous coefficients are the
+    // cross product of the images of a point on it and of its direction. This
+    // holds at every angle, the horizon included, which is the whole point.
+    Eigen::Vector3d line =
+        Eigen::Vector3d(point.x(), point.y(), point.w())
+            .cross(Eigen::Vector3d(along.x(), along.y(), along.w()));
+    // Scale it so dot(line, (ndc, 1)) comes out as a distance in pixels.
+    const double gx = line.x() * 2.0 / std::max(context.viewportWidth, 1.0f);
+    const double gy = line.y() * 2.0 / std::max(context.viewportHeight, 1.0f);
+    const double gradient = std::hypot(gx, gy);
+    Eigen::Vector4f packed = Eigen::Vector4f::Zero();
+    // An axis pointing straight at the viewer projects to a point, not a line;
+    // w == 0 then says there is nothing to draw rather than dividing by it.
+    if (gradient > 1e-12) {
+      line /= gradient;
+      packed << float(line.x()), float(line.y()), float(line.z()), 1.0f;
+    }
+    return packed;
+  };
+  const Eigen::Vector4f axisLineU = projectAxis(axisDirU);
+  const Eigen::Vector4f axisLineV = projectAxis(axisDirV);
+
   FragGridUniform frag{};
+  std::memcpy(frag.axisLineU, axisLineU.data(), sizeof(float) * 4);
+  std::memcpy(frag.axisLineV, axisLineV.data(), sizeof(float) * 4);
   std::memcpy(frag.invVP, invVPRel.data(), sizeof(float) * 16);
   std::memcpy(frag.vpRel, vpRelF.data(), sizeof(float) * 16);
   frag.originDepth = originDepth;

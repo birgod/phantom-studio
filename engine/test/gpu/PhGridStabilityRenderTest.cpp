@@ -64,6 +64,7 @@ struct GridScene {
   PhNode3d *cameraNode = nullptr;
   std::shared_ptr<PhCameraComponent3d> camera;
   PhVector3f pivot = PhVector3f::Zero();
+  float elevation = kElevation;
 
   GridScene() {
     auto *gridNode = new PhNode3d("Grid");
@@ -79,7 +80,7 @@ struct GridScene {
   // Orbit the pivot the way the editor camera does, with the near plane it
   // tracks at that distance. The pivot stays at the centre of the frame.
   void orbit(float distance, float azimuthDegrees) {
-    const float az = radians(azimuthDegrees), el = radians(kElevation);
+    const float az = radians(azimuthDegrees), el = radians(elevation);
     const PhVector3f offset(std::cos(el) * std::sin(az), std::sin(el),
                             std::cos(el) * std::cos(az));
     camera->setPerspective(kFov, 1.0f,
@@ -104,6 +105,23 @@ struct GridScene {
     cameraNode->transform().lookAt(pivot + PhVector3f(0.0f, 2.0f, 0.0f));
   }
 };
+
+// A world line projects to a straight line, whatever the angle. Its
+// coefficients here are scaled so dot(line, (ndc, 1)) is a distance in pixels.
+Eigen::Vector3d projectedAxis(const PhMatrix4f &vp,
+                              const Eigen::Vector3d &dir) {
+  const Eigen::Vector4d point =
+      vp.toEigen().cast<double>() * Eigen::Vector4d(0, 0, 0, 1);
+  const Eigen::Vector4d along = vp.toEigen().cast<double>() *
+                                Eigen::Vector4d(dir.x(), dir.y(), dir.z(), 0);
+  Eigen::Vector3d line =
+      Eigen::Vector3d(point.x(), point.y(), point.w())
+          .cross(Eigen::Vector3d(along.x(), along.y(), along.w()));
+  const double gradient =
+      std::hypot(line.x() * 2.0 / kView, line.y() * 2.0 / kView);
+  return gradient > 1e-12 ? Eigen::Vector3d(line / gradient)
+                          : Eigen::Vector3d(0, 0, 1e9);
+}
 
 void configure(PhScene3dRenderer &renderer) {
   renderer.setSize(kView, kView);
@@ -270,4 +288,56 @@ TEST_F(PhGridStabilityRender, AnOrthographicViewStillSeesThePlaneBehindIt) {
   ASSERT_GE(offset, 0.0) << "the grid vanished once it was behind the camera";
   EXPECT_LE(offset, kTolerancePixels)
       << "the grid line through the pivot was " << offset << " px off centre";
+}
+
+// The axis lines are coloured by how far the fragment is from the axis, and
+// that distance used to be estimated by dividing the world coordinate by its
+// screen derivative. It is a linearisation, and at a grazing angle the ground
+// plane is anything but linear: one pixel from the horizon spans thousands of
+// world units, so every fragment along the whole width read as "on the axis"
+// and the horizon came out painted red and blue.
+//
+// So: a pixel may only carry an axis colour if it is on that axis. Shallow
+// enough that the horizon is in frame, and zoomed in far enough that the grid
+// reaches it rather than fading out first.
+TEST_F(PhGridStabilityRender, TheAxisColoursStayOnTheirAxes) {
+  GridScene fixture;
+  fixture.elevation = 8.0f;
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  for (float azimuth = 0.0f; azimuth < 360.0f; azimuth += 25.0f) {
+    fixture.orbit(0.1f, azimuth);
+    ASSERT_TRUE(renderer.render(fixture.scene, *fixture.camera));
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+
+    const PhMatrix4f vp = fixture.camera->getViewProjectionMatrix();
+    const Eigen::Vector3d lineX = projectedAxis(vp, Eigen::Vector3d(1, 0, 0));
+    const Eigen::Vector3d lineZ = projectedAxis(vp, Eigen::Vector3d(0, 0, 1));
+
+    double worstRed = 0.0, worstBlue = 0.0;
+    for (int y = 0; y < kView; ++y)
+      for (int x = 0; x < kView; ++x) {
+        const PhColor p = image->getPixel(x, y);
+        const bool red = p.r > 0.20f && p.r > p.b * 1.5f && p.r > p.g * 1.5f;
+        const bool blue = p.b > 0.20f && p.b > p.r * 1.5f && p.b > p.g * 1.5f;
+        if (!red && !blue)
+          continue;
+        const Eigen::Vector3d at((x + 0.5) * 2.0 / kView - 1.0,
+                                 1.0 - (y + 0.5) * 2.0 / kView, 1.0);
+        const double d = std::abs((red ? lineX : lineZ).dot(at));
+        (red ? worstRed : worstBlue) = std::max(red ? worstRed : worstBlue, d);
+      }
+
+    // The band is 1.5 px to either side plus its antialiasing ramp.
+    EXPECT_LE(worstRed, 3.0)
+        << "at azimuth " << azimuth << " the X axis colour reached " << worstRed
+        << " px from the X axis";
+    EXPECT_LE(worstBlue, 3.0)
+        << "at azimuth " << azimuth << " the Z axis colour reached "
+        << worstBlue << " px from the Z axis";
+  }
 }

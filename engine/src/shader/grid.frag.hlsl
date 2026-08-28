@@ -9,6 +9,13 @@ cbuffer FragGridBlock : register(b0, space3)
     float axisAligned; // 1 in an axis-locked ortho view, else 0
     float originDepth; // NDC depth at which the ray origin is taken
     float tMin;        // ray parameter at the start of the depth range
+    float pad0;
+    float pad1;
+    // The two world axes lying in the grid plane, already projected: a 3D line
+    // projects to a 2D line, so dot(xyz, float3(ndc, 1)) is the distance to it
+    // in pixels. w is 0 for an axis that does not project to a line at all.
+    float4 axisLineU;
+    float4 axisLineV;
 };
 
 struct Input
@@ -121,8 +128,17 @@ Output main(Input input)
     float g = max(gridLine(uv, du, sCoarse),
                   gridLine(uv, du, sFine) * fineFade);
 
-    float axisU = 1.0 - clamp(abs(uv.y) / (du.y * 1.5), 0.0, 1.0);
-    float axisV = 1.0 - clamp(abs(uv.x) / (du.x * 1.5), 0.0, 1.0);
+    // Distance to the axis measured on screen, not by dividing the world
+    // coordinate by its screen derivative. That division is a linearisation, and
+    // at a grazing angle the ground plane is anything but linear: one pixel from
+    // the horizon spans thousands of world units, so every fragment along the
+    // whole horizon read as "within 1.5 px of the axis" and the horizon came out
+    // painted in the axis colours.
+    float3 at = float3(input.ndc, 1.0);
+    float axisU = 1.0 - clamp(abs(dot(axisLineU.xyz, at)) / 1.5, 0.0, 1.0);
+    float axisV = 1.0 - clamp(abs(dot(axisLineV.xyz, at)) / 1.5, 0.0, 1.0);
+    axisU *= axisLineU.w;
+    axisV *= axisLineV.w;
 
     float3 rgb = (float3)0.5;
     float a = g * 0.42;
