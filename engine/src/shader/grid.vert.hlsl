@@ -1,15 +1,12 @@
-cbuffer VertGridBlock : register(b0, space1)
-{
-    float4x4 invVP;
-};
-
 struct Output
 {
-    float3 nearWorld : TEXCOORD0;
-    float3 farWorld : TEXCOORD1;
+    float2 ndc : TEXCOORD0;
     float4 position : SV_Position;
 };
 
+// Only the NDC crosses the interpolator. The ray is rebuilt per fragment
+// instead, because the far end of it is a thousand units out and the hardware
+// interpolator is not exact fp32 -- see PhGridRendererComponent3d.
 Output main(uint vertexIndex : SV_VertexID)
 {
     // Full-screen quad using vertex index — no vertex buffer needed.
@@ -19,12 +16,8 @@ Output main(uint vertexIndex : SV_VertexID)
     };
     float2 pos = ndc[vertexIndex];
 
-    float4 n = mul(invVP, float4(pos, 0.0, 1.0));
-    float4 f = mul(invVP, float4(pos, 1.0, 1.0));
-
     Output output;
-    output.nearWorld = n.xyz / n.w;
-    output.farWorld = f.xyz / f.w;
+    output.ndc = pos;
     output.position = float4(pos, 0.0, 1.0);
     return output;
 }

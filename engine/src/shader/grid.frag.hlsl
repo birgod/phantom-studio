@@ -1,17 +1,19 @@
 cbuffer FragGridBlock : register(b0, space3)
 {
-    float4x4 vp;
+    float4x4 invVP;    // inverse view-projection, camera at the origin
+    float4x4 vpRel;    // and its forward, for the depth written back
     float4 cameraPos;
     float nearFade;
     float farFade;
     float planeMode;   // 0 = XZ, 1 = XY, 2 = YZ
     float axisAligned; // 1 in an axis-locked ortho view, else 0
+    float originDepth; // NDC depth at which the ray origin is taken
+    float tMin;        // ray parameter at the start of the depth range
 };
 
 struct Input
 {
-    float3 nearWorld : TEXCOORD0;
-    float3 farWorld : TEXCOORD1;
+    float2 ndc : TEXCOORD0;
 };
 
 struct Output
@@ -45,14 +47,31 @@ Output main(Input input)
     if (planeMode > 1.5) nrm = float3(1.0, 0.0, 0.0);      // YZ
     else if (planeMode > 0.5) nrm = float3(0.0, 0.0, 1.0); // XY
 
-    float3 dir = input.farWorld - input.nearWorld;
+    // Camera-relative, so nothing here is bigger than what is on screen except
+    // the far end of the ray itself -- and that is rebuilt right where it is
+    // used, never carried across the triangle.
+    //
+    // originDepth puts the ray origin where it passes closest to the camera:
+    // the near plane in a perspective view, the camera's own plane in an
+    // orthographic one, whose depth range is symmetric and so starts a far
+    // plane behind.
+    float4 near = mul(invVP, float4(input.ndc, originDepth, 1.0));
+    float4 far = mul(invVP, float4(input.ndc, 1.0, 1.0));
+    float3 rayOrigin = near.xyz / near.w;
+    float3 dir = far.xyz / far.w - rayOrigin;
     float denom = dot(dir, nrm);
     if (abs(denom) < 1e-6) { discard; return output; }
 
-    float t = -dot(input.nearWorld, nrm) / denom;
-    if (t <= 0.0 || t > 1.0) { discard; return output; }
+    // The grid plane passes through the world origin, so camera-relative it
+    // sits at -dot(cameraPos, nrm).
+    float t = (-dot(cameraPos.xyz, nrm) - dot(rayOrigin, nrm)) / denom;
+    if (t < tMin || t > 1.0) { discard; return output; }
 
-    float3 hit = input.nearWorld + t * dir;
+    // Only the offset from the camera is reconstructed; the world position is
+    // that offset plus the exact camera position, never a difference of two
+    // far-plane-sized numbers.
+    float3 hitRel = rayOrigin + t * dir;
+    float3 hit = hitRel + cameraPos.xyz;
 
     // In-plane coordinates and the colors of the two world axes lying in it.
     // colU tints the line at uv.y==0 (runs along uv.x); colV the line at uv.x==0.
@@ -72,7 +91,7 @@ Output main(Input input)
         colV = float3(0.25, 0.25, 0.80); // Z axis
     }
 
-    float dist = length(hit - cameraPos.xyz);
+    float dist = length(hitRel);
     float fade = 1.0 - clamp((dist - nearFade) / max(farFade - nearFade, 1.0), 0.0, 1.0);
     if (fade < 0.001) { discard; return output; }
 
@@ -114,7 +133,7 @@ Output main(Input input)
     a *= fade;
     if (a < 0.001) { discard; return output; }
 
-    float4 clip = mul(vp, float4(hit, 1.0));
+    float4 clip = mul(vpRel, float4(hitRel, 1.0));
     output.depth = clamp(clip.z / clip.w, 0.0, 1.0);
     output.color = float4(rgb, a);
     return output;

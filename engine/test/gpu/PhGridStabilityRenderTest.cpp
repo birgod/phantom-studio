@@ -1,0 +1,273 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhGridRendererComponent3d.hpp>
+#include <PhImage.hpp>
+#include <PhNode3d.hpp>
+#include <PhPostProcessChain.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <algorithm>
+#include <cmath>
+#include <gtest/gtest.h>
+#include <memory>
+#include <numbers>
+
+// The grid is the one thing in the viewport that is not drawn forwards from its
+// own geometry: it is a full-screen pass that rebuilds a world position from
+// the inverse view-projection, and the far end of every one of those rays is a
+// thousand units away. Two separate consequences of that put the lattice
+// somewhere other than where the world says it is, both of them worse the
+// deeper the view is zoomed, and both varying with the camera -- so the grid
+// slid around as the view orbited while the polygons beside it stayed put.
+//
+// The tests below pin the two down separately, because they are fixed in
+// different places and either one alone still leaves a visible drift.
+namespace {
+
+constexpr int kView = 512;
+constexpr PhColor kClear{0.0f, 0.0f, 0.0f, 1.0f};
+constexpr float kFov = 60.0f;
+constexpr float kFar = 1000.0f;
+constexpr float kElevation = 35.0f;
+
+// The floor of every measurement here is half a pixel diagonally -- the nearest
+// lit pixel is the one the exact answer falls in -- so one pixel is the
+// tightest honest bound.
+constexpr double kTolerancePixels = 1.0;
+
+float radians(float degrees) {
+  return degrees * std::numbers::pi_v<float> / 180.0f;
+}
+
+class PhGridStabilityRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhGridStabilityRender::_engineReady = false;
+
+struct GridScene {
+  PhScene3d scene;
+  PhNode3d *cameraNode = nullptr;
+  std::shared_ptr<PhCameraComponent3d> camera;
+  PhVector3f pivot = PhVector3f::Zero();
+
+  GridScene() {
+    auto *gridNode = new PhNode3d("Grid");
+    scene.getRootNode()->addChild(gridNode);
+    gridNode->addComponent(std::make_shared<PhGridRendererComponent3d>());
+
+    cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+  }
+
+  // Orbit the pivot the way the editor camera does, with the near plane it
+  // tracks at that distance. The pivot stays at the centre of the frame.
+  void orbit(float distance, float azimuthDegrees) {
+    const float az = radians(azimuthDegrees), el = radians(kElevation);
+    const PhVector3f offset(std::cos(el) * std::sin(az), std::sin(el),
+                            std::cos(el) * std::cos(az));
+    camera->setPerspective(kFov, 1.0f,
+                           std::clamp(distance * 0.01f, 0.001f, 0.1f), kFar);
+    cameraNode->transform().setPosition(pivot + offset * distance);
+    cameraNode->transform().lookAt(pivot);
+  }
+
+  // The orthographic box the controller builds at this zoom. Its depth range is
+  // symmetric about the camera, so NDC 0 lies a far plane behind the viewer.
+  void useOrthographic(float distance) {
+    const float halfHeight = distance * std::tan(radians(kFov * 0.5f));
+    camera->setOrthographic(-halfHeight, halfHeight, -halfHeight, halfHeight,
+                            -kFar, kFar);
+  }
+
+  // Look straight up from just above the plane, so the plane lies behind the
+  // camera's own plane. In a parallel projection the pivot is then directly
+  // behind the viewer, which still lands at the centre of the frame.
+  void lookAwayFromThePlane() {
+    cameraNode->transform().setPosition(pivot + PhVector3f(0.0f, 0.3f, 0.0f));
+    cameraNode->transform().lookAt(pivot + PhVector3f(0.0f, 2.0f, 0.0f));
+  }
+};
+
+void configure(PhScene3dRenderer &renderer) {
+  renderer.setSize(kView, kView);
+  renderer.setClearColor(kClear);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+}
+
+bool lit(const PhImage &image, int x, int y) {
+  const PhColor p = image.getPixel(x, y);
+  return p.r > 0.02f || p.g > 0.02f || p.b > 0.02f;
+}
+
+// Distance in pixels from a point in the frame to the nearest grid pixel, or -1
+// if there is none within `radius`. A count of lit pixels would not do: the
+// lattice is still fully drawn when it has slid off the world, just no longer
+// where the world says it is.
+double nearestLine(const PhImage &image, double sx, double sy, int radius) {
+  double best = -1.0;
+  for (int y = std::max(0, int(sy) - radius);
+       y < std::min(image.height(), int(sy) + radius + 1); ++y)
+    for (int x = std::max(0, int(sx) - radius);
+         x < std::min(image.width(), int(sx) + radius + 1); ++x) {
+      if (!lit(image, x, y))
+        continue;
+      const double d = std::hypot(x + 0.5 - sx, y + 0.5 - sy);
+      if (best < 0.0 || d < best)
+        best = d;
+    }
+  return best;
+}
+
+// -1 says the render failed, which no expectation should read as "the line is
+// far from where it belongs".
+double centreOffset(GridScene &fixture, PhScene3dRenderer &renderer) {
+  if (!renderer.render(fixture.scene, *fixture.camera))
+    return -1.0;
+  const PhImage *image = renderer.image();
+  return image ? nearestLine(*image, kView * 0.5, kView * 0.5, kView / 2)
+               : -1.0;
+}
+
+} // namespace
+
+// One: the points are rebuilt in absolute world coordinates, so their accuracy
+// is set by how far the scene is from the world origin -- and the far plane is
+// what spends that precision. Orbiting a pivot a thousand units out put the
+// lattice up to 20 px from where it belonged.
+//
+// The invariant is the one a person sees: the camera orbits a pivot, so the
+// pivot is always at the centre of the frame; put the pivot on a grid
+// intersection and the centre must be on a grid line from every angle.
+TEST_F(PhGridStabilityRender, TheLatticeStaysOnThePivotFarFromTheOrigin) {
+  GridScene fixture;
+  // On a line of every decade, so the test does not depend on which one the
+  // adaptive lattice picks at this zoom.
+  fixture.pivot = PhVector3f(1000.0f, 0.0f, 1000.0f);
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  for (float azimuth = 0.0f; azimuth < 360.0f; azimuth += 23.0f) {
+    fixture.orbit(0.1f, azimuth);
+    const double offset = centreOffset(fixture, renderer);
+    ASSERT_GE(offset, 0.0) << "nothing was drawn at azimuth " << azimuth;
+    EXPECT_LE(offset, kTolerancePixels)
+        << "at azimuth " << azimuth << " the grid line through the pivot was "
+        << offset << " px off centre -- the lattice moved with the camera";
+  }
+}
+
+// Two: the ray used to be built per vertex and interpolated across the quad.
+// Its far end is a thousand units long, the hardware interpolator is not exact
+// fp32, and what it leaves on a vector that large survives being multiplied by
+// the very small ray parameter a deep zoom produces. Nothing about that depends
+// on being far from the origin, so this one sits at the origin and sweeps the
+// zoom instead -- and it samples along the axes rather than at the pivot, since
+// the drift is not the same everywhere in the frame.
+TEST_F(PhGridStabilityRender, TheAxesHoldTheirPlaceAtEveryZoom) {
+  GridScene fixture;
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  for (float distance : {5.0f, 1.0f, 0.2f, 0.1f}) {
+    for (float azimuth = 0.0f; azimuth < 360.0f; azimuth += 17.0f) {
+      fixture.orbit(distance, azimuth);
+      ASSERT_TRUE(renderer.render(fixture.scene, *fixture.camera));
+      const PhImage *image = renderer.image();
+      ASSERT_NE(image, nullptr);
+      const PhMatrix4f vp = fixture.camera->getViewProjectionMatrix();
+
+      for (int axis = 0; axis < 2; ++axis) {
+        for (int step = -40; step <= 40; ++step) {
+          // Skip where the two axes cross: which colour wins there is a
+          // separate question from where the lines are.
+          if (std::abs(step) < 4)
+            continue;
+          const float u = step * distance * 0.05f;
+          const Eigen::Vector4f world = axis == 0 ? Eigen::Vector4f(u, 0, 0, 1)
+                                                  : Eigen::Vector4f(0, 0, u, 1);
+          const Eigen::Vector4f clip = vp.toEigen() * world;
+          if (clip.w() <= 1e-9f)
+            continue;
+          const double sx = (clip.x() / clip.w() * 0.5 + 0.5) * kView;
+          const double sy = (0.5 - clip.y() / clip.w() * 0.5) * kView;
+          if (sx < 6 || sy < 6 || sx > kView - 6 || sy > kView - 6)
+            continue;
+
+          const double offset = nearestLine(*image, sx, sy, 12);
+          ASSERT_GE(offset, 0.0)
+              << "no grid at all near the " << (axis == 0 ? "X" : "Z")
+              << " axis at " << u << ", zoom " << distance << ", azimuth "
+              << azimuth;
+          EXPECT_LE(offset, kTolerancePixels)
+              << "the " << (axis == 0 ? "X" : "Z") << " axis at " << u
+              << " was drawn " << offset << " px from where it belongs (zoom "
+              << distance << ", azimuth " << azimuth << ")";
+        }
+      }
+    }
+  }
+}
+
+// The same invariant in the other projection. Orthographic axis views read
+// measurements off the grid, and ask for a finer one, so they are the least
+// forgiving of a lattice that drifts.
+TEST_F(PhGridStabilityRender, TheLatticeStaysOnThePivotInAnOrthographicView) {
+  GridScene fixture;
+  fixture.pivot = PhVector3f(1000.0f, 0.0f, 1000.0f);
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  for (float azimuth = 0.0f; azimuth < 360.0f; azimuth += 23.0f) {
+    fixture.orbit(0.1f, azimuth);
+    fixture.useOrthographic(0.1f);
+    const double offset = centreOffset(fixture, renderer);
+    ASSERT_GE(offset, 0.0) << "nothing was drawn at azimuth " << azimuth;
+    EXPECT_LE(offset, kTolerancePixels)
+        << "at azimuth " << azimuth << " the grid line through the pivot was "
+        << offset << " px off centre";
+  }
+}
+
+// An orthographic view sees behind itself, and the ray the grid walks starts at
+// the camera rather than at the far end of that range -- so how far back it is
+// allowed to reach has to be said explicitly. Get it wrong and the grid simply
+// disappears in half the axis views, which is the kind of thing a test that
+// only ever looks forwards will never see.
+TEST_F(PhGridStabilityRender, AnOrthographicViewStillSeesThePlaneBehindIt) {
+  GridScene fixture;
+  fixture.useOrthographic(0.1f);
+  fixture.lookAwayFromThePlane();
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  const double offset = centreOffset(fixture, renderer);
+  ASSERT_GE(offset, 0.0) << "the grid vanished once it was behind the camera";
+  EXPECT_LE(offset, kTolerancePixels)
+      << "the grid line through the pivot was " << offset << " px off centre";
+}
