@@ -341,3 +341,67 @@ TEST_F(PhGridStabilityRender, TheAxisColoursStayOnTheirAxes) {
         << worstBlue << " px from the Z axis";
   }
 }
+
+// Where the plane meets the horizon it stops resolving: a single pixel spans an
+// unbounded range of it, and the LOD -- which reads the local derivative --
+// answers by asking for a lattice far coarser than anything else on screen. Its
+// few lines sweep across that band as the camera turns, and the band itself
+// piles every remaining decade into a couple of rows. What one sees is a hard
+// bright line along the horizon that shimmers while the view moves.
+//
+// The band is faded out now, so the measurable property is that it is gone: the
+// grid dissolves into the distance rather than ending in an edge, so no row is
+// far brighter than the ones below it.
+TEST_F(PhGridStabilityRender, TheGridDissolvesRatherThanEndingAtTheHorizon) {
+  GridScene fixture;
+  // Shallow enough to put the horizon in frame, and zoomed in far enough that
+  // the grid reaches it rather than fading out on distance first.
+  fixture.elevation = 8.0f;
+  PhScene3dRenderer renderer;
+  configure(renderer);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // Well away from looking straight down an axis, where one whole family of
+  // lattice lines lies flat across the frame and every row it lands on is a
+  // bright row for an honest reason.
+  for (float azimuth : {25.0f, 55.0f, 115.0f, 145.0f, 205.0f, 325.0f}) {
+    fixture.orbit(0.1f, azimuth);
+    ASSERT_TRUE(renderer.render(fixture.scene, *fixture.camera));
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+
+    std::vector<double> rowLuma(kView, 0.0);
+    for (int y = 0; y < kView; ++y) {
+      double sum = 0.0;
+      for (int x = 0; x < kView; ++x) {
+        const PhColor p = image->getPixel(x, y);
+        // The axis lines run the width of the frame at some angles; they are
+        // not the lattice and not what is being measured here.
+        if ((p.r > 0.20f && p.r > p.b * 1.5f) ||
+            (p.b > 0.20f && p.b > p.r * 1.5f))
+          continue;
+        sum += 0.30 * p.r + 0.59 * p.g + 0.11 * p.b;
+      }
+      rowLuma[y] = sum / kView;
+    }
+
+    const int brightest =
+        int(std::max_element(rowLuma.begin(), rowLuma.end()) - rowLuma.begin());
+    // Compared with the rows below it, which are always drawn -- above the
+    // brightest row may be nothing but sky, and a median of that is zero.
+    std::vector<double> below(
+        rowLuma.begin() + std::min(kView - 1, brightest + 1),
+        rowLuma.begin() + std::min(kView, brightest + 60));
+    ASSERT_FALSE(below.empty()) << "the grid drew only at the bottom edge";
+    std::sort(below.begin(), below.end());
+    const double median = below[below.size() / 2];
+    ASSERT_GT(median, 1e-6) << "nothing was drawn at azimuth " << azimuth;
+
+    EXPECT_LE(rowLuma[brightest] / median, 2.5)
+        << "at azimuth " << azimuth << " row " << brightest << " was "
+        << rowLuma[brightest] / median
+        << "x the rows below it -- the grid ends in a hard line at the horizon,"
+           " which is the band that shimmers as the view moves";
+  }
+}

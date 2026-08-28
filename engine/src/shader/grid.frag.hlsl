@@ -121,6 +121,16 @@ Output main(Input input)
     float sFine = pow(10.0, floor(lod));
     float sCoarse = sFine * 10.0;
 
+    // Within one lattice spacing of the horizon the plane stops resolving: a
+    // single pixel spans an unbounded range of it, so the LOD asks for a
+    // lattice far coarser than anything else on screen, and the few lines of
+    // that lattice sweep across the band as the camera turns. There is nothing
+    // to read there, and it flickers. Fade out over that band instead --
+    // dist / pixelWorld is the distance to the horizon in pixels, so the fade
+    // holds at any zoom.
+    fade *= smoothstep(0.0, targetPx, dist / pixelWorld);
+    if (fade < 0.001) { discard; return output; }
+
     float fineFade = 1.0 - smoothstep(0.0, 1.0, f);
     // Uniform brightness for both decades: a coarse line becomes the next
     // decade's fine line with the same brightness, so nothing pops. (Per-role
