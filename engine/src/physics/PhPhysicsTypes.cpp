@@ -281,9 +281,37 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
 }
 
 PH_REGISTRATION {
+  PhType<PhPhysicsMuscleDesc>("PhysicsMuscleDesc")
+      .module("Physics")
+      .constructor<>()
+      .property("lengthRangeMin", &PhPhysicsMuscleDesc::lengthRangeMin)
+      .property("lengthRangeMax", &PhPhysicsMuscleDesc::lengthRangeMax)
+      .property("operatingRangeMin", &PhPhysicsMuscleDesc::operatingRangeMin)
+      .property("operatingRangeMax", &PhPhysicsMuscleDesc::operatingRangeMax)
+      .property("peakForce", &PhPhysicsMuscleDesc::peakForce)
+      .property("normalizedLengthMin",
+                &PhPhysicsMuscleDesc::normalizedLengthMin)
+      .property("normalizedLengthMax",
+                &PhPhysicsMuscleDesc::normalizedLengthMax)
+      .property("normalizedVelocityMax",
+                &PhPhysicsMuscleDesc::normalizedVelocityMax)
+      .property("passiveForceMax", &PhPhysicsMuscleDesc::passiveForceMax)
+      .property("activeForceMax", &PhPhysicsMuscleDesc::activeForceMax)
+      .property("activationTimeConstant",
+                &PhPhysicsMuscleDesc::activationTimeConstant)
+      .property("deactivationTimeConstant",
+                &PhPhysicsMuscleDesc::deactivationTimeConstant)
+      .property("smoothingWidth", &PhPhysicsMuscleDesc::smoothingWidth);
+
+  PhEnum<PhPhysicsTendonAttachmentType>("PhysicsTendonAttachmentType")
+      .module("Physics")
+      .value("Point", PhPhysicsTendonAttachmentType::Point)
+      .value("GeometryWrap", PhPhysicsTendonAttachmentType::GeometryWrap);
+
   PhType<PhPhysicsTendonAttachment>("PhysicsTendonAttachment")
       .module("Physics")
       .constructor<>()
+      .property("type", &PhPhysicsTendonAttachment::type)
       .property(
           "bodyId", [](const PhPhysicsTendonAttachment &a) { return a.bodyId; },
           [](PhPhysicsTendonAttachment &a, const std::string &v) {
@@ -295,6 +323,34 @@ PH_REGISTRATION {
           [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
             a.localAnchor = v;
           })
+      .property(
+          "localExitAnchor",
+          [](const PhPhysicsTendonAttachment &a) { return a.localExitAnchor; },
+          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
+            a.localExitAnchor = v;
+          })
+      .property(
+          "colliderId",
+          [](const PhPhysicsTendonAttachment &a) { return a.colliderId; },
+          [](PhPhysicsTendonAttachment &a, const std::string &v) {
+            a.colliderId = v;
+          })
+      .property(
+          "sideBodyId",
+          [](const PhPhysicsTendonAttachment &a) { return a.sideBodyId; },
+          [](PhPhysicsTendonAttachment &a, const std::string &v) {
+            a.sideBodyId = v;
+          })
+      .property(
+          "sideLocalAnchor",
+          [](const PhPhysicsTendonAttachment &a) { return a.sideLocalAnchor; },
+          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
+            a.sideLocalAnchor = v;
+          })
+      .property(
+          "wrappingActive",
+          [](const PhPhysicsTendonAttachment &a) { return a.wrappingActive; },
+          [](PhPhysicsTendonAttachment &a, bool v) { a.wrappingActive = v; })
       .property(
           "pulleyDivisor",
           [](const PhPhysicsTendonAttachment &a) { return a.pulleyDivisor; },

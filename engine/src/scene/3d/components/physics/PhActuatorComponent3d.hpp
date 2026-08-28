@@ -52,6 +52,9 @@ public:
   float getDamping() const;
   void setDamping(float damping);
 
+  const PhPhysicsMuscleDesc &getMuscle() const;
+  void setMuscle(PhPhysicsMuscleDesc muscle);
+
   float getControlMin() const;
   void setControlMin(float value);
 

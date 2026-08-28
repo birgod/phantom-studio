@@ -1,5 +1,6 @@
 #include "PhBulletWorld.hpp"
 #include <PhMesh3d.hpp>
+#include <PhPhysicsMuscle.hpp>
 
 #include <BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.h>
 #include <BulletSoftBody/btDefaultSoftBodySolver.h>
@@ -197,8 +198,12 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
            << tendon.maxLength;
     for (const auto &attachment : tendon.attachments)
-      stream << ':' << attachment.bodyId << ':'
-             << attachment.localAnchor.transpose();
+      stream << ':' << static_cast<int>(attachment.type) << ':'
+             << attachment.bodyId << ':' << attachment.localAnchor.transpose()
+             << ':' << attachment.localExitAnchor.transpose() << ':'
+             << attachment.colliderId << ':' << attachment.sideBodyId << ':'
+             << attachment.sideLocalAnchor.transpose() << ':'
+             << attachment.wrappingActive << ':' << attachment.pulleyDivisor;
     for (const auto &term : tendon.jointTerms)
       stream << ":j:" << term.jointId << ':' << term.coefficient;
     stream << ';';
@@ -303,6 +308,31 @@ struct PhBulletWorld::Impl {
     btVector3 localAnchorB{0, 0, 0};
     btScalar minLength = 0;
     btScalar maxLength = 0;
+  };
+
+  struct TendonActuatorPoint {
+    BodyRecord *body = nullptr;
+    btVector3 localAnchor{0, 0, 0};
+    btScalar divisor = 1;
+  };
+
+  struct SpatialTendonActuator {
+    std::string actuatorId;
+    PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+    btScalar gear = 1;
+    btScalar controlMin = 0;
+    btScalar controlMax = 0;
+    btScalar control = 0;
+    btScalar gain = 0;
+    btScalar damping = 0;
+    PhPhysicsMuscleDesc muscle;
+    std::vector<TendonActuatorPoint> points;
+  };
+
+  struct SpatialTendonState {
+    btScalar activation = 0;
+    btScalar previousLength = 0;
+    bool initialized = false;
   };
 
   struct DeformableRecord {
@@ -417,6 +447,8 @@ struct PhBulletWorld::Impl {
     bodiesByObject.clear();
     bodiesById.clear();
     tendonLegs.clear();
+    spatialTendonActuators.clear();
+    spatialTendonStates.clear();
     jointConstraintsById.clear();
     jointDamping.clear();
     jointActuators.clear();
@@ -2761,6 +2793,7 @@ struct PhBulletWorld::Impl {
     createTendons(snapshot);
     createJointCouplings(snapshot);
     configureJointActuators(snapshot);
+    configureSpatialTendonActuators(snapshot);
     captureAdhesion(snapshot);
   }
 
@@ -2819,10 +2852,14 @@ struct PhBulletWorld::Impl {
         BodyRecord *body;
         btVector3 localAnchor;
         btVector3 worldPoint;
+        btScalar divisor;
       };
       std::vector<Endpoint> endpoints;
-      endpoints.reserve(tendon.attachments.size());
+      endpoints.reserve(tendon.attachments.size() * 2);
+      btScalar currentDivisor = btScalar(1);
       for (const auto &attachment : tendon.attachments) {
+        if (attachment.pulleyDivisor > 0.0f)
+          currentDivisor = btScalar(attachment.pulleyDivisor);
         auto body = bodiesById.find(attachment.bodyId);
         if (body == bodiesById.end()) {
           endpoints.clear();
@@ -2830,19 +2867,20 @@ struct PhBulletWorld::Impl {
         }
         auto *record = &body->second;
         const btVector3 localAnchor = toBullet(attachment.localAnchor);
-        endpoints.push_back(
-            {record, localAnchor, tendonWorldPoint(*record, localAnchor)});
+        if (attachment.type == PhPhysicsTendonAttachmentType::Point ||
+            attachment.wrappingActive)
+          endpoints.push_back({record, localAnchor,
+                               tendonWorldPoint(*record, localAnchor),
+                               currentDivisor});
+        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
+            attachment.wrappingActive) {
+          const btVector3 exit = toBullet(attachment.localExitAnchor);
+          endpoints.push_back(
+              {record, exit, tendonWorldPoint(*record, exit), currentDivisor});
+        }
       }
       if (endpoints.size() < 2)
         continue;
-
-      std::vector<btScalar> divisors(endpoints.size(), btScalar(1));
-      btScalar currentDivisor = btScalar(1);
-      for (size_t i = 0; i < tendon.attachments.size(); ++i) {
-        if (tendon.attachments[i].pulleyDivisor > 0.0f)
-          currentDivisor = btScalar(tendon.attachments[i].pulleyDivisor);
-        divisors[i] = currentDivisor;
-      }
 
       // A pulley branch contributes its geometric length divided by its
       // divisor to the authored tendon length. Allocate the common length
@@ -2853,19 +2891,21 @@ struct PhBulletWorld::Impl {
       for (size_t i = 0; i + 1 < endpoints.size(); ++i) {
         lengths[i] =
             (endpoints[i + 1].worldPoint - endpoints[i].worldPoint).length() /
-            divisors[i];
+            endpoints[i].divisor;
         totalLength += lengths[i];
       }
       if (totalLength <= SIMD_EPSILON)
         continue;
 
       for (size_t i = 0; i + 1 < endpoints.size(); ++i) {
+        if (endpoints[i].body == endpoints[i + 1].body)
+          continue;
         const btScalar share = lengths[i] / totalLength;
         tendonLegs.push_back(
             {endpoints[i].body, endpoints[i + 1].body, endpoints[i].localAnchor,
              endpoints[i + 1].localAnchor,
-             btScalar(tendon.minLength) * share * divisors[i],
-             btScalar(tendon.maxLength) * share * divisors[i]});
+             btScalar(tendon.minLength) * share * endpoints[i].divisor,
+             btScalar(tendon.maxLength) * share * endpoints[i].divisor});
       }
     }
   }
@@ -3105,6 +3145,114 @@ struct PhBulletWorld::Impl {
         deformableContactActuatedBodies.insert(joint->second.child);
         if (actuator.type != PhPhysicsActuatorType::Motor)
           deformableContactDrivenBodies.insert(joint->second.child);
+      }
+    }
+  }
+
+  void configureSpatialTendonActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    spatialTendonActuators.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::Tendon)
+        continue;
+      const auto tendon =
+          std::ranges::find_if(snapshot.tendons, [&](const auto &value) {
+            return value.tendonId == actuator.targetId;
+          });
+      if (tendon == snapshot.tendons.end() || !tendon->jointTerms.empty())
+        continue;
+
+      SpatialTendonActuator record;
+      record.actuatorId = actuator.actuatorId;
+      record.type = actuator.type;
+      record.gear = btScalar(actuator.gear);
+      record.controlMin = btScalar(actuator.ctrlMin);
+      record.controlMax = btScalar(actuator.ctrlMax);
+      record.control = btScalar(actuator.control);
+      record.gain = btScalar(actuator.gain);
+      record.damping = btScalar(actuator.damping);
+      record.muscle = actuator.muscle;
+      btScalar divisor = btScalar(1);
+      for (const auto &attachment : tendon->attachments) {
+        if (attachment.pulleyDivisor > 0.0f)
+          divisor = btScalar(attachment.pulleyDivisor);
+        auto body = bodiesById.find(attachment.bodyId);
+        if (body == bodiesById.end()) {
+          record.points.clear();
+          break;
+        }
+        if (attachment.type == PhPhysicsTendonAttachmentType::Point ||
+            attachment.wrappingActive)
+          record.points.push_back(
+              {&body->second, toBullet(attachment.localAnchor), divisor});
+        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
+            attachment.wrappingActive)
+          record.points.push_back(
+              {&body->second, toBullet(attachment.localExitAnchor), divisor});
+      }
+      if (record.points.size() >= 2) {
+        spatialTendonStates.try_emplace(record.actuatorId);
+        spatialTendonActuators.push_back(std::move(record));
+      }
+    }
+  }
+
+  void applySpatialTendonActuators(btScalar timestep) {
+    for (const auto &actuator : spatialTendonActuators) {
+      std::vector<btVector3> points;
+      points.reserve(actuator.points.size());
+      for (const auto &point : actuator.points)
+        points.push_back(tendonWorldPoint(*point.body, point.localAnchor));
+
+      btScalar length = 0;
+      for (size_t i = 0; i + 1 < points.size(); ++i)
+        length +=
+            (points[i + 1] - points[i]).length() / actuator.points[i].divisor;
+      auto &state = spatialTendonStates[actuator.actuatorId];
+      const btScalar velocity =
+          state.initialized ? (length - state.previousLength) / timestep : 0;
+      state.previousLength = length;
+      state.initialized = true;
+
+      btScalar control = actuator.control;
+      if (actuator.controlMin != actuator.controlMax)
+        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      btScalar pathForce = 0;
+      if (actuator.type == PhPhysicsActuatorType::Muscle) {
+        state.activation = btScalar(phPhysicsMuscleActivation(
+            actuator.muscle, float(control), float(state.activation),
+            float(timestep)));
+        const btScalar gearMagnitude = std::abs(actuator.gear);
+        const btScalar tension = btScalar(phPhysicsMuscleTension(
+            actuator.muscle, float(length * gearMagnitude),
+            float(velocity * gearMagnitude), float(state.activation)));
+        pathForce = -tension * actuator.gear;
+      } else if (actuator.type == PhPhysicsActuatorType::Position) {
+        pathForce = actuator.gain * (actuator.gear * control - length) -
+                    actuator.damping * velocity;
+      } else if (actuator.type == PhPhysicsActuatorType::Velocity) {
+        pathForce = actuator.gain * (actuator.gear * control - velocity);
+      } else {
+        pathForce = actuator.gear * control;
+      }
+
+      for (size_t i = 0; i + 1 < points.size(); ++i) {
+        btVector3 direction = points[i + 1] - points[i];
+        const btScalar segmentLength = direction.length();
+        if (segmentLength <= SIMD_EPSILON)
+          continue;
+        direction /= segmentLength;
+        const btVector3 force =
+            -pathForce * direction / actuator.points[i].divisor;
+        auto apply = [](BodyRecord &record, const btVector3 &point,
+                        const btVector3 &value) {
+          if (record.body->getInvMass() <= btScalar(0))
+            return;
+          record.body->applyForce(
+              value, point - record.body->getWorldTransform().getOrigin());
+          record.body->activate(true);
+        };
+        apply(*actuator.points[i].body, points[i], force);
+        apply(*actuator.points[i + 1].body, points[i + 1], -force);
       }
     }
   }
@@ -3654,6 +3802,8 @@ struct PhBulletWorld::Impl {
   std::unordered_map<const btCollisionObject *, std::string> bodiesByObject;
   std::vector<std::unique_ptr<btTypedConstraint>> constraints;
   std::vector<TendonLeg> tendonLegs;
+  std::vector<SpatialTendonActuator> spatialTendonActuators;
+  std::unordered_map<std::string, SpatialTendonState> spatialTendonStates;
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
   std::vector<JointDampingRecord> jointDamping;
   std::vector<JointActuatorRecord> jointActuators;
@@ -3692,6 +3842,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->world->getWorldInfo().m_gravity = toBullet(snapshot.world.gravity);
   _impl->createJointCouplings(snapshot);
   _impl->configureJointActuators(snapshot);
+  _impl->configureSpatialTendonActuators(snapshot);
   _impl->captureAdhesion(snapshot);
   for (const auto &bodyDesc : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(bodyDesc.bodyId);
@@ -3728,6 +3879,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableDamping(timestep);
     _impl->applyJointActuators(timestep);
+    _impl->applySpatialTendonActuators(timestep);
     _impl->solveTendons(timestep);
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);

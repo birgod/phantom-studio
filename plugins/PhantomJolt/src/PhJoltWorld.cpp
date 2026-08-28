@@ -1,6 +1,7 @@
 #include "PhJoltWorld.hpp"
 #include <Eigen/SVD>
 #include <PhMesh3d.hpp>
+#include <PhPhysicsMuscle.hpp>
 #include <cfloat>
 #include <numbers>
 
@@ -258,8 +259,12 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
            << tendon.maxLength;
     for (const auto &attachment : tendon.attachments)
-      stream << ':' << attachment.bodyId << ':'
-             << attachment.localAnchor.transpose();
+      stream << ':' << static_cast<int>(attachment.type) << ':'
+             << attachment.bodyId << ':' << attachment.localAnchor.transpose()
+             << ':' << attachment.localExitAnchor.transpose() << ':'
+             << attachment.colliderId << ':' << attachment.sideBodyId << ':'
+             << attachment.sideLocalAnchor.transpose() << ':'
+             << attachment.wrappingActive << ':' << attachment.pulleyDivisor;
     for (const auto &term : tendon.jointTerms)
       stream << ':' << term.jointId << ':' << term.coefficient;
     stream << ';';
@@ -422,6 +427,32 @@ struct PhJoltWorld::Impl {
     bool linear = false;
   };
 
+  struct TendonActuatorPoint {
+    JPH::BodyID body;
+    JPH::Vec3 localAnchor = JPH::Vec3::sZero();
+    float divisor = 1.0f;
+    bool dynamic = false;
+  };
+
+  struct SpatialTendonActuator {
+    std::string actuatorId;
+    PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+    float gear = 1.0f;
+    float controlMin = 0.0f;
+    float controlMax = 0.0f;
+    float control = 0.0f;
+    float gain = 0.0f;
+    float damping = 0.0f;
+    PhPhysicsMuscleDesc muscle;
+    std::vector<TendonActuatorPoint> points;
+  };
+
+  struct SpatialTendonState {
+    float activation = 0.0f;
+    float previousLength = 0.0f;
+    bool initialized = false;
+  };
+
   struct CouplingRecord {
     JointConstraintRecord *dependent = nullptr;
     JointConstraintRecord *driver = nullptr;
@@ -522,6 +553,8 @@ struct PhJoltWorld::Impl {
     }
     bodiesById.clear();
     bodyIdsByJolt.clear();
+    spatialTendonActuators.clear();
+    spatialTendonStates.clear();
     jointConnectedBodyPairs.clear();
     contactEvents.clear();
   }
@@ -3087,6 +3120,7 @@ struct PhJoltWorld::Impl {
     createJointCouplings(snapshot);
     captureAdhesion(snapshot);
     applyJointActuators(snapshot);
+    configureSpatialTendonActuators(snapshot);
     physics.OptimizeBroadPhase();
   }
 
@@ -3358,7 +3392,11 @@ struct PhJoltWorld::Impl {
       // World points, and the rest length of each leg to divide the budget by.
       std::vector<JPH::RVec3> points;
       std::vector<JPH::BodyID> bodies;
+      std::vector<float> divisors;
+      float currentDivisor = 1.0f;
       for (const auto &attachment : tendon.attachments) {
+        if (attachment.pulleyDivisor > 0.0f)
+          currentDivisor = attachment.pulleyDivisor;
         auto it = bodiesById.find(attachment.bodyId);
         if (it == bodiesById.end()) {
           points.clear();
@@ -3369,9 +3407,20 @@ struct PhJoltWorld::Impl {
           points.clear();
           break;
         }
-        points.push_back(lock.GetBody().GetWorldTransform() *
-                         toJolt(attachment.localAnchor));
-        bodies.push_back(it->second.joltId);
+        if (attachment.type == PhPhysicsTendonAttachmentType::Point ||
+            attachment.wrappingActive) {
+          points.push_back(lock.GetBody().GetWorldTransform() *
+                           toJolt(attachment.localAnchor));
+          bodies.push_back(it->second.joltId);
+          divisors.push_back(currentDivisor);
+        }
+        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
+            attachment.wrappingActive) {
+          points.push_back(lock.GetBody().GetWorldTransform() *
+                           toJolt(attachment.localExitAnchor));
+          bodies.push_back(it->second.joltId);
+          divisors.push_back(currentDivisor);
+        }
       }
       if (points.size() < 2)
         continue;
@@ -3381,16 +3430,6 @@ struct PhJoltWorld::Impl {
       // its geometric length / divisor. Weighting the budget by that, and
       // scaling each leg's allowed distance back up by the divisor, reproduces
       // the pulley ratio in the split-constraint approximation.
-      std::vector<float> divisors(tendon.attachments.size(), 1.0f);
-      {
-        float current = 1.0f;
-        for (size_t i = 0; i < tendon.attachments.size(); ++i) {
-          if (tendon.attachments[i].pulleyDivisor > 0.0f)
-            current = tendon.attachments[i].pulleyDivisor;
-          divisors[i] = current;
-        }
-      }
-
       std::vector<float> legs(points.size() - 1);
       float total = 0.0f;
       for (size_t i = 0; i + 1 < points.size(); ++i) {
@@ -3403,6 +3442,8 @@ struct PhJoltWorld::Impl {
         continue;
 
       for (size_t i = 0; i + 1 < points.size(); ++i) {
+        if (bodies[i] == bodies[i + 1])
+          continue;
         const float share = legs[i] / total;
         JPH::BodyLockWrite a(bodyLock, bodies[i]);
         JPH::BodyLockWrite b(bodyLock, bodies[i + 1]);
@@ -3743,6 +3784,112 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  void configureSpatialTendonActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    spatialTendonActuators.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::Tendon)
+        continue;
+      const auto tendon =
+          std::ranges::find_if(snapshot.tendons, [&](const auto &value) {
+            return value.tendonId == actuator.targetId;
+          });
+      if (tendon == snapshot.tendons.end() || !tendon->jointTerms.empty())
+        continue;
+
+      SpatialTendonActuator record;
+      record.actuatorId = actuator.actuatorId;
+      record.type = actuator.type;
+      record.gear = actuator.gear;
+      record.controlMin = actuator.ctrlMin;
+      record.controlMax = actuator.ctrlMax;
+      record.control = actuator.control;
+      record.gain = actuator.gain;
+      record.damping = actuator.damping;
+      record.muscle = actuator.muscle;
+      float divisor = 1.0f;
+      for (const auto &attachment : tendon->attachments) {
+        if (attachment.pulleyDivisor > 0.0f)
+          divisor = attachment.pulleyDivisor;
+        auto body = bodiesById.find(attachment.bodyId);
+        if (body == bodiesById.end()) {
+          record.points.clear();
+          break;
+        }
+        if (attachment.type == PhPhysicsTendonAttachmentType::Point ||
+            attachment.wrappingActive)
+          record.points.push_back(
+              {body->second.joltId, toJolt(attachment.localAnchor), divisor,
+               body->second.motion == PhPhysicsBodyMotion::Dynamic});
+        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
+            attachment.wrappingActive)
+          record.points.push_back(
+              {body->second.joltId, toJolt(attachment.localExitAnchor), divisor,
+               body->second.motion == PhPhysicsBodyMotion::Dynamic});
+      }
+      if (record.points.size() >= 2) {
+        spatialTendonStates.try_emplace(record.actuatorId);
+        spatialTendonActuators.push_back(std::move(record));
+      }
+    }
+  }
+
+  void applySpatialTendonActuators(float timestep) {
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &actuator : spatialTendonActuators) {
+      std::vector<JPH::RVec3> points;
+      points.reserve(actuator.points.size());
+      for (const auto &point : actuator.points)
+        points.push_back(bodyInterface.GetWorldTransform(point.body) *
+                         point.localAnchor);
+
+      float length = 0.0f;
+      for (size_t i = 0; i + 1 < points.size(); ++i)
+        length += static_cast<float>((points[i + 1] - points[i]).Length()) /
+                  actuator.points[i].divisor;
+      auto &state = spatialTendonStates[actuator.actuatorId];
+      const float velocity =
+          state.initialized ? (length - state.previousLength) / timestep : 0.0f;
+      state.previousLength = length;
+      state.initialized = true;
+
+      float control = actuator.control;
+      if (actuator.controlMin != actuator.controlMax)
+        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      float pathForce = 0.0f;
+      if (actuator.type == PhPhysicsActuatorType::Muscle) {
+        state.activation = phPhysicsMuscleActivation(
+            actuator.muscle, control, state.activation, timestep);
+        const float gearMagnitude = std::abs(actuator.gear);
+        const float tension =
+            phPhysicsMuscleTension(actuator.muscle, length * gearMagnitude,
+                                   velocity * gearMagnitude, state.activation);
+        pathForce = -tension * actuator.gear;
+      } else if (actuator.type == PhPhysicsActuatorType::Position) {
+        pathForce = actuator.gain * (actuator.gear * control - length) -
+                    actuator.damping * velocity;
+      } else if (actuator.type == PhPhysicsActuatorType::Velocity) {
+        pathForce = actuator.gain * (actuator.gear * control - velocity);
+      } else {
+        pathForce = actuator.gear * control;
+      }
+
+      for (size_t i = 0; i + 1 < points.size(); ++i) {
+        JPH::Vec3 direction = JPH::Vec3(points[i + 1] - points[i]);
+        const float segmentLength = direction.Length();
+        if (segmentLength <= 1e-8f)
+          continue;
+        direction /= segmentLength;
+        const JPH::Vec3 force =
+            -pathForce * direction / actuator.points[i].divisor;
+        if (actuator.points[i].dynamic)
+          bodyInterface.AddForce(actuator.points[i].body, force, points[i]);
+        if (actuator.points[i + 1].dynamic)
+          bodyInterface.AddForce(actuator.points[i + 1].body, -force,
+                                 points[i + 1]);
+      }
+    }
+  }
+
   // Direct torque/force for Motor-type joint actuators, applied every physics
   // substep (a constant drive, unlike the constraint-level servos above which
   // Jolt itself re-applies every substep on its own).
@@ -3874,6 +4021,8 @@ struct PhJoltWorld::Impl {
   // applyJointMotorForces).
   std::vector<JointMotorForce> motorForceByJoint;
   std::vector<JointVelocityDrive> jointVelocityDrives;
+  std::vector<SpatialTendonActuator> spatialTendonActuators;
+  std::unordered_map<std::string, SpatialTendonState> spatialTendonStates;
   std::vector<CouplingRecord> jointCouplings;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
@@ -3923,6 +4072,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->objectPairFilter.setMode(snapshot.world.collisionFilterMode);
   _impl->captureAdhesion(snapshot);
   _impl->applyJointActuators(snapshot);
+  _impl->configureSpatialTendonActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
   auto &bodyInterface = _impl->physics.GetBodyInterface();
@@ -3966,6 +4116,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->applyDeformableFluidDrag(timestep);
     _impl->applyDeformableWind(timestep);
     _impl->applyJointMotorForces();
+    _impl->applySpatialTendonActuators(timestep);
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
     _impl->applyInterpolatedShapeMatching(timestep, true);

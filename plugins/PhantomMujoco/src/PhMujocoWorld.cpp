@@ -174,8 +174,14 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, tendon.maxLength);
     appendTopologyValue(out, tendon.attachments.size());
     for (const auto &attachment : tendon.attachments) {
+      appendTopologyValue(out, attachment.type);
       appendTopologyString(out, attachment.bodyId);
       appendTopologyVector(out, attachment.localAnchor);
+      appendTopologyVector(out, attachment.localExitAnchor);
+      appendTopologyString(out, attachment.colliderId);
+      appendTopologyString(out, attachment.sideBodyId);
+      appendTopologyVector(out, attachment.sideLocalAnchor);
+      appendTopologyValue(out, attachment.wrappingActive);
       appendTopologyValue(out, attachment.pulleyDivisor);
     }
     appendTopologyValue(out, tendon.jointTerms.size());
@@ -195,6 +201,19 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.damping);
     appendTopologyValue(out, actuator.ctrlMin);
     appendTopologyValue(out, actuator.ctrlMax);
+    appendTopologyValue(out, actuator.muscle.lengthRangeMin);
+    appendTopologyValue(out, actuator.muscle.lengthRangeMax);
+    appendTopologyValue(out, actuator.muscle.operatingRangeMin);
+    appendTopologyValue(out, actuator.muscle.operatingRangeMax);
+    appendTopologyValue(out, actuator.muscle.peakForce);
+    appendTopologyValue(out, actuator.muscle.normalizedLengthMin);
+    appendTopologyValue(out, actuator.muscle.normalizedLengthMax);
+    appendTopologyValue(out, actuator.muscle.normalizedVelocityMax);
+    appendTopologyValue(out, actuator.muscle.passiveForceMax);
+    appendTopologyValue(out, actuator.muscle.activeForceMax);
+    appendTopologyValue(out, actuator.muscle.activationTimeConstant);
+    appendTopologyValue(out, actuator.muscle.deactivationTimeConstant);
+    appendTopologyValue(out, actuator.muscle.smoothingWidth);
   }
   appendTopologyValue(out, snapshot.jointCouplings.size());
   for (const auto &coupling : snapshot.jointCouplings) {
@@ -709,6 +728,7 @@ struct PhMujocoWorld::Impl {
       const auto geomName = safeName("geom", geomIndex++);
       geomRecordsByName[geomName] = {body.bodyId, body.nodeId,
                                      collider.colliderId};
+      geomNamesByColliderId[collider.colliderId] = geomName;
       // MuJoCo states friction as sliding / torsional / rolling.
       PhPhysicsMaterialDesc contact;
       auto materialIt = materialsById.find(collider.materialId);
@@ -809,10 +829,13 @@ struct PhMujocoWorld::Impl {
     std::unordered_map<std::string,
                        std::vector<std::pair<std::string, PhVector3f>>>
         sitesByBody;
+    struct TendonPathEntry {
+      const PhPhysicsTendonAttachment *attachment = nullptr;
+      std::string site;
+      std::string sideSite;
+    };
     struct TendonEntry {
-      std::vector<std::string> sites;
-      // pulleyDivisor per site (aligned with `sites`): > 0 starts a new branch.
-      std::vector<float> divisors;
+      std::vector<TendonPathEntry> path;
       const PhPhysicsTendonDesc *desc;
     };
     std::vector<TendonEntry> tendonEntries;
@@ -848,15 +871,19 @@ struct PhMujocoWorld::Impl {
         routable = routable && bodyById.count(attachment.bodyId) > 0;
       if (!routable)
         continue;
-      std::vector<std::string> sites;
-      std::vector<float> divisors;
-      sites.reserve(tn.attachments.size());
-      divisors.reserve(tn.attachments.size());
+      std::vector<TendonPathEntry> path;
+      path.reserve(tn.attachments.size());
       for (const auto &attachment : tn.attachments) {
-        sites.push_back(siteFor(attachment.bodyId, attachment.localAnchor));
-        divisors.push_back(attachment.pulleyDivisor);
+        TendonPathEntry entry;
+        entry.attachment = &attachment;
+        if (attachment.type == PhPhysicsTendonAttachmentType::Point)
+          entry.site = siteFor(attachment.bodyId, attachment.localAnchor);
+        else if (!attachment.sideBodyId.empty())
+          entry.sideSite =
+              siteFor(attachment.sideBodyId, attachment.sideLocalAnchor);
+        path.push_back(std::move(entry));
       }
-      tendonEntries.push_back({std::move(sites), std::move(divisors), &tn});
+      tendonEntries.push_back({std::move(path), &tn});
     }
 
     std::ostringstream xml;
@@ -1304,13 +1331,25 @@ struct PhMujocoWorld::Impl {
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
         xml << ">\n";
-        // A pulley divisor on a site (past the first) begins a new branch; emit
-        // the <pulley> element ahead of that site to reproduce the routing.
-        for (size_t i = 0; i < te.sites.size(); ++i) {
-          if (i > 0 && i < te.divisors.size() && te.divisors[i] > 0.0f)
+        // A pulley divisor begins a new branch. Geometry wraps retain the
+        // original collider and optional side site.
+        for (size_t i = 0; i < te.path.size(); ++i) {
+          const auto &entry = te.path[i];
+          const auto &attachment = *entry.attachment;
+          if (i > 0 && attachment.pulleyDivisor > 0.0f)
             xml << "      <pulley divisor=\"" << std::setprecision(9)
-                << te.divisors[i] << "\"/>\n";
-          xml << "      <site site=\"" << xmlEscape(te.sites[i]) << "\"/>\n";
+                << attachment.pulleyDivisor << "\"/>\n";
+          if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap) {
+            auto geom = geomNamesByColliderId.find(attachment.colliderId);
+            if (geom == geomNamesByColliderId.end())
+              continue;
+            xml << "      <geom geom=\"" << xmlEscape(geom->second) << "\"";
+            if (!entry.sideSite.empty())
+              xml << " sidesite=\"" << xmlEscape(entry.sideSite) << "\"";
+            xml << "/>\n";
+          } else {
+            xml << "      <site site=\"" << xmlEscape(entry.site) << "\"/>\n";
+          }
         }
         xml << "    </spatial>\n";
       }
@@ -1365,6 +1404,22 @@ struct PhMujocoWorld::Impl {
         xml << " kv=\"" << std::setprecision(9) << act.gain << "\"";
       if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
         xml << " kv=\"" << std::setprecision(9) << act.damping << "\"";
+      if (act.type == PhPhysicsActuatorType::Muscle) {
+        const auto &muscle = act.muscle;
+        xml << " lengthrange=\"" << muscle.lengthRangeMin << ' '
+            << muscle.lengthRangeMax << "\" range=\""
+            << muscle.operatingRangeMin << ' ' << muscle.operatingRangeMax
+            << "\" force=\"" << muscle.peakForce << "\" timeconst=\""
+            << muscle.activationTimeConstant << ' '
+            << muscle.deactivationTimeConstant << "\" lmin=\""
+            << muscle.normalizedLengthMin << "\" lmax=\""
+            << muscle.normalizedLengthMax << "\" vmax=\""
+            << muscle.normalizedVelocityMax << "\" fpmax=\""
+            << muscle.passiveForceMax << "\" fvmax=\"" << muscle.activeForceMax
+            << "\"";
+        if (muscle.smoothingWidth > 0.0f)
+          xml << " tausmooth=\"" << muscle.smoothingWidth << "\"";
+      }
       if (act.ctrlMin != act.ctrlMax)
         xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
             << "\" ctrllimited=\"true\"";
@@ -1496,6 +1551,7 @@ struct PhMujocoWorld::Impl {
     tendonNamesById.clear();
     actuatorNamesById.clear();
     geomRecordsByName.clear();
+    geomNamesByColliderId.clear();
 
     const std::string xml = buildXml(snapshot);
     // PH_MUJOCO_DUMP_XML=1 prints the exact regenerated model MuJoCo compiles.
@@ -1623,6 +1679,7 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, std::string> actuatorNamesById;
   std::unordered_map<std::string, int> actuatorCtrlById;
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;
+  std::unordered_map<std::string, std::string> geomNamesByColliderId;
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<std::string, std::string> deformableNamesById;
   std::unordered_map<std::string, DeformableRecord> deformablesById;
@@ -1638,6 +1695,8 @@ struct PhMujocoWorld::Impl {
       return "position";
     case PhPhysicsActuatorType::Velocity:
       return "velocity";
+    case PhPhysicsActuatorType::Muscle:
+      return "muscle";
     default:
       return "motor";
     }

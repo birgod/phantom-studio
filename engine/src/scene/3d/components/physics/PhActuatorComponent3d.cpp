@@ -13,6 +13,7 @@ struct PhActuatorComponent3d::Impl {
   float control = 0.0f;
   float gain = 0.0f;
   float damping = 0.0f;
+  PhPhysicsMuscleDesc muscle;
   PhRef<PhTendonComponent3d> targetTendon;
   PhRef<PhRigidBodyComponent3d> targetBody;
 };
@@ -72,6 +73,15 @@ void PhActuatorComponent3d::setDamping(float damping) {
     return;
   _impl->damping = damping;
   notifyPropertyChanged("damping");
+}
+
+const PhPhysicsMuscleDesc &PhActuatorComponent3d::getMuscle() const {
+  return _impl->muscle;
+}
+
+void PhActuatorComponent3d::setMuscle(PhPhysicsMuscleDesc muscle) {
+  _impl->muscle = std::move(muscle);
+  notifyPropertyChanged("muscle");
 }
 
 PhRef<PhRigidBodyComponent3d> PhActuatorComponent3d::getTargetBody() const {
@@ -138,7 +148,8 @@ PH_REGISTRATION {
       .module("Scene3d")
       .value("Motor", PhPhysicsActuatorType::Motor)
       .value("Position", PhPhysicsActuatorType::Position)
-      .value("Velocity", PhPhysicsActuatorType::Velocity);
+      .value("Velocity", PhPhysicsActuatorType::Velocity)
+      .value("Muscle", PhPhysicsActuatorType::Muscle);
 
   PhType<PhActuatorComponent3d>("ActuatorComponent3d")
       .module("Scene3d")
@@ -163,6 +174,8 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setGain)
       .property("damping", &PhActuatorComponent3d::getDamping,
                 &PhActuatorComponent3d::setDamping)
+      .property("muscle", &PhActuatorComponent3d::getMuscle,
+                &PhActuatorComponent3d::setMuscle)
       .property("controlMin", &PhActuatorComponent3d::getControlMin,
                 &PhActuatorComponent3d::setControlMin)
       .property("controlMax", &PhActuatorComponent3d::getControlMax,

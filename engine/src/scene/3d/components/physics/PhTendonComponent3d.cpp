@@ -1,7 +1,7 @@
 #include "PhTendonComponent3d.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include <vector>
@@ -69,7 +69,7 @@ PhNode3d *nodeForBodyId(const std::string &id) {
 
 void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   std::vector<PhVector3f> points;
-  points.reserve(_impl->attachments.size());
+  points.reserve(_impl->attachments.size() * 2);
   for (const auto &attachment : _impl->attachments) {
     auto *node = nodeForBodyId(attachment.bodyId);
     if (!node)
@@ -78,6 +78,13 @@ void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     const auto p = node->getWorldMatrix() *
                    PhVector4f(local.x(), local.y(), local.z(), 1.0f);
     points.emplace_back(p(0), p(1), p(2));
+    if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
+        attachment.wrappingActive) {
+      const auto &exit = attachment.localExitAnchor;
+      const auto q = node->getWorldMatrix() *
+                     PhVector4f(exit.x(), exit.y(), exit.z(), 1.0f);
+      points.emplace_back(q(0), q(1), q(2));
+    }
   }
   if (points.size() < 2)
     return;

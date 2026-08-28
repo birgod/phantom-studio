@@ -276,6 +276,27 @@ enum class PhPhysicsActuatorType {
   Motor,    // control is force/torque
   Position, // control is a target position (servo)
   Velocity, // control is a target velocity
+  Muscle,   // control is activation in [0, 1]
+};
+
+// Parameters of a Hill-type muscle actuator. Lengths are stated in the
+// transmission's units; the remaining curve parameters use normalized muscle
+// length and velocity. Keeping the compiled operating length range makes the
+// model portable without asking another backend to rediscover it by simulation.
+struct PH_API PhPhysicsMuscleDesc {
+  float lengthRangeMin = 0.0f;
+  float lengthRangeMax = 0.0f;
+  float operatingRangeMin = 0.75f;
+  float operatingRangeMax = 1.05f;
+  float peakForce = 1.0f;
+  float normalizedLengthMin = 0.5f;
+  float normalizedLengthMax = 1.6f;
+  float normalizedVelocityMax = 1.5f;
+  float passiveForceMax = 1.3f;
+  float activeForceMax = 1.2f;
+  float activationTimeConstant = 0.01f;
+  float deactivationTimeConstant = 0.04f;
+  float smoothingWidth = 0.0f;
 };
 
 // What an actuator pulls on. A joint is the usual case; a tendon is how a
@@ -302,17 +323,29 @@ struct PH_API PhPhysicsActuatorDesc {
   // Derivative gain for Position actuators. MuJoCo's dampratio is compiled to
   // this value, allowing other backends to reproduce the same PD servo.
   float damping = 0.0f;
+  PhPhysicsMuscleDesc muscle;
 };
 
-// One end or waypoint of a tendon: a point fixed to a body. `pulleyDivisor`
-// encodes MuJoCo's pulley routing inline: > 0 marks this point as the start of
-// a new pulley branch whose path length is divided by that divisor. The very
-// first attachment always starts branch 0 (divisor 1) implicitly, so only the
-// attachments repeated after a pulley carry a non-zero value.
+enum class PhPhysicsTendonAttachmentType {
+  Point,
+  GeometryWrap,
+};
+
+// One element of a tendon path. A Point is fixed to a body. A GeometryWrap
+// keeps the collider identity so a backend with native wrapping can reproduce
+// it; entry/exit anchors cache the authored pose's tangent points for backends
+// that approximate the wrap with straight path legs. `pulleyDivisor` marks the
+// start of a new pulley branch on the following element.
 struct PH_API PhPhysicsTendonAttachment {
   std::string bodyId;
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
   float pulleyDivisor = 0.0f;
+  PhPhysicsTendonAttachmentType type = PhPhysicsTendonAttachmentType::Point;
+  PhVector3f localExitAnchor{0.0f, 0.0f, 0.0f};
+  std::string colliderId;
+  std::string sideBodyId;
+  PhVector3f sideLocalAnchor{0.0f, 0.0f, 0.0f};
+  bool wrappingActive = false;
 };
 
 // A term of a fixed tendon: a joint's coordinate scaled by a coefficient.

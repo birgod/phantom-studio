@@ -7558,6 +7558,146 @@ TEST(PhantomMujocoImportTest, ImportsTendonActuationAndJointCoupling) {
   EXPECT_FALSE(wb.bodies.empty());
 }
 
+TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "arm26.xml";
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path.string()));
+  auto snapshot = scene.buildPhysicsSnapshot();
+
+  ASSERT_EQ(snapshot.tendons.size(), 6u);
+  ASSERT_EQ(snapshot.actuators.size(), 6u);
+  const auto finiteVector = [](const PhVector3f &value) {
+    return std::isfinite(value.x()) && std::isfinite(value.y()) &&
+           std::isfinite(value.z());
+  };
+  size_t wrapCount = 0;
+  for (const auto &tendon : snapshot.tendons) {
+    ASSERT_GE(tendon.attachments.size(), 3u);
+    for (const auto &attachment : tendon.attachments) {
+      if (attachment.type != PhPhysicsTendonAttachmentType::GeometryWrap)
+        continue;
+      ++wrapCount;
+      EXPECT_FALSE(attachment.colliderId.empty());
+      EXPECT_TRUE(attachment.wrappingActive);
+      EXPECT_TRUE(finiteVector(attachment.localAnchor));
+      EXPECT_TRUE(finiteVector(attachment.localExitAnchor));
+    }
+  }
+  EXPECT_EQ(wrapCount, 8u);
+  for (const auto &actuator : snapshot.actuators) {
+    EXPECT_EQ(actuator.target, PhPhysicsActuatorTarget::Tendon);
+    EXPECT_EQ(actuator.type, PhPhysicsActuatorType::Muscle);
+    EXPECT_NEAR(actuator.ctrlMin, 0.0f, 1e-6f);
+    EXPECT_NEAR(actuator.ctrlMax, 1.0f, 1e-6f);
+    EXPECT_GT(actuator.muscle.peakForce, 0.0f);
+    EXPECT_GT(actuator.muscle.lengthRangeMax, actuator.muscle.lengthRangeMin);
+  }
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  snapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.tendons.size(), 6u);
+  ASSERT_EQ(snapshot.actuators.size(), 6u);
+  EXPECT_EQ(snapshot.tendons.front().attachments[1].type,
+            PhPhysicsTendonAttachmentType::GeometryWrap);
+  EXPECT_FALSE(snapshot.tendons.front().attachments[1].colliderId.empty());
+  EXPECT_EQ(snapshot.actuators.front().type, PhPhysicsActuatorType::Muscle);
+  EXPECT_GT(snapshot.actuators.front().muscle.peakForce, 0.0f);
+
+  const auto run = [&](PhPhysicsProvider &provider, float control) {
+    snapshot.actuators.front().control = control;
+    auto world = provider.createWorld(snapshot.world);
+    EXPECT_NE(world, nullptr);
+    if (!world)
+      return PhPhysicsWriteBack{};
+    world->rebuild(snapshot);
+    for (int i = 0; i < 400; ++i)
+      world->step(0.005);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    return writeBack;
+  };
+  const auto verify = [&](const PhPhysicsWriteBack &writeBack) {
+    ASSERT_GE(writeBack.bodies.size(), 2u);
+    for (const auto &body : writeBack.bodies) {
+      EXPECT_TRUE(finiteVector(body.worldTransform.position()));
+      const auto &rotation = body.worldTransform.rotation();
+      EXPECT_TRUE(std::isfinite(rotation.w()));
+      EXPECT_TRUE(std::isfinite(rotation.x()));
+      EXPECT_TRUE(std::isfinite(rotation.y()));
+      EXPECT_TRUE(std::isfinite(rotation.z()));
+      EXPECT_LT(body.worldTransform.position().norm(), 10.0f);
+      EXPECT_NEAR(body.worldTransform.rotation().norm(), 1.0f, 1e-3f);
+    }
+  };
+  const auto verifyDriven = [&](PhPhysicsProvider &provider) {
+    const auto passive = run(provider, 0.0f);
+    const auto active = run(provider, 0.5f);
+    verify(passive);
+    verify(active);
+    float maximumDifference = 0.0f;
+    for (const auto &body : active.bodies) {
+      const auto *baseline = findBody(passive, body.bodyId);
+      if (!baseline)
+        continue;
+      maximumDifference =
+          std::max(maximumDifference, (body.worldTransform.position() -
+                                       baseline->worldTransform.position())
+                                          .norm());
+      const auto &a = body.worldTransform.rotation();
+      const auto &b = baseline->worldTransform.rotation();
+      const float dot = std::abs(a.w() * b.w() + a.x() * b.x() + a.y() * b.y() +
+                                 a.z() * b.z());
+      maximumDifference = std::max(
+          maximumDifference, 2.0f * std::acos(std::clamp(dot, 0.0f, 1.0f)));
+    }
+    EXPECT_GT(maximumDifference, 0.01f)
+        << "changing muscle activation did not change the arm pose";
+  };
+
+  PhMujocoProvider mujoco;
+  verifyDriven(mujoco);
+  char error[512] = {};
+  mjModel *nativeModel =
+      mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(nativeModel, nullptr) << error;
+  mjData *nativeData = mj_makeData(nativeModel);
+  ASSERT_NE(nativeData, nullptr);
+  nativeData->ctrl[0] = 0.5;
+  for (int i = 0; i < 400; ++i)
+    mj_step(nativeModel, nativeData);
+  const int shoulderJoint = mj_name2id(nativeModel, mjOBJ_JOINT, "shoulder");
+  ASSERT_GE(shoulderJoint, 0);
+  const float referenceShoulder = static_cast<float>(
+      nativeData->qpos[nativeModel->jnt_qposadr[shoulderJoint]]);
+  mj_deleteData(nativeData);
+  mj_deleteModel(nativeModel);
+
+  auto *upperNode = findDescendant(reloaded.getRootNode(), "upper");
+  ASSERT_NE(upperNode, nullptr);
+  auto *upperBody = upperNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(upperBody, nullptr);
+  const auto rebuiltActive = run(mujoco, 0.5f);
+  const auto *rebuiltUpper = findBody(rebuiltActive, upperBody->getId());
+  ASSERT_NE(rebuiltUpper, nullptr);
+  const float rebuiltShoulder =
+      2.0f *
+      std::acos(std::clamp(
+          std::abs(rebuiltUpper->worldTransform.rotation().w()), 0.0f, 1.0f));
+  EXPECT_NEAR(rebuiltShoulder, std::abs(referenceShoulder), 0.03f)
+      << "the common snapshot did not preserve MuJoCo's native wrap path";
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verifyDriven(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verifyDriven(bullet);
+#endif
+}
+
 // The basis change belongs on each object, not on a rotated root: with it at
 // the root every node's own transform stays in MuJoCo's frame, so a body's
 // position reads Z for what the viewport shows as Y and anything working in

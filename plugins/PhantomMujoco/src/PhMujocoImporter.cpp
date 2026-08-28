@@ -1153,6 +1153,33 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
       actuator.setGain(static_cast<float>(kv));
     }
   }
+  if (m->actuator_gaintype[actuatorIndex] == mjGAIN_MUSCLE &&
+      m->actuator_biastype[actuatorIndex] == mjBIAS_MUSCLE) {
+    actuator.setActuatorType(PhPhysicsActuatorType::Muscle);
+    const mjtNum *gain = m->actuator_gainprm + actuatorIndex * mjNGAIN;
+    const mjtNum *dynamics = m->actuator_dynprm + actuatorIndex * mjNDYN;
+    PhPhysicsMuscleDesc muscle;
+    muscle.lengthRangeMin =
+        static_cast<float>(m->actuator_lengthrange[2 * actuatorIndex]);
+    muscle.lengthRangeMax =
+        static_cast<float>(m->actuator_lengthrange[2 * actuatorIndex + 1]);
+    muscle.operatingRangeMin = static_cast<float>(gain[0]);
+    muscle.operatingRangeMax = static_cast<float>(gain[1]);
+    muscle.peakForce = static_cast<float>(
+        gain[2] >= 0.0
+            ? gain[2]
+            : gain[3] /
+                  std::max<mjtNum>(mjMINVAL, m->actuator_acc0[actuatorIndex]));
+    muscle.normalizedLengthMin = static_cast<float>(gain[4]);
+    muscle.normalizedLengthMax = static_cast<float>(gain[5]);
+    muscle.normalizedVelocityMax = static_cast<float>(gain[6]);
+    muscle.passiveForceMax = static_cast<float>(gain[7]);
+    muscle.activeForceMax = static_cast<float>(gain[8]);
+    muscle.activationTimeConstant = static_cast<float>(dynamics[0]);
+    muscle.deactivationTimeConstant = static_cast<float>(dynamics[1]);
+    muscle.smoothingWidth = static_cast<float>(dynamics[2]);
+    actuator.setMuscle(std::move(muscle));
+  }
   if (data && actuatorIndex >= 0 && actuatorIndex < m->nu)
     actuator.setControl(static_cast<float>(data->ctrl[actuatorIndex]));
 }
@@ -1779,10 +1806,11 @@ PhNode3d *importMujocoScene(const std::string &path,
   }
 
   std::vector<PhTendonComponent3d *> tendonComponents;
-  // Spatial tendons (strings/cables) become a PhTendonComponent3d on the root,
-  // routed through every site the tendon passes. Non-site wrap points (geom
-  // wrapping, pulleys) have no equivalent, so those tendons are skipped rather
-  // than routed through a path that is not theirs.
+  std::vector<bool> tendonWrapGeom(static_cast<size_t>(model->ngeom), false);
+  // Spatial tendons become a path of sites and geometry-wrap elements. Native
+  // MuJoCo can reconstruct the exact geom wrap; other backends use the tangent
+  // points computed at the authored pose as a stable routed-cable
+  // approximation.
   tendonComponents.assign(static_cast<size_t>(model->ntendon), nullptr);
   for (int t = 0; t < model->ntendon; ++t) {
     if (model->tendon_num[t] < 2)
@@ -1815,21 +1843,74 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue;
     }
 
-    // Route through the tendon's sites, honouring pulleys: a pulley wrap begins
-    // a new branch whose path length is divided by its `prm`. The divisor is
-    // carried inline on the first site of the new branch (pulleyDivisor); the
-    // first branch is implicit (divisor 1). Non-site/non-pulley wraps (geom
-    // wrapping) have no equivalent, so such a tendon is skipped rather than
-    // routed through a path that is not its own.
+    // Route through sites, pulleys and wrap geoms. A pulley begins a branch
+    // whose path length is divided by its `prm`; the divisor is carried on the
+    // following path element.
     std::vector<PhPhysicsTendonAttachment> attachments;
     bool importable = true;
     float pendingDivisor = 0.0f; // >0: the next site starts a new branch
+    int dynamicPoint = data->ten_wrapadr[t];
+    const int dynamicEnd = dynamicPoint + data->ten_wrapnum[t];
+    auto localPoint = [&](int bodyIndex, const mjtNum *worldPoint) {
+      const int owner = physicalOwner[static_cast<size_t>(bodyIndex)];
+      const PhVector3f worldAnchor = toPhantom(worldPoint);
+      const PhVector4f localAnchor(
+          bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
+          PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(), 1.0f));
+      return PhVector3f(localAnchor.x(), localAnchor.y(), localAnchor.z());
+    };
     for (int w = 0; w < model->tendon_num[t]; ++w) {
       const int wrapType = model->wrap_type[wrapBase + w];
       if (wrapType == mjWRAP_PULLEY) {
         pendingDivisor = static_cast<float>(model->wrap_prm[wrapBase + w]);
         if (pendingDivisor <= 0.0f)
           pendingDivisor = 1.0f;
+        if (dynamicPoint < dynamicEnd && data->wrap_obj[dynamicPoint] == -2)
+          ++dynamicPoint;
+        continue;
+      }
+      if (wrapType == mjWRAP_SPHERE || wrapType == mjWRAP_CYLINDER) {
+        const int geom = model->wrap_objid[wrapBase + w];
+        if (geom < 0 || geom >= model->ngeom) {
+          importable = false;
+          break;
+        }
+        const int geomBody = model->geom_bodyid[geom];
+        const int owner = physicalOwner[static_cast<size_t>(geomBody)];
+        auto *body = bodyRigid[static_cast<size_t>(owner)];
+        if (!body) {
+          importable = false;
+          break;
+        }
+        PhPhysicsTendonAttachment attachment;
+        attachment.type = PhPhysicsTendonAttachmentType::GeometryWrap;
+        attachment.bodyId = body->getId();
+        attachment.colliderId = "mjcol_" + std::to_string(geom);
+        attachment.pulleyDivisor = pendingDivisor;
+        pendingDivisor = 0.0f;
+        if (dynamicPoint + 1 < dynamicEnd &&
+            data->wrap_obj[dynamicPoint] == geom &&
+            data->wrap_obj[dynamicPoint + 1] == geom) {
+          attachment.localAnchor =
+              localPoint(geomBody, data->wrap_xpos + 3 * dynamicPoint);
+          attachment.localExitAnchor =
+              localPoint(geomBody, data->wrap_xpos + 3 * (dynamicPoint + 1));
+          attachment.wrappingActive = true;
+          dynamicPoint += 2;
+        }
+        const int sideSite =
+            static_cast<int>(std::lround(model->wrap_prm[wrapBase + w]));
+        if (sideSite >= 0 && sideSite < model->nsite) {
+          const int sideBody = model->site_bodyid[sideSite];
+          const int sideOwner = physicalOwner[static_cast<size_t>(sideBody)];
+          if (auto *sideRigid = bodyRigid[static_cast<size_t>(sideOwner)]) {
+            attachment.sideBodyId = sideRigid->getId();
+            attachment.sideLocalAnchor =
+                localPoint(sideBody, data->site_xpos + 3 * sideSite);
+          }
+        }
+        tendonWrapGeom[static_cast<size_t>(geom)] = true;
+        attachments.push_back(std::move(attachment));
         continue;
       }
       if (wrapType != mjWRAP_SITE) {
@@ -1846,15 +1927,12 @@ PhNode3d *importMujocoScene(const std::string &path,
       }
       PhPhysicsTendonAttachment attachment;
       attachment.bodyId = body->getId();
-      const PhVector3f worldAnchor = toPhantom(data->site_xpos + 3 * site);
-      const PhVector4f localAnchor(
-          bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
-          PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(), 1.0f));
-      attachment.localAnchor = {localAnchor.x(), localAnchor.y(),
-                                localAnchor.z()};
+      attachment.localAnchor = localPoint(siteBody, data->site_xpos + 3 * site);
       attachment.pulleyDivisor = pendingDivisor;
       pendingDivisor = 0.0f;
       attachments.push_back(std::move(attachment));
+      if (dynamicPoint < dynamicEnd && data->wrap_obj[dynamicPoint] == -1)
+        ++dynamicPoint;
     }
     if (!importable || attachments.size() < 2)
       continue;
@@ -1869,8 +1947,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     root->addComponent(std::move(tendon));
   }
 
-  // Actuators that drive a joint become PhActuatorComponent3d on the joint's
-  // body. Non-joint transmissions (tendon/site) are skipped for now.
+  // Tendon actuators live on the model root; joint actuators live on their
+  // driven body. Site transmissions still have no common equivalent.
   for (int a = 0; a < model->nu; ++a) {
     if (model->actuator_trntype[a] == mjTRN_TENDON) {
       const int tendonId = model->actuator_trnid[2 * a];
@@ -1950,7 +2028,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     // bounding box when there is none to hand.
     const bool participatesInContacts =
         model->geom_contype[g] != 0 || model->geom_conaffinity[g] != 0;
-    if (participatesInContacts) {
+    if (participatesInContacts || tendonWrapGeom[static_cast<size_t>(g)]) {
       const std::string shapeSignature = geomShapeKey(model, g);
       auto shapeIt = collisionShapeBySignature.find(shapeSignature);
       std::shared_ptr<PhCollisionShapeResource> shape =
