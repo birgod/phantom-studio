@@ -26,6 +26,12 @@ namespace {
 constexpr float kFovDegrees = 40.0f;
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kMaxPitch = kPi * 0.49f;
+// Clay: what the preview puts an unknown mesh on. A white albedo under the
+// default headlight lands the whole surface high on the tone curve, where the
+// remaining contrast is too small to model the shape -- the point of the
+// preview -- so the neutral material is a mid grey, as every DCC's shape
+// preview is.
+const PhColor kClayColor(0.6f, 0.6f, 0.6f, 1.0f);
 
 void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   if (!node)
@@ -149,7 +155,9 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
   node->addComponent(std::move(meshComp));
   auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
   // Neutral material so the shape reads regardless of the source's materials.
-  meshRenderer->setMaterials({std::make_shared<PhPbrMaterial3dResource>()});
+  auto clay = std::make_shared<PhPbrMaterial3dResource>();
+  clay->setBaseColor(kClayColor);
+  meshRenderer->setMaterials({std::move(clay)});
   node->addComponent(std::move(meshRenderer));
   return _impl->setupScene(node);
 }

@@ -144,10 +144,15 @@ PhDropServer::resolveResource(const PhDropPayload &payload) {
     return nullptr;
   as->openAsset(payload.path);
 
-  // A plain "#<localId>" fragment targets a container subresource; a "mesh:"
-  // fragment is a 3D instancing hint, not a resource id.
-  if (!payload.fragment.empty() && payload.fragment.rfind("mesh:", 0) != 0)
-    return rs->getById(PhSubAsset::makeId(asset->id, payload.fragment));
+  // A fragment names a published subresource when the asset publishes one
+  // ("mesh:" / "mat:" / "tex:" of a 3D container). Fragments that name
+  // something else about the asset -- a script's class row -- have no resource
+  // of their own, and the asset's own resource is the answer. Asking the
+  // server is what tells the two apart; a list of prefixes here would be a
+  // second place to keep in step with what containers actually publish.
+  if (!payload.fragment.empty())
+    if (auto sub = rs->getById(PhSubAsset::makeId(asset->id, payload.fragment)))
+      return sub;
   return rs->getById(asset->id);
 }
 

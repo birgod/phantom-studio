@@ -11,6 +11,7 @@ private:
 
 public:
   std::string surface() const override { return "scene3d"; }
+  uint32_t version() const override { return kPh3dPreviewVersion; }
   PhScene3dPreviewProvider();
   ~PhScene3dPreviewProvider() override;
   std::shared_ptr<PhImage> generate(const PhAsset &asset,

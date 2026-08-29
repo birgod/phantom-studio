@@ -275,3 +275,15 @@ set_target_properties(PhGridStabilityRenderTest PROPERTIES
 
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhGridStabilityRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhMeshPreviewRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshPreviewRenderTest.cpp)
+
+target_link_libraries(PhMeshPreviewRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshPreviewRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshPreviewRenderTest)

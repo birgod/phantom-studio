@@ -8,6 +8,14 @@
 
 class PhImage;
 
+// Shared by every provider that renders 3D through the scene renderer: what
+// changes their output is the renderer, not the provider, so they answer with
+// one number. Bump it when the 3D preview render changes, or a cache written
+// by an older build is served next to a live render that no longer matches --
+// which is how it was found: a mesh's thumbnail was a month older than the
+// orbit that replaced it the moment the mouse moved.
+inline constexpr uint32_t kPh3dPreviewVersion = 2;
+
 // Everything one family of asset types needs in order to be previewed.
 //
 // A thumbnail is just a preview at size N with no interaction, so both answers

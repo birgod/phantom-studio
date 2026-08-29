@@ -1,11 +1,22 @@
+#include <PhAsset.hpp>
+#include <PhAssetServer.hpp>
 #include <PhDropServer.hpp>
+#include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhGraphNode.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhMesh3dResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
+#include <PhResourceServer.hpp>
+#include <PhSceneContainer3dResource.hpp>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -184,4 +195,68 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
   EXPECT_EQ(outcome.node2d->position().x(), 12.0f);
   EXPECT_EQ(outcome.node2d->position().y(), 34.0f);
   // Destroying the outcome destroys the node; nothing to release by hand.
+}
+
+// A "#<fragment>" names the subresource the container published under that id,
+// "mesh:" included -- the 3D scene target reads that same fragment as an
+// instancing hint, but that is a different question about the same descriptor.
+// Answering this one with the container is what made a selected mesh show the
+// container's properties (and its preview refuse to orbit).
+TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_drop_fragment_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+
+  const fs::path objPath = dir / "cube.obj";
+  {
+    std::ofstream obj(objPath);
+    obj << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
+           "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+           "f 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\n"
+           "f 1 5 6\nf 1 6 2\nf 2 6 7\nf 2 7 3\n"
+           "f 3 7 8\nf 3 8 4\nf 4 8 5\nf 4 5 1\n";
+  }
+
+  PhAsset owner;
+  owner.id = "drop-fragment-test-asset";
+  owner.typeName = "SceneContainer3dResource";
+  owner.mode = PhAssetMode::Copy;
+  owner.source = PhFilePath::toUtf8(objPath);
+  const fs::path assetPath = dir / "cube.asset";
+  ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
+
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  ASSERT_TRUE(as && rs);
+  ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_NE(as->openAssetById(owner.id), nullptr);
+  auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      rs->getById(owner.id));
+  ASSERT_TRUE(container && container->getMeshCount() > 0);
+
+  PhDropServer drops;
+  drops.initialize();
+
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Asset;
+  payload.path = PhFilePath::toUtf8(assetPath);
+  payload.typeName = "Mesh3dResource";
+  payload.fragment = "mesh:" + container->getMeshes().front().id;
+
+  auto resolved = drops.resolveResource(payload);
+  ASSERT_NE(resolved, nullptr);
+  EXPECT_NE(std::dynamic_pointer_cast<PhMesh3dResource>(resolved), nullptr)
+      << "a mesh fragment resolved to something other than the mesh";
+
+  // A fragment naming nothing the asset published is a hint about the asset
+  // (a script's class row), so the asset's own resource is the answer.
+  payload.fragment = "class:Whatever";
+  EXPECT_EQ(drops.resolveResource(payload), container);
+
+  fs::remove_all(dir);
+  engine.finalize();
 }

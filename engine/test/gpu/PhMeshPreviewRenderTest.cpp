@@ -1,0 +1,78 @@
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhScene3dPreview.hpp>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
+
+// The mesh preview (thumbnails and the property panel's orbit) exists so a
+// shape can be read at a glance, which takes shading contrast: a preview that
+// saturates is a silhouette, and a duck stops looking like a duck. The neutral
+// material it puts the mesh on is what buys that contrast, so the property
+// belongs to the preview rather than to whatever the file's materials say.
+namespace {
+
+class PhMeshPreviewRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhMeshPreviewRender::_engineReady = false;
+
+// Luminance of every pixel the mesh actually covers, sorted, so percentiles
+// read directly. The background is cleared transparent, which is what tells
+// the shape apart from what is behind it.
+std::vector<float> sortedShapeLuminance(const PhImage &frame) {
+  std::vector<float> values;
+  for (int y = 0; y < frame.height(); ++y)
+    for (int x = 0; x < frame.width(); ++x) {
+      const PhColor c = frame.getPixel(x, y);
+      if (c.a < 0.9f)
+        continue;
+      values.push_back(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+    }
+  std::sort(values.begin(), values.end());
+  return values;
+}
+
+} // namespace
+
+TEST_F(PhMeshPreviewRender, TheShapeIsShadedRatherThanSaturated) {
+  PhScene3dPreview preview;
+  ASSERT_TRUE(preview.openMesh(PhPrimitiveMesh3d::createSphere()));
+
+  auto frame = preview.render(128);
+  ASSERT_NE(frame, nullptr);
+  const auto lum = sortedShapeLuminance(*frame);
+  ASSERT_GT(lum.size(), 500u) << "the sphere covered almost none of the frame";
+
+  const float p10 = lum[lum.size() / 10];
+  const float p50 = lum[lum.size() / 2];
+  const float p90 = lum[lum.size() * 9 / 10];
+
+  // The bulk of the surface sits where the tone curve still separates one
+  // normal from the next. A white albedo under the default headlight put it at
+  // 0.86 instead, which is why the duck thumbnail turned into a white blob.
+  EXPECT_LT(p50, 0.80f) << "the shape sits at the top of the curve (p50=" << p50
+                        << ")";
+  // And the two sides of the sphere stay far enough apart to be seen as shape
+  // rather than silhouette.
+  EXPECT_GT(p90 - p10, 0.22f)
+      << "too little shading contrast (p10=" << p10 << " p90=" << p90 << ")";
+}

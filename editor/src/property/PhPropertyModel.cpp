@@ -34,6 +34,7 @@
 #include <PhMediaDecoder.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
+#include <PhMesh3dResource.hpp>
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
@@ -1519,18 +1520,27 @@ void PhPropertyModel::stepMediaPreview() {
 }
 
 void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
-  if (_previewKind != QStringLiteral("scene3d"))
-    return;
   if (!_orbitPreview || !_orbitPreview->isOpen()) {
-    auto *as =
-        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    const PhAsset *asset =
-        as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
-    if (!asset)
-      return;
     auto preview = std::make_unique<PhScene3dPreview>();
-    if (!preview->open(PhAssetServer::resolveSource(*asset)))
+    if (_previewKind == QStringLiteral("mesh")) {
+      // A mesh has no file of its own -- inside a container it is a published
+      // subresource, so the inspected resource is what the session frames.
+      auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(_resource);
+      if (!mesh)
+        return;
+      mesh->load(); // bounds come from the geometry; framing needs them
+      if (!preview->openMesh(std::move(mesh)))
+        return;
+    } else if (_previewKind == QStringLiteral("scene3d")) {
+      auto *as =
+          _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+      const PhAsset *asset =
+          as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
+      if (!asset || !preview->open(PhAssetServer::resolveSource(*asset)))
+        return;
+    } else {
       return;
+    }
     _orbitPreview = std::move(preview);
   }
   constexpr float sensitivity = 0.01f;

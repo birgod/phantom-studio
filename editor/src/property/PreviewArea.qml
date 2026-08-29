@@ -15,7 +15,9 @@ Rectangle {
     clip: true
 
     function viewerFor(kind) {
-        if (kind === "scene3d")
+        // Anything framed by a 3D camera orbits: a container file and a single
+        // mesh inside one are the same viewer, seen from a different session.
+        if (kind === "scene3d" || kind === "mesh")
             return orbitViewer
         if (kind === "video")
             return videoViewer

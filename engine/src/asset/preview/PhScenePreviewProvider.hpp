@@ -14,6 +14,7 @@ private:
 
 public:
   std::string surface() const override { return "image"; }
+  uint32_t version() const override { return kPh3dPreviewVersion; }
   PhScenePreviewProvider();
   ~PhScenePreviewProvider() override;
   bool needsMainThread() const override { return true; }

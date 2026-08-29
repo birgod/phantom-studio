@@ -13,6 +13,7 @@ private:
 
 public:
   std::string surface() const override { return "material"; }
+  uint32_t version() const override { return kPh3dPreviewVersion; }
   PhMaterialPreviewProvider();
   ~PhMaterialPreviewProvider() override;
   bool needsMainThread() const override { return true; }
