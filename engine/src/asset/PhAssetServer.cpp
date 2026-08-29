@@ -777,11 +777,18 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
                                 const std::string &newBaseName) {
   if (refuseReadOnly(assetPath, "rename"))
     return false;
+  // Only something the server knows as an asset has a file to move. A
+  // container subresource ("<asset>#mesh:meshes/0") names a mesh published
+  // from inside a file and answers to no path at all -- and since a rename
+  // creates its target's parent first, walking the string anyway left an empty
+  // "<asset>#mesh:meshes" directory behind for the asset browser to show.
+  const PhAsset *asset = getByPath(assetPath);
+  if (!asset)
+    return false;
   const fs::path resolved = PhFile::resolvePath(assetPath);
   const fs::path dir = resolved.parent_path();
 
-  if (const PhAsset *asset = getByPath(assetPath);
-      asset && !asset->source.empty()) {
+  if (!asset->source.empty()) {
     PhAsset updated = *asset;
     updated.originalName = newBaseName; // base name; extension is in source
 

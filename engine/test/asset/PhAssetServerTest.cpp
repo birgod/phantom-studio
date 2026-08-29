@@ -564,3 +564,24 @@ TEST(PhAssetServerTest, RenameUpdatesTheOpenResourcesSourcePath) {
 
   rs.finalize();
 }
+
+// A container subresource is not a file. "<asset>#mesh:meshes/0" names a mesh
+// published from inside a .glb, and nothing on disk answers to that path, so a
+// rename has nothing to move. It used to walk the string as a path anyway, and
+// since a rename creates its target's parent first, the failed attempt left an
+// empty "<asset>#mesh:meshes" directory behind -- which then turned up in the
+// asset browser as a folder nobody made.
+TEST(PhAssetServerTest, RenamingAPathThatIsNotAnAssetLeavesNothingBehind) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+
+  const std::string subresource =
+      (p.assets / "balloons.asset").string() + "#mesh:meshes/0";
+  EXPECT_FALSE(as.renameAsset(subresource, "duckling"));
+  EXPECT_FALSE(fs::exists(p.assets / "balloons.asset#mesh:meshes"))
+      << "the failed rename created a directory";
+  EXPECT_TRUE(fs::exists(p.assets / "balloons.asset")) << "the owner moved";
+}

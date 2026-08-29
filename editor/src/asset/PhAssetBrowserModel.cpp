@@ -1113,6 +1113,14 @@ bool PhAssetBrowserModel::deleteItem(int row) {
     return false;
   }
 
+  // A published subresource has no file of its own: what would be deleted is
+  // part of the container, and it comes back the moment that file is read.
+  if (n.isVirtual) {
+    emit importFailed(n.name + " is part of the file that publishes it.");
+    refresh();
+    return false;
+  }
+
   // A container asset (e.g. a MuJoCo/scene container) is marked isDirectory so
   // it expands in the tree, but it is backed by a single .asset file -- not a
   // real folder. Route by the real filesystem type so deleteAsset trashes its
@@ -1148,6 +1156,14 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 
   if (!_as) {
     emit importFailed("No project open.");
+    return false;
+  }
+
+  // Same reason the context menu does not offer it: a virtual row has no file
+  // of its own. The engine refuses the rename too; this is what says why.
+  if (n.isVirtual) {
+    emit importFailed(n.name + " is named by the file that publishes it.");
+    refresh();
     return false;
   }
 
@@ -1448,14 +1464,20 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
 
   if (row >= parentOffset()) {
     menu.addSeparator();
-    menu.addAction(tr("Rename"), this, [this, row, treePath] {
-      if (treePath.isEmpty())
-        emit renameRequested(row);
-      else
-        emit renameRequestedPath(treePath);
-    });
-    menu.addAction(tr("Delete"), this,
-                   [this, row] { deleteItemInteractive(row); });
+    // A published subresource (or a script's class row) is named and owned by
+    // the file it comes out of, so neither renaming nor deleting it is
+    // something this row can do -- the name would be back on the next read.
+    const AssetNode *item = findNode(pathForMenu(row, treePath));
+    if (!item || !item->isVirtual) {
+      menu.addAction(tr("Rename"), this, [this, row, treePath] {
+        if (treePath.isEmpty())
+          emit renameRequested(row);
+        else
+          emit renameRequestedPath(treePath);
+      });
+      menu.addAction(tr("Delete"), this,
+                     [this, row] { deleteItemInteractive(row); });
+    }
     addAssetActions(menu, treePath.isEmpty() ? pathForRow(row) : treePath);
   }
 }
