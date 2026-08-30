@@ -2219,10 +2219,8 @@ PhNode3d *importMujocoScene(const std::string &path,
         material->setId("mjphysmat_shared_" +
                         std::to_string(physicsMaterialBySignature.size()));
         const int contactDimensions = model->geom_condim[g];
-        material->setFriction(
-            contactDimensions >= 3
-                ? static_cast<float>(model->geom_friction[3 * g])
-                : 0.0f);
+        material->setContactDimensions(contactDimensions);
+        material->setFriction(static_cast<float>(model->geom_friction[3 * g]));
         material->setTorsionalFriction(
             static_cast<float>(model->geom_friction[3 * g + 1]));
         material->setRollingFriction(

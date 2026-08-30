@@ -273,8 +273,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   }
   for (const auto &material : snapshot.materials)
     stream << 'm' << material.materialId << ':' << material.friction << ':'
-           << material.rollingFriction << ':' << material.torsionalFriction
-           << ':' << material.restitution << ';';
+           << material.contactDimensions << ':' << material.rollingFriction
+           << ':' << material.torsionalFriction << ':' << material.restitution
+           << ';';
   for (const auto &deformable : snapshot.deformables) {
     stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
            << deformable.dimension << ':' << static_cast<int>(deformable.dof)
@@ -2638,8 +2639,12 @@ struct PhJoltWorld::Impl {
         materialA ? materialA->restitution : bodyA.GetRestitution();
     const float restitutionB =
         materialB ? materialB->restitution : bodyB.GetRestitution();
+    const int contactDimensionsA = materialA ? materialA->contactDimensions : 3;
+    const int contactDimensionsB = materialB ? materialB->contactDimensions : 3;
     settings.mCombinedFriction =
-        phPhysicsCombineMaterialValue(frictionA, frictionB, 10.0f);
+        std::max(contactDimensionsA, contactDimensionsB) >= 3
+            ? phPhysicsCombineMaterialValue(frictionA, frictionB, 10.0f)
+            : 0.0f;
     settings.mCombinedRestitution =
         phPhysicsCombineMaterialValue(restitutionA, restitutionB, 1.0f);
   }

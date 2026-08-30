@@ -4,6 +4,7 @@
 
 struct PhPhysicsMaterialResource::Impl {
   float friction = 0.6f;
+  int contactDimensions = 3;
   float torsionalFriction = 0.005f;
   float rollingFriction = 0.0001f;
   float restitution = 0.0f;
@@ -24,6 +25,21 @@ void PhPhysicsMaterialResource::setFriction(float friction) {
     return;
   _impl->friction = friction;
   notifyPropertyChanged("friction");
+}
+
+int PhPhysicsMaterialResource::getContactDimensions() const {
+  return _impl->contactDimensions;
+}
+
+void PhPhysicsMaterialResource::setContactDimensions(int dimensions) {
+  dimensions = dimensions <= 1   ? 1
+               : dimensions <= 3 ? 3
+               : dimensions <= 4 ? 4
+                                 : 6;
+  if (_impl->contactDimensions == dimensions)
+    return;
+  _impl->contactDimensions = dimensions;
+  notifyPropertyChanged("contactDimensions");
 }
 
 float PhPhysicsMaterialResource::getRestitution() const {
@@ -93,6 +109,9 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .property("friction", &PhPhysicsMaterialResource::getFriction,
                 &PhPhysicsMaterialResource::setFriction)
+      .property("contactDimensions",
+                &PhPhysicsMaterialResource::getContactDimensions,
+                &PhPhysicsMaterialResource::setContactDimensions)
       .property("torsionalFriction",
                 &PhPhysicsMaterialResource::getTorsionalFriction,
                 &PhPhysicsMaterialResource::setTorsionalFriction)

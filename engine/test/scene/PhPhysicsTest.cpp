@@ -220,6 +220,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   shape->setHalfExtents({1.0f, 2.0f, 3.0f});
 
   auto material = std::make_shared<PhPhysicsMaterialResource>();
+  material->setContactDimensions(1);
   material->setFriction(0.25f);
   material->setRestitution(0.5f);
   material->setDensity(2.0f);
@@ -277,6 +278,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.colliders[0].layer, 2u);
   EXPECT_EQ(snapshot.colliders[0].mask, 7u);
   EXPECT_EQ(snapshot.shapes[0].halfExtents, PhVector3f(1.0f, 2.0f, 3.0f));
+  EXPECT_EQ(snapshot.materials[0].contactDimensions, 1);
   EXPECT_FLOAT_EQ(snapshot.materials[0].friction, 0.25f);
 }
 

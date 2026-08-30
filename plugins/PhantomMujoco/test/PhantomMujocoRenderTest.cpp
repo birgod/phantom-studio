@@ -34,19 +34,18 @@ protected:
 
 bool PhantomMujocoRenderTest::_engineReady = false;
 
-} // namespace
-
-TEST_F(PhantomMujocoRenderTest, CarouselLightsDoNotWashOutTheFrame) {
-  const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
+                                        const PhVector3f &cameraPosition,
+                                        const PhVector3f &target,
+                                        const char *outputVariable) {
   PhScene3d scene;
   auto *imported = importMujocoScene(path.string());
   ASSERT_NE(imported, nullptr);
   scene.getRootNode()->addChild(imported);
 
   auto *cameraNode = scene.getRootNode()->createChild("Camera");
-  cameraNode->transform().setPosition({6.0f, 4.5f, 9.0f});
-  cameraNode->transform().lookAt({0.0f, 0.4f, 2.8f});
+  cameraNode->transform().setPosition(cameraPosition);
+  cameraNode->transform().lookAt(target);
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setPerspective(52.0f, 16.0f / 9.0f, 0.1f, 100.0f);
   cameraNode->addComponent(camera);
@@ -78,6 +77,24 @@ TEST_F(PhantomMujocoRenderTest, CarouselLightsDoNotWashOutTheFrame) {
   EXPECT_LT(static_cast<double>(white) / visible, 0.35);
   EXPECT_LT(luminance / visible, 0.85);
 
-  if (const char *output = std::getenv("PHANTOM_TEST_RENDER_OUTPUT"))
+  if (const char *output = std::getenv(outputVariable))
     EXPECT_TRUE(image->save(output));
+}
+
+} // namespace
+
+TEST_F(PhantomMujocoRenderTest, CarouselLightsDoNotWashOutTheFrame) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+  expectSceneIsVisibleWithoutWashout(path, {6.0f, 4.5f, 9.0f},
+                                     {0.0f, 0.4f, 2.8f},
+                                     "PHANTOM_TEST_RENDER_OUTPUT");
+}
+
+TEST_F(PhantomMujocoRenderTest, TreadmillLightsDoNotWashOutTheFrame) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "surfacevel" / "treadmill.xml";
+  expectSceneIsVisibleWithoutWashout(path, {2.2f, 1.7f, 2.4f},
+                                     {-0.1f, 0.7f, 0.0f},
+                                     "PHANTOM_TEST_TREADMILL_RENDER_OUTPUT");
 }

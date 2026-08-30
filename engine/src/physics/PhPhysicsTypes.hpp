@@ -140,6 +140,9 @@ PH_API int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world,
 
 struct PH_API PhPhysicsMaterialDesc {
   std::string materialId;
+  // Number of contact constraint dimensions. One keeps only the normal;
+  // three enables sliding friction, four adds torsion and six adds rolling.
+  int contactDimensions = 3;
   // Sliding friction, plus the two rotational components a contact resists.
   // Defaults match MuJoCo's, which are conservative enough that a backend
   // ignoring them behaves as before.

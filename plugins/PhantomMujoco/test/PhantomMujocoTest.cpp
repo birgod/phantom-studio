@@ -4310,7 +4310,8 @@ TEST(PhantomMujocoImportTest, ImportsDiscFlexPancakeWithAuthoredMaterial) {
         return value.materialId == collider->materialId;
       });
   ASSERT_NE(physicsMaterial, snapshot.materials.end());
-  EXPECT_FLOAT_EQ(physicsMaterial->friction, 0.0f)
+  EXPECT_FLOAT_EQ(physicsMaterial->friction, 1.0f);
+  EXPECT_EQ(physicsMaterial->contactDimensions, 1)
       << "condim=1 exposes only the normal contact dimension";
 }
 
@@ -7924,6 +7925,147 @@ TEST(PhantomMujocoImportTest, CarouselConveysBagsAcrossBackends) {
     EXPECT_EQ(dynamicBodies, 6u);
     EXPECT_GT(maximumDifference, 0.02f)
         << "the imported carousel surface did not affect any bag";
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
+#endif
+}
+
+TEST(PhantomMujocoImportTest,
+     ImportsTreadmillSurfaceVelocityAttachedHumanoidAndPhysicalLights) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "surfacevel" / "treadmill.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+
+  std::vector<float> lightIntensities;
+  std::function<void(PhNode3d *)> collectLights = [&](PhNode3d *node) {
+    for (auto *light : node->getComponents<PhLightComponent3d>())
+      if (light)
+        lightIntensities.push_back(light->getIntensity());
+    for (auto *child : node->getChildren())
+      collectLights(child);
+  };
+  collectLights(scene.getRootNode());
+  ASSERT_EQ(lightIntensities.size(), 3u);
+  EXPECT_NEAR(
+      *std::min_element(lightIntensities.begin(), lightIntensities.end()), 3.0f,
+      1e-4f);
+  EXPECT_NEAR(
+      *std::max_element(lightIntensities.begin(), lightIntensities.end()),
+      10.0f, 1e-4f);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  const auto movingCount = [](const auto &physicsSnapshot) {
+    return std::ranges::count_if(
+        physicsSnapshot.colliders, [](const auto &collider) {
+          return collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
+                 collider.surfaceAngularVelocity.squaredNorm() > 0.0f;
+        });
+  };
+  EXPECT_EQ(movingCount(snapshot), 3);
+
+  auto *deckNode = findDescendant(scene.getRootNode(), "deck");
+  ASSERT_NE(deckNode, nullptr);
+  auto *deck = findCollider(deckNode);
+  ASSERT_NE(deck, nullptr);
+  EXPECT_TRUE(deck->getSurfaceLinearVelocity().isApprox(
+      PhVector3f(1.4f, 0.0f, 0.0f), 1e-6f));
+  EXPECT_TRUE(deck->getSurfaceAngularVelocity().isZero(1e-6f));
+
+  for (const char *name : {"roller_front", "roller_rear"}) {
+    auto *rollerNode = findDescendant(scene.getRootNode(), name);
+    ASSERT_NE(rollerNode, nullptr);
+    auto *roller = findCollider(rollerNode);
+    ASSERT_NE(roller, nullptr);
+    EXPECT_TRUE(roller->getSurfaceLinearVelocity().isZero(1e-6f));
+    EXPECT_TRUE(roller->getSurfaceAngularVelocity().isApprox(
+        PhVector3f(0.0f, -28.0f, 0.0f), 1e-6f));
+  }
+
+  auto *rider = findDescendant(scene.getRootNode(), "rider_torso");
+  ASSERT_NE(rider, nullptr);
+  EXPECT_NE(rider->getComponent<PhRigidBodyComponent3d>(), nullptr);
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  EXPECT_EQ(movingCount(reloaded.buildPhysicsSnapshot()), 3);
+
+  char error[512] = {};
+  mjModel *source =
+      mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(source, nullptr) << error;
+  EXPECT_EQ(source->nlight, 3);
+  int nativeMovingCount = 0;
+  for (int geom = 0; geom < source->ngeom; ++geom) {
+    const mjtNum *velocity = source->geom_surfacevel + 6 * geom;
+    if (mju_norm(velocity, 3) > 0.0 || mju_norm(velocity + 3, 3) > 0.0)
+      ++nativeMovingCount;
+  }
+  EXPECT_EQ(nativeMovingCount, 3);
+  mj_deleteModel(source);
+}
+
+TEST(PhantomMujocoImportTest, TreadmillSweepsRiderAcrossBackends) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "surfacevel" / "treadmill.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+  auto *riderNode = findDescendant(scene.getRootNode(), "rider_torso");
+  ASSERT_NE(riderNode, nullptr);
+  auto *rider = riderNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(rider, nullptr);
+  const std::string riderBodyId = rider->getId();
+
+  const auto movingSnapshot = scene.buildPhysicsSnapshot();
+  auto stationarySnapshot = movingSnapshot;
+  for (auto &collider : stationarySnapshot.colliders) {
+    collider.surfaceLinearVelocity.setZero();
+    collider.surfaceAngularVelocity.setZero();
+  }
+
+  const auto run = [](PhPhysicsProvider &provider,
+                      const PhPhysicsSceneSnapshot &snapshot) {
+    auto world = provider.createWorld(snapshot.world);
+    EXPECT_NE(world, nullptr);
+    if (!world)
+      return PhPhysicsWriteBack{};
+    world->rebuild(snapshot);
+    for (int step = 0; step < 300; ++step)
+      world->step(1.0 / 120.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    return writeBack;
+  };
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    const auto stationary = run(provider, stationarySnapshot);
+    const auto moving = run(provider, movingSnapshot);
+    const auto *stationaryRider = findBody(stationary, riderBodyId);
+    const auto *movingRider = findBody(moving, riderBodyId);
+    ASSERT_NE(stationaryRider, nullptr);
+    ASSERT_NE(movingRider, nullptr);
+    EXPECT_TRUE(std::isfinite(movingRider->worldTransform.position().x()));
+    EXPECT_TRUE(std::isfinite(movingRider->worldTransform.position().y()));
+    EXPECT_TRUE(std::isfinite(movingRider->worldTransform.position().z()));
+    EXPECT_GT((movingRider->worldTransform.position() -
+               stationaryRider->worldTransform.position())
+                  .norm(),
+              0.02f)
+        << "the imported treadmill did not affect the rider torso";
   };
 
   PhMujocoProvider mujoco;

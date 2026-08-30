@@ -211,6 +211,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             if (materialIds.insert(desc.materialId).second) {
               PhPhysicsMaterialDesc materialDesc;
               materialDesc.materialId = material->getId();
+              materialDesc.contactDimensions = material->getContactDimensions();
               materialDesc.friction = material->getFriction();
               materialDesc.torsionalFriction = material->getTorsionalFriction();
               materialDesc.rollingFriction = material->getRollingFriction();

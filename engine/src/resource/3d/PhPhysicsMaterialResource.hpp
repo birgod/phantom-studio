@@ -20,6 +20,8 @@ public:
 
   float getFriction() const;
   void setFriction(float friction);
+  int getContactDimensions() const;
+  void setContactDimensions(int dimensions);
 
   // Resistance to spinning in place and to rolling, respectively. Zero on both
   // is a frictionless-rotation contact: a ball never stops rolling.

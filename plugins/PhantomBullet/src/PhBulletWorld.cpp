@@ -24,26 +24,33 @@
 #include <utility>
 
 namespace {
-struct SurfaceMotion {
+struct ContactProperties {
   btVector3 linear{0, 0, 0};
   btVector3 angular{0, 0, 0};
+  btScalar friction = btScalar(0.6);
+  int contactDimensions = 3;
 };
 
 std::mutex gSurfaceCallbackMutex;
 size_t gSurfaceCallbackUsers = 0;
 ContactAddedCallback gPreviousContactAddedCallback = nullptr;
 
-btVector3 surfaceVelocityAt(const btCollisionObjectWrapper *wrapper,
-                            const btVector3 &point) {
+const ContactProperties *
+contactProperties(const btCollisionObjectWrapper *wrapper) {
   if (!wrapper)
-    return {0, 0, 0};
-  const auto *motion = static_cast<const SurfaceMotion *>(
+    return nullptr;
+  return static_cast<const ContactProperties *>(
       wrapper->getCollisionShape()->getUserPointer());
-  if (!motion)
+}
+
+btVector3 surfaceVelocityAt(const btCollisionObjectWrapper *wrapper,
+                            const ContactProperties *properties,
+                            const btVector3 &point) {
+  if (!wrapper || !properties)
     return {0, 0, 0};
   const auto &world = wrapper->getWorldTransform();
-  const btVector3 linear = world.getBasis() * motion->linear;
-  const btVector3 angular = world.getBasis() * motion->angular;
+  const btVector3 linear = world.getBasis() * properties->linear;
+  const btVector3 angular = world.getBasis() * properties->angular;
   return linear + angular.cross(point - world.getOrigin());
 }
 
@@ -56,9 +63,28 @@ bool surfaceContactAdded(btManifoldPoint &point,
     accepted = gPreviousContactAddedCallback(point, objectA, partA, indexA,
                                              objectB, partB, indexB);
 
+  const auto *propertiesA = contactProperties(objectA);
+  const auto *propertiesB = contactProperties(objectB);
+  if (propertiesA || propertiesB) {
+    const int dimensionsA = propertiesA ? propertiesA->contactDimensions : 3;
+    const int dimensionsB = propertiesB ? propertiesB->contactDimensions : 3;
+    if (std::max(dimensionsA, dimensionsB) < 3) {
+      point.m_combinedFriction = 0.0f;
+    } else {
+      const btScalar frictionA =
+          propertiesA ? propertiesA->friction
+                      : objectA->getCollisionObject()->getFriction();
+      const btScalar frictionB =
+          propertiesB ? propertiesB->friction
+                      : objectB->getCollisionObject()->getFriction();
+      point.m_combinedFriction =
+          phPhysicsCombineMaterialValue(frictionA, frictionB, 10.0f);
+    }
+  }
+
   const btVector3 relative =
-      surfaceVelocityAt(objectB, point.getPositionWorldOnB()) -
-      surfaceVelocityAt(objectA, point.getPositionWorldOnA());
+      surfaceVelocityAt(objectB, propertiesB, point.getPositionWorldOnB()) -
+      surfaceVelocityAt(objectA, propertiesA, point.getPositionWorldOnA());
   const btVector3 tangent =
       relative - point.m_normalWorldOnB * relative.dot(point.m_normalWorldOnB);
   if (tangent.length2() <= SIMD_EPSILON)
@@ -280,8 +306,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   }
   for (const auto &material : snapshot.materials)
     stream << 'm' << material.materialId << ':' << material.friction << ':'
-           << material.rollingFriction << ':' << material.torsionalFriction
-           << ':' << material.restitution << ';';
+           << material.contactDimensions << ':' << material.rollingFriction
+           << ':' << material.torsionalFriction << ':' << material.restitution
+           << ';';
   for (const auto &deformable : snapshot.deformables) {
     stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
            << deformable.dimension << ':' << static_cast<int>(deformable.dof)
@@ -543,7 +570,7 @@ struct PhBulletWorld::Impl {
     jointCouplings.clear();
     adhesionForceByBody.clear();
     shapes.clear();
-    surfaceMotions.clear();
+    contactProperties.clear();
     triangleMeshes.clear();
     contactEvents.clear();
     tactileContacts.clear();
@@ -699,14 +726,16 @@ struct PhBulletWorld::Impl {
           shape->setMargin(safeMargin);
       }
       parts.emplace_back(&collider, shape);
-      if (collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
-          collider.surfaceAngularVelocity.squaredNorm() > 0.0f) {
-        auto motion = std::make_unique<SurfaceMotion>();
-        motion->linear = toBullet(collider.surfaceLinearVelocity);
-        motion->angular = toBullet(collider.surfaceAngularVelocity);
-        shape->setUserPointer(motion.get());
-        surfaceMotions.push_back(std::move(motion));
+      auto properties = std::make_unique<ContactProperties>();
+      properties->linear = toBullet(collider.surfaceLinearVelocity);
+      properties->angular = toBullet(collider.surfaceAngularVelocity);
+      if (const auto materialIt = materialsById.find(collider.materialId);
+          materialIt != materialsById.end()) {
+        properties->friction = materialIt->second.friction;
+        properties->contactDimensions = materialIt->second.contactDimensions;
       }
+      shape->setUserPointer(properties.get());
+      contactProperties.push_back(std::move(properties));
       trigger = trigger || collider.trigger;
       group = static_cast<short>(group | filterBits(collider.layer));
       mask = static_cast<short>(mask | filterBits(collider.mask));
@@ -2805,7 +2834,9 @@ struct PhBulletWorld::Impl {
         auto materialIt =
             materialsById.find(collidersIt->second.front().materialId);
         if (materialIt != materialsById.end()) {
-          info.m_friction = materialIt->second.friction;
+          info.m_friction = materialIt->second.contactDimensions >= 3
+                                ? materialIt->second.friction
+                                : 0.0f;
           info.m_restitution = materialIt->second.restitution;
           info.m_rollingFriction = materialIt->second.rollingFriction;
           info.m_spinningFriction = materialIt->second.torsionalFriction;
@@ -3922,7 +3953,7 @@ struct PhBulletWorld::Impl {
   std::vector<JointCouplingRecord> jointCouplings;
   std::unordered_map<std::string, btScalar> adhesionForceByBody;
   std::vector<std::unique_ptr<btCollisionShape>> shapes;
-  std::vector<std::unique_ptr<SurfaceMotion>> surfaceMotions;
+  std::vector<std::unique_ptr<ContactProperties>> contactProperties;
   std::vector<std::unique_ptr<btTriangleMesh>> triangleMeshes;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;

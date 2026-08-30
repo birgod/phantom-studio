@@ -149,6 +149,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   appendTopologyValue(out, snapshot.materials.size());
   for (const auto &material : snapshot.materials) {
     appendTopologyString(out, material.materialId);
+    appendTopologyValue(out, material.contactDimensions);
     appendTopologyValue(out, material.friction);
     appendTopologyValue(out, material.rollingFriction);
     appendTopologyValue(out, material.torsionalFriction);
@@ -783,7 +784,8 @@ struct PhMujocoWorld::Impl {
           << contact.torsionalFriction << ' ' << contact.rollingFriction
           << "\"";
       // Contact softness, when the material carries our own settings. Another
-      // backend's leave MuJoCo's defaults in place.
+      // backend leaves MuJoCo's defaults in place, while the portable contact
+      // dimension still controls whether sliding friction is active.
       if (const auto *cs =
               dynamic_cast<const PhMujocoContactSettingsResource *>(
                   contact.settings.get())) {
@@ -794,7 +796,8 @@ struct PhMujocoWorld::Impl {
             << cs->getImpedancePower() << "\" condim=\""
             << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
             << "\"";
-      }
+      } else
+        xml << " condim=\"" << contact.contactDimensions << "\"";
       if (collider.contactMargin > 0.0f)
         xml << " margin=\"" << std::setprecision(9) << collider.contactMargin
             << "\"";
