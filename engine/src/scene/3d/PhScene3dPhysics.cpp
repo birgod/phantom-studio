@@ -182,6 +182,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           }
           desc.trigger = collider->isTrigger();
           desc.contactMargin = collider->getContactMargin();
+          desc.surfaceLinearVelocity = collider->getSurfaceLinearVelocity();
+          desc.surfaceAngularVelocity = collider->getSurfaceAngularVelocity();
           desc.layer = collider->getLayer();
           desc.mask = collider->getMask();
 

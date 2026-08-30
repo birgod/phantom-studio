@@ -232,6 +232,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << collider.shapeId << ':' << collider.materialId << ':'
            << collider.trigger << ':' << collider.layer << ':' << collider.mask
            << ':' << collider.contactMargin << ':'
+           << collider.surfaceLinearVelocity.transpose() << ':'
+           << collider.surfaceAngularVelocity.transpose() << ':'
            << collider.localTransform.position().transpose() << ':'
            << collider.localTransform.rotation().w() << ':'
            << collider.localTransform.rotation().x() << ':'
@@ -2583,6 +2585,40 @@ struct PhJoltWorld::Impl {
     settings.mInvInertiaScale1 = scaleFor(bodyA);
     settings.mInvInertiaScale2 = scaleFor(bodyB);
 
+    const auto colliderFor = [&](const JPH::Body &body,
+                                 const JPH::SubShapeID &subShape) {
+      const JPH::PhysicsMaterial *material =
+          body.GetShape()->GetMaterial(subShape);
+      const auto colliderIt = colliderDescsByJolt.find(material);
+      return colliderIt != colliderDescsByJolt.end()
+                 ? &colliderIt->second
+                 : static_cast<const PhPhysicsColliderDesc *>(nullptr);
+    };
+    const auto surfaceAt = [](const JPH::Body &body,
+                              const PhPhysicsColliderDesc *collider,
+                              JPH::RVec3Arg point) {
+      if (!collider)
+        return JPH::Vec3::sZero();
+      const JPH::Quat rotation =
+          body.GetRotation() * toJolt(collider->localTransform.rotation());
+      const JPH::RVec3 origin = body.GetWorldTransform() *
+                                toJolt(collider->localTransform.position());
+      const JPH::Vec3 linear =
+          rotation * toJolt(collider->surfaceLinearVelocity);
+      const JPH::Vec3 angular =
+          rotation * toJolt(collider->surfaceAngularVelocity);
+      return linear + angular.Cross(JPH::Vec3(point - origin));
+    };
+    const JPH::RVec3 contactPoint =
+        manifold.mRelativeContactPointsOn1.empty()
+            ? bodyA.GetCenterOfMassPosition()
+            : manifold.GetWorldSpaceContactPointOn1(0);
+    const JPH::Vec3 surfaceA = surfaceAt(
+        bodyA, colliderFor(bodyA, manifold.mSubShapeID1), contactPoint);
+    const JPH::Vec3 surfaceB = surfaceAt(
+        bodyB, colliderFor(bodyB, manifold.mSubShapeID2), contactPoint);
+    settings.mRelativeLinearSurfaceVelocity = surfaceB - surfaceA;
+
     const auto materialFor = [&](const JPH::Body &body,
                                  const JPH::SubShapeID &subShape) {
       const JPH::PhysicsMaterial *material =
@@ -2820,10 +2856,12 @@ struct PhJoltWorld::Impl {
       auto shapeIt = shapesById.find(collider.shapeId);
       if (shapeIt == shapesById.end())
         continue;
-      const auto materialIt = joltMaterialsById.find(collider.materialId);
+      const auto materialIt =
+          joltMaterialsByColliderId.find(collider.colliderId);
       const JPH::PhysicsMaterial *material =
-          materialIt != joltMaterialsById.end() ? materialIt->second.GetPtr()
-                                                : nullptr;
+          materialIt != joltMaterialsByColliderId.end()
+              ? materialIt->second.GetPtr()
+              : nullptr;
       auto shape = createPrimitiveShape(shapeIt->second, material);
       if (!shape)
         continue;
@@ -2870,27 +2908,32 @@ struct PhJoltWorld::Impl {
     shapesById.clear();
     materialsById.clear();
     materialDescsByJolt.clear();
+    colliderDescsByJolt.clear();
     collidersByBodyId.clear();
     planeSurfaces.clear();
     staticBoxSurfaces.clear();
 
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
+    for (const auto &material : snapshot.materials)
+      materialsById[material.materialId] = material;
     std::unordered_map<std::string, JPH::RefConst<JPH::PhysicsMaterial>>
         nextJoltMaterials;
-    for (const auto &material : snapshot.materials) {
-      materialsById[material.materialId] = material;
+    for (const auto &collider : snapshot.colliders) {
       JPH::RefConst<JPH::PhysicsMaterial> joltMaterial;
-      auto existing = joltMaterialsById.find(material.materialId);
-      if (existing != joltMaterialsById.end())
+      auto existing = joltMaterialsByColliderId.find(collider.colliderId);
+      if (existing != joltMaterialsByColliderId.end())
         joltMaterial = existing->second;
       else
-        joltMaterial = new JPH::PhysicsMaterialSimple(material.materialId,
+        joltMaterial = new JPH::PhysicsMaterialSimple(collider.colliderId,
                                                       JPH::Color::sGrey);
-      materialDescsByJolt[joltMaterial.GetPtr()] = material;
-      nextJoltMaterials[material.materialId] = std::move(joltMaterial);
+      if (const auto material = materialsById.find(collider.materialId);
+          material != materialsById.end())
+        materialDescsByJolt[joltMaterial.GetPtr()] = material->second;
+      colliderDescsByJolt[joltMaterial.GetPtr()] = collider;
+      nextJoltMaterials[collider.colliderId] = std::move(joltMaterial);
     }
-    joltMaterialsById = std::move(nextJoltMaterials);
+    joltMaterialsByColliderId = std::move(nextJoltMaterials);
     for (const auto &collider : snapshot.colliders)
       collidersByBodyId[collider.bodyId].push_back(collider);
     for (const auto &body : snapshot.bodies) {
@@ -4052,9 +4095,11 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, JPH::RefConst<JPH::PhysicsMaterial>>
-      joltMaterialsById;
+      joltMaterialsByColliderId;
   std::unordered_map<const JPH::PhysicsMaterial *, PhPhysicsMaterialDesc>
       materialDescsByJolt;
+  std::unordered_map<const JPH::PhysicsMaterial *, PhPhysicsColliderDesc>
+      colliderDescsByJolt;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByBodyId;
   std::mutex contactMutex;

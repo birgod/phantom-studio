@@ -14,6 +14,8 @@ struct PhColliderComponent3d::Impl {
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
   float contactMargin = 0.0f;
+  PhVector3f surfaceLinearVelocity{0.0f, 0.0f, 0.0f};
+  PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
 };
 
 PhColliderComponent3d::PhColliderComponent3d()
@@ -108,6 +110,30 @@ void PhColliderComponent3d::setContactMargin(float margin) {
   notifyPropertyChanged("contactMargin");
 }
 
+PhVector3f PhColliderComponent3d::getSurfaceLinearVelocity() const {
+  return _impl->surfaceLinearVelocity;
+}
+
+void PhColliderComponent3d::setSurfaceLinearVelocity(
+    const PhVector3f &velocity) {
+  if (_impl->surfaceLinearVelocity == velocity)
+    return;
+  _impl->surfaceLinearVelocity = velocity;
+  notifyPropertyChanged("surfaceLinearVelocity");
+}
+
+PhVector3f PhColliderComponent3d::getSurfaceAngularVelocity() const {
+  return _impl->surfaceAngularVelocity;
+}
+
+void PhColliderComponent3d::setSurfaceAngularVelocity(
+    const PhVector3f &velocity) {
+  if (_impl->surfaceAngularVelocity == velocity)
+    return;
+  _impl->surfaceAngularVelocity = velocity;
+  notifyPropertyChanged("surfaceAngularVelocity");
+}
+
 PH_REGISTRATION {
   PhType<PhColliderComponent3d>("ColliderComponent3d")
       .module("Scene3d")
@@ -123,6 +149,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Owned, PhVariant(true))
       .property("contactMargin", &PhColliderComponent3d::getContactMargin,
                 &PhColliderComponent3d::setContactMargin)
+      .property("surfaceLinearVelocity",
+                &PhColliderComponent3d::getSurfaceLinearVelocity,
+                &PhColliderComponent3d::setSurfaceLinearVelocity)
+      .property("surfaceAngularVelocity",
+                &PhColliderComponent3d::getSurfaceAngularVelocity,
+                &PhColliderComponent3d::setSurfaceAngularVelocity)
       .property("localTransform", &PhColliderComponent3d::getLocalTransform,
                 &PhColliderComponent3d::setLocalTransform)
       .property("trigger", &PhColliderComponent3d::isTrigger,

@@ -60,6 +60,16 @@
 
 namespace {
 
+// MuJoCo's PBR light intensity is stated in candela. Phantom's renderer uses a
+// relative radiance multiplier and does not yet expose a physical camera
+// exposure, so normalize around a bright indoor luminaire instead of feeding
+// million-candela values directly into the shader.
+constexpr float kCandelaPerRelativeLightUnit = 100000.0f;
+
+float toRelativeLightIntensity(float candela) {
+  return candela > 0.0f ? candela / kCandelaPerRelativeLightUnit : 1.0f;
+}
+
 std::mutex mujocoXmlLoadMutex;
 std::atomic<mjfLogHandler> previousMujocoLogHandler = nullptr;
 std::unordered_set<std::string> loadedMujocoPluginDirectories;
@@ -1789,8 +1799,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         diffuse[0] > 0.0f || diffuse[1] > 0.0f || diffuse[2] > 0.0f;
     const float *color = hasDiffuse ? diffuse : specular;
     light->setColor(PhColor(color[0], color[1], color[2], 1.0f));
-    light->setIntensity(
-        model->light_intensity[i] > 0.0f ? model->light_intensity[i] : 1.0f);
+    light->setIntensity(toRelativeLightIntensity(model->light_intensity[i]));
     light->setRange(model->light_range[i]);
     if (type == PhLightComponent3d::LightType::Spot) {
       const float outer = model->light_cutoff[i];
@@ -2192,6 +2201,9 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setId("mjcol_" + std::to_string(g));
       collider->setShape(PhSharedRef<PhCollisionShapeResource>(shape));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
+      const mjtNum *surfaceVelocity = model->geom_surfacevel + 6 * g;
+      collider->setSurfaceLinearVelocity(toPhantom(surfaceVelocity));
+      collider->setSurfaceAngularVelocity(toPhantom(surfaceVelocity + 3));
       collider->setLayer(static_cast<uint32_t>(model->geom_contype[g]));
       collider->setMask(static_cast<uint32_t>(model->geom_conaffinity[g]));
       // Carry the geom's sliding friction so contacts damp like the source

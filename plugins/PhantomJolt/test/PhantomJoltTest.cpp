@@ -166,6 +166,7 @@ TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Actuators));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Deformables));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::SurfaceVelocity));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);

@@ -304,6 +304,26 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
       [](const auto &body) { return body.continuousCollision; },
       [](auto &body) { body.continuousCollision = false; });
 
+  if (!capabilities.supports(PhPhysicsFeature::SurfaceVelocity)) {
+    size_t count = 0;
+    for (auto &collider : snapshot.colliders) {
+      if (collider.surfaceLinearVelocity.squaredNorm() == 0.0f &&
+          collider.surfaceAngularVelocity.squaredNorm() == 0.0f)
+        continue;
+      collider.surfaceLinearVelocity.setZero();
+      collider.surfaceAngularVelocity.setZero();
+      ++count;
+    }
+    const std::string key =
+        worldId + "/" + phPhysicsFeatureName(PhPhysicsFeature::SurfaceVelocity);
+    if (count > 0 && _impl->warnedPhysics.insert(key).second)
+      PH_LOG_WARN(
+          "PhSceneRuntime: backend '{}' does not support {}; {} colliders in "
+          "physics world '{}' had that option ignored",
+          backendName, phPhysicsFeatureName(PhPhysicsFeature::SurfaceVelocity),
+          count, worldName);
+  }
+
   if (!capabilities.supports(PhPhysicsFeature::Triggers)) {
     std::vector<PhPhysicsColliderDesc> triggers;
     for (auto &collider : snapshot.colliders)

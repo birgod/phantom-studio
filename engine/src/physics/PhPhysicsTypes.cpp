@@ -40,6 +40,8 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "deformables";
   case PhPhysicsFeature::TactileSensors:
     return "tactile sensors";
+  case PhPhysicsFeature::SurfaceVelocity:
+    return "surface velocity";
   }
   return "unknown";
 }
@@ -113,6 +115,7 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       {"AerodynamicLift", PhPhysicsFeature::AerodynamicLift},
       {"Deformables", PhPhysicsFeature::Deformables},
       {"TactileSensors", PhPhysicsFeature::TactileSensors},
+      {"SurfaceVelocity", PhPhysicsFeature::SurfaceVelocity},
   };
   for (const auto &[key, feature] : kFeatures)
     if (name == key) {

@@ -105,6 +105,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, collider.layer);
     appendTopologyValue(out, collider.mask);
     appendTopologyValue(out, collider.contactMargin);
+    appendTopologyVector(out, collider.surfaceLinearVelocity);
+    appendTopologyVector(out, collider.surfaceAngularVelocity);
     appendTopologyVector(out, collider.localTransform.position());
     appendTopologyRotation(out, collider.localTransform.rotation());
   }
@@ -796,6 +798,12 @@ struct PhMujocoWorld::Impl {
       if (collider.contactMargin > 0.0f)
         xml << " margin=\"" << std::setprecision(9) << collider.contactMargin
             << "\"";
+      if (collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
+          collider.surfaceAngularVelocity.squaredNorm() > 0.0f) {
+        xml << " surfacevel=\""
+            << vec3(toMujoco(collider.surfaceLinearVelocity)) << ' '
+            << vec3(toMujoco(collider.surfaceAngularVelocity)) << "\"";
+      }
       if (body.fluidModel != PhPhysicsFluidModel::Disabled) {
         const float kutta = body.fluidModel == PhPhysicsFluidModel::Aerodynamic
                                 ? body.kuttaLift

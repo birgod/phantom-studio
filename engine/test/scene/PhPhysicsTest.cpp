@@ -473,6 +473,10 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   body->setLockFlags(phPhysicsLockBit(PhPhysicsLockFlag::PositionX));
   body->setContinuousCollision(true);
   bodyNode->addComponent(body);
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setSurfaceLinearVelocity({1.0f, 0.0f, 0.0f});
+  collider->setSurfaceAngularVelocity({0.0f, 1.0f, 0.0f});
+  bodyNode->addComponent(collider);
   auto *otherNode = root->createChild("Other");
   auto otherBody = std::make_shared<PhRigidBodyComponent3d>();
   otherNode->addComponent(otherBody);
@@ -503,6 +507,11 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   const auto &submittedBody = provider->last->lastSnapshot.bodies.front();
   EXPECT_EQ(submittedBody.lockFlags, 0u);
   EXPECT_FALSE(submittedBody.continuousCollision);
+  ASSERT_EQ(provider->last->lastSnapshot.colliders.size(), 1u);
+  EXPECT_TRUE(provider->last->lastSnapshot.colliders.front()
+                  .surfaceLinearVelocity.isZero());
+  EXPECT_TRUE(provider->last->lastSnapshot.colliders.front()
+                  .surfaceAngularVelocity.isZero());
 
   runtime.stop();
   PhEngine::getInstance().finalize();

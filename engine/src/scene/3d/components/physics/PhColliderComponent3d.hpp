@@ -37,6 +37,12 @@ public:
   float getContactMargin() const;
   void setContactMargin(float margin);
 
+  PhVector3f getSurfaceLinearVelocity() const;
+  void setSurfaceLinearVelocity(const PhVector3f &velocity);
+
+  PhVector3f getSurfaceAngularVelocity() const;
+  void setSurfaceAngularVelocity(const PhVector3f &velocity);
+
   uint32_t getLayer() const;
   void setLayer(uint32_t layer);
 

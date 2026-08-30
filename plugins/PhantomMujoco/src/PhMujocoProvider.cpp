@@ -16,7 +16,8 @@ PhPhysicsCapabilities PhMujocoProvider::capabilities() const {
       .add(PhPhysicsFeature::FluidDrag)
       .add(PhPhysicsFeature::AerodynamicLift)
       .add(PhPhysicsFeature::Deformables)
-      .add(PhPhysicsFeature::TactileSensors);
+      .add(PhPhysicsFeature::TactileSensors)
+      .add(PhPhysicsFeature::SurfaceVelocity);
   return caps;
 }
 

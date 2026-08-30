@@ -95,6 +95,63 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   return snapshot;
 }
 
+PhPhysicsSceneSnapshot makeSurfaceVelocitySnapshot(bool movingSurface) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "surface-velocity-test";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+  snapshot.world.substeps = 2;
+
+  PhCollisionShapeDesc beltShape;
+  beltShape.shapeId = "belt-shape";
+  beltShape.type = PhCollisionShapeType::Box;
+  beltShape.halfExtents = {2.0f, 0.1f, 2.0f};
+  snapshot.shapes.push_back(beltShape);
+  PhCollisionShapeDesc boxShape;
+  boxShape.shapeId = "box-shape";
+  boxShape.type = PhCollisionShapeType::Box;
+  boxShape.halfExtents = {0.25f, 0.25f, 0.25f};
+  snapshot.shapes.push_back(boxShape);
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "surface-material";
+  material.friction = 1.0f;
+  snapshot.materials.push_back(material);
+
+  PhPhysicsColliderDesc belt;
+  belt.colliderId = "belt-collider";
+  belt.nodeId = "belt-node";
+  belt.bodyId = "belt-body";
+  belt.shapeId = beltShape.shapeId;
+  belt.materialId = material.materialId;
+  if (movingSurface)
+    belt.surfaceLinearVelocity = {1.0f, 0.0f, 0.0f};
+  snapshot.colliders.push_back(belt);
+
+  PhPhysicsColliderDesc box;
+  box.colliderId = "box-collider";
+  box.nodeId = "box-node";
+  box.bodyId = "box-body";
+  box.shapeId = boxShape.shapeId;
+  box.materialId = material.materialId;
+  snapshot.colliders.push_back(box);
+
+  PhPhysicsBodyDesc beltBody;
+  beltBody.bodyId = belt.bodyId;
+  beltBody.nodeId = belt.nodeId;
+  beltBody.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(beltBody);
+
+  PhPhysicsBodyDesc boxBody;
+  boxBody.bodyId = box.bodyId;
+  boxBody.nodeId = box.nodeId;
+  boxBody.motion = PhPhysicsBodyMotion::Dynamic;
+  boxBody.worldTransform.setPosition({0.0f, 0.35f, 0.0f});
+  boxBody.mass = 1.0f;
+  boxBody.sleepEnabled = false;
+  snapshot.bodies.push_back(boxBody);
+  return snapshot;
+}
+
 const PhPhysicsBodyWriteBack *findBody(const PhPhysicsWriteBack &writeBack,
                                        const std::string &bodyId) {
   for (const auto &body : writeBack.bodies)
@@ -2450,9 +2507,52 @@ TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Deformables));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::SurfaceVelocity));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);
+}
+
+TEST(PhantomMujocoWorldTest, SurfaceVelocityConveysAcrossBackends) {
+  const auto run = [](PhPhysicsProvider &provider, bool movingSurface) {
+    auto snapshot = makeSurfaceVelocitySnapshot(movingSurface);
+    auto world = provider.createWorld(snapshot.world);
+    EXPECT_NE(world, nullptr);
+    if (!world)
+      return PhPhysicsWriteBack{};
+    world->rebuild(snapshot);
+    for (int step = 0; step < 240; ++step)
+      world->step(1.0 / 120.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    return writeBack;
+  };
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    const auto stationary = run(provider, false);
+    const auto moving = run(provider, true);
+    const auto *stationaryBox = findBody(stationary, "box-body");
+    const auto *movingBox = findBody(moving, "box-body");
+    ASSERT_NE(stationaryBox, nullptr);
+    ASSERT_NE(movingBox, nullptr);
+    EXPECT_GT(movingBox->worldTransform.position().x() -
+                  stationaryBox->worldTransform.position().x(),
+              0.2f)
+        << "stationary=" << stationaryBox->worldTransform.position().transpose()
+        << " moving=" << movingBox->worldTransform.position().transpose()
+        << " velocity=" << movingBox->linearVelocity.transpose();
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
+#endif
 }
 
 TEST(PhantomMujocoWorldTest, SimulatesDynamicRigidBody) {
@@ -3069,7 +3169,7 @@ TEST(PhantomMujocoImportTest, ImportsSceneLights) {
   EXPECT_NEAR(key->getColor().r, 0.2f, 1e-5f);
   EXPECT_NEAR(key->getColor().g, 0.4f, 1e-5f);
   EXPECT_NEAR(key->getColor().b, 0.8f, 1e-5f);
-  EXPECT_NEAR(key->getIntensity(), 2.5f, 1e-5f);
+  EXPECT_NEAR(key->getIntensity(), 2.5e-5f, 1.0e-8f);
   EXPECT_NEAR(key->getRange(), 6.0f, 1e-5f);
   EXPECT_NEAR(key->getSpotAngle(), 35.0f, 1e-5f);
   const float expectedInner =
@@ -3088,7 +3188,7 @@ TEST(PhantomMujocoImportTest, ImportsSceneLights) {
   auto *fill = fillNode->getComponent<PhLightComponent3d>();
   ASSERT_NE(fill, nullptr);
   EXPECT_EQ(fill->getLightType(), PhLightComponent3d::LightType::Point);
-  EXPECT_NEAR(fill->getIntensity(), 300.0f, 1e-5f);
+  EXPECT_NEAR(fill->getIntensity(), 0.003f, 1e-6f);
   EXPECT_NEAR(fill->getRange(), 2.0f, 1e-5f);
   EXPECT_FALSE(fill->getCastShadows());
 
@@ -3108,7 +3208,7 @@ TEST(PhantomMujocoImportTest, ImportsSceneLights) {
   auto *reloadedKey = reloadedKeyNode->getComponent<PhLightComponent3d>();
   ASSERT_NE(reloadedKey, nullptr);
   EXPECT_EQ(reloadedKey->getLightType(), PhLightComponent3d::LightType::Spot);
-  EXPECT_NEAR(reloadedKey->getIntensity(), 2.5f, 1e-5f);
+  EXPECT_NEAR(reloadedKey->getIntensity(), 2.5e-5f, 1.0e-8f);
   EXPECT_TRUE(reloadedKey->getCastShadows());
   EXPECT_EQ(reloaded.getLights().size(), 2u);
 }
@@ -7697,6 +7797,144 @@ TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
 #if defined(PH_TEST_BULLET)
   PhBulletProvider bullet;
   verifyDriven(bullet);
+#endif
+}
+
+TEST(PhantomMujocoImportTest, ImportsCarouselSurfaceVelocityAndPhysicalLights) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+
+  std::vector<float> lightIntensities;
+  std::function<void(PhNode3d *)> collectLights = [&](PhNode3d *node) {
+    for (auto *light : node->getComponents<PhLightComponent3d>())
+      if (light)
+        lightIntensities.push_back(light->getIntensity());
+    for (auto *child : node->getChildren())
+      collectLights(child);
+  };
+  collectLights(scene.getRootNode());
+  ASSERT_EQ(lightIntensities.size(), 6u);
+  EXPECT_NEAR(
+      *std::min_element(lightIntensities.begin(), lightIntensities.end()), 6.0f,
+      1e-4f);
+  EXPECT_NEAR(
+      *std::max_element(lightIntensities.begin(), lightIntensities.end()),
+      40.0f, 1e-4f);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  const auto movingCount =
+      std::ranges::count_if(snapshot.colliders, [](const auto &collider) {
+        return collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
+               collider.surfaceAngularVelocity.squaredNorm() > 0.0f;
+      });
+  EXPECT_EQ(movingCount, 10);
+  auto *carouselNode = findDescendant(scene.getRootNode(), "carousel");
+  ASSERT_NE(carouselNode, nullptr);
+  auto *carousel = findCollider(carouselNode);
+  ASSERT_NE(carousel, nullptr);
+  EXPECT_TRUE(carousel->getSurfaceLinearVelocity().isZero(1e-6f));
+  const auto carouselDesc =
+      std::ranges::find_if(snapshot.colliders, [&](const auto &colliderDesc) {
+        return colliderDesc.colliderId == carousel->getId();
+      });
+  ASSERT_NE(carouselDesc, snapshot.colliders.end());
+  EXPECT_TRUE((carouselDesc->localTransform.rotation() *
+               carouselDesc->surfaceAngularVelocity)
+                  .isApprox(PhVector3f(0.0f, 0.4f, 0.0f), 1e-6f));
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  snapshot = reloaded.buildPhysicsSnapshot();
+  EXPECT_EQ(std::ranges::count_if(
+                snapshot.colliders,
+                [](const auto &collider) {
+                  return collider.surfaceLinearVelocity.squaredNorm() > 0.0f ||
+                         collider.surfaceAngularVelocity.squaredNorm() > 0.0f;
+                }),
+            10);
+
+  char error[512] = {};
+  mjModel *source =
+      mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(source, nullptr) << error;
+  int nativeMovingCount = 0;
+  for (int geom = 0; geom < source->ngeom; ++geom) {
+    const mjtNum *velocity = source->geom_surfacevel + 6 * geom;
+    if (mju_norm(velocity, 3) > 0.0 || mju_norm(velocity + 3, 3) > 0.0)
+      ++nativeMovingCount;
+  }
+  EXPECT_EQ(nativeMovingCount, 10);
+  mj_deleteModel(source);
+}
+
+TEST(PhantomMujocoImportTest, CarouselConveysBagsAcrossBackends) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+  const auto movingSnapshot = scene.buildPhysicsSnapshot();
+  auto stationarySnapshot = movingSnapshot;
+  for (auto &collider : stationarySnapshot.colliders) {
+    collider.surfaceLinearVelocity.setZero();
+    collider.surfaceAngularVelocity.setZero();
+  }
+
+  const auto run = [](PhPhysicsProvider &provider,
+                      const PhPhysicsSceneSnapshot &snapshot) {
+    auto world = provider.createWorld(snapshot.world);
+    EXPECT_NE(world, nullptr);
+    if (!world)
+      return PhPhysicsWriteBack{};
+    world->rebuild(snapshot);
+    for (int step = 0; step < 240; ++step)
+      world->step(1.0 / 120.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    return writeBack;
+  };
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    const auto stationary = run(provider, stationarySnapshot);
+    const auto moving = run(provider, movingSnapshot);
+    float maximumDifference = 0.0f;
+    size_t dynamicBodies = 0;
+    for (const auto &body : movingSnapshot.bodies) {
+      if (body.motion != PhPhysicsBodyMotion::Dynamic)
+        continue;
+      ++dynamicBodies;
+      const auto *stationaryBody = findBody(stationary, body.bodyId);
+      const auto *movingBody = findBody(moving, body.bodyId);
+      ASSERT_NE(stationaryBody, nullptr);
+      ASSERT_NE(movingBody, nullptr);
+      EXPECT_TRUE(std::isfinite(movingBody->worldTransform.position().x()));
+      EXPECT_TRUE(std::isfinite(movingBody->worldTransform.position().y()));
+      EXPECT_TRUE(std::isfinite(movingBody->worldTransform.position().z()));
+      maximumDifference = std::max(maximumDifference,
+                                   (movingBody->worldTransform.position() -
+                                    stationaryBody->worldTransform.position())
+                                       .norm());
+    }
+    EXPECT_EQ(dynamicBodies, 6u);
+    EXPECT_GT(maximumDifference, 0.02f)
+        << "the imported carousel surface did not affect any bag";
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
 #endif
 }
 

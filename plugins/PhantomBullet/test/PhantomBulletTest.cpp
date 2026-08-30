@@ -184,6 +184,7 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Actuators));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Deformables));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::SurfaceVelocity));
   EXPECT_NE(provider.createWorld({}), nullptr);
 }
 

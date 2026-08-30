@@ -85,6 +85,7 @@ enum class PhPhysicsFeature : uint32_t {
   AerodynamicLift = 1u << 13,
   Deformables = 1u << 14,
   TactileSensors = 1u << 15,
+  SurfaceVelocity = 1u << 16,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -186,6 +187,11 @@ struct PH_API PhPhysicsColliderDesc {
   // some form of it (contact offset, speculative distance), so it belongs here
   // rather than in a backend's own settings.
   float contactMargin = 0.0f;
+  // Velocity of the collision surface in the collider's local frame. Linear
+  // velocity is stated at the collider origin; angular velocity contributes
+  // omega x radius at each contact point.
+  PhVector3f surfaceLinearVelocity{0.0f, 0.0f, 0.0f};
+  PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
 };
