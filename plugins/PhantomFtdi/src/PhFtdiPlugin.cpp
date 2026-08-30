@@ -30,8 +30,8 @@ bool PhFtdiPlugin::initialize() {
   if (!server)
     return false;
   _impl->provider = std::make_shared<PhFtdiProvider>();
-  // Registering a non-mock provider makes it the active board, so a graph that
-  // ran against the mock drives the cable unchanged.
+  // Every registered provider stays live, so the cables join whatever headers
+  // the machine already has rather than replacing them.
   server->registerProvider(_impl->provider);
   return true;
 }

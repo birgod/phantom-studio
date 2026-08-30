@@ -3,6 +3,7 @@
 #include <PhPeripheralServer.hpp>
 #include <chrono>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -64,9 +65,10 @@ std::string bytes(std::initializer_list<int> values) {
 
 // ── SPI bus ──────────────────────────────────────────────────────────────
 
-PhSpiMfrc522Bus::PhSpiMfrc522Bus(PhPeripheralServer &server, int bus,
-                                 int chipSelect)
-    : _server(server), _bus(bus), _chipSelect(chipSelect) {
+PhSpiMfrc522Bus::PhSpiMfrc522Bus(PhPeripheralServer &server, std::string device,
+                                 int bus, int chipSelect)
+    : _server(server), _device(std::move(device)), _bus(bus),
+      _chipSelect(chipSelect) {
   PhSpiConfig config;
   config.bus = bus;
   config.cs = chipSelect;
@@ -74,16 +76,16 @@ PhSpiMfrc522Bus::PhSpiMfrc522Bus(PhPeripheralServer &server, int bus,
   // The MFRC522 is specified to 10 MHz; 1 MHz is well inside it and survives
   // the jumper wires these boards are usually wired with.
   config.speedHz = 1000000;
-  _acquired = _server.acquireSpi(config);
+  _acquired = _server.acquireSpi(_device, config);
 }
 
 PhSpiMfrc522Bus::~PhSpiMfrc522Bus() {
   if (_acquired)
-    _server.releaseSpi(_bus, _chipSelect);
+    _server.releaseSpi(_device, _bus, _chipSelect);
 }
 
 bool PhSpiMfrc522Bus::transfer(const std::string &tx, std::string &rx) {
-  return _acquired && _server.spiTransfer(_bus, _chipSelect, tx, rx);
+  return _acquired && _server.spiTransfer(_device, _bus, _chipSelect, tx, rx);
 }
 
 // ── Registers ────────────────────────────────────────────────────────────

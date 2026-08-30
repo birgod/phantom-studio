@@ -3189,6 +3189,23 @@ bool phPropertyEditorVisible(const PhPropertyInfo *property,
   return value.isBool() && value.toBool();
 }
 
+// The value of the property named by PhMeta::WidgetSource, resolved into the
+// row so a widget can be told what it depends on instead of reaching for a
+// sibling itself: a pin picker needs the device whose pins it should list.
+//
+// Same lookup as the visibility condition above, for the same reason -- live
+// through the type, or mirrored in a runtime's published directory, and never
+// a scene object touched off its owning thread. Invalid when nothing is
+// declared, which is every row but a handful.
+template <typename PropertyValueLookup>
+QVariant phWidgetSourceValue(const PhPropertyInfo *property,
+                             PropertyValueLookup &&lookup) {
+  const PhVariant source = property->getMetadata(PhMeta::WidgetSource);
+  if (!source.isValid() || !source.isString())
+    return {};
+  return phVariantToQVariant(lookup(source.toString()));
+}
+
 // Addressable objects across all registered scenes, for the object-reference
 // pickers of graph nodes (which reference scene objects by id). Mirrors the
 // graph editor's own target enumeration so both panels offer the same choices.
@@ -3413,11 +3430,11 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
-    if (!phPropertyEditorVisible(
-            prop, [object, typeInfo](std::string_view name) {
-              auto *condition = typeInfo->getProperty(name);
-              return condition ? condition->getValue(object) : PhVariant();
-            }))
+    const auto siblingValue = [object, typeInfo](std::string_view name) {
+      auto *sibling = typeInfo->getProperty(name);
+      return sibling ? sibling->getValue(object) : PhVariant();
+    };
+    if (!phPropertyEditorVisible(prop, siblingValue))
       continue;
     auto val = prop->getValue(object);
     auto *enumInfo = phPropertyEnumInfo(prop);
@@ -3426,6 +3443,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     pm["name"] = QString::fromStdString(prop->getName());
     pm["readonly"] = prop->isReadOnly();
     pm["meta"] = phPropertyMetadata(prop);
+    pm["widgetSource"] = phWidgetSourceValue(prop, siblingValue);
 
     // Resource reference: serialized as an object id with a friendly name.
     if (prop->hasMetadata("refType")) {
@@ -3574,11 +3592,11 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
-    if (!phPropertyEditorVisible(prop, [&entry](std::string_view name) {
-          const auto value = entry.propertyValues.find(std::string(name));
-          return value != entry.propertyValues.end() ? value->second
-                                                     : PhVariant();
-        }))
+    const auto siblingValue = [&entry](std::string_view name) {
+      const auto value = entry.propertyValues.find(std::string(name));
+      return value != entry.propertyValues.end() ? value->second : PhVariant();
+    };
+    if (!phPropertyEditorVisible(prop, siblingValue))
       continue;
     auto valueIt = entry.propertyValues.find(prop->getName());
     PhVariant val =
@@ -3596,6 +3614,7 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
     pm["readonly"] = prop->isReadOnly() || !entry.unsupportedFeature.empty() ||
                      propertyUnsupported;
     pm["meta"] = phPropertyMetadata(prop);
+    pm["widgetSource"] = phWidgetSourceValue(prop, siblingValue);
     if (!entry.unsupportedFeature.empty())
       pm["unsupportedReason"] =
           QObject::tr("Not supported by this physics backend (%1)")

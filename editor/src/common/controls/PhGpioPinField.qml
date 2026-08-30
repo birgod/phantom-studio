@@ -1,26 +1,31 @@
 import QtQuick
 import QtQuick.Layouts
 
-// GPIO pin picker: a dropdown of the active board's pins, chosen through the
+// GPIO pin picker: a dropdown of one pin header's pins, chosen through the
 // native choice menu (QML popups misposition inside QQuickWidget). The value is
 // the logical pin number; the matching label ("GPIO17") is displayed.
+//
+// `deviceId` says whose pins these are -- two boards number theirs
+// independently, so a list that spanned both would offer pins the node cannot
+// drive. Empty resolves to the only device there is.
 RowLayout {
     id: root
     property string label: ""
     property int value: -1
+    property string deviceId: ""
     property var syncKey: null
     property var forceSyncKey: null
     signal commit(int pin)
 
     function labelFor(number) {
-        var pins = editor.listGpioPins()
+        var pins = editor.listGpioPins(root.deviceId)
         for (var i = 0; i < pins.length; ++i)
             if (pins[i].number === number) return pins[i].label
         return number >= 0 ? ("GPIO" + number) : "(select pin)"
     }
 
     function browse() {
-        var pins = editor.listGpioPins()
+        var pins = editor.listGpioPins(root.deviceId)
         var labels = []
         for (var i = 0; i < pins.length; ++i) labels.push(pins[i].label)
         if (labels.length === 0) labels = ["(no board)"]

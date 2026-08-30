@@ -1,12 +1,16 @@
 #include "PhI2cNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhLog.hpp"
 #include "PhPeripheral.hpp"
 #include "PhPeripheralServer.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
+#include <string>
 
 struct PhI2cNode::Impl {
+  std::string device;   // authored: "" is the only device there is
+  std::string deviceId; // resolved at start, held so release matches
   int bus = 1;
   int address = 0x00;
   int readLength = 0;
@@ -30,6 +34,14 @@ PhI2cNode::PhI2cNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhI2cNode::~PhI2cNode() = default;
+
+const std::string &PhI2cNode::device() const { return _impl->device; }
+void PhI2cNode::setDevice(const std::string &deviceId) {
+  if (_impl->device == deviceId)
+    return;
+  _impl->device = deviceId;
+  notifyPropertyChanged("device");
+}
 
 int PhI2cNode::bus() const { return _impl->bus; }
 void PhI2cNode::setBus(int bus) {
@@ -67,15 +79,24 @@ void PhI2cNode::onStart() {
   if (!server)
     return;
   _impl->server = server;
+  _impl->deviceId = server->resolveDevice(_impl->device);
+  if (_impl->deviceId.empty()) {
+    // Which header this drives is not something to guess at: on a machine with
+    // two of them, an unnamed one is neither.
+    PH_LOG_WARN("peripheral: '{}' resolved no pin header from '{}' -- name one "
+                "when more than one is attached",
+                getName(), _impl->device);
+    return;
+  }
   PhI2cConfig config;
   config.bus = _impl->bus;
   config.address = _impl->address;
-  _impl->acquired = server->acquireI2c(config);
+  _impl->acquired = server->acquireI2c(_impl->deviceId, config);
 }
 
 void PhI2cNode::onStop() {
   if (_impl->server && _impl->acquired)
-    _impl->server->releaseI2c(_impl->bus);
+    _impl->server->releaseI2c(_impl->deviceId, _impl->bus);
   _impl->server = nullptr;
   _impl->acquired = false;
 }
@@ -92,7 +113,7 @@ void PhI2cNode::process() {
         tx = value.toString();
     }
     success = _impl->server->i2cTransfer(
-        _impl->bus, _impl->address, tx, rx,
+        _impl->deviceId, _impl->bus, _impl->address, tx, rx,
         static_cast<size_t>(_impl->readLength < 0 ? 0 : _impl->readLength));
   }
 
@@ -117,6 +138,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")
+      .property(
+          "device", [](const PhI2cNode &n) { return n.device(); },
+          [](PhI2cNode &n, const std::string &v) { n.setDevice(v); })
+      .meta(PhMeta::Widget, "peripheralDevice")
       .property(
           "bus", [](const PhI2cNode &n) { return n.bus(); },
           [](PhI2cNode &n, int v) { n.setBus(v); })

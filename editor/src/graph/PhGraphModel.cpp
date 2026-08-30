@@ -1288,6 +1288,17 @@ QVariantList nodeParams(PhGraphNode *node,
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(name);
+    // What this row's widget needs from a sibling (PhMeta::WidgetSource): the
+    // pin picker's device. Read out of the same param list, so the node body
+    // and the property panel offer the same pins.
+    if (prop->hasMetadata(PhMeta::WidgetSource)) {
+      const std::string sourceName =
+          prop->getMetadata(PhMeta::WidgetSource).toString();
+      for (const auto &sibling : params)
+        if (sibling.property->getName() == sourceName)
+          pm["widgetSource"] = QString::fromStdString(
+              sibling.property->getValue(sibling.object).toString());
+    }
     if (enumInfo) {
       pm["kind"] = "enum";
       pm["value"] = static_cast<int>(v.toInteger());
@@ -1324,6 +1335,9 @@ QVariantList nodeParams(PhGraphNode *node,
                                ? QString::fromStdString(
                                      prop->getMetadata("pathFilter").toString())
                                : QString();
+      } else if (prop->hasMetadata("widget") &&
+                 prop->getMetadata("widget").toString() == "peripheralDevice") {
+        pm["kind"] = "peripheralDevice";
       } else {
         pm["kind"] = "string";
       }

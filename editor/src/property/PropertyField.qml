@@ -103,6 +103,8 @@ RowLayout {
                 return serialPortEditor
             if (pMeta.widget === "rfidReader")
                 return rfidReaderEditor
+            if (pMeta.widget === "peripheralDevice")
+                return peripheralDeviceEditor
             if (pMeta.widget === "code")
                 return codeEditor
             return stringEditor
@@ -255,10 +257,20 @@ RowLayout {
             onCommit: r => field.doCommit(r)
         } }
 
-    // GPIO pin opt-in via widget meta (dropdown of the active board's pins).
+    // Pin header opt-in via widget meta (editable id + live device dropdown).
+    Component { id: peripheralDeviceEditor
+        PhPeripheralDeviceField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: d => field.doCommit(d)
+        } }
+
+    // GPIO pin opt-in via widget meta (dropdown of one header's pins, named by
+    // the row's PhMeta::WidgetSource sibling).
     Component { id: gpioPinEditor
         PhGpioPinField {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            deviceId: prop.widgetSource ?? ""
             value: Number(prop.value ?? -1)
             onCommit: p => field.doCommit(p)
         } }

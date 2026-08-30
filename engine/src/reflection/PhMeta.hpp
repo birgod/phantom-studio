@@ -30,6 +30,12 @@ inline constexpr std::string_view EditorVisible = "editorVisible";
 // reads reflection.
 inline constexpr std::string_view EditorVisibleWhen = "editorVisibleWhen";
 inline constexpr std::string_view EditorVisibleEquals = "editorVisibleEquals";
+// Property-level. Names another reflected property on the same object whose
+// value the widget needs before it can offer anything: which pin header a pin
+// picker lists the pins of. Resolved into the row beside the value, the way
+// EditorVisibleWhen is, so a widget never reaches for a sibling by itself and
+// the panel never has to know what the pair means.
+inline constexpr std::string_view WidgetSource = "widgetSource";
 
 // --- Numeric ranges ---------------------------------------------------------
 inline constexpr std::string_view Min = "min";

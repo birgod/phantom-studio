@@ -4,6 +4,7 @@
 #include "PhGraphNode.hpp"
 #include "PhPeripheral.hpp"
 #include <memory>
+#include <string>
 
 class PhPeripheralServer;
 
@@ -23,6 +24,11 @@ private:
 public:
   PhGpioReadNode();
   ~PhGpioReadNode() override;
+
+  // The pin header this node drives, as "provider:device" ("mock:board").
+  // Empty means the only device there is, which is the machine with one board.
+  const std::string &device() const;
+  void setDevice(const std::string &deviceId);
 
   int pin() const;
   void setPin(int pin);

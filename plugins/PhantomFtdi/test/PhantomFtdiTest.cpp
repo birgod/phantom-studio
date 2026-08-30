@@ -37,37 +37,45 @@ TEST(PhantomFtdiTest, APinIsNamedTheWayTheBoardIsSilkscreened) {
 }
 
 TEST(PhantomFtdiTest, TheBoardMapOffersOnlyPinsThePartBringsOut) {
-  const PhBoardInfo single = phFtdiBoardInfo(PhFtdiChip::FT232H, "");
-  EXPECT_EQ(single.pins.size(), 16u); // one channel, both bytes
-  EXPECT_EQ(single.model, std::string("FT232H"));
+  const std::vector<PhPinInfo> single = phFtdiPinMap(PhFtdiChip::FT232H);
+  EXPECT_EQ(single.size(), 16u); // one channel, both bytes
 
-  const PhBoardInfo dual = phFtdiBoardInfo(PhFtdiChip::FT2232H, "");
-  EXPECT_EQ(dual.pins.size(), 32u); // two channels, both bytes each
+  EXPECT_EQ(phFtdiPinMap(PhFtdiChip::FT2232H).size(), 32u); // two channels
 
   // Four channels, but the pin budget went to channels: no high byte anywhere.
-  const PhBoardInfo quad = phFtdiBoardInfo(PhFtdiChip::FT4232H, "");
-  EXPECT_EQ(quad.pins.size(), 32u);
-  EXPECT_TRUE(std::none_of(quad.pins.begin(), quad.pins.end(),
-                           [](const PhPinInfo &pin) {
-                             return pin.label.size() > 1 && pin.label[1] == 'C';
-                           }));
+  const std::vector<PhPinInfo> quad = phFtdiPinMap(PhFtdiChip::FT4232H);
+  EXPECT_EQ(quad.size(), 32u);
+  EXPECT_TRUE(std::none_of(quad.begin(), quad.end(), [](const PhPinInfo &pin) {
+    return pin.label.size() > 1 && pin.label[1] == 'C';
+  }));
 
   // Asynchronous bit-bang reaches the low byte only, so that is all that is
   // offered -- an FT232R has no MPSSE to drive the rest with.
-  const PhBoardInfo bitbang = phFtdiBoardInfo(PhFtdiChip::FT232R, "");
-  EXPECT_EQ(bitbang.pins.size(), 8u);
+  EXPECT_EQ(phFtdiPinMap(PhFtdiChip::FT232R).size(), 8u);
 
   // Nothing here has a PWM generator, and the editor is told so rather than
   // offering a pin that will refuse.
   EXPECT_TRUE(
-      std::none_of(single.pins.begin(), single.pins.end(),
+      std::none_of(single.begin(), single.end(),
                    [](const PhPinInfo &pin) { return pin.supportsPwm; }));
 }
 
-TEST(PhantomFtdiTest, TheModelIsWhatTheUserCanReadOffThePart) {
-  const PhBoardInfo board =
-      phFtdiBoardInfo(PhFtdiChip::FT232H, "C232HM (FT9A2B)");
-  EXPECT_EQ(board.model, std::string("C232HM (FT9A2B)"));
+TEST(PhantomFtdiTest, ADeviceIsNamedByWhatTheUserCanReadOffThePart) {
+  PhFtdiDeviceInfo part;
+  part.chip = PhFtdiChip::FT232H;
+  part.serial = "FT9A2B";
+  part.description = "C232HM";
+
+  const PhPeripheralDeviceInfo device = phFtdiDeviceInfo(part);
+  EXPECT_EQ(device.id, std::string("FT9A2B")); // what a scene stores
+  EXPECT_EQ(device.name, std::string("C232HM (FT9A2B)"));
+  EXPECT_EQ(device.pins.size(), phFtdiPinMap(PhFtdiChip::FT232H).size());
+
+  // Two identical cables are two devices, told apart by the only thing that
+  // differs -- which is the whole reason a pin is named alongside a device.
+  PhFtdiDeviceInfo other = part;
+  other.serial = "FT9A2C";
+  EXPECT_NE(phFtdiDeviceInfo(other).id, device.id);
 }
 
 // ── Naming a device ────────────────────────────────────────────────────────
@@ -123,7 +131,7 @@ TEST(PhantomFtdiTest, AMachineWithNoDeviceOffersNoPins) {
 
   const std::vector<PhFtdiDeviceInfo> devices = provider.devices();
   if (devices.empty()) {
-    EXPECT_TRUE(provider.board().pins.empty());
+    EXPECT_TRUE(provider.listDevices().empty());
     GTEST_SKIP() << "no FTDI device attached";
   }
 
@@ -131,12 +139,16 @@ TEST(PhantomFtdiTest, AMachineWithNoDeviceOffersNoPins) {
     std::printf("  %s %04x:%04x '%s'\n", phFtdiChipInfo(device.chip).name,
                 device.vendorId, device.productId, device.id().c_str());
 
-  // What is attached should produce the map its part calls for -- the map
-  // itself is checked above, so this only ties the two together.
-  const PhFtdiDeviceInfo selected = provider.selectedDevice();
-  EXPECT_NE(selected.chip, PhFtdiChip::Unknown);
-  EXPECT_EQ(provider.board().pins.size(),
-            phFtdiBoardInfo(selected.chip, "").pins.size());
+  // Every attached part is offered, each with the map its own silicon calls
+  // for -- the maps themselves are checked above, so this ties the two
+  // together and says that nothing was collapsed into a single board.
+  const std::vector<PhPeripheralDeviceInfo> offered = provider.listDevices();
+  ASSERT_EQ(offered.size(), devices.size());
+  for (size_t i = 0; i < devices.size(); ++i) {
+    EXPECT_NE(devices[i].chip, PhFtdiChip::Unknown);
+    EXPECT_EQ(offered[i].id, devices[i].id());
+    EXPECT_EQ(offered[i].pins.size(), phFtdiPinMap(devices[i].chip).size());
+  }
 }
 
 // Enumeration opens each device briefly, so asking twice has to be harmless --
@@ -157,7 +169,7 @@ TEST(PhantomFtdiTest, DISABLED_LoopBackSpiThroughARealCable) {
 
   PhSpiConfig config;
   config.speedHz = 1000000;
-  auto bus = provider.openSpi(config);
+  auto bus = provider.openSpi(provider.devices().front().id(), config);
   ASSERT_TRUE(bus) << "channel A has no MPSSE, or the device is in use";
 
   const std::string sent = "\x01\x23\x45\x67";

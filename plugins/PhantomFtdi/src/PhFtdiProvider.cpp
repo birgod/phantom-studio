@@ -7,6 +7,7 @@
 #include <PhSettingsServer.hpp>
 #include <map>
 #include <mutex>
+#include <utility>
 
 namespace {
 
@@ -64,44 +65,28 @@ struct PhFtdiProvider::Impl {
 
   bool scanned = false;
   std::vector<PhFtdiDeviceInfo> devices;
-  PhFtdiDeviceInfo selected;
-  bool haveSelected = false;
 
   // weak, so that the channel closes with the last handle rather than being
-  // held for as long as the plugin is loaded.
-  std::map<int, std::weak_ptr<PhFtdiDevice>> channels;
+  // held for as long as the plugin is loaded. Keyed by device as well as
+  // channel: channel A of one cable is not channel A of the next one.
+  std::map<std::pair<std::string, int>, std::weak_ptr<PhFtdiDevice>> channels;
 
   void scanLocked() {
     scanned = true;
-    haveSelected = false;
 
-    std::string wanted;
     std::vector<std::string> extraIds;
-    if (const auto *settings = PhSettingsServer::section<PhFtdiSettings>()) {
-      wanted = settings->device;
+    if (const auto *settings = PhSettingsServer::section<PhFtdiSettings>())
       extraIds = settings->extraIds;
-    }
 
     devices = phFtdiEnumerate(extraIds);
-    for (const PhFtdiDeviceInfo &device : devices) {
-      if (!phFtdiMatches(device, wanted))
-        continue;
-      selected = device;
-      haveSelected = true;
-      break;
-    }
-
-    if (!haveSelected) {
-      if (devices.empty())
-        PH_LOG_INFO("ftdi: no FTDI device attached");
-      else
-        PH_LOG_WARN("ftdi: none of the {} attached devices matches '{}'",
-                    devices.size(), wanted);
+    if (devices.empty()) {
+      PH_LOG_INFO("ftdi: no FTDI device attached");
       return;
     }
-    PH_LOG_INFO("ftdi: driving {} ({}), {} channel(s)",
-                phFtdiChipInfo(selected.chip).name, selected.id(),
-                phFtdiChipInfo(selected.chip).channels);
+    for (const PhFtdiDeviceInfo &device : devices)
+      PH_LOG_INFO("ftdi: {} ({}), {} channel(s)",
+                  phFtdiChipInfo(device.chip).name, device.id(),
+                  phFtdiChipInfo(device.chip).channels);
   }
 
   void ensureScannedLocked() {
@@ -109,30 +94,46 @@ struct PhFtdiProvider::Impl {
       scanLocked();
   }
 
-  std::shared_ptr<PhFtdiDevice> channelLocked(int channel) {
+  // The part an id names, or nothing. An id that was valid when the scene was
+  // authored may name a cable that is no longer plugged in, which is a device
+  // that is not there rather than some other device.
+  const PhFtdiDeviceInfo *findLocked(const std::string &deviceId) {
     ensureScannedLocked();
-    if (!haveSelected)
+    for (const PhFtdiDeviceInfo &device : devices)
+      if (device.id() == deviceId)
+        return &device;
+    return nullptr;
+  }
+
+  std::shared_ptr<PhFtdiDevice> channelLocked(const std::string &deviceId,
+                                              int channel) {
+    const PhFtdiDeviceInfo *found = findLocked(deviceId);
+    if (!found) {
+      PH_LOG_WARN("ftdi: no device '{}' is attached", deviceId);
       return nullptr;
-    if (channel < 0 || channel >= phFtdiChipInfo(selected.chip).channels) {
+    }
+    const PhFtdiDeviceInfo device = *found; // the scan may move underneath us
+    if (channel < 0 || channel >= phFtdiChipInfo(device.chip).channels) {
       PH_LOG_WARN("ftdi: {} has no channel {}",
-                  phFtdiChipInfo(selected.chip).name, channel);
+                  phFtdiChipInfo(device.chip).name, channel);
       return nullptr;
     }
 
-    if (const auto entry = channels.find(channel); entry != channels.end()) {
-      if (auto device = entry->second.lock())
-        return device;
+    const auto key = std::make_pair(deviceId, channel);
+    if (const auto entry = channels.find(key); entry != channels.end()) {
+      if (auto open = entry->second.lock())
+        return open;
     }
 
-    auto io = phFtdiOpenIo(selected, channel);
+    auto io = phFtdiOpenIo(device, channel);
     if (!io)
       return nullptr;
-    auto device =
-        std::make_shared<PhFtdiDevice>(std::move(io), selected.chip, channel);
-    if (!device->open())
+    auto opened =
+        std::make_shared<PhFtdiDevice>(std::move(io), device.chip, channel);
+    if (!opened->open())
       return nullptr;
-    channels[channel] = device;
-    return device;
+    channels[key] = opened;
+    return opened;
   }
 };
 
@@ -142,61 +143,50 @@ PhFtdiProvider::~PhFtdiProvider() = default;
 
 std::string PhFtdiProvider::name() const { return kName; }
 
-PhBoardInfo PhFtdiProvider::board() const {
+std::vector<PhPeripheralDeviceInfo> PhFtdiProvider::listDevices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   _impl->ensureScannedLocked();
-  if (!_impl->haveSelected)
-    return {};
-
-  // The model is what the user reads off the part, not what we call the
-  // silicon: with three identical cables the serial is the only thing that
-  // tells the rows apart.
-  const PhFtdiDeviceInfo &device = _impl->selected;
-  std::string model = phFtdiChipInfo(device.chip).name;
-  if (!device.description.empty())
-    model = device.description;
-  if (!device.serial.empty())
-    model += " (" + device.serial + ")";
-  return phFtdiBoardInfo(device.chip, model);
+  std::vector<PhPeripheralDeviceInfo> out;
+  out.reserve(_impl->devices.size());
+  for (const PhFtdiDeviceInfo &device : _impl->devices)
+    out.push_back(phFtdiDeviceInfo(device));
+  return out;
 }
 
 std::unique_ptr<PhGpioLine>
-PhFtdiProvider::openGpio(int pin, const PhGpioConfig &config) {
+PhFtdiProvider::openGpio(const std::string &device, int pin,
+                         const PhGpioConfig &config) {
   if (pin < 0)
     return nullptr;
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  auto device = _impl->channelLocked(phFtdiChannelOf(pin));
-  if (!device || !device->claimGpio(phFtdiBitOf(pin), config))
+  auto channel = _impl->channelLocked(device, phFtdiChannelOf(pin));
+  if (!channel || !channel->claimGpio(phFtdiBitOf(pin), config))
     return nullptr;
-  return std::make_unique<FtdiGpioLine>(std::move(device), phFtdiBitOf(pin));
+  return std::make_unique<FtdiGpioLine>(std::move(channel), phFtdiBitOf(pin));
 }
 
-std::unique_ptr<PhSpiBus> PhFtdiProvider::openSpi(const PhSpiConfig &config) {
+std::unique_ptr<PhSpiBus> PhFtdiProvider::openSpi(const std::string &device,
+                                                  const PhSpiConfig &config) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  auto device = _impl->channelLocked(config.bus);
-  if (!device || !device->claimSpi(config))
+  auto channel = _impl->channelLocked(device, config.bus);
+  if (!channel || !channel->claimSpi(config))
     return nullptr;
-  return std::make_unique<FtdiSpiBus>(std::move(device), config.cs);
+  return std::make_unique<FtdiSpiBus>(std::move(channel), config.cs);
 }
 
-std::unique_ptr<PhI2cBus> PhFtdiProvider::openI2c(const PhI2cConfig &config) {
+std::unique_ptr<PhI2cBus> PhFtdiProvider::openI2c(const std::string &device,
+                                                  const PhI2cConfig &config) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  auto device = _impl->channelLocked(config.bus);
-  if (!device || !device->claimI2c(config))
+  auto channel = _impl->channelLocked(device, config.bus);
+  if (!channel || !channel->claimI2c(config))
     return nullptr;
-  return std::make_unique<FtdiI2cBus>(std::move(device));
+  return std::make_unique<FtdiI2cBus>(std::move(channel));
 }
 
 std::vector<PhFtdiDeviceInfo> PhFtdiProvider::devices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   _impl->ensureScannedLocked();
   return _impl->devices;
-}
-
-PhFtdiDeviceInfo PhFtdiProvider::selectedDevice() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->ensureScannedLocked();
-  return _impl->haveSelected ? _impl->selected : PhFtdiDeviceInfo{};
 }
 
 void PhFtdiProvider::rescan() {

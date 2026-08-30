@@ -1,6 +1,7 @@
 #include "PhMockPeripheralProvider.hpp"
 #include <map>
 #include <mutex>
+#include <utility>
 
 // Pin state shared by every handle a provider instance hands out. GPIO is
 // loopback (a write is seen by a later read) and setPinLevel() injects input
@@ -16,9 +17,10 @@ namespace {
 // A Raspberry-Pi-like 40-pin header: BCM 0..27 exposed as GPIO, with the four
 // hardware-PWM-capable lines flagged. Enough for the editor pin dropdown and
 // for validating pins without a real board attached.
-PhBoardInfo makeMockBoard() {
-  PhBoardInfo info;
-  info.model = "Mock Board";
+PhPeripheralDeviceInfo makeMockDevice() {
+  PhPeripheralDeviceInfo info;
+  info.id = PhMockPeripheralProvider::kDeviceId;
+  info.name = "Mock Board";
   for (int bcm = 0; bcm <= 27; ++bcm) {
     PhPinInfo pin;
     pin.number = bcm;
@@ -53,8 +55,8 @@ private:
 
 class MockPwmChannel : public PhPwmChannel {
 public:
-  MockPwmChannel(std::shared_ptr<PhMockPeripheralProvider::State> state, int pin,
-                 const PhPwmConfig &config)
+  MockPwmChannel(std::shared_ptr<PhMockPeripheralProvider::State> state,
+                 int pin, const PhPwmConfig &config)
       : _state(std::move(state)), _pin(pin), _frequencyHz(config.frequencyHz) {
     setDuty(config.duty);
   }
@@ -114,16 +116,22 @@ public:
 
 } // namespace
 
-PhMockPeripheralProvider::PhMockPeripheralProvider()
-    : _state(std::make_shared<State>()) {}
+PhMockPeripheralProvider::PhMockPeripheralProvider(std::string name)
+    : _name(std::move(name)), _state(std::make_shared<State>()) {}
 PhMockPeripheralProvider::~PhMockPeripheralProvider() = default;
 
-std::string PhMockPeripheralProvider::name() const { return kName; }
+std::string PhMockPeripheralProvider::name() const { return _name; }
 
-PhBoardInfo PhMockPeripheralProvider::board() const { return makeMockBoard(); }
+std::vector<PhPeripheralDeviceInfo>
+PhMockPeripheralProvider::listDevices() const {
+  return {makeMockDevice()};
+}
 
 std::unique_ptr<PhGpioLine>
-PhMockPeripheralProvider::openGpio(int pin, const PhGpioConfig &config) {
+PhMockPeripheralProvider::openGpio(const std::string &device, int pin,
+                                   const PhGpioConfig &config) {
+  if (device != kDeviceId)
+    return nullptr;
   // Only an output seeds the line; an input keeps whatever level was injected.
   if (config.direction == PhPinDirection::Output) {
     std::lock_guard<std::mutex> lock(_state->mutex);
@@ -133,7 +141,10 @@ PhMockPeripheralProvider::openGpio(int pin, const PhGpioConfig &config) {
 }
 
 std::unique_ptr<PhPwmChannel>
-PhMockPeripheralProvider::openPwm(int pin, const PhPwmConfig &config) {
+PhMockPeripheralProvider::openPwm(const std::string &device, int pin,
+                                  const PhPwmConfig &config) {
+  if (device != kDeviceId)
+    return nullptr;
   return std::make_unique<MockPwmChannel>(_state, pin, config);
 }
 
@@ -155,13 +166,15 @@ float PhMockPeripheralProvider::pwmDuty(int pin) const {
 }
 
 std::unique_ptr<PhI2cBus>
-PhMockPeripheralProvider::openI2c(const PhI2cConfig &config) {
+PhMockPeripheralProvider::openI2c(const std::string &device,
+                                  const PhI2cConfig &config) {
   (void)config;
-  return std::make_unique<MockI2cBus>();
+  return device == kDeviceId ? std::make_unique<MockI2cBus>() : nullptr;
 }
 
 std::unique_ptr<PhSpiBus>
-PhMockPeripheralProvider::openSpi(const PhSpiConfig &config) {
+PhMockPeripheralProvider::openSpi(const std::string &device,
+                                  const PhSpiConfig &config) {
   (void)config;
-  return std::make_unique<MockSpiBus>();
+  return device == kDeviceId ? std::make_unique<MockSpiBus>() : nullptr;
 }

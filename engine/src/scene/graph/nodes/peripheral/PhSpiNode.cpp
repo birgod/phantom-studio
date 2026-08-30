@@ -1,12 +1,16 @@
 #include "PhSpiNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhLog.hpp"
 #include "PhPeripheral.hpp"
 #include "PhPeripheralServer.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
+#include <string>
 
 struct PhSpiNode::Impl {
+  std::string device;   // authored: "" is the only device there is
+  std::string deviceId; // resolved at start, held so release matches
   int bus = 0;
   int cs = 0;
   int mode = 0;
@@ -31,6 +35,14 @@ PhSpiNode::PhSpiNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhSpiNode::~PhSpiNode() = default;
+
+const std::string &PhSpiNode::device() const { return _impl->device; }
+void PhSpiNode::setDevice(const std::string &deviceId) {
+  if (_impl->device == deviceId)
+    return;
+  _impl->device = deviceId;
+  notifyPropertyChanged("device");
+}
 
 int PhSpiNode::bus() const { return _impl->bus; }
 void PhSpiNode::setBus(int bus) {
@@ -76,17 +88,26 @@ void PhSpiNode::onStart() {
   if (!server)
     return;
   _impl->server = server;
+  _impl->deviceId = server->resolveDevice(_impl->device);
+  if (_impl->deviceId.empty()) {
+    // Which header this drives is not something to guess at: on a machine with
+    // two of them, an unnamed one is neither.
+    PH_LOG_WARN("peripheral: '{}' resolved no pin header from '{}' -- name one "
+                "when more than one is attached",
+                getName(), _impl->device);
+    return;
+  }
   PhSpiConfig config;
   config.bus = _impl->bus;
   config.cs = _impl->cs;
   config.mode = _impl->mode;
   config.speedHz = _impl->speedHz;
-  _impl->acquired = server->acquireSpi(config);
+  _impl->acquired = server->acquireSpi(_impl->deviceId, config);
 }
 
 void PhSpiNode::onStop() {
   if (_impl->server && _impl->acquired)
-    _impl->server->releaseSpi(_impl->bus, _impl->cs);
+    _impl->server->releaseSpi(_impl->deviceId, _impl->bus, _impl->cs);
   _impl->server = nullptr;
   _impl->acquired = false;
 }
@@ -102,7 +123,8 @@ void PhSpiNode::process() {
       if (value.isValid())
         tx = value.toString();
     }
-    success = _impl->server->spiTransfer(_impl->bus, _impl->cs, tx, rx);
+    success = _impl->server->spiTransfer(_impl->deviceId, _impl->bus, _impl->cs,
+                                         tx, rx);
   }
 
   ++_impl->donePulse;
@@ -126,6 +148,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Peripheral")
+      .property(
+          "device", [](const PhSpiNode &n) { return n.device(); },
+          [](PhSpiNode &n, const std::string &v) { n.setDevice(v); })
+      .meta(PhMeta::Widget, "peripheralDevice")
       .property(
           "bus", [](const PhSpiNode &n) { return n.bus(); },
           [](PhSpiNode &n, int v) { n.setBus(v); })

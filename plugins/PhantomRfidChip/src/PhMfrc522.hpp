@@ -25,16 +25,20 @@ public:
   virtual bool transfer(const std::string &tx, std::string &rx) = 0;
 };
 
-// The real thing: an SPI bus claimed from the engine's pin header.
+// The real thing: an SPI bus claimed from a pin header. `device` names which
+// header -- a machine can have more than one, and bus 0 on each is a different
+// bus, so a chip is only located once both are said.
 class PhSpiMfrc522Bus : public PhMfrc522Bus {
 public:
-  PhSpiMfrc522Bus(PhPeripheralServer &server, int bus, int chipSelect);
+  PhSpiMfrc522Bus(PhPeripheralServer &server, std::string device, int bus,
+                  int chipSelect);
   ~PhSpiMfrc522Bus() override;
 
   bool transfer(const std::string &tx, std::string &rx) override;
 
 private:
   PhPeripheralServer &_server;
+  std::string _device;
   int _bus;
   int _chipSelect;
   bool _acquired = false;

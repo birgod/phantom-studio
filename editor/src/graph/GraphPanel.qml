@@ -1276,10 +1276,25 @@ Rectangle {
                                 onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, idx)
                             }
+                            PhPeripheralDeviceField {
+                                visible: modelData.kind === "peripheralDevice"
+                                width: parent.width - 50
+                                anchors.verticalCenter: parent.verticalCenter
+                                value: modelData.kind === "peripheralDevice"
+                                       ? (modelData.value ?? "") : ""
+                                onCommit: id => {
+                                    nodeRect.selectSelf()
+                                    graphModel.setNodeProperty(
+                                        nodeRect.nodeId, modelData.name, id)
+                                }
+                            }
                             PhGpioPinField {
                                 visible: modelData.kind === "gpioPin"
                                 width: parent.width - 50
                                 anchors.verticalCenter: parent.verticalCenter
+                                // Which header's pins to list; the row carries
+                                // it (PhMeta::WidgetSource).
+                                deviceId: modelData.widgetSource ?? ""
                                 value: modelData.kind === "gpioPin"
                                        ? Number(modelData.value) : -1
                                 onCommit: pin => {

@@ -80,9 +80,20 @@ struct PhPinInfo {
   bool supportsPwm = false;
 };
 
-// A board's identity and pin map. Providers publish this so the editor can
-// populate the pin dropdown and so nodes can validate pins.
-struct PhBoardInfo {
-  std::string model;
+// One addressable pin header: the board's own 40-pin header, a USB GPIO
+// adapter, an I/O expander on a bus. A pin number only means something
+// alongside the device it is counted on, so this is what a node names and what
+// the server keys its open handles by -- two adapters that both call a line 17
+// stay two lines.
+//
+// `id` is provider-local as a provider publishes it ("board", "ftdi0") and
+// "provider:local" once PhPeripheralServer has qualified it, the same scheme
+// PhRfidReaderInfo uses. `name` is the human name shown in the editor.
+struct PhPeripheralDeviceInfo {
+  std::string id;
+  std::string name;
+  std::string provider; // filled in by PhPeripheralServer
   std::vector<PhPinInfo> pins;
+
+  bool operator==(const PhPeripheralDeviceInfo &) const = default;
 };

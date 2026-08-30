@@ -36,14 +36,15 @@ PhCPeripheryProvider::Config makeConfig() {
   config.pwmchip = static_cast<unsigned int>(
       std::strtoul(envOr("PH_PWMCHIP", "0").c_str(), nullptr, 10));
 
-  config.board.model = "NVIDIA Jetson (40-pin header, Orin default)";
+  config.device.id = PhCPeripheryProvider::kDeviceId;
+  config.device.name = "NVIDIA Jetson (40-pin header, Orin default)";
   for (const HeaderPin &p : kHeader) {
     PhPinInfo pin;
     pin.number = p.line;
     pin.physical = p.physical;
     pin.label = "Pin" + std::to_string(p.physical);
     pin.supportsPwm = (p.pwmChannel >= 0);
-    config.board.pins.push_back(pin);
+    config.device.pins.push_back(pin);
     if (p.pwmChannel >= 0)
       config.pwmChannels[p.line] = p.pwmChannel;
   }

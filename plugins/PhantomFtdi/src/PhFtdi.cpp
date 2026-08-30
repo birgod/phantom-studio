@@ -54,10 +54,9 @@ std::string phFtdiPinLabel(int pin) {
   return std::string{letter, byte, static_cast<char>('0' + (bit % 8))};
 }
 
-PhBoardInfo phFtdiBoardInfo(PhFtdiChip chip, const std::string &model) {
+std::vector<PhPinInfo> phFtdiPinMap(PhFtdiChip chip) {
   const PhFtdiChipInfo info = phFtdiChipInfo(chip);
-  PhBoardInfo board;
-  board.model = model.empty() ? info.name : model;
+  std::vector<PhPinInfo> pins;
   for (int channel = 0; channel < info.channels; ++channel) {
     // Asynchronous bit-bang only reaches the low byte; the high byte exists
     // only as MPSSE state, so listing it on a UART channel would offer pins
@@ -69,10 +68,25 @@ PhBoardInfo phFtdiBoardInfo(PhFtdiChip chip, const std::string &model) {
       pin.physical = -1; // a breakout header, not a fixed one
       pin.label = phFtdiPinLabel(pin.number);
       pin.supportsPwm = false; // the part has no PWM generator
-      board.pins.push_back(pin);
+      pins.push_back(pin);
     }
   }
-  return board;
+  return pins;
+}
+
+PhPeripheralDeviceInfo phFtdiDeviceInfo(const PhFtdiDeviceInfo &device) {
+  PhPeripheralDeviceInfo info;
+  info.id = device.id();
+  // The name is what the user reads off the part, not what we call the
+  // silicon: with three identical cables the serial is the only thing that
+  // tells the rows apart.
+  info.name = phFtdiChipInfo(device.chip).name;
+  if (!device.description.empty())
+    info.name = device.description;
+  if (!device.serial.empty())
+    info.name += " (" + device.serial + ")";
+  info.pins = phFtdiPinMap(device.chip);
+  return info;
 }
 
 std::string PhFtdiDeviceInfo::id() const {

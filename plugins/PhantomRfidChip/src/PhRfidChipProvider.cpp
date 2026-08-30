@@ -51,10 +51,12 @@ struct SpiBusCandidate {
 };
 constexpr SpiBusCandidate kSpiCandidates[] = {{0, 0}, {0, 1}, {1, 0}};
 
-// "mfrc522:0.0" -- bus and chip select, which is what identifies a chip that
-// cannot introduce itself.
-std::string spiId(const SpiBusCandidate &candidate) {
-  return std::to_string(candidate.bus) + "." +
+// "mfrc522:mock:board@0.0" -- the pin header, then the bus and chip select on
+// it. All three identify a chip that cannot introduce itself: a machine can
+// have two headers, and 0.0 on each is a different pair of wires. The device id
+// carries its own colon, which is why the separator here is an '@'.
+std::string spiId(const std::string &device, const SpiBusCandidate &candidate) {
+  return device + "@" + std::to_string(candidate.bus) + "." +
          std::to_string(candidate.chipSelect);
 }
 
@@ -76,24 +78,32 @@ void PhMfrc522Provider::probeOnce() const {
   if (!peripherals)
     return;
 
-  for (const SpiBusCandidate &candidate : kSpiCandidates) {
-    if (peripherals->isSpiAcquired(candidate.bus, candidate.chipSelect))
-      continue; // someone is using it; do not interrupt them to ask
+  // Every header, not just "the" header: a chip is on one of them, and asking
+  // only the first would find nothing on a machine whose adapter is the second.
+  for (const PhPeripheralDeviceInfo &device : peripherals->listDevices()) {
+    for (const SpiBusCandidate &candidate : kSpiCandidates) {
+      if (peripherals->isSpiAcquired(device.id, candidate.bus,
+                                     candidate.chipSelect))
+        continue; // someone is using it; do not interrupt them to ask
 
-    PhSpiMfrc522Bus bus(*peripherals, candidate.bus, candidate.chipSelect);
-    PhMfrc522 chip(bus);
-    const uint8_t version = chip.version();
-    // 0x00 and 0xFF are an empty bus. The mock backend loops SPI back, which
-    // reads as 0x00 -- so a desktop with no header finds nothing, correctly.
-    if (version == 0x00 || version == 0xFF)
-      continue;
+      PhSpiMfrc522Bus bus(*peripherals, device.id, candidate.bus,
+                          candidate.chipSelect);
+      PhMfrc522 chip(bus);
+      const uint8_t version = chip.version();
+      // 0x00 and 0xFF are an empty bus. The mock backend loops SPI back, which
+      // reads as 0x00 -- so a desktop with no header finds nothing, correctly.
+      if (version == 0x00 || version == 0xFF)
+        continue;
 
-    PhRfidReaderInfo info;
-    info.id = spiId(candidate);
-    info.name = "MFRC522 on SPI" + spiId(candidate);
-    _probe->readers.push_back(std::move(info));
-    PH_LOG_INFO("mfrc522: found a chip on SPI{} (version {:#04x})",
-                spiId(candidate), version);
+      PhRfidReaderInfo info;
+      info.id = spiId(device.id, candidate);
+      info.name = "MFRC522 on " + device.name + " SPI" +
+                  std::to_string(candidate.bus) + "." +
+                  std::to_string(candidate.chipSelect);
+      _probe->readers.push_back(std::move(info));
+      PH_LOG_INFO("mfrc522: found a chip on {} (version {:#04x})", info.id,
+                  version);
+    }
   }
 }
 
@@ -111,12 +121,18 @@ PhMfrc522Provider::openReader(const std::string &id) {
   if (!peripherals)
     return nullptr;
 
+  // Read the id back rather than re-probing: what it names may be a header the
+  // probe skipped because someone else held its bus at the time.
+  const size_t at = id.rfind('@');
+  if (at == std::string::npos)
+    return nullptr;
+  const std::string device = id.substr(0, at);
   for (const SpiBusCandidate &candidate : kSpiCandidates) {
-    if (spiId(candidate) != id)
+    if (spiId(device, candidate) != id)
       continue;
     auto reader =
         std::make_unique<PhMfrc522Reader>(std::make_unique<PhSpiMfrc522Bus>(
-            *peripherals, candidate.bus, candidate.chipSelect));
+            *peripherals, device, candidate.bus, candidate.chipSelect));
     if (!reader->open())
       return nullptr;
     return reader;

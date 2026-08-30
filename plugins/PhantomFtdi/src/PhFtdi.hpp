@@ -69,7 +69,7 @@ std::string phFtdiPinLabel(int pin);
 // The pin map published to the editor. An MPSSE channel contributes whatever
 // bytes the part brings out; a bit-bang-only channel contributes the low byte
 // alone, because that is all asynchronous bit-bang can reach.
-PhBoardInfo phFtdiBoardInfo(PhFtdiChip chip, const std::string &model);
+std::vector<PhPinInfo> phFtdiPinMap(PhFtdiChip chip);
 
 // ── Devices ──────────────────────────────────────────────────────────────
 
@@ -88,6 +88,12 @@ struct PhFtdiDeviceInfo {
   // bus address does not.
   std::string id() const;
 };
+
+// One attached part as a pin header: the id a scene stores, the name a person
+// reads off the cable, and the pins its silicon brings out. Every attached part
+// is a device of its own -- three identical cables are three headers, and a pin
+// number means nothing until one of them is named.
+PhPeripheralDeviceInfo phFtdiDeviceInfo(const PhFtdiDeviceInfo &device);
 
 // Does `pattern` name this device? Matches the serial, the description or the
 // "0403:6014" form, so a user can write whichever of the three they can read

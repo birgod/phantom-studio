@@ -34,14 +34,15 @@ PhCPeripheryProvider::Config makeConfig() {
   config.pwmchip = static_cast<unsigned int>(
       std::strtoul(envOr("PH_PWMCHIP", "0").c_str(), nullptr, 10));
 
-  config.board.model = "Raspberry Pi (40-pin header)";
+  config.device.id = PhCPeripheryProvider::kDeviceId;
+  config.device.name = "Raspberry Pi (40-pin header)";
   for (const HeaderPin &p : kHeader) {
     PhPinInfo pin;
     pin.number = p.bcm;
     pin.physical = p.physical;
     pin.label = "GPIO" + std::to_string(p.bcm);
     pin.supportsPwm = (p.pwmChannel >= 0);
-    config.board.pins.push_back(pin);
+    config.device.pins.push_back(pin);
     if (p.pwmChannel >= 0)
       config.pwmChannels[p.bcm] = p.pwmChannel;
   }

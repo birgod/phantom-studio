@@ -13,16 +13,19 @@ class PhPeripheralProvider;
 // Engine subsystem for the pin header (GPIO / PWM / I2C / SPI). Two roles,
 // borrowed from existing subsystems:
 //
-//   * Provider registry (like PhPhysicsServer): platform backends are supplied
-//     by plugins via registerProvider(); one is active at a time. A built-in
-//     mock provider is registered and made active at initialize() so graphs run
-//     on a desktop with no hardware.
+//   * Provider registry (like PhRfidServer): platform backends are supplied by
+//     plugins via registerProvider(), and every registered one stays live. A
+//     built-in mock provider is registered at initialize() so graphs run on a
+//     desktop with no hardware.
 //   * Exclusive device ownership (like PhSerialServer): a GPIO line is opened
-//     through the active provider and owned here; a second acquire of the same
-//     pin is rejected until it is released.
+//     through the provider that owns its device and held here; a second acquire
+//     of the same line is rejected until it is released.
 //
-// Provider-agnostic by design: nodes address pins by logical number, so the
-// same graph runs on any registered board — only the active provider changes.
+// Everything is addressed by device id, not by pin number alone. A machine can
+// have the board's own header and a USB GPIO adapter attached at once, and both
+// call some line 17 -- so the device is what makes a pin mean something, and it
+// is what the handles below are keyed by. Ids are "provider:local"
+// ("mock:board"), the scheme PhRfidServer uses for readers.
 class PH_API PhPeripheralServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
@@ -46,48 +49,61 @@ public:
   bool hasProvider(const std::string &name) const;
   std::vector<std::string> getProviderNames() const;
 
-  // The active backend. Setting an unknown name is a no-op. Registering the
-  // first non-mock provider makes it active automatically.
-  void setActiveProvider(const std::string &name);
-  std::string getActiveProviderName() const;
+  // ── Devices ────────────────────────────────────────────────────────────
+  // Every device every registered provider offers, ids qualified with the
+  // provider name. Drives the editor's device dropdown.
+  std::vector<PhPeripheralDeviceInfo> listDevices() const;
+  // One device's identity and pin map (empty when no such device). Drives the
+  // editor's pin dropdown, which is per device: two boards number their pins
+  // independently, so one list of pins would be a list of two boards' pins.
+  PhPeripheralDeviceInfo getDevice(const std::string &deviceId) const;
 
-  // Pin map of the active provider (empty if none). Drives the editor dropdown.
-  PhBoardInfo board() const;
+  // The device an id names, or empty when nothing answers to it.
+  //
+  // An empty id means "the only device there is": a graph that never had to
+  // choose keeps running on a machine with one header (a desktop's mock
+  // included), and the moment a second device is attached there is no obvious
+  // one, so the caller is told to name it rather than being given a guess.
+  // Callers resolve once and hold the answer -- the set can change underneath.
+  std::string resolveDevice(const std::string &deviceId) const;
 
-  // ── GPIO (exclusive per pin) ───────────────────────────────────────────
-  // Open `pin` on the active provider. Returns false if there is no active
-  // provider, the provider cannot open it, or the pin is already acquired.
-  bool acquireGpio(int pin, const PhGpioConfig &config);
-  void releaseGpio(int pin);
-  bool isGpioAcquired(int pin) const;
+  // ── GPIO (exclusive per device+pin) ────────────────────────────────────
+  // Open `pin` on `device`. Returns false if there is no such device, its
+  // provider cannot open the pin, or the line is already acquired.
+  bool acquireGpio(const std::string &device, int pin,
+                   const PhGpioConfig &config);
+  void releaseGpio(const std::string &device, int pin);
+  bool isGpioAcquired(const std::string &device, int pin) const;
 
-  // Drive / sample an acquired output/input line. False if `pin` is not held.
-  bool writeGpio(int pin, bool level);
-  bool readGpio(int pin, bool &level);
+  // Drive / sample an acquired output/input line. False if it is not held.
+  bool writeGpio(const std::string &device, int pin, bool level);
+  bool readGpio(const std::string &device, int pin, bool &level);
 
-  // ── PWM (exclusive per pin) ────────────────────────────────────────────
-  // Open a PWM channel on `pin` via the active provider. Returns false if the
-  // provider has no PWM for that pin or the channel is already acquired.
-  bool acquirePwm(int pin, const PhPwmConfig &config);
-  void releasePwm(int pin);
-  bool isPwmAcquired(int pin) const;
+  // ── PWM (exclusive per device+pin) ─────────────────────────────────────
+  // Open a PWM channel on `pin` of `device`. Returns false if the device has no
+  // PWM for that pin or the channel is already acquired.
+  bool acquirePwm(const std::string &device, int pin,
+                  const PhPwmConfig &config);
+  void releasePwm(const std::string &device, int pin);
+  bool isPwmAcquired(const std::string &device, int pin) const;
 
-  // Update an acquired channel. `duty` is 0..1. False if `pin` is not held.
-  bool setPwmDuty(int pin, float duty);
-  bool setPwmFrequency(int pin, int frequencyHz);
+  // Update an acquired channel. `duty` is 0..1. False if it is not held.
+  bool setPwmDuty(const std::string &device, int pin, float duty);
+  bool setPwmFrequency(const std::string &device, int pin, int frequencyHz);
 
-  // ── I2C (exclusive per bus) ────────────────────────────────────────────
-  bool acquireI2c(const PhI2cConfig &config);
-  void releaseI2c(int bus);
-  bool isI2cAcquired(int bus) const;
+  // ── I2C (exclusive per device+bus) ─────────────────────────────────────
+  bool acquireI2c(const std::string &device, const PhI2cConfig &config);
+  void releaseI2c(const std::string &device, int bus);
+  bool isI2cAcquired(const std::string &device, int bus) const;
   // Write `tx` then read `readLength` bytes from `address` on `bus`.
-  bool i2cTransfer(int bus, int address, const std::string &tx,
-                   std::string &rx, size_t readLength);
+  bool i2cTransfer(const std::string &device, int bus, int address,
+                   const std::string &tx, std::string &rx, size_t readLength);
 
-  // ── SPI (exclusive per bus+chip-select) ────────────────────────────────
-  bool acquireSpi(const PhSpiConfig &config);
-  void releaseSpi(int bus, int cs);
-  bool isSpiAcquired(int bus, int cs) const;
+  // ── SPI (exclusive per device+bus+chip-select) ─────────────────────────
+  bool acquireSpi(const std::string &device, const PhSpiConfig &config);
+  void releaseSpi(const std::string &device, int bus, int cs);
+  bool isSpiAcquired(const std::string &device, int bus, int cs) const;
   // Full-duplex transfer on (bus, cs); `rx` sized to tx.size().
-  bool spiTransfer(int bus, int cs, const std::string &tx, std::string &rx);
+  bool spiTransfer(const std::string &device, int bus, int cs,
+                   const std::string &tx, std::string &rx);
 };

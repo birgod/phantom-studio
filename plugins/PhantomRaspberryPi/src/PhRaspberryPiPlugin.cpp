@@ -15,9 +15,9 @@ PhRaspberryPiPlugin::~PhRaspberryPiPlugin() = default;
 bool PhRaspberryPiPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  // Registering a non-mock provider makes it the active board automatically
-  // (see PhPeripheralServer::registerProvider), so graphs that ran against the
-  // mock now drive real hardware unchanged.
+  // Every registered provider stays live, so this header joins whatever else
+  // is attached (a USB cable, the desktop mock) and a node names the one it
+  // drives -- "raspberrypi:header" here.
   if (auto *server = PhEngine::getInstance().getSubsystem<PhPeripheralServer>())
     server->registerProvider(std::make_shared<PhRaspberryPiProvider>());
   _impl->initialized = true;
