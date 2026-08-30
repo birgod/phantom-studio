@@ -7801,6 +7801,161 @@ TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
 #endif
 }
 
+TEST(PhantomMujocoImportTest,
+     ImportsSliderCrankSitesTransmissionAndRoundTripsScene) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "slider_crank.xml";
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path.string());
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+
+  for (const char *name : {"slidersite", "slidersite2", "slidersite3",
+                           "cranksite", "cranksite2", "cranksite3"}) {
+    auto *site = findDescendant(scene.getRootNode(), name);
+    ASSERT_NE(site, nullptr) << name;
+    EXPECT_NE(site->getComponent<PhMeshComponent3d>(), nullptr) << name;
+  }
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.actuators.size(), 3u);
+  const std::array<float, 3> crankLengths{0.08f, 0.06f, 0.05f};
+  const std::array<float, 3> nativeLengths{0.067831583f, 0.045587843f,
+                                           0.11766968f};
+  const auto bodyFor = [&](const std::string &id) {
+    return std::ranges::find_if(
+        snapshot.bodies, [&](const auto &body) { return body.bodyId == id; });
+  };
+  for (size_t i = 0; i < snapshot.actuators.size(); ++i) {
+    const auto &actuator = snapshot.actuators[i];
+    ASSERT_EQ(actuator.target, PhPhysicsActuatorTarget::SliderCrank);
+    EXPECT_EQ(actuator.type, PhPhysicsActuatorType::Position);
+    EXPECT_NEAR(actuator.gain, 30.0f, 1e-5f);
+    EXPECT_NEAR(actuator.ctrlMin, -0.1f, 1e-5f);
+    EXPECT_NEAR(actuator.ctrlMax, 0.1f, 1e-5f);
+    EXPECT_NEAR(actuator.sliderCrank.crankLength, crankLengths[i], 1e-6f);
+    const auto crank = bodyFor(actuator.sliderCrank.crankBodyId);
+    const auto slider = bodyFor(actuator.sliderCrank.sliderBodyId);
+    ASSERT_NE(crank, snapshot.bodies.end());
+    ASSERT_NE(slider, snapshot.bodies.end());
+    const PhVector3f crankPoint = crank->worldTransform.position() +
+                                  crank->worldTransform.rotation() *
+                                      actuator.sliderCrank.crankLocalAnchor;
+    const PhVector3f sliderPoint = slider->worldTransform.position() +
+                                   slider->worldTransform.rotation() *
+                                       actuator.sliderCrank.sliderLocalAnchor;
+    const PhVector3f sliderAxis = slider->worldTransform.rotation() *
+                                  actuator.sliderCrank.sliderLocalAxis;
+    EXPECT_NEAR(phPhysicsSliderCrankState(crankPoint, sliderPoint, sliderAxis,
+                                          actuator.sliderCrank.crankLength,
+                                          actuator.gear)
+                    .length,
+                nativeLengths[i], 2e-5f);
+  }
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  snapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.actuators.size(), 3u);
+  for (size_t i = 0; i < snapshot.actuators.size(); ++i) {
+    EXPECT_EQ(snapshot.actuators[i].target,
+              PhPhysicsActuatorTarget::SliderCrank);
+    EXPECT_NEAR(snapshot.actuators[i].sliderCrank.crankLength, crankLengths[i],
+                1e-6f);
+  }
+
+  char error[512] = {};
+  mjModel *source =
+      mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(source, nullptr) << error;
+  ASSERT_EQ(source->nu, 3);
+  for (int actuator = 0; actuator < source->nu; ++actuator)
+    EXPECT_EQ(source->actuator_trntype[actuator], mjTRN_SLIDERCRANK);
+  mj_deleteModel(source);
+}
+
+TEST(PhantomMujocoImportTest, SliderCrankPositionServosDriveEveryBackend) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "slider_crank.xml";
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path.string()));
+  const auto sourceSnapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(sourceSnapshot.actuators.size(), 3u);
+
+  const auto lengthFrom = [](const PhPhysicsSceneSnapshot &snapshot,
+                             const PhPhysicsWriteBack &writeBack,
+                             const PhPhysicsActuatorDesc &actuator) {
+    const auto transformFor = [&](const std::string &bodyId) {
+      if (const auto *body = findBody(writeBack, bodyId))
+        return body->worldTransform;
+      const auto body =
+          std::ranges::find_if(snapshot.bodies, [&](const auto &value) {
+            return value.bodyId == bodyId;
+          });
+      return body != snapshot.bodies.end() ? body->worldTransform
+                                           : PhTransformf{};
+    };
+    const auto crank = transformFor(actuator.sliderCrank.crankBodyId);
+    const auto slider = transformFor(actuator.sliderCrank.sliderBodyId);
+    const PhVector3f crankPoint =
+        crank.position() +
+        crank.rotation() * actuator.sliderCrank.crankLocalAnchor;
+    const PhVector3f sliderPoint =
+        slider.position() +
+        slider.rotation() * actuator.sliderCrank.sliderLocalAnchor;
+    const PhVector3f sliderAxis =
+        slider.rotation() * actuator.sliderCrank.sliderLocalAxis;
+    return phPhysicsSliderCrankState(crankPoint, sliderPoint, sliderAxis,
+                                     actuator.sliderCrank.crankLength,
+                                     actuator.gear)
+        .length;
+  };
+  const auto run = [&](PhPhysicsProvider &provider, float control) {
+    auto snapshot = sourceSnapshot;
+    for (auto &actuator : snapshot.actuators)
+      actuator.control = control;
+    auto world = provider.createWorld(snapshot.world);
+    EXPECT_NE(world, nullptr);
+    if (!world)
+      return std::array<float, 3>{};
+    world->rebuild(snapshot);
+    for (int step = 0; step < 1000; ++step)
+      world->step(0.002);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    std::array<float, 3> lengths{};
+    for (size_t i = 0; i < lengths.size(); ++i)
+      lengths[i] = lengthFrom(snapshot, writeBack, snapshot.actuators[i]);
+    return lengths;
+  };
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    const auto positive = run(provider, 0.08f);
+    const auto negative = run(provider, -0.08f);
+    for (size_t i = 0; i < positive.size(); ++i) {
+      EXPECT_TRUE(std::isfinite(positive[i]));
+      EXPECT_TRUE(std::isfinite(negative[i]));
+      EXPECT_GT(positive[i] - negative[i], 0.03f)
+          << "slider-crank actuator " << i << " ignored its control";
+      EXPECT_LT(std::abs(positive[i] - 0.08f), 0.045f);
+      if (i != 1)
+        EXPECT_LT(std::abs(negative[i] + 0.08f), 0.045f);
+    }
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
+#endif
+}
+
 TEST(PhantomMujocoImportTest, ImportsCarouselSurfaceVelocityAndPhysicalLights) {
   const auto path =
       std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";

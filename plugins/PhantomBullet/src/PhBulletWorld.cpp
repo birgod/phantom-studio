@@ -304,6 +304,18 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << ":j:" << term.jointId << ':' << term.coefficient;
     stream << ';';
   }
+  for (const auto &actuator : snapshot.actuators) {
+    if (actuator.target != PhPhysicsActuatorTarget::SliderCrank)
+      continue;
+    const auto &sliderCrank = actuator.sliderCrank;
+    stream << 'a' << actuator.actuatorId << ':'
+           << static_cast<int>(actuator.target) << ':'
+           << sliderCrank.crankBodyId << ':' << sliderCrank.sliderBodyId << ':'
+           << sliderCrank.crankLocalAnchor.transpose() << ':'
+           << sliderCrank.sliderLocalAnchor.transpose() << ':'
+           << sliderCrank.sliderLocalAxis.transpose() << ':'
+           << sliderCrank.crankLength << ';';
+  }
   for (const auto &material : snapshot.materials)
     stream << 'm' << material.materialId << ':' << material.friction << ':'
            << material.contactDimensions << ':' << material.rollingFriction
@@ -446,6 +458,22 @@ struct PhBulletWorld::Impl {
     btScalar activation = 0;
     btScalar previousLength = 0;
     bool initialized = false;
+  };
+
+  struct SliderCrankActuator {
+    BodyRecord *crankBody = nullptr;
+    BodyRecord *sliderBody = nullptr;
+    btVector3 crankLocalAnchor{0, 0, 0};
+    btVector3 sliderLocalAnchor{0, 0, 0};
+    btVector3 sliderLocalAxis{0, 1, 0};
+    PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+    btScalar crankLength = 0;
+    btScalar gear = 1;
+    btScalar controlMin = 0;
+    btScalar controlMax = 0;
+    btScalar control = 0;
+    btScalar gain = 0;
+    btScalar damping = 0;
   };
 
   struct DeformableRecord {
@@ -2933,6 +2961,7 @@ struct PhBulletWorld::Impl {
     createJointCouplings(snapshot);
     configureJointActuators(snapshot);
     configureSpatialTendonActuators(snapshot);
+    configureSliderCrankActuators(snapshot);
     captureAdhesion(snapshot);
   }
 
@@ -3392,6 +3421,90 @@ struct PhBulletWorld::Impl {
         };
         apply(*actuator.points[i].body, points[i], force);
         apply(*actuator.points[i + 1].body, points[i + 1], -force);
+      }
+    }
+  }
+
+  void configureSliderCrankActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    sliderCrankActuators.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::SliderCrank)
+        continue;
+      const auto &transmission = actuator.sliderCrank;
+      auto crank = bodiesById.find(transmission.crankBodyId);
+      auto slider = bodiesById.find(transmission.sliderBodyId);
+      if (crank == bodiesById.end() || slider == bodiesById.end() ||
+          transmission.crankLength <= 0.0f)
+        continue;
+      sliderCrankActuators.push_back(
+          {&crank->second, &slider->second,
+           toBullet(transmission.crankLocalAnchor),
+           toBullet(transmission.sliderLocalAnchor),
+           toBullet(transmission.sliderLocalAxis), actuator.type,
+           btScalar(transmission.crankLength), btScalar(actuator.gear),
+           btScalar(actuator.ctrlMin), btScalar(actuator.ctrlMax),
+           btScalar(actuator.control), btScalar(actuator.gain),
+           btScalar(actuator.damping)});
+    }
+  }
+
+  void applySliderCrankActuators() {
+    for (const auto &actuator : sliderCrankActuators) {
+      const btTransform crankTransform =
+          actuator.crankBody->body->getWorldTransform() *
+          actuator.crankBody->bodyToPhysics.inverse();
+      const btTransform sliderTransform =
+          actuator.sliderBody->body->getWorldTransform() *
+          actuator.sliderBody->bodyToPhysics.inverse();
+      const btVector3 crankPoint = crankTransform * actuator.crankLocalAnchor;
+      const btVector3 sliderPoint =
+          sliderTransform * actuator.sliderLocalAnchor;
+      const btVector3 sliderAxis =
+          sliderTransform.getBasis() * actuator.sliderLocalAxis;
+      const auto state = phPhysicsSliderCrankState(
+          toPh(crankPoint), toPh(sliderPoint), toPh(sliderAxis),
+          float(actuator.crankLength), float(actuator.gear));
+
+      const auto pointVelocity = [](const BodyRecord &record,
+                                    const btVector3 &point) {
+        return record.body->getVelocityInLocalPoint(
+            point - record.body->getWorldTransform().getOrigin());
+      };
+      const btVector3 vectorVelocity =
+          pointVelocity(*actuator.crankBody, crankPoint) -
+          pointVelocity(*actuator.sliderBody, sliderPoint);
+      const btVector3 axisVelocity =
+          actuator.sliderBody->body->getAngularVelocity().cross(sliderAxis);
+      const btScalar lengthVelocity =
+          toBullet(state.lengthByVector).dot(vectorVelocity) +
+          toBullet(state.lengthByAxis).dot(axisVelocity);
+
+      btScalar control = actuator.control;
+      if (actuator.controlMin != actuator.controlMax)
+        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      btScalar effort = control;
+      if (actuator.type == PhPhysicsActuatorType::Position)
+        effort = actuator.gain * (control - btScalar(state.length)) -
+                 actuator.damping * lengthVelocity;
+      else if (actuator.type == PhPhysicsActuatorType::Velocity)
+        effort = actuator.gain * (control - lengthVelocity);
+
+      const btVector3 crankForce = toBullet(state.lengthByVector) * effort;
+      const btVector3 axisTorque =
+          sliderAxis.cross(toBullet(state.lengthByAxis)) * effort;
+      const auto applyForce = [](BodyRecord &record, const btVector3 &point,
+                                 const btVector3 &force) {
+        if (record.body->getInvMass() <= btScalar(0))
+          return;
+        record.body->applyForce(
+            force, point - record.body->getWorldTransform().getOrigin());
+        record.body->activate(true);
+      };
+      applyForce(*actuator.crankBody, crankPoint, crankForce);
+      applyForce(*actuator.sliderBody, sliderPoint, -crankForce);
+      if (actuator.sliderBody->body->getInvMass() > btScalar(0)) {
+        actuator.sliderBody->body->applyTorque(axisTorque);
+        actuator.sliderBody->body->activate(true);
       }
     }
   }
@@ -3946,6 +4059,7 @@ struct PhBulletWorld::Impl {
   std::vector<std::unique_ptr<btTypedConstraint>> constraints;
   std::vector<TendonLeg> tendonLegs;
   std::vector<SpatialTendonActuator> spatialTendonActuators;
+  std::vector<SliderCrankActuator> sliderCrankActuators;
   std::unordered_map<std::string, SpatialTendonState> spatialTendonStates;
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
   std::vector<JointDampingRecord> jointDamping;
@@ -3994,6 +4108,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->createJointCouplings(snapshot);
   _impl->configureJointActuators(snapshot);
   _impl->configureSpatialTendonActuators(snapshot);
+  _impl->configureSliderCrankActuators(snapshot);
   _impl->captureAdhesion(snapshot);
   for (const auto &bodyDesc : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(bodyDesc.bodyId);
@@ -4031,6 +4146,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyDeformableDamping(timestep);
     _impl->applyJointActuators(timestep);
     _impl->applySpatialTendonActuators(timestep);
+    _impl->applySliderCrankActuators();
     _impl->solveTendons(timestep);
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);

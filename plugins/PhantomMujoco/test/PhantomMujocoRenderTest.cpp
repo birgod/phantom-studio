@@ -98,3 +98,11 @@ TEST_F(PhantomMujocoRenderTest, TreadmillLightsDoNotWashOutTheFrame) {
                                      {-0.1f, 0.7f, 0.0f},
                                      "PHANTOM_TEST_TREADMILL_RENDER_OUTPUT");
 }
+
+TEST_F(PhantomMujocoRenderTest, SliderCrankSitesAreVisible) {
+  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
+                    "slider_crank.xml";
+  expectSceneIsVisibleWithoutWashout(path, {0.45f, 0.35f, 0.75f},
+                                     {0.0f, 0.0f, 0.0f},
+                                     "PHANTOM_TEST_SLIDER_CRANK_RENDER_OUTPUT");
+}

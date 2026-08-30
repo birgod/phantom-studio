@@ -283,7 +283,12 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           // Whichever transmission the actuator is wired to; without one it
           // drives nothing and is not a constraint on the simulation.
           PhPhysicsActuatorDesc desc;
-          if (auto *tendon = actuator->getTargetTendon().get()) {
+          const auto &sliderCrank = actuator->getSliderCrank();
+          if (!sliderCrank.crankBodyId.empty() &&
+              !sliderCrank.sliderBodyId.empty()) {
+            desc.target = PhPhysicsActuatorTarget::SliderCrank;
+            desc.sliderCrank = sliderCrank;
+          } else if (auto *tendon = actuator->getTargetTendon().get()) {
             desc.target = PhPhysicsActuatorTarget::Tendon;
             desc.targetId = tendon->getId();
           } else if (auto *targetBody = actuator->getTargetBody().get()) {

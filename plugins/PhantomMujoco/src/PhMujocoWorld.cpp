@@ -217,6 +217,14 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.muscle.activationTimeConstant);
     appendTopologyValue(out, actuator.muscle.deactivationTimeConstant);
     appendTopologyValue(out, actuator.muscle.smoothingWidth);
+    if (actuator.target == PhPhysicsActuatorTarget::SliderCrank) {
+      appendTopologyString(out, actuator.sliderCrank.crankBodyId);
+      appendTopologyString(out, actuator.sliderCrank.sliderBodyId);
+      appendTopologyVector(out, actuator.sliderCrank.crankLocalAnchor);
+      appendTopologyVector(out, actuator.sliderCrank.sliderLocalAnchor);
+      appendTopologyVector(out, actuator.sliderCrank.sliderLocalAxis);
+      appendTopologyValue(out, actuator.sliderCrank.crankLength);
+    }
   }
   appendTopologyValue(out, snapshot.jointCouplings.size());
   for (const auto &coupling : snapshot.jointCouplings) {
@@ -868,9 +876,13 @@ struct PhMujocoWorld::Impl {
 
     // Spatial tendons need a named <site> on each endpoint body; collect the
     // sites to emit inside their bodies and the tendon endpoints to emit after.
-    std::unordered_map<std::string,
-                       std::vector<std::pair<std::string, PhVector3f>>>
-        sitesByBody;
+    struct SiteEntry {
+      std::string name;
+      PhVector3f position{0.0f, 0.0f, 0.0f};
+      PhVector3f zAxis{0.0f, 1.0f, 0.0f};
+      bool oriented = false;
+    };
+    std::unordered_map<std::string, std::vector<SiteEntry>> sitesByBody;
     struct TendonPathEntry {
       const PhPhysicsTendonAttachment *attachment = nullptr;
       std::string site;
@@ -926,6 +938,31 @@ struct PhMujocoWorld::Impl {
         path.push_back(std::move(entry));
       }
       tendonEntries.push_back({std::move(path), &tn});
+    }
+
+    struct SliderCrankSites {
+      std::string crank;
+      std::string slider;
+    };
+    std::unordered_map<std::string, SliderCrankSites>
+        sliderCrankSitesByActuatorId;
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::SliderCrank)
+        continue;
+      const auto &transmission = actuator.sliderCrank;
+      if (!bodyById.count(transmission.crankBodyId) ||
+          !bodyById.count(transmission.sliderBodyId) ||
+          transmission.crankLength <= 0.0f)
+        continue;
+      SliderCrankSites sites{safeName("cranksite", siteIndex++),
+                             safeName("slidersite", siteIndex++)};
+      sitesByBody[transmission.crankBodyId].push_back(
+          {sites.crank, transmission.crankLocalAnchor});
+      sitesByBody[transmission.sliderBodyId].push_back(
+          {sites.slider, transmission.sliderLocalAnchor,
+           transmission.sliderLocalAxis, true});
+      sliderCrankSitesByActuatorId.emplace(actuator.actuatorId,
+                                           std::move(sites));
     }
 
     std::ostringstream xml;
@@ -1286,10 +1323,13 @@ struct PhMujocoWorld::Impl {
 
           if (auto sit = sitesByBody.find(body.bodyId);
               sit != sitesByBody.end())
-            for (const auto &[siteName, pos] : sit->second)
-              xml << indent << "  <site name=\"" << xmlEscape(siteName)
-                  << "\" pos=\"" << vec3(toMujoco(pos))
-                  << "\" size=\"0.005\"/>\n";
+            for (const auto &site : sit->second) {
+              xml << indent << "  <site name=\"" << xmlEscape(site.name)
+                  << "\" pos=\"" << vec3(toMujoco(site.position)) << "\"";
+              if (site.oriented)
+                xml << " zaxis=\"" << vec3(toMujoco(site.zAxis)) << "\"";
+              xml << " size=\"0.005\"/>\n";
+            }
 
           if (auto childIt = childrenByParent.find(body.bodyId);
               childIt != childrenByParent.end())
@@ -1457,6 +1497,35 @@ struct PhMujocoWorld::Impl {
     int actIndex = 0;
     bool wroteActuatorHeader = false;
     for (const auto &act : snapshot.actuators) {
+      if (act.target == PhPhysicsActuatorTarget::SliderCrank) {
+        auto sites = sliderCrankSitesByActuatorId.find(act.actuatorId);
+        if (sites == sliderCrankSitesByActuatorId.end())
+          continue;
+        if (!wroteActuatorHeader) {
+          xml << "  <actuator>\n";
+          wroteActuatorHeader = true;
+        }
+        const auto actName = safeName("act", actIndex++);
+        actuatorNamesById[act.actuatorId] = actName;
+        xml << "    <" << actuatorTypeName(act.type) << " name=\""
+            << xmlEscape(actName) << "\" cranksite=\""
+            << xmlEscape(sites->second.crank) << "\" slidersite=\""
+            << xmlEscape(sites->second.slider) << "\" cranklength=\""
+            << std::setprecision(9) << act.sliderCrank.crankLength
+            << "\" gear=\"" << act.gear << "\"";
+        if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
+          xml << " kp=\"" << act.gain << "\"";
+        else if (act.type == PhPhysicsActuatorType::Velocity &&
+                 act.gain != 0.0f)
+          xml << " kv=\"" << act.gain << "\"";
+        if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
+          xml << " kv=\"" << act.damping << "\"";
+        if (act.ctrlMin != act.ctrlMax)
+          xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
+              << "\" ctrllimited=\"true\"";
+        xml << "/>\n";
+        continue;
+      }
       // Adhesion drives a body, not a coordinate: a distinct <adhesion> element
       // that sticks the body's geoms to what they touch, scaled by gain*ctrl.
       if (act.target == PhPhysicsActuatorTarget::Body) {

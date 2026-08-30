@@ -130,6 +130,33 @@ float phPhysicsCombineMaterialValue(float a, float b, float maximum) {
                     std::max(0.0f, maximum));
 }
 
+PhPhysicsSliderCrankState phPhysicsSliderCrankState(
+    const PhVector3f &crankPoint, const PhVector3f &sliderPoint,
+    const PhVector3f &sliderAxisValue, float crankLength, float gear) {
+  PhPhysicsSliderCrankState result;
+  const PhVector3f axis = sliderAxisValue.squaredNorm() > 1e-12f
+                              ? sliderAxisValue.normalized()
+                              : PhVector3f(0.0f, 1.0f, 0.0f);
+  const PhVector3f vector = crankPoint - sliderPoint;
+  const float projection = vector.dot(axis);
+  const float determinant = projection * projection +
+                            crankLength * crankLength - vector.squaredNorm();
+  const float root = determinant > 0.0f ? std::sqrt(determinant) : 0.0f;
+  const float rawLength = projection - root;
+  result.length = rawLength * gear;
+  result.endpoint = sliderPoint + axis * rawLength;
+  result.broken = determinant <= 0.0f;
+  if (result.broken) {
+    result.lengthByVector = axis * gear;
+    result.lengthByAxis = vector * gear;
+  } else {
+    result.lengthByVector =
+        (axis * (1.0f - projection / root) + vector / root) * gear;
+    result.lengthByAxis = vector * (1.0f - projection / root) * gear;
+  }
+  return result;
+}
+
 int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world, double fixedDt,
                           double maximumTimestep) {
   const int requested = std::max(1, world.substeps);
@@ -357,6 +384,17 @@ phPhysicsSampleTactile(const PhPhysicsTactileSensorDesc &sensor,
 }
 
 PH_REGISTRATION {
+  PhType<PhPhysicsSliderCrankDesc>("PhysicsSliderCrankDesc")
+      .module("Physics")
+      .constructor<>()
+      .property("crankBodyId", &PhPhysicsSliderCrankDesc::crankBodyId)
+      .property("sliderBodyId", &PhPhysicsSliderCrankDesc::sliderBodyId)
+      .property("crankLocalAnchor", &PhPhysicsSliderCrankDesc::crankLocalAnchor)
+      .property("sliderLocalAnchor",
+                &PhPhysicsSliderCrankDesc::sliderLocalAnchor)
+      .property("sliderLocalAxis", &PhPhysicsSliderCrankDesc::sliderLocalAxis)
+      .property("crankLength", &PhPhysicsSliderCrankDesc::crankLength);
+
   PhType<PhPhysicsMuscleDesc>("PhysicsMuscleDesc")
       .module("Physics")
       .constructor<>()

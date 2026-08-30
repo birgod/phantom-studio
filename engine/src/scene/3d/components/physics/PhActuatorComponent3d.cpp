@@ -1,5 +1,8 @@
 #include "PhActuatorComponent3d.hpp"
 #include "PhJointComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhObjectRegistry.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include "PhTendonComponent3d.hpp"
@@ -16,6 +19,7 @@ struct PhActuatorComponent3d::Impl {
   PhPhysicsMuscleDesc muscle;
   PhRef<PhTendonComponent3d> targetTendon;
   PhRef<PhRigidBodyComponent3d> targetBody;
+  PhPhysicsSliderCrankDesc sliderCrank;
 };
 
 PhActuatorComponent3d::PhActuatorComponent3d()
@@ -33,6 +37,7 @@ void PhActuatorComponent3d::setTargetJoint(PhRef<PhJointComponent3d> joint) {
   if (_impl->targetJoint.get()) {
     _impl->targetTendon = {};
     _impl->targetBody = {};
+    _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetJoint");
 }
@@ -96,6 +101,7 @@ void PhActuatorComponent3d::setTargetBody(PhRef<PhRigidBodyComponent3d> body) {
   if (_impl->targetBody.get()) {
     _impl->targetJoint = {};
     _impl->targetTendon = {};
+    _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetBody");
 }
@@ -139,8 +145,63 @@ void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
   if (_impl->targetTendon.get()) {
     _impl->targetJoint = {};
     _impl->targetBody = {};
+    _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetTendon");
+}
+
+const PhPhysicsSliderCrankDesc &PhActuatorComponent3d::getSliderCrank() const {
+  return _impl->sliderCrank;
+}
+
+void PhActuatorComponent3d::setSliderCrank(
+    PhPhysicsSliderCrankDesc transmission) {
+  _impl->sliderCrank = std::move(transmission);
+  if (!_impl->sliderCrank.crankBodyId.empty() &&
+      !_impl->sliderCrank.sliderBodyId.empty()) {
+    _impl->targetJoint = {};
+    _impl->targetTendon = {};
+    _impl->targetBody = {};
+  }
+  notifyPropertyChanged("sliderCrank");
+}
+
+namespace {
+PhNode3d *actuatorBodyNode(const std::string &id) {
+  if (auto *object = PhObjectRegistry::resolve(id))
+    if (auto *body = dynamic_cast<PhRigidBodyComponent3d *>(object))
+      return body->getNode();
+  return nullptr;
+}
+
+PhVector3f worldPoint(PhNode3d &node, const PhVector3f &local) {
+  const PhVector4f point(node.getWorldMatrix() *
+                         PhVector4f(local.x(), local.y(), local.z(), 1.0f));
+  return {point.x(), point.y(), point.z()};
+}
+} // namespace
+
+void PhActuatorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
+  const auto &transmission = _impl->sliderCrank;
+  auto *crankNode = actuatorBodyNode(transmission.crankBodyId);
+  auto *sliderNode = actuatorBodyNode(transmission.sliderBodyId);
+  if (!crankNode || !sliderNode || transmission.crankLength <= 0.0f)
+    return;
+  const PhVector3f crank =
+      worldPoint(*crankNode, transmission.crankLocalAnchor);
+  const PhVector3f slider =
+      worldPoint(*sliderNode, transmission.sliderLocalAnchor);
+  const PhQuaternionf sliderRotation =
+      PhTransformf(sliderNode->getWorldMatrix()).rotation();
+  const PhVector3f axis =
+      (sliderRotation * transmission.sliderLocalAxis).normalized();
+  const auto state =
+      phPhysicsSliderCrankState(crank, slider, axis, transmission.crankLength);
+  const PhColor linkage(0.5f, 0.4f, 0.8f, 1.0f);
+  const PhColor broken(0.0f, 0.6f, 0.2f, 1.0f);
+  context.batch.addLine(slider, state.endpoint, 5.0f, linkage);
+  context.batch.addLine(state.endpoint, crank, 3.0f,
+                        state.broken ? broken : linkage);
 }
 
 PH_REGISTRATION {
@@ -166,6 +227,8 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTargetTendon)
       .property("targetBody", &PhActuatorComponent3d::getTargetBody,
                 &PhActuatorComponent3d::setTargetBody)
+      .property("sliderCrank", &PhActuatorComponent3d::getSliderCrank,
+                &PhActuatorComponent3d::setSliderCrank)
       .property("actuatorType", &PhActuatorComponent3d::getActuatorType,
                 &PhActuatorComponent3d::setActuatorType)
       .property("gear", &PhActuatorComponent3d::getGear,

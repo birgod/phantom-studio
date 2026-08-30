@@ -317,7 +317,32 @@ enum class PhPhysicsActuatorTarget {
   Joint,
   Tendon,
   Body,
+  SliderCrank,
 };
+
+// A slider-crank transmission between a point on the crank body and an axis
+// attached to the slider body. Anchors and axis are body-local; crankLength is
+// the connecting rod length.
+struct PH_API PhPhysicsSliderCrankDesc {
+  std::string crankBodyId;
+  std::string sliderBodyId;
+  PhVector3f crankLocalAnchor{0.0f, 0.0f, 0.0f};
+  PhVector3f sliderLocalAnchor{0.0f, 0.0f, 0.0f};
+  PhVector3f sliderLocalAxis{0.0f, 1.0f, 0.0f};
+  float crankLength = 0.0f;
+};
+
+struct PH_API PhPhysicsSliderCrankState {
+  float length = 0.0f;
+  PhVector3f endpoint{0.0f, 0.0f, 0.0f};
+  PhVector3f lengthByVector{0.0f, 0.0f, 0.0f};
+  PhVector3f lengthByAxis{0.0f, 0.0f, 0.0f};
+  bool broken = false;
+};
+
+PH_API PhPhysicsSliderCrankState phPhysicsSliderCrankState(
+    const PhVector3f &crankPoint, const PhVector3f &sliderPoint,
+    const PhVector3f &sliderAxis, float crankLength, float gear = 1.0f);
 
 struct PH_API PhPhysicsActuatorDesc {
   std::string actuatorId;
@@ -334,6 +359,7 @@ struct PH_API PhPhysicsActuatorDesc {
   // this value, allowing other backends to reproduce the same PD servo.
   float damping = 0.0f;
   PhPhysicsMuscleDesc muscle;
+  PhPhysicsSliderCrankDesc sliderCrank;
 };
 
 enum class PhPhysicsTendonAttachmentType {

@@ -271,6 +271,18 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << ':' << term.jointId << ':' << term.coefficient;
     stream << ';';
   }
+  for (const auto &actuator : snapshot.actuators) {
+    if (actuator.target != PhPhysicsActuatorTarget::SliderCrank)
+      continue;
+    const auto &sliderCrank = actuator.sliderCrank;
+    stream << 'a' << actuator.actuatorId << ':'
+           << static_cast<int>(actuator.target) << ':'
+           << sliderCrank.crankBodyId << ':' << sliderCrank.sliderBodyId << ':'
+           << sliderCrank.crankLocalAnchor.transpose() << ':'
+           << sliderCrank.sliderLocalAnchor.transpose() << ':'
+           << sliderCrank.sliderLocalAxis.transpose() << ':'
+           << sliderCrank.crankLength << ';';
+  }
   for (const auto &material : snapshot.materials)
     stream << 'm' << material.materialId << ':' << material.friction << ':'
            << material.contactDimensions << ':' << material.rollingFriction
@@ -470,6 +482,24 @@ struct PhJoltWorld::Impl {
     float activation = 0.0f;
     float previousLength = 0.0f;
     bool initialized = false;
+  };
+
+  struct SliderCrankActuator {
+    JPH::BodyID crankBody;
+    JPH::BodyID sliderBody;
+    JPH::Vec3 crankLocalAnchor = JPH::Vec3::sZero();
+    JPH::Vec3 sliderLocalAnchor = JPH::Vec3::sZero();
+    JPH::Vec3 sliderLocalAxis = JPH::Vec3::sAxisY();
+    PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+    float crankLength = 0.0f;
+    float gear = 1.0f;
+    float controlMin = 0.0f;
+    float controlMax = 0.0f;
+    float control = 0.0f;
+    float gain = 0.0f;
+    float damping = 0.0f;
+    bool crankDynamic = false;
+    bool sliderDynamic = false;
   };
 
   struct CouplingRecord {
@@ -3189,6 +3219,7 @@ struct PhJoltWorld::Impl {
     captureAdhesion(snapshot);
     applyJointActuators(snapshot);
     configureSpatialTendonActuators(snapshot);
+    configureSliderCrankActuators(snapshot);
     physics.OptimizeBroadPhase();
   }
 
@@ -3958,6 +3989,82 @@ struct PhJoltWorld::Impl {
     }
   }
 
+  void configureSliderCrankActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    sliderCrankActuators.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::SliderCrank)
+        continue;
+      const auto &transmission = actuator.sliderCrank;
+      auto crank = bodiesById.find(transmission.crankBodyId);
+      auto slider = bodiesById.find(transmission.sliderBodyId);
+      if (crank == bodiesById.end() || slider == bodiesById.end() ||
+          transmission.crankLength <= 0.0f)
+        continue;
+      sliderCrankActuators.push_back(
+          {crank->second.joltId, slider->second.joltId,
+           toJolt(transmission.crankLocalAnchor),
+           toJolt(transmission.sliderLocalAnchor),
+           toJolt(transmission.sliderLocalAxis), actuator.type,
+           transmission.crankLength, actuator.gear, actuator.ctrlMin,
+           actuator.ctrlMax, actuator.control, actuator.gain, actuator.damping,
+           crank->second.motion == PhPhysicsBodyMotion::Dynamic,
+           slider->second.motion == PhPhysicsBodyMotion::Dynamic});
+    }
+  }
+
+  void applySliderCrankActuators() {
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &actuator : sliderCrankActuators) {
+      const JPH::RMat44 crankTransform =
+          bodyInterface.GetWorldTransform(actuator.crankBody);
+      const JPH::RMat44 sliderTransform =
+          bodyInterface.GetWorldTransform(actuator.sliderBody);
+      const JPH::RVec3 crankPoint = crankTransform * actuator.crankLocalAnchor;
+      const JPH::RVec3 sliderPoint =
+          sliderTransform * actuator.sliderLocalAnchor;
+      const JPH::Vec3 sliderAxis =
+          sliderTransform.GetRotation().Multiply3x3(actuator.sliderLocalAxis);
+      const auto state = phPhysicsSliderCrankState(
+          toPh(JPH::Vec3(crankPoint)), toPh(JPH::Vec3(sliderPoint)),
+          toPh(sliderAxis), actuator.crankLength, actuator.gear);
+
+      const auto pointVelocity = [&](JPH::BodyID body, JPH::RVec3Arg point) {
+        return bodyInterface.GetLinearVelocity(body) +
+               bodyInterface.GetAngularVelocity(body).Cross(JPH::Vec3(
+                   point - bodyInterface.GetCenterOfMassPosition(body)));
+      };
+      const JPH::Vec3 vectorVelocity =
+          pointVelocity(actuator.crankBody, crankPoint) -
+          pointVelocity(actuator.sliderBody, sliderPoint);
+      const JPH::Vec3 axisVelocity =
+          bodyInterface.GetAngularVelocity(actuator.sliderBody)
+              .Cross(sliderAxis);
+      const float lengthVelocity =
+          toJolt(state.lengthByVector).Dot(vectorVelocity) +
+          toJolt(state.lengthByAxis).Dot(axisVelocity);
+
+      float control = actuator.control;
+      if (actuator.controlMin != actuator.controlMax)
+        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      float effort = control;
+      if (actuator.type == PhPhysicsActuatorType::Position)
+        effort = actuator.gain * (control - state.length) -
+                 actuator.damping * lengthVelocity;
+      else if (actuator.type == PhPhysicsActuatorType::Velocity)
+        effort = actuator.gain * (control - lengthVelocity);
+
+      const JPH::Vec3 crankForce = toJolt(state.lengthByVector) * effort;
+      const JPH::Vec3 axisTorque =
+          sliderAxis.Cross(toJolt(state.lengthByAxis)) * effort;
+      if (actuator.crankDynamic)
+        bodyInterface.AddForce(actuator.crankBody, crankForce, crankPoint);
+      if (actuator.sliderDynamic) {
+        bodyInterface.AddForce(actuator.sliderBody, -crankForce, sliderPoint);
+        bodyInterface.AddTorque(actuator.sliderBody, axisTorque);
+      }
+    }
+  }
+
   // Direct torque/force for Motor-type joint actuators, applied every physics
   // substep (a constant drive, unlike the constraint-level servos above which
   // Jolt itself re-applies every substep on its own).
@@ -4095,6 +4202,7 @@ struct PhJoltWorld::Impl {
   std::vector<JointMotorForce> motorForceByJoint;
   std::vector<JointVelocityDrive> jointVelocityDrives;
   std::vector<SpatialTendonActuator> spatialTendonActuators;
+  std::vector<SliderCrankActuator> sliderCrankActuators;
   std::unordered_map<std::string, SpatialTendonState> spatialTendonStates;
   std::vector<CouplingRecord> jointCouplings;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
@@ -4150,6 +4258,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->captureAdhesion(snapshot);
   _impl->applyJointActuators(snapshot);
   _impl->configureSpatialTendonActuators(snapshot);
+  _impl->configureSliderCrankActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
   auto &bodyInterface = _impl->physics.GetBodyInterface();
@@ -4194,6 +4303,7 @@ void PhJoltWorld::step(double fixedDt) {
     _impl->applyDeformableWind(timestep);
     _impl->applyJointMotorForces();
     _impl->applySpatialTendonActuators(timestep);
+    _impl->applySliderCrankActuators();
     _impl->resetContactSupport();
     _impl->clearAdhesionContacts();
     _impl->clearTactileContacts();

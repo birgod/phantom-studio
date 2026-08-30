@@ -1819,6 +1819,35 @@ PhNode3d *importMujocoScene(const std::string &path,
     lightNode->addComponent(std::move(light));
   }
 
+  // Sites are visible authoring markers and also define actuator/tendon
+  // attachment frames. Keep their primitive and color in the imported scene;
+  // they do not participate in collision.
+  for (int i = 0; i < model->nsite; ++i) {
+    const int bodyId = model->site_bodyid[i];
+    if (bodyId < 0 || bodyId >= model->nbody ||
+        !bodyNodes[static_cast<size_t>(bodyId)])
+      continue;
+    auto mesh = makeVisualMesh(model->site_type[i], model->site_size + 3 * i);
+    if (!mesh)
+      continue;
+    const char *name = mj_id2name(model, mjOBJ_SITE, i);
+    auto *siteNode = bodyNodes[static_cast<size_t>(bodyId)]->createChild(
+        name ? name : ("site_" + std::to_string(i)));
+    siteNode->setId("mjsite_" + std::to_string(i));
+    setLocalPose(*siteNode, model->site_pos + 3 * i, model->site_quat + 4 * i);
+    auto meshComponent = std::make_shared<PhMeshComponent3d>();
+    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    siteNode->addComponent(std::move(meshComponent));
+    const float *rgba = model->site_rgba + 4 * i;
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+    material->setSpecularRoughness(0.45f);
+    material->setTransparent(rgba[3] < 1.0f);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterials({std::move(material)});
+    siteNode->addComponent(std::move(renderer));
+  }
+
   std::vector<PhJointComponent3d *> jointComponents(
       static_cast<size_t>(model->njnt), nullptr);
 
@@ -2089,9 +2118,56 @@ PhNode3d *importMujocoScene(const std::string &path,
     root->addComponent(std::move(tendon));
   }
 
-  // Tendon actuators live on the model root; joint actuators live on their
-  // driven body. Site transmissions still have no common equivalent.
+  // Tendon and slider-crank actuators live on the model root; joint actuators
+  // live on their driven body.
   for (int a = 0; a < model->nu; ++a) {
+    if (model->actuator_trntype[a] == mjTRN_SLIDERCRANK) {
+      const int crankSite = model->actuator_trnid[2 * a];
+      const int sliderSite = model->actuator_trnid[2 * a + 1];
+      if (crankSite < 0 || crankSite >= model->nsite || sliderSite < 0 ||
+          sliderSite >= model->nsite)
+        continue;
+      const int crankOwner =
+          physicalOwner[static_cast<size_t>(model->site_bodyid[crankSite])];
+      const int sliderOwner =
+          physicalOwner[static_cast<size_t>(model->site_bodyid[sliderSite])];
+      if (!bodyRigid[static_cast<size_t>(crankOwner)] ||
+          !bodyRigid[static_cast<size_t>(sliderOwner)])
+        continue;
+      const auto bodyLocalPoint = [&](int owner, const mjtNum *worldPoint) {
+        const PhVector3f worldAnchor = toPhantom(worldPoint);
+        const PhVector4f localAnchor(
+            bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
+            PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(),
+                       1.0f));
+        return PhVector3f(localAnchor.x(), localAnchor.y(), localAnchor.z());
+      };
+      PhPhysicsSliderCrankDesc transmission;
+      transmission.crankBodyId =
+          bodyRigid[static_cast<size_t>(crankOwner)]->getId();
+      transmission.sliderBodyId =
+          bodyRigid[static_cast<size_t>(sliderOwner)]->getId();
+      transmission.crankLocalAnchor =
+          bodyLocalPoint(crankOwner, data->site_xpos + 3 * crankSite);
+      transmission.sliderLocalAnchor =
+          bodyLocalPoint(sliderOwner, data->site_xpos + 3 * sliderSite);
+      const mjtNum *sliderMatrix = data->site_xmat + 9 * sliderSite;
+      const mjtNum sliderAxis[3]{sliderMatrix[2], sliderMatrix[5],
+                                 sliderMatrix[8]};
+      const PhVector3f worldAxis = toPhantom(sliderAxis);
+      transmission.sliderLocalAxis =
+          toPhantomRotation(data->xquat + 4 * sliderOwner).inverse() *
+          worldAxis;
+      transmission.sliderLocalAxis.normalize();
+      transmission.crankLength =
+          static_cast<float>(model->actuator_cranklength[a]);
+      auto actuator = std::make_shared<PhActuatorComponent3d>();
+      actuator->setId("mjact_" + std::to_string(a));
+      applyActuatorSettings(*actuator, model, data, a);
+      actuator->setSliderCrank(std::move(transmission));
+      root->addComponent(std::move(actuator));
+      continue;
+    }
     if (model->actuator_trntype[a] == mjTRN_TENDON) {
       const int tendonId = model->actuator_trnid[2 * a];
       if (tendonId < 0 ||
