@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -73,6 +74,7 @@ float toRelativeLightIntensity(float candela) {
 std::mutex mujocoXmlLoadMutex;
 std::atomic<mjfLogHandler> previousMujocoLogHandler = nullptr;
 std::unordered_set<std::string> loadedMujocoPluginDirectories;
+std::unordered_set<std::string> loadedMujocoPluginLibraries;
 
 std::filesystem::path mujocoModuleDirectory() {
 #if defined(_WIN32)
@@ -109,7 +111,42 @@ void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
   const std::string key = (error ? directory : canonical).string();
   if (!loadedMujocoPluginDirectories.insert(key).second)
     return;
-  mj_loadAllPluginLibraries(key.c_str(), nullptr);
+
+  std::vector<std::filesystem::path> libraries;
+  for (std::filesystem::directory_iterator it(directory, error), end;
+       !error && it != end; it.increment(error)) {
+    if (!it->is_regular_file(error) || error)
+      continue;
+    std::string filename = it->path().filename().string();
+    std::string lowercase = filename;
+    std::ranges::transform(lowercase, lowercase.begin(), [](unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+#if defined(_WIN32)
+    const bool dynamicLibrary = lowercase.ends_with(".dll");
+#elif defined(__APPLE__)
+    const bool dynamicLibrary =
+        lowercase.ends_with(".dylib") || lowercase.ends_with(".so");
+#else
+    const bool dynamicLibrary = lowercase.ends_with(".so");
+#endif
+    if (dynamicLibrary)
+      libraries.push_back(it->path());
+  }
+  std::ranges::sort(libraries);
+  for (const auto &library : libraries) {
+    // Official MuJoCo trees and Phantom's packaged runtime both contain the
+    // same standard plugin libraries. Loading both copies registers the same
+    // plugin names from different modules and MuJoCo aborts. A later directory
+    // may still contribute custom libraries with distinct filenames.
+    std::string filename = library.filename().string();
+    std::ranges::transform(filename, filename.begin(), [](unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+    if (!loadedMujocoPluginLibraries.insert(filename).second)
+      continue;
+    mj_loadPluginLibrary(library.string().c_str());
+  }
 }
 
 void loadMujocoPluginsFor(const std::string &modelPath) {

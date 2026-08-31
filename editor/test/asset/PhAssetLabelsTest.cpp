@@ -2,12 +2,16 @@
 #include "PhAssetTreeModel.hpp"
 #include "PhEditorSessionBackend.hpp"
 
+#include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhEngine.hpp>
+#include <PhResourceServer.hpp>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -74,6 +78,39 @@ TEST_F(PhAssetLabelsTest, AssetTreeExpansionSurvivesSessionRoundTrip) {
   ASSERT_TRUE(PhEditorSessionBackend::load(loaded, path));
   EXPECT_TRUE(loaded.assets.treeStateSaved);
   EXPECT_EQ(loaded.assets.expanded, saved.assets.expanded);
+}
+
+TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const std::filesystem::path root = dir.path().toStdString();
+  const auto xml = root / "mug.xml";
+  const auto png = root / "mug.png";
+  std::ofstream(xml) << "<mujoco/>";
+  std::ofstream(png) << "png";
+
+  PhAsset wrong;
+  wrong.id = PhAsset::generateId();
+  wrong.typeName = "ImageTextureResource";
+  wrong.mode = PhAssetMode::Reference;
+  wrong.source = png.string();
+  wrong.originalName = "mug";
+  const auto assetPath = root / "mug.asset";
+  ASSERT_TRUE(wrong.save(assetPath.string()));
+
+  auto &engine = PhEngine::getInstance();
+  auto *assets = engine.getSubsystem<PhAssetServer>();
+  auto *resources = engine.getSubsystem<PhResourceServer>();
+  ASSERT_NE(assets, nullptr);
+  ASSERT_NE(resources, nullptr);
+  ASSERT_TRUE(assets->loadAsset(assetPath.string()));
+
+  model.setAssetServer(assets);
+  model.setResourceServer(resources);
+  model.setRootPath(dir.path());
+  EXPECT_TRUE(model.hasPath(QString::fromStdString(xml.string())));
+
+  assets->unloadAsset(assetPath.string());
 }
 
 // The rule the scene labels broke, over every type the menu offers: a label

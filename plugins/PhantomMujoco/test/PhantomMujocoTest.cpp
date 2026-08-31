@@ -15,6 +15,7 @@
 #include <PhDeformableComponent3d.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
@@ -240,6 +241,17 @@ std::string officialMujocoModelPath(const std::filesystem::path &relative) {
       return candidate.string();
   }
   return (roots.front() / relative).string();
+}
+
+std::string officialMugModelPath() {
+  std::vector<std::filesystem::path> paths;
+  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
+    paths.emplace_back(std::filesystem::path(configured) / "mug" / "mug.xml");
+  paths.emplace_back("/home/buresu/Desktop/mujoco-3.12.0/model/mug/mug.xml");
+  paths.emplace_back("/home/buresu/Documents/mujoco/model/mug/mug.xml");
+  const auto available = std::ranges::find_if(
+      paths, [](const auto &path) { return std::filesystem::exists(path); });
+  return (available != paths.end() ? *available : paths.front()).string();
 }
 
 std::atomic<int> attachConflictWarningCount = 0;
@@ -7942,6 +7954,203 @@ TEST(PhantomMujocoImportTest, SliderCrankPositionServosDriveEveryBackend) {
       if (i != 1)
         EXPECT_LT(std::abs(negative[i] + 0.08f), 0.045f);
     }
+  };
+
+  PhMujocoProvider mujoco;
+  verify(mujoco);
+#if defined(PH_TEST_JOLT)
+  PhJoltProvider jolt;
+  verify(jolt);
+#endif
+#if defined(PH_TEST_BULLET)
+  PhBulletProvider bullet;
+  verify(bullet);
+#endif
+}
+
+TEST(PhantomMujocoImportTest, ImportsTexturedMugAsOneCompoundRigidBody) {
+  const std::string path = officialMugModelPath();
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "MuJoCo mug sample is not available";
+
+  PhScene3d scene;
+  auto *importedRoot = importMujocoScene(path);
+  ASSERT_NE(importedRoot, nullptr);
+  scene.getRootNode()->addChild(importedRoot);
+
+  size_t colliderCount = 0;
+  size_t meshCount = 0;
+  size_t lightCount = 0;
+  bool texturedMesh = false;
+  std::function<void(PhNode3d *)> inspect = [&](PhNode3d *node) {
+    colliderCount += node->getComponents<PhColliderComponent3d>().size();
+    meshCount += node->getComponents<PhMeshComponent3d>().size();
+    lightCount += node->getComponents<PhLightComponent3d>().size();
+    for (auto *renderer : node->getComponents<PhMeshRendererComponent3d>()) {
+      for (const auto &base : renderer->getMaterials()) {
+        auto *material = dynamic_cast<PhPbrMaterial3dResource *>(base.get());
+        texturedMesh =
+            texturedMesh || (material && material->getBaseColorMap().isValid());
+      }
+    }
+    for (auto *child : node->getChildren())
+      inspect(child);
+  };
+  inspect(importedRoot);
+  EXPECT_EQ(colliderCount, 35u);
+  EXPECT_EQ(meshCount, 2u);
+  EXPECT_EQ(lightCount, 2u);
+  EXPECT_TRUE(texturedMesh);
+
+  auto *worldNode = findDescendant(importedRoot, "world");
+  ASSERT_NE(worldNode, nullptr);
+  auto *mugNode = findDescendant(worldNode, "mug");
+  auto *handleNode = findDescendant(worldNode, "handle");
+  ASSERT_NE(mugNode, nullptr);
+  ASSERT_NE(handleNode, nullptr);
+  EXPECT_NE(mugNode->getComponent<PhRigidBodyComponent3d>(), nullptr);
+  EXPECT_EQ(handleNode->getComponent<PhRigidBodyComponent3d>(), nullptr)
+      << "the welded handle must belong to the mug's compound body";
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.bodies.size(), 2u);
+  ASSERT_EQ(snapshot.colliders.size(), 35u);
+  const auto mug = std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+    return body.motion == PhPhysicsBodyMotion::Dynamic;
+  });
+  ASSERT_NE(mug, snapshot.bodies.end());
+  EXPECT_NEAR(mug->mass, 0.7635208f, 1e-5f);
+  EXPECT_TRUE(std::isfinite(mug->centerOfMass.x()));
+  EXPECT_TRUE(std::isfinite(mug->centerOfMass.y()));
+  EXPECT_TRUE(std::isfinite(mug->centerOfMass.z()));
+
+  char error[512] = {};
+  mjModel *source = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(source, nullptr) << error;
+  EXPECT_EQ(source->nbody, 3);
+  EXPECT_EQ(source->ngeom, 36);
+  EXPECT_EQ(source->nmesh, 1);
+  EXPECT_EQ(source->ntex, 1);
+  mj_deleteModel(source);
+}
+
+TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
+  const std::filesystem::path source = officialMugModelPath();
+  if (!std::filesystem::exists(source))
+    GTEST_SKIP() << "MuJoCo mug sample is not available";
+
+  const auto previousProjectRoot = PhFilePath::projectRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() /
+      ("phantom_mug_asset_" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  struct Cleanup {
+    std::filesystem::path root;
+    std::filesystem::path previousProjectRoot;
+    ~Cleanup() {
+      PhFilePath::setProjectRoot(previousProjectRoot);
+      std::error_code error;
+      std::filesystem::remove_all(root, error);
+    }
+  } cleanup{root, previousProjectRoot};
+
+  const auto assets = root / "assets";
+  std::filesystem::create_directories(assets);
+  PhFilePath::setProjectRoot(root);
+
+  PhAssetServer assetServer;
+  ASSERT_TRUE(assetServer.initialize());
+
+  // Legacy folder imports let the PNG win the same-stem race for mug.asset.
+  // Seed that state so this test also proves the repair moves its stable id to
+  // mug.png.asset while giving the scene the canonical name.
+  const auto importedDir = assets / "mug";
+  std::filesystem::create_directories(importedDir);
+  std::filesystem::copy_file(source.parent_path() / "mug.png",
+                             importedDir / "mug.png");
+  PhAsset legacyTexture;
+  legacyTexture.id = "legacy-mug-texture";
+  legacyTexture.typeName = "ImageTextureResource";
+  legacyTexture.mode = PhAssetMode::Copy;
+  legacyTexture.source =
+      PhAssetServer::makeAssetSourcePath((importedDir / "mug.png").string());
+  legacyTexture.originalName = "mug";
+  legacyTexture.importer = "folder";
+  ASSERT_TRUE(legacyTexture.save((importedDir / "mug.asset").string()));
+  ASSERT_TRUE(assetServer.loadAsset((importedDir / "mug.asset").string()));
+
+  ASSERT_TRUE(
+      assetServer.importAsset(source.parent_path().string(), assets.string())
+          .succeeded);
+
+  const PhAsset *scene =
+      assetServer.getByPath((importedDir / "mug.asset").string());
+  ASSERT_NE(scene, nullptr);
+  EXPECT_EQ(scene->typeName, "MujocoContainer3dResource");
+  EXPECT_NE(scene->id, legacyTexture.id);
+  EXPECT_EQ(std::filesystem::path(PhAssetServer::resolveSource(*scene)),
+            importedDir / "mug.xml");
+
+  const PhAsset *mesh =
+      assetServer.getByPath((importedDir / "mug.obj.asset").string());
+  const PhAsset *texture =
+      assetServer.getByPath((importedDir / "mug.png.asset").string());
+  ASSERT_NE(mesh, nullptr);
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(mesh->typeName, "SceneContainer3dResource");
+  EXPECT_EQ(texture->typeName, "ImageTextureResource");
+  EXPECT_EQ(texture->id, legacyTexture.id);
+
+  const std::string sceneId = scene->id;
+  const std::string meshId = mesh->id;
+  const std::string textureId = texture->id;
+  ASSERT_TRUE(
+      assetServer.importAsset(source.parent_path().string(), assets.string())
+          .succeeded);
+  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.asset").string())->id,
+            sceneId);
+  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.obj.asset").string())->id,
+            meshId);
+  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.png.asset").string())->id,
+            textureId);
+}
+
+TEST(PhantomMujocoImportTest, MugCompoundColliderSettlesOnEveryBackend) {
+  const std::string path = officialMugModelPath();
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "MuJoCo mug sample is not available";
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  auto snapshot = scene.buildPhysicsSnapshot();
+  const auto mug = std::ranges::find_if(snapshot.bodies, [](const auto &body) {
+    return body.motion == PhPhysicsBodyMotion::Dynamic;
+  });
+  ASSERT_NE(mug, snapshot.bodies.end());
+  const std::string mugBodyId = mug->bodyId;
+  mug->worldTransform.translate({0.0f, 0.2f, 0.0f});
+  mug->sleepEnabled = false;
+
+  const auto verify = [&](PhPhysicsProvider &provider) {
+    SCOPED_TRACE(provider.name());
+    auto world = provider.createWorld(snapshot.world);
+    ASSERT_NE(world, nullptr);
+    world->rebuild(snapshot);
+    for (int step = 0; step < 360; ++step)
+      world->step(1.0 / 120.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *result = findBody(writeBack, mugBodyId);
+    ASSERT_NE(result, nullptr);
+    const PhVector3f position = result->worldTransform.position();
+    EXPECT_TRUE(std::isfinite(position.x()));
+    EXPECT_TRUE(std::isfinite(position.y()));
+    EXPECT_TRUE(std::isfinite(position.z()));
+    EXPECT_GT(position.y(), -0.03f);
+    EXPECT_LT(position.y(), 0.08f);
+    EXPECT_LT(std::hypot(position.x(), position.z()), 0.15f);
+    EXPECT_NEAR(result->worldTransform.rotation().norm(), 1.0f, 1e-3f);
   };
 
   PhMujocoProvider mujoco;

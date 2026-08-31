@@ -119,6 +119,34 @@ TEST(PhAssetServerTest, ImportFolderCopiesTreeAndRegistersNestedResources) {
   EXPECT_NE(as.getByPath((dest / "data" / "nested.asset").string()), nullptr);
 }
 
+// Different importable files can share a stem. Give each a descriptor instead
+// of letting recursive-directory order decide which one owns model.asset.
+TEST(PhAssetServerTest, ImportFolderDisambiguatesSameStemResources) {
+  TempProject p;
+  const fs::path modelDir = p.root / "external" / "same-stem";
+  fs::create_directories(modelDir);
+  const auto write = [](const fs::path &path, const char *contents) {
+    std::FILE *file = std::fopen(path.string().c_str(), "w");
+    std::fputs(contents, file);
+    std::fclose(file);
+  };
+  write(modelDir / "model.gltf", "{}");
+  write(modelDir / "model.obj", "o model");
+  write(modelDir / "model.png", "png");
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
+
+  const fs::path dest = p.assets / "same-stem";
+  EXPECT_FALSE(fs::exists(dest / "model.asset"));
+  for (const char *name :
+       {"model.gltf.asset", "model.obj.asset", "model.png.asset"}) {
+    EXPECT_TRUE(fs::exists(dest / name)) << name;
+    EXPECT_NE(as.getByPath((dest / name).string()), nullptr) << name;
+  }
+}
+
 // A reference asset names the external file directly (no .ref indirection), so
 // deleting it must remove only the .asset; the external file belongs to the
 // user and must survive.

@@ -617,9 +617,17 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         instancer && instancer->hasFileImporter3d(suffix.toStdString());
     // importAsCopy copies the source next to a <name>.asset; hide the raw copy
     // so the .asset entry (which routes to the same importer) is the only one.
-    const bool backedByAsset =
-        importable && QFileInfo::exists(fi.absolutePath() + "/" +
-                                        fi.completeBaseName() + ".asset");
+    bool backedByAsset = false;
+    if (importable && _as) {
+      const QString assetPath =
+          QDir(fi.absolutePath()).filePath(fi.completeBaseName() + ".asset");
+      if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
+        const QString source =
+            QString::fromStdString(PhAssetServer::resolveSource(*asset));
+        backedByAsset =
+            QFileInfo(source).canonicalFilePath() == fi.canonicalFilePath();
+      }
+    }
     if (!fi.isDir() && suffix != "asset" && suffix != "prefab" &&
         (!importable || backedByAsset))
       continue;

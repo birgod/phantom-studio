@@ -1,11 +1,14 @@
 #include "PhFileAssetImporter.hpp"
 
 #include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <algorithm>
 #include <filesystem>
+#include <map>
 
 namespace fs = std::filesystem;
 
@@ -17,7 +20,8 @@ std::string pathString(const fs::path &path) {
 
 // Build the .asset record for one data file already sitting at `dataPath`.
 PhImportedAsset makeAssetFor(const fs::path &dataPath,
-                             const fs::path &assetPath, PhAssetMode mode) {
+                             const fs::path &assetPath, PhAssetMode mode,
+                             std::string originalName = {}) {
   PhImportedAsset imported;
   imported.assetPath = pathString(assetPath);
   imported.asset.id = PhAsset::generateId();
@@ -30,16 +34,59 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
       mode == PhAssetMode::Reference
           ? pathString(fs::absolute(dataPath))
           : PhAssetServer::makeAssetSourcePath(pathString(dataPath));
-  imported.asset.originalName = pathString(dataPath.stem());
+  imported.asset.originalName = originalName.empty()
+                                    ? pathString(dataPath.stem())
+                                    : std::move(originalName);
   return imported;
 }
 
-bool hasResourceType(const fs::path &path) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(
-      PhAssetServer::typeForExtension(pathString(path.extension())));
+std::string resourceType(const fs::path &path) {
+  const std::string typeName =
+      PhAssetServer::typeForExtension(pathString(path.extension()));
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&
-         !type->isAbstract() && type->getConstructorCount() > 0;
+                 !type->isAbstract() && type->getConstructorCount() > 0
+             ? typeName
+             : std::string{};
+}
+
+struct FolderCandidate {
+  fs::path dataPath;
+  std::string typeName;
+};
+
+// A folder can legitimately contain mug.xml, mug.obj and mug.png. They cannot
+// all own mug.asset. Prefer the uniquely most-specific container type for the
+// clean name (the MuJoCo container derives from the generic OBJ container),
+// and extension-qualify every other descriptor.
+const FolderCandidate *
+canonicalCandidate(const std::vector<FolderCandidate> &candidates) {
+  if (candidates.size() == 1)
+    return &candidates.front();
+
+  const FolderCandidate *best = nullptr;
+  for (const auto &candidate : candidates) {
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(candidate.typeName);
+    if (!type || !PhAssetTypes::describe(candidate.typeName).isContainer)
+      continue;
+    const bool moreSpecificThanAll =
+        std::ranges::all_of(candidates, [&](const auto &other) {
+          if (&candidate == &other)
+            return true;
+          if (!PhAssetTypes::describe(other.typeName).isContainer)
+            return true;
+          PhTypeInfo *otherType = PhTypeRegistry::getTypeByName(other.typeName);
+          return otherType && type != otherType &&
+                 PhTypeRegistry::isDerivedFrom(type, otherType);
+        });
+    if (!moreSpecificThanAll)
+      continue;
+    if (best)
+      return nullptr;
+    best = &candidate;
+  }
+  return best;
 }
 
 } // namespace
@@ -92,21 +139,37 @@ PhImportResult PhFolderAssetImporter::import(const PhImportContext &context) {
   if (ec)
     return result;
 
-  // Every importable file in the tree becomes its own ordinary asset, so the
-  // folder browses as folders of resources rather than one opaque bundle.
-  // Non-resource files stay as plain data.
+  // Every importable file in the tree becomes its own ordinary asset. Plan all
+  // names first because different extensions can share a stem.
+  std::map<fs::path, std::vector<FolderCandidate>> groups;
   for (const auto &entry : fs::recursive_directory_iterator(destRoot, ec)) {
-    if (!entry.is_regular_file() || !hasResourceType(entry.path()))
+    if (!entry.is_regular_file())
       continue;
-
-    const fs::path assetPath =
-        entry.path().parent_path() /
-        PhFilePath::fromUtf8(pathString(entry.path().stem()) + ".asset");
-    if (fs::exists(assetPath))
+    const std::string typeName = resourceType(entry.path());
+    if (typeName.empty())
       continue;
+    groups[entry.path().parent_path() / entry.path().stem()].push_back(
+        {entry.path(), typeName});
+  }
 
-    result.assets.push_back(
-        makeAssetFor(entry.path(), assetPath, PhAssetMode::Copy));
+  for (auto &[basePath, candidates] : groups) {
+    std::ranges::sort(candidates, {}, [](const auto &candidate) {
+      return pathString(candidate.dataPath.filename());
+    });
+    const FolderCandidate *canonical = canonicalCandidate(candidates);
+    for (const auto &candidate : candidates) {
+      const bool cleanName = &candidate == canonical;
+      const fs::path assetPath =
+          cleanName
+              ? fs::path(pathString(basePath) + ".asset")
+              : candidate.dataPath.parent_path() /
+                    PhFilePath::fromUtf8(
+                        pathString(candidate.dataPath.filename()) + ".asset");
+      result.assets.push_back(
+          makeAssetFor(candidate.dataPath, assetPath, PhAssetMode::Copy,
+                       cleanName ? pathString(candidate.dataPath.stem())
+                                 : pathString(candidate.dataPath.filename())));
+    }
   }
 
   // A folder has no single main asset; the caller reveals the folder itself. A

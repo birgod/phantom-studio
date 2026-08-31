@@ -106,3 +106,18 @@ TEST_F(PhantomMujocoRenderTest, SliderCrankSitesAreVisible) {
                                      {0.0f, 0.0f, 0.0f},
                                      "PHANTOM_TEST_SLIDER_CRANK_RENDER_OUTPUT");
 }
+
+TEST_F(PhantomMujocoRenderTest, MugTextureAndLightingAreVisible) {
+  std::filesystem::path path;
+  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
+    path = std::filesystem::path(configured) / "mug" / "mug.xml";
+  if (path.empty() || !std::filesystem::exists(path))
+    path = "/home/buresu/Desktop/mujoco-3.12.0/model/mug/mug.xml";
+  if (!std::filesystem::exists(path))
+    path = "/home/buresu/Documents/mujoco/model/mug/mug.xml";
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "MuJoCo mug sample is not available";
+  expectSceneIsVisibleWithoutWashout(path, {0.25f, 0.18f, 0.25f},
+                                     {0.0f, 0.04f, 0.0f},
+                                     "PHANTOM_TEST_MUG_RENDER_OUTPUT");
+}

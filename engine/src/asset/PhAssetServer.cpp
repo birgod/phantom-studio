@@ -431,6 +431,27 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
   if (!result.succeeded)
     return PhImportResult::failure();
 
+  // Identity belongs to the imported source, not to the descriptor filename.
+  // A folder importer may move mug.png from mug.asset to mug.png.asset when it
+  // discovers a same-stem scene. Preserve ids within the destination folder so
+  // that repair does not break existing references.
+  std::unordered_map<std::string, std::string> idsBySource;
+  for (const auto &[path, asset] : _byPath) {
+    const fs::path parent = pathFromString(path).parent_path();
+    const std::string key =
+        pathString(parent) + '\n' + canonicalPath(resolveSource(asset));
+    idsBySource.emplace(key, asset.id);
+  }
+  for (auto &imported : result.assets) {
+    const fs::path parent =
+        pathFromString(canonicalPath(imported.assetPath)).parent_path();
+    const std::string key = pathString(parent) + '\n' +
+                            canonicalPath(resolveSource(imported.asset));
+    if (const auto existing = idsBySource.find(key);
+        existing != idsBySource.end())
+      imported.asset.id = existing->second;
+  }
+
   // Record what produced each asset so reimport can find the importer again,
   // then write and register them.
   for (auto &imported : result.assets) {
