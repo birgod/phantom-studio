@@ -5,255 +5,164 @@ import "../common/controls"
 
 Rectangle {
     id: root
+    color: theme.color.surface
 
-    color: theme.color.background
+    Component.onCompleted: if (agentModel.backendNeedsAuthUi) agentModel.checkAuth()
 
-    property bool backendIsCli: agentModel.backendIsCli
-    property bool backendNeedsAuthUi: agentModel.backendNeedsAuthUi
+    readonly property bool signedOut: agentModel.backendNeedsAuthUi && !agentModel.authenticated
 
-    Component.onCompleted: {
-        if (backendNeedsAuthUi)
-            agentModel.checkAuth()
-    }
-    onBackendNeedsAuthUiChanged: if (backendNeedsAuthUi) agentModel.checkAuth()
-
-    function backendIndex(name) {
-        const names = agentModel.backendNames
-        const index = names.indexOf(name)
-        return index >= 0 ? index : 0
-    }
-
-    function modelIndex(name) {
-        const names = agentModel.modelNames
-        const index = names.indexOf(name)
-        return index >= 0 ? index : -1
+    function relativeTime(ms) {
+        const minutes = Math.floor((Date.now() - ms) / 60000)
+        if (minutes < 1) return "now"
+        if (minutes < 60) return minutes + "m"
+        const hours = Math.floor(minutes / 60)
+        if (hours < 24) return hours + "h"
+        const days = Math.floor(hours / 24)
+        if (days < 30) return days + "d"
+        return new Date(ms).toLocaleDateString()
     }
 
-    function submitPrompt() {
-        const prompt = input.text.trim()
-        if (prompt.length === 0 || agentModel.busy)
-            return
-        agentModel.send(prompt)
-        input.text = ""
-    }
-
-    // Row index of the assistant bubble currently being streamed (-1 = none).
-    property int streamingRow: -1
-
-    function appendMessage(kind, body) {
-        root.streamingRow = -1
-        convo.append({ "kind": kind, "body": body })
-        Qt.callLater(function() { listView.positionViewAtEnd() })
-    }
-
-    // Append a streamed delta into the current assistant bubble, creating it on
-    // the first delta of a turn.
-    function appendDelta(delta) {
-        if (root.streamingRow < 0) {
-            convo.append({ "kind": "assistant", "body": delta })
-            root.streamingRow = convo.count - 1
-        } else {
-            convo.setProperty(root.streamingRow, "body",
-                              convo.get(root.streamingRow).body + delta)
+    function showHistory(anchor) {
+        const sessions = agentModel.sessions
+        const labels = []
+        let current = -1
+        for (let i = 0; i < sessions.length; ++i) {
+            labels.push((sessions[i].title || "Untitled") + "   ·   " + relativeTime(sessions[i].updated))
+            if (sessions[i].id === agentModel.sessionId)
+                current = i
         }
-        Qt.callLater(function() { listView.positionViewAtEnd() })
+        editor.showChoiceMenu(labels, current, function(index) {
+            if (index >= 0)
+                agentModel.openSession(sessions[index].id)
+        }, anchor)
     }
 
-    component CopyableText: TextEdit {
-        readOnly: true
-        selectByMouse: true
-        selectByKeyboard: true
-        persistentSelection: true
-        textFormat: TextEdit.PlainText
-        wrapMode: TextEdit.Wrap
-        activeFocusOnPress: true
-        cursorVisible: activeFocus
-        font.pixelSize: theme.font.size.medium
-        color: theme.color.textStrong
-        height: contentHeight
+    function showSessionMenu() {
+        editor.showChoiceMenu(["Rename", "Delete Session"], -1, function(index) {
+            if (index === 0)
+                titleEditor.begin()
+            else if (index === 1)
+                agentModel.deleteSession(agentModel.sessionId)
+        })
     }
 
-    component CopyButton: PhToolButton {
-        id: copyButton
-        Layout.preferredWidth: 24
-        Layout.preferredHeight: 24
-        text: "Copy"
-        font.pixelSize: theme.font.size.small
-        ToolTip.visible: hovered
-        ToolTip.text: "Copy"
-        contentItem: Text {
-            text: copyButton.text
-            color: theme.color.textMuted
-            font.pixelSize: copyButton.font.pixelSize
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+    component IconButton: PhToolButton {
+        id: iconButton
+        property string iconName
+        implicitWidth: 26
+        implicitHeight: 26
+        ToolTip.visible: hovered && ToolTip.text.length > 0
+        ToolTip.delay: 500
+        contentItem: Image {
+            width: 16; height: 16
+            sourceSize.width: 16; sourceSize.height: 16
+            fillMode: Image.Pad
+            source: "image://phicon/" + iconButton.iconName + "?color="
+                    + encodeURIComponent(iconButton.enabled ? theme.color.icon : theme.color.textDisabled)
         }
-        background: Rectangle {
-            color: copyButton.hovered ? theme.color.control.flatPressed : "transparent"
-            radius: 4
-        }
-    }
-
-    Connections {
-        target: agentModel
-        function onUserMessage(t) { root.appendMessage("user", t) }
-        function onAssistantText(t) { root.appendMessage("assistant", t) }
-        function onAssistantDelta(t) { root.appendDelta(t) }
-        function onRetrieval(hitsJson) {
-            root.streamingRow = -1
-            var lines = []
-            try {
-                var hits = JSON.parse(hitsJson)
-                for (var i = 0; i < hits.length; ++i)
-                    lines.push("• " + hits[i].text)
-            } catch (e) {}
-            convo.append({ "kind": "retrieval", "body": lines.join("\n"), "count": lines.length })
-            Qt.callLater(function() { listView.positionViewAtEnd() })
-        }
-        function onToolCall(name, args) {
-            root.streamingRow = -1
-            convo.append({ "kind": "tool", "body": name, "ok": true, "pending": true })
-            Qt.callLater(function() { listView.positionViewAtEnd() })
-        }
-        function onApprovalRequested(name, args) {
-            convo.append({
-                "kind": "approval",
-                "body": name,
-                "args": args,
-                "resolved": false,
-                "accepted": false
-            })
-            Qt.callLater(function() { listView.positionViewAtEnd() })
-        }
-        function onToolResult(name, result, isError) {
-            convo.append({ "kind": "toolresult", "body": name, "ok": !isError, "pending": false })
-            Qt.callLater(function() { listView.positionViewAtEnd() })
-        }
-        function onTurnError(m) { root.appendMessage("error", m) }
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
+        // Session bar
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
             color: theme.color.surface
-            border.color: theme.color.borderSubtle
+
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width; height: 1
+                color: theme.color.separator
+            }
 
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 8
+                anchors.rightMargin: 4
+                spacing: 2
 
-                PhComboBox {
-                    id: backendBox
-                    Layout.preferredWidth: 132
-                    Layout.preferredHeight: 24
-                    font.pixelSize: theme.font.size.normal
-                    model: agentModel.backendNames
-                    currentIndex: root.backendIndex(agentModel.backend)
-                    onActivated: agentModel.backend = currentText
-                }
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
 
-                PhComboBox {
-                    id: modelBox
-                    Layout.preferredWidth: 180
-                    Layout.preferredHeight: 24
-                    enabled: !agentModel.modelLoading && count > 0
-                    font.pixelSize: theme.font.size.normal
-                    model: agentModel.modelNames
-                    currentIndex: root.modelIndex(agentModel.model)
-                    displayText: agentModel.model.length > 0 ? agentModel.model : "Default"
-                    onActivated: agentModel.model = currentText
-                    ToolTip.visible: hovered
-                    ToolTip.text: agentModel.model.length > 0 ? agentModel.model : "CLI default"
-                }
-
-                PhToolButton {
-                    id: refreshModelsButton
-                    Layout.preferredWidth: 52
-                    Layout.preferredHeight: 24
-                    enabled: !agentModel.modelLoading
-                    text: "Reload"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "Refresh models"
-                    onClicked: agentModel.refreshModels()
-                    contentItem: Text {
-                        text: refreshModelsButton.text
-                        color: refreshModelsButton.enabled ? theme.color.icon
-                                                           : theme.color.textDisabled
-                        font.pixelSize: theme.font.size.normal
-                        horizontalAlignment: Text.AlignHCenter
+                    PhLabel {
+                        id: titleLabel
+                        visible: !titleEditor.visible
+                        anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: agentModel.sessionTitle.length > 0 ? agentModel.sessionTitle : "New session"
+                        color: agentModel.sessionTitle.length > 0 ? theme.color.textStrong : theme.color.textSubtle
+                        font.pixelSize: theme.font.size.medium
+                        font.bold: agentModel.sessionTitle.length > 0
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onDoubleClicked: titleEditor.begin()
+                            onClicked: mouse => { if (mouse.button === Qt.RightButton) root.showSessionMenu() }
+                        }
                     }
-                    background: Rectangle {
-                        color: refreshModelsButton.hovered ? theme.color.control.flatPressed
-                                                           : "transparent"
-                        border.color: theme.color.borderSubtle
-                        radius: 4
+
+                    PhTextField {
+                        id: titleEditor
+                        visible: false
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        font.pixelSize: theme.font.size.medium
+
+                        function begin() {
+                            text = agentModel.sessionTitle
+                            visible = true
+                            forceActiveFocus()
+                            selectAll()
+                        }
+                        function finish(commit) {
+                            if (!visible) return
+                            visible = false
+                            if (commit) agentModel.sessionTitle = text
+                        }
+                        onAccepted: finish(true)
+                        onActiveFocusChanged: if (!activeFocus) finish(true)
+                        Keys.onEscapePressed: finish(false)
                     }
                 }
-
-                PhCheckBox {
-                    id: autoApproveBox
-                    visible: !root.backendIsCli
-                    checked: agentModel.autoApprove
-                    onToggled: agentModel.autoApprove = checked
-                    contentItem: Text {
-                        text: "auto-approve"
-                        color: theme.color.textMuted
-                        font.pixelSize: theme.font.size.normal
-                        leftPadding: autoApproveBox.indicator.width + 6
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
 
                 PhBusyIndicator {
-                    running: agentModel.busy || agentModel.modelLoading
+                    running: agentModel.busy
                     visible: running
-                    implicitWidth: 22
-                    implicitHeight: 22
+                    implicitWidth: 18
+                    implicitHeight: 18
                 }
 
-                PhToolButton {
-                    id: resetButton
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 24
+                IconButton {
+                    id: historyButton
+                    iconName: "history"
+                    enabled: !agentModel.busy && agentModel.sessions.length > 0
+                    ToolTip.text: "Session history"
+                    onClicked: root.showHistory(historyButton)
+                }
+
+                IconButton {
+                    iconName: "plus"
                     enabled: !agentModel.busy
-                    text: "Reset"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "Reset conversation"
+                    ToolTip.text: "New session"
                     onClicked: {
-                        agentModel.reset()
-                        convo.clear()
-                    }
-                    contentItem: Text {
-                        text: resetButton.text
-                        color: resetButton.enabled ? theme.color.icon
-                                                   : theme.color.textDisabled
-                        font.pixelSize: theme.font.size.normal
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        color: resetButton.hovered ? theme.color.control.flatPressed
-                                                   : "transparent"
-                        border.color: theme.color.borderSubtle
-                        radius: 4
+                        agentModel.newSession()
+                        composer.focusInput()
                     }
                 }
             }
         }
 
+        // Claude Code sign-in
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: authContent.implicitHeight + 16
-            visible: root.backendNeedsAuthUi && (!agentModel.authenticated || agentModel.awaitingLoginCode)
+            visible: root.signedOut || agentModel.awaitingLoginCode
             color: theme.color.banner.warningBackground
             border.color: theme.color.banner.warningBorder
 
@@ -268,28 +177,24 @@ Rectangle {
                 RowLayout {
                     visible: !agentModel.awaitingLoginCode
                     Layout.fillWidth: true
-                    Text {
+                    PhLabel {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         text: "Claude Code is not signed in."
                         color: theme.color.banner.warningText
-                        font.pixelSize: theme.font.size.medium
                     }
                     PhButton {
                         text: "Sign in"
-                        font.pixelSize: theme.font.size.normal
-                        padding: 5
                         onClicked: agentModel.signIn()
                     }
                 }
 
-                Text {
+                PhLabel {
                     visible: agentModel.awaitingLoginCode
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: "Authorize in your browser, then paste the code here:"
                     color: theme.color.banner.warningText
-                    font.pixelSize: theme.font.size.medium
                 }
 
                 RowLayout {
@@ -300,25 +205,14 @@ Rectangle {
                     PhTextField {
                         id: codeField
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 24
-                        font.pixelSize: theme.font.size.normal
-                        color: theme.color.textStrong
                         placeholderText: "Authorization code"
-                        background: Rectangle {
-                            color: theme.color.field.backgroundFlat
-                            border.color: theme.color.border
-                            radius: 4
-                        }
                         onAccepted: {
                             agentModel.submitLoginCode(text)
                             text = ""
                         }
                     }
-
                     PhButton {
                         text: "Submit"
-                        font.pixelSize: theme.font.size.normal
-                        padding: 5
                         onClicked: {
                             agentModel.submitLoginCode(codeField.text)
                             codeField.text = ""
@@ -328,247 +222,93 @@ Rectangle {
             }
         }
 
-        ListView {
-            id: listView
+        // Conversation
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: 10
-            clip: true
-            spacing: 9
-            model: ListModel { id: convo }
 
-            delegate: Column {
-                width: ListView.view.width
-                spacing: 3
+            ListView {
+                id: conversation
+                anchors.fill: parent
+                clip: true
+                spacing: 10
+                topMargin: 12
+                bottomMargin: 12
+                boundsBehavior: Flickable.StopAtBounds
+                model: agentModel.transcript
+                ScrollBar.vertical: PhScrollBar {}
 
-                Rectangle {
-                    visible: model.kind === "user"
-                    anchors.right: parent.right
-                    width: Math.min(parent.width * 0.8, Math.max(120, userText.contentWidth + 20))
-                    height: userText.contentHeight + 12
-                    color: theme.color.control.primary
-                    radius: 7
+                // Follow the conversation while the reader is at its end.
+                property bool following: true
+                onMovementEnded: following = atYEnd
+                onContentHeightChanged: if (following) Qt.callLater(positionViewAtEnd)
+                onCountChanged: if (following) Qt.callLater(positionViewAtEnd)
 
-                    CopyableText {
-                        id: userText
-                        anchors.centerIn: parent
-                        width: parent.width - 20
-                        text: model.body
-                        color: theme.color.control.primaryText
-                    }
-                }
+                header: Item {
+                    width: conversation.width
+                    height: notice.visible ? notice.height + 10 : 0
 
-                RowLayout {
-                    visible: model.kind === "assistant"
-                    width: parent.width
-                    spacing: 6
+                    Rectangle {
+                        id: notice
+                        visible: !agentModel.remembersHistory && conversation.count > 0
+                        x: 12
+                        width: parent.width - 24
+                        height: noticeText.implicitHeight + 12
+                        radius: theme.metric.radiusLarge
+                        color: theme.color.banner.infoBackground
+                        border.color: theme.color.banner.infoBorder
 
-                    CopyableText {
-                        Layout.fillWidth: true
-                        text: model.body
-                    }
-
-                    CopyButton {
-                        onClicked: agentModel.copyText(model.body)
-                    }
-                }
-
-                Rectangle {
-                    visible: model.kind === "tool" || model.kind === "toolresult"
-                    width: toolRow.implicitWidth + 16
-                    height: 24
-                    color: theme.color.surface
-                    border.color: theme.color.border
-                    radius: 5
-
-                    Row {
-                        id: toolRow
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.leftMargin: 8
-                        spacing: 6
-
-                        Text {
-                            text: model.kind === "tool" ? "tool" : (model.ok ? "ok" : "error")
-                            color: model.kind === "toolresult"
-                                ? (model.ok ? theme.color.success : theme.color.errorSoft)
-                                : theme.color.textSubtle
-                            font.pixelSize: theme.font.size.small
-                        }
-
-                        Text {
-                            text: model.body
-                            color: theme.color.syntax.value
-                            font.pixelSize: theme.font.size.normal
-                            font.family: "monospace"
-                        }
-                    }
-                }
-
-                Rectangle {
-                    visible: model.kind === "retrieval"
-                    width: parent.width
-                    height: retrievalCol.implicitHeight + 14
-                    color: theme.color.banner.infoBackground
-                    border.color: theme.color.banner.infoBorder
-                    radius: 5
-
-                    Column {
-                        id: retrievalCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: 8
-                        spacing: 4
-
-                        Text {
-                            text: "context · " + model.count + " retrieved"
-                            color: theme.color.banner.infoTitle
-                            font.pixelSize: theme.font.size.small
-                        }
-
-                        CopyableText {
-                            width: parent.width
-                            text: model.body
+                        PhLabel {
+                            id: noticeText
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            wrapMode: Text.Wrap
                             color: theme.color.banner.infoText
-                            font.pixelSize: theme.font.size.normal
+                            text: "The agent has not seen the messages below. It keeps no history, or you changed provider."
                         }
                     }
                 }
 
-                RowLayout {
-                    visible: model.kind === "error"
-                    width: parent.width
-                    spacing: 6
-
-                    CopyableText {
-                        Layout.fillWidth: true
-                        text: model.body
-                        color: theme.color.errorSoft
-                    }
-
-                    CopyButton {
-                        onClicked: agentModel.copyText(model.body)
-                    }
+                delegate: AgentEntry {
+                    width: conversation.width
                 }
+            }
 
-                Rectangle {
-                    visible: model.kind === "approval"
+            Column {
+                visible: conversation.count === 0
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 40, 320)
+                spacing: 8
+
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    sourceSize.width: 32; sourceSize.height: 32
+                    source: "image://phicon/message?color=" + encodeURIComponent(theme.color.iconMuted)
+                }
+                PhLabel {
                     width: parent.width
-                    height: approvalCol.implicitHeight + 14
-                    color: theme.color.banner.warningBackground
-                    border.color: theme.color.banner.warningBorder
-                    radius: 5
-
-                    Column {
-                        id: approvalCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: 8
-                        spacing: 5
-
-                        Text {
-                            text: "Approve " + model.body + " ?"
-                            color: theme.color.banner.warningText
-                            font.pixelSize: theme.font.size.medium
-                        }
-
-                        CopyableText {
-                            visible: !model.resolved
-                            width: parent.width
-                            text: model.args
-                            color: theme.color.syntax.value
-                            font.pixelSize: theme.font.size.small
-                            font.family: "monospace"
-                        }
-
-                        Row {
-                            visible: !model.resolved
-                            spacing: 6
-
-                            PhButton {
-                                text: "Approve"
-                                font.pixelSize: theme.font.size.normal
-                                padding: 4
-                                onClicked: {
-                                    agentModel.approve()
-                                    convo.setProperty(index, "accepted", true)
-                                    convo.setProperty(index, "resolved", true)
-                                }
-                            }
-
-                            PhButton {
-                                text: "Reject"
-                                font.pixelSize: theme.font.size.normal
-                                padding: 4
-                                onClicked: {
-                                    agentModel.reject()
-                                    convo.setProperty(index, "resolved", true)
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: model.resolved
-                            font.pixelSize: theme.font.size.normal
-                            text: model.accepted ? "approved" : "rejected"
-                            color: model.accepted ? theme.color.success : theme.color.errorSoft
-                        }
-                    }
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: "Ask the agent to inspect or change your scenes."
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.medium
+                }
+                PhLabel {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: "What you select in the editor is attached to your message."
+                    color: theme.color.textFaint
                 }
             }
         }
 
-        Rectangle {
-            id: inputHost
+        AgentComposer {
+            id: composer
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(60, input.implicitHeight + 18)
-            color: theme.color.surface
-            border.color: theme.color.borderSubtle
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 9
-                spacing: 8
-
-                PhTextArea {
-                    id: input
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(96, Math.max(42, contentHeight + 16))
-                    placeholderText: (root.backendNeedsAuthUi && !agentModel.authenticated)
-                        ? "Sign in to start..." : "Ask the agent..."
-                    color: theme.color.textStrong
-                    font.pixelSize: theme.font.size.medium
-                    wrapMode: TextEdit.Wrap
-                    enabled: !agentModel.busy && (!root.backendNeedsAuthUi || agentModel.authenticated)
-                    background: Rectangle {
-                        color: theme.color.field.background
-                        border.color: input.activeFocus ? theme.color.focusRing
-                                                        : theme.color.field.border
-                        radius: 5
-                    }
-                    Keys.onPressed: function(event) {
-                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                                && !(event.modifiers & Qt.ShiftModifier)) {
-                            root.submitPrompt()
-                            event.accepted = true
-                        }
-                    }
-                }
-
-                PhButton {
-                    id: sendButton
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 34
-                    enabled: input.text.trim().length > 0
-                        && !agentModel.busy
-                        && (!root.backendNeedsAuthUi || agentModel.authenticated)
-                    text: "Send"
-                    font.pixelSize: theme.font.size.medium
-                    onClicked: root.submitPrompt()
-                }
-            }
+            Layout.margins: 8
+            Layout.topMargin: 0
+            enabled: !root.signedOut
         }
     }
 }

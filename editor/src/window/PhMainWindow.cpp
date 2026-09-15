@@ -821,7 +821,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::pollScriptReloads);
   scriptReloadTimer->start();
 
-  _agentModel = new PhAgentModel(this);
+  _agentModel = new PhAgentModel(_selection, this);
   auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
                                     {{"agentModel", _agentModel}});
 
@@ -2087,6 +2087,8 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   }
 
   clearAllScenes();
+  if (_agentModel)
+    _agentModel->projectChanged();
 
   _phantomTomlPath = phantomTomlPath;
   saveLastProjectPath(phantomTomlPath);

@@ -1,9 +1,12 @@
 #include "PhCliAgent.hpp"
-#include "PhAgentSession.hpp" // PhAgentEvent
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
+#include <thread>
+#include <vector>
 
 // POSIX-only (PhProcess is a stub on Windows).
 #if !defined(_WIN32)
@@ -74,7 +77,141 @@ std::string writeFakeAntigravity() {
                             fs::perms::others_read);
   return path;
 }
+// Streams its reply as partial messages, uses a tool, and records the command
+// line it was started with (one argument per line) next to itself.
+std::string writeStreamingClaude() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-streaming-claude.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         "printf '%s\\n' \"$@\" > \"$0.args\"\n"
+         "while read x; do\n"
+         "printf '%s\\n' "
+         "'{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-42\"}' "
+         "'{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"}}' "
+         "'{\"type\":\"stream_event\",\"event\":{\"type\":"
+         "\"content_block_delta\",\"delta\":{\"type\":\"text_delta\","
+         "\"text\":\"Hel\"}}}' "
+         "'{\"type\":\"stream_event\",\"event\":{\"type\":"
+         "\"content_block_delta\",\"delta\":{\"type\":\"text_delta\","
+         "\"text\":\"lo\"}}}' "
+         "'{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":"
+         "10,\"cache_read_input_tokens\":90},\"content\":[{\"type\":\"text\","
+         "\"text\":\"Hello\"},{\"type\":\"tool_use\",\"id\":\"tu1\","
+         "\"name\":\"mcp__phantom__scene_list\",\"input\":{}}]}}' "
+         "'{\"type\":\"user\",\"message\":{\"content\":[{\"type\":"
+         "\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"[]\"}]}}' "
+         "'{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+         "\"usage\":{\"output_tokens\":7}}'\n"
+         "done\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
+std::string writeSilentClaude() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-silent-claude.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\nread x\nexec sleep 30\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
+std::vector<std::string> readLines(const std::string &path) {
+  std::ifstream in(path);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(in, line);)
+    lines.push_back(line);
+  return lines;
+}
 } // namespace
+
+TEST(PhCliAgent, StreamsTextOnceAndPairsToolsById) {
+  PhCliAgent agent;
+  agent.setProgram(writeStreamingClaude());
+
+  std::string deltas;
+  int wholeTexts = 0;
+  std::string callId, callName, resultId;
+  int contextTokens = 0, outputTokens = 0;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    switch (e.type) {
+    case PhAgentEvent::Type::AssistantDelta:
+      deltas += e.text;
+      break;
+    case PhAgentEvent::Type::AssistantText:
+      ++wholeTexts;
+      break;
+    case PhAgentEvent::Type::ToolCall:
+      callId = e.toolId;
+      callName = e.toolName;
+      break;
+    case PhAgentEvent::Type::ToolResult:
+      resultId = e.toolId;
+      break;
+    case PhAgentEvent::Type::Usage:
+      contextTokens = e.contextTokens;
+      outputTokens = e.outputTokens;
+      break;
+    default:
+      break;
+    }
+  });
+
+  EXPECT_EQ(deltas, "Hello");
+  EXPECT_EQ(wholeTexts, 0); // the finished message does not repeat it
+  EXPECT_EQ(callName, "scene_list");
+  EXPECT_EQ(callId, "tu1");
+  EXPECT_EQ(resultId, "tu1");
+  EXPECT_EQ(contextTokens, 100);
+  EXPECT_EQ(outputTokens, 7);
+  EXPECT_EQ(agent.saveState().value("sessionId", std::string()), "s-42");
+}
+
+TEST(PhCliAgent, ResumesTheSavedConversation) {
+  const std::string program = writeStreamingClaude();
+  PhCliAgent agent;
+  agent.setProgram(program);
+  agent.restoreState({{"sessionId", "s-7"}});
+  agent.setModel("opus");
+  agent.runTurn("hi", nullptr);
+
+  const auto args = readLines(program + ".args");
+  auto after = [&](const std::string &flag) {
+    auto it = std::find(args.begin(), args.end(), flag);
+    return it != args.end() && it + 1 != args.end() ? *(it + 1) : std::string();
+  };
+  EXPECT_EQ(after("--resume"), "s-7");
+  EXPECT_EQ(after("--model"), "opus");
+  EXPECT_NE(std::find(args.begin(), args.end(), "--include-partial-messages"),
+            args.end());
+}
+
+TEST(PhCliAgent, CancelEndsTheTurnWithoutAnError) {
+  PhCliAgent agent;
+  agent.setProgram(writeSilentClaude());
+
+  bool error = false;
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    agent.cancel();
+  });
+  const auto started = std::chrono::steady_clock::now();
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    error = error || e.type == PhAgentEvent::Type::Error;
+  });
+  canceller.join();
+
+  EXPECT_FALSE(error);
+  EXPECT_LT(std::chrono::steady_clock::now() - started,
+            std::chrono::seconds(5));
+}
 
 TEST(PhCliAgent, ParsesStreamJsonTurn) {
   PhCliAgent agent;

@@ -1,228 +1,335 @@
 #include "PhAgentSession.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
-#include "PhKnowledgeBase.hpp"
-#include "PhToolCatalog.hpp"
-#include <exception>
-#include <utility>
+#include "PhApiAgent.hpp"
+#include "PhCliAgent.hpp"
+#include "PhEngine.hpp"
+#include "PhMcpServer.hpp"
+#include "PhRandom.hpp"
+#include <atomic>
+#include <chrono>
+#include <mutex>
+
+namespace {
+using Json = nlohmann::json;
+
+constexpr size_t kTitleLength = 60;
+
+int64_t nowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+std::string titleFrom(const std::string &text) {
+  std::string line = text.substr(0, text.find('\n'));
+  if (line.size() <= kTitleLength)
+    return line;
+  // Cut before the character that would not fit whole.
+  size_t cut = kTitleLength;
+  while (cut > 0 && (static_cast<unsigned char>(line[cut]) & 0xC0) == 0x80)
+    --cut;
+  return line.substr(0, cut) + "…";
+}
+
+std::string withContext(const std::string &text, const Json &context) {
+  if (!context.is_array() || context.empty())
+    return text;
+  std::string out = text + "\n\n<editor-context>\nSelected in the editor:\n";
+  for (const auto &item : context) {
+    out += "- " + item.value("name", std::string()) + " (" +
+           item.value("type", std::string()) +
+           ") id=" + item.value("id", std::string());
+    const std::string scene = item.value("scene", std::string());
+    if (!scene.empty())
+      out += " scene=" + scene;
+    out += "\n";
+  }
+  return out + "</editor-context>";
+}
+} // namespace
 
 struct PhAgentSession::Impl {
-  PhAiServer &server;
-  PhToolCatalog &catalog;
-  std::string providerName; // empty = default
+  mutable std::mutex mutex; // everything below except the backend's own work
+  std::string id;
+  std::string title;
+  std::string provider;
   std::string model;
-  std::string systemPrompt;
+  int64_t createdAt = 0;
+  int64_t updatedAt = 0;
+  PhAgentTranscript transcript;
+
+  std::string systemPrompt = defaultSystemPrompt();
   int maxIterations = 8;
-  std::vector<PhAiMessage> history;
-  ApprovalCallback approval;
-  PhKnowledgeBase *knowledge = nullptr;
-  size_t retrieveTopK = 4;
+  PhAgentBackend::ApprovalCallback approval;
+  PhAiServer *ai = nullptr;
+  PhMcpServer *mcp = nullptr;
+  std::string workingDirectory;
 
-  Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
+  // The backend and whose it is. The saved state outlives the backend so a
+  // loaded session resumes, and is only ever restored into the same provider.
+  std::unique_ptr<PhAgentBackend> backend;
+  std::string backendProvider;
+  Json savedState;
+  std::string savedProvider;
 
-  std::vector<PhAiToolSpec> toolSpecs() const {
-    std::vector<PhAiToolSpec> specs;
-    for (const auto &tool : catalog.listJson()) {
-      PhAiToolSpec spec;
-      spec.name = tool.value("name", std::string());
-      spec.description = tool.value("description", std::string());
-      spec.inputSchema = tool.value("inputSchema", nlohmann::json::object());
-      specs.push_back(std::move(spec));
+  std::atomic<bool> busy{false};
+  std::atomic<bool> cancelled{false};
+
+  PhAiServer *aiServer() const {
+    return ai ? ai : PhEngine::getInstance().getSubsystem<PhAiServer>();
+  }
+  PhMcpServer *mcpServer() const {
+    return mcp ? mcp : PhEngine::getInstance().getSubsystem<PhMcpServer>();
+  }
+
+  bool hasUserEntries() const {
+    for (const auto &entry : transcript.entries())
+      if (entry.kind == PhAgentEntry::Kind::User)
+        return true;
+    return false;
+  }
+
+  // Returns an error to show instead of running, or empty.
+  std::string prepareBackend(PhAgentSession::EntryCallback const &notify) {
+    PhAiServer *server = aiServer();
+    if (!server)
+      return "AI subsystem unavailable";
+    PhAiProvider *resolved = provider.empty() ? server->getDefaultProvider()
+                                              : server->getProvider(provider);
+    if (!resolved)
+      return provider.empty() ? "no AI provider configured"
+                              : "AI provider not found: " + provider;
+    const std::string name = resolved->name();
+
+    if (!backend || backendProvider != name) {
+      if (resolved->kind() == PhAiProvider::Kind::CliAgent) {
+        auto cli = std::make_unique<PhCliAgent>();
+        cli->setConfig(resolved->cliConfig());
+        cli->setMcpServer(mcp);
+        cli->setWorkingDirectory(workingDirectory);
+        backend = std::move(cli);
+      } else {
+        PhMcpServer *tools = mcpServer();
+        if (!tools)
+          return "MCP subsystem unavailable";
+        auto api = std::make_unique<PhApiAgent>(*server, tools->catalog());
+        api->setProvider(name);
+        api->setMaxIterations(maxIterations);
+        backend = std::move(api);
+      }
+      const bool switched = !backendProvider.empty() ||
+                            (!savedProvider.empty() && savedProvider != name);
+      backendProvider = name;
+      if (savedProvider == name && !savedState.is_null())
+        backend->restoreState(savedState);
+      else if (switched && hasUserEntries()) {
+        const size_t index =
+            transcript.addNotice("Now talking to " + resolved->displayName() +
+                                 ", which has not seen the messages above.");
+        notify(index, transcript.entries()[index]);
+      }
     }
-    return specs;
+    backend->setModel(model);
+    backend->setSystemPrompt(systemPrompt);
+    backend->setApprovalCallback(approval);
+    return {};
   }
 };
 
-bool PhAgentSession::isReadOnlyTool(const std::string &toolName) {
-  return toolName == "scene_list" || toolName == "scene_objects" ||
-         toolName == "object_get" || toolName == "object_get_many" ||
-         toolName == "object_describe" || toolName == "engine_list_types" ||
-         toolName == "engine_describe_type";
+const char *PhAgentSession::defaultSystemPrompt() {
+  return "You are an assistant embedded in Phantom Studio, a 3D/2D/node-graph "
+         "editor. Use the provided tools to inspect and edit the user's open "
+         "scenes. Discover scenes with scene_list and objects with "
+         "scene_objects before editing by id. When you mention an object, "
+         "include its id so the user can jump to it. Keep replies short.";
 }
 
-PhAgentSession::PhAgentSession(PhAiServer &server, PhToolCatalog &catalog)
-    : _impl(std::make_unique<Impl>(server, catalog)) {}
+PhAgentSession::PhAgentSession(std::string id)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->id = id.empty() ? PhRandom::randId() : std::move(id);
+  _impl->createdAt = _impl->updatedAt = nowMs();
+}
 
-PhAgentSession::~PhAgentSession() = default;
+PhAgentSession::~PhAgentSession() { cancel(); }
 
-void PhAgentSession::setProvider(const std::string &name) {
-  _impl->providerName = name;
+const std::string &PhAgentSession::id() const { return _impl->id; }
+
+std::string PhAgentSession::title() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->title;
+}
+void PhAgentSession::setTitle(const std::string &title) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->title = title;
+}
+std::string PhAgentSession::provider() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->provider;
+}
+void PhAgentSession::setProvider(const std::string &provider) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->provider = provider;
+}
+std::string PhAgentSession::model() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->model;
 }
 void PhAgentSession::setModel(const std::string &model) {
+  std::lock_guard lock(_impl->mutex);
   _impl->model = model;
 }
+int64_t PhAgentSession::createdAt() const { return _impl->createdAt; }
+int64_t PhAgentSession::updatedAt() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->updatedAt;
+}
+
 void PhAgentSession::setSystemPrompt(const std::string &prompt) {
+  std::lock_guard lock(_impl->mutex);
   _impl->systemPrompt = prompt;
 }
 void PhAgentSession::setMaxIterations(int iterations) {
-  if (iterations > 0)
-    _impl->maxIterations = iterations;
+  std::lock_guard lock(_impl->mutex);
+  _impl->maxIterations = iterations;
 }
-void PhAgentSession::setApprovalCallback(ApprovalCallback callback) {
+void PhAgentSession::setApprovalCallback(
+    PhAgentBackend::ApprovalCallback callback) {
+  std::lock_guard lock(_impl->mutex);
   _impl->approval = std::move(callback);
 }
-void PhAgentSession::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
-  _impl->knowledge = knowledge;
-  _impl->retrieveTopK = topK;
+void PhAgentSession::setServers(PhAiServer *ai, PhMcpServer *mcp) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->ai = ai;
+  _impl->mcp = mcp;
+}
+void PhAgentSession::setWorkingDirectory(const std::string &directory) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->workingDirectory = directory;
 }
 
-void PhAgentSession::clear() { _impl->history.clear(); }
-
-const std::vector<PhAiMessage> &PhAgentSession::history() const {
-  return _impl->history;
+PhAgentTranscript PhAgentSession::transcript() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->transcript;
 }
 
-void PhAgentSession::runTurn(const std::string &userMessage,
-                             const EventCallback &callback) {
-  auto emit = [&](PhAgentEvent event) {
+bool PhAgentSession::busy() const { return _impl->busy.load(); }
+
+bool PhAgentSession::remembersHistory() const {
+  std::lock_guard lock(_impl->mutex);
+  if (!_impl->hasUserEntries())
+    return true;
+  return !_impl->savedState.is_null() &&
+         (_impl->provider.empty() || _impl->provider == _impl->savedProvider);
+}
+
+void PhAgentSession::send(const std::string &text, const Json &context,
+                          const EntryCallback &callback) {
+  auto notify = [&](size_t index, const PhAgentEntry &entry) {
     if (callback)
-      callback(event);
+      callback(index, entry);
   };
-
-  PhAiProvider *provider = _impl->providerName.empty()
-                               ? _impl->server.getDefaultProvider()
-                               : _impl->server.getProvider(_impl->providerName);
-  if (!provider) {
-    PhAgentEvent e;
-    e.type = PhAgentEvent::Type::Error;
-    e.text = "no AI provider configured";
-    emit(e);
+  if (_impl->busy.exchange(true))
     return;
-  }
+  _impl->cancelled.store(false);
 
-  _impl->history.push_back({PhAiRole::User, userMessage});
+  PhAgentBackend *backend = nullptr;
+  std::vector<std::pair<size_t, PhAgentEntry>> pending;
+  {
+    std::lock_guard lock(_impl->mutex);
+    const size_t user = _impl->transcript.addUser(text, context);
+    pending.emplace_back(user, _impl->transcript.entries()[user]);
+    if (_impl->title.empty())
+      _impl->title = titleFrom(text);
+    _impl->updatedAt = nowMs();
 
-  // RAG: retrieve context for this user message once, up front, and inject it
-  // into every iteration's system prompt. Retrieval failures are non-fatal.
-  std::string retrievalContext;
-  if (_impl->knowledge && _impl->retrieveTopK > 0) {
-    const std::vector<PhVectorMatch> hits =
-        _impl->knowledge->retrieve(userMessage, _impl->retrieveTopK);
-    if (!hits.empty()) {
-      retrievalContext = "Relevant context from the knowledge base. Use it when "
-                         "it helps answer the user; ignore it otherwise.\n";
-      nlohmann::json hitsJson = nlohmann::json::array();
-      for (const auto &h : hits) {
-        retrievalContext += "- " + h.text + "\n";
-        hitsJson.push_back(
-            {{"id", h.id}, {"text", h.text}, {"score", h.score}});
-      }
-      PhAgentEvent r;
-      r.type = PhAgentEvent::Type::Retrieval;
-      r.text = retrievalContext;
-      r.toolResult = std::move(hitsJson);
-      emit(r);
-    }
-  }
-
-  const auto tools = _impl->toolSpecs();
-
-  for (int iter = 0; iter < _impl->maxIterations; ++iter) {
-    PhAiRequest request;
-    request.model = _impl->model;
-    request.messages = _impl->history;
-    request.tools = tools;
-    std::string system = _impl->systemPrompt;
-    if (!retrievalContext.empty()) {
-      if (!system.empty())
-        system += "\n\n";
-      system += retrievalContext;
-    }
-    if (!system.empty())
-      request.messages.insert(request.messages.begin(),
-                              {PhAiRole::System, system});
-
-    bool streamed = false;
-    PhAiResponse response;
-    if (provider->supportsStreaming()) {
-      response = provider->complete(request, [&](const std::string &delta) {
-        if (delta.empty())
-          return;
-        streamed = true;
-        PhAgentEvent d;
-        d.type = PhAgentEvent::Type::AssistantDelta;
-        d.text = delta;
-        emit(d);
-      });
+    const std::string error =
+        _impl->prepareBackend([&](size_t index, const PhAgentEntry &entry) {
+          pending.emplace_back(index, entry);
+        });
+    if (!error.empty()) {
+      PhAgentEvent event;
+      event.type = PhAgentEvent::Type::Error;
+      event.text = error;
+      const int index = _impl->transcript.apply(event);
+      pending.emplace_back(index, _impl->transcript.entries()[index]);
     } else {
-      response = provider->complete(request);
-    }
-
-    if (!response.ok) {
-      PhAgentEvent e;
-      e.type = PhAgentEvent::Type::Error;
-      e.text = response.errorMessage.empty() ? "request failed"
-                                             : response.errorMessage;
-      emit(e);
-      return;
-    }
-
-    _impl->history.push_back(response.message);
-
-    // Deltas already carried the text while streaming; only emit a whole
-    // AssistantText message when nothing was streamed.
-    if (!streamed && !response.message.content.empty()) {
-      PhAgentEvent e;
-      e.type = PhAgentEvent::Type::AssistantText;
-      e.text = response.message.content;
-      emit(e);
-    }
-
-    const nlohmann::json &calls = response.message.toolCalls;
-    if (!calls.is_array() || calls.empty()) {
-      PhAgentEvent e;
-      e.type = PhAgentEvent::Type::Done;
-      emit(e);
-      return;
-    }
-
-    for (const auto &call : calls) {
-      const std::string name = call.value("name", std::string());
-      const nlohmann::json args =
-          call.value("arguments", nlohmann::json::object());
-      const std::string id = call.value("id", std::string());
-
-      PhAgentEvent callEvent;
-      callEvent.type = PhAgentEvent::Type::ToolCall;
-      callEvent.toolName = name;
-      callEvent.toolArgs = args;
-      emit(callEvent);
-
-      PhAiMessage toolResult;
-      toolResult.role = PhAiRole::Tool;
-      toolResult.toolCallId = id;
-
-      PhAgentEvent resultEvent;
-      resultEvent.type = PhAgentEvent::Type::ToolResult;
-      resultEvent.toolName = name;
-
-      // Gate mutating tools behind user approval.
-      if (_impl->approval && !isReadOnlyTool(name) &&
-          !_impl->approval(name, args)) {
-        toolResult.content = "error: rejected by user";
-        resultEvent.toolResult = "rejected by user";
-        resultEvent.toolError = true;
-        emit(resultEvent);
-        _impl->history.push_back(std::move(toolResult));
-        continue;
-      }
-
-      try {
-        const nlohmann::json result = _impl->catalog.call(name, args);
-        toolResult.content = result.dump();
-        resultEvent.toolResult = result;
-      } catch (const std::exception &e) {
-        toolResult.content = std::string("error: ") + e.what();
-        resultEvent.toolResult = e.what();
-        resultEvent.toolError = true;
-      }
-      emit(resultEvent);
-      _impl->history.push_back(std::move(toolResult));
+      backend = _impl->backend.get();
     }
   }
+  for (const auto &[index, entry] : pending)
+    notify(index, entry);
 
-  PhAgentEvent e;
-  e.type = PhAgentEvent::Type::Error;
-  e.text = "agent stopped: reached max iterations";
-  emit(e);
+  if (backend && !_impl->cancelled.load()) {
+    backend->runTurn(withContext(text, context), [&](const PhAgentEvent &e) {
+      PhAgentEntry entry;
+      int index;
+      {
+        std::lock_guard lock(_impl->mutex);
+        index = _impl->transcript.apply(e);
+        if (index >= 0)
+          entry = _impl->transcript.entries()[index];
+      }
+      if (index >= 0)
+        notify(index, entry);
+    });
+  }
+
+  pending.clear();
+  {
+    std::lock_guard lock(_impl->mutex);
+    for (size_t index : _impl->transcript.endTurn())
+      pending.emplace_back(index, _impl->transcript.entries()[index]);
+    if (_impl->cancelled.load()) {
+      const size_t index = _impl->transcript.addNotice("Interrupted");
+      pending.emplace_back(index, _impl->transcript.entries()[index]);
+    }
+    if (backend) {
+      _impl->savedState = backend->saveState();
+      _impl->savedProvider = _impl->backendProvider;
+    }
+    _impl->updatedAt = nowMs();
+  }
+  for (const auto &[index, entry] : pending)
+    notify(index, entry);
+  _impl->busy.store(false);
+}
+
+void PhAgentSession::cancel() {
+  if (!_impl->busy.load())
+    return;
+  _impl->cancelled.store(true);
+  std::lock_guard lock(_impl->mutex);
+  if (_impl->backend)
+    _impl->backend->cancel();
+}
+
+Json PhAgentSession::toJson() const {
+  std::lock_guard lock(_impl->mutex);
+  return {{"id", _impl->id},
+          {"title", _impl->title},
+          {"provider", _impl->provider},
+          {"model", _impl->model},
+          {"createdAt", _impl->createdAt},
+          {"updatedAt", _impl->updatedAt},
+          {"backend",
+           {{"provider", _impl->savedProvider}, {"state", _impl->savedState}}},
+          {"transcript", _impl->transcript.toJson()}};
+}
+
+std::unique_ptr<PhAgentSession> PhAgentSession::fromJson(const Json &json) {
+  auto session =
+      std::make_unique<PhAgentSession>(json.value("id", std::string()));
+  auto &impl = *session->_impl;
+  impl.title = json.value("title", std::string());
+  impl.provider = json.value("provider", std::string());
+  impl.model = json.value("model", std::string());
+  impl.createdAt = json.value("createdAt", impl.createdAt);
+  impl.updatedAt = json.value("updatedAt", impl.updatedAt);
+  const Json backend = json.value("backend", Json::object());
+  impl.savedProvider = backend.value("provider", std::string());
+  impl.savedState = backend.value("state", Json());
+  impl.transcript =
+      PhAgentTranscript::fromJson(json.value("transcript", Json::object()));
+  return session;
 }

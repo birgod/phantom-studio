@@ -1,83 +1,70 @@
 #pragma once
 
-#include "PhAiTypes.hpp"
+#include "PhAgentBackend.hpp"
+#include "PhAgentTranscript.hpp"
 #include "PhApi.hpp"
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <string>
-#include <vector>
 
 class PhAiServer;
-class PhToolCatalog;
-class PhKnowledgeBase;
+class PhMcpServer;
 
-// One thing that happens during an agent turn, reported to the UI as it runs.
-struct PhAgentEvent {
-  // AssistantDelta is an incremental text chunk emitted while streaming; the UI
-  // appends it to the current assistant message. AssistantText is a whole,
-  // non-streamed message. Retrieval reports the knowledge-base hits injected
-  // into the turn's context (RAG).
-  enum class Type {
-    AssistantText,
-    AssistantDelta,
-    Retrieval,
-    ToolCall,
-    ToolResult,
-    Done,
-    Error
-  };
-  Type type = Type::AssistantText;
-  std::string text;          // AssistantText/Delta body / Error message
-  std::string toolName;      // ToolCall / ToolResult
-  nlohmann::json toolArgs;   // ToolCall
-  nlohmann::json toolResult; // ToolResult result / Retrieval hits [{id,text,score}]
-  bool toolError = false;    // ToolResult
-};
-
-// A conversational agent: holds history, runs the provider <-> tool ReAct loop
-// against PhAiServer's provider and PhToolCatalog's tools. runTurn() blocks
-// (does network + tool work) and must be called off the GUI thread; it reports
-// progress through the callback so the UI can stream it. Headless-capable.
+// A conversation a person can leave and come back to: the transcript, the
+// provider it talks to, and what that provider needs to pick it up again.
+// The backend is created on first use and replaced when the provider changes.
+// Headless-capable; the editor panel and PhAgentNode both drive one.
 class PH_API PhAgentSession {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  using EventCallback = std::function<void(const PhAgentEvent &)>;
-  // Asked before a mutating tool runs; return true to allow, false to reject.
-  // Called on the runTurn thread and may block until the user decides.
-  using ApprovalCallback = std::function<bool(const std::string &toolName,
-                                              const nlohmann::json &args)>;
+  // Called on the send() thread for every entry that appears or changes.
+  using EntryCallback =
+      std::function<void(size_t index, const PhAgentEntry &entry)>;
 
-  // True for tools that only read state and never need approval.
-  static bool isReadOnlyTool(const std::string &toolName);
+  static const char *defaultSystemPrompt();
 
-  PhAgentSession(PhAiServer &server, PhToolCatalog &catalog);
+  explicit PhAgentSession(std::string id = {}); // empty = a fresh id
   ~PhAgentSession();
 
   PhAgentSession(const PhAgentSession &) = delete;
   PhAgentSession &operator=(const PhAgentSession &) = delete;
 
-  void setProvider(const std::string &name); // empty = default provider
+  const std::string &id() const;
+  std::string title() const;
+  void setTitle(const std::string &title);
+  std::string provider() const; // empty = the default provider
+  void setProvider(const std::string &provider);
+  std::string model() const;
   void setModel(const std::string &model);
+  int64_t createdAt() const; // unix milliseconds
+  int64_t updatedAt() const;
+
   void setSystemPrompt(const std::string &prompt);
   void setMaxIterations(int iterations);
+  void setApprovalCallback(PhAgentBackend::ApprovalCallback callback);
+  // Null (default) uses the engine's subsystems.
+  void setServers(PhAiServer *ai, PhMcpServer *mcp);
+  void setWorkingDirectory(const std::string &directory);
 
-  // Attach a retrieval knowledge base (RAG). When set, each turn embeds the
-  // user message, retrieves the top-k nearest documents, and injects them into
-  // the request context. Pass nullptr to disable. The knowledge base is not
-  // owned; it must outlive the session.
-  void setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK = 4);
+  PhAgentTranscript transcript() const;
+  bool busy() const;
+  // False when earlier messages are on screen but not in the agent's context:
+  // a provider that keeps none, or a switch to another provider.
+  bool remembersHistory() const;
 
-  // Gate mutating tools behind user approval. Unset (default) runs all tools.
-  void setApprovalCallback(ApprovalCallback callback);
+  // Blocking; call on a worker thread. `context` is what the editor attaches
+  // ([{ id, name, type, scene }]); it is shown as chips and told to the agent.
+  void send(const std::string &text, const nlohmann::json &context,
+            const EntryCallback &callback);
+  // Any thread. Returns at once; send() returns shortly after, and must have
+  // returned before the session is destroyed.
+  void cancel();
 
-  void clear(); // reset conversation history
-
-  // Run one user turn: drive the tool-use loop to completion, invoking the
-  // callback for each event (assistant text, tool calls/results, done/error).
-  void runTurn(const std::string &userMessage, const EventCallback &callback);
-
-  const std::vector<PhAiMessage> &history() const;
+  nlohmann::json toJson() const;
+  static std::unique_ptr<PhAgentSession> fromJson(const nlohmann::json &json);
 };

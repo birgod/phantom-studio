@@ -7,9 +7,15 @@
 #include "PhToolCatalog.hpp"
 #include <algorithm>
 #include <exception>
+#include <mutex>
+#include <unordered_map>
 
 namespace {
 constexpr const char *kDefaultProtocolVersion = "2025-06-18";
+
+// The agent named by the HTTP request being handled. JSON-RPC dispatch is
+// synchronous on the request thread, so this is how a tool learns who asked.
+thread_local std::string currentAgent;
 } // namespace
 
 struct PhMcpServer::Impl {
@@ -33,6 +39,31 @@ struct PhMcpServer::Impl {
   std::vector<std::string> toolAllowlist; // empty = all tools allowed
 
   bool initialized = false;
+
+  std::mutex approvalMutex;
+  std::unordered_map<std::string, ApprovalHandler> approvalHandlers;
+
+  ApprovalHandler approvalHandlerForRequest() {
+    if (currentAgent.empty())
+      return {};
+    std::lock_guard lock(approvalMutex);
+    auto it = approvalHandlers.find(currentAgent);
+    return it == approvalHandlers.end() ? ApprovalHandler{} : it->second;
+  }
+
+  static PhJsonRpcPeer::Json approvalToolSpec() {
+    using Json = PhJsonRpcPeer::Json;
+    return Json{
+        {"name", kApprovalToolName},
+        {"description", "Ask the Phantom Studio user whether a tool may run."},
+        {"inputSchema",
+         {{"type", "object"},
+          {"properties",
+           {{"tool_name", {{"type", "string"}}},
+            {"input", {{"type", "object"}}},
+            {"tool_use_id", {{"type", "string"}}}}},
+          {"required", Json::array({"tool_name", "input"})}}}};
+  }
 
   bool toolAllowed(const std::string &name) const {
     if (toolAllowlist.empty())
@@ -60,18 +91,33 @@ struct PhMcpServer::Impl {
     p.setMethod("ping", [](const Json &) -> Json { return Json::object(); });
 
     p.setMethod("tools/list", [this](const Json &) -> Json {
-      Json all = catalog.listJson();
-      if (toolAllowlist.empty())
-        return Json{{"tools", all}};
-      Json filtered = Json::array();
-      for (auto &tool : all)
+      Json tools = Json::array();
+      for (auto &tool : catalog.listJson())
         if (toolAllowed(tool.value("name", std::string())))
-          filtered.push_back(tool);
-      return Json{{"tools", filtered}};
+          tools.push_back(tool);
+      if (approvalHandlerForRequest())
+        tools.push_back(approvalToolSpec());
+      return Json{{"tools", tools}};
     });
 
     p.setMethod("tools/call", [this](const Json &params) -> Json {
       const std::string name = params.value("name", std::string());
+      if (name == kApprovalToolName) {
+        if (const auto handler = approvalHandlerForRequest()) {
+          const Json args = params.value("arguments", Json::object());
+          const Json input = args.value("input", Json::object());
+          const bool allowed =
+              handler(args.value("tool_name", std::string()), input,
+                      args.value("tool_use_id", std::string()));
+          const Json decision =
+              allowed ? Json{{"behavior", "allow"}, {"updatedInput", input}}
+                      : Json{{"behavior", "deny"},
+                             {"message", "The user rejected this tool."}};
+          return Json{
+              {"content", {{{"type", "text"}, {"text", decision.dump()}}}},
+              {"isError", false}};
+        }
+      }
       if (!catalog.has(name) || !toolAllowed(name)) {
         throw Error{
             PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
@@ -168,6 +214,17 @@ void PhMcpServer::setAuthToken(const std::string &token) {
   _impl->authToken = token;
 }
 
+const std::string &PhMcpServer::authToken() const { return _impl->authToken; }
+
+void PhMcpServer::setApprovalHandler(const std::string &agent,
+                                     ApprovalHandler handler) {
+  std::lock_guard lock(_impl->approvalMutex);
+  if (handler)
+    _impl->approvalHandlers[agent] = std::move(handler);
+  else
+    _impl->approvalHandlers.erase(agent);
+}
+
 void PhMcpServer::setToolAllowlist(const std::vector<std::string> &tools) {
   _impl->toolAllowlist = tools;
 }
@@ -195,7 +252,9 @@ bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
           r.set(401, "{\"error\":\"unauthorized\"}", "application/json");
           return;
         }
+        currentAgent = req.header(kAgentHeader);
         const std::string response = _impl->httpPeer->handleMessage(req.body);
+        currentAgent.clear();
         // Notifications produce no response body.
         r.set(response.empty() ? 202 : 200, response, "application/json");
       });

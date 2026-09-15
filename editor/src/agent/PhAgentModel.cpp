@@ -1,17 +1,45 @@
 #include "PhAgentModel.hpp"
-#include "PhCliAgentDriver.hpp"
+#include "PhAgentSettings.hpp"
+#include "PhAgentTranscriptModel.hpp"
+#include "PhClaudeCodeAuth.hpp"
+#include "PhSelectionModel.hpp"
 #include <PhAgentSession.hpp>
+#include <PhAgentSessionStore.hpp>
 #include <PhAiProvider.hpp>
 #include <PhAiServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhMcpServer.hpp>
+#include <PhSceneObjectDirectory.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhToolCatalog.hpp>
+#include <PhTypeRegistry.hpp>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QMetaObject>
-#include <algorithm>
+#include <QUrl>
 
 namespace {
+constexpr QLatin1StringView kObjectScheme("phobject:");
+
+PhAiServer *aiServer() {
+  return PhEngine::getInstance().getSubsystem<PhAiServer>();
+}
+
+PhAiProvider *providerNamed(const QString &name) {
+  auto *server = aiServer();
+  return server ? server->getProvider(name.toStdString()) : nullptr;
+}
+
+QString providerDefaultModel(const QString &name) {
+  auto *provider = providerNamed(name);
+  return provider ? QString::fromStdString(provider->defaultModel())
+                  : QString();
+}
+
 QStringList toQStringList(const std::vector<std::string> &models) {
   QStringList out;
   for (const auto &model : models) {
@@ -23,99 +51,383 @@ QStringList toQStringList(const std::vector<std::string> &models) {
   return out;
 }
 
-QString providerDefaultModel(const QString &backend) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
+PhAgentSessionStore store() {
+  return PhAgentSessionStore(PhAgentSessionStore::projectDirectory());
+}
+
+// The directory entry an object id names, with the scene it lives in.
+struct ResolvedObject {
+  std::shared_ptr<const PhSceneObjectDirectory> directory;
+  const PhSceneObjectDirectoryEntry *entry = nullptr;
+  std::string sceneId;
+};
+
+ResolvedObject resolveObject(const std::string &id) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scenes || id.empty())
     return {};
-  auto *provider = server->getProvider(backend.toStdString());
-  return provider ? QString::fromStdString(provider->defaultModel())
-                  : QString();
+  auto runtime = scenes->findRuntimeForObject(id);
+  if (!runtime)
+    return {};
+  ResolvedObject resolved;
+  resolved.directory = runtime->latestObjectDirectory();
+  if (!resolved.directory)
+    return {};
+  resolved.entry = resolved.directory->findObject(id);
+  resolved.sceneId = runtime->lifecycleSnapshot().sceneId;
+  return resolved;
+}
+
+std::optional<PhSelectionModel::Kind> selectionKind(std::string_view kind) {
+  if (kind == PhSceneObjectKind::Node3d)
+    return PhSelectionModel::Kind::Node3d;
+  if (kind == PhSceneObjectKind::Node2d)
+    return PhSelectionModel::Kind::Node2d;
+  if (kind == PhSceneObjectKind::GraphNode)
+    return PhSelectionModel::Kind::GraphNode;
+  return std::nullopt;
 }
 } // namespace
 
-PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {
-  const QStringList names = backendNames();
-  if (!names.empty()) {
-    _backend = names.front();
-    _model = providerDefaultModel(_backend);
-    refreshModels();
-  }
+PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
+    : QObject(parent), _selection(selection),
+      _transcript(new PhAgentTranscriptModel(this)) {
+  _transcript->setObjectNamer(
+      [this](const QString &id) { return nameOfObject(id); });
+
+  loadSettings();
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    _settingsCallback = settings->addChangedCallback(
+        [this](PhTypeInfo *type, const std::string &) {
+          if (type == PhTypeRegistry::getType<PhAgentSettings>())
+            loadSettings();
+        });
+
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            [this] { refreshSelectionChip(); });
+
+  newSession();
+  refreshSessions();
+  refreshModels();
 }
 
 PhAgentModel::~PhAgentModel() {
-  // Unblock a worker that may be waiting on an approval decision before
-  // joining.
-  _aborting.store(true);
-  _approvalCv.notify_all();
-  if (_worker.joinable())
-    _worker.join();
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->removeChangedCallback(_settingsCallback);
+  cancel();
+  joinWorker();
   if (_modelWorker.joinable())
     _modelWorker.join();
 }
 
-bool PhAgentModel::ensureSession() {
-  if (_session)
-    return true;
-  auto &engine = PhEngine::getInstance();
-  auto *server = engine.getSubsystem<PhAiServer>();
-  auto *mcp = engine.getSubsystem<PhMcpServer>();
-  if (!server || !mcp)
-    return false;
-  _session = std::make_unique<PhAgentSession>(*server, mcp->catalog());
-  _session->setSystemPrompt(
-      "You are an assistant embedded in Phantom Studio, a 3D/2D/graph editor. "
-      "Use the provided tools to inspect and edit the user's open scenes. "
-      "Discover scenes with scene_list and objects with scene_objects before "
-      "editing by id. Keep replies short.");
+// --- Session -----------------------------------------------------------------
 
-  // Block a mutating tool until the user approves it (or auto-approve is on).
-  _session->setApprovalCallback([this](const std::string &name,
-                                       const nlohmann::json &args) -> bool {
-    if (_autoApprove.load())
-      return true;
-    {
-      std::lock_guard<std::mutex> lock(_approvalMutex);
-      _approvalDecision.reset();
-    }
-    const QString qname = QString::fromStdString(name);
-    const QString qargs = QString::fromStdString(args.dump());
-    QMetaObject::invokeMethod(
-        this, [this, qname, qargs] { emit approvalRequested(qname, qargs); },
-        Qt::QueuedConnection);
-
-    std::unique_lock<std::mutex> lock(_approvalMutex);
-    _approvalCv.wait(lock, [this] {
-      return _approvalDecision.has_value() || _aborting.load();
-    });
-    if (_aborting.load())
-      return false;
-    return _approvalDecision.value_or(false);
-  });
-  return true;
+QString PhAgentModel::sessionId() const {
+  return QString::fromStdString(_session->id());
 }
 
-bool PhAgentModel::busy() const {
-  return _busy.load() || (_cli && _cli->busy());
+QString PhAgentModel::sessionTitle() const {
+  return QString::fromStdString(_session->title());
+}
+
+void PhAgentModel::setSessionTitle(const QString &title) {
+  const QString trimmed = title.trimmed();
+  if (trimmed.isEmpty() || trimmed == sessionTitle())
+    return;
+  _session->setTitle(trimmed.toStdString());
+  // An untouched session is not in the history yet; naming it does not put
+  // it there.
+  if (_transcript->rowCount() > 0 && !_busy) {
+    store().save(*_session);
+    refreshSessions();
+  }
+  emit sessionChanged();
+}
+
+bool PhAgentModel::remembersHistory() const {
+  const QString provider = QString::fromStdString(_session->provider());
+  return _session->remembersHistory() &&
+         (provider.isEmpty() || provider == _backend);
+}
+
+int PhAgentModel::contextTokens() const {
+  return _session->transcript().contextTokens();
+}
+
+void PhAgentModel::newSession() {
+  if (_busy)
+    return;
+  adoptSession(std::make_unique<PhAgentSession>());
+}
+
+void PhAgentModel::openSession(const QString &id) {
+  if (_busy || id == sessionId())
+    return;
+  auto session = store().load(id.toStdString());
+  if (!session) {
+    refreshSessions(); // it is gone; stop offering it
+    return;
+  }
+  adoptSession(std::move(session));
+}
+
+void PhAgentModel::deleteSession(const QString &id) {
+  const bool current = id == sessionId();
+  if (current && _busy)
+    return;
+  store().remove(id.toStdString());
+  if (current)
+    adoptSession(std::make_unique<PhAgentSession>());
+  refreshSessions();
+}
+
+void PhAgentModel::adoptSession(std::unique_ptr<PhAgentSession> session) {
+  joinWorker();
+  {
+    std::lock_guard lock(_approvalMutex);
+    _alwaysAllowed.clear();
+  }
+  _session = std::move(session);
+  _session->setWorkingDirectory(PhFilePath::projectRoot().string());
+  _session->setApprovalCallback(
+      [this](const PhAgentToolUse &use) { return requestApproval(use); });
+  _transcript->resetEntries(_session->transcript().entries());
+  emit sessionChanged();
+}
+
+void PhAgentModel::refreshSessions() {
+  QVariantList sessions;
+  for (const auto &info : store().list())
+    sessions << QVariantMap{{"id", QString::fromStdString(info.id)},
+                            {"title", QString::fromStdString(info.title)},
+                            {"updated", static_cast<double>(info.updatedAt)}};
+  _sessions = std::move(sessions);
+  emit sessionsChanged();
+}
+
+void PhAgentModel::projectChanged() {
+  cancel();
+  joinWorker();
+  if (_busy) {
+    _busy = false;
+    emit busyChanged();
+  }
+  adoptSession(std::make_unique<PhAgentSession>());
+  refreshSessions();
+}
+
+// --- Turns -------------------------------------------------------------------
+
+void PhAgentModel::send(const QString &text) {
+  const QString trimmed = text.trimmed();
+  if (_busy || trimmed.isEmpty())
+    return;
+  joinWorker();
+
+  std::string system = PhAgentSession::defaultSystemPrompt();
+  if (const auto *settings = PhSettingsServer::section<PhAgentSettings>();
+      settings && !settings->instructions.empty())
+    system += "\n\n" + settings->instructions;
+  _session->setProvider(_backend.toStdString());
+  _session->setModel(_model.toStdString());
+  _session->setSystemPrompt(system);
+
+  nlohmann::json context;
+  refreshSelectionChip();
+  if (!_selectionChip.isEmpty())
+    context = nlohmann::json::array(
+        {{{"id", _selectionChip.value("id").toString().toStdString()},
+          {"name", _selectionChip.value("name").toString().toStdString()},
+          {"type", _selectionChip.value("type").toString().toStdString()},
+          {"scene", _selectionChip.value("scene").toString().toStdString()}}});
+
+  {
+    std::lock_guard lock(_approvalMutex);
+    _approvalsReleased = false;
+  }
+  _busy = true;
+  emit busyChanged();
+
+  PhAgentSession *session = _session.get();
+  const QString id = sessionId();
+  // Resolved now: a project can be opened before the turn ends, and the
+  // session belongs to the project it was started in.
+  _worker = std::thread([this, session, id, message = trimmed.toStdString(),
+                         context, store = store()] {
+    session->send(message, context,
+                  [this, id](size_t index, const PhAgentEntry &entry) {
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, id, index, entry] {
+                          if (id != sessionId())
+                            return;
+                          _transcript->setEntry(index, entry);
+                          if (entry.kind == PhAgentEntry::Kind::User)
+                            emit sessionChanged(); // it has a title now
+                        },
+                        Qt::QueuedConnection);
+                  });
+    store.save(*session);
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+          _busy = false;
+          emit busyChanged();
+          emit sessionChanged();
+          refreshSessions();
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void PhAgentModel::cancel() {
+  releaseApprovals();
+  if (_session)
+    _session->cancel();
+}
+
+void PhAgentModel::joinWorker() {
+  if (_worker.joinable())
+    _worker.join();
+}
+
+// --- Approvals ---------------------------------------------------------------
+
+bool PhAgentModel::requestApproval(const PhAgentToolUse &use) {
+  auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
+  const bool phantomTool = mcp && mcp->catalog().has(use.name);
+  if (_approval.load() ==
+          static_cast<int>(PhAgentApproval::EditAutomatically) &&
+      phantomTool)
+    return true;
+
+  {
+    std::lock_guard lock(_approvalMutex);
+    if (_approvalsReleased)
+      return false;
+    if (_alwaysAllowed.contains(use.name))
+      return true;
+    _pending[use.id] = {use.name, std::nullopt};
+  }
+
+  const QString toolId = QString::fromStdString(use.id);
+  QMetaObject::invokeMethod(
+      this, [this, toolId] { _transcript->setAwaitingApproval(toolId, true); },
+      Qt::QueuedConnection);
+
+  bool allowed = false;
+  {
+    std::unique_lock lock(_approvalMutex);
+    _approvalCv.wait(lock, [&] {
+      return _approvalsReleased || _pending[use.id].decision.has_value();
+    });
+    allowed = !_approvalsReleased && _pending[use.id].decision.value_or(false);
+    _pending.erase(use.id);
+  }
+
+  QMetaObject::invokeMethod(
+      this, [this, toolId] { _transcript->setAwaitingApproval(toolId, false); },
+      Qt::QueuedConnection);
+  return allowed;
+}
+
+void PhAgentModel::resolve(const QString &toolId, bool decision, bool always) {
+  {
+    std::lock_guard lock(_approvalMutex);
+    auto it = _pending.find(toolId.toStdString());
+    if (it == _pending.end() || it->second.decision)
+      return;
+    it->second.decision = decision;
+    if (always)
+      _alwaysAllowed.insert(it->second.toolName);
+  }
+  _approvalCv.notify_all();
+}
+
+void PhAgentModel::approve(const QString &toolId, bool always) {
+  resolve(toolId, true, always);
+}
+
+void PhAgentModel::reject(const QString &toolId) {
+  resolve(toolId, false, false);
+}
+
+void PhAgentModel::releaseApprovals() {
+  {
+    std::lock_guard lock(_approvalMutex);
+    _approvalsReleased = true;
+  }
+  _approvalCv.notify_all();
+}
+
+// --- Composer settings -------------------------------------------------------
+
+void PhAgentModel::loadSettings() {
+  const auto *settings = PhSettingsServer::section<PhAgentSettings>();
+  if (!settings)
+    return;
+
+  const QStringList names = backendNames();
+  QString backend = QString::fromStdString(settings->provider);
+  if (!names.contains(backend))
+    backend = names.isEmpty() ? QString() : names.front();
+  if (backend != _backend) {
+    _backend = backend;
+    emit backendChanged();
+    emit sessionChanged(); // whether the agent remembers depends on it
+    refreshModels();
+    if (backendNeedsAuthUi())
+      checkAuth();
+  }
+
+  QString model = QString::fromStdString(settings->model);
+  if (model.isEmpty())
+    model = providerDefaultModel(_backend);
+  if (model != _model) {
+    _model = model;
+    emit modelChanged();
+  }
+
+  const int approval = static_cast<int>(settings->approval);
+  if (_approval.exchange(approval) != approval)
+    emit approvalChanged();
+
+  refreshSelectionChip();
+}
+
+void PhAgentModel::writeSetting(const char *property) {
+  auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhSettingsServer::section<PhAgentSettings>();
+  if (!server || !settings)
+    return;
+  settings->provider = _backend.toStdString();
+  settings->model = _model.toStdString();
+  settings->approval = static_cast<PhAgentApproval>(_approval.load());
+  auto *type = PhTypeRegistry::getType<PhAgentSettings>();
+  server->notifyChanged(type, property);
+  server->saveScope(PhSettingsServer::scopeOf(type));
 }
 
 void PhAgentModel::setBackend(const QString &backend) {
   if (_backend == backend)
     return;
   _backend = backend;
-  setModel(providerDefaultModel(_backend));
-  if (_cli)
-    configureCli();
+  _model = providerDefaultModel(_backend);
+  writeSetting("provider");
   emit backendChanged();
+  emit modelChanged();
+  emit sessionChanged();
   refreshModels();
+  if (backendNeedsAuthUi())
+    checkAuth();
 }
 
 QStringList PhAgentModel::backendNames() const {
   QStringList names;
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
-    return names;
-  for (const auto &name : server->getProviderNames())
-    names.push_back(QString::fromStdString(name));
+  if (auto *server = aiServer())
+    for (const auto &name : server->getProviderNames())
+      names.push_back(QString::fromStdString(name));
   return names;
 }
 
@@ -123,126 +435,26 @@ void PhAgentModel::setModel(const QString &model) {
   if (_model == model)
     return;
   _model = model;
-  if (_cli)
-    _cli->setModel(_model);
-  if (_session)
-    _session->setModel(_model.toStdString());
+  writeSetting("model");
   emit modelChanged();
 }
 
-bool PhAgentModel::backendIsCli() const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
-    return false;
-  auto *provider = server->getProvider(_backend.toStdString());
-  return provider && provider->kind() == PhAiProvider::Kind::CliAgent;
-}
-
-bool PhAgentModel::backendNeedsAuthUi() const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
-    return false;
-  auto *provider = server->getProvider(_backend.toStdString());
-  return provider && provider->kind() == PhAiProvider::Kind::CliAgent &&
-         provider->cliConfig().authMode ==
-             PhCliAgentConfig::AuthMode::ClaudeCode;
-}
-
-void PhAgentModel::ensureCli() {
-  if (_cli)
+void PhAgentModel::setApproval(int approval) {
+  if (_approval.exchange(approval) == approval)
     return;
-  _cli = new PhCliAgentDriver(this);
-  // The CLI driver speaks the same events as this model; forward them through.
-  connect(_cli, &PhCliAgentDriver::assistantText, this,
-          &PhAgentModel::assistantText);
-  connect(_cli, &PhCliAgentDriver::toolCall, this, &PhAgentModel::toolCall);
-  connect(_cli, &PhCliAgentDriver::toolResult, this, &PhAgentModel::toolResult);
-  connect(_cli, &PhCliAgentDriver::turnError, this, &PhAgentModel::turnError);
-  connect(_cli, &PhCliAgentDriver::turnDone, this, &PhAgentModel::turnDone);
-  connect(_cli, &PhCliAgentDriver::busyChanged, this,
-          &PhAgentModel::busyChanged);
-  connect(_cli, &PhCliAgentDriver::authChanged, this,
-          [this](bool loggedIn, const QString &) {
-            if (_authenticated != loggedIn) {
-              _authenticated = loggedIn;
-              emit authenticatedChanged();
-            }
-            if (loggedIn && _awaitingLoginCode) {
-              _awaitingLoginCode = false;
-              emit awaitingLoginCodeChanged();
-            }
-          });
-  connect(_cli, &PhCliAgentDriver::loginCodeRequested, this, [this] {
-    if (!_awaitingLoginCode) {
-      _awaitingLoginCode = true;
-      emit awaitingLoginCodeChanged();
+  writeSetting("approval");
+  emit approvalChanged();
+  // Switching to automatic answers what is already waiting on Phantom tools.
+  if (approval == static_cast<int>(PhAgentApproval::EditAutomatically)) {
+    auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
+    {
+      std::lock_guard lock(_approvalMutex);
+      for (auto &[id, pending] : _pending)
+        if (!pending.decision && mcp && mcp->catalog().has(pending.toolName))
+          pending.decision = true;
     }
-  });
-  connect(_cli, &PhCliAgentDriver::loginFinished, this, [this] {
-    if (_awaitingLoginCode) {
-      _awaitingLoginCode = false;
-      emit awaitingLoginCodeChanged();
-    }
-  });
-}
-
-void PhAgentModel::configureCli() {
-  ensureCli();
-  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
-    _cli->setMcpUrl(QString("http://127.0.0.1:%1/mcp").arg(mcp->httpPort()));
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
-    return;
-  auto *provider = server->getProvider(_backend.toStdString());
-  if (!provider || provider->kind() != PhAiProvider::Kind::CliAgent)
-    return;
-  _cli->setConfig(provider->cliConfig());
-  _cli->setModel(_model);
-}
-
-void PhAgentModel::checkAuth() {
-  configureCli();
-  _cli->checkAuth();
-}
-
-void PhAgentModel::signIn() {
-  configureCli();
-  _cli->signIn();
-}
-
-void PhAgentModel::submitLoginCode(const QString &code) {
-  if (_cli)
-    _cli->submitLoginCode(code);
-}
-
-void PhAgentModel::copyText(const QString &text) {
-  if (auto *clipboard = QGuiApplication::clipboard())
-    clipboard->setText(text);
-}
-
-void PhAgentModel::resolveApproval(bool decision) {
-  {
-    std::lock_guard<std::mutex> lock(_approvalMutex);
-    _approvalDecision = decision;
+    _approvalCv.notify_all();
   }
-  _approvalCv.notify_all();
-}
-
-void PhAgentModel::approve() { resolveApproval(true); }
-void PhAgentModel::reject() { resolveApproval(false); }
-
-void PhAgentModel::setAutoApprove(bool value) {
-  if (_autoApprove.exchange(value) == value)
-    return;
-  emit autoApproveChanged();
-  // Turning it on releases any pending approval.
-  if (value)
-    resolveApproval(true);
-}
-
-void PhAgentModel::setBusy(bool busy) {
-  if (_busy.exchange(busy) != busy)
-    emit busyChanged();
 }
 
 void PhAgentModel::refreshModels() {
@@ -263,11 +475,9 @@ void PhAgentModel::refreshModels() {
   _modelWorker = std::thread([this, backend, selectedModel] {
     QString defaultModel;
     QStringList names;
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
-      if (auto *provider = server->getProvider(backend.toStdString())) {
-        defaultModel = QString::fromStdString(provider->defaultModel());
-        names = toQStringList(provider->modelNames());
-      }
+    if (auto *provider = providerNamed(backend)) {
+      defaultModel = QString::fromStdString(provider->defaultModel());
+      names = toQStringList(provider->modelNames());
     }
     if (!selectedModel.isEmpty() && !names.contains(selectedModel))
       names.push_front(selectedModel);
@@ -280,8 +490,10 @@ void PhAgentModel::refreshModels() {
           if (backend == _backend) {
             _modelNames = names;
             emit modelNamesChanged();
-            if (_model.isEmpty() && !defaultModel.isEmpty())
-              setModel(defaultModel);
+            if (_model.isEmpty() && !defaultModel.isEmpty()) {
+              _model = defaultModel;
+              emit modelChanged();
+            }
           }
           _modelLoading.store(false);
           emit modelLoadingChanged();
@@ -292,103 +504,140 @@ void PhAgentModel::refreshModels() {
   });
 }
 
-void PhAgentModel::send(const QString &text) {
-  if (busy() || text.trimmed().isEmpty())
-    return;
+// --- Editor context ----------------------------------------------------------
 
-  if (_backend.isEmpty()) {
-    const QStringList names = backendNames();
-    if (!names.empty()) {
-      _backend = names.front();
-      emit backendChanged();
-    }
-  }
-
-  emit userMessage(text);
-
-  if (backendIsCli()) {
-    configureCli();
-    _cli->send(text);
-    return;
-  }
-
-  // In-engine API loop backend.
-  if (!ensureSession()) {
-    emit turnError("AI subsystem unavailable");
-    return;
-  }
-  if (_worker.joinable())
-    _worker.join();
-
-  setBusy(true);
-  _session->setProvider(_backend.toStdString());
-  _session->setModel(_model.toStdString());
-
-  const std::string message = text.toStdString();
-  _worker = std::thread([this, message] {
-    _session->runTurn(message, [this](const PhAgentEvent &event) {
-      const QString text = QString::fromStdString(event.text);
-      const QString tool = QString::fromStdString(event.toolName);
-      switch (event.type) {
-      case PhAgentEvent::Type::AssistantText:
-        QMetaObject::invokeMethod(
-            this, [this, text] { emit assistantText(text); },
-            Qt::QueuedConnection);
-        break;
-      case PhAgentEvent::Type::AssistantDelta:
-        QMetaObject::invokeMethod(
-            this, [this, text] { emit assistantDelta(text); },
-            Qt::QueuedConnection);
-        break;
-      case PhAgentEvent::Type::Retrieval: {
-        const QString hits = QString::fromStdString(event.toolResult.dump());
-        QMetaObject::invokeMethod(
-            this, [this, hits] { emit retrieval(hits); }, Qt::QueuedConnection);
-        break;
-      }
-      case PhAgentEvent::Type::ToolCall: {
-        const QString args = QString::fromStdString(event.toolArgs.dump());
-        QMetaObject::invokeMethod(
-            this, [this, tool, args] { emit toolCall(tool, args); },
-            Qt::QueuedConnection);
-        break;
-      }
-      case PhAgentEvent::Type::ToolResult: {
-        const QString result = QString::fromStdString(
-            event.toolResult.is_string() ? event.toolResult.get<std::string>()
-                                         : event.toolResult.dump());
-        const bool isError = event.toolError;
-        QMetaObject::invokeMethod(
-            this,
-            [this, tool, result, isError] {
-              emit toolResult(tool, result, isError);
-            },
-            Qt::QueuedConnection);
-        break;
-      }
-      case PhAgentEvent::Type::Error:
-        QMetaObject::invokeMethod(
-            this, [this, text] { emit turnError(text); }, Qt::QueuedConnection);
-        break;
-      case PhAgentEvent::Type::Done:
-        break;
-      }
-    });
-    QMetaObject::invokeMethod(
-        this,
-        [this] {
-          setBusy(false);
-          emit turnDone();
-        },
-        Qt::QueuedConnection);
-  });
+QString PhAgentModel::nameOfObject(const QString &id) const {
+  const auto resolved = resolveObject(id.toStdString());
+  if (!resolved.entry)
+    return {};
+  return QString::fromStdString(resolved.entry->name.empty()
+                                    ? resolved.entry->typeName
+                                    : resolved.entry->name);
 }
 
-void PhAgentModel::reset() {
-  if (busy())
+void PhAgentModel::refreshSelectionChip() {
+  QVariantMap chip;
+  const auto *settings = PhSettingsServer::section<PhAgentSettings>();
+  const bool attach = !settings || settings->attachSelection;
+  if (_selection && attach) {
+    const auto &selection = _selection->current();
+    const std::string key =
+        selection.objectId.empty() ? selection.sceneId : selection.objectId;
+    if (key != _dismissedObject)
+      _dismissedObject.clear();
+
+    if (selection.kind == PhSelectionModel::Kind::Scene &&
+        _dismissedObject.empty()) {
+      if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+        for (const auto &info : scenes->getSceneInfos())
+          if (info.id == selection.sceneId)
+            chip = {{"id", QString::fromStdString(info.id)},
+                    {"name", QString::fromStdString(info.name)},
+                    {"type", "Scene"},
+                    {"scene", QString::fromStdString(info.id)}};
+    } else if (selection.kind != PhSelectionModel::Kind::None &&
+               _dismissedObject.empty()) {
+      const auto resolved = resolveObject(selection.objectId);
+      const QString id = QString::fromStdString(selection.objectId);
+      chip = {{"id", id},
+              {"name", resolved.entry
+                           ? QString::fromStdString(resolved.entry->name)
+                           : id.left(8)},
+              {"type", resolved.entry
+                           ? QString::fromStdString(resolved.entry->typeName)
+                           : QString()},
+              {"scene", QString::fromStdString(selection.sceneId)}};
+    }
+  }
+  if (chip != _selectionChip) {
+    _selectionChip = std::move(chip);
+    emit selectionChipChanged();
+  }
+}
+
+void PhAgentModel::dismissSelection() {
+  if (!_selection)
     return;
-  if (_cli)
-    _cli->reset();
-  if (_session)
-    _session->clear();
+  const auto &selection = _selection->current();
+  _dismissedObject =
+      selection.objectId.empty() ? selection.sceneId : selection.objectId;
+  refreshSelectionChip();
+}
+
+void PhAgentModel::openLink(const QString &link) {
+  if (!link.startsWith(kObjectScheme)) {
+    QDesktopServices::openUrl(QUrl(link));
+    return;
+  }
+  if (!_selection)
+    return;
+  const auto resolved =
+      resolveObject(link.mid(kObjectScheme.size()).toStdString());
+  if (!resolved.entry)
+    return;
+  // A component is selected through the node that holds it.
+  const PhSceneObjectDirectoryEntry *entry = resolved.entry;
+  auto kind = selectionKind(entry->objectKind);
+  if (!kind) {
+    entry = resolved.directory->findObject(entry->parentId);
+    kind = entry ? selectionKind(entry->objectKind) : std::nullopt;
+  }
+  if (kind)
+    _selection->requestFocus(*kind, entry->id, resolved.sceneId);
+  else
+    _selection->selectSceneId(resolved.sceneId);
+}
+
+void PhAgentModel::copyText(const QString &text) {
+  if (auto *clipboard = QGuiApplication::clipboard())
+    clipboard->setText(text);
+}
+
+// --- Claude Code sign-in -----------------------------------------------------
+
+bool PhAgentModel::backendNeedsAuthUi() const {
+  auto *provider = providerNamed(_backend);
+  return provider && provider->kind() == PhAiProvider::Kind::CliAgent &&
+         provider->cliConfig().authMode ==
+             PhCliAgentConfig::AuthMode::ClaudeCode;
+}
+
+PhClaudeCodeAuth *PhAgentModel::auth() {
+  if (!_auth) {
+    _auth = new PhClaudeCodeAuth(this);
+    connect(_auth, &PhClaudeCodeAuth::authChanged, this,
+            [this](bool loggedIn, const QString &) {
+              if (_authenticated != loggedIn) {
+                _authenticated = loggedIn;
+                emit authenticatedChanged();
+              }
+              if (loggedIn && _awaitingLoginCode) {
+                _awaitingLoginCode = false;
+                emit awaitingLoginCodeChanged();
+              }
+            });
+    connect(_auth, &PhClaudeCodeAuth::loginCodeRequested, this, [this] {
+      if (!_awaitingLoginCode) {
+        _awaitingLoginCode = true;
+        emit awaitingLoginCodeChanged();
+      }
+    });
+    connect(_auth, &PhClaudeCodeAuth::loginFinished, this, [this] {
+      if (_awaitingLoginCode) {
+        _awaitingLoginCode = false;
+        emit awaitingLoginCodeChanged();
+      }
+    });
+  }
+  if (auto *provider = providerNamed(_backend))
+    _auth->setConfig(provider->cliConfig());
+  return _auth;
+}
+
+void PhAgentModel::checkAuth() { auth()->checkAuth(); }
+
+void PhAgentModel::signIn() { auth()->signIn(); }
+
+void PhAgentModel::submitLoginCode(const QString &code) {
+  auth()->submitLoginCode(code);
 }

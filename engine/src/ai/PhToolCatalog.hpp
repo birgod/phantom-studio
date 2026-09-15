@@ -21,6 +21,9 @@ public:
     std::string description;
     Json inputSchema; // JSON Schema object
     Handler handler;
+    // Only reads state, so it runs without asking the user. Published to MCP
+    // clients as annotations.readOnlyHint.
+    bool readOnly = false;
   };
 
   PhToolCatalog();
@@ -32,6 +35,8 @@ public:
   const Tool *find(const std::string &name) const;
   std::vector<std::string> names() const;
   size_t size() const;
+  // False for unknown tools: what the catalog cannot vouch for needs approval.
+  bool isReadOnly(const std::string &name) const;
 
   // MCP tools/list payload: [{ name, description, inputSchema }, ...].
   Json listJson() const;

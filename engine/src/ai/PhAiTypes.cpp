@@ -23,3 +23,33 @@ PhAiRole phAiRoleFromName(const std::string &name) {
     return PhAiRole::Tool;
   return PhAiRole::User;
 }
+
+nlohmann::json phAiMessageToJson(const PhAiMessage &message) {
+  nlohmann::json json = {{"role", phAiRoleName(message.role)},
+                         {"content", message.content}};
+  if (!message.toolCalls.is_null())
+    json["toolCalls"] = message.toolCalls;
+  if (!message.toolCallId.empty())
+    json["toolCallId"] = message.toolCallId;
+  if (!message.images.empty()) {
+    nlohmann::json images = nlohmann::json::array();
+    for (const auto &image : message.images)
+      images.push_back(
+          {{"mimeType", image.mimeType}, {"base64", image.base64}});
+    json["images"] = std::move(images);
+  }
+  return json;
+}
+
+PhAiMessage phAiMessageFromJson(const nlohmann::json &json) {
+  PhAiMessage message;
+  message.role = phAiRoleFromName(json.value("role", std::string()));
+  message.content = json.value("content", std::string());
+  if (json.contains("toolCalls"))
+    message.toolCalls = json["toolCalls"];
+  message.toolCallId = json.value("toolCallId", std::string());
+  for (const auto &image : json.value("images", nlohmann::json::array()))
+    message.images.push_back({image.value("mimeType", std::string()),
+                              image.value("base64", std::string())});
+  return message;
+}

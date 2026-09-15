@@ -71,6 +71,11 @@ std::vector<std::string> PhToolCatalog::names() const {
 
 size_t PhToolCatalog::size() const { return _impl->tools.size(); }
 
+bool PhToolCatalog::isReadOnly(const std::string &name) const {
+  const Tool *tool = find(name);
+  return tool && tool->readOnly;
+}
+
 PhToolCatalog::Json PhToolCatalog::listJson() const {
   Json list = Json::array();
   for (const auto &[name, tool] : _impl->tools) {
@@ -78,7 +83,8 @@ PhToolCatalog::Json PhToolCatalog::listJson() const {
         {{"name", tool.name},
          {"description", tool.description},
          {"inputSchema", tool.inputSchema.is_null() ? Json{{"type", "object"}}
-                                                    : tool.inputSchema}});
+                                                    : tool.inputSchema},
+         {"annotations", {{"readOnlyHint", tool.readOnly}}}});
   }
   return list;
 }
@@ -265,37 +271,47 @@ void PhToolCatalog::installReflectionTools() {
        }(),
        [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::listTypes(args); });
-       }});
+       },
+       true});
 
   add({"engine_list_enums", "List all reflected engine enum names.",
        Json{{"type", "object"}, {"properties", Json::object()}},
        [](const Json &) {
          return reflect([] { return PhReflectionRpc::listEnums(); });
-       }});
+       },
+       true});
 
   add({"engine_describe_type",
        "Describe a reflected type: its methods and properties.",
-       objectSchema({"type"}), [](const Json &args) {
+       objectSchema({"type"}),
+       [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::describe(args); });
-       }});
+       },
+       true});
 
   add({"engine_describe_enum",
        "Describe a reflected enum: values, flags, and owning type.",
-       objectSchema({"enum"}), [](const Json &args) {
+       objectSchema({"enum"}),
+       [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::describeEnum(args); });
-       }});
+       },
+       true});
 
   add({"object_describe",
        "Describe a live object addressed by id, including reflected properties "
        "and methods.",
-       objectSchema({"object"}), [](const Json &args) {
+       objectSchema({"object"}),
+       [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::describeObject);
-       }});
+       },
+       true});
 
   add({"object_get", "Get a property value from a live object addressed by id.",
-       objectSchema({"object", "property"}), [](const Json &args) {
+       objectSchema({"object", "property"}),
+       [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::getProperty);
-       }});
+       },
+       true});
 
   add({"object_get_many",
        "Get multiple property values from a live object addressed by id. If "
@@ -308,7 +324,8 @@ void PhToolCatalog::installReflectionTools() {
        }(),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::getProperties);
-       }});
+       },
+       true});
 
   add({"object_set",
        "Set a property on a live object addressed by id (undoable for scene "
@@ -339,20 +356,25 @@ void PhToolCatalog::installReflectionTools() {
        Json{{"type", "object"}, {"properties", Json::object()}},
        [](const Json &) {
          return reflect([] { return PhReflectionRpc::listModules(); });
-       }});
+       },
+       true});
 
   add({"engine_describe_module",
        "Describe a reflected module: its constants, free functions, member "
        "types and submodules.",
-       objectSchema({"module"}), [](const Json &args) {
+       objectSchema({"module"}),
+       [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::describeModule(args); });
-       }});
+       },
+       true});
 
   add({"engine_get_constant",
        "Read a module constant. Params: { module, name }.",
-       objectSchema({"module", "name"}), [](const Json &args) {
+       objectSchema({"module", "name"}),
+       [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::getConstant(args); });
-       }});
+       },
+       true});
 
   add({"engine_call_function",
        "Call a module free function. Params: { module, function, args:[], "
@@ -510,7 +532,8 @@ void PhToolCatalog::installSceneTools() {
                 {"default", fallback && fallback->name() == name}});
          }
          return backends;
-       }});
+       },
+       true});
 
   add({"scene_list",
        "List the engine's scenes (id, name, type, state, loaded, targetFps, "
@@ -523,24 +546,25 @@ void PhToolCatalog::installSceneTools() {
          Json scenes = Json::array();
          for (const auto &info : server->getSceneInfos()) {
            const auto runtime = server->getRuntimeForSceneId(info.id);
-           scenes.push_back({{"id", info.id},
-                             {"name", info.name},
-                             {"type", sceneTypeName(info.type)},
-                             {"state", sceneStateName(info.state)},
-                             {"loaded", info.loaded},
-                             {"targetFps",
-                              runtime ? runtime->getTargetFPS() : 0.0f},
-                             {"currentFps",
-                              runtime ? runtime->getCurrentFPS() : 0.0f}});
+           scenes.push_back(
+               {{"id", info.id},
+                {"name", info.name},
+                {"type", sceneTypeName(info.type)},
+                {"state", sceneStateName(info.state)},
+                {"loaded", info.loaded},
+                {"targetFps", runtime ? runtime->getTargetFPS() : 0.0f},
+                {"currentFps", runtime ? runtime->getCurrentFPS() : 0.0f}});
          }
          return scenes;
-       }});
+       },
+       true});
 
   add({"scene_objects",
        "List a scene's object tree (id, parentId, name, kind, type, current "
        "properties; graph nodes also list their ports). Params: { scene: "
        "<sceneId> }.",
-       objectSchema({"scene"}), [](const Json &args) -> Json {
+       objectSchema({"scene"}),
+       [](const Json &args) -> Json {
          auto *server = sceneServer();
          if (!server)
            throw std::runtime_error("scene server unavailable");
@@ -574,7 +598,8 @@ void PhToolCatalog::installSceneTools() {
            objects.push_back(std::move(object));
          }
          return Json{{"rootId", directory->rootObjectId}, {"objects", objects}};
-       }});
+       },
+       true});
 
   add({"scene_create_node",
        "Create a graph node of the given reflected type in a graph scene "
@@ -836,7 +861,8 @@ void PhToolCatalog::installSettingsTools() {
                 {"properties", properties}});
          }
          return sections;
-       }});
+       },
+       true});
 
   add({"settings_get",
        "Read a settings section's values. A property marked secret reports "
@@ -873,7 +899,8 @@ void PhToolCatalog::installSettingsTools() {
          if (!one.empty() && values.empty())
            throw std::runtime_error("no such property: " + one);
          return values;
-       }});
+       },
+       true});
 
   add({"settings_set",
        "Change a setting. Applies at once and is written to the file its scope "
@@ -932,7 +959,8 @@ void PhToolCatalog::installAssetTools() {
                              {"type", asset->typeName},
                              {"path", PhAssetServer::resolveSource(*asset)}});
          return assets;
-       }});
+       },
+       true});
 
   add({"asset_thumbnail",
        "Render an asset's preview and return it as an image so you can see it. "
@@ -974,7 +1002,8 @@ void PhToolCatalog::installAssetTools() {
          return Json{{"content", Json::array({{{"type", "image"},
                                                {"data", base64},
                                                {"mimeType", "image/png"}}})}};
-       }});
+       },
+       true});
 }
 
 namespace {
@@ -1028,7 +1057,8 @@ void PhToolCatalog::installPluginTools() {
                               {"status", info.statusMessage},
                               {"description", info.description}});
          return plugins;
-       }});
+       },
+       true});
 
   add({"plugin_describe",
        "Everything known about one plugin: its dependencies, its licences, "
@@ -1065,5 +1095,6 @@ void PhToolCatalog::installPluginTools() {
                      {"depends", info->depends},
                      {"licenses", licenses},
                      {"providedTypes", info->providedTypes}};
-       }});
+       },
+       true});
 }

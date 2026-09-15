@@ -1,0 +1,69 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <functional>
+#include <nlohmann/json.hpp>
+#include <string>
+
+// One thing that happens during an agent turn, reported as it runs.
+struct PhAgentEvent {
+  // AssistantDelta is an incremental chunk of the current assistant message;
+  // AssistantText is a whole message. Retrieval carries the knowledge-base hits
+  // injected into the turn (RAG). Usage reports token counts for the turn.
+  enum class Type {
+    AssistantText,
+    AssistantDelta,
+    Retrieval,
+    ToolCall,
+    ToolResult,
+    Usage,
+    Done,
+    Error
+  };
+  Type type = Type::AssistantText;
+  std::string text;          // AssistantText/Delta body / Error message
+  std::string toolId;        // ToolCall / ToolResult; pairs the two
+  std::string toolName;      // ToolCall / ToolResult
+  nlohmann::json toolArgs;   // ToolCall
+  nlohmann::json toolResult; // ToolResult result / Retrieval hits
+  bool toolError = false;    // ToolResult
+  int contextTokens = 0;     // Usage: what the model read for its last reply
+  int outputTokens = 0;      // Usage: what it wrote this turn
+};
+
+// A tool the agent wants to run, as put to the user for approval.
+struct PhAgentToolUse {
+  std::string id;
+  std::string name;
+  nlohmann::json args;
+};
+
+// What PhAgentSession drives: an API tool loop (PhApiAgent) or a CLI agent
+// (PhCliAgent). runTurn() blocks and belongs on a worker thread.
+class PH_API PhAgentBackend {
+public:
+  using EventCallback = std::function<void(const PhAgentEvent &)>;
+  // Asked before a tool that is not read-only runs; true allows it. May be
+  // called on any thread and may block until the user decides.
+  using ApprovalCallback = std::function<bool(const PhAgentToolUse &)>;
+
+  virtual ~PhAgentBackend() = default;
+
+  virtual void setModel(const std::string &model) = 0;
+  virtual void setSystemPrompt(const std::string &prompt) = 0;
+  // Unset runs every tool without asking.
+  virtual void setApprovalCallback(ApprovalCallback callback) = 0;
+
+  virtual void runTurn(const std::string &userMessage,
+                       const EventCallback &callback) = 0;
+  // Any thread. Ends the running turn as soon as the backend can; runTurn
+  // then returns without an Error.
+  virtual void cancel() = 0;
+  // Forget the conversation.
+  virtual void reset() = 0;
+
+  // What it takes to continue the conversation in a later process. Null when
+  // the backend keeps no context worth restoring.
+  virtual nlohmann::json saveState() const = 0;
+  virtual void restoreState(const nlohmann::json &state) = 0;
+};

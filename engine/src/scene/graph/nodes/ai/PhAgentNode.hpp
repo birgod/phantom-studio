@@ -6,8 +6,8 @@
 #include <string>
 
 // An autonomous agent in the graph: when its exec trigger fires it snapshots
-// the prompt input and runs a full tool-use turn (PhAgentSession over
-// PhAiServer + the MCP tool catalog) on a worker thread, letting the model
+// the prompt input and runs a full tool-use turn (a PhAgentSession) on a
+// worker thread, letting the model
 // inspect and edit scenes via tools without any UI. Outputs the final assistant
 // text and any error. Tools run auto-approved (no interactive gate) since this
 // is headless/autonomous.

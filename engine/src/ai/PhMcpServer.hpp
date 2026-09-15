@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,7 @@ public:
   // Require `Authorization: Bearer <token>` on HTTP requests. Empty (default)
   // disables auth (rely on the localhost bind). No effect on stdio.
   void setAuthToken(const std::string &token);
+  const std::string &authToken() const;
 
   // Restrict which tools are listed and callable. Empty (default) exposes all
   // registered tools. Applies to every transport.
@@ -47,6 +49,21 @@ public:
   // live-scene mutations stay on the owning thread. Default runs inline. The
   // dispatcher must run the task synchronously before returning.
   void setDispatcher(std::function<void(std::function<void()>)> dispatcher);
+
+  // Where a CLI agent sends its permission prompts (Claude Code's
+  // --permission-prompt-tool). Listed and callable only on HTTP requests whose
+  // kAgentHeader names a registered handler, so other clients never see it.
+  static constexpr const char *kApprovalToolName = "approve_tool_use";
+  static constexpr const char *kAgentHeader = "X-Phantom-Agent";
+
+  // True allows the tool. Runs on the HTTP thread rather than through the
+  // dispatcher: it waits for a person, and the dispatcher's thread is the one
+  // that person is clicking on.
+  using ApprovalHandler = std::function<bool(const std::string &toolName,
+                                             const nlohmann::json &input,
+                                             const std::string &toolUseId)>;
+  // A null handler removes the agent's registration.
+  void setApprovalHandler(const std::string &agent, ApprovalHandler handler);
 
   // Begin serving MCP over a transport (takes ownership); starts the reader
   // loop on a background thread. Replaces any current stream session.

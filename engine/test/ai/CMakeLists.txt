@@ -34,6 +34,18 @@ set_target_properties(PhLlmNodeTest PROPERTIES
 
 ph_gtest_discover_tests(PhLlmNodeTest)
 
+add_executable(PhApiAgentTest ${CMAKE_CURRENT_SOURCE_DIR}/PhApiAgentTest.cpp)
+
+target_link_libraries(PhApiAgentTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhApiAgentTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhApiAgentTest)
+
 add_executable(PhAgentSessionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAgentSessionTest.cpp)
 
 target_link_libraries(PhAgentSessionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

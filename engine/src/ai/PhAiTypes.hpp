@@ -32,6 +32,9 @@ struct PhAiMessage {
   std::vector<PhAiImage> images;
 };
 
+PH_API nlohmann::json phAiMessageToJson(const PhAiMessage &message);
+PH_API PhAiMessage phAiMessageFromJson(const nlohmann::json &json);
+
 // A tool the model may call. inputSchema is a JSON Schema object.
 struct PhAiToolSpec {
   std::string name;

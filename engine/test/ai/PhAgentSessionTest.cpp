@@ -1,246 +1,261 @@
 #include "PhAgentSession.hpp"
+#include "PhAgentSessionStore.hpp"
+#include "PhAgentTranscript.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
-#include "PhAiTypes.hpp"
-#include "PhKnowledgeBase.hpp"
+#include "PhMcpServer.hpp"
 #include "PhToolCatalog.hpp"
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
-#include <vector>
+#include <thread>
 
 namespace {
 
-// Requests one tool call on the first turn, then replies with final text once
-// it sees the tool result in the history.
-class MockToolProvider : public PhAiProvider {
-public:
-  int calls = 0;
-  bool sawToolResult = false;
-  bool sawToolSpec = false;
+PhAgentEvent event(PhAgentEvent::Type type, std::string text = {}) {
+  PhAgentEvent e;
+  e.type = type;
+  e.text = std::move(text);
+  return e;
+}
 
-  std::string name() const override { return "mocktool"; }
+PhAgentEvent toolEvent(PhAgentEvent::Type type, std::string id,
+                       std::string name) {
+  PhAgentEvent e = event(type);
+  e.toolId = std::move(id);
+  e.toolName = std::move(name);
+  return e;
+}
+
+// Calls mock_edit once, then answers with the last user message it saw.
+class EchoProvider : public PhAiProvider {
+public:
+  std::string providerName = "echo";
+  int calls = 0;
+  std::string lastUser;
+  size_t lastHistorySize = 0;
+
+  std::string name() const override { return providerName; }
   Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
 
   PhAiResponse complete(const PhAiRequest &request) override {
     ++calls;
-    sawToolSpec = sawToolSpec || !request.tools.empty();
-    for (const auto &m : request.messages)
-      if (m.role == PhAiRole::Tool)
-        sawToolResult = true;
-
+    lastHistorySize = request.messages.size();
+    bool answeredTool = false;
+    for (const auto &m : request.messages) {
+      if (m.role == PhAiRole::User)
+        lastUser = m.content;
+      answeredTool = m.role == PhAiRole::Tool;
+    }
     PhAiResponse r;
     r.ok = true;
+    r.completionTokens = 3;
+    r.promptTokens = 50;
     r.message.role = PhAiRole::Assistant;
-    if (calls == 1) {
-      nlohmann::json args;
-      args["text"] = "hi";
-      nlohmann::json call;
-      call["id"] = "t1";
-      call["name"] = "mock_echo";
-      call["arguments"] = args;
-      r.message.toolCalls = nlohmann::json::array();
-      r.message.toolCalls.push_back(call);
+    if (!answeredTool && lastUser.starts_with("edit")) {
+      r.message.toolCalls = nlohmann::json::array(
+          {{{"id", "c1"}, {"name", "mock_edit"}, {"arguments", {}}}});
     } else {
-      r.message.content = "done";
+      r.message.content = "re: " + lastUser;
     }
     return r;
   }
 };
 
-// Embeds/retrieves by keyword presence; records the last system message it saw
-// so a test can assert the retrieved context was injected.
-class RecordingEmbedProvider : public PhAiProvider {
-public:
-  std::string lastSystem;
+struct Fixture {
+  PhAiServer ai;
+  PhMcpServer mcp;
+  std::shared_ptr<EchoProvider> provider = std::make_shared<EchoProvider>();
 
-  std::string name() const override { return "recording"; }
-  Kind kind() const override { return Kind::Api; }
-  bool supportsEmbedding() const override { return true; }
-
-  std::vector<float> embed(const std::string &text) override {
-    static const char *kw[] = {"cat", "dog"};
-    std::vector<float> v(2, 0.0f);
-    for (size_t i = 0; i < 2; ++i)
-      if (text.find(kw[i]) != std::string::npos)
-        v[i] = 1.0f;
-    return v;
+  Fixture() {
+    ai.registerProvider(provider);
+    mcp.catalog().add(
+        {"mock_edit", "", nlohmann::json{{"type", "object"}},
+         [](const nlohmann::json &) { return nlohmann::json{{"ok", true}}; }});
   }
 
-  PhAiResponse complete(const PhAiRequest &request) override {
-    for (const auto &m : request.messages)
-      if (m.role == PhAiRole::System)
-        lastSystem = m.content;
-    PhAiResponse r;
-    r.ok = true;
-    r.message.role = PhAiRole::Assistant;
-    r.message.content = "ok";
-    return r;
+  std::unique_ptr<PhAgentSession> session() {
+    auto s = std::make_unique<PhAgentSession>();
+    s->setServers(&ai, &mcp);
+    return s;
   }
 };
 
 } // namespace
 
-TEST(PhAgentSession, InjectsRetrievedContext) {
-  PhAiServer server;
-  PhToolCatalog catalog;
-  auto provider = std::make_shared<RecordingEmbedProvider>();
-  server.registerProvider(provider);
+TEST(PhAgentTranscript, DeltasBuildOneMessageUntilSomethingElseHappens) {
+  PhAgentTranscript t;
+  EXPECT_EQ(t.apply(event(PhAgentEvent::Type::AssistantDelta, "He")), 0);
+  EXPECT_EQ(t.apply(event(PhAgentEvent::Type::AssistantDelta, "llo")), 0);
+  EXPECT_EQ(t.apply(toolEvent(PhAgentEvent::Type::ToolCall, "a", "x")), 1);
+  EXPECT_EQ(t.apply(event(PhAgentEvent::Type::AssistantDelta, "Bye")), 2);
+  ASSERT_EQ(t.entries().size(), 3u);
+  EXPECT_EQ(t.entries()[0].text, "Hello");
+  EXPECT_EQ(t.entries()[2].text, "Bye");
+}
 
-  PhKnowledgeBase kb(provider.get());
-  kb.addText("c", "The cat is on the roof.");
-  kb.addText("d", "The dog is in the yard.");
+TEST(PhAgentTranscript, AResultFinishesTheCallItAnswers) {
+  PhAgentTranscript t;
+  t.apply(toolEvent(PhAgentEvent::Type::ToolCall, "a", "same"));
+  t.apply(toolEvent(PhAgentEvent::Type::ToolCall, "b", "same"));
 
-  PhAgentSession session(server, catalog);
-  session.setKnowledgeBase(&kb, 1);
+  PhAgentEvent result = toolEvent(PhAgentEvent::Type::ToolResult, "a", "same");
+  result.toolError = true;
+  EXPECT_EQ(t.apply(result), 0); // by id, not the latest of that name
 
-  bool sawRetrieval = false;
-  nlohmann::json retrievalHits;
-  session.runTurn("where is the cat?", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::Retrieval) {
-      sawRetrieval = true;
-      retrievalHits = e.toolResult;
-    }
+  EXPECT_EQ(t.entries()[0].toolStatus, PhAgentEntry::ToolStatus::Failed);
+  EXPECT_EQ(t.entries()[1].toolStatus, PhAgentEntry::ToolStatus::Running);
+
+  // A turn that ends leaves nothing running.
+  EXPECT_EQ(t.endTurn(), std::vector<size_t>{1});
+  EXPECT_EQ(t.entries()[1].toolStatus, PhAgentEntry::ToolStatus::Failed);
+}
+
+TEST(PhAgentTranscript, RoundTripsThroughJson) {
+  PhAgentTranscript t;
+  t.addUser("hi", nlohmann::json::array({{{"id", "n1"}, {"name", "Cube"}}}));
+  PhAgentEvent call =
+      toolEvent(PhAgentEvent::Type::ToolCall, "a", "object_set");
+  call.toolArgs = {{"object", "n1"}};
+  t.apply(call);
+  PhAgentEvent result = toolEvent(PhAgentEvent::Type::ToolResult, "a", "");
+  result.toolResult = true;
+  t.apply(result);
+  PhAgentEvent usage = event(PhAgentEvent::Type::Usage);
+  usage.contextTokens = 1200;
+  usage.outputTokens = 40;
+  t.apply(usage);
+
+  const PhAgentTranscript back =
+      PhAgentTranscript::fromJson(nlohmann::json::parse(t.toJson().dump()));
+  ASSERT_EQ(back.entries().size(), 2u);
+  EXPECT_EQ(back.entries()[0].context[0]["name"], "Cube");
+  EXPECT_EQ(back.entries()[1].toolArgs["object"], "n1");
+  EXPECT_EQ(back.entries()[1].toolStatus, PhAgentEntry::ToolStatus::Succeeded);
+  EXPECT_EQ(back.contextTokens(), 1200);
+  EXPECT_EQ(back.outputTokens(), 40);
+}
+
+TEST(PhAgentSession, TitlesItselfFromTheFirstMessage) {
+  Fixture f;
+  auto session = f.session();
+  session->send("rename the cube\nand move it", nullptr, nullptr);
+  session->send("second", nullptr, nullptr);
+  EXPECT_EQ(session->title(), "rename the cube");
+
+  auto longOne = f.session();
+  longOne->send(std::string(70, 'a'), nullptr, nullptr);
+  EXPECT_EQ(longOne->title(), std::string(60, 'a') + "…");
+
+  // Never cuts a character in half.
+  auto wide = f.session();
+  wide->send(std::string(59, 'a') + "あいう", nullptr, nullptr);
+  EXPECT_EQ(wide->title(), std::string(59, 'a') + "…");
+}
+
+TEST(PhAgentSession, ReportsEveryEntryAndTellsTheAgentTheContext) {
+  Fixture f;
+  auto session = f.session();
+  std::vector<std::pair<size_t, PhAgentEntry::Kind>> seen;
+  const nlohmann::json context = nlohmann::json::array(
+      {{{"id", "n1"}, {"name", "Cube"}, {"type", "Node3d"}, {"scene", "s1"}}});
+  session->send("what is this?", context,
+                [&](size_t index, const PhAgentEntry &entry) {
+                  seen.emplace_back(index, entry.kind);
+                });
+
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_EQ(seen[0], std::make_pair(size_t{0}, PhAgentEntry::Kind::User));
+  EXPECT_EQ(seen[1], std::make_pair(size_t{1}, PhAgentEntry::Kind::Assistant));
+  // The transcript shows what was typed; the agent also reads the selection.
+  EXPECT_EQ(session->transcript().entries()[0].text, "what is this?");
+  EXPECT_NE(f.provider->lastUser.find("id=n1"), std::string::npos);
+  EXPECT_NE(f.provider->lastUser.find("scene=s1"), std::string::npos);
+}
+
+TEST(PhAgentSession, AsksBeforeEditingAndSaysWhatWasRejected) {
+  Fixture f;
+  auto session = f.session();
+  PhAgentToolUse asked;
+  session->setApprovalCallback([&](const PhAgentToolUse &use) {
+    asked = use;
+    return false;
   });
+  session->send("edit it", nullptr, nullptr);
 
-  EXPECT_TRUE(sawRetrieval); // retrieval event fired
-  ASSERT_TRUE(retrievalHits.is_array());
-  ASSERT_EQ(retrievalHits.size(), 1u);
-  EXPECT_EQ(retrievalHits[0].value("id", std::string()), "c");
-  // The retrieved document reached the provider inside the system message.
-  EXPECT_NE(provider->lastSystem.find("The cat is on the roof."),
-            std::string::npos);
-  EXPECT_EQ(provider->lastSystem.find("The dog is in the yard."),
-            std::string::npos); // only the top-1 hit was injected
+  EXPECT_EQ(asked.id, "c1");
+  EXPECT_EQ(asked.name, "mock_edit");
+  const auto entries = session->transcript().entries();
+  ASSERT_GE(entries.size(), 2u);
+  EXPECT_EQ(entries[1].kind, PhAgentEntry::Kind::Tool);
+  EXPECT_EQ(entries[1].toolStatus, PhAgentEntry::ToolStatus::Failed);
 }
 
-TEST(PhAgentSession, NoKnowledgeBaseNoRetrieval) {
-  PhAiServer server;
-  PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<RecordingEmbedProvider>());
+TEST(PhAgentSession, ResumesAfterSaveAndLoad) {
+  Fixture f;
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("ph-agent-sessions-" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  PhAgentSessionStore store(dir);
 
-  PhAgentSession session(server, catalog);
-  bool sawRetrieval = false;
-  session.runTurn("hello", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::Retrieval)
-      sawRetrieval = true;
+  auto session = f.session();
+  session->send("first", nullptr, nullptr);
+  ASSERT_TRUE(store.save(*session));
+
+  const auto listed = store.list();
+  ASSERT_EQ(listed.size(), 1u);
+  EXPECT_EQ(listed[0].id, session->id());
+  EXPECT_EQ(listed[0].title, "first");
+
+  auto loaded = store.load(session->id());
+  ASSERT_TRUE(loaded);
+  loaded->setServers(&f.ai, &f.mcp);
+  EXPECT_TRUE(loaded->remembersHistory());
+  EXPECT_EQ(loaded->transcript().entries().size(), 2u);
+
+  loaded->send("second", nullptr, nullptr);
+  // user, assistant, user: the provider saw the first exchange again.
+  EXPECT_EQ(f.provider->lastHistorySize, 4u); // + system prompt
+
+  EXPECT_TRUE(store.remove(session->id()));
+  EXPECT_TRUE(store.list().empty());
+  EXPECT_FALSE(store.load("../escape"));
+  std::filesystem::remove_all(dir);
+}
+
+TEST(PhAgentSession, SwitchingProviderSaysTheContextIsGone) {
+  Fixture f;
+  auto other = std::make_shared<EchoProvider>();
+  other->providerName = "other";
+  f.ai.registerProvider(other);
+
+  auto session = f.session();
+  session->send("hello", nullptr, nullptr);
+  session->setProvider("other");
+  EXPECT_FALSE(session->remembersHistory());
+  session->send("again", nullptr, nullptr);
+
+  const auto entries = session->transcript().entries();
+  ASSERT_EQ(entries.size(), 5u);
+  EXPECT_EQ(entries[3].kind, PhAgentEntry::Kind::Notice);
+  EXPECT_EQ(other->lastHistorySize, 2u); // system + "again" only
+}
+
+TEST(PhAgentSession, CancelFromAnotherThreadEndsTheTurnAsInterrupted) {
+  Fixture f;
+  auto session = f.session();
+  session->setApprovalCallback([&](const PhAgentToolUse &) {
+    std::thread([&] { session->cancel(); }).join();
+    return false;
   });
-  EXPECT_FALSE(sawRetrieval);
-}
+  session->send("edit it", nullptr, nullptr);
 
-TEST(PhAgentSession, ToolUseLoop) {
-  PhAiServer server;
-  PhToolCatalog catalog;
-  auto mock = std::make_shared<MockToolProvider>();
-  server.registerProvider(mock);
-  catalog.add({"mock_echo", "Echo the text back.",
-               nlohmann::json{{"type", "object"}}, [](const nlohmann::json &a) {
-                 nlohmann::json o;
-                 o["echoed"] = a.value("text", std::string());
-                 return o;
-               }});
-
-  PhAgentSession session(server, catalog);
-
-  std::vector<PhAgentEvent::Type> types;
-  std::string toolCalled, finalText;
-  nlohmann::json toolResult;
-  session.runTurn("please echo hi", [&](const PhAgentEvent &e) {
-    types.push_back(e.type);
-    if (e.type == PhAgentEvent::Type::AssistantText)
-      finalText = e.text;
-    if (e.type == PhAgentEvent::Type::ToolCall)
-      toolCalled = e.toolName;
-    if (e.type == PhAgentEvent::Type::ToolResult)
-      toolResult = e.toolResult;
-  });
-
-  EXPECT_EQ(toolCalled, "mock_echo");
-  EXPECT_EQ(toolResult.value("echoed", std::string()), "hi");
-  EXPECT_EQ(finalText, "done");
-  EXPECT_EQ(mock->calls, 2);
-  EXPECT_TRUE(mock->sawToolResult); // the tool result was fed back to the model
-  EXPECT_TRUE(mock->sawToolSpec);   // catalog tools were offered
-  ASSERT_FALSE(types.empty());
-  EXPECT_EQ(types.back(), PhAgentEvent::Type::Done);
-}
-
-TEST(PhAgentSession, ApprovalRejectSkipsTool) {
-  PhAiServer server;
-  PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<MockToolProvider>());
-  bool toolRan = false;
-  catalog.add({"mock_echo", "Echo the text back.",
-               nlohmann::json{{"type", "object"}}, [&](const nlohmann::json &) {
-                 toolRan = true;
-                 return nlohmann::json{{"ok", true}};
-               }});
-
-  PhAgentSession session(server, catalog);
-  std::string approvalAsked;
-  session.setApprovalCallback(
-      [&](const std::string &name, const nlohmann::json &) {
-        approvalAsked = name;
-        return false; // reject
-      });
-
-  bool sawRejected = false;
-  session.runTurn("do it", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::ToolResult && e.toolError)
-      sawRejected = true;
-  });
-
-  EXPECT_EQ(approvalAsked, "mock_echo"); // approval was requested
-  EXPECT_FALSE(toolRan);                 // handler never executed
-  EXPECT_TRUE(sawRejected);              // rejection surfaced as a tool error
-}
-
-TEST(PhAgentSession, ReadOnlyToolsBypassApproval) {
-  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("scene_objects"));
-  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_get"));
-  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_get_many"));
-  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_describe"));
-  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("scene_create_node"));
-  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("object_set"));
-  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("object_set_many"));
-}
-
-TEST(PhAgentSession, ErrorsWithoutProvider) {
-  PhAiServer server;
-  PhToolCatalog catalog;
-  PhAgentSession session(server, catalog);
-
-  PhAgentEvent::Type last = PhAgentEvent::Type::Done;
-  bool got = false;
-  session.runTurn("hello", [&](const PhAgentEvent &e) {
-    last = e.type;
-    got = true;
-  });
-
-  EXPECT_TRUE(got);
-  EXPECT_EQ(last, PhAgentEvent::Type::Error);
-}
-
-TEST(PhAiServer, PreservesProviderOrderAndFiltersKind) {
-  class MockApiProvider : public MockToolProvider {
-  public:
-    std::string name() const override { return "api"; }
-    Kind kind() const override { return Kind::Api; }
-  };
-  class MockCliProvider : public MockToolProvider {
-  public:
-    std::string name() const override { return "cli"; }
-    Kind kind() const override { return Kind::CliAgent; }
-  };
-
-  PhAiServer server;
-  server.registerProvider(std::make_shared<MockApiProvider>());
-  server.registerProvider(std::make_shared<MockCliProvider>());
-
-  EXPECT_EQ(server.getProviderNames(),
-            (std::vector<std::string>{"api", "cli"}));
-  EXPECT_EQ(server.getProviderNames(PhAiProvider::Kind::CliAgent),
-            (std::vector<std::string>{"cli"}));
+  const auto entries = session->transcript().entries();
+  ASSERT_FALSE(entries.empty());
+  EXPECT_EQ(entries.back().kind, PhAgentEntry::Kind::Notice);
+  EXPECT_EQ(entries.back().text, "Interrupted");
+  EXPECT_FALSE(session->busy());
+  EXPECT_EQ(f.provider->calls, 1);
 }

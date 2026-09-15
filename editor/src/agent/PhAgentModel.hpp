@@ -1,26 +1,42 @@
 #pragma once
 
+#include "PhAgentTranscriptModel.hpp"
+#include <PhAgentBackend.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <string>
 #include <thread>
+#include <unordered_map>
 
 class PhAgentSession;
-class PhCliAgentDriver;
+class PhClaudeCodeAuth;
+class PhSelectionModel;
 
-// Editor-side bridge to the engine's PhAgentSession. send() runs one agent turn
-// on a worker thread (network + tool calls block) and streams progress back to
-// QML as queued signals. Exposed to the chat QML as `agentModel`.
+// The Agent panel's side of a PhAgentSession: which session is open, what the
+// composer sends with it, and the approvals it waits on. A turn runs on a
+// worker thread; entries come back as queued updates to `transcript`.
+// Exposed to QML as `agentModel`.
 class PhAgentModel : public QObject {
   Q_OBJECT
+  Q_PROPERTY(PhAgentTranscriptModel *transcript READ transcript CONSTANT)
   Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-  Q_PROPERTY(bool autoApprove READ autoApprove WRITE setAutoApprove NOTIFY
-                 autoApproveChanged)
+
+  Q_PROPERTY(QString sessionId READ sessionId NOTIFY sessionChanged)
+  Q_PROPERTY(QString sessionTitle READ sessionTitle WRITE setSessionTitle NOTIFY
+                 sessionChanged)
+  Q_PROPERTY(bool remembersHistory READ remembersHistory NOTIFY sessionChanged)
+  Q_PROPERTY(int contextTokens READ contextTokens NOTIFY sessionChanged)
+  // [{ id, title, updated }] newest first
+  Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+
   Q_PROPERTY(
       QString backend READ backend WRITE setBackend NOTIFY backendChanged)
   Q_PROPERTY(
@@ -28,22 +44,35 @@ class PhAgentModel : public QObject {
   Q_PROPERTY(QString model READ model WRITE setModel NOTIFY modelChanged)
   Q_PROPERTY(QStringList modelNames READ modelNames NOTIFY modelNamesChanged)
   Q_PROPERTY(bool modelLoading READ modelLoading NOTIFY modelLoadingChanged)
-  Q_PROPERTY(bool backendIsCli READ backendIsCli NOTIFY backendChanged)
+  // 0 = ask before edits, 1 = edit automatically (PhAgentApproval)
+  Q_PROPERTY(
+      int approval READ approval WRITE setApproval NOTIFY approvalChanged)
+
   Q_PROPERTY(
       bool backendNeedsAuthUi READ backendNeedsAuthUi NOTIFY backendChanged)
-  // CLI login state. Providers choose whether the editor owns an auth flow or
-  // delegates auth failures to turnError.
   Q_PROPERTY(bool authenticated READ authenticated NOTIFY authenticatedChanged)
   Q_PROPERTY(bool awaitingLoginCode READ awaitingLoginCode NOTIFY
                  awaitingLoginCodeChanged)
 
+  // What the next message tells the agent is selected: { id, name, type,
+  // scene }, or empty when nothing is (or it was dismissed).
+  Q_PROPERTY(
+      QVariantMap selectionChip READ selectionChip NOTIFY selectionChipChanged)
+
 public:
-  explicit PhAgentModel(QObject *parent = nullptr);
+  PhAgentModel(PhSelectionModel *selection, QObject *parent = nullptr);
   ~PhAgentModel() override;
 
-  bool busy() const;
-  bool autoApprove() const { return _autoApprove.load(); }
-  void setAutoApprove(bool value);
+  PhAgentTranscriptModel *transcript() const { return _transcript; }
+  bool busy() const { return _busy; }
+
+  QString sessionId() const;
+  QString sessionTitle() const;
+  void setSessionTitle(const QString &title);
+  bool remembersHistory() const;
+  int contextTokens() const;
+  QVariantList sessions() const { return _sessions; }
+
   QString backend() const { return _backend; }
   void setBackend(const QString &backend);
   QStringList backendNames() const;
@@ -51,68 +80,95 @@ public:
   void setModel(const QString &model);
   QStringList modelNames() const { return _modelNames; }
   bool modelLoading() const { return _modelLoading.load(); }
-  bool backendIsCli() const;
+  int approval() const { return _approval.load(); }
+  void setApproval(int approval);
+
   bool backendNeedsAuthUi() const;
   bool authenticated() const { return _authenticated; }
   bool awaitingLoginCode() const { return _awaitingLoginCode; }
 
+  QVariantMap selectionChip() const { return _selectionChip; }
+
   Q_INVOKABLE void send(const QString &text);
-  Q_INVOKABLE void reset();
+  Q_INVOKABLE void cancel();
+  Q_INVOKABLE void newSession();
+  Q_INVOKABLE void openSession(const QString &id);
+  Q_INVOKABLE void deleteSession(const QString &id);
+
+  Q_INVOKABLE void approve(const QString &toolId, bool always);
+  Q_INVOKABLE void reject(const QString &toolId);
+
+  Q_INVOKABLE void dismissSelection();
+  // phobject:<id> selects the object; anything else opens externally.
+  Q_INVOKABLE void openLink(const QString &link);
+  Q_INVOKABLE void copyText(const QString &text);
   Q_INVOKABLE void refreshModels();
-  // Respond to the pending approvalRequested (from QML, on the GUI thread).
-  Q_INVOKABLE void approve();
-  Q_INVOKABLE void reject();
-  // Claude Code auth: probe status / start the browser sign-in flow.
+
   Q_INVOKABLE void checkAuth();
   Q_INVOKABLE void signIn();
   Q_INVOKABLE void submitLoginCode(const QString &code);
-  Q_INVOKABLE void copyText(const QString &text);
+
+  // The store lives in the project, so a new project starts a new session.
+  void projectChanged();
 
 signals:
   void busyChanged();
-  void autoApproveChanged();
+  void sessionChanged();
+  void sessionsChanged();
   void backendChanged();
   void backendNamesChanged();
   void modelChanged();
   void modelNamesChanged();
   void modelLoadingChanged();
+  void approvalChanged();
   void authenticatedChanged();
   void awaitingLoginCodeChanged();
-  void userMessage(const QString &text);
-  void assistantText(const QString &text);
-  void assistantDelta(const QString &delta);
-  // RAG: knowledge-base documents retrieved for this turn (JSON array string of
-  // {id,text,score}).
-  void retrieval(const QString &hitsJson);
-  void toolCall(const QString &name, const QString &args);
-  void approvalRequested(const QString &name, const QString &args);
-  void toolResult(const QString &name, const QString &result, bool isError);
-  void turnError(const QString &message);
-  void turnDone();
+  void selectionChipChanged();
 
 private:
-  bool ensureSession();
-  void ensureCli();
-  void configureCli();
-  void setBusy(bool busy);
-  void resolveApproval(bool decision);
+  struct Pending {
+    std::string toolName;
+    std::optional<bool> decision;
+  };
+
+  void loadSettings();
+  void writeSetting(const char *property);
+  void adoptSession(std::unique_ptr<PhAgentSession> session);
+  void refreshSessions();
+  void refreshSelectionChip();
+  bool requestApproval(const PhAgentToolUse &use);
+  void resolve(const QString &toolId, bool decision, bool always);
+  void releaseApprovals();
+  void joinWorker();
+  PhClaudeCodeAuth *auth();
+  QString nameOfObject(const QString &id) const;
+
+  PhSelectionModel *_selection = nullptr;
+  PhAgentTranscriptModel *_transcript = nullptr;
+  PhClaudeCodeAuth *_auth = nullptr;
+  size_t _settingsCallback = 0;
 
   std::unique_ptr<PhAgentSession> _session;
   std::thread _worker;
-  std::thread _modelWorker;
-  PhCliAgentDriver *_cli = nullptr;
+  bool _busy = false;
+  QVariantList _sessions;
+
   QString _backend;
   QString _model;
   QStringList _modelNames;
-  bool _authenticated = true;
-  bool _awaitingLoginCode = false;
-  std::atomic<bool> _busy{false};
-  std::atomic<bool> _autoApprove{false};
+  std::thread _modelWorker;
   std::atomic<bool> _modelLoading{false};
   std::atomic<bool> _modelRefreshPending{false};
+  std::atomic<int> _approval{0};
+  bool _authenticated = true;
+  bool _awaitingLoginCode = false;
+
+  QVariantMap _selectionChip;
+  std::string _dismissedObject; // hidden until the selection changes
 
   std::mutex _approvalMutex;
   std::condition_variable _approvalCv;
-  std::optional<bool> _approvalDecision;
-  std::atomic<bool> _aborting{false};
+  std::unordered_map<std::string, Pending> _pending; // by tool id
+  std::set<std::string> _alwaysAllowed;              // tool names, per session
+  bool _approvalsReleased = false;
 };
