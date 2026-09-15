@@ -10,9 +10,21 @@ Rectangle {
 
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
-    // Context properties are unavailable once a Repeater delegate's creation
-    // context has gone away. Delayed commits retain this root-owned reference.
-    readonly property var inspectorModel: propertyModel
+    // A commit rebuilds resourceProperties, which recreates the delegates, so a
+    // second deferred commit runs after its delegate's context is gone -- even
+    // `root` no longer resolves there. The closures are created here instead,
+    // where the scope outlives every delegate.
+    readonly property var resourceHooks: ({
+        commit: (n, v) => propertyModel.setResourceProperty(n, v),
+        refCandidatesFor: t => propertyModel.getRefCandidates(t),
+        commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id),
+        commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p),
+        codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor),
+        codeRun: (n, code) => n === "text" ? propertyModel.runScriptResourceWithCode(code)
+                                           : propertyModel.runScriptResource(),
+        editBegin: () => propertyModel.beginEdit(),
+        editEnd: () => propertyModel.endEdit()
+    })
     function humanizeName(s) { return naming.humanize(s) }
 
     // Port tints and the type -> role mapping live in PhPortPalette, shared
@@ -412,15 +424,14 @@ Rectangle {
                 prop: modelData
                 revisionKey: propertyModel.revision
                 objectKey: propertyModel.resourceKey
-                commit: (n, v) => root.inspectorModel.setResourceProperty(n, v)
-                refCandidatesFor: t => root.inspectorModel.getRefCandidates(t)
-                commitRef: (n, id) => root.inspectorModel.setResourceRefProperty(n, id)
-                commitRefAsset: (n, p) => root.inspectorModel.setResourceRefPropertyFromAsset(n, p)
-                codeComplete: (n, code, cursor) => root.inspectorModel.completeScriptResource(code, cursor)
-                codeRun: (n, code) => n === "text" ? root.inspectorModel.runScriptResourceWithCode(code)
-                                                    : root.inspectorModel.runScriptResource()
-                editBegin: () => root.inspectorModel.beginEdit()
-                editEnd: () => root.inspectorModel.endEdit()
+                commit: root.resourceHooks.commit
+                refCandidatesFor: root.resourceHooks.refCandidatesFor
+                commitRef: root.resourceHooks.commitRef
+                commitRefAsset: root.resourceHooks.commitRefAsset
+                codeComplete: root.resourceHooks.codeComplete
+                codeRun: root.resourceHooks.codeRun
+                editBegin: root.resourceHooks.editBegin
+                editEnd: root.resourceHooks.editEnd
             }
         }
 
