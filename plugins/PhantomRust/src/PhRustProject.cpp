@@ -60,8 +60,8 @@ std::string moduleIdentifier(const std::string &name) {
 // else the compiler will say clearly enough.
 const std::set<std::string> &reservedWords() {
   static const std::set<std::string> reserved = {
-      "as",   "box",  "crate", "fn",    "impl", "in",   "let",  "loop",
-      "mod",  "move", "mut",   "ref",   "self", "super", "type", "use",
+      "as",    "box",   "crate", "fn",    "impl",  "in",    "let",  "loop",
+      "mod",   "move",  "mut",   "ref",   "self",  "super", "type", "use",
       "where", "while", "match", "trait", "const", "static"};
   return reserved;
 }
@@ -197,9 +197,8 @@ bool PhRustProject::writeManifest() {
   // the C# side makes with its HintPath: a generated manifest naming a machine
   // path is not one a teammate can check out, but the alternative is copying
   // the runtime crate into every project and keeping the copies in step.
-  manifest += std::format(
-      "phantom = {{ path = \"{}\" }}\n",
-      (fs::path(_crateDir) / "phantom").generic_string());
+  manifest += std::format("phantom = {{ path = \"{}\" }}\n",
+                          (fs::path(_crateDir) / "phantom").generic_string());
   if (hasBindings)
     manifest += std::format("phantom_engine = {{ path = \"{}\" }}\n",
                             relative(bindings));
@@ -335,6 +334,52 @@ bool PhRustProject::isUpToDate() const {
   return true;
 }
 
+PhScriptDiagnostic
+PhRustProject::diagnosticOf(const nlohmann::json &message) const {
+  PhScriptDiagnostic item;
+  item.warning = message.value("level", "") == "warning";
+  // The compiler's own rendering, with the source excerpt; written out from the
+  // fields only when it gave none.
+  item.message = message.value("rendered", "");
+  while (!item.message.empty() && item.message.back() == '\n')
+    item.message.pop_back();
+  if (item.message.empty()) {
+    std::string code;
+    if (const auto found = message.find("code");
+        found != message.end() && found->is_object())
+      code = found->value("code", "");
+    item.message = std::format("{}{}: {}", message.value("level", "error"),
+                               code.empty() ? "" : "[" + code + "]",
+                               message.value("message", ""));
+  }
+
+  const nlohmann::json spans = message.value("spans", nlohmann::json::array());
+  auto primary = std::ranges::find_if(spans, [](const nlohmann::json &span) {
+    return span.value("is_primary", false);
+  });
+  if (primary == spans.end())
+    primary = spans.begin();
+  if (primary == spans.end())
+    return item;
+
+  // Relative to the workspace root, which is where Cargo.toml sits.
+  fs::path file(primary->value("file_name", ""));
+  if (file.is_relative())
+    file = fs::path(_projectRoot) / file;
+  std::error_code ec;
+  file = fs::weakly_canonical(file, ec);
+  const fs::path staged =
+      fs::weakly_canonical(fs::path(_buildRoot) / "src", ec);
+  const auto [stagedEnd, fileIt] =
+      std::mismatch(staged.begin(), staged.end(), file.begin(), file.end());
+  if (stagedEnd == staged.end())
+    return item; // a copy of a script kept inside its asset, or lib.rs
+
+  item.file = file.string();
+  item.line = primary->value("line_start", 0);
+  return item;
+}
+
 PhRustProject::BuildResult PhRustProject::build() {
   BuildResult result;
   if (_cargo.empty()) {
@@ -359,10 +404,11 @@ PhRustProject::BuildResult PhRustProject::build() {
       // machine-managed state.
       "--target-dir",
       (fs::path(_buildRoot) / "target").string(),
-      // Structured, so a diagnostic is read rather than scraped. The C# side
-      // has to pick errors out of MSBuild's prose; cargo simply says which
-      // lines are diagnostics and what they rendered as.
-      "--message-format=json-render-diagnostics",
+      // Structured, so a diagnostic is read rather than scraped: each compiler
+      // message arrives with its spans and its rendering. Not
+      // json-render-diagnostics, which has cargo render them to stderr and
+      // leave them out of the JSON entirely.
+      "--message-format=json",
   };
 
   // A cargo taken from a toolchain directory must use that toolchain's rustc.
@@ -378,12 +424,11 @@ PhRustProject::BuildResult PhRustProject::build() {
   // one from the toolchain whose cargo drove it.
   std::vector<PhProcess::EnvVar> environment;
   std::error_code siblingEc;
-  const fs::path rustc =
-      fs::path(_cargo).parent_path() /
+  const fs::path rustc = fs::path(_cargo).parent_path() /
 #ifdef _WIN32
-      "rustc.exe";
+                         "rustc.exe";
 #else
-      "rustc";
+                         "rustc";
 #endif
   if (fs::exists(rustc, siblingEc))
     environment.emplace_back("RUSTC", rustc.string());
@@ -423,13 +468,25 @@ PhRustProject::BuildResult PhRustProject::build() {
     }
     if (message.value("reason", "") != "compiler-message")
       continue;
-    const auto rendered = message["message"].value("rendered", "");
+    const nlohmann::json &body = message["message"];
+    const auto rendered = body.value("rendered", "");
     if (!rendered.empty())
       diagnostics += rendered;
+    // Summaries ("aborting due to 2 previous errors", "3 warnings emitted")
+    // point at nothing and repeat what the itemised messages already say.
+    if (!body.value("spans", nlohmann::json::array()).empty())
+      result.diagnostics.push_back(diagnosticOf(body));
   }
 
   const int exitCode = process.wait();
   result.diagnostic = diagnostics;
+  // A failure whose errors all lack a place (a linker that could not find a
+  // library) would otherwise report only its warnings.
+  if (exitCode != 0 && std::ranges::none_of(result.diagnostics,
+                                            [](const PhScriptDiagnostic &item) {
+                                              return !item.warning;
+                                            }))
+    result.diagnostics.clear();
 
   if (exitCode != 0) {
     // Cargo's own words first when the compiler never got that far.
@@ -441,9 +498,8 @@ PhRustProject::BuildResult PhRustProject::build() {
       std::string command = _cargo;
       for (const std::string &argument : args)
         command += " " + argument;
-      result.diagnostic =
-          std::format("cargo exited with {} and printed nothing.\n{}", exitCode,
-                      command);
+      result.diagnostic = std::format(
+          "cargo exited with {} and printed nothing.\n{}", exitCode, command);
     }
     return result;
   }

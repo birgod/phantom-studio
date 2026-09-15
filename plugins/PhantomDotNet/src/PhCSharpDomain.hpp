@@ -70,6 +70,7 @@ private:
   // about, which is what a class with no location belongs to on its first load.
   std::string _stagingModuleId;
   std::string _lastDiagnostic;
+  std::vector<PhScriptDiagnostic> _lastDiagnostics;
 
   // The compile, running elsewhere. Only the subprocess is off-thread; reading
   // the result back is not, so nothing here is shared with the worker.

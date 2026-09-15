@@ -1,0 +1,190 @@
+#include <PhEngine.hpp>
+#include <PhLog.hpp>
+#include <PhObject.hpp>
+#include <PhScriptDomain.hpp>
+#include <PhScriptInstance.hpp>
+#include <PhTypeRegistry.hpp>
+#include <scripting/PhScriptingServer.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <mutex>
+#include <spdlog/sinks/base_sink.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// A project of its own, so a compile here cannot disturb the user's.
+fs::path makeProject() {
+  const fs::path root =
+      fs::temp_directory_path() / "PhantomRustTest" /
+      std::to_string(::testing::UnitTest::GetInstance()->random_seed());
+  fs::remove_all(root);
+  fs::create_directories(root / "assets");
+
+  std::ofstream project(root / "phantom.toml");
+  project << "[paths]\nassets = 'assets'\n\n"
+          << "[phantom]\nname = 'PhantomRustTest'\n";
+  return root;
+}
+
+void writeScript(const fs::path &path, const std::string &code) {
+  fs::create_directories(path.parent_path());
+  std::ofstream(path) << code;
+}
+
+// 1-based line of the first occurrence of `needle`.
+int lineOf(const std::string &code, const std::string &needle) {
+  const size_t at = code.find(needle);
+  if (at == std::string::npos)
+    return 0;
+  return 1 +
+         static_cast<int>(std::count(code.begin(), code.begin() + at, '\n'));
+}
+
+// Keeps where each message said it came from.
+class PlaceProbe : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  struct Entry {
+    std::string text;
+    std::string file;
+    int line = 0;
+  };
+
+  std::vector<Entry> entries() {
+    std::lock_guard lock(mutex_);
+    return _entries;
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    _entries.push_back({std::string(msg.payload.data(), msg.payload.size()),
+                        msg.source.filename ? msg.source.filename : "",
+                        msg.source.line});
+  }
+  void flush_() override {}
+
+private:
+  std::vector<Entry> _entries;
+};
+
+// By path rather than fs::equivalent, which needs both files to still exist.
+bool sameFile(const std::string &a, const fs::path &b) {
+  std::error_code ec;
+  return !a.empty() &&
+         fs::weakly_canonical(a, ec) == fs::weakly_canonical(b, ec);
+}
+
+} // namespace
+
+class PhantomRustTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    projectRoot = makeProject();
+    ASSERT_TRUE(
+        PhEngine::getInstance().load((projectRoot / "phantom.toml").string()));
+  }
+
+  static void TearDownTestSuite() {
+    PhEngine::getInstance().finalize();
+    std::error_code ec;
+    fs::remove_all(projectRoot, ec);
+  }
+
+  void SetUp() override {
+    scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    // A skip only when the plugin was never built; one that loaded without
+    // registering its language is a broken build.
+    const bool pluginLoaded =
+        PhTypeRegistry::getTypeByName("RustEditorSettings") != nullptr;
+    if (!scripting || !scripting->hasLanguage("rust")) {
+      ASSERT_FALSE(pluginLoaded) << "the Rust plugin loaded without a language";
+      GTEST_SKIP() << "Rust scripting is not available in this build";
+    }
+    domain = scripting->domain("rust");
+    ASSERT_NE(domain, nullptr);
+  }
+
+  static fs::path projectRoot;
+  PhScriptingServer *scripting = nullptr;
+  std::shared_ptr<PhScriptDomain> domain;
+};
+
+fs::path PhantomRustTest::projectRoot;
+
+// A build that fails reports each error at the line it is about, in the file
+// the author edits -- not as one block of text belonging to no file.
+TEST_F(PhantomRustTest, ACompileErrorNamesItsFileAndLine) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "broken.rs";
+  std::string code =
+      scripting->getSourceTemplate("rust", "Broken", "Component3d");
+  ASSERT_FALSE(code.empty());
+  code += "\nfn not_a_number() -> i32 {\n    \"text\"\n}\n";
+  const int errorLine = lineOf(code, "    \"text\"");
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/broken";
+  source.path = file.string();
+  source.code = code;
+  PhScriptModuleResult loaded = domain->loadModule(source);
+  // Removed before anything can fail: every script in the tree compiles
+  // together, and a broken one left behind fails every later test.
+  fs::remove(file);
+  domain->unloadModule(source.id);
+  ASSERT_FALSE(loaded.success);
+
+  const auto error = std::ranges::find_if(
+      loaded.diagnostics, [](const auto &item) { return !item.warning; });
+  ASSERT_NE(error, loaded.diagnostics.end()) << "no itemised error in:\n"
+                                             << loaded.diagnostic;
+  EXPECT_TRUE(sameFile(error->file, file)) << error->file;
+  EXPECT_EQ(error->line, errorLine);
+  EXPECT_NE(error->message.find("E0308"), std::string::npos) << error->message;
+}
+
+// A panic is logged at the line that panicked, so the Log panel can open it.
+TEST_F(PhantomRustTest, APanicIsLoggedAtItsLine) {
+  auto sink = std::make_shared<PlaceProbe>();
+  PhLog::addSink(sink);
+
+  const fs::path file = projectRoot / "assets" / "scripts" / "panicky.rs";
+  std::string code =
+      scripting->getSourceTemplate("rust", "Panicky", "Component3d");
+  const std::string hook = "fn on_start(&mut self) {}";
+  const size_t at = code.find(hook);
+  ASSERT_NE(at, std::string::npos) << code;
+  code.replace(at, hook.size(),
+               "fn on_start(&mut self) {\n        panic!(\"boom\");\n    }");
+  const int panicLine = lineOf(code, "panic!(");
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/panicky";
+  source.path = file.string();
+  source.code = code;
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhObject host;
+  auto instance = domain->instantiate("Panicky", &host);
+  ASSERT_NE(instance, nullptr);
+  instance->call("onStart", {});
+  instance->call("on_start", {});
+
+  const auto entries = sink->entries();
+  const auto panic = std::ranges::find_if(entries, [](const auto &entry) {
+    return entry.text.find("boom") != std::string::npos;
+  });
+  ASSERT_NE(panic, entries.end()) << "the panic was not logged";
+  EXPECT_TRUE(sameFile(panic->file, file)) << panic->file;
+  EXPECT_EQ(panic->line, panicLine);
+
+  instance.reset();
+  fs::remove(file);
+  domain->unloadModule(source.id);
+}

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -84,7 +85,8 @@ public static class Bridge
         }
         catch (Exception e)
         {
-            Native.Log(3, $"Creating a script instance failed: {e.Message}");
+            var inner = e is TargetInvocationException { InnerException: { } t } ? t : e;
+            Native.LogException(3, $"Creating a script instance failed: {inner.Message}", inner);
             return 0;
         }
     }

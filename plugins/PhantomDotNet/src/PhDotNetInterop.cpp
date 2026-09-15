@@ -319,6 +319,18 @@ PhScriptOutput &scriptOutput() {
   return output;
 }
 
+void apiLogAt(int32_t level, const char *file, int32_t line,
+              const char *message) {
+  if (!message)
+    return;
+  const spdlog::level::level_enum severity = level == 0   ? spdlog::level::debug
+                                             : level == 2 ? spdlog::level::warn
+                                             : level == 3 ? spdlog::level::err
+                                                          : spdlog::level::info;
+  PhLog::logAt(severity, file ? file : "", line,
+               std::string("DotNet: ") + message);
+}
+
 void apiOutput(int32_t stream, const char *text) {
   if (!text)
     return;
@@ -437,6 +449,6 @@ extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{
       apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
       apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
-      apiLog,         apiOutput};
+      apiLog,         apiOutput,      apiLogAt};
   return &api;
 }

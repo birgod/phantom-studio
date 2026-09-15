@@ -87,6 +87,10 @@ struct PhRustHostApi {
   // What a script printed. Separate from log() because console output arrives
   // in fragments to be assembled into lines. stream: 0 = out, 1 = error.
   void (*output)(int32_t stream, const char *text);
+  // log() at a place in a script: a panic's location. `file` is as rustc
+  // recorded it, relative to the project when it is not absolute.
+  void (*logAt)(int32_t level, const char *file, int32_t line,
+                const char *message);
 };
 
 // What a compiled script library exports. Resolved by name once per load.
@@ -147,4 +151,4 @@ struct PhRustScriptApi {
 
 // Bumped whenever anything above changes shape. The crate carries the same
 // number; a mismatch is reported and the library is not used.
-inline constexpr uint32_t kPhRustAbiVersion = 2;
+inline constexpr uint32_t kPhRustAbiVersion = 3;

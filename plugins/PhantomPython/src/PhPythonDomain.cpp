@@ -938,9 +938,9 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
   } catch (const std::exception &e) {
     // The previously loaded module stays; a typo must not take a scene down.
     PhScriptModuleResult failed = PhScriptModuleResult::fail(e.what());
-    const ScriptPlace place = scriptPlaceOf(e, runFileNameOf(source));
-    failed.diagnosticFile = place.file;
-    failed.diagnosticLine = place.line;
+    if (const ScriptPlace place = scriptPlaceOf(e, runFileNameOf(source));
+        !place.file.empty())
+      failed.diagnostics.push_back({place.file, place.line, false, e.what()});
     return failed;
   }
 

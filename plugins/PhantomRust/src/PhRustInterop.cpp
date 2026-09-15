@@ -1,6 +1,7 @@
 #include "PhRustInterop.hpp"
 
 #include <PhContainerInfo.hpp>
+#include <PhEngine.hpp>
 #include <PhLog.hpp>
 #include <PhObject.hpp>
 #include <PhScriptOutput.hpp>
@@ -9,6 +10,7 @@
 #include <PhVariant.hpp>
 
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -50,7 +52,8 @@ PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
 
 PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
   PhContainerInfo *info = containerOf(value, ptr);
-  return info && info->getType() == PhContainerType::Sequential ? info : nullptr;
+  return info && info->getType() == PhContainerType::Sequential ? info
+                                                                : nullptr;
 }
 
 PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
@@ -64,9 +67,9 @@ PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
 // script wants: a Node3d handed over as a PhObject still finds Node3d's
 // properties.
 PhTypeInfo *valueTypeOf(const char *objectType) {
-  PhTypeInfo *type =
-      objectType && *objectType ? PhTypeRegistry::getTypeByName(objectType)
-                                : nullptr;
+  PhTypeInfo *type = objectType && *objectType
+                         ? PhTypeRegistry::getTypeByName(objectType)
+                         : nullptr;
   return isEngineObject(type) ? nullptr : type;
 }
 
@@ -193,6 +196,21 @@ void apiLog(int32_t level, const char *message) {
   }
 }
 
+void apiLogAt(int32_t level, const char *file, int32_t line,
+              const char *message) {
+  if (!message)
+    return;
+  std::filesystem::path path(file ? file : "");
+  if (!path.empty() && path.is_relative())
+    path =
+        std::filesystem::path(PhEngine::getInstance().getProjectRoot()) / path;
+  const spdlog::level::level_enum severity = level == 0   ? spdlog::level::debug
+                                             : level == 2 ? spdlog::level::warn
+                                             : level == 3 ? spdlog::level::err
+                                                          : spdlog::level::info;
+  PhLog::logAt(severity, path.string(), line, std::string("Rust: ") + message);
+}
+
 void apiOutput(int32_t stream, const char *text) {
   if (!text)
     return;
@@ -202,9 +220,9 @@ void apiOutput(int32_t stream, const char *text) {
 }
 
 const PhRustHostApi kHostApi{
-    apiGetProperty,  apiSetProperty, apiCallMethod,     apiTypeName,
-    apiFreeString,   apiFreeList,    apiReleaseObject,  apiCreateObject,
-    apiLog,          apiOutput,
+    apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
+    apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
+    apiLog,         apiOutput,      apiLogAt,
 };
 
 } // namespace
@@ -333,8 +351,9 @@ PhVariant phFromRustValue(const PhRustValue &value) {
     // off -- which is what lets a script write back a Vector3f as well as a
     // node. Without it everything would have to be a PhObject, and a value
     // type handed to setProperty would be read as one.
-    PhTypeInfo *type =
-        value.typeName ? PhTypeRegistry::getTypeByName(value.typeName) : nullptr;
+    PhTypeInfo *type = value.typeName
+                           ? PhTypeRegistry::getTypeByName(value.typeName)
+                           : nullptr;
     if (type && !isEngineObject(type))
       return PhVariant::fromRawPtr(value.object, &type->getTypeInfo(), false);
     return PhVariant(static_cast<PhObject *>(value.object));

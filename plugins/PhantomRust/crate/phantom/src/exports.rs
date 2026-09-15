@@ -43,7 +43,23 @@ pub unsafe extern "C" fn ph_install_host(api: *const PhRustHostApi) {
         // from instead of going to a stderr nobody is reading. Installed here
         // rather than at load because before this there is no host to tell.
         std::panic::set_hook(Box::new(|info| {
-            crate::object::log(3, &format!("script panicked: {info}"));
+            // The payload alone, since the location travels separately and the
+            // log shows it -- repeating it in the text says it twice.
+            let payload = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|text| text.to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| info.to_string());
+            match info.location() {
+                Some(at) => crate::object::log_at(
+                    3,
+                    at.file(),
+                    at.line(),
+                    &format!("script panicked: {payload}"),
+                ),
+                None => crate::object::log(3, &format!("script panicked: {info}")),
+            }
         }));
     })
 }

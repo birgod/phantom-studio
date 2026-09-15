@@ -51,6 +51,28 @@ public static class ScriptLoader
     private static ScriptContext? _context;
     private static Assembly? _assembly;
 
+    /// <summary>
+    /// The innermost frame of <paramref name="e"/> that is a script's own code
+    /// and knows its line, or null. Frames in the engine API or the runtime do
+    /// not count: the author cannot edit those. The generated API is compiled
+    /// into the same assembly, so it is told apart by living under .phantom,
+    /// as do the staged copies of scripts kept inside an asset.
+    /// </summary>
+    internal static System.Diagnostics.StackFrame? ScriptFrameOf(Exception e)
+    {
+        if (_assembly is null)
+            return null;
+        foreach (var frame in new System.Diagnostics.StackTrace(e, true).GetFrames())
+        {
+            if (frame.GetMethod()?.Module.Assembly == _assembly
+                && !string.IsNullOrEmpty(frame.GetFileName())
+                && frame.GetFileLineNumber() > 0
+                && !frame.GetFileName()!.Replace('\\', '/').Contains("/.phantom/"))
+                return frame;
+        }
+        return null;
+    }
+
     // Live script objects, keyed by the handle the native side holds. A
     // dictionary rather than GCHandle-to-pointer because a collectible context
     // will not unload while a strong GCHandle into it is outstanding, and
@@ -70,8 +92,11 @@ public static class ScriptLoader
         _context = new ScriptContext();
         // Read into memory: a file the context holds open cannot be rebuilt,
         // which would break the next reload on Windows.
+        // With its symbols, or a stack trace names no file and no line.
+        var pdbPath = Path.ChangeExtension(assemblyPath, ".pdb");
         _assembly = _context.LoadFromStream(
-            new MemoryStream(File.ReadAllBytes(assemblyPath)));
+            new MemoryStream(File.ReadAllBytes(assemblyPath)),
+            File.Exists(pdbPath) ? new MemoryStream(File.ReadAllBytes(pdbPath)) : null);
 
         // The generated engine API is in this same assembly, so what a script
         // reference can be wrapped as is settled here and nowhere else.
@@ -234,7 +259,8 @@ public static class ScriptLoader
         }
         catch (Exception e)
         {
-            Native.Log(3, $"Setting {type.Name}.{name} failed: {e.Message}");
+            var inner = e is TargetInvocationException { InnerException: { } t } ? t : e;
+            Native.LogException(3, $"Setting {type.Name}.{name} failed: {inner.Message}", inner);
         }
         return false;
     }
@@ -265,7 +291,7 @@ public static class ScriptLoader
         {
             // A script that throws must not take the frame down with it.
             var inner = e is TargetInvocationException { InnerException: { } t } ? t : e;
-            Native.Log(3, $"{instance.GetType().Name}.{name}: {inner.Message}");
+            Native.LogException(3, $"{instance.GetType().Name}.{name}: {inner.Message}", inner);
             return null;
         }
     }

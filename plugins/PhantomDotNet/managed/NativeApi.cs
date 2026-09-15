@@ -60,6 +60,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<IntPtr, NativeValue*, int, NativeValue> CreateObject;
     public delegate* unmanaged<int, IntPtr, void> Log;
     public delegate* unmanaged<int, IntPtr, void> Output;
+    public delegate* unmanaged<int, IntPtr, int, IntPtr, void> LogAt;
 }
 
 /// <summary>The engine, as seen from managed code.</summary>
@@ -181,6 +182,33 @@ public static unsafe class Native
         var ptr = Marshal.StringToCoTaskMemUTF8(message);
         try { _api.Log(level, ptr); }
         finally { Marshal.FreeCoTaskMem(ptr); }
+    }
+
+    /// <summary>
+    /// Logs a script's exception at the line of the script that threw, with the
+    /// stack trace below the message. Where no frame is the script's own (the
+    /// failure is inside the engine API), it is logged without a place.
+    /// </summary>
+    public static void LogException(int level, string message, Exception e)
+    {
+        if (!_ready) return;
+        var text = e.StackTrace is { Length: > 0 } trace
+            ? $"{message}\n{trace}"
+            : message;
+        var frame = ScriptLoader.ScriptFrameOf(e);
+        if (frame is null)
+        {
+            Log(level, text);
+            return;
+        }
+        var filePtr = Marshal.StringToCoTaskMemUTF8(frame.GetFileName());
+        var textPtr = Marshal.StringToCoTaskMemUTF8(text);
+        try { _api.LogAt(level, filePtr, frame.GetFileLineNumber(), textPtr); }
+        finally
+        {
+            Marshal.FreeCoTaskMem(filePtr);
+            Marshal.FreeCoTaskMem(textPtr);
+        }
     }
 
     /// <summary>Calls a reflected method. Null when it does not exist.</summary>

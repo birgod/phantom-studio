@@ -495,16 +495,23 @@ void PhScriptingServer::reportCompile(const std::string &languageName,
     if (previous == outcome)
       return; // the same complaint, already made
     previous = outcome;
-    if (projectWide)
+    // Itemised, each at its own line: a build with five errors is five
+    // entries, each of which opens where it points.
+    if (!result.diagnostics.empty()) {
+      for (const PhScriptDiagnostic &item : result.diagnostics) {
+        const std::string message =
+            projectWide ? std::format("{}: {}", languageName, item.message)
+                        : std::format("{} does not compile:\n{}", described,
+                                      item.message);
+        PhLog::logAt(item.warning ? spdlog::level::warn : spdlog::level::err,
+                     item.file, item.line, message);
+      }
+    } else if (projectWide) {
       PH_LOG_ERROR("The project's {} scripts do not compile:\n{}", languageName,
                    result.diagnostic);
-    else if (!result.diagnosticFile.empty())
-      PhLog::logAt(spdlog::level::err, result.diagnosticFile,
-                   result.diagnosticLine,
-                   std::format("{} does not compile:\n{}", described,
-                               result.diagnostic));
-    else
+    } else {
       PH_LOG_ERROR("{} does not compile:\n{}", described, result.diagnostic);
+    }
     return;
   }
 

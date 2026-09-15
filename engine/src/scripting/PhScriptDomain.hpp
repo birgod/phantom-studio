@@ -23,6 +23,14 @@ struct PH_API PhScriptModuleSource {
   std::string path;
 };
 
+// One thing a compiler or interpreter said, and where it said it.
+struct PH_API PhScriptDiagnostic {
+  std::string file; // absolute; empty when it names no file of the project's
+  int line = 0;     // 1-based
+  bool warning = false;
+  std::string message;
+};
+
 struct PH_API PhScriptModuleResult {
   bool success = false;
   std::string moduleId;
@@ -37,10 +45,9 @@ struct PH_API PhScriptModuleResult {
   // it says it owns, which is what lets a deleted enum be retracted.
   std::vector<PhScriptEnum> enums;
   std::string diagnostic;
-  // Where the diagnostic points, when the language can say: an absolute path
-  // and a 1-based line. Empty when it cannot (a project-wide build failure).
-  std::string diagnosticFile;
-  int diagnosticLine = 0;
+  // The same diagnostic itemised, when the language can say where each part
+  // points. Empty when it cannot, and `diagnostic` is reported whole.
+  std::vector<PhScriptDiagnostic> diagnostics;
 
   static PhScriptModuleResult ok(std::string moduleId,
                                  std::vector<PhScriptClass> classes);

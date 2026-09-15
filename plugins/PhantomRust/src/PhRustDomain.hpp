@@ -32,7 +32,8 @@ public:
   PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override;
   bool unloadModule(const std::string &moduleId) override;
   std::vector<std::string> moduleIds() const override;
-  std::vector<PhScriptClass> classesOf(const std::string &moduleId) const override;
+  std::vector<PhScriptClass>
+  classesOf(const std::string &moduleId) const override;
 
   std::unique_ptr<PhScriptInstance> instantiate(const std::string &className,
                                                 PhObject *host) override;
@@ -74,4 +75,5 @@ private:
   bool _instancesInvalidated = false;
   bool _apiWritten = false;
   std::string _lastDiagnostic;
+  std::vector<PhScriptDiagnostic> _lastDiagnostics;
 };

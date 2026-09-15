@@ -3,6 +3,7 @@
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
+#include <PhLog.hpp>
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhPropertyInfo.hpp>
@@ -27,6 +28,8 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <map>
+#include <mutex>
+#include <spdlog/sinks/base_sink.h>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -324,6 +327,125 @@ TEST_F(PhantomDotNetTest, ReportsCompilerErrorsAndKeepsThePreviousBuild) {
   fs::remove(broken);
   domain->unloadModule("scripts/Broken");
   EXPECT_TRUE(domain->loadModule(source).success);
+}
+
+namespace {
+
+int lineOf(const std::string &code, const std::string &needle) {
+  const size_t at = code.find(needle);
+  if (at == std::string::npos)
+    return 0;
+  return 1 +
+         static_cast<int>(std::count(code.begin(), code.begin() + at, '\n'));
+}
+
+bool samePath(const std::string &a, const fs::path &b) {
+  std::error_code ec;
+  return !a.empty() &&
+         fs::weakly_canonical(a, ec) == fs::weakly_canonical(b, ec);
+}
+
+// Keeps where each message said it came from.
+class PlaceProbe : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  struct Entry {
+    std::string text;
+    std::string file;
+    int line = 0;
+  };
+
+  std::vector<Entry> entries() {
+    std::lock_guard lock(mutex_);
+    return _entries;
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    _entries.push_back({std::string(msg.payload.data(), msg.payload.size()),
+                        msg.source.filename ? msg.source.filename : "",
+                        msg.source.line});
+  }
+  void flush_() override {}
+
+private:
+  std::vector<Entry> _entries;
+};
+
+} // namespace
+
+// Each compiler error is its own item at its own line, in the file the author
+// edits -- not one block of MSBuild output belonging to no file.
+TEST_F(PhantomDotNetTest, ACompileErrorNamesItsFileAndLine) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Mistyped.cs";
+  const std::string code = "using PhantomEngine.Scene3d;\n"
+                           "\n"
+                           "public class Mistyped : PhComponent3d\n"
+                           "{\n"
+                           "    public int Value() { return \"text\"; }\n"
+                           "}\n";
+  const int errorLine = lineOf(code, "return \"text\"");
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Mistyped";
+  source.code = code;
+  source.path = file.string();
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  // Gone before anything can fail: every script compiles together.
+  fs::remove(file);
+  domain->unloadModule(source.id);
+  ASSERT_FALSE(loaded.success);
+
+  const auto error = std::ranges::find_if(
+      loaded.diagnostics, [](const auto &item) { return !item.warning; });
+  ASSERT_NE(error, loaded.diagnostics.end()) << "no itemised error in:\n"
+                                             << loaded.diagnostic;
+  EXPECT_TRUE(samePath(error->file, file)) << error->file;
+  EXPECT_EQ(error->line, errorLine);
+  EXPECT_NE(error->message.find("CS0029"), std::string::npos) << error->message;
+}
+
+// An exception is logged at the line of the script that threw. It needs the
+// assembly's symbols loaded with it; without them no frame knows a line.
+TEST_F(PhantomDotNetTest, AThrowingHookIsLoggedAtItsLine) {
+  auto sink = std::make_shared<PlaceProbe>();
+  PhLog::addSink(sink);
+
+  const fs::path file = projectRoot / "assets" / "scripts" / "Thrower.cs";
+  const std::string code =
+      "using System;\n"
+      "using PhantomEngine.Scene3d;\n"
+      "\n"
+      "public class Thrower : PhComponent3d\n"
+      "{\n"
+      "    public void Explode()\n"
+      "    {\n"
+      "        throw new InvalidOperationException(\"boom\");\n"
+      "    }\n"
+      "}\n";
+  const int throwLine = lineOf(code, "throw new");
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/Thrower";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+  auto instance = domain->instantiate("Thrower", nullptr);
+  ASSERT_NE(instance, nullptr);
+  instance->call("Explode", {});
+
+  const auto entries = sink->entries();
+  const auto thrown = std::ranges::find_if(entries, [](const auto &entry) {
+    return entry.text.find("boom") != std::string::npos;
+  });
+  ASSERT_NE(thrown, entries.end()) << "the exception was not logged";
+  EXPECT_TRUE(samePath(thrown->file, file)) << thrown->file;
+  EXPECT_EQ(thrown->line, throwLine);
+
+  instance.reset();
+  fs::remove(file);
+  domain->unloadModule(source.id);
 }
 
 TEST_F(PhantomDotNetTest, InstantiatesAndReadsBackThroughTheBridge) {

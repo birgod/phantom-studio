@@ -1,5 +1,9 @@
 #pragma once
 
+#include <PhScriptDomain.hpp>
+
+#include <nlohmann/json_fwd.hpp>
+
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -18,6 +22,8 @@ public:
     bool success = false;
     std::string libraryPath;
     std::string diagnostic;
+    // What the compiler said, one item per message with the line it points at.
+    std::vector<PhScriptDiagnostic> diagnostics;
   };
 
   // `crateDir` holds the crates that ship with the plugin (`phantom` and
@@ -53,13 +59,16 @@ private:
   std::vector<std::string> buildInputs() const;
   std::string inputManifestPath() const;
   std::string recordedInputs() const;
+  // A compiler message as a diagnostic: its primary span, resolved to an
+  // absolute path. A file that is a staged copy names no file of the project's.
+  PhScriptDiagnostic diagnosticOf(const nlohmann::json &message) const;
 
   std::string _cargo;
   std::string _projectRoot;
   std::string _buildRoot;
   std::string _crateDir;
-  std::string _manifestPath;  // Cargo.toml
-  std::string _libraryPath;   // the cdylib cargo produces
+  std::string _manifestPath; // Cargo.toml
+  std::string _libraryPath;  // the cdylib cargo produces
   std::set<std::string> _staged;
   // moduleId -> the file that holds it.
   std::unordered_map<std::string, std::string> _moduleFiles;

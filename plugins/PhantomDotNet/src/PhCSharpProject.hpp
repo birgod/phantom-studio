@@ -1,5 +1,7 @@
 #pragma once
 
+#include <PhScriptDomain.hpp>
+
 #include <set>
 #include <string>
 #include <vector>
@@ -17,6 +19,8 @@ public:
     bool success = false;
     std::string assemblyPath;
     std::string diagnostic; // compiler output when it failed
+    // The same, one item per compiler message with the line it points at.
+    std::vector<PhScriptDiagnostic> diagnostics;
   };
 
   PhCSharpProject(std::string dotnetExecutable, std::string projectRoot,
@@ -50,6 +54,9 @@ public:
   const std::string &assemblyPath() const { return _assemblyPath; }
 
 private:
+  // One MSBuild diagnostic line as an item, its path resolved.
+  PhScriptDiagnostic diagnosticOf(const std::string &line) const;
+
   std::string _dotnet;
   // Modules whose code lives in an asset rather than on disk, and so is written
   // out for the compiler. Everything else under the staged directory is from a

@@ -5,6 +5,7 @@
 #include <PhProcess.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <set>
 
@@ -212,6 +213,43 @@ bool PhCSharpProject::isUpToDate() const {
   return true;
 }
 
+// "path(line,col): error CS0029: message". The place is the one part of an
+// MSBuild line that is not localised prose, so it is what is parsed.
+PhScriptDiagnostic
+PhCSharpProject::diagnosticOf(const std::string &line) const {
+  PhScriptDiagnostic item;
+  size_t kind = line.find(": error ");
+  if (kind == std::string::npos) {
+    kind = line.find(": warning ");
+    item.warning = true;
+  }
+  item.message = kind == std::string::npos ? line : line.substr(kind + 2);
+
+  const size_t close =
+      kind == std::string::npos ? std::string::npos : line.rfind(')', kind);
+  const size_t open =
+      close == std::string::npos ? std::string::npos : line.rfind('(', close);
+  if (open == std::string::npos || close + 1 != kind)
+    return item;
+
+  fs::path file(line.substr(0, open));
+  if (file.is_relative())
+    file = fs::path(_projectRoot) / file;
+  std::error_code ec;
+  file = fs::weakly_canonical(file, ec);
+  // A staged copy of a script kept inside its asset names no file of the
+  // project's; the author edits the asset, not the copy.
+  const fs::path staged =
+      fs::weakly_canonical(fs::path(_buildRoot) / "src", ec);
+  if (std::mismatch(staged.begin(), staged.end(), file.begin(), file.end())
+          .first == staged.end())
+    return item;
+
+  item.file = file.string();
+  item.line = std::atoi(line.c_str() + open + 1);
+  return item;
+}
+
 PhCSharpProject::BuildResult PhCSharpProject::build() {
   BuildResult result;
   if (_dotnet.empty()) {
@@ -261,8 +299,10 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
     if (const size_t project = line.rfind(" [");
         project != std::string::npos && line.back() == ']')
       line.resize(project);
-    if (std::ranges::find(diagnostics, line) == diagnostics.end())
+    if (std::ranges::find(diagnostics, line) == diagnostics.end()) {
       diagnostics.push_back(line);
+      result.diagnostics.push_back(diagnosticOf(line));
+    }
   }
 
   // A failure with nothing that looks like a diagnostic still has to say

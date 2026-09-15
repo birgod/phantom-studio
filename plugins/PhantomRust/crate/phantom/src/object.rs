@@ -187,6 +187,15 @@ pub fn log(level: i32, message: &str) {
     }
 }
 
+/// `log` at a place in the source, which the editor can open.
+pub fn log_at(level: i32, file: &str, line: u32, message: &str) {
+    if let (Some(host), Ok(file), Ok(text)) =
+        (host(), CString::new(file), CString::new(message))
+    {
+        unsafe { (host.log_at)(level, file.as_ptr(), line as i32, text.as_ptr()) };
+    }
+}
+
 /// What `print!` in a script reaches. Assembled into lines on the engine side,
 /// so a fragment without a newline is not an entry of its own.
 pub fn output(stream: i32, text: &str) {

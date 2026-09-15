@@ -173,6 +173,7 @@ bool PhRustDomain::prepareBuild(bool wait) {
       std::string diagnostic;
       if (!describe(_project.libraryPath(), diagnostic))
         _lastDiagnostic = diagnostic;
+      _lastDiagnostics.clear();
       return true;
     }
 
@@ -195,14 +196,22 @@ bool PhRustDomain::prepareBuild(bool wait) {
     // Finished, just not well. The previous definitions stay exactly as they
     // were: a typo must not take a running scene down with it.
     _lastDiagnostic = built.diagnostic;
+    _lastDiagnostics = built.diagnostics;
     return true;
   }
 
-  // Warnings are the author's to see even when the build worked.
-  if (!built.diagnostic.empty())
+  // Warnings are the author's to see even when the build worked -- one entry
+  // each, at the line it is about.
+  if (!built.diagnostics.empty()) {
+    for (const PhScriptDiagnostic &item : built.diagnostics)
+      PhLog::logAt(spdlog::level::warn, item.file, item.line,
+                   "Rust: " + item.message);
+  } else if (!built.diagnostic.empty()) {
     PH_LOG_WARN("Rust scripts built with warnings:\n{}", built.diagnostic);
+  }
 
   std::string diagnostic;
+  _lastDiagnostics.clear();
   if (!describe(built.libraryPath, diagnostic))
     _lastDiagnostic = diagnostic;
   return true;
@@ -219,8 +228,11 @@ PhRustDomain::loadModule(const PhScriptModuleSource &source) {
   // path has already had prepareBuild() return true by the time it gets here.
   prepareBuild(true);
 
-  if (!_lastDiagnostic.empty())
-    return PhScriptModuleResult::fail(_lastDiagnostic);
+  if (!_lastDiagnostic.empty()) {
+    PhScriptModuleResult failed = PhScriptModuleResult::fail(_lastDiagnostic);
+    failed.diagnostics = _lastDiagnostics;
+    return failed;
+  }
 
   PhScriptModuleResult result =
       PhScriptModuleResult::ok(source.id, classesOf(source.id));

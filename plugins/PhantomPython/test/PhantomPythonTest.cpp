@@ -231,8 +231,9 @@ TEST_F(PhantomPythonTest, ASyntaxErrorNamesItsLine) {
 
   const PhScriptModuleResult loaded = domain->loadModule(source);
   ASSERT_FALSE(loaded.success);
-  EXPECT_EQ(std::filesystem::path(loaded.diagnosticFile), file);
-  EXPECT_EQ(loaded.diagnosticLine, 2);
+  ASSERT_EQ(loaded.diagnostics.size(), 1u);
+  EXPECT_EQ(std::filesystem::path(loaded.diagnostics[0].file), file);
+  EXPECT_EQ(loaded.diagnostics[0].line, 2);
 }
 
 // Describing a script must not run it. This is the whole reason the Python

@@ -108,6 +108,10 @@ struct PhDotNetHostApi {
   // in fragments that have to be assembled into lines first, where a diagnostic
   // is already a whole message. stream: 0 = out, 1 = error.
   void (*output)(int32_t stream, const char *text);
+
+  // log() at a line of a script: where an exception was thrown.
+  void (*logAt)(int32_t level, const char *file, int32_t line,
+                const char *message);
 };
 
 // Filled with the engine-backed implementations.
