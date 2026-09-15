@@ -1,4 +1,6 @@
 #include "PhLog.hpp"
+#include <algorithm>
+#include <cctype>
 #include <memory>
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -46,6 +48,62 @@ void addSink(spdlog::sink_ptr sink) {
   // the lazy logger there exists for exactly this ordering.
   if (sink)
     get().sinks().push_back(std::move(sink));
+}
+
+void logAt(spdlog::level::level_enum level, const std::string &file, int line,
+           std::string_view message) {
+  // Sinks format synchronously, so the borrowed filename outlives its use.
+  get().log(spdlog::source_loc{file.c_str(), line, ""}, level,
+            spdlog::string_view_t(message.data(), message.size()));
+}
+
+std::string categoryOf(std::string_view file) {
+  std::string path(file);
+  std::replace(path.begin(), path.end(), '\\', '/');
+
+  auto after = [&path](std::string_view marker) -> std::string_view {
+    const size_t at = path.rfind(marker);
+    if (at == std::string::npos)
+      return {};
+    return std::string_view(path).substr(at + marker.size());
+  };
+  auto head = [](std::string_view rest) {
+    const size_t slash = rest.find('/');
+    return slash == std::string_view::npos ? std::string_view{}
+                                           : rest.substr(0, slash);
+  };
+
+  if (std::string_view rest = after("/plugins/Phantom"); !rest.empty())
+    return std::string(head(rest));
+  if (!after("/editor/src/").empty())
+    return "Editor";
+
+  std::string_view rest = after("/engine/src/");
+  if (rest.empty())
+    return {};
+  const std::string_view group = head(rest);
+  if (group.empty())
+    return "Engine"; // engine/src itself holds PhEngine, which has no module
+
+  // Acronyms keep their spelling as modules do; the rest capitalise.
+  static const std::pair<std::string_view, std::string_view> kAcronyms[] = {
+      {"ai", "AI"}, {"ml", "ML"}, {"rfid", "RFID"}};
+  for (const auto &[dir, name] : kAcronyms)
+    if (group == dir)
+      return std::string(name);
+
+  std::string name(group);
+  name[0] =
+      static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+  // Under scene/ the kind is part of the name: Scene3d, Scene2d, SceneGraph.
+  if (group == "scene") {
+    const std::string_view kind = head(rest.substr(group.size() + 1));
+    if (kind == "3d" || kind == "2d")
+      name += kind;
+    else if (kind == "graph")
+      name += "Graph";
+  }
+  return name;
 }
 
 } // namespace PhLog

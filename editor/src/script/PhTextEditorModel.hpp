@@ -71,6 +71,11 @@ public:
   // character, severity and message.
   QVariantList diagnostics() const { return _diagnostics; }
 
+  // Moves the cursor to a 1-based line and scrolls it into view. Asked of the
+  // model rather than the view because the caller (the Log panel, via the
+  // window) knows the document, not the QML that shows it.
+  void revealLine(int line) { emit lineRevealRequested(line); }
+
   // The language server this document talks to, or null when none is running.
   // Shared by every open document: one server per project, not per file.
   void setLspClient(PhLspClient *client);
@@ -81,6 +86,7 @@ signals:
   void dirtyChanged();
   void statusChanged();
   void diagnosticsChanged();
+  void lineRevealRequested(int line);
 
 private:
   // The file on disk this document maps to; empty for an asset with no file,

@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <mutex>
 #include <set>
 #include <unordered_map>
@@ -497,6 +498,11 @@ void PhScriptingServer::reportCompile(const std::string &languageName,
     if (projectWide)
       PH_LOG_ERROR("The project's {} scripts do not compile:\n{}", languageName,
                    result.diagnostic);
+    else if (!result.diagnosticFile.empty())
+      PhLog::logAt(spdlog::level::err, result.diagnosticFile,
+                   result.diagnosticLine,
+                   std::format("{} does not compile:\n{}", described,
+                               result.diagnostic));
     else
       PH_LOG_ERROR("{} does not compile:\n{}", described, result.diagnostic);
     return;

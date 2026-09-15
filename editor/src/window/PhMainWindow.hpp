@@ -82,7 +82,10 @@ private slots:
   // editor. Keyed by object id, which no asset path collides with.
   void openObjectScriptEditor(const QString &sceneId, const QString &objectId);
   // Open a script in the configured external editor; false when none is set.
-  bool openInExternalEditor(const QString &assetPath);
+  bool openInExternalEditor(const QString &assetPath, int line = 1);
+  // A file at a line, as a log entry names it: the asset that owns it in its
+  // editor, anything else in the external editor or the system's handler.
+  void openSourceLocation(const QString &file, int line);
   // Reload scripts whose files changed outside the editor (see definition).
   void pollScriptReloads();
   void onAssetRenamed(const QString &oldPath, const QString &newPath);
@@ -95,6 +98,12 @@ private slots:
                         bool after);
 
 private:
+  // Runs the external editor command on a file. `asWorkspace` opens the project
+  // folder alongside, which a script wants and an engine source does not.
+  bool launchExternalEditor(const QString &file, int line, bool asWorkspace);
+  // A dot on the Log tab while it holds errors nobody has looked at.
+  void updateLogDockBadge();
+
   void setupMenuBar();
   void setupWindowMenu();
   void setupHelpMenu();
@@ -211,6 +220,8 @@ private:
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetTreeModel *_assetTreeModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
+  ads::CDockWidget *_logDock = nullptr;
+  int _unseenLogErrors = 0;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
   PhEditorState *_editorState = nullptr;

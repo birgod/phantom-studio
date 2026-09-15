@@ -64,6 +64,32 @@ Rectangle {
         completionIndex = completionItems.length > 0 ? 0 : -1
     }
 
+    // 1-based. NoWrap makes every text line one visual row, so the row height
+    // is exact without font metrics.
+    function revealLine(line) {
+        const lines = editor.text.split("\n")
+        const target = Math.max(1, Math.min(line, lines.length))
+        let offset = 0
+        for (let i = 0; i < target - 1; ++i)
+            offset += lines[i].length + 1
+        editor.cursorPosition = offset
+        editor.forceActiveFocus()
+
+        const flick = scrollView.contentItem as Flickable
+        if (!flick || editor.lineCount === 0)
+            return
+        const rowHeight = editor.contentHeight / editor.lineCount
+        const y = editor.topPadding + (target - 1) * rowHeight
+        const maxY = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, Math.min(maxY, y - flick.height / 3))
+    }
+
+    Connections {
+        target: textEditorModel
+        // Deferred: a document opened for this request has not laid out yet.
+        function onLineRevealRequested(line) { Qt.callLater(root.revealLine, line) }
+    }
+
     function commit() {
         textEditorModel.text = editor.text
     }
@@ -183,6 +209,7 @@ Rectangle {
             }
 
             PhScrollView {
+                id: scrollView
                 anchors.fill: parent
                 clip: true
 

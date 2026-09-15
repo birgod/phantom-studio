@@ -1,8 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhScriptClass.hpp"
 #include "PhAudioNativeProcessor.hpp"
+#include "PhScriptClass.hpp"
 #include "PhScriptTypes.hpp"
 #include <functional>
 #include <memory>
@@ -37,6 +37,10 @@ struct PH_API PhScriptModuleResult {
   // it says it owns, which is what lets a deleted enum be retracted.
   std::vector<PhScriptEnum> enums;
   std::string diagnostic;
+  // Where the diagnostic points, when the language can say: an absolute path
+  // and a 1-based line. Empty when it cannot (a project-wide build failure).
+  std::string diagnosticFile;
+  int diagnosticLine = 0;
 
   static PhScriptModuleResult ok(std::string moduleId,
                                  std::vector<PhScriptClass> classes);

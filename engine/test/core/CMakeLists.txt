@@ -9,6 +9,7 @@ add_executable(PhBlockCompressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBlockCompres
 add_executable(PhTensorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTensorTest.cpp)
 add_executable(PhBase64Test ${CMAKE_CURRENT_SOURCE_DIR}/PhBase64Test.cpp)
 add_executable(PhStringTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStringTest.cpp)
+add_executable(PhLogTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLogTest.cpp)
 add_executable(PhPluginServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPluginServerTest.cpp)
 
 target_link_libraries(PhVariantTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -22,6 +23,7 @@ target_link_libraries(PhBlockCompressionTest PRIVATE PhEngine GTest::gtest GTest
 target_link_libraries(PhTensorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhBase64Test PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhStringTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhLogTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhPluginServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhVariantTest PROPERTIES
@@ -89,6 +91,11 @@ set_target_properties(PhStringTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
+set_target_properties(PhLogTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
 
 set_target_properties(PhPluginServerTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -107,6 +114,7 @@ ph_gtest_discover_tests(PhBlockCompressionTest)
 ph_gtest_discover_tests(PhTensorTest)
 ph_gtest_discover_tests(PhBase64Test)
 ph_gtest_discover_tests(PhStringTest)
+ph_gtest_discover_tests(PhLogTest)
 ph_gtest_discover_tests(PhPluginServerTest)
 
 # Two real plugin bundles for PhPluginServerTest to discover and load: TestA

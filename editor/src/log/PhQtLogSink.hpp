@@ -29,13 +29,17 @@ protected:
     std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &tm);
 
     const QString time = QString::fromLatin1(timeBuf);
-    const QString text = QString::fromUtf8(msg.payload.data(),
-                                           static_cast<int>(msg.payload.size()));
+    const QString text = QString::fromUtf8(
+        msg.payload.data(), static_cast<int>(msg.payload.size()));
     const int level = static_cast<int>(msg.level);
+    // Borrowed from the caller, so copied before the call returns.
+    const QString file =
+        msg.source.empty() ? QString() : QString::fromUtf8(msg.source.filename);
 
     QMetaObject::invokeMethod(_model, "appendEntry", Qt::QueuedConnection,
                               Q_ARG(int, level), Q_ARG(QString, time),
-                              Q_ARG(QString, text));
+                              Q_ARG(QString, text), Q_ARG(QString, file),
+                              Q_ARG(int, msg.source.line));
   }
 
   void flush_() override {}

@@ -3,6 +3,8 @@
 #include <PhScriptNaming.hpp>
 #include <PhScriptType.hpp>
 
+#include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhObject.hpp>
 #include <PhScriptInstance.hpp>
@@ -13,13 +15,88 @@
 #include <pybind11/pybind11.h>
 
 #include <filesystem>
+#include <format>
 #include <map>
 #include <set>
+#include <source_location>
 #include <vector>
 
 namespace py = pybind11;
 
 namespace {
+
+// Files the domain has run a module as. A traceback frame in one of these is
+// the script's; any other (the standard library, a package) is not. Only
+// touched with the GIL held.
+std::set<std::string> &scriptRunFiles() {
+  static std::set<std::string> files;
+  return files;
+}
+
+// The file a module runs as. Tracebacks name it, which is what lets a failure
+// point back into the script.
+std::string runFileNameOf(const PhScriptModuleSource &source) {
+  return source.path.empty()
+             ? "<" + source.id + ">"
+             : PhFilePath::toUtf8(PhFilePath::resolve(source.path));
+}
+
+struct ScriptPlace {
+  std::string file;
+  int line = 0;
+};
+
+// Where a Python failure happened in the project's own code: a SyntaxError's
+// position, or the innermost traceback frame in a script the domain ran.
+// Empty when there is no such place (the failure is in the standard library, or
+// was not a Python error at all). `sourceFile` names the file for a SyntaxError
+// raised while parsing text that was never given one.
+ScriptPlace scriptPlaceOf(const std::exception &e,
+                          const std::string &sourceFile = {}) {
+  const auto *error = dynamic_cast<const py::error_already_set *>(&e);
+  if (!error)
+    return {};
+
+  if (py::isinstance(error->value(), py::handle(PyExc_SyntaxError))) {
+    py::object value = error->value();
+    std::string file = sourceFile;
+    if (py::object named = value.attr("filename");
+        py::isinstance<py::str>(named))
+      if (std::string text = named.cast<std::string>(); !text.starts_with("<"))
+        file = text;
+    py::object line = value.attr("lineno");
+    if (!file.empty() && py::isinstance<py::int_>(line))
+      return {file, line.cast<int>()};
+  }
+
+  ScriptPlace place;
+  for (py::object tb = error->trace(); tb && !tb.is_none();
+       tb = tb.attr("tb_next")) {
+    const std::string file = tb.attr("tb_frame")
+                                 .attr("f_code")
+                                 .attr("co_filename")
+                                 .cast<std::string>();
+    if (scriptRunFiles().contains(file))
+      place = {file, tb.attr("tb_lineno").cast<int>()};
+  }
+  return place;
+}
+
+// Logs a script failure at the script's line when it has one, and at the
+// calling line otherwise. The GIL must be held.
+void logScriptError(
+    const std::exception &e, const std::string &message,
+    const std::string &sourceFile = {},
+    std::source_location caller = std::source_location::current()) {
+  const ScriptPlace place = scriptPlaceOf(e, sourceFile);
+  if (!place.file.empty())
+    PhLog::logAt(spdlog::level::err, place.file, place.line, message);
+  else
+    PhLog::get().log(spdlog::source_loc{caller.file_name(),
+                                        static_cast<int>(caller.line()),
+                                        caller.function_name()},
+                     spdlog::level::err, message);
+}
 
 // A user class is "scriptable" when some class in its MRO is one of the
 // generated engine classes. Those carry the reflected type's own name, so the
@@ -554,7 +631,8 @@ public:
         held = held.attr("value");
       return PhPythonBindings::toPhVariant(held);
     } catch (const std::exception &e) {
-      PH_LOG_ERROR("Script get '{}' failed: {}", key, e.what());
+      logScriptError(e,
+                     std::format("Script get '{}' failed: {}", key, e.what()));
       return {};
     }
   }
@@ -570,7 +648,8 @@ public:
       assignMember(_self, key, PhPythonBindings::toPyObject(value));
       return true;
     } catch (const std::exception &e) {
-      PH_LOG_ERROR("Script set '{}' failed: {}", std::string(name), e.what());
+      logScriptError(e,
+                     std::format("Script set '{}' failed: {}", name, e.what()));
       return false;
     }
   }
@@ -594,7 +673,8 @@ public:
     } catch (const std::exception &e) {
       // A throwing hook must not take the frame down with it.
       PhPythonBindings::flushOutput();
-      PH_LOG_ERROR("Script call '{}' failed: {}", key, e.what());
+      logScriptError(e,
+                     std::format("Script call '{}' failed: {}", key, e.what()));
       return {};
     }
   }
@@ -857,7 +937,11 @@ PhPythonDomain::loadModule(const PhScriptModuleSource &source) {
     classes = describeSource(source, enums);
   } catch (const std::exception &e) {
     // The previously loaded module stays; a typo must not take a scene down.
-    return PhScriptModuleResult::fail(e.what());
+    PhScriptModuleResult failed = PhScriptModuleResult::fail(e.what());
+    const ScriptPlace place = scriptPlaceOf(e, runFileNameOf(source));
+    failed.diagnosticFile = place.file;
+    failed.diagnosticLine = place.line;
+    return failed;
   }
 
   // Whatever ran before came from code that no longer exists.
@@ -907,12 +991,22 @@ bool PhPythonDomain::ensureExecuted(const std::string &moduleId) {
   }
 
   try {
-    py::exec(source.code, globals);
+    // Compiled under its own file name rather than exec'd as a string, so a
+    // traceback names the script and the line.
+    py::object builtins = py::module_::import("builtins");
+    const std::string fileName = runFileNameOf(source);
+    scriptRunFiles().insert(fileName);
+    builtins.attr("exec")(builtins.attr("compile")(py::str(source.code),
+                                                   py::str(fileName), "exec"),
+                          globals);
   } catch (const std::exception &e) {
     if (!importName.empty())
       py::module_::import("sys").attr("modules").attr("pop")(
           py::str(importName), py::none());
-    PH_LOG_ERROR("Script module {} failed to run: {}", moduleId, e.what());
+    logScriptError(
+        e,
+        std::format("Script module {} failed to run: {}", moduleId, e.what()),
+        runFileNameOf(source));
     return false;
   }
 
@@ -1088,8 +1182,8 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
     return std::make_unique<PhPythonInstance>(std::move(self),
                                               std::move(exported));
   } catch (const std::exception &e) {
-    PH_LOG_ERROR("Failed to instantiate script class {}: {}", className,
-                 e.what());
+    logScriptError(e, std::format("Failed to instantiate script class {}: {}",
+                                  className, e.what()));
     return nullptr;
   }
 }

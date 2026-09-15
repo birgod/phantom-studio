@@ -21,6 +21,14 @@ public:
   bool assetSortAscending = true;
   bool propertyPreviewExpanded = true;
 
+  bool logCollapse = false;
+  bool logShowInfo = true;
+  bool logShowWarnings = true;
+  bool logShowErrors = true;
+  bool logFilterRegex = false;
+  std::vector<std::string> logHiddenCategories;
+  double logDetailHeight = 120.0;
+
   std::string windowGeometry; // base64 QWidget::saveGeometry()
   std::string lastProjectPath;
   std::string lastBrowseDir;

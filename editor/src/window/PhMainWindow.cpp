@@ -29,6 +29,7 @@
 #include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
 #include <PhAssetServer.hpp>
+#include <PhAssetTypeDesc.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
@@ -65,6 +66,7 @@
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
@@ -767,6 +769,34 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *logDock = createPanelDock("Log", "qrc:/src/log/LogPanel.qml",
                                   {{"logModel", _logModel}});
+  _logDock = logDock;
+  connect(_logModel, &PhLogPanelModel::sourceRequested, this,
+          &PhMainWindow::openSourceLocation);
+  // Counted only while the panel is out of sight: an error the user watched
+  // arrive needs no reminder.
+  connect(_logModel, &PhLogPanelModel::errorAppended, this, [this] {
+    if (_logDock->widget() && _logDock->widget()->isVisible())
+      return;
+    // The icon is re-rendered only when the dot appears; a burst of errors
+    // just moves the count.
+    if (++_unseenLogErrors == 1)
+      updateLogDockBadge();
+    else if (auto *tab = _logDock->tabWidget())
+      tab->setToolTip(tr("%n unread error(s)", nullptr, _unseenLogErrors));
+  });
+  connect(logDock, &ads::CDockWidget::visibilityChanged, this,
+          [this](bool visible) {
+            if (visible && _unseenLogErrors > 0) {
+              _unseenLogErrors = 0;
+              updateLogDockBadge();
+            }
+          });
+  connect(_logModel, &PhLogPanelModel::levelCountsChanged, this, [this] {
+    if (_unseenLogErrors > 0 && _logModel->errorCount() == 0) {
+      _unseenLogErrors = 0;
+      updateLogDockBadge();
+    }
+  });
 
   auto *historyDock =
       createPanelDock("History", "qrc:/src/history/CommandHistoryPanel.qml",
@@ -965,6 +995,30 @@ void PhMainWindow::applyDockTheme() {
   // re-rendered rather than repainted.
   for (auto *dw : _dockManager->dockWidgetsMap())
     applyDockIcon(dw, dockIconName(dw->windowTitle()));
+  updateLogDockBadge();
+}
+
+void PhMainWindow::updateLogDockBadge() {
+  if (!_logDock)
+    return;
+  applyDockIcon(_logDock, dockIconName(_logDock->windowTitle()));
+  if (auto *tab = _logDock->tabWidget())
+    tab->setToolTip(_unseenLogErrors > 0
+                        ? tr("%n unread error(s)", nullptr, _unseenLogErrors)
+                        : QString());
+  if (_unseenLogErrors == 0)
+    return;
+
+  QPixmap pixmap = _logDock->icon().pixmap(QSize(32, 32));
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(Qt::NoPen);
+  painter.setBrush(theme() ? theme()->color(QStringLiteral("error"))
+                           : QColor(0xf4, 0x47, 0x47));
+  const qreal radius = pixmap.width() * 0.2;
+  painter.drawEllipse(QPointF(pixmap.width() - radius, radius), radius, radius);
+  painter.end();
+  _logDock->setIcon(QIcon(pixmap));
 }
 
 void PhMainWindow::applyTabMetrics(ads::CDockWidget *dock) const {
@@ -2128,7 +2182,7 @@ void PhMainWindow::noteSceneOpened(const QString &assetPath) {
 
 // Hand a file to the editor the user configured. False when none is set, which
 // is what falls back to the built-in one.
-bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
+bool PhMainWindow::openInExternalEditor(const QString &assetPath, int line) {
   auto *settings = PhSettingsServer::section<PhScriptEditorSettings>();
   if (!settings || !settings->useExternalEditor ||
       settings->externalEditorCommand.empty())
@@ -2147,6 +2201,50 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
         return false; // nothing on disk to open
     }
   }
+
+  return launchExternalEditor(file, line, true);
+}
+
+void PhMainWindow::openSourceLocation(const QString &file, int line) {
+  const QString canonical = QFileInfo(file).canonicalFilePath();
+  if (canonical.isEmpty())
+    return;
+
+  // A file that is an asset's source opens where that asset opens, so a script
+  // error lands in the same editor the script is written in.
+  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+    for (const std::string &path : as->assetPaths()) {
+      const PhAsset *asset = as->getByPath(path);
+      if (!asset || asset->source.empty())
+        continue;
+      const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
+      if (surface.empty())
+        continue;
+      const QString source = QString::fromStdString(
+          PhFilePath::resolveString(PhAssetServer::resolveSource(*asset)));
+      if (QFileInfo(source).canonicalFilePath() != canonical)
+        continue;
+
+      const QString assetPath = QString::fromStdString(path);
+      if (openInExternalEditor(assetPath, line))
+        return;
+      openAssetEditor(assetPath, QString::fromStdString(surface));
+      if (auto it = _textEntries.find(assetPath); it != _textEntries.end())
+        it->second.model->revealLine(line);
+      return;
+    }
+  }
+
+  // Anything else -- an engine source, most likely -- has no editor here.
+  if (!launchExternalEditor(canonical, line, false))
+    QDesktopServices::openUrl(QUrl::fromLocalFile(canonical));
+}
+
+bool PhMainWindow::launchExternalEditor(const QString &file, int line,
+                                        bool asWorkspace) {
+  auto *settings = PhSettingsServer::section<PhScriptEditorSettings>();
+  if (!settings || settings->externalEditorCommand.empty())
+    return false;
 
   const QString command =
       QString::fromStdString(settings->externalEditorCommand);
@@ -2172,7 +2270,7 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
     if (part.contains(QLatin1String("{project}")))
       namesProject = true;
     part.replace(QLatin1String("{file}"), file);
-    part.replace(QLatin1String("{line}"), QLatin1String("1"));
+    part.replace(QLatin1String("{line}"), QString::number(std::max(1, line)));
     part.replace(QLatin1String("{project}"), projectRoot);
   }
 
@@ -2181,7 +2279,7 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath) {
   // pyrightconfig.json, and completion for the engine API silently does not
   // work -- which is worth more than honouring a command that says nothing
   // about it. Writing {project} anywhere in the command takes back control.
-  if (!namesProject && !projectRoot.isEmpty())
+  if (asWorkspace && !namesProject && !projectRoot.isEmpty())
     parts.insert(1, projectRoot);
   // A command that never says where the file goes still gets it, as the last
   // argument -- which is what every editor does with a bare path.

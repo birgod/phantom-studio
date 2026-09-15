@@ -4,15 +4,16 @@ import QtQuick.Layouts
 import "../common/controls"
 
 Rectangle {
+    id: logPanel
     color: theme.color.background
 
-    // Icon button for the toolbar. `on` tints the icon; off dims it, so a
+    // Icon button for the toolbar. `lit` tints the icon; unlit dims it, so a
     // toggle's state reads without a pressed background.
     component IconButton: PhToolButton {
         id: button
         property string iconName
         property color iconColor: theme.color.iconActive
-        property bool on: true
+        property bool lit: true
         property int badge: -1
 
         implicitHeight: 24
@@ -29,14 +30,14 @@ Rectangle {
                 sourceSize.width: 14; sourceSize.height: 14
                 smooth: true
                 source: "image://phicon/" + button.iconName + "?color="
-                        + encodeURIComponent(button.on ? button.iconColor
+                        + encodeURIComponent(button.lit ? button.iconColor
                                                        : theme.color.textDisabled)
             }
             Text {
                 visible: button.badge >= 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.badge > 999 ? "999+" : button.badge
-                color: button.on ? theme.color.text : theme.color.textDisabled
+                color: button.lit ? theme.color.text : theme.color.textDisabled
                 font.pixelSize: theme.font.size.small
             }
         }
@@ -61,18 +62,19 @@ Rectangle {
                 iconName: "stack-2"
                 checkable: true
                 checked: logModel.collapse
-                on: checked
+                lit: checked
                 ToolTip.text: "Collapse identical entries"
                 onToggled: logModel.collapse = checked
             }
 
             PhTextField {
+                id: filterField
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
-                Layout.rightMargin: 4
                 implicitHeight: 24
-                placeholderText: "Filter"
+                placeholderText: logModel.filterRegex ? "Filter (regex)" : "Filter"
                 rightPadding: 24
+                color: logModel.filterValid ? theme.color.text : theme.color.error
                 onTextChanged: logModel.filterText = text
                 Keys.onEscapePressed: clear()
 
@@ -89,9 +91,30 @@ Rectangle {
             }
 
             IconButton {
+                iconName: "regex"
+                checkable: true
+                checked: logModel.filterRegex
+                lit: checked
+                ToolTip.text: logModel.filterValid ? "Regular expression"
+                                                   : "Invalid regular expression"
+                onToggled: logModel.filterRegex = checked
+            }
+
+            IconButton {
+                Layout.rightMargin: 4
+                iconName: "filter"
+                iconColor: logModel.hiddenCategoryCount > 0 ? theme.color.accent
+                                                            : theme.color.iconActive
+                ToolTip.text: logModel.hiddenCategoryCount > 0
+                              ? "Categories (" + logModel.hiddenCategoryCount + " hidden)"
+                              : "Categories"
+                onClicked: logModel.showCategoryMenu()
+            }
+
+            IconButton {
                 iconName: "info-circle"
                 iconColor: theme.color.log.info
-                on: logModel.showInfo
+                lit: logModel.showInfo
                 badge: logModel.infoCount
                 ToolTip.text: "Show messages"
                 onClicked: logModel.showInfo = !logModel.showInfo
@@ -100,7 +123,7 @@ Rectangle {
             IconButton {
                 iconName: "alert-triangle"
                 iconColor: theme.color.log.warn
-                on: logModel.showWarnings
+                lit: logModel.showWarnings
                 badge: logModel.warningCount
                 ToolTip.text: "Show warnings"
                 onClicked: logModel.showWarnings = !logModel.showWarnings
@@ -109,7 +132,7 @@ Rectangle {
             IconButton {
                 iconName: "circle-x"
                 iconColor: theme.color.log.error
-                on: logModel.showErrors
+                lit: logModel.showErrors
                 badge: logModel.errorCount
                 ToolTip.text: "Show errors"
                 onClicked: logModel.showErrors = !logModel.showErrors
@@ -153,8 +176,10 @@ Rectangle {
                 required property string time
                 required property string message
                 required property string levelColor
+                required property string category
                 required property int repeat
                 required property bool selected
+                required property bool hasSource
 
                 width: logList.width
                 height: logText.implicitHeight + 6
@@ -172,6 +197,7 @@ Rectangle {
                         else
                             logModel.select(row.index, mouse.modifiers)
                     }
+                    onDoubleClicked: logModel.openSource(row.index)
                 }
 
                 RowLayout {
@@ -186,19 +212,30 @@ Rectangle {
                         text: row.time
                         color: theme.color.textDisabled
                         font.pixelSize: theme.font.size.small
-                        font.family: "monospace"
+                        font.family: theme.font.mono
                         Layout.preferredWidth: 60
                         Layout.alignment: Qt.AlignTop
                     }
 
                     Text {
+                        text: row.category
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
+                        elide: Text.ElideRight
+                        Layout.preferredWidth: 68
+                        Layout.alignment: Qt.AlignTop
+                    }
+
+                    Text {
                         id: logText
-                        text: row.message
+                        // The first line only: the detail pane shows the rest,
+                        // and a traceback would otherwise fill the list.
+                        text: row.message.split("\n")[0]
                         textFormat: Text.PlainText
                         color: row.levelColor
                         font.pixelSize: theme.font.size.normal
-                        font.family: "monospace"
-                        wrapMode: Text.WordWrap
+                        font.family: theme.font.mono
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
@@ -225,6 +262,128 @@ Rectangle {
             ScrollBar.vertical: PhScrollBar {
                 id: vScroll
                 onPressedChanged: if (!pressed) logList.syncFollow()
+            }
+        }
+
+        // Splitter between the list and the detail pane.
+        Rectangle {
+            visible: detail.visible
+            Layout.fillWidth: true
+            implicitHeight: 5
+            color: splitterMouse.containsMouse || splitterMouse.pressed
+                   ? theme.color.borderSubtle : "transparent"
+
+            MouseArea {
+                id: splitterMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SizeVerCursor
+                property real startY
+                property real startHeight
+                onPressed: mouse => {
+                    startY = mapToItem(logPanel, 0, mouse.y).y
+                    startHeight = logModel.detailHeight
+                }
+                onPositionChanged: mouse => {
+                    if (!pressed)
+                        return
+                    const y = mapToItem(logPanel, 0, mouse.y).y
+                    logModel.detailHeight = Math.max(48, Math.min(logPanel.height - 120,
+                                                                  startHeight - (y - startY)))
+                }
+            }
+        }
+
+        // The selected entry in full: every line, selectable, with its source.
+        Rectangle {
+            id: detail
+            readonly property var entry: logModel.current
+            visible: entry.message !== undefined
+            Layout.fillWidth: true
+            Layout.preferredHeight: logModel.detailHeight
+            color: theme.color.surfaceAlt
+            radius: theme.metric.radius
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 6
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    PhLabel {
+                        text: detail.entry.time ?? ""
+                        color: theme.color.textDisabled
+                        font.family: theme.font.mono
+                    }
+                    PhLabel {
+                        visible: text.length > 0
+                        text: detail.entry.category ?? ""
+                        color: theme.color.textFaint
+                    }
+                    PhLabel {
+                        visible: (detail.entry.repeat ?? 1) > 1
+                        text: "x" + (detail.entry.repeat ?? 1)
+                        color: theme.color.textFaint
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    PhLabel {
+                        id: sourceLink
+                        visible: (detail.entry.file ?? "").length > 0
+                        text: (detail.entry.fileName ?? "") + ":" + (detail.entry.line ?? 0)
+                        color: detail.entry.hasSource
+                               ? (sourceMouse.containsMouse ? theme.color.accentHover
+                                                            : theme.color.accent)
+                               : theme.color.textDisabled
+                        font.underline: detail.entry.hasSource && sourceMouse.containsMouse
+                        elide: Text.ElideLeft
+                        Layout.maximumWidth: detail.width / 2
+                        ToolTip.visible: sourceMouse.containsMouse
+                        ToolTip.text: detail.entry.file ?? ""
+                        ToolTip.delay: 500
+
+                        MouseArea {
+                            id: sourceMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: detail.entry.hasSource ?? false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: logModel.openSource()
+                        }
+                    }
+                }
+
+                PhScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+
+                    PhTextArea {
+                        id: detailText
+                        text: detail.entry.message ?? ""
+                        readOnly: true
+                        selectByMouse: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        color: detail.entry.levelColor ?? theme.color.text
+                        selectionColor: theme.color.selection
+                        selectedTextColor: theme.color.selectionText
+                        font.pixelSize: theme.font.size.normal
+                        font.family: theme.font.mono
+                        background: null
+                        padding: 0
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: editor.showEditMenu(detailText)
+                        }
+                    }
+                }
             }
         }
     }

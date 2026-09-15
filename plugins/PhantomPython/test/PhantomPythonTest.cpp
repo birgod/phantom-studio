@@ -147,6 +147,94 @@ TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
       << "the script's output never reached the log";
 }
 
+namespace {
+
+// Keeps where each message said it came from.
+class PhPythonPlaceProbe : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  struct Entry {
+    std::string text;
+    std::string file;
+    int line = 0;
+  };
+
+  std::vector<Entry> entries() {
+    std::lock_guard lock(mutex_);
+    return _entries;
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    _entries.push_back({std::string(msg.payload.data(), msg.payload.size()),
+                        msg.source.filename ? msg.source.filename : "",
+                        msg.source.line});
+  }
+  void flush_() override {}
+
+private:
+  std::vector<Entry> _entries;
+};
+
+} // namespace
+
+// A script failure is logged at the script's own line, so the Log panel can
+// open it there. Before, the module ran as an anonymous string and every
+// failure pointed at the C++ line that caught it.
+TEST_F(PhantomPythonTest, AFailingHookIsLoggedAtTheScriptLine) {
+  auto sink = std::make_shared<PhPythonPlaceProbe>();
+  PhLog::addSink(sink);
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() / "phantom_place_probe.py";
+  PhScriptModuleSource source;
+  source.id = "place_probe";
+  source.path = file.string();
+  source.code = "from PhantomEngine.Scene3d import PhComponent3d\n"
+                "\n"
+                "class Faulty(PhComponent3d):\n"
+                "    def on_start(self):\n"
+                "        raise RuntimeError('broken')\n";
+  std::ofstream(file) << source.code;
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  PhObject host;
+  auto instance = domain->instantiate("Faulty", &host);
+  ASSERT_NE(instance, nullptr);
+  instance->call("on_start", {});
+
+  const auto entries = sink->entries();
+  const auto failure = std::ranges::find_if(entries, [](const auto &entry) {
+    return entry.text.find("broken") != std::string::npos;
+  });
+  ASSERT_NE(failure, entries.end()) << "the failure was not logged";
+  EXPECT_EQ(std::filesystem::path(failure->file), file);
+  EXPECT_EQ(failure->line, 5);
+
+  domain->unloadModule("place_probe");
+  std::filesystem::remove(file);
+}
+
+TEST_F(PhantomPythonTest, ASyntaxErrorNamesItsLine) {
+  auto domain = scriptingServer->domain("python");
+  ASSERT_NE(domain, nullptr);
+
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() / "phantom_syntax_probe.py";
+  PhScriptModuleSource source;
+  source.id = "syntax_probe";
+  source.path = file.string();
+  source.code = "x = 1\n"
+                "def broken(:\n";
+
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_FALSE(loaded.success);
+  EXPECT_EQ(std::filesystem::path(loaded.diagnosticFile), file);
+  EXPECT_EQ(loaded.diagnosticLine, 2);
+}
+
 // Describing a script must not run it. This is the whole reason the Python
 // backend reads classes out of the syntax tree instead of executing the module:
 // listing a script's classes happens whenever the asset browser shows it or a

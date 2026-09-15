@@ -1,0 +1,70 @@
+#include "PhLog.hpp"
+#include <gtest/gtest.h>
+#include <mutex>
+#include <spdlog/sinks/base_sink.h>
+
+namespace {
+
+struct CapturedMessage {
+  std::string file;
+  int line = 0;
+  std::string text;
+};
+
+class CaptureSink : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  CapturedMessage last;
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    last.file = msg.source.filename ? msg.source.filename : "";
+    last.line = msg.source.line;
+    last.text.assign(msg.payload.data(), msg.payload.size());
+  }
+  void flush_() override {}
+};
+
+} // namespace
+
+TEST(PhLogTest, MacrosCarryTheCallingLine) {
+  auto sink = std::make_shared<CaptureSink>();
+  PhLog::addSink(sink);
+
+  const int line = __LINE__ + 1;
+  PH_LOG_WARN("value {}", 42);
+
+  EXPECT_EQ(sink->last.text, "value 42");
+  EXPECT_EQ(sink->last.line, line);
+  EXPECT_NE(sink->last.file.find("PhLogTest.cpp"), std::string::npos);
+}
+
+TEST(PhLogTest, LogAtCarriesTheGivenPlace) {
+  auto sink = std::make_shared<CaptureSink>();
+  PhLog::addSink(sink);
+
+  PhLog::logAt(spdlog::level::err, "/project/assets/scripts/Spinner.py", 12,
+               "boom");
+
+  EXPECT_EQ(sink->last.text, "boom");
+  EXPECT_EQ(sink->last.file, "/project/assets/scripts/Spinner.py");
+  EXPECT_EQ(sink->last.line, 12);
+}
+
+TEST(PhLogTest, CategoryFollowsModuleNaming) {
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/math/PhVector.cpp"), "Math");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/ai/PhAiServer.cpp"), "AI");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/rfid/PhRfidServer.cpp"), "RFID");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/gpu/PhGpuDevice.cpp"), "Gpu");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/PhScene.cpp"), "Scene");
+  EXPECT_EQ(PhLog::categoryOf(
+                "/r/engine/src/scene/3d/components/physics/PhRigidBody.cpp"),
+            "Scene3d");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/graph/nodes/math/PhX.cpp"),
+            "SceneGraph");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/PhEngine.cpp"), "Engine");
+  EXPECT_EQ(PhLog::categoryOf("C:\\r\\plugins\\PhantomNDI\\src\\PhNdi.cpp"),
+            "NDI");
+  EXPECT_EQ(PhLog::categoryOf("/r/editor/src/log/PhLogPanelModel.cpp"),
+            "Editor");
+  EXPECT_EQ(PhLog::categoryOf("/project/assets/scripts/Spinner.py"), "");
+}
