@@ -6,13 +6,13 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhScene2d.hpp"
 #include <algorithm>
 #include <cstring>
@@ -250,6 +250,8 @@ struct PhScene2dRenderer::Impl {
   CanvasCompositor compositor;
   PhPrimitiveBatch hoverBatch;
   bool pipelinedReadback = false;
+  std::optional<PhMatrix4f> view;
+  bool editorOverlays = true;
 };
 
 // Outline of the hover node's bounds (canvas space, world transform applied)
@@ -383,15 +385,15 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   commandBuffer->setScissor({0, 0, _impl->width, _impl->height});
 
   // Viewport ortho: maps scene world coords → NDC with current zoom/pan
-  PhMatrix4f ortho = scene.computeOrtho();
+  const PhMatrix4f ortho = _impl->view ? *_impl->view : scene.computeOrtho();
 
   for (auto *canvasNode : canvases) {
     auto *canvas = canvasNode->getComponent<PhCanvasComponent2d>();
     if (!canvas)
       continue;
     // Unit quad → the canvas rect (size/pivot) placed by the node's transform.
-    // The master texture already includes the canvas background (cleared to it),
-    // so a single textured draw suffices.
+    // The master texture already includes the canvas background (cleared to
+    // it), so a single textured draw suffices.
     const PhMatrix4f mvp = ortho * canvasNode->getRenderMatrix();
     auto *tex = canvas->getGpuTexture();
     auto *sampler = canvas->getGpuSampler();
@@ -400,15 +402,17 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
                                      canvasNode->opacity());
   }
 
-  // Hover highlight outline (under the selection gizmo)
-  if (PhNode2d *hover = scene.getHoverNode();
-      hover && hover->isActiveInHierarchy())
-    drawHoverOutline(_impl->hoverBatch, *commandBuffer, *hover, ortho,
-                     static_cast<float>(_impl->width),
-                     static_cast<float>(_impl->height));
+  if (_impl->editorOverlays) {
+    // Hover highlight outline (under the selection gizmo)
+    if (PhNode2d *hover = scene.getHoverNode();
+        hover && hover->isActiveInHierarchy())
+      drawHoverOutline(_impl->hoverBatch, *commandBuffer, *hover, ortho,
+                       static_cast<float>(_impl->width),
+                       static_cast<float>(_impl->height));
 
-  // Gizmo overlays — same viewport ortho, no canvas scissor
-  scene.renderOverlays(*commandBuffer, ortho);
+    // Gizmo overlays — same viewport ortho, no canvas scissor
+    scene.renderOverlays(*commandBuffer, ortho);
+  }
 
   commandBuffer->endRenderPass();
 
@@ -417,6 +421,14 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
     return false;
 
   return true;
+}
+
+void PhScene2dRenderer::setView(std::optional<PhMatrix4f> worldToNdc) {
+  _impl->view = std::move(worldToNdc);
+}
+
+void PhScene2dRenderer::setEditorOverlays(bool on) {
+  _impl->editorOverlays = on;
 }
 
 const PhImage *PhScene2dRenderer::image() const {

@@ -1208,6 +1208,15 @@ void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
   state.request = std::move(request);
 }
 
+std::vector<PhSceneRenderRequest> PhSceneRuntime::renderRequests() const {
+  std::vector<PhSceneRenderRequest> requests;
+  std::lock_guard lock(_impl->renderMutex);
+  for (const auto &[_, state] : _impl->renderStates)
+    if (state.request.enabled && !state.removePending)
+      requests.push_back(state.request);
+  return requests;
+}
+
 void PhSceneRuntime::removeRenderRequest(uint64_t viewportId) {
   std::lock_guard lock(_impl->renderMutex);
   auto it = _impl->renderStates.find(viewportId);

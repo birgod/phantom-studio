@@ -3,7 +3,9 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhImage.hpp"
+#include "PhMatrix.hpp"
 #include <memory>
+#include <optional>
 
 class PhScene2d;
 
@@ -23,6 +25,12 @@ public:
 
   void setClearColor(const PhColor &color);
   void setPipelinedReadback(bool on);
+  // The world -> NDC mapping to draw with. Unset (default) uses the scene's
+  // own view, the one the editor pans and zooms; a render that looks somewhere
+  // else must not move that view under the person using it.
+  void setView(std::optional<PhMatrix4f> worldToNdc);
+  // Hover outline and tool overlays (on by default).
+  void setEditorOverlays(bool on);
   bool render(PhScene2d &scene);
   const PhImage *image() const;
 

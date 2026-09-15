@@ -156,6 +156,8 @@ public:
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);
+  // The views currently asking to be drawn -- what the editor shows.
+  std::vector<PhSceneRenderRequest> renderRequests() const;
   std::shared_ptr<const PhSceneRenderFrame>
   latestFrame(uint64_t viewportId) const;
   std::shared_ptr<const PhSceneRenderGpuFrame>

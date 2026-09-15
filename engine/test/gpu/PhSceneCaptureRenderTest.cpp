@@ -1,0 +1,205 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectorComponent3d.hpp>
+#include <PhRendererComponent2d.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneCapture.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// A picture of a live scene taken on request: through the editor's camera, a
+// free eye, a projector, or -- in 2D -- a world region or one canvas.
+namespace {
+
+class PhSceneCaptureRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+bool PhSceneCaptureRender::_engineReady = false;
+
+bool isDrawn(const PhImage &image, int x, int y) {
+  const uint8_t *p = image.data() + (y * image.width() + x) * 4;
+  return p[0] > 150 && p[1] < 80 && p[2] < 80; // the red box
+}
+
+// How much of the red box lies in the left / right half.
+std::pair<int, int> redByHalf(const PhImage &image) {
+  int left = 0, right = 0;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      if (isDrawn(image, x, y))
+        (x < image.width() / 2 ? left : right)++;
+  return {left, right};
+}
+
+// A red box off to +X, and a camera at +Z looking back at the origin.
+struct Scene3dFixture {
+  PhScene3d scene;
+  PhCameraComponent3d *camera = nullptr;
+  PhProjectorComponent3d *projector = nullptr;
+  PhNode3d *boxNode = nullptr;
+
+  Scene3dFixture() {
+    boxNode = new PhNode3d("Box");
+    scene.getRootNode()->addChild(boxNode);
+    boxNode->transform().setPosition({1.2f, 0.0f, 0.0f});
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(
+        PhSharedRef<PhMesh3dResource>(PhPrimitiveMesh3d::createBox()));
+    boxNode->addComponent(mesh);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    auto red = std::make_shared<PhUnlitMaterial3dResource>();
+    red->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    renderer->setMaterials({red});
+    boxNode->addComponent(renderer);
+
+    auto *cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    auto cam = std::make_shared<PhCameraComponent3d>();
+    cam->setPerspective(60.0f, 2.0f, 0.1f, 100.0f);
+    camera = cam.get();
+    cameraNode->addComponent(cam);
+
+    auto *projectorNode = new PhNode3d("Projector");
+    scene.getRootNode()->addChild(projectorNode);
+    projectorNode->transform().setPosition({0.0f, 0.0f, 5.0f});
+    projectorNode->transform().lookAt(PhVector3f::Zero());
+    auto proj = std::make_shared<PhProjectorComponent3d>();
+    proj->setPerspective(60.0f, 0.1f, 100.0f);
+    proj->setResolution({1920, 1200});
+    projector = proj.get();
+    projectorNode->addComponent(proj);
+  }
+};
+
+} // namespace
+
+// Which side the box lands on is the renderer's business; what capture owes is
+// that every way of looking agrees with a real camera at the same pose.
+TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
+  Scene3dFixture f;
+  const size_t children = f.scene.getRootNode()->getChildren().size();
+
+  // The editor's view: the camera its viewport names, at the viewport's shape.
+  PhSceneRenderRequest editor;
+  editor.cameraId = f.camera->getId();
+  editor.width = 400;
+  editor.height = 200;
+  PhSceneCaptureRequest request;
+  request.size = 320;
+  auto result = PhSceneCapture::capture(f.scene, request, {editor});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_EQ(result.image->width(), 320);
+  EXPECT_EQ(result.image->height(), 160);
+  EXPECT_EQ(result.view["source"], "editor");
+  const auto [cameraLeft, cameraRight] = redByHalf(*result.image);
+  ASSERT_GT(cameraLeft + cameraRight, 100);
+  ASSERT_TRUE(cameraLeft == 0 || cameraRight == 0);
+  const bool onLeft = cameraLeft > 0;
+
+  // A projector at that pose sees the box on the same side, framed by its
+  // resolution.
+  request.viewId = f.projector->getId();
+  result = PhSceneCapture::capture(f.scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_EQ(result.image->height(), 200);
+  auto [left, right] = redByHalf(*result.image);
+  EXPECT_GT(onLeft ? left : right, 100);
+  EXPECT_EQ(onLeft ? right : left, 0);
+
+  // So does a free eye there; from the far side it flips.
+  request.viewId.clear();
+  request.position = PhVector3f(0.0f, 0.0f, 5.0f);
+  request.target = PhVector3f::Zero();
+  result = PhSceneCapture::capture(f.scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  std::tie(left, right) = redByHalf(*result.image);
+  EXPECT_GT(onLeft ? left : right, 100);
+  EXPECT_EQ(onLeft ? right : left, 0);
+
+  request.position = PhVector3f(0.0f, 0.0f, -5.0f);
+  result = PhSceneCapture::capture(f.scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  std::tie(left, right) = redByHalf(*result.image);
+  EXPECT_GT(onLeft ? right : left, 100);
+  EXPECT_EQ(onLeft ? left : right, 0);
+
+  // Looking never adds anything to the scene.
+  EXPECT_EQ(f.scene.getRootNode()->getChildren().size(), children);
+
+  request = {};
+  request.viewId = f.boxNode->getId();
+  result = PhSceneCapture::capture(f.scene, request, {});
+  EXPECT_FALSE(result.image);
+  EXPECT_FALSE(result.error.empty());
+}
+
+TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
+  PhScene2d scene;
+  // A 100x50 canvas filled red, sitting above the world origin.
+  auto *canvasNode = new PhNode2d("Main");
+  scene.getRootNode()->addChild(canvasNode);
+  canvasNode->setSize({100.0f, 50.0f});
+  canvasNode->setPosition({0.0f, 100.0f});
+  canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+  auto *fill = new PhNode2d("Fill");
+  canvasNode->addChild(fill);
+  fill->setSize({100.0f, 50.0f});
+  auto renderer = std::make_shared<PhRendererComponent2d>();
+  renderer->setTint(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  fill->addComponent(renderer);
+
+  // One canvas, at its own resolution.
+  PhSceneCaptureRequest request;
+  request.viewId = canvasNode->getId();
+  auto result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_EQ(result.image->width(), 100);
+  EXPECT_EQ(result.image->height(), 50);
+  EXPECT_TRUE(isDrawn(*result.image, 50, 25));
+
+  // A world region around the canvas: the picture says where it is, and the
+  // canvas lands where that says.
+  request = {};
+  request.region = PhRectf(-200.0f, -200.0f, 400.0f, 400.0f);
+  request.size = 400;
+  result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_EQ(result.image->width(), 400);
+  EXPECT_EQ(result.image->height(), 400);
+  const auto [top, bottom] = [&] {
+    int t = 0, b = 0;
+    for (int y = 0; y < 400; ++y)
+      for (int x = 0; x < 400; ++x)
+        if (isDrawn(*result.image, x, y))
+          (y < 200 ? t : b)++;
+    return std::pair{t, b};
+  }();
+  std::cout << "canvas at world y=+100: top half " << top << " px, bottom half "
+            << bottom << " px\n";
+  EXPECT_GT(top + bottom, 1000);
+  EXPECT_TRUE(top == 0 || bottom == 0); // wholly on one side of the origin
+}

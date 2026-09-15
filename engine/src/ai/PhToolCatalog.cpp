@@ -10,6 +10,7 @@
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhImageOps.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshProjection.hpp"
@@ -24,11 +25,13 @@
 #include "PhResourceContainer.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene.hpp"
+#include "PhSceneCapture.hpp"
 #include "PhSceneObject.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
+#include "PhTensor.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -521,7 +524,199 @@ PhToolCatalog::Json nodePortsJson(const PhGraphNode &node) {
 
 } // namespace
 
+namespace {
+
+PhVector3f vectorArg(const PhToolCatalog::Json &json, const char *what);
+
+// An image as an MCP image block, shrunk to what a model can take in whole.
+PhToolCatalog::Json imageBlock(const PhImage &source) {
+  std::shared_ptr<PhImage> converted;
+  const PhImage *image = &source;
+  if (image->format() != PhPixelFormat::RGBA8 &&
+      image->format() != PhPixelFormat::RGB8) {
+    converted = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+    if (!converted)
+      throw std::runtime_error("the image's pixel format cannot be shown");
+    image = converted.get();
+  }
+  constexpr int kLongest = 1568;
+  const int longest = std::max(image->width(), image->height());
+  if (longest > kLongest) {
+    const float scale = static_cast<float>(kLongest) / longest;
+    converted = PhImageOps::resize(
+        *image, std::max(1, static_cast<int>(image->width() * scale)),
+        std::max(1, static_cast<int>(image->height() * scale)));
+    image = converted.get();
+  }
+  PhByteArray png;
+  if (!image->encode("png", png))
+    throw std::runtime_error("could not encode the image");
+  return {{"type", "image"},
+          {"data", phBase64Encode(png.data(), png.size())},
+          {"mimeType", "image/png"}};
+}
+
+PhToolCatalog::Json withText(PhToolCatalog::Json info,
+                             std::optional<PhToolCatalog::Json> image = {}) {
+  PhToolCatalog::Json content =
+      PhToolCatalog::Json::array({{{"type", "text"}, {"text", info.dump()}}});
+  if (image)
+    content.push_back(std::move(*image));
+  return {{"content", std::move(content)}};
+}
+
+} // namespace
+
 void PhToolCatalog::installSceneTools() {
+  add({"scene_render",
+       "See a live scene, unsaved edits and play state included. 3D: through "
+       "the editor's view (default), a camera / panoramic camera / projector "
+       "id (what it sees or throws), or a free eye {position, target, "
+       "fieldOfView?}. 2D: the editor's view (default), a world region {x, y, "
+       "width, height}, or a canvas / output node id for exactly what it "
+       "shows, at its own resolution. Params: { scene?, view?: <id>, "
+       "position?, "
+       "target?, fieldOfView?, region?, size? (longest side px, default 768), "
+       "overlays? (grid, gizmos; default false) }. Returns the image and how "
+       "it was taken.",
+       [] {
+         Json schema = objectSchema({});
+         auto &props = schema["properties"];
+         props["scene"] = {{"type", "string"}};
+         props["view"] = {{"type", "string"}};
+         props["position"] = {{"type", "object"}};
+         props["target"] = {{"type", "object"}};
+         props["fieldOfView"] = {{"type", "number"}};
+         props["region"] = {{"type", "object"}};
+         props["size"] = {{"type", "integer"}};
+         props["overlays"] = {{"type", "boolean"}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         auto *server = sceneServer();
+         if (!server)
+           throw std::runtime_error("scene server unavailable");
+         PhSceneCaptureRequest request;
+         request.viewId = args.value("view", std::string());
+         std::shared_ptr<PhSceneRuntime> runtime;
+         if (args.contains("scene"))
+           runtime =
+               server->getRuntimeForSceneId(args["scene"].get<std::string>());
+         else if (!request.viewId.empty())
+           runtime = server->findRuntimeForObject(request.viewId);
+         if (!runtime)
+           throw std::runtime_error(
+               "name a loaded scene, or a view that belongs to one");
+
+         if (args.contains("position") || args.contains("target")) {
+           if (!args.contains("position") || !args.contains("target"))
+             throw std::runtime_error("a free view needs position and target");
+           request.position = vectorArg(args["position"], "position");
+           request.target = vectorArg(args["target"], "target");
+         }
+         request.fieldOfView = args.value("fieldOfView", 60.0f);
+         if (args.contains("region")) {
+           const Json &r = args["region"];
+           request.region =
+               PhRectf(r.value("x", 0.0f), r.value("y", 0.0f),
+                       r.value("width", 0.0f), r.value("height", 0.0f));
+         }
+         request.size = args.value("size", 768);
+         request.overlays = args.value("overlays", false);
+
+         PhSceneCaptureResult result;
+         runtime->runTaskSync([&](PhScene &scene) {
+           result = PhSceneCapture::capture(scene, request,
+                                            runtime->renderRequests());
+         });
+         if (!result.image)
+           throw std::runtime_error(
+               result.error.empty() ? "nothing was rendered" : result.error);
+         Json info = result.view;
+         info["width"] = result.image->width();
+         info["height"] = result.image->height();
+         return withText(std::move(info), imageBlock(*result.image));
+       },
+       true});
+
+  add({"graph_port_value",
+       "Read what is flowing through a graph node's port right now: an image "
+       "comes back as an image, a tensor as its shape and statistics, anything "
+       "else as its value. Params: { node: <id>, port: <name or id> }.",
+       objectSchema({"node", "port"}),
+       [](const Json &args) -> Json {
+         auto *server = sceneServer();
+         const std::string nodeId = args.at("node").get<std::string>();
+         const std::string portName = args.at("port").get<std::string>();
+         auto runtime = server ? server->findRuntimeForObject(nodeId) : nullptr;
+         if (!runtime)
+           throw std::runtime_error("no graph node with the id " + nodeId);
+
+         Json info;
+         PhVariant value;
+         bool found = false;
+         std::string ports;
+         runtime->runTaskSync([&](PhScene &) {
+           auto *node =
+               dynamic_cast<PhGraphNode *>(PhObjectRegistry::resolve(nodeId));
+           if (!node)
+             return;
+           PhGraphPort *port = node->findPortByName(portName);
+           if (!port)
+             port = node->findPort(portName);
+           if (!port) {
+             for (auto *candidate : node->getAllPorts())
+               ports += (ports.empty() ? "" : ", ") + candidate->getName();
+             return;
+           }
+           found = true;
+           value = port->value(); // shares, never copies, pixels
+           info = {{"node", nodeId},
+                   {"port", port->getName()},
+                   {"direction", port->isInput() ? "input" : "output"},
+                   {"dataType", port->dataType()},
+                   {"revision", port->revision()}};
+         });
+         if (!found)
+           throw std::runtime_error(ports.empty()
+                                        ? "no graph node with the id " + nodeId
+                                        : "no port " + portName +
+                                              " (ports: " + ports + ")");
+
+         if (auto image = value.getAs<PhImage>()) {
+           info["kind"] = "image";
+           info["width"] = image->width();
+           info["height"] = image->height();
+           return withText(std::move(info), imageBlock(*image));
+         }
+         if (auto tensor = value.getAs<PhTensor>()) {
+           info["kind"] = "tensor";
+           info["shape"] = tensor->shape();
+           info["dtype"] = phDTypeName(tensor->dtype());
+           if (const float *data = tensor->floatData();
+               data && tensor->elementCount() > 0) {
+             const int64_t count = tensor->elementCount();
+             double sum = 0.0;
+             float lo = data[0], hi = data[0];
+             for (int64_t i = 0; i < count; ++i) {
+               lo = std::min(lo, data[i]);
+               hi = std::max(hi, data[i]);
+               sum += data[i];
+             }
+             info["min"] = lo;
+             info["max"] = hi;
+             info["mean"] = sum / static_cast<double>(count);
+             info["first"] =
+                 std::vector<float>(data, data + std::min<int64_t>(count, 16));
+           }
+           return withText(std::move(info));
+         }
+         info["kind"] = "value";
+         info["value"] = PhReflectionRpc::toJson(value);
+         return withText(std::move(info));
+       },
+       true});
+
   add({"physics_list_backends",
        "List the registered physics backends and what each can simulate. Use "
        "this before choosing a backend for a scene: a model built on joints or "
