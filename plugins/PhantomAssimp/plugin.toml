@@ -1,0 +1,14 @@
+[plugin]
+id = "Assimp"
+name = "Assimp"
+version = "0.1.0"
+module = "Assimp"
+api = "1"
+author = "Naoto Kondo"
+description = "Mesh formats the engine does not read itself (STL), via the Open Asset Import Library."
+category = "Data"
+default_enabled = false
+
+[[license]]
+name = "assimp"
+spdx = "BSD-3-Clause"
