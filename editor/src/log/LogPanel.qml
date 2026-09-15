@@ -298,6 +298,9 @@ Rectangle {
         Rectangle {
             id: detail
             readonly property var entry: logModel.current
+            // `current` is an empty map with nothing selected; every field read
+            // from it is undefined then, which a bool property rejects.
+            readonly property bool hasSource: entry.hasSource === true
             visible: entry.message !== undefined
             Layout.fillWidth: true
             Layout.preferredHeight: logModel.detailHeight
@@ -335,11 +338,11 @@ Rectangle {
                         id: sourceLink
                         visible: (detail.entry.file ?? "").length > 0
                         text: (detail.entry.fileName ?? "") + ":" + (detail.entry.line ?? 0)
-                        color: detail.entry.hasSource
+                        color: detail.hasSource
                                ? (sourceMouse.containsMouse ? theme.color.accentHover
                                                             : theme.color.accent)
                                : theme.color.textDisabled
-                        font.underline: detail.entry.hasSource && sourceMouse.containsMouse
+                        font.underline: detail.hasSource && sourceMouse.containsMouse
                         elide: Text.ElideLeft
                         Layout.maximumWidth: detail.width / 2
                         ToolTip.visible: sourceMouse.containsMouse
@@ -350,7 +353,7 @@ Rectangle {
                             id: sourceMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            enabled: detail.entry.hasSource ?? false
+                            enabled: detail.hasSource
                             cursorShape: Qt.PointingHandCursor
                             onClicked: logModel.openSource()
                         }
