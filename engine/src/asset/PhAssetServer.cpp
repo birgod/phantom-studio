@@ -115,9 +115,11 @@ std::string canonicalAssetTypeName(const std::string &typeName) {
   return typeName;
 }
 
+} // namespace
+
 // Resolver backed by the resource/asset servers: refType ids are reconnected to
 // live resources, opening the referenced asset on demand if not yet loaded.
-PhArchiveRefResolver engineRefResolver() {
+PhArchiveRefResolver PhAssetServer::referenceResolver() {
   PhArchiveRefResolver r;
   r.idOf = [](const PhVariant &v) -> std::string {
     if (auto sp = v.getObjectRef())
@@ -134,8 +136,13 @@ PhArchiveRefResolver engineRefResolver() {
     // so the id is resolved once either way.
     auto obj = rs->getById(id);
     if (!obj)
-      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
-        obj = as->openAssetById(id);
+      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+        // A sub-resource is published when the asset that owns it opens.
+        const std::string owner = PhSubAsset::ownerOf(id);
+        obj = as->openAssetById(owner);
+        if (owner != id)
+          obj = rs->getById(id);
+      }
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
@@ -144,6 +151,8 @@ PhArchiveRefResolver engineRefResolver() {
   };
   return r;
 }
+
+namespace {
 
 // An asset created in the project rather than imported keeps its resource as a
 // reflected .res TOML. The format is the asset server's, not the resource's.
@@ -162,7 +171,7 @@ void loadInstanceData(PhResource &resource, const std::string &resPath) {
       PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
   if (!ok || !node.isObject())
     return;
-  PhArchiveRefResolver resolver = engineRefResolver();
+  PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
   PhReflectionArchive::load(&resource, resource.getTypeInfo(), node, &resolver);
 }
 
@@ -716,7 +725,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
   if (!ti)
     return false;
 
-  PhArchiveRefResolver resolver = engineRefResolver();
+  PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
   PhArchive node = PhReflectionArchive::save(res.get(), ti, &resolver);
   PhFile file(src);
   if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))

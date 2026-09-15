@@ -2,14 +2,19 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMemoryTransport.hpp"
+#include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMethodInfo.hpp"
+#include "PhNode3d.hpp"
 #include "PhObject.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
@@ -484,4 +489,74 @@ TEST_F(RpcFixture, ListAndDescribeEnums) {
   EXPECT_EQ(describeRes.result["values"]["Manual"],
             static_cast<int>(RpcCalcMode::Manual));
   ASSERT_TRUE(describeRes.result["valueList"].is_array());
+}
+
+// Value types travel as objects of their fields, both ways, and a write names
+// only the fields it changes.
+TEST(PhReflectionRpcValueTypes, ReadAndWriteVectorAndQuaternionFields) {
+  auto node = std::make_shared<PhNode3d>();
+  const std::string id = node->getId();
+
+  PhReflectionRpc::setProperty(
+      {{"object", id},
+       {"property", "position"},
+       {"value", {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}}}});
+  PhReflectionRpc::setProperty(
+      {{"object", id}, {"property", "position"}, {"value", {{"y", 5.0}}}});
+  const Json position =
+      PhReflectionRpc::getProperty({{"object", id}, {"property", "position"}});
+  EXPECT_DOUBLE_EQ(position["x"].get<double>(), 1.0);
+  EXPECT_DOUBLE_EQ(position["y"].get<double>(), 5.0);
+  EXPECT_DOUBLE_EQ(position["z"].get<double>(), 3.0);
+
+  // Real part named, so field order cannot silently build another rotation.
+  const double s = std::sqrt(0.5);
+  PhReflectionRpc::setProperty(
+      {{"object", id},
+       {"property", "rotation"},
+       {"value", {{"w", s}, {"x", 0.0}, {"y", s}, {"z", 0.0}}}});
+  const Json rotation =
+      PhReflectionRpc::getProperty({{"object", id}, {"property", "rotation"}});
+  EXPECT_NEAR(rotation["w"].get<double>(), s, 1e-6);
+  EXPECT_NEAR(rotation["y"].get<double>(), s, 1e-6);
+
+  EXPECT_THROW(
+      PhReflectionRpc::setProperty(
+          {{"object", id}, {"property", "position"}, {"value", {{"q", 1.0}}}}),
+      PhJsonRpcPeer::Error);
+}
+
+// A reference is assigned by id and arrives as the object. Before, an id stored
+// an empty reference and the call still answered true.
+TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
+  auto component = std::make_shared<PhMeshComponent3d>();
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  const std::string id = component->getId();
+
+  PhReflectionRpc::setProperty(
+      {{"object", id}, {"property", "mesh"}, {"value", mesh->getId()}});
+  EXPECT_EQ(component->getMesh().get(), mesh.get());
+  EXPECT_EQ(
+      PhReflectionRpc::getProperty({{"object", id}, {"property", "mesh"}}),
+      Json({{"$ref", mesh->getId()}}));
+
+  PhReflectionRpc::setProperty({{"object", id},
+                                {"property", "mesh"},
+                                {"value", {{"$ref", mesh->getId()}}}});
+  EXPECT_EQ(component->getMesh().get(), mesh.get());
+
+  EXPECT_THROW(
+      PhReflectionRpc::setProperty(
+          {{"object", id}, {"property", "mesh"}, {"value", material->getId()}}),
+      PhJsonRpcPeer::Error);
+  EXPECT_THROW(
+      PhReflectionRpc::setProperty(
+          {{"object", id}, {"property", "mesh"}, {"value", "no-such-id"}}),
+      PhJsonRpcPeer::Error);
+  EXPECT_EQ(component->getMesh().get(), mesh.get()); // untouched by failures
+
+  PhReflectionRpc::setProperty(
+      {{"object", id}, {"property", "mesh"}, {"value", nullptr}});
+  EXPECT_EQ(component->getMesh().get(), nullptr);
 }

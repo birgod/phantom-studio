@@ -16,6 +16,24 @@ Enum enumFromName(const std::array<const char *, N> &names,
       return static_cast<Enum>(i);
   return fallback;
 }
+// Image blocks keep their place but not their pixels: the transcript is what a
+// person reads and what gets saved, and a rendered image is megabytes of
+// base64.
+Json withoutImageData(Json result) {
+  auto strip = [](Json &blocks) {
+    if (!blocks.is_array())
+      return;
+    for (auto &block : blocks)
+      if (block.is_object() && block.value("type", std::string()) == "image" &&
+          block.contains("data"))
+        block.erase("data");
+  };
+  if (result.is_object() && result.contains("content"))
+    strip(result["content"]);
+  strip(result);
+  return result;
+}
+
 } // namespace
 
 const char *phAgentEntryKindName(PhAgentEntry::Kind kind) {
@@ -103,7 +121,7 @@ int PhAgentTranscript::apply(const PhAgentEvent &event) {
       index = append(std::move(entry));
     }
     auto &entry = _entries[index];
-    entry.toolResult = event.toolResult;
+    entry.toolResult = withoutImageData(event.toolResult);
     entry.toolStatus = event.toolError ? PhAgentEntry::ToolStatus::Failed
                                        : PhAgentEntry::ToolStatus::Succeeded;
     return index;

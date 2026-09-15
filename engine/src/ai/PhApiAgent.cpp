@@ -48,6 +48,30 @@ struct PhApiAgent::Impl {
   }
 };
 
+namespace {
+// A tool that answers in MCP content blocks (an image it rendered, say) hands
+// the provider its text as text and its images as images; anything else is
+// its JSON.
+void setToolResultContent(PhAiMessage &message, const nlohmann::json &result) {
+  if (!result.is_object() || !result.contains("content") ||
+      !result["content"].is_array()) {
+    message.content = result.dump();
+    return;
+  }
+  for (const auto &block : result["content"]) {
+    const std::string type = block.value("type", std::string());
+    if (type == "image")
+      message.images.push_back({block.value("mimeType", std::string()),
+                                block.value("data", std::string())});
+    else if (type == "text") {
+      if (!message.content.empty())
+        message.content += "\n";
+      message.content += block.value("text", std::string());
+    }
+  }
+}
+} // namespace
+
 PhApiAgent::PhApiAgent(PhAiServer &server, PhToolCatalog &catalog)
     : _impl(std::make_unique<Impl>(server, catalog)) {}
 
@@ -258,7 +282,7 @@ void PhApiAgent::runTurn(const std::string &userMessage,
 
       try {
         const nlohmann::json result = _impl->catalog.call(use.name, use.args);
-        toolResult.content = result.dump();
+        setToolResultContent(toolResult, result);
         resultEvent.toolResult = result;
       } catch (const std::exception &e) {
         toolResult.content = std::string("error: ") + e.what();

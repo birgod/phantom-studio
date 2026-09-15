@@ -16,11 +16,16 @@ QString fromJson(const nlohmann::json &json, int indent = 2) {
 }
 
 // A result is often JSON that travelled as text; show it as JSON.
-QString resultText(const nlohmann::json &result) {
+QString resultText(const nlohmann::json &input) {
   QString text;
+  // MCP content blocks, bare or under "content".
+  const nlohmann::json &result = input.is_object() &&
+                                         input.contains("content") &&
+                                         input["content"].is_array()
+                                     ? input["content"]
+                                     : input;
   if (result.is_array() && !result.empty() && result[0].is_object() &&
       result[0].contains("type")) {
-    // MCP content blocks
     QStringList parts;
     for (const auto &block : result) {
       const std::string type = block.value("type", std::string());

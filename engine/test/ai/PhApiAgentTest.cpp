@@ -348,3 +348,41 @@ TEST(PhAiServer, PreservesProviderOrderAndFiltersKind) {
   EXPECT_EQ(server.getProviderNames(PhAiProvider::Kind::CliAgent),
             (std::vector<std::string>{"cli"}));
 }
+
+// A tool that draws answers with an image; the provider receives it as an
+// image, not as base64 inside the text.
+TEST(PhApiAgent, ToolImagesReachTheProviderAsImages) {
+  class ImageReader : public MockToolProvider {
+  public:
+    std::vector<PhAiImage> images;
+    std::string text;
+    PhAiResponse complete(const PhAiRequest &request) override {
+      for (const auto &m : request.messages)
+        if (m.role == PhAiRole::Tool) {
+          images = m.images;
+          text = m.content;
+        }
+      return MockToolProvider::complete(request);
+    }
+  };
+  PhAiServer server;
+  PhToolCatalog catalog;
+  auto provider = std::make_shared<ImageReader>();
+  server.registerProvider(provider);
+  catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
+               [](const nlohmann::json &) {
+                 return nlohmann::json{
+                     {"content",
+                      {{{"type", "text"}, {"text", "mapping"}},
+                       {{"type", "image"},
+                        {"data", "iVBORw0"},
+                        {"mimeType", "image/png"}}}}};
+               }});
+
+  PhApiAgent agent(server, catalog);
+  agent.runTurn("draw", nullptr);
+  ASSERT_EQ(provider->images.size(), 1u);
+  EXPECT_EQ(provider->images[0].mimeType, "image/png");
+  EXPECT_EQ(provider->images[0].base64, "iVBORw0");
+  EXPECT_EQ(provider->text, "mapping");
+}

@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 class PhJsonRpcPeer;
+class PhPropertyInfo;
 class PhVariant;
 
 // Exposes the engine's reflection over JSON-RPC: invoke reflected methods, get/
@@ -25,7 +26,8 @@ class PhVariant;
 //   reflect.describeEnum { enum }           -> { values }
 //
 // Values map to JSON; object references use { "$ref": "<object id>" }.
-// JSON arrays/objects are exposed as vector<PhVariant>/map<string, PhVariant>.
+// Reflected value types (Vector3f, Quaternionf, Color, ...) are objects of
+// their fields ({ "x": 1, "y": 2, "z": 3 }); containers are arrays / objects.
 class PH_API PhReflectionRpc {
 public:
   using Json = nlohmann::json;
@@ -51,5 +53,12 @@ public:
   static Json callFunction(const Json &params);   // { module, function, args }
 
   static Json toJson(const PhVariant &value);
+  // Untyped: JSON arrays/objects become vector<PhVariant>/map<string,
+  // PhVariant>.
   static PhVariant fromJson(const Json &value);
+  // The value to assign to `property` of `owner`. Enums accept names, value
+  // types accept an object of any subset of their fields (the rest keep the
+  // current value). Throws PhJsonRpcPeer::Error on a field the type lacks.
+  static PhVariant fromJson(const Json &value, PhPropertyInfo &property,
+                            void *owner);
 };

@@ -61,9 +61,22 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
       continue;
     }
     if (m.role == PhAiRole::Tool) {
+      Json content = m.content;
+      if (!m.images.empty()) {
+        // What the tool drew, so the model sees it rather than reads base64.
+        content = Json::array();
+        if (!m.content.empty())
+          content.push_back({{"type", "text"}, {"text", m.content}});
+        for (const auto &img : m.images)
+          content.push_back({{"type", "image"},
+                             {"source",
+                              {{"type", "base64"},
+                               {"media_type", img.mimeType},
+                               {"data", img.base64}}}});
+      }
       pendingToolResults.push_back({{"type", "tool_result"},
                                     {"tool_use_id", m.toolCallId},
-                                    {"content", m.content}});
+                                    {"content", content}});
       continue;
     }
 

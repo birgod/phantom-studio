@@ -1,10 +1,13 @@
 #include "PhReflectionRpc.hpp"
 #include "PhModuleInfo.hpp"
 
+#include "PhAssetServer.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhMeta.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhObjectRegistry.hpp"
@@ -73,9 +76,65 @@ std::vector<PhVariant> rawPositionalArgs(const Json &params) {
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter);
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo);
 
+PhVariant coerce(const PhVariant &v, const std::type_info *target);
+
+void *heldPointer(const PhVariant &v) {
+  return v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+}
+
+// A reflected type held by value (Vector3f, Color, ...): not a PhObject, not a
+// container, and made of properties. These travel as JSON objects of their
+// fields, so there is nothing to write per type.
+bool isValueObjectType(PhTypeInfo *type) {
+  static PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+  return type && !type->isEnum() && !type->isContainer() &&
+         type->getPropertyCount() > 0 &&
+         !(objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase));
+}
+
+// Writes the named fields of `fields` into `base` (a copy of the current value,
+// or a default-constructed one), leaving the fields it does not name alone.
+PhVariant
+applyValueObjectFields(PhTypeInfo *type, PhVariant base,
+                       const std::map<std::string, PhVariant> &fields) {
+  if (!heldPointer(base))
+    base = type->create();
+  void *ptr = heldPointer(base);
+  if (!ptr)
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                "cannot construct " + type->getName(),
+                {}};
+  for (const auto &[name, value] : fields) {
+    void *owner = ptr;
+    PhPropertyInfo *prop = type->findProperty(name, ptr, &owner);
+    if (!prop || prop->isReadOnly())
+      throw Error{PhJsonRpcPeer::kInvalidParams,
+                  type->getName() + " has no writable field: " + name,
+                  {}};
+    PhVariant converted = value;
+    if (PhTypeInfo *fieldType = prop->getType()) {
+      if (auto nested = value.getAs<std::map<std::string, PhVariant>>();
+          nested && isValueObjectType(fieldType))
+        converted =
+            applyValueObjectFields(fieldType, prop->getValue(owner), *nested);
+      else
+        converted = coerce(value, &fieldType->getTypeInfo());
+    }
+    prop->setValue(owner, converted);
+  }
+  return base;
+}
+
 // Coerce a JSON-derived value to a method's declared parameter type, since
 // PhMethodInfo::call matches argument std::type_info exactly.
 PhVariant coerce(const PhVariant &v, const std::type_info *target) {
+  if (target) {
+    if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
+      PhTypeInfo *type = PhTypeRegistry::getType(target);
+      if (isValueObjectType(type))
+        return applyValueObjectFields(type, PhVariant(), *fields);
+    }
+  }
   if (!target || v.isObjectRef() || v.isRawRef() || v.isNull() ||
       !v.isValid()) {
     return v;
@@ -607,6 +666,41 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
         PhTypeRegistry::isDerivedFrom(type, objectBase)) {
       return Json{{"$ref", reinterpret_cast<PhObject *>(ptr)->getId()}};
     }
+    // Deep enough for any real value; a guard against a type that contains
+    // itself, not a limit anyone should meet.
+    static thread_local int depth = 0;
+    if (ptr && type && depth < 8) {
+      ++depth;
+      struct Leave {
+        ~Leave() { --depth; }
+      } leave;
+      if (type->isContainer()) {
+        PhContainerInfo *container = type->getContainerInfo();
+        if (container->getType() == PhContainerType::Associative) {
+          Json result = Json::object();
+          for (const auto &key : container->getKeys(ptr))
+            result[key.toString()] = toJson(container->getValue(ptr, key));
+          return result;
+        }
+        constexpr size_t kMaxElements = 1000;
+        const size_t size = container->getSize(ptr);
+        Json result = Json::array();
+        for (size_t i = 0; i < std::min(size, kMaxElements); ++i)
+          result.push_back(toJson(container->getAt(ptr, i)));
+        if (size > kMaxElements)
+          result.push_back({{"$truncated", size - kMaxElements}});
+        return result;
+      }
+      if (isValueObjectType(type)) {
+        Json result = Json::object();
+        for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+          PhPropertyInfo *prop = type->getPropertyAt(i);
+          if (prop && !prop->getName().empty())
+            result[prop->getName()] = toJson(prop->getValue(ptr));
+        }
+        return result;
+      }
+    }
     return Json{{"$object", typeName}};
   }
   return nullptr;
@@ -665,15 +759,105 @@ Json PhReflectionRpc::getProperty(const Json &params) {
   return toJson(prop->getValue(adjusted));
 }
 
+namespace {
+
+// A reference is given by id -- "<id>" or { "$ref": "<id>" } -- and becomes the
+// live object, typed as the property holds it. Anything that does not resolve,
+// or is not the type the property takes, is an error: assigning an unresolved
+// id stores an empty reference and the call still reports success.
+PhVariant referenceFromJson(const Json &value, PhTypeInfo *holder,
+                            PhTypeInfo *target) {
+  if (value.is_null() ||
+      (value.is_string() && value.get<std::string>().empty()))
+    return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
+                                    holder ? &holder->getTypeInfo()
+                                           : &typeid(void));
+  const std::string id =
+      value.is_string() ? value.get<std::string>()
+      : value.is_object() && value.contains("$ref") && value["$ref"].is_string()
+          ? value["$ref"].get<std::string>()
+          : std::string();
+  if (id.empty())
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                "a reference is an id or { \"$ref\": id }",
+                {}};
+
+  PhVariant resolved = PhAssetServer::referenceResolver().resolve(id, holder);
+  PhObject *object = nullptr;
+  if (resolved.isValid())
+    object = static_cast<PhObject *>(heldPointer(resolved));
+  else if ((object = PhObjectRegistry::resolve(id)))
+    // A live object that is not a resource (a scene node): not owned here.
+    resolved = PhVariant::fromSharedPtr(
+        std::shared_ptr<void>(std::shared_ptr<void>{}, object),
+        holder ? &holder->getTypeInfo() : &typeid(void));
+  if (!object)
+    throw Error{PhJsonRpcPeer::kInvalidParams, "nothing has the id " + id, {}};
+
+  PhTypeInfo *actual = object->getTypeInfo();
+  if (target && actual && actual != target &&
+      !PhTypeRegistry::isDerivedFrom(actual, target))
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                id + " is a " + actual->getName() + ", not a " +
+                    target->getName(),
+                {}};
+  return resolved;
+}
+
+PhTypeInfo *typeNamedBy(const PhPropertyInfo &property, std::string_view meta) {
+  const PhVariant name = property.getMetadata(meta);
+  return name.isString() ? PhTypeRegistry::getTypeByName(name.toString())
+                         : nullptr;
+}
+
+} // namespace
+
+PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
+                                    void *owner) {
+  if (property.hasMetadata(PhMeta::RefType) &&
+      !property.hasMetadata(PhMeta::Owned))
+    return referenceFromJson(value, property.getType(),
+                             typeNamedBy(property, PhMeta::RefType));
+
+  // A list of references: every id resolved, in order, into the container the
+  // property already holds.
+  if (property.hasMetadata(PhMeta::RefElement) && value.is_array() && owner) {
+    PhVariant current = property.getValue(owner);
+    void *container = heldPointer(current);
+    PhTypeInfo *containerType =
+        container ? PhTypeRegistry::getType(&current.getTypeInfo()) : nullptr;
+    PhContainerInfo *info =
+        containerType ? containerType->getContainerInfo() : nullptr;
+    if (!info || info->getType() == PhContainerType::Associative)
+      throw Error{PhJsonRpcPeer::kInvalidParams,
+                  "cannot assign a list to " + property.getName(),
+                  {}};
+    PhTypeInfo *element = typeNamedBy(property, PhMeta::RefElement);
+    info->clear(container);
+    for (const auto &item : value)
+      info->pushBack(container,
+                     referenceFromJson(item, info->getElementType(), element));
+    return current;
+  }
+
+  PhVariant converted = fromJson(value);
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property))
+    return coerceEnum(converted, enumInfo);
+  PhTypeInfo *type = property.getType();
+  if (!type)
+    return converted;
+  if (auto fields = converted.getAs<std::map<std::string, PhVariant>>();
+      fields && isValueObjectType(type))
+    return applyValueObjectFields(
+        type, owner ? property.getValue(owner) : PhVariant(), *fields);
+  return coerce(converted, &type->getTypeInfo());
+}
+
 Json PhReflectionRpc::setProperty(const Json &params) {
   void *adjusted = nullptr;
   PhPropertyInfo *prop = resolveProperty(params, adjusted);
-  PhVariant value = fromJson(params.at("value"));
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop))
-    value = coerceEnum(value, enumInfo);
-  else if (prop->getType())
-    value = coerce(value, &prop->getType()->getTypeInfo());
-  return prop->setValue(adjusted, value);
+  return prop->setValue(adjusted,
+                        fromJson(params.at("value"), *prop, adjusted));
 }
 
 Json PhReflectionRpc::getProperties(const Json &params) {

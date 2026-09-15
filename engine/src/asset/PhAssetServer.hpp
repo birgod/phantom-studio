@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PhReflectionArchive.hpp"
+
 #include "PhAsset.hpp"
 #include "PhAssetImporter.hpp"
 #include <PhApi.hpp>
@@ -164,6 +166,11 @@ public:
   // project-owned data through an assets:// URI, a reference through an
   // absolute external path.
   static std::string resolveSource(const PhAsset &asset);
+
+  // Turns a reference id back into the live resource, opening the asset that
+  // holds it on demand (a container for "<asset>#<local>"). What loading a
+  // file and assigning a reference by id both need.
+  static PhArchiveRefResolver referenceResolver();
 
   // Store project-local files under assets:// when possible.
   static std::string makeAssetSourcePath(const std::string &path);
