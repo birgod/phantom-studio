@@ -21,8 +21,6 @@ public:
   double duration() const { return _clip.effectiveDuration(); }
   bool loop() const { return _clip.loop(); }
 
-  bool loadSource(const std::string &path) override;
-
 private:
   PhAnimationClip _clip;
 };

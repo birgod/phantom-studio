@@ -145,12 +145,7 @@ TEST_F(PhWindowOutputResourceTest, ReassigningInvalidatesTheLiveTarget) {
       << "the window would stay on the screen it was opened on";
 }
 
-// ⚠️ Everything above is worth nothing if it does not survive closing the
-// project, and it did not: an instance-backed .res is *saved* generically but
-// **loaded only for a type that asks**, by calling loadInstanceData from
-// loadSource. A device that does not ask saves perfectly well and comes back
-// with its defaults -- nothing fails, nothing is logged, and the file on disk
-// is correct, so the only way to see it is to reopen the project.
+// Everything above is worth nothing if it does not survive closing the project.
 TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();

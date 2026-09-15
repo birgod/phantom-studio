@@ -9,6 +9,7 @@
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhMediaTextureResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -22,7 +23,6 @@
 #include <PhSetPropertyCommand.hpp>
 #include <PhTextResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
-#include <PhMediaTextureResource.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -461,29 +461,6 @@ TEST_F(PhScriptResourceLanguageTest, SaveSourceWritesTextAndClearsDirty) {
   std::filesystem::remove(path);
 }
 
-TEST(PhScriptResourceTest, LoadSourceReadsInstanceDataFromRes) {
-  const auto path = uniqueTempPath(".res");
-
-  PhScriptResource saved;
-  saved.setLanguage("python");
-  saved.setText("print('from instance')\n");
-  auto *type = PhTypeRegistry::getType<PhScriptResource>();
-  ASSERT_NE(type, nullptr);
-  writeText(
-      path,
-      PhReflectionArchive::save(&saved, type).dump(PhArchive::Format::TOML));
-
-  PhScriptResource loaded;
-  ASSERT_TRUE(loaded.loadSource(PhFilePath::toUtf8(path)));
-  loaded.load();
-
-  EXPECT_EQ(loaded.language(), "python");
-  EXPECT_EQ(loaded.text(), "print('from instance')\n");
-  EXPECT_TRUE(loaded.sourcePath().empty());
-
-  std::filesystem::remove(path);
-}
-
 TEST(PhTextResourceTest, InlineTextUpdatesSizeDirtyStateAndLineCount) {
   PhTextResource text;
 
@@ -550,27 +527,6 @@ TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   PhFile file(PhFilePath::toUtf8(path));
   ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_EQ(file.readAll(), "saved text\n");
-
-  std::filesystem::remove(path);
-}
-
-TEST(PhTextResourceTest, LoadSourceReadsInstanceDataFromRes) {
-  const auto path = uniqueTempPath(".res");
-
-  PhTextResource saved;
-  saved.setText("from instance\n");
-  auto *type = PhTypeRegistry::getType<PhTextResource>();
-  ASSERT_NE(type, nullptr);
-  writeText(
-      path,
-      PhReflectionArchive::save(&saved, type).dump(PhArchive::Format::TOML));
-
-  PhTextResource loaded;
-  ASSERT_TRUE(loaded.loadSource(PhFilePath::toUtf8(path)));
-  loaded.load();
-
-  EXPECT_EQ(loaded.text(), "from instance\n");
-  EXPECT_TRUE(loaded.sourcePath().empty());
 
   std::filesystem::remove(path);
 }

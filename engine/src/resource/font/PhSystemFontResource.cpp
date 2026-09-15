@@ -1,10 +1,6 @@
 #include "PhSystemFontResource.hpp"
-#include "PhArchive.hpp"
-#include "PhFile.hpp"
 #include "PhFontSystem.hpp"
 #include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeRegistry.hpp"
 
 void PhSystemFontResource::setFamily(const std::string &family) {
   if (_family == family)
@@ -23,20 +19,6 @@ void PhSystemFontResource::setStyle(const std::string &style) {
 }
 
 const std::string &PhSystemFontResource::getStyle() const { return _style; }
-
-bool PhSystemFontResource::loadSource(const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return true; // freshly created asset — keep defaults
-
-  bool ok = false;
-  PhArchive node =
-      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
-  if (ok && node.isObject())
-    PhReflectionArchive::load(
-        this, PhTypeRegistry::getType<PhSystemFontResource>(), node);
-  return true;
-}
 
 std::string PhSystemFontResource::familyOptions() const {
   std::string out;

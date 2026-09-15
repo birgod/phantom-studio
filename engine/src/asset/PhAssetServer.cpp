@@ -169,6 +169,27 @@ const std::unordered_map<std::string, std::string> &extensionTypeMap() {
   return map;
 }
 
+// An asset created in the project rather than imported keeps its resource as a
+// reflected .res TOML. The format is the asset server's, not the resource's.
+bool isInstanceData(const std::string &source) {
+  return source.ends_with(".res");
+}
+
+// Restore the most derived type's properties, so a subclass (a plugin's
+// device, a script resource's language) comes back without asking.
+void loadInstanceData(PhResource &resource, const std::string &resPath) {
+  PhFile file(resPath);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return; // freshly created asset -- keep defaults
+  bool ok = false;
+  PhArchive node =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
+  if (!ok || !node.isObject())
+    return;
+  PhArchiveRefResolver resolver = engineRefResolver();
+  PhReflectionArchive::load(&resource, resource.getTypeInfo(), node, &resolver);
+}
+
 // Generic source-backed resource factory: instantiate the reflected type and
 // hand it its source path. Shared by openAsset / preloadAll — no per-type code.
 bool isSourceBackedResource(PhTypeInfo *ti) {
@@ -182,7 +203,12 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
   PhVariant created = ti->create();
   auto res = std::static_pointer_cast<PhResource>(created.getObjectRef());
   if (res) {
-    res->loadSource(source);
+    // Read back here, symmetric with saveInstanceAsset(): a .res written for
+    // every type must be restored for every type, not only the ones that ask.
+    if (isInstanceData(source))
+      loadInstanceData(*res, source);
+    else
+      res->loadSource(source);
     // Give it the source base name (matches the asset's originalName) so it
     // shows a readable name everywhere instead of falling back to its id.
     if (res->getName().empty())
@@ -713,7 +739,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
   if (mountFor(assetPath))
     return false;
   const std::string src = resolveSource(asset);
-  if (!src.ends_with(".res"))
+  if (!isInstanceData(src))
     return false;
   auto res = rs->getById(asset.id);
   if (!res)
@@ -733,24 +759,6 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
 void PhAssetServer::saveInstanceAssets() const {
   for (const auto &[path, asset] : _byPath)
     saveInstanceAsset(path);
-}
-
-bool PhAssetServer::loadInstanceData(void *obj, PhTypeInfo *typeInfo,
-                                     const std::string &resPath) {
-  if (!obj || !typeInfo)
-    return false;
-  PhFile file(resPath);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return true; // freshly created asset — keep defaults
-
-  bool ok = false;
-  PhArchive node =
-      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
-  if (ok && node.isObject()) {
-    PhArchiveRefResolver resolver = engineRefResolver();
-    PhReflectionArchive::load(obj, typeInfo, node, &resolver);
-  }
-  return true;
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
@@ -829,7 +837,10 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
         // one -- it has to be told where its file went. Without this it still
         // points at the old name, and the next save writes the file back under
         // it, which looks exactly like the rename never happened.
-        if (PhResourceServer *rs = resourceServer())
+        // Instance data was never handed to the resource, so there is nothing
+        // for it to follow.
+        if (PhResourceServer *rs = resourceServer();
+            rs && !isInstanceData(pathString(newSrc)))
           if (auto resource =
                   std::dynamic_pointer_cast<PhResource>(rs->getById(asset->id)))
             resource->sourceMoved(pathString(newSrc));

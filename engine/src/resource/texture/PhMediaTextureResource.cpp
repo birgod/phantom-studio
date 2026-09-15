@@ -1,11 +1,9 @@
 #include "PhMediaTextureResource.hpp"
-#include "PhAssetServer.hpp"
 #include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
 #include "PhMediaPlayback.hpp"
 #include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
-#include "PhTypeRegistry.hpp"
 #include "PhVideoFrame.hpp"
 
 struct PhMediaTextureResource::Impl {
@@ -88,13 +86,6 @@ void PhMediaTextureResource::pause() { _impl->playback.pause(); }
 void PhMediaTextureResource::stop() { _impl->playback.stop(); }
 void PhMediaTextureResource::seek(double seconds) {
   _impl->playback.seek(seconds);
-}
-
-bool PhMediaTextureResource::loadSource(const std::string &path) {
-  // Instance-backed: `path` is this texture's .res data file. Restore the
-  // serialized source reference (and any sampler settings).
-  return PhAssetServer::loadInstanceData(
-      this, PhTypeRegistry::getType<PhMediaTextureResource>(), path);
 }
 
 void PhMediaTextureResource::prepareGpuResources() {

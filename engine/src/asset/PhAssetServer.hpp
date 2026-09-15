@@ -171,12 +171,6 @@ public:
   // List instantiable PhResource-derived type names via reflection.
   std::vector<std::string> availableAssetTypes() const;
 
-  // Deserialize an instance-backed resource's .res TOML into `obj`, resolving
-  // refType properties through the resource/asset servers. Instance-backed
-  // resources (e.g. media player, video texture) call this from loadSource.
-  static bool loadInstanceData(void *obj, PhTypeInfo *typeInfo,
-                               const std::string &resPath);
-
 private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
   // The one place a write into a plugin's assets is refused. Every mutating

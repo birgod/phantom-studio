@@ -20,8 +20,6 @@ public:
 
   double duration() const { return _timeline.effectiveDuration(); }
 
-  bool loadSource(const std::string &path) override;
-
 private:
   PhTimeline _timeline;
 };

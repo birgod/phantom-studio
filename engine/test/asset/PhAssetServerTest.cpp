@@ -3,6 +3,8 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhPrimitiveMeshResources.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTextResource.hpp>
 
@@ -612,4 +614,51 @@ TEST(PhAssetServerTest, RenamingAPathThatIsNotAnAssetLeavesNothingBehind) {
   EXPECT_FALSE(fs::exists(p.assets / "balloons.asset#mesh:meshes"))
       << "the failed rename created a directory";
   EXPECT_TRUE(fs::exists(p.assets / "balloons.asset")) << "the owner moved";
+}
+
+// An asset created in the project is written back as reflected .res data for
+// every type. It used to be read back only for types that asked from their own
+// loadSource, so a box mesh or a material saved correctly and reopened with its
+// defaults -- nothing failed, and the file on disk was right.
+TEST(PhAssetServerTest, InstanceAssetsReopenWithWhatWasSaved) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+
+  const std::string box = (p.assets / "Box.asset").string();
+  const std::string material = (p.assets / "Material.asset").string();
+  ASSERT_TRUE(as.createAsset("BoxMesh3dResource", box));
+  ASSERT_TRUE(as.createAsset("PbrMaterial3dResource", material));
+
+  auto boxRes =
+      std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  auto materialRes = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      as.openAsset(material));
+  ASSERT_NE(boxRes, nullptr);
+  ASSERT_NE(materialRes, nullptr);
+  boxRes->setSize({2.0f, 3.0f, 4.0f});
+  materialRes->setBaseMetalness(0.25f);
+  ASSERT_TRUE(as.saveInstanceAsset(box));
+  ASSERT_TRUE(as.saveInstanceAsset(material));
+
+  const std::string boxId = as.getByPath(box)->id;
+  const std::string materialId = as.getByPath(material)->id;
+  boxRes.reset();
+  materialRes.reset();
+  rs.destroy(boxId);
+  rs.destroy(materialId);
+
+  boxRes = std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  materialRes = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      as.openAsset(material));
+  ASSERT_NE(boxRes, nullptr);
+  ASSERT_NE(materialRes, nullptr);
+  EXPECT_EQ(boxRes->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_FLOAT_EQ(materialRes->getBaseMetalness(), 0.25f);
+
+  rs.finalize();
 }

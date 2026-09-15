@@ -16,9 +16,6 @@ public:
   void setStyle(const std::string &style);
   const std::string &getStyle() const;
 
-  // Instance data: the source is the asset's .res TOML written on save.
-  bool loadSource(const std::string &path) override;
-
   // Newline-separated lists for the inspector combos.
   std::string familyOptions() const;
   std::string styleOptions() const;

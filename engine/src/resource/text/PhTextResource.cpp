@@ -1,30 +1,14 @@
 #include "PhTextResource.hpp"
 
-#include "PhAssetServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
-#include "PhTypeRegistry.hpp"
 #include <PhLog.hpp>
 #include <algorithm>
-#include <cctype>
 #include <stdexcept>
 #include <typeinfo>
 
 namespace {
-
-std::string lowerExtension(const std::string &path) {
-  std::string ext = PhFilePath::toUtf8(PhFilePath::resolve(path).extension());
-  if (!ext.empty() && ext.front() == '.')
-    ext.erase(ext.begin());
-  std::ranges::transform(ext, ext.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
-  return ext;
-}
-
-bool isInstanceDataPath(const std::string &path) {
-  return lowerExtension(path) == "res";
-}
 
 // False when the file is not there to read.
 //
@@ -91,11 +75,6 @@ void PhTextResource::sourceMoved(const std::string &newPath) {
 }
 
 bool PhTextResource::loadSource(const std::string &path) {
-  if (isInstanceDataPath(path)) {
-    // The concrete type, not this one: a subclass's own properties (a script's
-    // language) have to come back out of the .res too.
-    return PhAssetServer::loadInstanceData(this, getTypeInfo(), path);
-  }
   setSourcePath(path);
   onLoad();
   // The path is what this resource is now, whether or not a file answered: a
@@ -122,7 +101,7 @@ bool PhTextResource::saveSource(const std::string &path) {
 }
 
 void PhTextResource::onLoad() {
-  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
+  if (_impl->sourcePath.empty())
     return;
 
   std::string text;
@@ -140,7 +119,7 @@ void PhTextResource::onLoad() {
 }
 
 void PhTextResource::onReload() {
-  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
+  if (_impl->sourcePath.empty())
     return;
   onLoad();
 }

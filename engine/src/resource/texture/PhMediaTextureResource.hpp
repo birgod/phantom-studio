@@ -66,8 +66,6 @@ public:
   void stop();
   void seek(double seconds);
 
-  bool loadSource(const std::string &path) override;
-
   void prepareGpuResources() override;
   void update() override;
   bool isLive() const override { return true; }
