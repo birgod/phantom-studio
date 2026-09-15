@@ -63,8 +63,7 @@ private:
 };
 
 bool decode(const std::string &path, const char *ext, Ph3dDecodeResult &out) {
-  auto *codec = Ph3dCodecs().findIf(
-      [ext](const Ph3dCodecInterface &c) { return c.canDecode(ext); });
+  auto *codec = Ph3dCodecForExtension(ext);
   if (!codec)
     return false;
   return codec->decode(path, out);

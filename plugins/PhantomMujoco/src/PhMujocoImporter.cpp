@@ -2396,7 +2396,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
     geomNode->addComponent(std::move(meshComp));
 
-    std::shared_ptr<PhPbrMaterial3dResource> material;
+    std::shared_ptr<PhMaterial3dResource> material;
     if (visuals)
       material =
           visuals->getMaterial(PhMujocoContainer3dResource::materialId(g));
@@ -2744,7 +2744,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     auto *deformableComponent = deformable.get();
     flexNode->addComponent(std::move(deformable));
 
-    std::shared_ptr<PhPbrMaterial3dResource> material;
+    std::shared_ptr<PhMaterial3dResource> material;
     if (visuals)
       material =
           visuals->getMaterial(PhMujocoContainer3dResource::flexMaterialId(f));

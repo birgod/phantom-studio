@@ -13,6 +13,7 @@
 #include <PhPluginServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhResourceServer.hpp>
+#include <PhMaterial3dResource.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptNaming.hpp>
@@ -788,7 +789,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     addItem(QString::fromStdString(material.name.empty() ? material.id
                                                          : material.name),
             "mat:" + QString::fromStdString(material.id),
-            "PbrMaterial3dResource");
+            material.material->getTypeInfo()->getName().c_str());
   for (const auto &texture : sceneContainer->getTextures())
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),

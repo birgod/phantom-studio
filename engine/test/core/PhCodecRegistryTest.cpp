@@ -119,17 +119,12 @@ TEST(PhCodecRegistryTest, UnknownInputResolvesToNull) {
     return c.canDecode(nullptr, 0, "definitely-not-a-format");
   }),
             nullptr);
-  EXPECT_EQ(Ph3dCodecs().findIf([](const Ph3dCodecInterface &c) {
-    return c.canDecode("definitely-not-a-format");
-  }),
-            nullptr);
+  EXPECT_EQ(Ph3dCodecForExtension("definitely-not-a-format"), nullptr);
 }
 
 // The 3D codecs are discovered too (gltf/glb/fbx handled by the built-ins).
 TEST(PhCodecRegistryTest, BuiltIn3dCodecsAreDiscovered) {
   for (const char *ext : {"gltf", "glb", "fbx"}) {
-    auto *codec = Ph3dCodecs().findIf(
-        [&](const Ph3dCodecInterface &c) { return c.canDecode(ext); });
-    EXPECT_NE(codec, nullptr) << "no 3D codec for ." << ext;
+    EXPECT_NE(Ph3dCodecForExtension(ext), nullptr) << "no 3D codec for ." << ext;
   }
 }

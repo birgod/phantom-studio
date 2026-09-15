@@ -1,5 +1,6 @@
 #include "PhScriptingServer.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -103,6 +104,8 @@ void refreshScriptAssetExtensions(
   type->addMetadata(PhMeta::Extensions, joined);
   if (PhPropertyInfo *property = type->getProperty("sourcePath"))
     property->addMetadata(PhMeta::PathFilter, "Scripts (" + filter + ")");
+  // Both the descriptors and the extension lookup cached the old list.
+  PhAssetTypes::invalidate();
 }
 } // namespace
 

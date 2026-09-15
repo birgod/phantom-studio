@@ -66,6 +66,11 @@ inline constexpr std::string_view AssetColor = "assetColor";
 inline constexpr std::string_view AssetAction = "assetAction";
 inline constexpr std::string_view AssetActionWhen = "assetActionWhen";
 inline constexpr std::string_view Extensions = "extensions";
+// Names a codec domain by its interface ("Ph3dCodecInterface") whose codecs'
+// extensions this type also claims. For a resource that is a view over
+// whatever formats are decodable, so a plugin codec adds its format with no
+// change to the resource.
+inline constexpr std::string_view CodecExtensions = "codecExtensions";
 inline constexpr std::string_view PathFilter = "pathFilter";
 inline constexpr std::string_view PathMode = "pathMode";
 inline constexpr std::string_view Creatable = "creatable";

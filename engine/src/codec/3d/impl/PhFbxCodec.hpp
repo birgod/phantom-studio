@@ -5,7 +5,7 @@
 class PhFbxCodec : public Ph3dCodecInterface {
 public:
   const char *name() const override;
-  bool canDecode(const char *ext) const override;
+  const std::vector<std::string> &extensions() const override;
   bool decode(const std::string &filepath, Ph3dDecodeResult &out,
               const Ph3dDecodeParams &params = {}) const override;
 };

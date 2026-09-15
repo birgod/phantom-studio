@@ -69,6 +69,10 @@ uint32_t PhMesh3dResource::getIndexCount() const {
   return _impl->mesh->getIndexCount();
 }
 
+PhMesh3dResource::Topology PhMesh3dResource::getTopology() const {
+  return _impl->mesh->getTopology();
+}
+
 const std::vector<PhMesh3dResource::PhSubMesh3d> &
 PhMesh3dResource::getSubMeshes() const {
   return _impl->mesh->getSubMeshes();

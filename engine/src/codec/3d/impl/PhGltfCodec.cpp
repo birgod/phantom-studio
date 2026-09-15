@@ -190,11 +190,9 @@ Ph3dDecodeMaterial translateMaterial(const tinygltf::Model &model,
 
 const char *PhGltfCodec::name() const { return "gltf"; }
 
-bool PhGltfCodec::canDecode(const char *ext) const {
-  if (!ext) {
-    return false;
-  }
-  return std::string(ext) == "gltf" || std::string(ext) == "glb";
+const std::vector<std::string> &PhGltfCodec::extensions() const {
+  static const std::vector<std::string> extensions{"glb", "gltf"};
+  return extensions;
 }
 
 bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,

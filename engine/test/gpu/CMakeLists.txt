@@ -287,3 +287,16 @@ set_target_properties(PhMeshPreviewRenderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMeshPreviewRenderTest)
+
+add_executable(PhLineMeshRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLineMeshRenderTest.cpp)
+
+target_link_libraries(PhLineMeshRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLineMeshRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the projector render tests.
+ph_gtest_discover_tests(PhLineMeshRenderTest PROPERTIES RUN_SERIAL TRUE)

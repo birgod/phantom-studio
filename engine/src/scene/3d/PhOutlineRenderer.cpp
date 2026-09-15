@@ -53,7 +53,8 @@ struct PhOutlineRenderer::Impl {
   std::unique_ptr<PhGpuSampler> sampler;
 
   std::unique_ptr<PhGpuShader> maskShader;
-  std::shared_ptr<PhGpuPipeline> maskPipeline;
+  // Indexed by PhMesh3d::Topology: a selected drawing outlines its lines.
+  std::shared_ptr<PhGpuPipeline> maskPipeline[2];
   std::unique_ptr<PhGpuShader> compositeShader;
   std::shared_ptr<PhGpuPipeline> compositePipeline;
 
@@ -105,7 +106,7 @@ void PhOutlineRenderer::setSize(int width, int height) {
 }
 
 bool PhOutlineRenderer::Impl::ensurePipelines() {
-  if (maskPipeline && compositePipeline && sampler)
+  if (maskPipeline[0] && maskPipeline[1] && compositePipeline && sampler)
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -127,7 +128,7 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
     sampler = std::move(smp);
   }
 
-  if (!maskPipeline) {
+  if (!maskPipeline[0] || !maskPipeline[1]) {
     auto shader = device->newShader();
     if (!shader->loadVertexBytecodeFromFile(
             "exe://shader/outline_mask.vert.spv") ||
@@ -152,14 +153,20 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
     desc.colorAttachmentFormats = {PhGpuTextureFormat::R8};
     desc.sampleCount = PhGpuSampleCount::Count1;
 
-    auto pipeline = device->newPipeline();
-    pipeline->setDescriptor(desc);
-    if (!pipeline->create()) {
-      PH_LOG_ERROR("PhOutlineRenderer: mask pipeline create failed");
-      return false;
+    for (const auto topology :
+         {PhMesh3d::Topology::Triangles, PhMesh3d::Topology::Lines}) {
+      desc.topology = topology == PhMesh3d::Topology::Lines
+                          ? PhGpuPrimitiveTopology::LineList
+                          : PhGpuPrimitiveTopology::TriangleList;
+      auto pipeline = device->newPipeline();
+      pipeline->setDescriptor(desc);
+      if (!pipeline->create()) {
+        PH_LOG_ERROR("PhOutlineRenderer: mask pipeline create failed");
+        return false;
+      }
+      maskPipeline[static_cast<size_t>(topology)] = std::move(pipeline);
     }
     maskShader = std::move(shader);
-    maskPipeline = std::move(pipeline);
   }
 
   if (!compositePipeline) {
@@ -224,8 +231,9 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
   if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
     return false;
 
-  cb.bindGraphicsPipeline(*_impl->maskPipeline);
   for (const auto &d : draws) {
+    cb.bindGraphicsPipeline(
+        *_impl->maskPipeline[static_cast<size_t>(d.mesh->getTopology())]);
     PhMatrix4f mvp = viewProjection * d.world;
     cb.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(mvp.data()),
@@ -277,7 +285,8 @@ bool PhOutlineRenderer::composite(PhGpuCommandBuffer &cb,
 }
 
 void PhOutlineRenderer::invalidate() {
-  _impl->maskPipeline.reset();
+  for (auto &pipeline : _impl->maskPipeline)
+    pipeline.reset();
   _impl->compositePipeline.reset();
   _impl->maskShader.reset();
   _impl->compositeShader.reset();

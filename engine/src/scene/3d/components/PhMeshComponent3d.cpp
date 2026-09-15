@@ -4,6 +4,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -77,6 +78,71 @@ float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
   return best;
 }
 
+// Lines have no area for a ray to hit, so they are picked the way they are
+// seen: within a few pixels of the cursor on screen. The returned t is the ray
+// distance to the nearest such point, comparable with a surface hit.
+float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
+                const PhPickContext &context) {
+  constexpr float radiusPx = 5.0f;
+  const uint8_t *vbytes = mesh.getVertexData().data();
+  const uint8_t *ibytes = mesh.getIndexData().data();
+  if (!vbytes || !ibytes || context.viewportWidth <= 0.0f ||
+      context.viewportHeight <= 0.0f)
+    return -1.0f;
+
+  const uint32_t vcount = mesh.getVertexCount();
+  const uint32_t icount = mesh.getIndexCount();
+  const auto *vertices = reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
+  const auto *indices = reinterpret_cast<const uint32_t *>(ibytes);
+  const PhMatrix4f mvp = context.viewProjection * world;
+
+  struct Projected {
+    PhVector2f screen;
+    PhVector3f world;
+    bool visible = false;
+  };
+  auto project = [&](uint32_t index) {
+    Projected p;
+    const PhVector3f &local = vertices[index].position;
+    const PhVector4f homogeneous(local.x(), local.y(), local.z(), 1.0f);
+    const auto clip = mvp * homogeneous;
+    const float w = clip(3);
+    if (w <= 1e-6f)
+      return p;
+    p.screen = PhVector2f((clip(0) / w * 0.5f + 0.5f) * context.viewportWidth,
+                          (0.5f - clip(1) / w * 0.5f) * context.viewportHeight);
+    const auto position = world * homogeneous;
+    p.world = PhVector3f(position(0), position(1), position(2));
+    p.visible = true;
+    return p;
+  };
+
+  float best = -1.0f;
+  for (uint32_t i = 0; i + 1 < icount; i += 2) {
+    if (indices[i] >= vcount || indices[i + 1] >= vcount)
+      continue;
+    const Projected a = project(indices[i]);
+    const Projected b = project(indices[i + 1]);
+    if (!a.visible || !b.visible)
+      continue;
+    const PhVector2f ab = b.screen - a.screen;
+    const float lengthSq = ab.squaredNorm();
+    const float s = lengthSq > 0.0f
+                        ? std::clamp((context.cursor - a.screen).dot(ab) / lengthSq,
+                                     0.0f, 1.0f)
+                        : 0.0f;
+    if ((a.screen + ab * s - context.cursor).norm() > radiusPx)
+      continue;
+    // Screen-space parameter, not exact under perspective, but only the depth
+    // ordering against other hits depends on it.
+    const PhVector3f point = a.world + (b.world - a.world) * s;
+    const float t = (point - context.rayOrigin).dot(context.rayDirection);
+    if (t > 0.0f && (best < 0.0f || t < best))
+      best = t;
+  }
+  return best;
+}
+
 } // namespace
 
 struct PhMeshComponent3d::Impl {
@@ -107,6 +173,8 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
   PhMesh3dResource *mesh = _impl->mesh.get();
   if (!mesh)
     return -1.0f;
+  if (mesh->getTopology() == PhMesh3d::Topology::Lines)
+    return pickLines(*mesh, getNode()->getWorldMatrix(), context);
   const PhAABB &bounds = mesh->getLocalBounds();
   if (!bounds.isValid())
     return -1.0f;

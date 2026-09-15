@@ -429,6 +429,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
 
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
+    materialContext.topology = mesh->getTopology();
     const auto &subMeshes = mesh->getSubMeshes();
     const uint32_t indexCount = subMeshes.empty()
                                     ? mesh->getIndexCount()
@@ -531,6 +532,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.cameraPosition = context.cameraPosition;
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
+  ctx.topology = mesh->getTopology();
 
   auto *vb = mesh->getVertexBuffer();
   auto *ib = mesh->getIndexBuffer();
@@ -583,8 +585,8 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   }
 
   // Projector overlays composite onto the opaque surfaces only; a translucent
-  // material's blended pass does not receive them.
-  if (wantTransparent)
+  // material's blended pass does not receive them, and lines are no surface.
+  if (wantTransparent || ctx.topology != PhMesh3d::Topology::Triangles)
     return;
   if (!_impl->receiveProjectors || !context.projectors ||
       context.projectors->empty() || !ensureProjectorPipeline())
@@ -651,7 +653,7 @@ bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
 
 uint64_t PhMeshRendererComponent3d::depthSignature() const {
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
-  if (!mesh)
+  if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles)
     return 0;
 
   // Which mesh, which revision of its data, and where it sits: exactly the
@@ -668,7 +670,9 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
 void PhMeshRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
-  if (!mesh || !ensureProjectorDepthPipeline()) {
+  // Lines occlude nothing: a depth map is surfaces seen from the light.
+  if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles ||
+      !ensureProjectorDepthPipeline()) {
     return;
   }
 

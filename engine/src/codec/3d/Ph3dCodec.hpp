@@ -20,8 +20,12 @@ struct Ph3dDecodeVertex {
   PhVector2f texCoord;
 };
 
+// How the indices group into primitives. Mirrors PhMesh3d::Topology.
+enum class Ph3dDecodeTopology : uint8_t { Triangles, Lines };
+
 struct Ph3dDecodeMesh {
   std::string name;
+  Ph3dDecodeTopology topology = Ph3dDecodeTopology::Triangles;
   std::vector<Ph3dDecodeVertex> vertices;
   std::vector<uint32_t> indices;
 };
@@ -103,8 +107,11 @@ public:
 
   virtual const char *name() const = 0;
 
-  // ext: lowercase extension without dot (e.g. "fbx", "gltf", "glb", "obj")
-  virtual bool canDecode(const char *ext) const = 0;
+  // Lowercase extensions without the dot ("gltf", "glb"). The single source of
+  // truth for which files this codec opens: the scene container resource claims
+  // exactly the union of these, so a plugin codec's format imports with no
+  // engine change.
+  virtual const std::vector<std::string> &extensions() const = 0;
 
   virtual bool decode(const std::string &filepath, Ph3dDecodeResult &out,
                       const Ph3dDecodeParams &params = {}) const = 0;

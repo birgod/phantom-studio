@@ -1,5 +1,6 @@
 #include "PhSceneContainer3dResource.hpp"
 #include "PhCodecs.hpp"
+#include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
@@ -7,6 +8,7 @@
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhReflection.hpp"
 #include "PhTextureResource.hpp"
+#include "PhUnlitMaterial3dResource.hpp"
 #include <cctype>
 #include <cstring>
 #include <unordered_map>
@@ -16,7 +18,7 @@ struct PhSceneContainer3dResource::Impl {
   std::vector<MaterialEntry> materials;
   std::vector<TextureEntry> textures;
   std::unordered_map<std::string, std::shared_ptr<PhMesh3dResource>> meshById;
-  std::unordered_map<std::string, std::shared_ptr<PhPbrMaterial3dResource>>
+  std::unordered_map<std::string, std::shared_ptr<PhMaterial3dResource>>
       materialById;
   std::unordered_map<std::string, std::shared_ptr<PhTextureResource>>
       textureById;
@@ -47,13 +49,14 @@ bool PhSceneContainer3dResource::addMesh(
 
 bool PhSceneContainer3dResource::addMaterial(
     const std::string &id, const std::string &name,
-    std::shared_ptr<PhPbrMaterial3dResource> material) {
+    std::shared_ptr<PhMaterial3dResource> material) {
   if (id.empty() || !material) {
     return false;
   }
+  const std::string typeName = material->getTypeInfo()->getName();
   _impl->materials.push_back({id, name, material});
   _impl->materialById[id] = material;
-  addResource("mat:" + id, name, "PbrMaterial3dResource", material);
+  addResource("mat:" + id, name, typeName, std::move(material));
   return true;
 }
 
@@ -114,18 +117,8 @@ bool PhSceneContainer3dResource::addNode(Node node) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  std::string ext;
-  auto dot = filepath.rfind('.');
-  if (dot != std::string::npos) {
-    ext = filepath.substr(dot + 1);
-    for (char &c : ext) {
-      c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-    }
-  }
-
-  const char *extArg = ext.empty() ? nullptr : ext.c_str();
-  auto *codec = Ph3dCodecs().findIf(
-      [&](const Ph3dCodecInterface &c) { return c.canDecode(extArg); });
+  auto *codec = Ph3dCodecForExtension(
+      PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension()));
   if (!codec)
     return false;
 
@@ -164,7 +157,7 @@ PhSceneContainer3dResource::getMesh(const std::string &id) const {
   return it == _impl->meshById.end() ? nullptr : it->second;
 }
 
-std::shared_ptr<PhPbrMaterial3dResource>
+std::shared_ptr<PhMaterial3dResource>
 PhSceneContainer3dResource::getMaterial(const std::string &id) const {
   const auto it = _impl->materialById.find(id);
   return it == _impl->materialById.end() ? nullptr : it->second;
@@ -404,7 +397,11 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string meshId = "meshes/" + index;
     const std::string primitiveId = "primitives/" + index;
 
+    const bool lines =
+        primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
     auto meshData = std::make_shared<PhMesh3d>();
+    meshData->setTopology(lines ? PhMesh3d::Topology::Lines
+                                : PhMesh3d::Topology::Triangles);
     uint32_t vertexCount =
         static_cast<uint32_t>(primitiveData.mesh.vertices.size());
     std::vector<PhMesh3d::Vertex> vertices(vertexCount);
@@ -436,9 +433,23 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     // A primitive the file gave no material still has to draw. Publishing one
     // default here rather than leaving the reference empty keeps every
     // primitive answerable in the asset browser and the property panel.
+    const bool hasMaterial =
+        primitiveData.material >= 0 &&
+        primitiveData.material < static_cast<int>(materialIds.size());
     std::string materialId;
-    if (primitiveData.material >= 0 &&
-        primitiveData.material < static_cast<int>(materialIds.size())) {
+    if (lines) {
+      // Lines have no normals to shade, so they get an unlit material that
+      // keeps what the file said about colour; the vertex colours multiply in.
+      auto material = std::make_shared<PhUnlitMaterial3dResource>();
+      if (hasMaterial) {
+        const auto &src = result.materials[primitiveData.material];
+        material->setBaseColor(src.baseColor);
+        material->setBaseColorMap(mapAt(src.baseColorMap));
+        material->setTransparent(src.transparent);
+      }
+      materialId = "materials/lines/" + index;
+      addMaterial(materialId, "Lines " + index, std::move(material));
+    } else if (hasMaterial) {
       materialId = materialIds[primitiveData.material];
     } else {
       materialId = "materials/default/" + index;
@@ -474,7 +485,7 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhResourceContainer>()
-      .type_meta(PhMeta::Extensions, "glb gltf fbx obj")
+      .type_meta(PhMeta::CodecExtensions, "Ph3dCodecInterface")
       .type_meta(PhMeta::Preload, false)
       .type_meta(PhMeta::AssetKind, "scene3d")
       .type_meta(PhMeta::AssetPreview, "scene3d")

@@ -722,6 +722,9 @@ void PhPluginServer::loadDiscoveredPlugins() {
   }
 
   _impl->saveTypeMemory();
+  // Descriptors cached before these types existed describe a world without
+  // them -- a codec's formats, for one.
+  PhAssetTypes::invalidate();
   _impl->refreshInfoView();
 }
 

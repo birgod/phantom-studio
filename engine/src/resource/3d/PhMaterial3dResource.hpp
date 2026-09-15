@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
+#include "PhMesh3d.hpp"
 #include "PhResource.hpp"
 #include "PhShadingMode.hpp"
 #include "PhVector.hpp"
@@ -23,6 +24,9 @@ struct PhMaterialRenderContext {
   // How this view wants surfaces shaded. A material may answer with a
   // different shader than its own; see PhSurfaceMaterial3dResource.
   PhShadingMode shadingMode = PhShadingMode::Full;
+  // How the mesh being drawn groups its indices. Part of the pipeline, so the
+  // material has to know before it binds one.
+  PhMesh3d::Topology topology = PhMesh3d::Topology::Triangles;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

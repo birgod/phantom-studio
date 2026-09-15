@@ -6,6 +6,7 @@ void PhMesh3d::clear() {
   _indexData.clear();
   _vertexCount = 0;
   _indexCount = 0;
+  _topology = Topology::Triangles;
   _subMeshes.clear();
   _localBoundsValid = false;
 }

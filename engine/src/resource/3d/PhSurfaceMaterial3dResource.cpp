@@ -15,8 +15,10 @@
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include "PhTextureResource.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <string_view>
 #include <map>
 #include <string>
 #include <tuple>
@@ -47,10 +49,10 @@ struct SurfacePipelineEntry {
 };
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
-// wireframe). The shading mode is folded in as the shader name plus the fill
-// mode, which is all of it that reaches the pipeline.
-using SurfacePipelineKey =
-    std::tuple<std::string, bool, bool, PhGpuSampleCount, bool, bool>;
+// wireframe, topology). The shading mode is folded in as the shader name plus
+// the fill mode, which is all of it that reaches the pipeline.
+using SurfacePipelineKey = std::tuple<std::string, bool, bool, PhGpuSampleCount,
+                                      bool, bool, PhMesh3d::Topology>;
 
 struct SurfacePipelineCache {
   std::map<SurfacePipelineKey, SurfacePipelineEntry> pipelines;
@@ -91,8 +93,9 @@ struct PhSurfaceMaterial3dResource::Impl {
 
   bool doubleSided = true;
   bool transparent = false;
-  // The mode the cached pipeline pointers were built for.
+  // What the cached pipeline pointers were built for.
   PhShadingMode pipelineMode = PhShadingMode::Full;
+  PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -148,11 +151,14 @@ void PhSurfaceMaterial3dResource::bindTexture(
     cb.bindFragmentSampler(slot, *gpuTexture, *sampler);
 }
 
-// Which shader draws this material in a given mode. Wireframe wants edges in a
-// flat colour, which is exactly the unlit shader with a line fill.
-const char *
-PhSurfaceMaterial3dResource::shaderNameForMode(PhShadingMode mode) const {
-  switch (mode) {
+// Which shader draws this material for a draw. Wireframe wants edges in a flat
+// colour, which is exactly the unlit shader with a line fill. Lines have no
+// normals to light, so they take the unlit shader in every mode.
+const char *PhSurfaceMaterial3dResource::shaderNameFor(
+    const PhMaterialRenderContext &ctx) const {
+  if (ctx.topology == PhMesh3d::Topology::Lines)
+    return "surface_unlit";
+  switch (ctx.shadingMode) {
   case PhShadingMode::Wireframe:
     return "surface_unlit";
   case PhShadingMode::Simple:
@@ -163,17 +169,23 @@ PhSurfaceMaterial3dResource::shaderNameForMode(PhShadingMode mode) const {
   return fragmentShaderName();
 }
 
-bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
-                                                 PhShadingMode mode) {
-  // The cached pointer is only good for the mode it was built for; a viewport
-  // that switches modes rebuilds, and the process-wide cache means the previous
-  // one is still there to switch back to.
+bool PhSurfaceMaterial3dResource::ensurePipeline(
+    bool instanced, const PhMaterialRenderContext &ctx) {
+  // The cached pointer is only good for the mode and topology it was built for;
+  // a viewport that switches modes rebuilds, and the process-wide cache means
+  // the previous one is still there to switch back to.
+  const PhShadingMode mode = ctx.shadingMode;
   PhGpuPipeline *&activePipeline =
       instanced ? _impl->instancedPipeline : _impl->pipeline;
   if (activePipeline && activePipeline->isValid() &&
-      _impl->pipelineMode == mode)
+      _impl->pipelineMode == mode && _impl->pipelineTopology == ctx.topology)
     return true;
+  if (_impl->pipelineMode != mode || _impl->pipelineTopology != ctx.topology) {
+    _impl->pipeline = nullptr;
+    _impl->instancedPipeline = nullptr;
+  }
   _impl->pipelineMode = mode;
+  _impl->pipelineTopology = ctx.topology;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -198,9 +210,13 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
   // chain's FXAA replaced it and a resolved depth buffer could not be shared
   // with the overlay pass.
   const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{
-      shaderNameForMode(mode),  _impl->doubleSided, _impl->transparent,
-      PhGpuSampleCount::Count1, instanced,          wireframe};
+  const SurfacePipelineKey key{shaderNameFor(ctx),
+                               _impl->doubleSided,
+                               _impl->transparent,
+                               PhGpuSampleCount::Count1,
+                               instanced,
+                               wireframe,
+                               ctx.topology};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = instanced
@@ -230,7 +246,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
     auto pipeline = device->newPipeline();
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = gpuShader.get();
-    desc.topology = PhGpuPrimitiveTopology::TriangleList;
+    desc.topology = std::get<6>(key) == PhMesh3d::Topology::Lines
+                        ? PhGpuPrimitiveTopology::LineList
+                        : PhGpuPrimitiveTopology::TriangleList;
 
     PhGpuVertexBinding vb;
     vb.binding = 0;
@@ -297,6 +315,19 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(bool instanced,
 // the edges it exists to show.
 void PhSurfaceMaterial3dResource::bindParametersForMode(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  // Lines of a material that is not unlit itself: white, so the vertex colours
+  // are the colour. The material's own parameters belong to a shader it is not
+  // drawing with.
+  if (ctx.topology == PhMesh3d::Topology::Lines &&
+      ctx.shadingMode != PhShadingMode::Wireframe &&
+      fragmentShaderName() != std::string_view("surface_unlit")) {
+    bindTexture(cb, 0, nullptr);
+    SurfaceUnlitBlock mb{};
+    std::ranges::fill(mb.baseColor, 1.0f);
+    PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
+    cb.pushFragmentUniformData(0, data);
+    return;
+  }
   switch (ctx.shadingMode) {
   case PhShadingMode::Wireframe: {
     bindTexture(cb, 0, nullptr);
@@ -323,7 +354,7 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
 
 bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                        const PhMaterialRenderContext &ctx) {
-  if (!ensurePipeline(false, ctx.shadingMode))
+  if (!ensurePipeline(false, ctx))
     return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
@@ -342,7 +373,7 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     std::span<const PhMatrix4f> modelMatrices) {
   if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw ||
-      !ensurePipeline(true, ctx.shadingMode))
+      !ensurePipeline(true, ctx))
     return false;
   cb.bindGraphicsPipeline(*_impl->instancedPipeline);
 
@@ -364,7 +395,7 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
   // What the shader actually in use declares, which in a substituted mode is
   // not what this material declares. Binding this material's slots into the
   // unlit wireframe shader would push past the ones it has.
-  const char *shader = shaderNameForMode(ctx.shadingMode);
+  const char *shader = shaderNameFor(ctx);
   const bool substituted = shader != fragmentShaderName();
   const bool lit =
       substituted ? shader == std::string("surface_lit") : usesLighting();

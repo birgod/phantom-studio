@@ -107,8 +107,8 @@ protected:
   void invalidatePipeline();
 
 private:
-  const char *shaderNameForMode(PhShadingMode mode) const;
-  bool ensurePipeline(bool instanced, PhShadingMode mode);
+  const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
+  bool ensurePipeline(bool instanced, const PhMaterialRenderContext &ctx);
   // Bind whichever parameter block the mode's shader expects.
   void bindParametersForMode(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx);

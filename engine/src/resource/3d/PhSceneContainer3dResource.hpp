@@ -11,7 +11,6 @@ class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhMaterial3dResource;
 class PhMesh3dResource;
-class PhPbrMaterial3dResource;
 class PhTextureResource;
 
 /**
@@ -32,7 +31,7 @@ public:
   struct MaterialEntry {
     std::string id;
     std::string name;
-    std::shared_ptr<PhPbrMaterial3dResource> material;
+    std::shared_ptr<PhMaterial3dResource> material;
   };
 
   struct TextureEntry {
@@ -86,7 +85,7 @@ public:
   bool addMesh(const std::string &id, const std::string &name,
                std::shared_ptr<PhMesh3dResource> mesh);
   bool addMaterial(const std::string &id, const std::string &name,
-                   std::shared_ptr<PhPbrMaterial3dResource> material);
+                   std::shared_ptr<PhMaterial3dResource> material);
   bool addTexture(const std::string &id, const std::string &name,
                   std::shared_ptr<PhTextureResource> texture);
   bool addCamera(const std::string &id, const std::string &name,
@@ -101,7 +100,7 @@ public:
   void prepareGpuResources();
 
   std::shared_ptr<PhMesh3dResource> getMesh(const std::string &id) const;
-  std::shared_ptr<PhPbrMaterial3dResource>
+  std::shared_ptr<PhMaterial3dResource>
   getMaterial(const std::string &id) const;
   std::shared_ptr<PhTextureResource> getTexture(const std::string &id) const;
   const Primitive *getPrimitive(const std::string &id) const;

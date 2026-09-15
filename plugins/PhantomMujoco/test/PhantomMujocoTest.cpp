@@ -61,6 +61,12 @@
 
 namespace {
 
+// The container publishes materials as their base type; MJCF ones are PBR.
+std::shared_ptr<PhPbrMaterial3dResource>
+pbr(const std::shared_ptr<PhMaterial3dResource> &material) {
+  return std::dynamic_pointer_cast<PhPbrMaterial3dResource>(material);
+}
+
 PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   PhPhysicsSceneSnapshot snapshot;
   snapshot.world.sceneId = "mujoco-test";
@@ -3025,7 +3031,7 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
   // And the geom's material references it as its albedo map.
   bool anyAlbedo = false;
   for (const auto &m : container->getMaterials())
-    if (m.material && m.material->getBaseColorMap().get())
+    if (m.material && pbr(m.material)->getBaseColorMap().get())
       anyAlbedo = true;
   EXPECT_TRUE(anyAlbedo);
 }
@@ -3083,7 +3089,7 @@ TEST(PhantomMujocoImportTest, ImportsPbrParametersAndTextureRoles) {
   ASSERT_TRUE(container->loadSource(path));
 
   auto layered =
-      container->getMaterial(PhMujocoContainer3dResource::materialId(0));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::materialId(0)));
   ASSERT_NE(layered, nullptr);
   EXPECT_NEAR(layered->getBaseMetalness(), 0.7f, 1e-5f);
   EXPECT_NEAR(layered->getSpecularRoughness(), 0.2f, 1e-5f);
@@ -3100,7 +3106,7 @@ TEST(PhantomMujocoImportTest, ImportsPbrParametersAndTextureRoles) {
             layered->getGeometryOcclusionMap().get());
 
   auto separate =
-      container->getMaterial(PhMujocoContainer3dResource::materialId(1));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::materialId(1)));
   ASSERT_NE(separate, nullptr);
   EXPECT_NEAR(separate->getBaseMetalness(), 1.0f, 1e-5f);
   EXPECT_NEAR(separate->getSpecularRoughness(), 1.0f, 1e-5f);
@@ -3121,7 +3127,7 @@ TEST(PhantomMujocoImportTest, ImportsPbrParametersAndTextureRoles) {
   EXPECT_NEAR(packedPixel.b, 0.75f, 0.01f);
 
   auto legacy =
-      container->getMaterial(PhMujocoContainer3dResource::materialId(2));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::materialId(2)));
   ASSERT_NE(legacy, nullptr);
   EXPECT_NEAR(legacy->getSpecularWeight(), 0.3f, 1e-5f);
   EXPECT_NEAR(legacy->getSpecularRoughness(), std::sqrt(2.0f / 66.0f), 1e-5f);
@@ -3132,7 +3138,7 @@ TEST(PhantomMujocoImportTest, ImportsPbrParametersAndTextureRoles) {
   EXPECT_NEAR(legacy->getEmissionLuminance(), 0.2f, 1e-5f);
 
   auto emissive =
-      container->getMaterial(PhMujocoContainer3dResource::materialId(3));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::materialId(3)));
   ASSERT_NE(emissive, nullptr);
   EXPECT_TRUE(emissive->getEmissionColorMap().isValid());
   EXPECT_NEAR(emissive->getEmissionLuminance(), 1.0f, 1e-5f);
@@ -3280,7 +3286,7 @@ TEST(PhantomMujocoImportTest, FlattensCubeTexturesAndGeneratesMeshUvs) {
   ASSERT_TRUE(container->loadSource(modelPath.string()));
   ASSERT_EQ(container->getTextureCount(), 1u);
   auto material =
-      container->getMaterial(PhMujocoContainer3dResource::materialId(0));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::materialId(0)));
   ASSERT_NE(material, nullptr);
   auto *texture =
       dynamic_cast<PhImageTextureResource *>(material->getBaseColorMap().get());
@@ -3391,10 +3397,10 @@ TEST(PhantomMujocoImportTest, MeshGeomsAreSingleSidedPrimitivesDoubleSided) {
       continue;
     if (m.name == "m") {
       sawMesh = true;
-      EXPECT_FALSE(m.material->getDoubleSided()); // mesh: single-sided
+      EXPECT_FALSE(pbr(m.material)->getDoubleSided()); // mesh: single-sided
     } else if (m.name == "b") {
       sawBox = true;
-      EXPECT_TRUE(m.material->getDoubleSided()); // primitive: double-sided
+      EXPECT_TRUE(pbr(m.material)->getDoubleSided()); // primitive: double-sided
     }
   }
   EXPECT_TRUE(sawMesh);
@@ -3456,7 +3462,7 @@ TEST(PhantomMujocoImportTest, ImportsFlexSkinAsRenderableMesh) {
   EXPECT_GT(published->getLocalBounds().min.y(), 0.5f);
   EXPECT_LT(published->getLocalBounds().max.y(), 1.5f);
   EXPECT_NE(
-      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)),
+      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0))),
       nullptr);
 
   PhScene3d scene;
@@ -3620,7 +3626,7 @@ TEST(PhantomMujocoImportTest,
   auto container = std::make_shared<PhMujocoContainer3dResource>();
   ASSERT_TRUE(container->loadSource(path));
   auto material =
-      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
   ASSERT_NE(material, nullptr);
   ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   EXPECT_EQ(container->getTextureCount(), 1u);
@@ -3718,7 +3724,7 @@ TEST(PhantomMujocoImportTest,
   auto container = std::make_shared<PhMujocoContainer3dResource>();
   ASSERT_TRUE(container->loadSource(path));
   auto material =
-      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0));
+      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
   ASSERT_NE(material, nullptr);
   ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   auto texturedMesh =
@@ -5007,7 +5013,7 @@ TEST(PhantomMujocoImportTest,
   std::unordered_set<const PhMesh3dResource *> uniqueMeshes;
   for (const auto &entry : visuals.getMeshes())
     uniqueMeshes.insert(entry.mesh.get());
-  std::unordered_set<const PhPbrMaterial3dResource *> uniqueMaterials;
+  std::unordered_set<const PhMaterial3dResource *> uniqueMaterials;
   for (const auto &entry : visuals.getMaterials())
     uniqueMaterials.insert(entry.material.get());
   EXPECT_LE(visuals.getMeshCount(), 16u);

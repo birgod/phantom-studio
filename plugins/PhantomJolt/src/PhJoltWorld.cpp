@@ -2784,7 +2784,8 @@ struct PhJoltWorld::Impl {
   static bool meshTriangles(const std::shared_ptr<const PhMesh3d> &mesh,
                             JPH::VertexList &outVertices,
                             JPH::IndexedTriangleList &outTriangles) {
-    if (!mesh || !mesh->isValid() || mesh->getIndexCount() < 3)
+    if (!mesh || !mesh->isValid() || mesh->getIndexCount() < 3 ||
+        mesh->getTopology() != PhMesh3d::Topology::Triangles)
       return false;
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
         mesh->getVertexData().data());

@@ -3,6 +3,7 @@
 #include "PhAsset.hpp"
 #include <PhApi.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Everything the UI needs to know about an asset type, resolved once from the
@@ -52,6 +53,11 @@ public:
   // the queried name.
   static const PhAssetTypeDesc &describe(const std::string &typeName);
   static const PhAssetTypeDesc &describe(const PhAsset &asset);
+
+  // The reflected type a file of this extension imports as (leading dot and
+  // case tolerated), or empty when nothing claims it -- the file still imports,
+  // it just has no resource behind it. Cached alongside describe().
+  static std::string typeForExtension(std::string_view extension);
 
   // Drop the cache after types appear or disappear (plugin load/unload).
   static void invalidate();

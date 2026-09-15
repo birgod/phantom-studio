@@ -61,6 +61,9 @@
 !PhantomFtdi/
 !PhantomFtdi/**
 
+!PhantomDime/
+!PhantomDime/**
+
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).
 CMakeUserPresets.json

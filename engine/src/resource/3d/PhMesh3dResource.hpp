@@ -23,6 +23,7 @@ public:
   // describe the GPU vertex layout in terms of the mesh resource.
   using Vertex = PhMesh3d::Vertex;
   using PhSubMesh3d = PhMesh3d::PhSubMesh3d;
+  using Topology = PhMesh3d::Topology;
 
 private:
   struct Impl;
@@ -53,6 +54,7 @@ public:
   const PhByteArray &getIndexData() const;
   uint32_t getVertexCount() const;
   uint32_t getIndexCount() const;
+  Topology getTopology() const;
   const std::vector<PhSubMesh3d> &getSubMeshes() const;
 
   // Local-space axis-aligned bounds (see PhMesh3d::getLocalBounds).

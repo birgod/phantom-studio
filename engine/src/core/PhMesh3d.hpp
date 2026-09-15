@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <vector>
 
-// CPU-side triangle mesh geometry: interleaved vertices, 32-bit indices and
-// sub-mesh ranges. GPU-free, so it can be generated, processed and passed
+// CPU-side mesh geometry: interleaved vertices, 32-bit indices and sub-mesh
+// ranges, read as triangles or as line segments. GPU-free, so it can be generated, processed and passed
 // between graph nodes / plugins as shared_ptr<const PhMesh3d>. The GPU upload
 // and resource lifecycle live in PhMesh3dResource, mirroring the
 // PhImage / PhImageTextureResource and PhPointCloud / PhPointCloudResource split.
@@ -30,11 +30,20 @@ public:
     uint32_t materialSlotIndex = 0;
   };
 
+  // How the indices group: three per triangle, or two per line segment. A
+  // property of the whole mesh, since one draw has one topology.
+  //
+  // Lines are for geometry that has no surface -- a CAD drawing, a path. They
+  // carry no normals, so they are never lit, cast no shadows and receive no
+  // projection; everything that reads a mesh as surfaces has to ask first.
+  enum class Topology : uint8_t { Triangles, Lines };
+
 private:
   PhByteArray _vertexData;
   PhByteArray _indexData;
   uint32_t _vertexCount = 0;
   uint32_t _indexCount = 0;
+  Topology _topology = Topology::Triangles;
   std::vector<PhSubMesh3d> _subMeshes;
 
   mutable PhAABB _localBounds;
@@ -55,6 +64,9 @@ public:
   const PhByteArray &getIndexData() const { return _indexData; }
   uint32_t getVertexCount() const { return _vertexCount; }
   uint32_t getIndexCount() const { return _indexCount; }
+
+  Topology getTopology() const { return _topology; }
+  void setTopology(Topology topology) { _topology = topology; }
 
   void addSubMesh(PhSubMesh3d subMesh);
   const std::vector<PhSubMesh3d> &getSubMeshes() const { return _subMeshes; }

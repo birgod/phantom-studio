@@ -145,30 +145,6 @@ PhArchiveRefResolver engineRefResolver() {
   return r;
 }
 
-// Extension -> reflected resource type name, derived once from each resource
-// type's type_meta("extensions"). Adding a format = adding meta to its type;
-// the AssetServer needs no edits.
-const std::unordered_map<std::string, std::string> &extensionTypeMap() {
-  static const std::unordered_map<std::string, std::string> map = [] {
-    std::unordered_map<std::string, std::string> m;
-    if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource"))
-      for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
-        PhVariant ext = ti->getMetadata("extensions");
-        if (!ext.isValid())
-          continue;
-        std::istringstream iss(ext.toString());
-        for (std::string token; iss >> token;)
-          m[token] = ti->getName();
-      }
-    // Scene files are PhScene assets (loaded by the scene server), not
-    // resources.
-    m.emplace("scene", "Scene3d");
-    m.emplace("yml", "Scene3d");
-    return m;
-  }();
-  return map;
-}
-
 // An asset created in the project rather than imported keeps its resource as a
 // reflected .res TOML. The format is the asset server's, not the resource's.
 bool isInstanceData(const std::string &source) {
@@ -673,15 +649,7 @@ PhAssetServer::openAssetById(const std::string &id) {
 }
 
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
-  // Tolerate a leading dot so callers can pass path.extension() directly.
-  std::string key = ext.starts_with(".") ? ext.substr(1) : ext;
-  std::ranges::transform(key, key.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
-  const auto &map = extensionTypeMap();
-  auto it = map.find(key);
-  // Empty means "no reflected type for this extension" -- the file still
-  // imports, it just has no resource behind it.
-  return it != map.end() ? it->second : std::string{};
+  return PhAssetTypes::typeForExtension(ext);
 }
 
 std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {

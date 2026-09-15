@@ -652,7 +652,8 @@ struct PhBulletWorld::Impl {
   }
 
   btCollisionShape *createTriangleMesh(const PhCollisionShapeDesc &desc) {
-    if (!desc.mesh || !desc.mesh->isValid() || desc.mesh->getIndexCount() < 3)
+    if (!desc.mesh || !desc.mesh->isValid() || desc.mesh->getIndexCount() < 3 ||
+        desc.mesh->getTopology() != PhMesh3d::Topology::Triangles)
       return nullptr;
     auto mesh = std::make_unique<btTriangleMesh>(true, false);
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(

@@ -187,12 +187,9 @@ translateMaterial(const ufbx_material &material, Ph3dDecodeResult &out,
 
 const char *PhFbxCodec::name() const { return "fbx"; }
 
-bool PhFbxCodec::canDecode(const char *ext) const {
-  if (!ext) {
-    return false;
-  }
-  std::string e(ext);
-  return e == "fbx" || e == "obj";
+const std::vector<std::string> &PhFbxCodec::extensions() const {
+  static const std::vector<std::string> extensions{"fbx", "obj"};
+  return extensions;
 }
 
 bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
