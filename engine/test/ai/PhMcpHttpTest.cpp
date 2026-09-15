@@ -172,3 +172,45 @@ TEST_F(McpHttpFixture, NotificationGetsNoResultBody) {
   EXPECT_EQ(res.status, 202);
   EXPECT_TRUE(res.body.empty());
 }
+
+// Claude Code reaches the approval tool with a lowercased agent header; other
+// clients never see the tool at all.
+TEST_F(McpHttpFixture, ApprovalToolAnswersOnlyTheAgentThatRegistered) {
+  std::string askedTool;
+  server.setApprovalHandler("agent-1", [&](const std::string &name,
+                                           const Json &, const std::string &) {
+    askedTool = name;
+    return false;
+  });
+
+  PhHttpClient client(loopbackUrl(server.httpPort()));
+  auto post = [&](const Json &message, PhHttpClient::Headers headers) {
+    auto res = client.post("/mcp", message.dump(), "application/json", headers);
+    EXPECT_EQ(res.status, 200) << res.body;
+    return Json::parse(res.body);
+  };
+  auto listsApproval = [](const Json &res) {
+    for (const auto &tool : res["result"]["tools"])
+      if (tool["name"] == PhMcpServer::kApprovalToolName)
+        return true;
+    return false;
+  };
+  const Json list = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}};
+
+  EXPECT_FALSE(listsApproval(post(list, {})));
+  EXPECT_TRUE(listsApproval(post(list, {{"x-phantom-agent", "agent-1"}})));
+
+  const Json call = post({{"jsonrpc", "2.0"},
+                          {"id", 2},
+                          {"method", "tools/call"},
+                          {"params",
+                           {{"name", PhMcpServer::kApprovalToolName},
+                            {"arguments",
+                             {{"tool_name", "mcp__phantom__object_set"},
+                              {"input", Json::object()}}}}}},
+                         {{"x-phantom-agent", "agent-1"}});
+  EXPECT_EQ(askedTool, "mcp__phantom__object_set");
+  const Json decision =
+      Json::parse(call["result"]["content"][0]["text"].get<std::string>());
+  EXPECT_EQ(decision["behavior"], "deny");
+}

@@ -30,6 +30,10 @@ struct PhAiMessage {
   nlohmann::json toolCalls; // [{ id, name, arguments }]
   std::string toolCallId;
   std::vector<PhAiImage> images;
+  // The provider's own form of the message, sent back verbatim on the next
+  // request (Claude's thinking blocks must return unchanged). Other providers
+  // ignore it.
+  nlohmann::json providerContent;
 };
 
 PH_API nlohmann::json phAiMessageToJson(const PhAiMessage &message);

@@ -1,12 +1,23 @@
 #include "PhHttpServer.hpp"
 #include "PhHttpSseSink.hpp"
+#include <algorithm>
+#include <cctype>
 #include <httplib.h>
 #include <thread>
 #include <vector>
 
 std::string PhHttpServer::Request::header(const std::string &key) const {
-  auto it = headers.find(key);
-  return it == headers.end() ? std::string() : it->second;
+  // Header names are case-insensitive, and clients do lowercase them (Node's
+  // HTTP stack sends `authorization`).
+  const auto sameName = [&](const std::string &name) {
+    return std::ranges::equal(name, key, [](unsigned char a, unsigned char b) {
+      return std::tolower(a) == std::tolower(b);
+    });
+  };
+  for (const auto &[name, value] : headers)
+    if (sameName(name))
+      return value;
+  return {};
 }
 
 std::string PhHttpServer::Request::param(const std::string &key) const {
@@ -126,8 +137,8 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
     return false;
   }
   if (_impl->tls) {
-    _impl->server = std::make_unique<httplib::SSLServer>(_impl->certPath.c_str(),
-                                                         _impl->keyPath.c_str());
+    _impl->server = std::make_unique<httplib::SSLServer>(
+        _impl->certPath.c_str(), _impl->keyPath.c_str());
   } else {
     _impl->server = std::make_unique<httplib::Server>();
   }

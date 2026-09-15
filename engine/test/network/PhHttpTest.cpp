@@ -17,13 +17,17 @@ protected:
   PhHttpServer server;
 
   void SetUp() override {
-    server.get("/hello", [](const PhHttpServer::Request &,
-                            PhHttpServer::Reply &reply) {
-      reply.set(200, "world", "text/plain");
-    });
+    server.get("/hello",
+               [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+                 reply.set(200, "world", "text/plain");
+               });
     server.post("/echo", [](const PhHttpServer::Request &req,
                             PhHttpServer::Reply &reply) {
       reply.set(200, req.body, "application/octet-stream");
+    });
+    server.get("/agent", [](const PhHttpServer::Request &req,
+                            PhHttpServer::Reply &reply) {
+      reply.set(200, req.header("X-Phantom-Agent"), "text/plain");
     });
     server.sse("/events", [](PhHttpSseSink &sink) {
       for (int i = 0; i < 3; ++i) {
@@ -56,6 +60,13 @@ TEST_F(HttpServerFixture, PostEchoesBody) {
   EXPECT_EQ(res.body, "ping");
 }
 
+TEST_F(HttpServerFixture, HeaderNamesMatchWhateverTheirCase) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  auto res = client.get("/agent", {{"x-phantom-agent", "a1"}});
+  EXPECT_EQ(res.body, "a1");
+}
+
 TEST_F(HttpServerFixture, NotFoundReturns404) {
   PhHttpClient client(loopbackUrl(server.port()));
   client.setReadTimeout(5);
@@ -69,8 +80,8 @@ TEST_F(HttpServerFixture, SseStreamsEvents) {
   client.setReadTimeout(5);
 
   std::string collected;
-  const int status = client.getStream(
-      "/events", [&](const char *data, size_t len) {
+  const int status =
+      client.getStream("/events", [&](const char *data, size_t len) {
         collected.append(data, len);
         return true;
       });

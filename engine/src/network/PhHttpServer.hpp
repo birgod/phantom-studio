@@ -21,6 +21,7 @@ public:
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> params; // query parameters
 
+    // Case-insensitive, as HTTP header names are.
     PH_API std::string header(const std::string &key) const;
     PH_API std::string param(const std::string &key) const;
   };

@@ -31,6 +31,8 @@ nlohmann::json phAiMessageToJson(const PhAiMessage &message) {
     json["toolCalls"] = message.toolCalls;
   if (!message.toolCallId.empty())
     json["toolCallId"] = message.toolCallId;
+  if (!message.providerContent.is_null())
+    json["providerContent"] = message.providerContent;
   if (!message.images.empty()) {
     nlohmann::json images = nlohmann::json::array();
     for (const auto &image : message.images)
@@ -48,6 +50,8 @@ PhAiMessage phAiMessageFromJson(const nlohmann::json &json) {
   if (json.contains("toolCalls"))
     message.toolCalls = json["toolCalls"];
   message.toolCallId = json.value("toolCallId", std::string());
+  if (json.contains("providerContent"))
+    message.providerContent = json["providerContent"];
   for (const auto &image : json.value("images", nlohmann::json::array()))
     message.images.push_back({image.value("mimeType", std::string()),
                               image.value("base64", std::string())});

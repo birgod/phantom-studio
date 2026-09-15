@@ -15,5 +15,5 @@ PH_REGISTRATION {
             "Anthropic API key. Falls back to the ANTHROPIC_API_KEY "
             "environment variable when empty.")
       .property("model", &PhClaudeSettings::model)
-      .meta(PhMeta::Description, "Model to use when a request names none.");
+      .meta(PhMeta::Description, "Model to use when a request names none. Empty uses claude-opus-5.");
 }

@@ -9,8 +9,16 @@
 #include <vector>
 
 namespace {
-constexpr const char *kDefaultModel = "claude-sonnet-4-6";
+constexpr const char *kDefaultModel = "claude-opus-5";
 constexpr const char *kAnthropicVersion = "2023-06-01";
+constexpr const char *kFallbackBeta = "server-side-fallback-2026-07-01";
+constexpr int kDefaultMaxTokens = 16000;
+
+// Offered when the Models API cannot be asked (no key, no network).
+const std::vector<std::string> kKnownModels = {
+    "claude-fable-5-1", "claude-fable-5",    "claude-opus-5",
+    "claude-opus-4-8",  "claude-opus-4-7",   "claude-opus-4-6",
+    "claude-sonnet-5",  "claude-sonnet-4-6", "claude-haiku-4-5"};
 
 // The setting first, the environment second. A key in the environment is how
 // CI and headless runs supply one without a settings file to write to.
@@ -61,8 +69,13 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
 
     flush();
 
-    if (m.role == PhAiRole::Assistant && m.toolCalls.is_array() &&
-        !m.toolCalls.empty()) {
+    if (m.role == PhAiRole::Assistant && m.providerContent.is_array() &&
+        !m.providerContent.empty()) {
+      // As Claude sent it: thinking blocks must come back unchanged.
+      messages.push_back(
+          {{"role", "assistant"}, {"content", m.providerContent}});
+    } else if (m.role == PhAiRole::Assistant && m.toolCalls.is_array() &&
+               !m.toolCalls.empty()) {
       Json content = Json::array();
       if (!m.content.empty())
         content.push_back({{"type", "text"}, {"text", m.content}});
@@ -106,7 +119,30 @@ std::string lastUserText(const PhAiRequest &request) {
 std::string PhClaudeProvider::defaultModel() const { return configuredModel(); }
 
 std::vector<std::string> PhClaudeProvider::modelNames() const {
-  return {kDefaultModel};
+  // What this key can use, as the API says; the known list when it cannot say.
+  const std::string key = resolveApiKey();
+  if (key.empty())
+    return kKnownModels;
+
+  PhHttpClient client("https://api.anthropic.com");
+  client.setConnectionTimeout(5);
+  client.setReadTimeout(10);
+  std::vector<std::string> models;
+  std::string after;
+  do {
+    const PhHttpClient::Response resp = client.get(
+        "/v1/models?limit=1000" + (after.empty() ? "" : "&after_id=" + after),
+        {{"x-api-key", key}, {"anthropic-version", kAnthropicVersion}});
+    const Json page =
+        resp.status == 200 ? Json::parse(resp.body, nullptr, false) : Json();
+    if (!page.is_object())
+      return kKnownModels;
+    for (const auto &model : page.value("data", Json::array()))
+      models.push_back(model.value("id", std::string()));
+    after = page.value("has_more", false) ? page.value("last_id", std::string())
+                                          : std::string();
+  } while (!after.empty());
+  return models.empty() ? kKnownModels : models;
 }
 
 PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
@@ -122,8 +158,15 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   std::string system;
   Json body;
   body["model"] = request.model.empty() ? configuredModel() : request.model;
-  body["max_tokens"] = request.maxTokens > 0 ? request.maxTokens : 1024;
-  body["temperature"] = request.temperature;
+  body["max_tokens"] =
+      request.maxTokens > 0 ? request.maxTokens : kDefaultMaxTokens;
+  // Current models reject sampling parameters. 1.0 is the API's own default,
+  // so leaving it out asks for nothing different.
+  if (request.temperature != 1.0f)
+    body["temperature"] = request.temperature;
+  // If a safety classifier declines, the API answers with another model
+  // instead of an empty turn.
+  body["fallbacks"] = "default";
   body["messages"] = buildMessages(request, system);
   if (!system.empty())
     body["system"] = system;
@@ -141,10 +184,12 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
 
   PhHttpClient client("https://api.anthropic.com");
   client.setConnectionTimeout(10);
-  client.setReadTimeout(120);
-  const PhHttpClient::Response resp = client.post(
-      "/v1/messages", body.dump(), "application/json",
-      {{"x-api-key", key}, {"anthropic-version", kAnthropicVersion}});
+  client.setReadTimeout(600);
+  const PhHttpClient::Response resp =
+      client.post("/v1/messages", body.dump(), "application/json",
+                  {{"x-api-key", key},
+                   {"anthropic-version", kAnthropicVersion},
+                   {"anthropic-beta", kFallbackBeta}});
 
   if (resp.status != 200) {
     out.errorMessage = "HTTP " + std::to_string(resp.status) +
@@ -155,6 +200,15 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   const Json j = Json::parse(resp.body, nullptr, false);
   if (j.is_discarded()) {
     out.errorMessage = "invalid response body";
+    return out;
+  }
+
+  if (j.value("stop_reason", std::string()) == "refusal") {
+    const Json details = j.value("stop_details", Json::object());
+    out.errorMessage = "Claude declined the request" +
+                       (details.value("explanation", Json()).is_string()
+                            ? ": " + details["explanation"].get<std::string>()
+                            : std::string());
     return out;
   }
 
@@ -175,6 +229,7 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   out.ok = true;
   out.message.role = PhAiRole::Assistant;
   out.message.content = text;
+  out.message.providerContent = j.value("content", Json::array());
   if (!toolCalls.empty())
     out.message.toolCalls = toolCalls;
   if (j.contains("usage")) {
@@ -184,10 +239,12 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   return out;
 }
 
-std::string PhClaudeCodeProvider::defaultModel() const { return "sonnet"; }
+// Empty passes no --model, so Claude Code uses the model its user chose.
+std::string PhClaudeCodeProvider::defaultModel() const { return {}; }
 
+// Claude Code's aliases, each resolving to the latest model of its family.
 std::vector<std::string> PhClaudeCodeProvider::modelNames() const {
-  return {"sonnet", "opus", "haiku", "fable"};
+  return {"fable", "opus", "sonnet", "haiku"};
 }
 
 PhCliAgentConfig PhClaudeCodeProvider::cliConfig() const {

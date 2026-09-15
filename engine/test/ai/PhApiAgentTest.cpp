@@ -301,6 +301,14 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
   ASSERT_EQ(second.history().size(), first.history().size());
   EXPECT_EQ(second.history()[1].toolCalls, first.history()[1].toolCalls);
   EXPECT_EQ(second.history()[2].toolCallId, "t1");
+
+  // What a provider needs replayed verbatim survives too.
+  PhAiMessage message{PhAiRole::Assistant, "hi"};
+  message.providerContent = nlohmann::json::array(
+      {{{"type", "thinking"}, {"thinking", ""}, {"signature", "sig"}}});
+  const PhAiMessage back = phAiMessageFromJson(
+      nlohmann::json::parse(phAiMessageToJson(message).dump()));
+  EXPECT_EQ(back.providerContent, message.providerContent);
 }
 
 TEST(PhApiAgent, ErrorsWithoutProvider) {
