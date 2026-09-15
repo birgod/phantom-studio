@@ -18,8 +18,8 @@ bool parseContentLength(const std::string &header, size_t &length) {
     return false;
 
   size_t start = colon + 1;
-  while (start < header.size() && std::isspace(static_cast<unsigned char>(
-                                      header[start])))
+  while (start < header.size() &&
+         std::isspace(static_cast<unsigned char>(header[start])))
     ++start;
   size_t end = header.size();
   while (end > start &&
@@ -45,11 +45,17 @@ bool PhLspTransport::start(const std::string &program,
 
 bool PhLspTransport::isRunning() const { return _process->isRunning(); }
 
+std::string PhLspTransport::lastStrayOutput() const {
+  std::lock_guard lock(_strayMutex);
+  return _strayOutput;
+}
+
 bool PhLspTransport::send(const std::string &message) {
   // writeLine appends a newline, which would corrupt the framing, so the
   // header and body go out as one write.
   const std::string framed =
-      "Content-Length: " + std::to_string(message.size()) + "\r\n\r\n" + message;
+      "Content-Length: " + std::to_string(message.size()) + "\r\n\r\n" +
+      message;
   return _process->write(framed);
 }
 
@@ -70,6 +76,9 @@ bool PhLspTransport::receive(std::string &message) {
     if (parseContentLength(line, parsed)) {
       length = parsed;
       haveLength = true;
+    } else if (line.rfind("Content-", 0) != 0) {
+      std::lock_guard lock(_strayMutex);
+      _strayOutput = line;
     }
   }
 

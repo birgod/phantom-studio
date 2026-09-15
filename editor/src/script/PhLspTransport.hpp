@@ -3,6 +3,7 @@
 #include <PhProcess.hpp>
 #include <PhRpcTransport.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,9 @@ public:
              const std::string &workingDirectory = {});
 
   bool isRunning() const;
+  // The last line that was not an LSP header. The server's stderr shares the
+  // pipe, so this is where a server that exits at once says why.
+  std::string lastStrayOutput() const;
 
   bool send(const std::string &message) override;
   bool receive(std::string &message) override;
@@ -30,4 +34,6 @@ public:
 
 private:
   std::unique_ptr<PhProcess> _process;
+  mutable std::mutex _strayMutex;
+  std::string _strayOutput;
 };
