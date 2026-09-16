@@ -2376,7 +2376,11 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
 py::object
 PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                            std::unordered_set<PhTypeInfo *> &processed) {
-  if (!typeInfo || typeInfo->isContainer()) {
+  // An enum has a type entry too -- that is where its module is recorded --
+  // but it is bound by the enum passes. Binding it here as well would put a
+  // class with no values under the same name, and which of the two a script
+  // sees would depend on the order the registry happens to be in.
+  if (!typeInfo || typeInfo->isContainer() || typeInfo->isEnum()) {
     return py::none();
   }
 
