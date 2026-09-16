@@ -33,6 +33,8 @@ public:
   // Capability hints for model/feature selection.
   virtual bool supportsTools() const { return false; }
   virtual bool supportsVision() const { return false; }
+  // Reads attached files (a PDF) as documents, not as pictures of pages.
+  virtual bool supportsDocuments() const { return false; }
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
 
@@ -51,8 +53,9 @@ public:
   using TokenCallback = std::function<void(const std::string &delta)>;
 
   // Streaming completion. The default runs complete() and emits the whole reply
-  // once; providers that report supportsStreaming() override this to emit tokens
-  // incrementally. The returned response still holds the full assembled message.
+  // once; providers that report supportsStreaming() override this to emit
+  // tokens incrementally. The returned response still holds the full assembled
+  // message.
   virtual PhAiResponse complete(const PhAiRequest &request,
                                 const TokenCallback &onToken) {
     PhAiResponse r = complete(request);

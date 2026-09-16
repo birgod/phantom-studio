@@ -12,12 +12,12 @@
 // An asset travels as its id rather than its bytes: the agent already has tools
 // that open assets, and a 3D model is not something to paste into a prompt.
 struct PH_API PhAgentAttachment {
-  enum class Kind { Image, Text, Asset };
+  enum class Kind { Image, Text, Asset, Document };
 
   Kind kind = Kind::Image;
   std::string name;     // what to call it in the conversation
-  std::string mimeType; // Image
-  std::string base64;   // Image
+  std::string mimeType; // Image / Document
+  std::string base64;   // Image / Document
   std::string text;     // Text, already cut to a sane length
   std::string assetId;  // Asset
   std::string path;     // where it came from, when it came from a file

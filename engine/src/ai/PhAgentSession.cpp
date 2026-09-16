@@ -266,7 +266,20 @@ void PhAgentSession::send(const std::string &text, const Json &context,
     notify(index, entry);
 
   if (backend && !_impl->cancelled.load()) {
-    const PhAgentTurn turn{withContext(text, context), attachments};
+    std::vector<PhAgentAttachment> carried = attachments;
+    if (!backend->acceptsDocuments()) {
+      const size_t before = carried.size();
+      std::erase_if(carried, [](const PhAgentAttachment &attachment) {
+        return attachment.kind == PhAgentAttachment::Kind::Document;
+      });
+      if (carried.size() != before) {
+        std::lock_guard lock(_impl->mutex);
+        const size_t index = _impl->transcript.addNotice(
+            "This provider cannot read attached files, so they were left out.");
+        notify(index, _impl->transcript.entries()[index]);
+      }
+    }
+    const PhAgentTurn turn{withContext(text, context), std::move(carried)};
     backend->runTurn(turn, [&](const PhAgentEvent &e) {
       PhAgentEntry entry;
       int index;

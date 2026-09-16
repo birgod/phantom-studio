@@ -307,6 +307,16 @@ TEST(PhAgentAttachment, ReadsPicturesAndTextAndRefusesTheRest) {
   EXPECT_FALSE(shot->base64.empty());
   EXPECT_GT(shot->bytes, 0u);
 
+  // A PDF is not pasted in as text: it goes as a document for the model to
+  // read.
+  const auto pdf = writeFile("ph-attachment.pdf", "%PDF-1.4\n...\n%%EOF");
+  auto document = PhAgentAttachment::fromFile(pdf.string(), error);
+  ASSERT_TRUE(document) << error;
+  EXPECT_EQ(document->kind, PhAgentAttachment::Kind::Document);
+  EXPECT_EQ(document->mimeType, "application/pdf");
+  EXPECT_FALSE(document->base64.empty());
+  EXPECT_EQ(phAgentAttachmentsAsText({*document}), "");
+
   const auto binary = writeFile("ph-attachment.bin", std::string("\0\1\2", 3));
   EXPECT_FALSE(PhAgentAttachment::fromFile(binary.string(), error));
   EXPECT_FALSE(error.empty());
@@ -341,4 +351,58 @@ TEST(PhAgentSession, CarriesAttachmentsAndRemembersThem) {
   const auto reloaded = PhAgentTranscript::fromJson(
       nlohmann::json::parse(session->transcript().toJson().dump()));
   EXPECT_EQ(reloaded.entries()[0].attachments[0]["name"], "shot.png");
+}
+
+// A provider that cannot read a PDF must not be handed one silently.
+TEST(PhAgentSession, SaysWhenAProviderCannotReadAnAttachedFile) {
+  Fixture f;
+  auto session = f.session();
+  PhAgentAttachment pdf;
+  pdf.kind = PhAgentAttachment::Kind::Document;
+  pdf.name = "plan.pdf";
+  pdf.mimeType = "application/pdf";
+  pdf.base64 = "JVBERi0=";
+
+  ASSERT_FALSE(f.provider->supportsDocuments());
+  session->send("what does this say?", nullptr, {pdf}, nullptr);
+
+  const auto entries = session->transcript().entries();
+  ASSERT_GE(entries.size(), 2u);
+  EXPECT_EQ(entries[1].kind, PhAgentEntry::Kind::Notice);
+  EXPECT_NE(entries[1].text.find("cannot read"), std::string::npos);
+  // The chip still says what was attached; only the sending was refused.
+  EXPECT_EQ(entries[0].attachments[0]["name"], "plan.pdf");
+}
+
+TEST(PhAgentSession, SendsTheFileWhenTheProviderReadsThem) {
+  class ReadsDocuments : public EchoProvider {
+  public:
+    std::vector<PhAiDocument> documents;
+    bool supportsDocuments() const override { return true; }
+    PhAiResponse complete(const PhAiRequest &request) override {
+      for (const auto &m : request.messages)
+        if (m.role == PhAiRole::User && !m.documents.empty())
+          documents = m.documents;
+      return EchoProvider::complete(request);
+    }
+  };
+  PhAiServer ai;
+  PhMcpServer mcp;
+  auto provider = std::make_shared<ReadsDocuments>();
+  ai.registerProvider(provider);
+
+  PhAgentSession session;
+  session.setServers(&ai, &mcp);
+  PhAgentAttachment pdf;
+  pdf.kind = PhAgentAttachment::Kind::Document;
+  pdf.name = "plan.pdf";
+  pdf.mimeType = "application/pdf";
+  pdf.base64 = "JVBERi0=";
+  session.send("read it", nullptr, {pdf}, nullptr);
+
+  ASSERT_EQ(provider->documents.size(), 1u);
+  EXPECT_EQ(provider->documents[0].name, "plan.pdf");
+  EXPECT_EQ(provider->documents[0].base64, "JVBERi0=");
+  for (const auto &entry : session.transcript().entries())
+    EXPECT_NE(entry.kind, PhAgentEntry::Kind::Notice);
 }

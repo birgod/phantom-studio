@@ -260,13 +260,21 @@ void PhCliAgent::runClaudeTurn(const PhAgentTurn &turn,
   Json content = Json::array(
       {{{"type", "text"},
         {"text", turn.message + phAgentAttachmentsAsText(turn.attachments)}}});
-  for (const auto &attachment : turn.attachments)
+  for (const auto &attachment : turn.attachments) {
     if (attachment.kind == PhAgentAttachment::Kind::Image)
       content.push_back({{"type", "image"},
                          {"source",
                           {{"type", "base64"},
                            {"media_type", attachment.mimeType},
                            {"data", attachment.base64}}}});
+    else if (attachment.kind == PhAgentAttachment::Kind::Document)
+      content.push_back({{"type", "document"},
+                         {"title", attachment.name},
+                         {"source",
+                          {{"type", "base64"},
+                           {"media_type", attachment.mimeType},
+                           {"data", attachment.base64}}}});
+  }
   const Json envelope = {
       {"type", "user"},
       {"message", {{"role", "user"}, {"content", std::move(content)}}}};

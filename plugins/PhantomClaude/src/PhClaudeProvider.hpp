@@ -14,6 +14,7 @@ public:
   Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
   bool supportsVision() const override { return true; }
+  bool supportsDocuments() const override { return true; } // PDF
   bool supportsStreaming() const override { return false; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;

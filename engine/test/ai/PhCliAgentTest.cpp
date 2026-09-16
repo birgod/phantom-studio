@@ -323,12 +323,18 @@ TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
   image.name = "shot.png";
   image.mimeType = "image/png";
   image.base64 = "iVBORw0";
+  PhAgentAttachment pdf;
+  pdf.kind = PhAgentAttachment::Kind::Document;
+  pdf.name = "plan.pdf";
+  pdf.mimeType = "application/pdf";
+  pdf.base64 = "JVBERi0=";
   PhAgentAttachment file;
   file.kind = PhAgentAttachment::Kind::Text;
   file.name = "notes.txt";
   file.text = "remember the milk";
 
-  agent.runTurn(PhAgentTurn{"look", {image, file}}, nullptr);
+  EXPECT_TRUE(agent.acceptsDocuments()); // Claude Code takes the API's blocks
+  agent.runTurn(PhAgentTurn{"look", {image, file, pdf}}, nullptr);
 
   std::ifstream in(program + ".input");
   std::string line;
@@ -336,7 +342,7 @@ TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
   const auto sent = nlohmann::json::parse(line, nullptr, false);
   ASSERT_FALSE(sent.is_discarded()) << line;
   const auto content = sent["message"]["content"];
-  ASSERT_EQ(content.size(), 2u);
+  ASSERT_EQ(content.size(), 3u);
   EXPECT_EQ(content[0]["type"], "text");
   EXPECT_NE(content[0]["text"].get<std::string>().find("remember the milk"),
             std::string::npos);
@@ -345,4 +351,7 @@ TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
   EXPECT_EQ(content[1]["type"], "image");
   EXPECT_EQ(content[1]["source"]["media_type"], "image/png");
   EXPECT_EQ(content[1]["source"]["data"], "iVBORw0");
+  EXPECT_EQ(content[2]["type"], "document");
+  EXPECT_EQ(content[2]["title"], "plan.pdf");
+  EXPECT_EQ(content[2]["source"]["media_type"], "application/pdf");
 }

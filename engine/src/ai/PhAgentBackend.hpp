@@ -62,6 +62,10 @@ public:
   // Unset runs every tool without asking.
   virtual void setApprovalCallback(ApprovalCallback callback) = 0;
 
+  // Whether an attached file (a PDF) can go with a turn. When it cannot, the
+  // caller says so rather than sending a message that quietly lost one.
+  virtual bool acceptsDocuments() const { return false; }
+
   virtual void runTurn(const PhAgentTurn &turn,
                        const EventCallback &callback) = 0;
   // A turn that is only a message.

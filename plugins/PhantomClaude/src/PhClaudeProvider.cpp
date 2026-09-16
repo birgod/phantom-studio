@@ -98,9 +98,18 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
                            {"name", call.value("name", std::string())},
                            {"input", call.value("arguments", Json::object())}});
       messages.push_back({{"role", "assistant"}, {"content", content}});
-    } else if (!m.images.empty()) {
+    } else if (!m.images.empty() || !m.documents.empty()) {
       const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
       Json content = Json::array();
+      // Documents first: the API reads a PDF ahead of the text that asks
+      // about it.
+      for (const auto &doc : m.documents)
+        content.push_back({{"type", "document"},
+                           {"title", doc.name},
+                           {"source",
+                            {{"type", "base64"},
+                             {"media_type", doc.mimeType},
+                             {"data", doc.base64}}}});
       for (const auto &img : m.images)
         content.push_back({{"type", "image"},
                            {"source",

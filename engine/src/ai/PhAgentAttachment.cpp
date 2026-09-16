@@ -51,6 +51,8 @@ const char *phAgentAttachmentKindName(PhAgentAttachment::Kind kind) {
     return "text";
   case PhAgentAttachment::Kind::Asset:
     return "asset";
+  case PhAgentAttachment::Kind::Document:
+    return "document";
   }
   return "image";
 }
@@ -105,10 +107,25 @@ PhAgentAttachment::fromFile(const std::string &path, std::string &error) {
     return attachment;
   }
 
+  // A PDF goes to the model as a document: it reads the pages itself, text and
+  // figures alike, which no amount of pasting here would do.
+  if (extension == ".pdf") {
+    // The API takes 32MB in one request, base64 included.
+    constexpr size_t kMaxDocumentBytes = 20 * 1024 * 1024;
+    if (bytes.size() > kMaxDocumentBytes) {
+      error = attachment.name + " is too large to send (over 20 MB)";
+      return std::nullopt;
+    }
+    attachment.kind = Kind::Document;
+    attachment.mimeType = "application/pdf";
+    attachment.base64 = phBase64Encode(bytes.data(), bytes.size());
+    return attachment;
+  }
+
   if (looksBinary(bytes)) {
     error = attachment.name +
-            " is neither an image nor text; put it in the project as an asset "
-            "and attach that instead";
+            " is not an image, a PDF or text; put it in the project as an "
+            "asset and attach that instead";
     return std::nullopt;
   }
 
@@ -144,7 +161,8 @@ std::string
 phAgentAttachmentsAsText(const std::vector<PhAgentAttachment> &attachments) {
   std::string out;
   for (const auto &attachment : attachments) {
-    if (attachment.kind == PhAgentAttachment::Kind::Image)
+    if (attachment.kind == PhAgentAttachment::Kind::Image ||
+        attachment.kind == PhAgentAttachment::Kind::Document)
       continue;
     if (attachment.kind == PhAgentAttachment::Kind::Asset) {
       out += "\n\n<attached-asset name=\"" + attachment.name + "\" id=\"" +

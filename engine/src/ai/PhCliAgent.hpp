@@ -45,6 +45,10 @@ public:
   // Claude Code only: prompts arrive through PhMcpServer::kApprovalToolName.
   void setApprovalCallback(ApprovalCallback callback) override;
 
+  bool acceptsDocuments() const override {
+    return _config.protocol == PhCliAgentConfig::Protocol::ClaudeStreamJson;
+  }
+
   using PhAgentBackend::runTurn;
   void runTurn(const PhAgentTurn &turn, const EventCallback &callback) override;
   void cancel() override;

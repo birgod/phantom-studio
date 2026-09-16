@@ -96,6 +96,13 @@ void PhApiAgent::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
   _impl->retrieveTopK = topK;
 }
 
+bool PhApiAgent::acceptsDocuments() const {
+  PhAiProvider *provider = _impl->providerName.empty()
+                               ? _impl->server.getDefaultProvider()
+                               : _impl->server.getProvider(_impl->providerName);
+  return provider && provider->supportsDocuments();
+}
+
 void PhApiAgent::cancel() { _impl->cancelled.store(true); }
 
 void PhApiAgent::reset() { _impl->history.clear(); }
@@ -139,9 +146,13 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
   }
 
   PhAiMessage user{PhAiRole::User, userMessage};
-  for (const auto &attachment : turn.attachments)
+  for (const auto &attachment : turn.attachments) {
     if (attachment.kind == PhAgentAttachment::Kind::Image)
       user.images.push_back({attachment.mimeType, attachment.base64});
+    else if (attachment.kind == PhAgentAttachment::Kind::Document)
+      user.documents.push_back(
+          {attachment.mimeType, attachment.base64, attachment.name});
+  }
   _impl->history.push_back(std::move(user));
 
   // RAG: retrieve context for this user message once, up front, and inject it

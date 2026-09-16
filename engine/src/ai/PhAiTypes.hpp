@@ -21,6 +21,16 @@ struct PhAiImage {
   std::string base64;
 };
 
+// A file attached for the model to read (a PDF). `base64` is the encoded
+// bytes without a "data:" prefix. Providers that cannot read documents say so
+// with supportsDocuments(), so the caller can tell the user rather than send a
+// message with a hole in it.
+struct PhAiDocument {
+  std::string mimeType;
+  std::string base64;
+  std::string name;
+};
+
 // One conversation turn. toolCalls carries assistant-requested tool uses;
 // toolCallId is set on Tool-result turns that answer them; images attach visual
 // content to user turns for vision-capable providers.
@@ -30,6 +40,7 @@ struct PhAiMessage {
   nlohmann::json toolCalls; // [{ id, name, arguments }]
   std::string toolCallId;
   std::vector<PhAiImage> images;
+  std::vector<PhAiDocument> documents;
   // The provider's own form of the message, sent back verbatim on the next
   // request (Claude's thinking blocks must return unchanged). Other providers
   // ignore it.
