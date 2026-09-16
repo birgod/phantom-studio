@@ -6,6 +6,7 @@
 #include "PhCallableInfo.hpp"
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
+#include "PhEngine.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMeta.hpp"
@@ -14,6 +15,7 @@
 #include "PhObjectRegistry.hpp"
 #include "PhParameterInfo.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhResource.hpp"
 #include "PhSignalInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -60,6 +62,49 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
   return nullptr;
 }
 
+// The same, also answering the address of the base the method is declared on:
+// a method of a second base is not at the address of the object it is called
+// on.
+PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
+                         std::span<const PhVariant> args, void *obj,
+                         void **adjusted) {
+  if (auto *method = type->getMethod(name, args)) {
+    *adjusted = obj;
+    return method;
+  }
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *base = type->getBaseClassAt(i);
+    if (!base || !base->getType())
+      continue;
+    if (auto *method = findMethod(base->getType(), name, args,
+                                  obj ? base->cast(obj) : nullptr, adjusted))
+      return method;
+  }
+  return nullptr;
+}
+
+// Whether a method is the engine's own to call (PhMeta::Internal), here or on
+// any base it overrides.
+bool isInternal(PhTypeInfo *type, const std::string &name) {
+  if (!type)
+    return false;
+  for (size_t i = 0; i < type->getMethodCount(); ++i)
+    if (const PhMethodInfo *method = type->getMethodAt(i);
+        method->getName() == name && method->metaBool(PhMeta::Internal))
+      return true;
+  for (auto *base : PhTypeRegistry::getBaseTypes(type))
+    if (isInternal(base, name))
+      return true;
+  return false;
+}
+
+void refuseInternal(PhTypeInfo *type, const std::string &name) {
+  if (isInternal(type, name))
+    throw Error{PhJsonRpcPeer::kMethodNotFound,
+                name + " is called by the engine itself, not from outside",
+                {}};
+}
+
 // Uncoerced positional arguments, used only to choose between overloads before
 // the chosen one's declared types are known. Keyword calls cannot be matched
 // this way, so they keep resolving to the first overload.
@@ -81,6 +126,68 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target);
 
 void *heldPointer(const PhVariant &v) {
   return v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+}
+
+const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property);
+
+// What a call addresses. `instance` is the most-derived address: accessors and
+// methods cast from it down the base chain, and a type that derives from two
+// reflected bases (a server that is also a PhObject) is at neither's address.
+struct Target {
+  void *instance = nullptr;
+  PhTypeInfo *type = nullptr;
+  PhObject *object = nullptr; // null for a subsystem
+};
+
+// { object: <id> } or { subsystem: <type name> }.
+Target resolveTarget(const Json &params) {
+  if (params.contains("subsystem")) {
+    const std::string name = params.at("subsystem").get<std::string>();
+    PhEngine &engine = PhEngine::getInstance();
+    PhVariant subsystem = engine.getSubsystem(name);
+    if (!subsystem.isValid()) {
+      // Say what there is: the names are the thing a caller cannot guess.
+      std::string running;
+      for (const auto &each : engine.getSubsystemTypeNames())
+        running += (running.empty() ? "" : ", ") + each;
+      throw Error{PhJsonRpcPeer::kInvalidParams,
+                  "no subsystem named " + name + " (running: " + running + ")",
+                  {}};
+    }
+    return {subsystem.getRawPtr(),
+            PhTypeRegistry::getType(&subsystem.getTypeInfo()), nullptr};
+  }
+  if (!params.contains("object"))
+    throw Error{
+        PhJsonRpcPeer::kInvalidParams, "missing 'object' or 'subsystem'", {}};
+
+  const std::string id = params.at("object").get<std::string>();
+  PhObject *object = PhObjectRegistry::resolve(id);
+  if (!object &&
+      PhAssetServer::referenceResolver().resolve(id, nullptr).isValid()) {
+    // An asset nobody has opened is still addressed by its id: open it as
+    // reading a reference to it would, and load it so what it holds can be
+    // read.
+    object = PhObjectRegistry::resolve(id);
+    if (auto *resource = dynamic_cast<PhResource *>(object))
+      resource->load();
+  }
+  if (!object)
+    throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
+  PhTypeInfo *type = object->getTypeInfo();
+  if (!type)
+    throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
+  return {dynamic_cast<void *>(object), type, object};
+}
+
+PhPropertyInfo *findProperty(const Target &target, const std::string &name,
+                             void *&owner) {
+  owner = target.instance;
+  PhPropertyInfo *property =
+      target.type->findProperty(name, target.instance, &owner);
+  if (!property)
+    throw Error{PhJsonRpcPeer::kInvalidParams, "no property: " + name, {}};
+  return property;
 }
 
 // A reflected type held by value (Vector3f, Color, ...): not a PhObject, not a
@@ -331,24 +438,19 @@ std::vector<PhVariant> argsFromJson(const Json &params,
   return args;
 }
 
-Json callOnObject(const Json &params) {
-  const std::string id = params.at("object").get<std::string>();
-  PhObject *object = PhObjectRegistry::resolve(id);
-  if (!object) {
-    throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
-  }
-  PhTypeInfo *type = object->getTypeInfo();
-  if (!type) {
-    throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
-  }
+Json callOnTarget(const Json &params) {
+  const Target target = resolveTarget(params);
   const std::string method = params.at("method").get<std::string>();
-  PhMethodInfo *info = findMethod(type, method, rawPositionalArgs(params));
+  refuseInternal(target.type, method);
+  void *self = target.instance;
+  PhMethodInfo *info = findMethod(
+      target.type, method, rawPositionalArgs(params), target.instance, &self);
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
   try {
     return PhReflectionRpc::toJson(
-        info->call(static_cast<void *>(object), argsFromJson(params, *info)));
+        info->call(self, argsFromJson(params, *info)));
   } catch (const std::exception &e) {
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 std::string("invoke failed: ") + e.what(),
@@ -363,6 +465,7 @@ Json callOnType(const Json &params) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
   }
   const std::string method = params.at("method").get<std::string>();
+  refuseInternal(type, method);
   PhMethodInfo *info = findMethod(type, method, rawPositionalArgs(params));
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
@@ -375,37 +478,6 @@ Json callOnType(const Json &params) {
                 std::string("invoke failed: ") + e.what(),
                 {}};
   }
-}
-
-PhPropertyInfo *resolveProperty(const Json &params, void *&adjusted) {
-  const std::string id = params.at("object").get<std::string>();
-  PhObject *object = PhObjectRegistry::resolve(id);
-  if (!object) {
-    throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
-  }
-  PhTypeInfo *type = object->getTypeInfo();
-  if (!type) {
-    throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
-  }
-  const std::string name = params.at("property").get<std::string>();
-  adjusted = object;
-  PhPropertyInfo *prop = type->findProperty(name, object, &adjusted);
-  if (!prop) {
-    throw Error{PhJsonRpcPeer::kInvalidParams, "no property: " + name, {}};
-  }
-  return prop;
-}
-
-PhObject *resolveObject(const Json &params) {
-  const std::string id = params.at("object").get<std::string>();
-  PhObject *object = PhObjectRegistry::resolve(id);
-  if (!object) {
-    throw Error{PhJsonRpcPeer::kInvalidParams, "object not found: " + id, {}};
-  }
-  if (!object->getTypeInfo()) {
-    throw Error{PhJsonRpcPeer::kInternalError, "object type not reflected", {}};
-  }
-  return object;
 }
 
 // Reflected name of a declared type. Enums are ordinary registry entries whose
@@ -560,20 +632,18 @@ Json baseTypesJson(const PhTypeInfo &type) {
   return bases;
 }
 
-Json describeProperty(PhTypeInfo *type, PhObject *object,
-                      const std::string &name) {
-  void *adjusted = object;
+Json describeProperty(const Target &target, const std::string &name) {
+  void *adjusted = target.instance;
   PhPropertyInfo *property =
-      type ? type->findProperty(name, object, &adjusted) : nullptr;
+      target.type->findProperty(name, target.instance, &adjusted);
   if (!property)
     return Json{{"name", name}};
 
-  Json result = {
-      {"name", name},
-      {"type",
-       property->getType() ? property->getType()->getName() : std::string()},
-      {"readOnly", property->isReadOnly()},
-      {"value", PhReflectionRpc::toJson(property->getValue(adjusted))}};
+  Json result = {{"name", name},
+                 {"type", property->getType() ? property->getType()->getName()
+                                              : std::string()},
+                 {"readOnly", property->isReadOnly()},
+                 {"value", PhReflectionRpc::toJson(*property, adjusted)}};
   if (const PhEnumInfo *enumInfo = enumInfoForProperty(*property)) {
     const Json enumInfoJson = enumJson(*enumInfo);
     result["enumName"] = enumInfo->getName();
@@ -724,7 +794,7 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
         for (size_t i = 0; i < type->getPropertyCount(); ++i) {
           PhPropertyInfo *prop = type->getPropertyAt(i);
           if (prop && !prop->getName().empty())
-            result[prop->getName()] = toJson(prop->getValue(ptr));
+            result[prop->getName()] = toJson(*prop, ptr);
         }
         return result;
       }
@@ -806,19 +876,39 @@ PhVariant PhReflectionRpc::createInstance(PhTypeInfo &type,
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {
-  if (params.contains("object")) {
-    return callOnObject(params);
+  if (params.contains("object") || params.contains("subsystem")) {
+    return callOnTarget(params);
   }
   if (params.contains("type")) {
     return callOnType(params);
   }
-  throw Error{PhJsonRpcPeer::kInvalidParams, "missing 'object' or 'type'", {}};
+  throw Error{PhJsonRpcPeer::kInvalidParams,
+              "missing 'object', 'subsystem' or 'type'",
+              {}};
 }
 
 Json PhReflectionRpc::getProperty(const Json &params) {
-  void *adjusted = nullptr;
-  PhPropertyInfo *prop = resolveProperty(params, adjusted);
-  return toJson(prop->getValue(adjusted));
+  const Target target = resolveTarget(params);
+  void *owner = nullptr;
+  PhPropertyInfo *property =
+      findProperty(target, params.at("property").get<std::string>(), owner);
+  return toJson(*property, owner);
+}
+
+Json PhReflectionRpc::toJson(const PhPropertyInfo &property, void *owner) {
+  // A credential never leaves the process. Whether one is configured is still
+  // useful ("is the API key set?") and gives nothing away.
+  if (property.metaBool(PhMeta::Secret)) {
+    const PhVariant value = property.getValue(owner);
+    return value.isString() && !value.toString().empty() ? "<set>" : "<unset>";
+  }
+  const PhVariant value = property.getValue(owner);
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property);
+      enumInfo && value.isInteger())
+    for (const auto &each : enumInfo->getValues())
+      if (each.getValue() == value.toInteger())
+        return each.getName();
+  return toJson(value);
 }
 
 namespace {
@@ -916,10 +1006,18 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
 }
 
 Json PhReflectionRpc::setProperty(const Json &params) {
-  void *adjusted = nullptr;
-  PhPropertyInfo *prop = resolveProperty(params, adjusted);
-  return prop->setValue(adjusted,
-                        fromJson(params.at("value"), *prop, adjusted));
+  const Target target = resolveTarget(params);
+  const std::string name = params.at("property").get<std::string>();
+  void *owner = nullptr;
+  PhPropertyInfo *property = findProperty(target, name, owner);
+  // Refused as well as hidden: whoever can set a token can point the engine
+  // at a host of their choosing.
+  if (property->metaBool(PhMeta::Secret))
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                name + " is a secret and cannot be set from outside",
+                {}};
+  return property->setValue(owner,
+                            fromJson(params.at("value"), *property, owner));
 }
 
 Json PhReflectionRpc::getProperties(const Json &params) {
@@ -928,9 +1026,9 @@ Json PhReflectionRpc::getProperties(const Json &params) {
         PhJsonRpcPeer::kInvalidParams, "'properties' must be an array", {}};
   }
 
-  PhObject *object = resolveObject(params);
+  const Target target = resolveTarget(params);
   Json result = Json::object();
-  auto propertyNames = object->getPropertyNames();
+  auto propertyNames = target.type->getAllPropertyNames();
   if (params.contains("properties")) {
     propertyNames.clear();
     for (const auto &property : params["properties"])
@@ -938,8 +1036,9 @@ Json PhReflectionRpc::getProperties(const Json &params) {
   }
 
   for (const auto &name : propertyNames) {
-    Json single = {{"object", params.at("object")}, {"property", name}};
-    result[name] = getProperty(single);
+    void *owner = nullptr;
+    PhPropertyInfo *property = findProperty(target, name, owner);
+    result[name] = toJson(*property, owner);
   }
   return result;
 }
@@ -951,34 +1050,39 @@ Json PhReflectionRpc::setProperties(const Json &params) {
   }
 
   for (auto it = params["values"].begin(); it != params["values"].end(); ++it) {
-    Json single = {{"object", params.at("object")},
-                   {"property", it.key()},
-                   {"value", it.value()}};
+    Json single = params;
+    single.erase("values");
+    single["property"] = it.key();
+    single["value"] = it.value();
     setProperty(single);
   }
   return true;
 }
 
 Json PhReflectionRpc::describeObject(const Json &params) {
-  PhObject *object = resolveObject(params);
-  PhTypeInfo *type = object->getTypeInfo();
+  const Target target = resolveTarget(params);
+  PhTypeInfo *type = target.type;
 
   Json properties = Json::array();
-  for (const auto &name : object->getPropertyNames())
-    properties.push_back(describeProperty(type, object, name));
+  for (const auto &name : type->getAllPropertyNames())
+    properties.push_back(describeProperty(target, name));
 
   Json methods = Json::array();
-  for (const auto &name : object->getMethodNames())
-    methods.push_back(describeMethod(type, name));
+  for (const auto &name : type->getAllMethodNames())
+    if (!isInternal(type, name))
+      methods.push_back(describeMethod(type, name));
 
-  return Json{{"id", object->getId()},
-              {"name", object->getName()},
-              {"type", object->getTypeName()},
+  Json result{{"type", type->getName()},
               {"baseTypes", baseTypesJson(*type)},
               {"typeMetadata", typeMetadataJson(*type)},
               {"properties", properties},
               {"methods", methods},
               {"signals", allSignalsJson(type)}};
+  if (target.object) {
+    result["id"] = target.object->getId();
+    result["name"] = target.object->getName();
+  }
+  return result;
 }
 
 Json PhReflectionRpc::describe(const Json &params) {
@@ -990,6 +1094,8 @@ Json PhReflectionRpc::describe(const Json &params) {
   Json methods = Json::array();
   for (size_t i = 0; i < type->getMethodCount(); ++i) {
     const PhMethodInfo *method = type->getMethodAt(i);
+    if (isInternal(type, method->getName()))
+      continue;
     Json item = {{"name", method->getName()},
                  {"params", method->getParameterCount()},
                  {"parameters", parametersJson(method->getParameters())},
@@ -1149,7 +1255,8 @@ Json PhReflectionRpc::describeModule(const Json &params) {
 
   Json functions = Json::array();
   for (const PhMethodInfo &function : module->getFunctions())
-    functions.push_back(methodJson(function));
+    if (!function.metaBool(PhMeta::Internal))
+      functions.push_back(methodJson(function));
 
   Json types = Json::array();
   for (PhTypeInfo *type : module->getTypes())
@@ -1182,7 +1289,7 @@ Json PhReflectionRpc::callFunction(const Json &params) {
                                ? params.at("function").get<std::string>()
                                : params.at("name").get<std::string>();
   PhMethodInfo *function = module->getFunction(name);
-  if (!function) {
+  if (!function || function->metaBool(PhMeta::Internal)) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown function: " + name, {}};
   }
 

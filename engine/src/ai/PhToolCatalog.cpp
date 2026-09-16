@@ -20,8 +20,6 @@
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
-#include "PhPhysicsServer.hpp"
-#include "PhPluginServer.hpp"
 #include "PhPreviewServer.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
@@ -131,6 +129,16 @@ PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
   for (const char *name : required)
     req.push_back(name);
   return Json{{"type", "object"}, {"properties", props}, {"required", req}};
+}
+
+// What the object_* tools act on: { object: <id> } or { subsystem: <name> },
+// plus the named required fields.
+PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
+  using Json = PhToolCatalog::Json;
+  Json schema = objectSchema(std::move(required));
+  schema["properties"]["object"] = {{"type", "string"}};
+  schema["properties"]["subsystem"] = {{"type", "string"}};
+  return schema;
 }
 
 // A node of this scene, by id. The scene is checked as well as the type: an id
@@ -397,26 +405,34 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"object_describe",
-       "Describe a live object addressed by id, including reflected properties "
-       "and methods.",
-       objectSchema({"object"}),
+       "Describe what can be read and called on a target: { object: <id> } (a "
+       "live object, or an asset, opened on demand) or { subsystem: <name> } "
+       "(an "
+       "engine service such as SceneServer, AssetServer, PluginServer, "
+       "PhysicsServer or CommandServer; engine_list_types { base: "
+       "\"Subsystem\" } lists them). Start here to find the methods that "
+       "answer a question about the engine.",
+       targetSchema({}),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::describeObject);
        },
        true});
 
-  add({"object_get", "Get a property value from a live object addressed by id.",
-       objectSchema({"object", "property"}),
+  add({"object_get",
+       "Read a property of a target: { object: <id> } or { subsystem: <name> "
+       "}. "
+       "Enums read as names; a secret reads only as <set> or <unset>.",
+       targetSchema({"property"}),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::getProperty);
        },
        true});
 
   add({"object_get_many",
-       "Get multiple property values from a live object addressed by id. If "
+       "Read several properties of a target ({ object } or { subsystem }). If "
        "properties is omitted, all reflected properties are returned.",
        [] {
-         Json schema = objectSchema({"object"});
+         Json schema = targetSchema({});
          schema["properties"]["properties"] = {{"type", "array"},
                                                {"items", {{"type", "string"}}}};
          return schema;
@@ -427,10 +443,10 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"object_set",
-       "Set a property on a live object addressed by id (undoable for scene "
-       "objects).",
+       "Set a property of a target ({ object } or { subsystem }); undoable for "
+       "scene objects.",
        [] {
-         Json schema = objectSchema({"object", "property"});
+         Json schema = targetSchema({"property"});
          schema["properties"]["value"] = Json::object();
          schema["required"].push_back("value");
          return schema;
@@ -438,10 +454,10 @@ void PhToolCatalog::installReflectionTools() {
        [](const Json &args) { return setProperty(args); }});
 
   add({"object_set_many",
-       "Set multiple properties on a live object addressed by id (grouped into "
-       "one undo step for scene objects).",
+       "Set several properties of a target ({ object } or { subsystem }); one "
+       "undo step for scene objects.",
        [] {
-         Json schema = objectSchema({"object", "values"});
+         Json schema = targetSchema({"values"});
          schema["properties"]["values"] = {{"type", "object"}};
          return schema;
        }(),
@@ -489,11 +505,14 @@ void PhToolCatalog::installReflectionTools() {
        }});
 
   add({"object_call",
-       "Invoke a reflected method on a live object (by id) or static method on "
-       "a type. Params: { object|type, method, args:[], kwargs:{} }.",
+       "Call a reflected method: on { object: <id> } (a live object, or an "
+       "asset, opened on demand), on { subsystem: <name> } (an engine service: "
+       "e.g. SceneServer.getSceneInfos, AssetServer.allAssets, PluginServer."
+       "plugins, PhysicsServer.getProviders, CommandServer.undo), or a static "
+       "method of { type }. Params: { object|subsystem|type, method, args:[], "
+       "kwargs:{} }. object_describe shows what a target offers.",
        [] {
-         Json schema = objectSchema({"method"});
-         schema["properties"]["object"] = {{"type", "string"}};
+         Json schema = targetSchema({"method"});
          schema["properties"]["type"] = {{"type", "string"}};
          schema["properties"]["args"] = {{"type", "array"}};
          schema["properties"]["kwargs"] = {{"type", "object"}};
@@ -505,32 +524,6 @@ void PhToolCatalog::installReflectionTools() {
 }
 
 namespace {
-
-const char *sceneTypeName(PhScene::SceneType type) {
-  switch (type) {
-  case PhScene::SceneType::Scene3D:
-    return "3d";
-  case PhScene::SceneType::Scene2D:
-    return "2d";
-  case PhScene::SceneType::SceneGraph:
-    return "graph";
-  case PhScene::SceneType::Custom:
-    return "custom";
-  }
-  return "custom";
-}
-
-const char *sceneStateName(PhScene::SceneState state) {
-  switch (state) {
-  case PhScene::SceneState::Stopped:
-    return "stopped";
-  case PhScene::SceneState::Running:
-    return "running";
-  case PhScene::SceneState::Paused:
-    return "paused";
-  }
-  return "stopped";
-}
 
 PhToolCatalog::Json entryToJson(const PhSceneObjectDirectoryEntry &e) {
   using Json = PhToolCatalog::Json;
@@ -847,76 +840,6 @@ void PhToolCatalog::installSceneTools() {
        },
        true});
 
-  add({"physics_list_backends",
-       "List the registered physics backends and what each can simulate. Use "
-       "this before choosing a backend for a scene: a model built on joints or "
-       "tendons only behaves correctly on one that supports them.",
-       Json{{"type", "object"}, {"properties", Json::object()}},
-       [](const Json &) -> Json {
-         auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
-         if (!server)
-           throw std::runtime_error("physics server unavailable");
-         static constexpr PhPhysicsFeature kAll[] = {
-             PhPhysicsFeature::RigidBodies,
-             PhPhysicsFeature::Joints,
-             PhPhysicsFeature::Articulations,
-             PhPhysicsFeature::Triggers,
-             PhPhysicsFeature::Raycasts,
-             PhPhysicsFeature::ContinuousCollision,
-             PhPhysicsFeature::Deterministic,
-             PhPhysicsFeature::Actuators,
-             PhPhysicsFeature::Tendons,
-             PhPhysicsFeature::FluidDrag,
-             PhPhysicsFeature::AxisLocks,
-             PhPhysicsFeature::Sleeping,
-             PhPhysicsFeature::MaterialCombine,
-             PhPhysicsFeature::AerodynamicLift,
-             PhPhysicsFeature::Deformables,
-         };
-         auto *fallback = server->getDefaultProvider();
-         Json backends = Json::array();
-         for (const auto &name : server->getProviderNames()) {
-           auto *provider = server->getProvider(name);
-           if (!provider)
-             continue;
-           const auto caps = provider->capabilities();
-           Json features = Json::array();
-           for (const auto feature : kAll)
-             if (caps.supports(feature))
-               features.push_back(phPhysicsFeatureName(feature));
-           backends.push_back(
-               {{"name", name},
-                {"features", features},
-                {"default", fallback && fallback->name() == name}});
-         }
-         return backends;
-       },
-       true});
-
-  add({"scene_list",
-       "List the engine's scenes (id, name, type, state, loaded, targetFps, "
-       "currentFps).",
-       Json{{"type", "object"}, {"properties", Json::object()}},
-       [](const Json &) -> Json {
-         auto *server = sceneServer();
-         if (!server)
-           throw std::runtime_error("scene server unavailable");
-         Json scenes = Json::array();
-         for (const auto &info : server->getSceneInfos()) {
-           const auto runtime = server->getRuntimeForSceneId(info.id);
-           scenes.push_back(
-               {{"id", info.id},
-                {"name", info.name},
-                {"type", sceneTypeName(info.type)},
-                {"state", sceneStateName(info.state)},
-                {"loaded", info.loaded},
-                {"targetFps", runtime ? runtime->getTargetFPS() : 0.0f},
-                {"currentFps", runtime ? runtime->getCurrentFPS() : 0.0f}});
-         }
-         return scenes;
-       },
-       true});
-
   add({"scene_objects",
        "List a scene's object tree (id, parentId, name, kind, type, current "
        "properties; graph nodes also list their ports). Params: { scene: "
@@ -1000,12 +923,6 @@ PhVector3f vectorArg(const PhToolCatalog::Json &json, const char *what) {
             json.value("z", 0.0f)};
   throw std::runtime_error(std::string(what) +
                            " must be {x, y, z} or [x, y, z]");
-}
-
-bool isContainerType(const std::string &typeName) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *container = PhTypeRegistry::getTypeByName("ResourceContainer");
-  return type && container && PhTypeRegistry::isDerivedFrom(type, container);
 }
 
 // The resource an asset argument names, opened: a whole asset, or a
@@ -1129,17 +1046,8 @@ void PhToolCatalog::installSettingsTools() {
          for (const auto &property : type->getProperties()) {
            if (!one.empty() && property.getName() != one)
              continue;
-           // A credential never leaves the process. Whether one is configured
-           // is still useful ("is the API key set?") and gives nothing away.
-           if (isSecret(&property)) {
-             const PhVariant value = property.getValue(section);
-             values[property.getName()] =
-                 value.isString() && !value.toString().empty() ? "<set>"
-                                                               : "<unset>";
-             continue;
-           }
            values[property.getName()] =
-               PhReflectionRpc::toJson(property.getValue(section));
+               PhReflectionRpc::toJson(property, section);
          }
          if (!one.empty() && values.empty())
            throw std::runtime_error("no such property: " + one);
@@ -1192,76 +1100,6 @@ void PhToolCatalog::installSettingsTools() {
 }
 
 void PhToolCatalog::installAssetTools() {
-  add({"asset_list",
-       "List the project's assets (id, name, type, path; container: true for a "
-       "model with meshes/materials inside). Params: { container?: <id or "
-       "path> } lists that model's contents instead, with the ids mesh and "
-       "material properties take. Use an id or path with asset_thumbnail to "
-       "view one.",
-       Json{{"type", "object"},
-            {"properties", {{"container", {{"type", "string"}}}}}},
-       [](const Json &args) -> Json {
-         auto *as = assetServer();
-         if (!as)
-           throw std::runtime_error("asset server unavailable");
-
-         // A model's contents: the ids a mesh or material property takes.
-         if (args.contains("container")) {
-           const std::string ref = args["container"].get<std::string>();
-           auto container = std::dynamic_pointer_cast<PhResourceContainer>(
-               openResourceArg(ref));
-           if (!container)
-             throw std::runtime_error("not a container: " + ref);
-           Json contents = Json::array();
-           for (const auto &entry : container->getResourceEntries())
-             contents.push_back(
-                 {{"id", PhSubAsset::makeId(container->getId(), entry.id)},
-                  {"name", entry.name},
-                  {"type", entry.typeName}});
-           return contents;
-         }
-
-         Json assets = Json::array();
-         for (const PhAsset *asset : as->allAssets()) {
-           Json item = {{"id", asset->id},
-                        {"name", asset->originalName},
-                        {"type", asset->typeName},
-                        {"path", PhAssetServer::resolveSource(*asset)}};
-           if (isContainerType(asset->typeName))
-             item["container"] = true;
-           assets.push_back(std::move(item));
-         }
-         return assets;
-       },
-       true});
-
-  add({"mesh_describe",
-       "Describe a mesh's geometry in its local coordinates (engine units are "
-       "meters): bounds min/max/center/size and counts. Params: { mesh: <mesh "
-       "id, or a model holding one mesh> }.",
-       objectSchema({"mesh"}),
-       [](const Json &args) -> Json {
-         const auto resource = openMeshArg(args.at("mesh").get<std::string>());
-         const PhMesh3d &mesh = *resource->getMesh();
-         const PhAABB &bounds = mesh.getLocalBounds();
-         const bool lines = mesh.getTopology() == PhMesh3d::Topology::Lines;
-         Json result = {{"id", resource->getId()},
-                        {"topology", lines ? "lines" : "triangles"},
-                        {"vertexCount", mesh.getVertexCount()},
-                        {lines ? "lineCount" : "triangleCount",
-                         (mesh.getIndexCount() ? mesh.getIndexCount()
-                                               : mesh.getVertexCount()) /
-                             (lines ? 2 : 3)}};
-         if (bounds.isValid())
-           result["bounds"] = {
-               {"min", vectorJson(bounds.min)},
-               {"max", vectorJson(bounds.max)},
-               {"center", vectorJson((bounds.min + bounds.max) * 0.5f)},
-               {"size", vectorJson(bounds.max - bounds.min)}};
-         return result;
-       },
-       true});
-
   add({"mesh_render",
        "Draw a mesh orthographically in its local coordinates and see it, to "
        "find features that have no name (a lens, a hole). Returns the image "
@@ -1413,99 +1251,6 @@ void PhToolCatalog::installAssetTools() {
          return Json{{"content", Json::array({{{"type", "image"},
                                                {"data", base64},
                                                {"mimeType", "image/png"}}})}};
-       },
-       true});
-}
-
-namespace {
-
-const char *pluginStateName(PhPluginState state) {
-  switch (state) {
-  case PhPluginState::Discovered:
-    return "discovered";
-  case PhPluginState::Disabled:
-    return "disabled";
-  case PhPluginState::Unsupported:
-    return "unsupported";
-  case PhPluginState::Incompatible:
-    return "incompatible";
-  case PhPluginState::Unresolved:
-    return "unresolved";
-  case PhPluginState::Failed:
-    return "failed";
-  case PhPluginState::Loaded:
-    return "loaded";
-  case PhPluginState::Active:
-    return "active";
-  }
-  return "unknown";
-}
-
-PhPluginServer *pluginServer() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhPluginServer>();
-  if (!server)
-    throw std::runtime_error("no plugin server");
-  return server;
-}
-
-} // namespace
-
-void PhToolCatalog::installPluginTools() {
-  add({"plugin_list",
-       "List every plugin this build discovered, whatever became of it. A "
-       "plugin that is not running keeps its entry with the reason in "
-       "'status', so this answers \"why is X not available\" as well as \"what "
-       "does this build have\".",
-       Json{{"type", "object"}, {"properties", Json::object()}},
-       [](const Json &) -> Json {
-         Json plugins = Json::array();
-         for (const PhPluginInfo &info : pluginServer()->plugins())
-           plugins.push_back({{"id", info.id},
-                              {"name", info.name},
-                              {"version", info.version},
-                              {"category", info.category},
-                              {"state", pluginStateName(info.state)},
-                              {"status", info.statusMessage},
-                              {"description", info.description}});
-         return plugins;
-       },
-       true});
-
-  add({"plugin_describe",
-       "Everything known about one plugin: its dependencies, its licences, "
-       "where its bundle is, and the reflected types it registered. The type "
-       "list is derived from the registry as the plugin loaded, so it is what "
-       "the plugin really provides -- use it to work out which plugin a scene "
-       "needs.",
-       [] {
-         return Json{{"type", "object"},
-                     {"properties", {{"id", {{"type", "string"}}}}},
-                     {"required", Json::array({"id"})}};
-       }(),
-       [](const Json &args) -> Json {
-         const auto id = args.value("id", std::string{});
-         const PhPluginInfo *info = pluginServer()->pluginInfo(id);
-         if (!info)
-           throw std::runtime_error("no such plugin: " + id);
-
-         Json licenses = Json::array();
-         for (const auto &license : info->licenses)
-           licenses.push_back({{"name", license.name},
-                               {"spdx", license.spdx},
-                               {"file", license.file}});
-
-         return Json{{"id", info->id},
-                     {"name", info->name},
-                     {"version", info->version},
-                     {"author", info->author},
-                     {"description", info->description},
-                     {"category", info->category},
-                     {"state", pluginStateName(info->state)},
-                     {"status", info->statusMessage},
-                     {"bundleDir", info->bundleDir},
-                     {"depends", info->depends},
-                     {"licenses", licenses},
-                     {"providedTypes", info->providedTypes}};
        },
        true});
 }

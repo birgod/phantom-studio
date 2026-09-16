@@ -142,7 +142,7 @@ TEST_F(McpHttpFixture, AuthTokenEnforced) {
 }
 
 TEST_F(McpHttpFixture, ToolAllowlistFilters) {
-  server.setToolAllowlist({"scene_list"});
+  server.setToolAllowlist({"scene_objects"});
 
   Json list = rpc({{"jsonrpc", "2.0"},
                    {"id", 1},
@@ -150,7 +150,7 @@ TEST_F(McpHttpFixture, ToolAllowlistFilters) {
                    {"params", {}}});
   ASSERT_TRUE(list.contains("result")) << list.dump();
   EXPECT_EQ(list["result"]["tools"].size(), 1u);
-  EXPECT_EQ(list["result"]["tools"][0]["name"], "scene_list");
+  EXPECT_EQ(list["result"]["tools"][0]["name"], "scene_objects");
 
   // A registered-but-disallowed tool is rejected as unknown.
   Json call = rpc({{"jsonrpc", "2.0"},

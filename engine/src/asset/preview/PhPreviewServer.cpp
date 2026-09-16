@@ -375,6 +375,7 @@ PH_REGISTRATION {
       .module("Asset")
       .base_class<PhSubsystem>()
       .method("update", &PhPreviewServer::update)
+      .meta(PhMeta::Internal, true)
       .method("invalidate", &PhPreviewServer::invalidate)
       .params({"assetId"});
 }

@@ -78,7 +78,34 @@ PhPhysicsProvider *PhPhysicsServer::getDefaultProvider() const {
   return getProvider(_impl->defaultProvider);
 }
 
+std::vector<PhPhysicsProviderInfo> PhPhysicsServer::getProviders() const {
+  std::vector<PhPhysicsProviderInfo> providers;
+  for (const auto &name : getProviderNames()) {
+    const PhPhysicsProvider *provider = getProvider(name);
+    if (!provider)
+      continue;
+    PhPhysicsProviderInfo info{.name = name,
+                               .isDefault = name == _impl->defaultProvider};
+    // Every flag the backend declares, so a feature added to the enum is
+    // reported the day a backend claims it.
+    const uint32_t features = provider->capabilities().features;
+    for (uint32_t bit = 0; bit < 32; ++bit)
+      if (features & (1u << bit))
+        info.features.push_back(
+            phPhysicsFeatureName(static_cast<PhPhysicsFeature>(1u << bit)));
+    providers.push_back(std::move(info));
+  }
+  return providers;
+}
+
 PH_REGISTRATION {
+  PhType<PhPhysicsProviderInfo>("PhysicsProviderInfo")
+      .module("Physics")
+      .constructor<>()
+      .property("name", &PhPhysicsProviderInfo::name)
+      .property("features", &PhPhysicsProviderInfo::features)
+      .property("isDefault", &PhPhysicsProviderInfo::isDefault);
+
   PhType<PhPhysicsServer>("PhysicsServer")
       .module("Physics")
       .constructor<>()
@@ -88,5 +115,10 @@ PH_REGISTRATION {
       .method("finalize", &PhPhysicsServer::finalize)
       .method("hasProvider", &PhPhysicsServer::hasProvider)
       .method("getProviderNames", &PhPhysicsServer::getProviderNames)
+      .method("getProviders", &PhPhysicsServer::getProviders)
+      .meta(PhMeta::Description,
+            "Every physics backend and what it can simulate. Check before "
+            "choosing one for a scene: a model built on joints or tendons "
+            "only behaves correctly on a backend that supports them.")
       .method("setDefaultProvider", &PhPhysicsServer::setDefaultProvider);
 }

@@ -47,12 +47,15 @@ public:
 
   // Register the reflection-backed generic tools (engine_list_types,
   // engine_describe_type, object_get, object_set, object_call) that let an AI
-  // introspect and drive any reflected, id-addressable object.
+  // introspect and drive anything reflected: a live object or asset by id, or
+  // an engine subsystem by name. What a subsystem answers (the open scenes, the
+  // assets, the plugins, the physics backends) is its reflected methods, so it
+  // needs no tool of its own.
   void installReflectionTools();
 
-  // Register the scene discovery tools (scene_list, scene_objects) that let an
-  // AI enumerate the open scenes and their object trees via the engine's
-  // PhSceneServer and the readonly per-scene object directory snapshot.
+  // Register the scene tools: scene_objects (a scene's whole object tree in one
+  // call, read from the published directory snapshot rather than the live
+  // scene), scene_render, graph_port_value and command_execute.
   void installSceneTools();
 
   // Register the settings tools (settings_list, settings_get, settings_set).
@@ -63,19 +66,10 @@ public:
   // are the only way in, and they withhold any property marked PhMeta::Secret.
   void installSettingsTools();
 
-  // Register the plugin tools (plugin_list, plugin_describe).
-  //
-  // Read-only on purpose: enabling a plugin loads code, and disabling one
-  // cannot take effect until a restart, so neither belongs behind a tool call.
-  // What an AI needs here is the answer to "why is this not working" and "what
-  // does this build actually have" -- both of which are reads.
-  void installPluginTools();
-
-  // Register the asset tools: asset_list (enumerate project assets) and
-  // asset_thumbnail (render an asset preview and return it as an MCP image
-  // content block, so an AI can *see* the asset). GPU-backed thumbnails run on
-  // the caller's thread — install where tool calls are marshaled to a
-  // GPU-safe thread.
+  // Register the tools that show an asset as an image: asset_thumbnail (the
+  // preview) and mesh_render (a mesh drawn with an exact pixel-to-local
+  // mapping). GPU-backed thumbnails run on the caller's thread -- install where
+  // tool calls are marshaled to a GPU-safe thread.
   void installAssetTools();
 
 private:

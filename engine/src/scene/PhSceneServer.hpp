@@ -18,6 +18,8 @@ struct PH_API PhSceneInfo {
   PhScene::SceneState state = PhScene::SceneState::Stopped;
   bool loaded = false;
   bool hasRuntime = false;
+  float targetFps = 0.0f;
+  float currentFps = 0.0f;
 };
 
 class PH_API PhSceneServer : public PhSubsystem, public PhObject {

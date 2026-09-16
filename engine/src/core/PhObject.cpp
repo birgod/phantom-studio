@@ -7,50 +7,11 @@
 #include <format>
 #include <stdexcept>
 #include <string>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace {
 std::atomic<int64_t> nextRuntimeId{1};
-
-void collectPropertyNames(const PhTypeInfo *type,
-                          std::unordered_set<std::string> &seen,
-                          std::vector<std::string> &names) {
-  if (!type)
-    return;
-
-  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
-    if (auto *base = type->getBaseClassAt(i))
-      collectPropertyNames(base->getType(), seen, names);
-  }
-
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
-    if (auto *property = type->getPropertyAt(i)) {
-      if (seen.insert(property->getName()).second)
-        names.push_back(property->getName());
-    }
-  }
-}
-
-void collectMethodNames(const PhTypeInfo *type,
-                        std::unordered_set<std::string> &seen,
-                        std::vector<std::string> &names) {
-  if (!type)
-    return;
-
-  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
-    if (auto *base = type->getBaseClassAt(i))
-      collectMethodNames(base->getType(), seen, names);
-  }
-
-  for (size_t i = 0; i < type->getMethodCount(); ++i) {
-    if (auto *method = type->getMethodAt(i)) {
-      if (seen.insert(method->getName()).second)
-        names.push_back(method->getName());
-    }
-  }
-}
 
 bool typeHasMethod(const PhTypeInfo *type, const std::string &name) {
   if (!type)
@@ -188,8 +149,8 @@ bool PhObject::reloadScript() {
   PhScriptHost *host = _impl->script.get();
   if (!host)
     return false;
-  const bool attached =
-      host->scriptInstance() ? host->attachScript() : host->resolveScriptClass();
+  const bool attached = host->scriptInstance() ? host->attachScript()
+                                               : host->resolveScriptClass();
   // The type may have changed, so anything showing this object has to look
   // again.
   notifyPropertyChanged();
@@ -223,17 +184,13 @@ bool PhObject::isA(const std::string &typeName) const {
 }
 
 std::vector<std::string> PhObject::getPropertyNames() const {
-  std::vector<std::string> names;
-  std::unordered_set<std::string> seen;
-  collectPropertyNames(getTypeInfo(), seen, names);
-  return names;
+  const PhTypeInfo *type = getTypeInfo();
+  return type ? type->getAllPropertyNames() : std::vector<std::string>{};
 }
 
 std::vector<std::string> PhObject::getMethodNames() const {
-  std::vector<std::string> names;
-  std::unordered_set<std::string> seen;
-  collectMethodNames(getTypeInfo(), seen, names);
-  return names;
+  const PhTypeInfo *type = getTypeInfo();
+  return type ? type->getAllMethodNames() : std::vector<std::string>{};
 }
 
 bool PhObject::hasProperty(const std::string &name) const {

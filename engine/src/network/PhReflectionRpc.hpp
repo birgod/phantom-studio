@@ -9,24 +9,30 @@ class PhTypeInfo;
 class PhVariant;
 
 // Exposes the engine's reflection over JSON-RPC: invoke reflected methods, get/
-// set properties, and introspect types on any live object (addressed by id via
-// PhObjectRegistry). Built on PhJsonRpcPeer so it shares one dispatch/transport
-// with the rest of the RPC stack and works over stdio/HTTP/WebSocket alike.
+// set properties, and introspect types on anything live. Built on PhJsonRpcPeer
+// so it shares one dispatch/transport with the rest of the RPC stack and works
+// over stdio/HTTP/WebSocket alike.
+//
+// A target is addressed as { object: <id> } -- a live object, or an asset,
+// opened on demand -- or { subsystem: <type name> }, an engine service such as
+// SceneServer.
 //
 // Registered methods:
-//   reflect.call      { object|type, method, args:[], kwargs:{} } -> result
-//   reflect.get       { object, property }             -> value
-//   reflect.set       { object, property, value }      -> bool
-//   reflect.getMany   { object, properties?:[] }       -> { property: value }
-//   reflect.setMany   { object, values:{} }            -> bool
-//   reflect.describeObject { object }        -> { type, methods, properties }
+//   reflect.call      { object|subsystem|type, method, args:[], kwargs:{} }
+//   reflect.get       { object|subsystem, property }             -> value
+//   reflect.set       { object|subsystem, property, value }      -> bool
+//   reflect.getMany   { object|subsystem, properties?:[] }  -> { name: value }
+//   reflect.setMany   { object|subsystem, values:{} }            -> bool
+//   reflect.describeObject { object|subsystem } -> { methods, properties }
 //   reflect.describe  { type }              -> { methods, properties }
 //   reflect.listTypes { base?, constructibleOnly?, includeAbstract?,
 //                       includeEnums? }     -> [type names]
 //   reflect.listEnums {}                    -> [enum names]
 //   reflect.describeEnum { enum }           -> { values }
 //
-// Values map to JSON; object references use { "$ref": "<object id>" }.
+// Values map to JSON; object references use { "$ref": "<object id>" }. Enum
+// properties read as their names. A PhMeta::Secret property never leaves: it
+// reads as "<set>" / "<unset>" and refuses writes.
 // Reflected value types (Vector3f, Quaternionf, Color, ...) are objects of
 // their fields ({ "x": 1, "y": 2, "z": 3 }); containers are arrays / objects.
 class PH_API PhReflectionRpc {
@@ -59,6 +65,9 @@ public:
   static PhVariant createInstance(PhTypeInfo &type, const Json &params);
 
   static Json toJson(const PhVariant &value);
+  // What `property` holds on `owner`, as a caller outside the process may see
+  // it: enum values by name, a secret only as whether it is set.
+  static Json toJson(const PhPropertyInfo &property, void *owner);
   // Untyped: JSON arrays/objects become vector<PhVariant>/map<string,
   // PhVariant>.
   static PhVariant fromJson(const Json &value);

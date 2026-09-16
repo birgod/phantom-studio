@@ -183,7 +183,6 @@ bool PhMcpServer::initialize() {
   _impl->catalog.installReflectionTools();
   _impl->catalog.installSceneTools();
   _impl->catalog.installSettingsTools();
-  _impl->catalog.installPluginTools();
   _impl->catalog.installAssetTools();
   _impl->initialized = true;
   return true;
@@ -294,11 +293,15 @@ PH_REGISTRATION {
       .params({"name", "version"})
       .method("setAuthToken", &PhMcpServer::setAuthToken)
       .params({"token"})
+      .meta(PhMeta::Internal, true)
       .method("setToolAllowlist", &PhMcpServer::setToolAllowlist)
       .params({"tools"})
+      .meta(PhMeta::Internal, true)
       .method("serveHttp", &PhMcpServer::serveHttp)
       .params({"port", "host"})
+      .meta(PhMeta::Internal, true)
       .method("stop", &PhMcpServer::stop)
+      .meta(PhMeta::Internal, true)
       .method("isServing", &PhMcpServer::isServing)
       .method("httpPort", &PhMcpServer::httpPort);
 }

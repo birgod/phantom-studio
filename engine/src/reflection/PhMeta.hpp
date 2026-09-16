@@ -57,6 +57,15 @@ inline constexpr std::string_view Ref = "ref";
 inline constexpr std::string_view Enum = "enum";
 // Excluded from serialization; runtime state only.
 inline constexpr std::string_view Transient = "transient";
+// Method-level. The engine calls this itself, at a point it chooses: lifecycle,
+// the safe-point pumps, loading code, the remote transport's own switches.
+// Remote callers (MCP tools, JSON-RPC) can neither call nor see it -- one call
+// from outside tears down or reconfigures the process they are talking to.
+// Scripts still can: a project's own code is trusted.
+//
+// An override keeps it: every server re-registers initialize/finalize, and
+// marking PhSubsystem's covers them all.
+inline constexpr std::string_view Internal = "internal";
 
 // --- Assets -----------------------------------------------------------------
 inline constexpr std::string_view AssetKind = "assetKind";

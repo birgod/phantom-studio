@@ -194,6 +194,8 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
         .state = snapshot.sceneState,
         .loaded = snapshot.loaded,
         .hasRuntime = true,
+        .targetFps = entry.runtime->getTargetFPS(),
+        .currentFps = entry.runtime->getCurrentFPS(),
     });
   }
   return infos;
@@ -432,6 +434,17 @@ void PhSceneServer::updateRuntimes() {
 }
 
 PH_REGISTRATION {
+  PhType<PhSceneInfo>("SceneInfo")
+      .module("Scene")
+      .constructor<>()
+      .property("id", &PhSceneInfo::id)
+      .property("name", &PhSceneInfo::name)
+      .property("type", &PhSceneInfo::type)
+      .property("state", &PhSceneInfo::state)
+      .property("loaded", &PhSceneInfo::loaded)
+      .property("targetFps", &PhSceneInfo::targetFps)
+      .property("currentFps", &PhSceneInfo::currentFps);
+
   PhType<PhSceneServer>("SceneServer")
       .module("Scene")
       .base_class<PhSubsystem>()
@@ -441,8 +454,13 @@ PH_REGISTRATION {
       .method("hasSceneId", &PhSceneServer::hasSceneId)
       .params({"sceneId"})
       .method("getSceneCount", &PhSceneServer::getSceneCount)
+      .method("getSceneInfos", &PhSceneServer::getSceneInfos)
+      .meta(PhMeta::Description,
+            "The open scenes: id, name, type, play state, frame rates. A "
+            "scene's id is what scene_objects and scene_render take.")
       .method("unregisterScene", &PhSceneServer::unregisterScene)
       .params({"name"})
+      .meta(PhMeta::Internal, true)
       .method("renameScene", &PhSceneServer::renameScene)
       .params({"oldName", "newName"})
       .method("loadScene", &PhSceneServer::loadScene)

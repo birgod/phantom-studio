@@ -202,6 +202,7 @@ PH_REGISTRATION {
       .method("getBackendNames", &PhMlServer::getBackendNames)
       .method("unregisterBackend", &PhMlServer::unregisterBackend)
       .params({"name"})
+      .meta(PhMeta::Internal, true)
       .method("setDefaultBackend", &PhMlServer::setDefaultBackend)
       .params({"name"});
 }

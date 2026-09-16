@@ -318,6 +318,80 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   PhEngine::getInstance().finalize();
 }
 
+// An asset nobody has opened is addressed by its id like any live object, and
+// what the engine knows (its plugins, its physics backends) by naming the
+// subsystem that holds it. No tool per question.
+TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_asset_object_tool_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path objPath = dir / "cube.obj";
+  {
+    std::ofstream obj(objPath);
+    obj << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
+           "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+           "f 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\n"
+           "f 1 5 6\nf 1 6 2\nf 2 6 7\nf 2 7 3\n"
+           "f 3 7 8\nf 3 8 4\nf 4 8 5\nf 4 5 1\n";
+  }
+  PhAsset model;
+  model.id = "asset-object-tool-model";
+  model.typeName = "SceneContainer3dResource";
+  model.mode = PhAssetMode::Copy;
+  model.source = PhFilePath::toUtf8(objPath);
+  const fs::path assetPath = dir / "cube.asset";
+  ASSERT_TRUE(model.save(PhFilePath::toUtf8(assetPath)));
+  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
+
+  PhToolCatalog catalog;
+  catalog.installReflectionTools();
+
+  // Not opened above: reading it opens it.
+  const auto resources = catalog.call(
+      "object_get", {{"object", model.id}, {"property", "resources"}});
+  ASSERT_TRUE(resources.is_array()) << resources.dump();
+  std::string meshId;
+  for (const auto &entry : resources)
+    if (entry.value("typeName", std::string()) == "Mesh3dResource")
+      meshId = entry.value("id", std::string());
+  // The id a mesh reference takes: the container's, then the local one.
+  ASSERT_EQ(meshId.rfind(model.id + "#", 0), 0u) << resources.dump();
+
+  const auto bounds =
+      catalog.call("object_get", {{"object", meshId}, {"property", "bounds"}});
+  EXPECT_FLOAT_EQ(bounds["size"]["x"].get<float>(), 2.0f) << bounds.dump();
+  EXPECT_FLOAT_EQ(bounds["size"]["z"].get<float>(), 2.0f);
+
+  const auto plugins = catalog.call(
+      "object_call", {{"subsystem", "PluginServer"}, {"method", "plugins"}});
+  ASSERT_TRUE(plugins.is_array()) << plugins.dump();
+  if (!plugins.empty()) {
+    const std::string id = plugins[0].value("id", std::string());
+    EXPECT_TRUE(plugins[0]["state"].is_string()) << plugins[0].dump();
+    const auto info =
+        catalog.call("object_call", {{"subsystem", "PluginServer"},
+                                     {"method", "pluginInfo"},
+                                     {"args", {id}}});
+    EXPECT_EQ(info.value("id", std::string()), id) << info.dump();
+  }
+
+  const auto providers =
+      catalog.call("object_call", {{"subsystem", "PhysicsServer"},
+                                   {"method", "getProviders"}});
+  ASSERT_TRUE(providers.is_array()) << providers.dump();
+  for (const auto &provider : providers) {
+    EXPECT_TRUE(provider["name"].is_string()) << provider.dump();
+    EXPECT_TRUE(provider["features"].is_array()) << provider.dump();
+  }
+
+  fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
 // GPU smoke test: saves a 3D scene with a cube mesh node and renders its
 // thumbnail through the framing camera. Skips when no GPU/display.
 TEST(PhPreviewScene, RendersSavedScene) {
@@ -495,17 +569,19 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
 
   PhToolCatalog catalog;
+  catalog.installReflectionTools();
   catalog.installAssetTools();
-  ASSERT_TRUE(catalog.has("asset_thumbnail") && catalog.has("asset_list"));
+  ASSERT_TRUE(catalog.has("asset_thumbnail"));
 
-  // asset_list includes the registered asset.
-  const auto list = catalog.call("asset_list", nlohmann::json::object());
-  ASSERT_TRUE(list.is_array());
+  // The asset server lists the registered asset, reached by name.
+  const auto list = catalog.call(
+      "object_call", {{"subsystem", "AssetServer"}, {"method", "allAssets"}});
+  ASSERT_TRUE(list.is_array()) << list.dump();
   bool found = false;
   for (const auto &a : list)
     if (a.value("id", std::string()) == asset.id)
       found = true;
-  EXPECT_TRUE(found);
+  EXPECT_TRUE(found) << list.dump();
 
   // asset_thumbnail by id → image content block.
   const auto result =

@@ -414,6 +414,7 @@ PH_REGISTRATION {
       .module("Settings")
       .base_class<PhSubsystem>()
       .method("discoverSections", &PhSettingsServer::discoverSections)
+      .meta(PhMeta::Internal, true)
       .method("loadAll", &PhSettingsServer::loadAll)
       .method("saveAll", &PhSettingsServer::saveAll);
 }

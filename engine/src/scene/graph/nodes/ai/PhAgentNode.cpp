@@ -8,8 +8,9 @@ namespace {
 constexpr const char *kDefaultSystemPrompt =
     "You are an autonomous agent running inside a Phantom Studio node graph. "
     "Use the provided tools to inspect and edit the scenes to fulfill the "
-    "request. Discover scenes with scene_list and objects with scene_objects "
-    "before editing by id. Finish with a one-line summary.";
+    "request. Find the open scenes with object_call { subsystem: "
+    "\"SceneServer\", method: \"getSceneInfos\" } and their objects with "
+    "scene_objects before editing by id. Finish with a one-line summary.";
 }
 
 struct PhAgentNode::Impl {

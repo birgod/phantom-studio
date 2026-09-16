@@ -8,6 +8,13 @@
 #include <string>
 #include <vector>
 
+// A registered backend, as a caller choosing one sees it.
+struct PH_API PhPhysicsProviderInfo {
+  std::string name;
+  std::vector<std::string> features;
+  bool isDefault = false;
+};
+
 class PH_API PhPhysicsServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
@@ -33,4 +40,7 @@ public:
 
   void setDefaultProvider(const std::string &name);
   PhPhysicsProvider *getDefaultProvider() const;
+
+  // Every backend with the features it supports, in registration order.
+  std::vector<PhPhysicsProviderInfo> getProviders() const;
 };

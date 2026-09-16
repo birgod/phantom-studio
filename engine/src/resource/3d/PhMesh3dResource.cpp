@@ -1,8 +1,10 @@
 #include "PhMesh3dResource.hpp"
+#include "PhAABB.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
+#include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
 
@@ -159,5 +161,35 @@ PH_REGISTRATION {
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)
       .readonly_property("vertexCount", &PhMesh3dResource::getVertexCount)
       .readonly_property("indexCount", &PhMesh3dResource::getIndexCount)
-      .readonly_property("isGpuReady", &PhMesh3dResource::isGpuReady);
+      .readonly_property("isGpuReady", &PhMesh3dResource::isGpuReady)
+      // Geometry in the mesh's local coordinates (meters).
+      .readonly_property("bounds",
+                         [](const PhMesh3dResource &resource) {
+                           const auto &mesh = resource.getMesh();
+                           return mesh ? mesh->getLocalBounds() : PhAABB{};
+                         })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient, true)
+      .readonly_property("topology",
+                         [](const PhMesh3dResource &resource) {
+                           const auto &mesh = resource.getMesh();
+                           return static_cast<int>(
+                               mesh ? mesh->getTopology()
+                                    : PhMesh3d::Topology::Triangles);
+                         })
+      .meta(PhMeta::Enum, "MeshTopology")
+      .meta(PhMeta::Transient, true)
+      .readonly_property(
+          "primitiveCount",
+          [](const PhMesh3dResource &resource) -> uint32_t {
+            const auto &mesh = resource.getMesh();
+            if (!mesh)
+              return 0;
+            const uint32_t count = mesh->getIndexCount()
+                                       ? mesh->getIndexCount()
+                                       : mesh->getVertexCount();
+            return count /
+                   (mesh->getTopology() == PhMesh3d::Topology::Lines ? 2 : 3);
+          })
+      .meta(PhMeta::Transient, true);
 }

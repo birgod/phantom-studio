@@ -240,14 +240,13 @@ PhOutputServer::~PhOutputServer() { finalize(); }
 bool PhOutputServer::initialize() {
   if (_impl->presentationThread.joinable())
     return true;
-  _impl->presentationThread =
-      std::jthread([this](std::stop_token stop) {
-        PhThread::setCurrentThreadName("Output presentation");
-        while (!stop.stop_requested()) {
-          presentTargets(true);
-          std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-      });
+  _impl->presentationThread = std::jthread([this](std::stop_token stop) {
+    PhThread::setCurrentThreadName("Output presentation");
+    while (!stop.stop_requested()) {
+      presentTargets(true);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
   return true;
 }
 
@@ -692,5 +691,6 @@ PH_REGISTRATION {
       .method("removeOutput", &PhOutputServer::removeOutput)
       .params({"outputId"})
       .method("clear", &PhOutputServer::clear)
-      .method("present", &PhOutputServer::present);
+      .method("present", &PhOutputServer::present)
+      .meta(PhMeta::Internal, true);
 }

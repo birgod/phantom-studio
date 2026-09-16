@@ -1,4 +1,5 @@
 #include "PhMesh3d.hpp"
+#include "PhReflection.hpp"
 #include <algorithm>
 
 void PhMesh3d::clear() {
@@ -43,4 +44,11 @@ const PhAABB &PhMesh3d::getLocalBounds() const {
     _localBoundsValid = true;
   }
   return _localBounds;
+}
+
+PH_REGISTRATION {
+  PhEnum<PhMesh3d::Topology>("MeshTopology")
+      .module("Core")
+      .value("Triangles", PhMesh3d::Topology::Triangles)
+      .value("Lines", PhMesh3d::Topology::Lines);
 }

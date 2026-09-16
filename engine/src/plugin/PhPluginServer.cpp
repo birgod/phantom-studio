@@ -863,14 +863,30 @@ PH_REGISTRATION {
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)
+      .meta(PhMeta::Internal, true)
       .method("loadDiscoveredPlugins", &PhPluginServer::loadDiscoveredPlugins)
+      .meta(PhMeta::Internal, true)
       .method("loadPluginsFromDirectory",
               &PhPluginServer::loadPluginsFromDirectory)
+      .meta(PhMeta::Internal, true)
       .method("loadBundle", &PhPluginServer::loadBundle)
+      .meta(PhMeta::Internal, true)
       .method("unloadPlugin", &PhPluginServer::unloadPlugin)
+      .meta(PhMeta::Internal, true)
       .method("initializePlugins", &PhPluginServer::initializePlugins)
+      .meta(PhMeta::Internal, true)
       .method("finalizePlugins", &PhPluginServer::finalizePlugins)
+      .meta(PhMeta::Internal, true)
       .method("loadedPluginCount", &PhPluginServer::loadedPluginCount)
+      .method("plugins", &PhPluginServer::plugins)
+      .meta(PhMeta::Description,
+            "Every plugin this build discovered, whatever became of it. One "
+            "that is not running keeps its entry with the reason in "
+            "statusMessage, so this answers why something is unavailable as "
+            "well as what the build has. providedTypes is taken from the "
+            "registry as the plugin loaded: what it really provides.")
+      .method("pluginInfo", &PhPluginServer::pluginInfo)
+      .params({"id"})
       .method("isLoaded", &PhPluginServer::isLoaded)
       .method("bundleDir", &PhPluginServer::bundleDir)
       .method("extension", &PhPluginServer::extension);

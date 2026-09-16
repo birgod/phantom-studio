@@ -376,7 +376,11 @@ PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
   if (!subsystem)
     return {};
 
-  return PhVariant::fromRawPtr(subsystem, &typeInfo->getTypeInfo());
+  // The subsystem's own address, not its PhSubsystem base's: a server that
+  // also derives from PhObject is not at the address of either base, and the
+  // reflected accessors cast down from the most-derived object.
+  return PhVariant::fromRawPtr(dynamic_cast<void *>(subsystem),
+                               &typeInfo->getTypeInfo());
 }
 
 bool PhEngine::load(const std::string &phantomTomlPath) {
@@ -450,10 +454,15 @@ PH_REGISTRATION {
   PhType<PhEngine>("Engine")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
+      .meta(PhMeta::Internal, true)
       .method("finalize", &PhEngine::finalize)
+      .meta(PhMeta::Internal, true)
       .method("start", &PhEngine::start)
+      .meta(PhMeta::Internal, true)
       .method("stop", &PhEngine::stop)
+      .meta(PhMeta::Internal, true)
       .method("update", &PhEngine::update)
+      .meta(PhMeta::Internal, true)
       .method("isInitialized", &PhEngine::isInitialized)
       .method("isRunning", &PhEngine::isRunning)
       .method("getSubsystemCount", &PhEngine::getSubsystemCount)

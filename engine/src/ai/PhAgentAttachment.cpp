@@ -167,8 +167,9 @@ phAgentAttachmentsAsText(const std::vector<PhAgentAttachment> &attachments) {
     if (attachment.kind == PhAgentAttachment::Kind::Asset) {
       out += "\n\n<attached-asset name=\"" + attachment.name + "\" id=\"" +
              attachment.assetId +
-             "\" />\nThe asset tools (asset_list, asset_thumbnail, "
-             "mesh_describe, mesh_render) take that id.";
+             "\" />\nThat id addresses the asset: object_describe / object_get "
+             "{ object: id } read it (a mesh's bounds, a model's resources), "
+             "and asset_thumbnail and mesh_render show it.";
       continue;
     }
     out += "\n\n<attached-file name=\"" + attachment.name + "\"" +

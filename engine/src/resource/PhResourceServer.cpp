@@ -395,17 +395,23 @@ PH_REGISTRATION {
       .method("finalize", &PhResourceServer::finalize)
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
+      .meta(PhMeta::Internal, true)
       .method("destroyAll", &PhResourceServer::destroyAll)
+      .meta(PhMeta::Internal, true)
       .method("getById", &PhResourceServer::getById)
       .params({"id"})
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
+      .meta(PhMeta::Internal, true)
       .method("queueReload",
               static_cast<void (PhResourceServer::*)(const std::string &)>(
                   &PhResourceServer::queueReload))
       .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
+      .meta(PhMeta::Internal, true)
       .method("processRuntimeSafePoint",
               &PhResourceServer::processRuntimeSafePoint)
-      .method("waitAll", &PhResourceServer::waitAll);
+      .meta(PhMeta::Internal, true)
+      .method("waitAll", &PhResourceServer::waitAll)
+      .meta(PhMeta::Internal, true);
 }

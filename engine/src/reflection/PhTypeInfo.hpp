@@ -36,9 +36,10 @@ struct PH_API PhCreateResult {
 // A lifecycle entry point a script class may implement.
 //
 // The signature is the registered method's own, resolved on read rather than
-// copied when the hook is declared: `.virtual_method(...).params({"deltaTime"})`
-// names the parameter after the hook is recorded, and a copy taken at
-// declaration would keep the unnamed one forever.
+// copied when the hook is declared:
+// `.virtual_method(...).params({"deltaTime"})` names the parameter after the
+// hook is recorded, and a copy taken at declaration would keep the unnamed one
+// forever.
 struct PH_API PhScriptHookInfo {
   PhMethodInfo signature;
   // Pure virtual in C++: there is no base implementation to fall back to, so a
@@ -290,4 +291,9 @@ public:
 
   bool isDerivedFrom(const PhTypeInfo *base) const;
   void *castTo(void *obj, const PhTypeInfo *targetType) const;
+
+  // Names reachable on an instance: this type's and every base's, bases first,
+  // each once.
+  std::vector<std::string> getAllPropertyNames() const;
+  std::vector<std::string> getAllMethodNames() const;
 };

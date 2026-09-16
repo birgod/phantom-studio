@@ -917,6 +917,13 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
 PH_REGISTRATION {
   PhType<PhAssetServer>("AssetServer")
       .module("Asset")
+      .base_class<PhSubsystem>()
+      .method("allAssets", &PhAssetServer::allAssets)
+      .meta(PhMeta::Description,
+            "The project's assets. An asset id addresses the asset itself as "
+            "an object (opened on demand); a model's contents are its "
+            "'resources' property, whose ids a mesh or material property "
+            "takes.")
       .method("loadAsset", &PhAssetServer::loadAsset)
       .params({"assetPath"})
       .method("scanDirectory", &PhAssetServer::scanDirectory)

@@ -141,8 +141,11 @@ struct PhAgentSession::Impl {
 const char *PhAgentSession::defaultSystemPrompt() {
   return "You are an assistant embedded in Phantom Studio, a 3D/2D/node-graph "
          "editor. Use the provided tools to inspect and edit the user's open "
-         "scenes. Discover scenes with scene_list and objects with "
-         "scene_objects before editing by id. When you mention an object, "
+         "scenes. Find the open scenes with object_call { subsystem: "
+         "\"SceneServer\", method: \"getSceneInfos\" } and their objects with "
+         "scene_objects before editing by id. Engine services (assets, "
+         "plugins, physics backends, undo) are subsystems: object_describe "
+         "{ subsystem } shows what one offers. When you mention an object, "
          "include its id so the user can jump to it. Keep replies short.";
 }
 

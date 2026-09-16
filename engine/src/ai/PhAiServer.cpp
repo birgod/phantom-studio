@@ -101,6 +101,7 @@ PH_REGISTRATION {
                   &PhAiServer::getProviderNames))
       .method("unregisterProvider", &PhAiServer::unregisterProvider)
       .params({"name"})
+      .meta(PhMeta::Internal, true)
       .method("setDefaultProvider", &PhAiServer::setDefaultProvider)
       .params({"name"});
 }

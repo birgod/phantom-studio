@@ -410,8 +410,8 @@ TEST_F(RpcFixture, DescribeObject) {
     }
     if (property["name"] == "mode") {
       hasMode = true;
-      EXPECT_EQ(property["value"].get<int>(),
-                static_cast<int>(RpcCalcMode::Manual));
+      // Read by name, the way it is written.
+      EXPECT_EQ(property["value"], "Manual");
       EXPECT_EQ(property["enumName"], "RpcCalcMode");
       EXPECT_EQ(property["enumValues"]["Auto"],
                 static_cast<int>(RpcCalcMode::Auto));

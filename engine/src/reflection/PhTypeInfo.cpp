@@ -15,6 +15,7 @@
 #include <memory>
 #include <ranges>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -511,6 +512,46 @@ PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
 
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
   _impl->baseClasses.push_back(std::move(base));
+}
+
+namespace {
+
+template <typename Names>
+void collectNames(const PhTypeInfo *type, std::unordered_set<std::string> &seen,
+                  std::vector<std::string> &names, Names own) {
+  if (!type)
+    return;
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i)
+    if (auto *base = type->getBaseClassAt(i))
+      collectNames(base->getType(), seen, names, own);
+  own(*type, [&](const std::string &name) {
+    if (seen.insert(name).second)
+      names.push_back(name);
+  });
+}
+
+} // namespace
+
+std::vector<std::string> PhTypeInfo::getAllPropertyNames() const {
+  std::vector<std::string> names;
+  std::unordered_set<std::string> seen;
+  collectNames(this, seen, names, [](const PhTypeInfo &type, auto add) {
+    for (size_t i = 0; i < type.getPropertyCount(); ++i)
+      if (auto *property = type.getPropertyAt(i))
+        add(property->getName());
+  });
+  return names;
+}
+
+std::vector<std::string> PhTypeInfo::getAllMethodNames() const {
+  std::vector<std::string> names;
+  std::unordered_set<std::string> seen;
+  collectNames(this, seen, names, [](const PhTypeInfo &type, auto add) {
+    for (size_t i = 0; i < type.getMethodCount(); ++i)
+      if (auto *method = type.getMethodAt(i))
+        add(method->getName());
+  });
+  return names;
 }
 
 size_t PhTypeInfo::getBaseClassCount() const {
