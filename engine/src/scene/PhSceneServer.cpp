@@ -1,4 +1,11 @@
 #include "PhSceneServer.hpp"
+#include "PhComponent2d.hpp"
+#include "PhComponent3d.hpp"
+#include "PhGraphNode.hpp"
+#include "PhGraphScene.hpp"
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
@@ -6,6 +13,24 @@
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
+
+// Which scene an object belongs to, whatever kind of object it is. A component
+// belongs to its node's scene; a graph node to its graph.
+const PhScene *sceneOf(const PhObject &object) {
+  if (auto *scene = dynamic_cast<const PhScene *>(&object))
+    return scene;
+  if (auto *node = dynamic_cast<const PhNode3d *>(&object))
+    return node->getScene();
+  if (auto *node = dynamic_cast<const PhNode2d *>(&object))
+    return node->getScene();
+  if (auto *component = dynamic_cast<const PhComponent3d *>(&object))
+    return component->getNode() ? component->getNode()->getScene() : nullptr;
+  if (auto *component = dynamic_cast<const PhComponent2d *>(&object))
+    return component->getNode() ? component->getNode()->getScene() : nullptr;
+  if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
+    return node->getGraph();
+  return nullptr;
+}
 
 struct PhSceneEntry {
   std::string sceneId;
@@ -103,6 +128,10 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
   if (objectId.empty())
     return nullptr;
 
+  // A scene is addressable too: "create a node" is a call on the scene.
+  if (auto runtime = getRuntimeForSceneId(objectId))
+    return runtime;
+
   std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
   {
     std::shared_lock lock(_impl->mutex);
@@ -110,6 +139,17 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
     for (const auto &[_, entry] : _impl->entries)
       if (entry.runtime)
         runtimes.push_back(entry.runtime);
+  }
+
+  // Ask the object itself which scene it belongs to. The published directory
+  // is a snapshot: an object created a moment ago is not in it yet, and
+  // resolving it there would run the next call on the caller's thread --
+  // straight into the scene the runtime is stepping.
+  if (PhObject *object = PhObjectRegistry::resolve(objectId)) {
+    if (const PhScene *owner = sceneOf(*object))
+      for (const auto &runtime : runtimes)
+        if (runtime->scene() == owner)
+          return runtime;
   }
 
   for (const auto &runtime : runtimes) {

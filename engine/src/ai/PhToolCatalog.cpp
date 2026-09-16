@@ -5,6 +5,7 @@
 #include "PhBase64.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConnectGraphCommand.hpp"
+#include "PhDeleteNodeCommand.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhGraphNode.hpp"
@@ -14,6 +15,8 @@
 #include "PhJsonRpcPeer.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshProjection.hpp"
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPhysicsServer.hpp"
 #include "PhPluginServer.hpp"
@@ -126,6 +129,15 @@ PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
   for (const char *name : required)
     req.push_back(name);
   return Json{{"type", "object"}, {"properties", props}, {"required", req}};
+}
+
+// A node of this scene, by id. The scene is checked as well as the type: an id
+// resolves process-wide, and a node of another scene is not this one's to
+// touch.
+template <typename NodeT>
+NodeT *sceneNode(PhScene &scene, const std::string &id) {
+  auto *node = dynamic_cast<NodeT *>(PhObjectRegistry::resolve(id));
+  return node && node->getScene() == &scene ? node : nullptr;
 }
 
 PhSceneServer *sceneServer() {
@@ -963,42 +975,73 @@ void PhToolCatalog::installSceneTools() {
        }});
 
   add({"scene_delete_node",
-       "Remove a node from a graph scene (undoable). Params: { scene, node: "
-       "<nodeId> }.",
-       objectSchema({"scene", "node"}), [](const Json &args) -> Json {
+       "Delete a node and everything under it (undoable), in a 3D, 2D or graph "
+       "scene. Params: { node: <nodeId>, scene? }.",
+       [] {
+         Json schema = objectSchema({"node"});
+         schema["properties"]["scene"] = {{"type", "string"}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
          auto *server = sceneServer();
          if (!server)
            throw std::runtime_error("scene server unavailable");
-         const std::string sceneId = args.at("scene").get<std::string>();
-         auto runtime = server->getRuntimeForSceneId(sceneId);
-         if (!runtime)
-           throw std::runtime_error("no runtime for scene: " + sceneId);
-         if (server->getSceneTypeForId(sceneId) !=
-             PhScene::SceneType::SceneGraph)
-           throw std::runtime_error("not a graph scene: " + sceneId);
-
          const std::string nodeId = args.at("node").get<std::string>();
+         // The node says which scene it is in; `scene` is accepted for the
+         // caller that has it to hand.
+         auto runtime = server->findRuntimeForObject(nodeId);
+         if (!runtime && args.contains("scene"))
+           runtime =
+               server->getRuntimeForSceneId(args["scene"].get<std::string>());
+         if (!runtime)
+           throw std::runtime_error("no scene holds the node " + nodeId);
+
          auto *commands =
              PhEngine::getInstance().getSubsystem<PhCommandServer>();
-
          bool found = false, locked = false;
          runtime->runTaskSync([&](PhScene &scene) {
-           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
-             return;
-           auto &graph = static_cast<PhGraphScene &>(scene);
-           auto *node = graph.findNode(nodeId);
-           if (!node)
-             return;
-           found = true;
-           if (node->isLockedInHierarchy()) {
-             locked = true;
+           // Deleting is the same act in every kind of scene; only the command
+           // that undoes it differs.
+           if (scene.getSceneType() == PhScene::SceneType::SceneGraph) {
+             auto &graph = static_cast<PhGraphScene &>(scene);
+             auto *node = graph.findNode(nodeId);
+             if (!node)
+               return;
+             found = true;
+             if ((locked = node->isLockedInHierarchy()))
+               return;
+             if (commands)
+               commands->execute(
+                   std::make_unique<PhRemoveGraphNodeCommand>(&graph, node));
+             else
+               graph.removeNode(node);
              return;
            }
-           if (commands)
-             commands->execute(
-                 std::make_unique<PhRemoveGraphNodeCommand>(&graph, node));
-           else
-             graph.removeNode(node);
+           if (auto *node = sceneNode<PhNode3d>(scene, nodeId)) {
+             found = true;
+             if ((locked = node->isLockedInHierarchy()) || !node->getParent())
+               return;
+             if (commands)
+               commands->execute(
+                   std::make_unique<PhDeleteNodeCommand<PhNode3d>>(node));
+             else if (auto *parent = node->getParent()) {
+               parent->removeChild(node);
+               delete node;
+             }
+             return;
+           }
+           if (auto *node = sceneNode<PhNode2d>(scene, nodeId)) {
+             found = true;
+             if ((locked = node->isLockedInHierarchy()) || !node->getParent())
+               return;
+             if (commands)
+               commands->execute(
+                   std::make_unique<PhDeleteNodeCommand<PhNode2d>>(node));
+             else if (auto *parent = node->getParent()) {
+               parent->removeChild(node);
+               delete node;
+             }
+           }
          });
          if (locked)
            throw std::runtime_error("node is locked: " + nodeId);

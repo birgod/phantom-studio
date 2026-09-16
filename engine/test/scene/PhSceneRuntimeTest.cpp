@@ -1,4 +1,5 @@
 #include <PhCommandServer.hpp>
+#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
@@ -1259,4 +1260,43 @@ TEST(PhFrameRateTest, TheRuntimePublishesTheRatioNotANumber) {
   const PhFrameRatio ratio = runtime.getTargetFrameRatio();
   EXPECT_EQ(ratio.numerator, 60000);
   EXPECT_EQ(ratio.denominator, 1001);
+}
+
+// Which runtime owns an object cannot be answered from the published snapshot
+// alone: a node created a moment ago is not in it yet, and answering "nobody"
+// sends the next call to that node onto the caller's thread -- into a scene the
+// runtime is stepping.
+TEST(PhSceneServerOwnership, FindsTheRuntimeOfSomethingJustCreated) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<PhScene3d>();
+  ASSERT_TRUE(server.registerScene("scenes/ownership.scene", scene));
+  const std::string sceneId = server.getSceneId("scenes/ownership.scene");
+  ASSERT_FALSE(sceneId.empty());
+  auto runtime = server.getRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+
+  // The scene itself: where "create a node" is called.
+  EXPECT_EQ(server.findRuntimeForObject(sceneId), runtime);
+
+  PhNode3d *node = scene->createNode("Fresh");
+  ASSERT_NE(node, nullptr);
+  auto component = std::make_shared<PhComponent3d>();
+  node->addComponent(component);
+
+  // The published snapshot does not know about it yet: that is the point.
+  const auto directory = runtime->latestObjectDirectory();
+  ASSERT_TRUE(!directory || !directory->findObject(node->getId()));
+  EXPECT_EQ(server.findRuntimeForObject(node->getId()), runtime);
+  EXPECT_EQ(server.findRuntimeForObject(component->getId()), runtime);
+  EXPECT_EQ(server.findRuntimeForObject(scene->getRootNode()->getId()),
+            runtime);
+
+  // An object of no scene still belongs to no runtime.
+  auto orphan = std::make_unique<PhNode3d>("Orphan");
+  EXPECT_EQ(server.findRuntimeForObject(orphan->getId()), nullptr);
+  EXPECT_EQ(server.findRuntimeForObject("no-such-id"), nullptr);
+
+  server.unregisterScene("scenes/ownership.scene");
 }

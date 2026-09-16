@@ -163,6 +163,9 @@ public:
   std::shared_ptr<const PhSceneRenderGpuFrame>
   latestGpuFrame(uint64_t viewportId) const;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory() const;
+  // The scene this runtime owns. For identity only -- touching the scene from
+  // another thread is what the task queue is for.
+  PhScene *scene() const;
   PhSceneLifecycleSnapshot lifecycleSnapshot() const;
 
   void setThreaded(bool threaded);

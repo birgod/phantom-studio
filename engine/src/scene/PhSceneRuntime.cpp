@@ -1208,6 +1208,8 @@ void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
   state.request = std::move(request);
 }
 
+PhScene *PhSceneRuntime::scene() const { return _impl->scene.get(); }
+
 std::vector<PhSceneRenderRequest> PhSceneRuntime::renderRequests() const {
   std::vector<PhSceneRenderRequest> requests;
   std::lock_guard lock(_impl->renderMutex);
