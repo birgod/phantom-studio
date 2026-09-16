@@ -5,6 +5,9 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhByteArray.hpp"
+#include "PhCommand.hpp"
+#include "PhCommandServer.hpp"
+#include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMcpServer.hpp"
 #include "PhToolCatalog.hpp"
@@ -405,4 +408,77 @@ TEST(PhAgentSession, SendsTheFileWhenTheProviderReadsThem) {
   EXPECT_EQ(provider->documents[0].base64, "JVBERi0=");
   for (const auto &entry : session.transcript().entries())
     EXPECT_NE(entry.kind, PhAgentEntry::Kind::Notice);
+}
+
+namespace {
+// A command that counts as an edit, so a turn has something to undo.
+class Scribble : public PhCommand {
+public:
+  explicit Scribble(int *value) : _value(value) {}
+  void execute() override { ++*_value; }
+  void undo() override { --*_value; }
+  std::string getName() const override { return "Scribble"; }
+
+private:
+  int *_value;
+};
+
+// Calls a tool twice in one turn, then answers.
+class EditsTwiceProvider : public EchoProvider {
+public:
+  int calls = 0;
+  PhAiResponse complete(const PhAiRequest &request) override {
+    ++calls;
+    PhAiResponse r;
+    r.ok = true;
+    r.message.role = PhAiRole::Assistant;
+    if (calls == 1) {
+      r.message.toolCalls = nlohmann::json::array(
+          {{{"id", "a"}, {"name", "mock_edit"}, {"arguments", {}}},
+           {{"id", "b"}, {"name", "mock_edit"}, {"arguments", {}}}});
+    } else {
+      r.message.content = "done";
+    }
+    return r;
+  }
+};
+} // namespace
+
+// Whatever the agent did to get there, one turn is one step to take back.
+TEST(PhAgentSession, OneTurnIsOneUndoStep) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhCommandServer>())
+    engine.registerSubsystem(std::make_unique<PhCommandServer>());
+  auto *commands = engine.getSubsystem<PhCommandServer>();
+  ASSERT_NE(commands, nullptr);
+  commands->clear();
+
+  PhAiServer ai;
+  PhMcpServer mcp;
+  auto provider = std::make_shared<EditsTwiceProvider>();
+  ai.registerProvider(provider);
+  int edits = 0;
+  mcp.catalog().add({"mock_edit", "", nlohmann::json{{"type", "object"}},
+                     [&](const nlohmann::json &) {
+                       commands->execute(std::make_unique<Scribble>(&edits));
+                       return nlohmann::json{{"ok", true}};
+                     }});
+
+  PhAgentSession session;
+  session.setServers(&ai, &mcp);
+  const size_t before = commands->getCursorPosition();
+  session.send("make two edits", nullptr, nullptr);
+
+  EXPECT_EQ(edits, 2);
+  EXPECT_EQ(commands->getCursorPosition(), before + 1); // one step, not two
+  EXPECT_EQ(commands->getHistoryNames().back(), "Agent: make two edits");
+
+  commands->undo();
+  EXPECT_EQ(edits, 0); // the whole turn came back
+  EXPECT_EQ(commands->getCursorPosition(), before);
+
+  // A turn that changes nothing leaves no step behind.
+  session.send("just look", nullptr, nullptr);
+  EXPECT_EQ(commands->getCursorPosition(), before);
+  commands->clear();
 }

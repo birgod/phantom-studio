@@ -3,6 +3,7 @@
 
 #include "PhAssetServer.hpp"
 #include "PhBaseClassInfo.hpp"
+#include "PhCallableInfo.hpp"
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
@@ -129,10 +130,37 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
 // PhMethodInfo::call matches argument std::type_info exactly.
 PhVariant coerce(const PhVariant &v, const std::type_info *target) {
   if (target) {
+    // Where an object is expected, a string is the id of one. The same value
+    // works as { "$ref": id }; both say "the object that answers to this".
+    if (v.isString()) {
+      PhTypeInfo *type = PhTypeRegistry::getType(target);
+      PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+      if (type && objectBase &&
+          (type == objectBase ||
+           PhTypeRegistry::isDerivedFrom(type, objectBase)))
+        if (PhObject *object = PhObjectRegistry::resolve(v.toString()))
+          return PhVariant::fromSharedPtr(
+              std::shared_ptr<void>(std::shared_ptr<void>{}, object), target);
+    }
     if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
       PhTypeInfo *type = PhTypeRegistry::getType(target);
       if (isValueObjectType(type))
         return applyValueObjectFields(type, PhVariant(), *fields);
+    }
+    // A list arrives as loose variants; the parameter wants a container of its
+    // own element type. Filling one here is what keeps a list argument from
+    // quietly arriving empty.
+    if (auto elements = v.getAs<std::vector<PhVariant>>()) {
+      PhTypeInfo *type = PhTypeRegistry::getType(target);
+      PhContainerInfo *info = type ? type->getContainerInfo() : nullptr;
+      if (info && info->getType() != PhContainerType::Associative) {
+        PhVariant container = info->create();
+        if (void *ptr = heldPointer(container)) {
+          for (const auto &element : *elements)
+            info->pushBack(ptr, coerce(element, info->getElementTypeId()));
+          return container;
+        }
+      }
     }
   }
   if (!target || v.isObjectRef() || v.isRawRef() || v.isNull() ||
@@ -181,7 +209,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
 }
 
 std::vector<PhVariant> argsFromJson(const Json &params,
-                                    const PhMethodInfo &info) {
+                                    const PhCallableInfo &info) {
   const auto &types = info.getParameterTypes();
   const auto &parameters = info.getParameters();
 
@@ -741,6 +769,40 @@ PhVariant PhReflectionRpc::fromJson(const Json &value) {
     return PhVariant(std::move(values));
   }
   return PhVariant();
+}
+
+PhVariant PhReflectionRpc::createInstance(PhTypeInfo &type,
+                                          const Json &params) {
+  if (type.getConstructorCount() == 0)
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                type.getName() + " has no constructor to call",
+                {}};
+
+  // Each constructor in turn: the arguments are coerced to the one being
+  // tried, so an id becomes the object that constructor declares.
+  std::string diagnostic;
+  for (size_t i = 0; i < type.getConstructorCount(); ++i) {
+    const PhConstructorInfo *constructor = type.getConstructorAt(i);
+    if (!constructor)
+      continue;
+    std::vector<PhVariant> args;
+    try {
+      args = argsFromJson(params, *constructor);
+    } catch (const Error &error) {
+      if (diagnostic.empty())
+        diagnostic = error.message;
+      continue;
+    }
+    PhCreateResult result = type.tryCreate(args);
+    if (result.success)
+      return std::move(result.value);
+    if (diagnostic.empty())
+      diagnostic = result.diagnostic;
+  }
+  throw Error{PhJsonRpcPeer::kInvalidParams,
+              diagnostic.empty() ? "could not create " + type.getName()
+                                 : diagnostic,
+              {}};
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {

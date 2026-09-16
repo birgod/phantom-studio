@@ -1,0 +1,177 @@
+#include "PhCommandServer.hpp"
+#include "PhComponent3d.hpp"
+#include "PhEngine.hpp"
+#include "PhGraphScene.hpp"
+#include "PhGroupNode.hpp"
+#include "PhLightComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhScene3d.hpp"
+#include "PhSceneServer.hpp"
+#include "PhToolCatalog.hpp"
+#include <gtest/gtest.h>
+#include <memory>
+
+// Editing goes through the engine's own commands, reached by name: a command
+// written tomorrow is usable the same day, and everything it does can be taken
+// back. These run that path end to end.
+namespace {
+
+using Json = PhToolCatalog::Json;
+
+struct CommandToolFixture {
+  PhSceneServer *scenes = nullptr;
+  PhCommandServer *commands = nullptr;
+  std::shared_ptr<PhScene3d> scene = std::make_shared<PhScene3d>();
+  PhToolCatalog catalog;
+  std::string path = "scenes/commands.scene";
+
+  CommandToolFixture() {
+    auto &engine = PhEngine::getInstance();
+    if (!engine.getSubsystem<PhSceneServer>())
+      engine.registerSubsystem(std::make_unique<PhSceneServer>());
+    if (!engine.getSubsystem<PhCommandServer>())
+      engine.registerSubsystem(std::make_unique<PhCommandServer>());
+    scenes = engine.getSubsystem<PhSceneServer>();
+    commands = engine.getSubsystem<PhCommandServer>();
+    scenes->initialize();
+    commands->clear();
+    scenes->registerScene(path, scene);
+    catalog.installSceneTools();
+  }
+  ~CommandToolFixture() {
+    scenes->unregisterScene(path);
+    if (graph)
+      scenes->unregisterScene(graphPath);
+  }
+
+  std::shared_ptr<PhGraphScene> graph;
+  std::string graphPath = "scenes/commands.graph";
+
+  // A graph scene, registered on demand: only the graph tests need one.
+  PhGraphScene *openGraph() {
+    if (!graph) {
+      graph = std::make_shared<PhGraphScene>();
+      scenes->registerScene(graphPath, graph);
+    }
+    return graph.get();
+  }
+
+  PhGroupNode *firstGroup() const {
+    for (auto *node : graph->getNodes())
+      if (auto *group = dynamic_cast<PhGroupNode *>(node))
+        return group;
+    return nullptr;
+  }
+
+  PhNode3d *childNamed(const std::string &name) const {
+    for (auto *child : scene->getRootNode()->getChildren())
+      if (child->getName() == name)
+        return child;
+    return nullptr;
+  }
+};
+
+} // namespace
+
+TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
+  CommandToolFixture f;
+  const std::string rootId = f.scene->getRootNode()->getId();
+
+  f.catalog.call(
+      "command_execute",
+      {{"type", "CreateNode3dCommand"},
+       {"kwargs", {{"parent", {{"$ref", rootId}}}, {"name", "Made"}}}});
+
+  PhNode3d *made = f.childNamed("Made");
+  ASSERT_NE(made, nullptr);
+
+  f.catalog.call("command_execute",
+                 {{"type", "AddComponent3dCommand"},
+                  {"kwargs",
+                   {{"node", made->getId()}, // a plain id works too
+                    {"componentType", "LightComponent3d"}}}});
+  EXPECT_NE(made->getComponent<PhLightComponent3d>(), nullptr);
+
+  // Both steps come back, newest first.
+  f.commands->undo();
+  EXPECT_EQ(made->getComponent<PhLightComponent3d>(), nullptr);
+  f.commands->undo();
+  EXPECT_EQ(f.childNamed("Made"), nullptr);
+
+  f.commands->redo();
+  ASSERT_NE(f.childNamed("Made"), nullptr);
+}
+
+// Graph edits take the arguments a scene tool never had to carry: an enum, a
+// list of ids, and defaults the caller leaves out.
+TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
+  CommandToolFixture f;
+  PhGraphScene *graph = f.openGraph();
+  const std::string graphId = graph->getId();
+
+  for (int i = 0; i < 2; ++i)
+    f.catalog.call(
+        "command_execute",
+        {{"type", "CreateGraphNodeCommand"},
+         {"kwargs", {{"graph", graphId}, {"nodeType", "MathNode"}}}});
+  ASSERT_EQ(graph->getNodes().size(), 2u);
+
+  const std::string firstId = graph->getNodes()[0]->getId();
+  const std::string secondId = graph->getNodes()[1]->getId();
+
+  f.catalog.call("command_execute", {{"type", "GroupNodesCommand"},
+                                     {"kwargs",
+                                      {{"graph", graphId},
+                                       {"groupId", ""},
+                                       {"nodeIds", {firstId, secondId}}}}});
+
+  PhGroupNode *group = f.firstGroup();
+  ASSERT_NE(group, nullptr);
+  // Both named nodes moved in, rather than the none a lost list argument
+  // would have grouped. (The group also holds its two interior anchors.)
+  EXPECT_NE(group->container().findNode(firstId), nullptr);
+  EXPECT_NE(group->container().findNode(secondId), nullptr);
+
+  // The direction is named, and dataType / kind are left to their defaults.
+  f.catalog.call("command_execute", {{"type", "AddGroupSlotCommand"},
+                                     {"kwargs",
+                                      {{"graph", graphId},
+                                       {"groupId", group->getId()},
+                                       {"direction", "Input"},
+                                       {"name", "amount"}}}});
+
+  ASSERT_EQ(group->interfaceSlots().size(), 1u);
+  const PhGraphInterfaceSlot &slot = group->interfaceSlots().front();
+  EXPECT_EQ(slot.name, "amount");
+  EXPECT_EQ(slot.direction, PhGraphPortDirection::Input);
+  EXPECT_EQ(slot.kind, PhGraphPortKind::Data);
+  EXPECT_EQ(slot.dataType, "any");
+
+  f.commands->undo();
+  EXPECT_TRUE(group->interfaceSlots().empty());
+  f.commands->undo();
+  EXPECT_EQ(f.firstGroup(), nullptr);
+  EXPECT_EQ(graph->getNodes().size(), 2u);
+}
+
+TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
+  CommandToolFixture f;
+  const std::string rootId = f.scene->getRootNode()->getId();
+
+  // A reflected type, but not an editing command.
+  EXPECT_THROW(f.catalog.call("command_execute", {{"type", "Node3d"}}),
+               std::runtime_error);
+  EXPECT_THROW(f.catalog.call("command_execute", {{"type", "NoSuchCommand"}}),
+               std::runtime_error);
+  // A command whose arguments do not add up.
+  EXPECT_THROW(
+      f.catalog.call("command_execute", {{"type", "CreateNode3dCommand"},
+                                         {"kwargs", {{"parent", rootId}}}}),
+      std::runtime_error);
+  EXPECT_THROW(
+      f.catalog.call("command_execute",
+                     {{"type", "CreateNode3dCommand"},
+                      {"kwargs", {{"parent", "no-such-id"}, {"name", "X"}}}}),
+      std::runtime_error);
+  EXPECT_EQ(f.childNamed("X"), nullptr);
+}

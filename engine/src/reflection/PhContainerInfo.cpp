@@ -29,6 +29,7 @@ struct PhContainerInfo::Impl {
 
   std::function<std::vector<PhVariant>(void *)> toVector;
   std::function<std::vector<PhVariant>(void *)> getKeys;
+  std::function<PhVariant()> create;
 };
 
 PhContainerInfo::PhContainerInfo() : _impl(std::make_unique<Impl>()) {}
@@ -205,6 +206,14 @@ void PhContainerInfo::setToVector(
 void PhContainerInfo::setGetKeys(
     std::function<std::vector<PhVariant>(void *)> func) {
   _impl->getKeys = std::move(func);
+}
+
+void PhContainerInfo::setCreate(std::function<PhVariant()> func) {
+  _impl->create = std::move(func);
+}
+
+PhVariant PhContainerInfo::create() const {
+  return _impl->create ? _impl->create() : PhVariant();
 }
 
 PhTypeInfo *PhContainerInfo::getElementType() const {

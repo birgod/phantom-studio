@@ -105,6 +105,7 @@ public:
   void setEraseKey(std::function<void(void *, const PhVariant &)> func);
   void setToVector(std::function<std::vector<PhVariant>(void *)> func);
   void setGetKeys(std::function<std::vector<PhVariant>(void *)> func);
+  void setCreate(std::function<PhVariant()> func);
 
   // Operations
   size_t getSize(void *ptr) const;
@@ -123,6 +124,11 @@ public:
 
   std::vector<PhVariant> toVector(void *ptr) const;
   std::vector<PhVariant> getKeys(void *ptr) const;
+
+  // An empty container of this type, held by the variant. A caller that has
+  // elements but no container -- a list arriving as JSON, say -- needs one to
+  // put them in, and only the registration knows what to build.
+  PhVariant create() const;
 
   // Factory methods
   template <SequentialContainer Container>
@@ -248,6 +254,11 @@ PhContainerInfo PhContainerInfo::createSequential() {
     return result;
   });
 
+  if constexpr (std::is_default_constructible_v<Container>) {
+    info.setCreate(
+        []() -> PhVariant { return PhVariant(std::make_shared<Container>()); });
+  }
+
   return info;
 }
 
@@ -330,6 +341,11 @@ PhContainerInfo PhContainerInfo::createAssociative() {
     }
     return result;
   });
+
+  if constexpr (std::is_default_constructible_v<Container>) {
+    info.setCreate(
+        []() -> PhVariant { return PhVariant(std::make_shared<Container>()); });
+  }
 
   return info;
 }

@@ -12,6 +12,7 @@
 #include <PhAiServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBase64.hpp>
+#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhMcpServer.hpp>
@@ -57,6 +58,10 @@ QStringList toQStringList(const std::vector<std::string> &models) {
   }
   out.sort(Qt::CaseInsensitive);
   return out;
+}
+
+PhCommandServer *commandServer() {
+  return PhEngine::getInstance().getSubsystem<PhCommandServer>();
 }
 
 PhAgentSessionStore store() {
@@ -115,12 +120,20 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
     connect(_selection, &PhSelectionModel::changed, this,
             [this] { refreshSelectionChip(); });
 
+  if (auto *commands = commandServer())
+    _historyCallback = commands->addHistoryChangedCallback([this] {
+      QMetaObject::invokeMethod(
+          this, [this] { emit canUndoTurnChanged(); }, Qt::QueuedConnection);
+    });
+
   newSession();
   refreshSessions();
   refreshModels();
 }
 
 PhAgentModel::~PhAgentModel() {
+  if (auto *commands = commandServer())
+    commands->removeHistoryChangedCallback(_historyCallback);
   if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
     settings->removeChangedCallback(_settingsCallback);
   cancel();
@@ -254,6 +267,10 @@ void PhAgentModel::send(const QString &text) {
     std::lock_guard lock(_approvalMutex);
     _approvalsReleased = false;
   }
+  _historyBeforeTurn =
+      commandServer() ? commandServer()->getCursorPosition() : 0;
+  _historyAfterTurn = _historyBeforeTurn;
+  emit canUndoTurnChanged();
   _busy = true;
   emit busyChanged();
 
@@ -290,12 +307,30 @@ void PhAgentModel::send(const QString &text) {
             this,
             [this] {
               _busy = false;
+              _historyAfterTurn =
+                  commandServer() ? commandServer()->getCursorPosition() : 0;
               emit busyChanged();
+              emit canUndoTurnChanged();
               emit sessionChanged();
               refreshSessions();
             },
             Qt::QueuedConnection);
       });
+}
+
+bool PhAgentModel::canUndoTurn() const {
+  auto *commands = commandServer();
+  // Undoable while the turn's own step is still the one at the top: once the
+  // person undoes it themselves, or does anything else, the offer is gone.
+  return commands && !_busy && _historyAfterTurn > _historyBeforeTurn &&
+         commands->getCursorPosition() == _historyAfterTurn;
+}
+
+void PhAgentModel::undoTurn() {
+  if (!canUndoTurn())
+    return;
+  commandServer()->undo();
+  emit canUndoTurnChanged();
 }
 
 void PhAgentModel::cancel() {

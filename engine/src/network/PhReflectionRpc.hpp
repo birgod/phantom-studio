@@ -5,6 +5,7 @@
 
 class PhJsonRpcPeer;
 class PhPropertyInfo;
+class PhTypeInfo;
 class PhVariant;
 
 // Exposes the engine's reflection over JSON-RPC: invoke reflected methods, get/
@@ -51,6 +52,11 @@ public:
   static Json describeModule(const Json &params); // { module }
   static Json getConstant(const Json &params);    // { module, name }
   static Json callFunction(const Json &params);   // { module, function, args }
+
+  // Build an instance from { args?: [], kwargs?: {} }, coercing each argument
+  // to the constructor's declared type (an id becomes the object it names).
+  // Throws PhJsonRpcPeer::Error when nothing matches.
+  static PhVariant createInstance(PhTypeInfo &type, const Json &params);
 
   static Json toJson(const PhVariant &value);
   // Untyped: JSON arrays/objects become vector<PhVariant>/map<string,

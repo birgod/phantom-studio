@@ -284,7 +284,8 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
     bool matches = true;
     const auto &parameterTypes = candidate.getParameterTypes();
     for (size_t i = 0; i < args.size(); ++i) {
-      if (parameterTypes[i] && !args[i].canConvertTo(*parameterTypes[i])) {
+      if (parameterTypes[i] &&
+          !PhCallableInfo::acceptsArgument(args[i], *parameterTypes[i])) {
         if (mismatchDiagnostic.empty()) {
           mismatchDiagnostic = std::format(
               "Type '{}' constructor argument {} type mismatch: expected {}, "
@@ -579,8 +580,8 @@ std::vector<PhScriptHookInfo> PhTypeInfo::getScriptHooks() const {
   for (const auto &[name, required] : _impl->scriptHooks) {
     // A hook is always the mark on a method, so one with nothing to read is a
     // registration that lost its method rather than a hook without a signature.
-    if (const PhMethodInfo *method = const_cast<PhTypeInfo *>(this)->getMethod(
-            name))
+    if (const PhMethodInfo *method =
+            const_cast<PhTypeInfo *>(this)->getMethod(name))
       hooks.push_back({*method, required});
   }
   return hooks;

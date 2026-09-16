@@ -65,6 +65,10 @@ class PhAgentModel : public QObject {
   Q_PROPERTY(
       QVariantList attachments READ attachments NOTIFY attachmentsChanged)
 
+  // The turn just finished changed the project, and its step is still the one
+  // Ctrl+Z would take back.
+  Q_PROPERTY(bool canUndoTurn READ canUndoTurn NOTIFY canUndoTurnChanged)
+
 public:
   PhAgentModel(PhSelectionModel *selection, QObject *parent = nullptr);
   ~PhAgentModel() override;
@@ -97,6 +101,9 @@ public:
 
   Q_INVOKABLE void send(const QString &text);
   Q_INVOKABLE void cancel();
+  bool canUndoTurn() const;
+  // Take back everything the last turn did, in one step.
+  Q_INVOKABLE void undoTurn();
   Q_INVOKABLE void newSession();
   Q_INVOKABLE void openSession(const QString &id);
   Q_INVOKABLE void deleteSession(const QString &id);
@@ -145,6 +152,7 @@ signals:
   void authenticatedChanged();
   void awaitingLoginCodeChanged();
   void selectionChipChanged();
+  void canUndoTurnChanged();
   void attachmentsChanged();
 
 private:
@@ -185,6 +193,12 @@ private:
   std::atomic<int> _approval{0};
   bool _authenticated = true;
   bool _awaitingLoginCode = false;
+
+  // Where the history stood before this turn, and where the turn left it. The
+  // turn is undoable only while nothing has happened since.
+  size_t _historyBeforeTurn = 0;
+  size_t _historyAfterTurn = 0;
+  size_t _historyCallback = 0;
 
   QVariantMap _selectionChip;
   std::vector<PhAgentAttachment> _attachments;

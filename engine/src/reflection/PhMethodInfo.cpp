@@ -83,7 +83,7 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
   }
 
   for (size_t i = 0; i < args.size(); ++i) {
-    if (parameterTypes[i] && !args[i].canConvertTo(*parameterTypes[i])) {
+    if (parameterTypes[i] && !acceptsArgument(args[i], *parameterTypes[i])) {
       return PhInvokeResult::fail(std::format(
           "Method '{}' argument {} type mismatch: expected {}, got {}", name, i,
           typeName(parameterTypes[i]), args[i].getTypeInfo().name()));

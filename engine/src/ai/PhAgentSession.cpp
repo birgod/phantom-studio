@@ -3,6 +3,7 @@
 #include "PhAiServer.hpp"
 #include "PhApiAgent.hpp"
 #include "PhCliAgent.hpp"
+#include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhMcpServer.hpp"
 #include "PhRandom.hpp"
@@ -280,6 +281,24 @@ void PhAgentSession::send(const std::string &text, const Json &context,
       }
     }
     const PhAgentTurn turn{withContext(text, context), std::move(carried)};
+
+    // One turn is one thing the person asked for, so it is one step to undo --
+    // however many edits the agent made getting there. An empty group leaves
+    // no trace, so a turn that only looked at the scene adds nothing.
+    //
+    // The history is shared: an edit the person makes in the editor while the
+    // agent is working lands in this group too.
+    auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    struct GroupGuard {
+      PhCommandServer *commands;
+      ~GroupGuard() {
+        if (commands)
+          commands->endGroup();
+      }
+    } guard{commands};
+    if (commands)
+      commands->beginGroup("Agent: " + titleFrom(text));
+
     backend->runTurn(turn, [&](const PhAgentEvent &e) {
       PhAgentEntry entry;
       int index;

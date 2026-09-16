@@ -84,6 +84,10 @@ inline decltype(auto) getArgumentFromVariant(const PhVariant &v) {
 
   if constexpr (std::is_same_v<DecayedType, PhVariant>) {
     return (const PhVariant &)v;
+  } else if constexpr (std::is_enum_v<DecayedType>) {
+    // Enums travel as their underlying number; see
+    // PhCallableInfo::acceptsArgument.
+    return static_cast<DecayedType>(v.toInteger());
   } else if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
     using ContainedType = typename DecayedType::element_type;
     return v.template getAs<ContainedType>();

@@ -1,0 +1,12 @@
+#include "PhCreateGraphNodeCommand.hpp"
+
+#include "PhReflection.hpp"
+
+PH_REGISTRATION {
+  PhType<PhCreateGraphNodeCommand>("CreateGraphNodeCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .constructor<PhGraphScene *, std::string, float, float, std::string>()
+      .params({"graph", "nodeType", "x", "y", "groupId"})
+      .defaults({0.0f, 0.0f, std::string()});
+}

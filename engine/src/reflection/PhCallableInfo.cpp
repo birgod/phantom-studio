@@ -1,4 +1,5 @@
 #include "PhCallableInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <utility>
 
@@ -91,4 +92,13 @@ const std::vector<PhVariant> &PhCallableInfo::getDefaultArguments() const {
 void PhCallableInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
   _impl->defaultArguments = args;
   _impl->applyDefaultArguments();
+}
+
+bool PhCallableInfo::acceptsArgument(const PhVariant &value,
+                                     const std::type_info &parameter) {
+  if (value.canConvertTo(parameter))
+    return true;
+  // An enum arrives as the number behind it: PhVariant has no enum of its own,
+  // and a caller that wrote a name had it resolved before the call.
+  return value.isNumeric() && PhTypeRegistry::getEnumInfo(&parameter);
 }

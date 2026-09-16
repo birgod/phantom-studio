@@ -303,6 +303,36 @@ Rectangle {
             }
         }
 
+        // What the last turn changed can go back in one step, while its step is
+        // still the one at the top of the history.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? 30 : 0
+            visible: agentModel.canUndoTurn
+            color: theme.color.surfaceAlt
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 8
+
+                PhLabel {
+                    Layout.fillWidth: true
+                    text: "This turn changed the project."
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    elide: Text.ElideRight
+                }
+                PhButton {
+                    text: "Undo this turn"
+                    font.pixelSize: theme.font.size.small
+                    padding: 4
+                    onClicked: agentModel.undoTurn()
+                }
+            }
+        }
+
         AgentComposer {
             id: composer
             Layout.fillWidth: true

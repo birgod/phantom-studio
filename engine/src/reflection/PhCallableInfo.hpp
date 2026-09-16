@@ -37,6 +37,12 @@ public:
   const std::vector<PhVariant> &getDefaultArguments() const;
   void setDefaultArguments(const std::vector<PhVariant> &args);
 
+  // Whether an argument can stand for a parameter of this type. Methods and
+  // constructors ask here so a call that is accepted by one is accepted by the
+  // other.
+  static bool acceptsArgument(const PhVariant &value,
+                              const std::type_info &parameter);
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
