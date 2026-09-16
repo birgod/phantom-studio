@@ -2,11 +2,16 @@
 #include "PhAgentSettings.hpp"
 #include "PhAgentTranscriptModel.hpp"
 #include "PhClaudeCodeAuth.hpp"
+#include "PhDragItem.hpp"
+#include "PhEditor.hpp"
 #include "PhSelectionModel.hpp"
+#include <PhAgentAttachment.hpp>
 #include <PhAgentSession.hpp>
 #include <PhAgentSessionStore.hpp>
 #include <PhAiProvider.hpp>
 #include <PhAiServer.hpp>
+#include <PhAssetServer.hpp>
+#include <PhBase64.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhMcpServer.hpp>
@@ -16,9 +21,12 @@
 #include <PhSettingsServer.hpp>
 #include <PhToolCatalog.hpp>
 #include <PhTypeRegistry.hpp>
+#include <QBuffer>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMetaObject>
 #include <QUrl>
 
@@ -251,34 +259,43 @@ void PhAgentModel::send(const QString &text) {
 
   PhAgentSession *session = _session.get();
   const QString id = sessionId();
+  // Handed over with the message: what is attached belongs to it, not to the
+  // composer it was staged in.
+  std::vector<PhAgentAttachment> attachments = std::move(_attachments);
+  _attachments.clear();
+  if (!_attachmentChips.isEmpty()) {
+    _attachmentChips.clear();
+    emit attachmentsChanged();
+  }
   // Resolved now: a project can be opened before the turn ends, and the
   // session belongs to the project it was started in.
-  _worker = std::thread([this, session, id, message = trimmed.toStdString(),
-                         context, store = store()] {
-    session->send(message, context,
-                  [this, id](size_t index, const PhAgentEntry &entry) {
-                    QMetaObject::invokeMethod(
-                        this,
-                        [this, id, index, entry] {
-                          if (id != sessionId())
-                            return;
-                          _transcript->setEntry(index, entry);
-                          if (entry.kind == PhAgentEntry::Kind::User)
-                            emit sessionChanged(); // it has a title now
-                        },
-                        Qt::QueuedConnection);
-                  });
-    store.save(*session);
-    QMetaObject::invokeMethod(
-        this,
-        [this] {
-          _busy = false;
-          emit busyChanged();
-          emit sessionChanged();
-          refreshSessions();
-        },
-        Qt::QueuedConnection);
-  });
+  _worker =
+      std::thread([this, session, id, message = trimmed.toStdString(), context,
+                   attachments = std::move(attachments), store = store()] {
+        session->send(message, context, attachments,
+                      [this, id](size_t index, const PhAgentEntry &entry) {
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this, id, index, entry] {
+                              if (id != sessionId())
+                                return;
+                              _transcript->setEntry(index, entry);
+                              if (entry.kind == PhAgentEntry::Kind::User)
+                                emit sessionChanged(); // it has a title now
+                            },
+                            Qt::QueuedConnection);
+                      });
+        store.save(*session);
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+              _busy = false;
+              emit busyChanged();
+              emit sessionChanged();
+              refreshSessions();
+            },
+            Qt::QueuedConnection);
+      });
 }
 
 void PhAgentModel::cancel() {
@@ -553,6 +570,123 @@ void PhAgentModel::refreshSelectionChip() {
     _selectionChip = std::move(chip);
     emit selectionChipChanged();
   }
+}
+
+// --- Attachments -------------------------------------------------------------
+
+namespace {
+constexpr int kMaxAttachments = 10;
+}
+
+QString PhAgentModel::addAttachment(PhAgentAttachment attachment) {
+  if (static_cast<int>(_attachments.size()) >= kMaxAttachments)
+    return QStringLiteral("%1 attachments is as many as one message carries")
+        .arg(kMaxAttachments);
+  QVariantMap chip{
+      {"name", QString::fromStdString(attachment.name)},
+      {"kind", QString::fromLatin1(phAgentAttachmentKindName(attachment.kind))},
+      {"bytes", static_cast<double>(attachment.bytes)},
+      {"truncated", attachment.truncated}};
+  // A picture is its own label; the bytes are already here, so the chip shows
+  // them rather than a generic icon.
+  if (attachment.kind == PhAgentAttachment::Kind::Image)
+    chip["preview"] = QStringLiteral("data:%1;base64,%2")
+                          .arg(QString::fromStdString(attachment.mimeType),
+                               QString::fromStdString(attachment.base64));
+  _attachmentChips << chip;
+  _attachments.push_back(std::move(attachment));
+  emit attachmentsChanged();
+  return {};
+}
+
+QString PhAgentModel::attachFiles(const QStringList &paths) {
+  QString firstError;
+  for (const QString &path : paths) {
+    // A URL is what a drop from the desktop carries.
+    const QString local = path.startsWith(QStringLiteral("file://"))
+                              ? QUrl(path).toLocalFile()
+                              : path;
+    std::string error;
+    auto attachment = PhAgentAttachment::fromFile(local.toStdString(), error);
+    const QString failure = attachment ? addAttachment(std::move(*attachment))
+                                       : QString::fromStdString(error);
+    if (!failure.isEmpty() && firstError.isEmpty())
+      firstError = failure;
+  }
+  return firstError;
+}
+
+void PhAgentModel::attachFromDialog() {
+  const QStringList paths =
+      PhEditor::getInstance().openFiles(tr("Attach to the conversation"));
+  if (paths.isEmpty())
+    return;
+  const QString error = attachFiles(paths);
+  if (!error.isEmpty())
+    PhEditor::getInstance().warn(tr("Attachment"), error);
+}
+
+QString PhAgentModel::attachDropped(const QString &descriptor) {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
+    return QStringLiteral("nothing recognizable was dropped");
+  if (item.kind == PhDragItem::Kind::Object)
+    return QStringLiteral("a scene object goes with the message by selecting "
+                          "it, not by dropping it here");
+
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  const PhAsset *asset =
+      assets ? assets->getByPath(item.path.toStdString()) : nullptr;
+  if (!asset)
+    return QStringLiteral("%1 is not an asset of this project").arg(item.path);
+  const std::string id =
+      PhSubAsset::makeId(asset->id, item.fragment.toStdString());
+  const QString name =
+      item.label.isEmpty() ? QFileInfo(item.path).fileName() : item.label;
+  return addAttachment(PhAgentAttachment::fromAsset(id, name.toStdString()));
+}
+
+bool PhAgentModel::clipboardHasImage() const {
+  auto *clipboard = QGuiApplication::clipboard();
+  return clipboard && !clipboard->image().isNull();
+}
+
+QString PhAgentModel::attachClipboardImage() {
+  auto *clipboard = QGuiApplication::clipboard();
+  const QImage image = clipboard ? clipboard->image() : QImage();
+  if (image.isNull())
+    return QStringLiteral("the clipboard holds no image");
+
+  // Scaled to what a model reads whole, as a file attachment would be.
+  constexpr int kLongestSide = 1568;
+  const QImage sized =
+      std::max(image.width(), image.height()) > kLongestSide
+          ? image.scaled(kLongestSide, kLongestSide, Qt::KeepAspectRatio,
+                         Qt::SmoothTransformation)
+          : image;
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  if (!sized.save(&buffer, "PNG"))
+    return QStringLiteral("could not encode the pasted image");
+
+  PhAgentAttachment attachment;
+  attachment.kind = PhAgentAttachment::Kind::Image;
+  attachment.name = "pasted image";
+  attachment.mimeType = "image/png";
+  attachment.base64 = phBase64Encode(
+      reinterpret_cast<const uint8_t *>(png.constData()), png.size());
+  attachment.bytes = static_cast<size_t>(png.size());
+  attachment.truncated = sized.size() != image.size();
+  return addAttachment(std::move(attachment));
+}
+
+void PhAgentModel::removeAttachment(int index) {
+  if (index < 0 || index >= static_cast<int>(_attachments.size()))
+    return;
+  _attachments.erase(_attachments.begin() + index);
+  _attachmentChips.removeAt(index);
+  emit attachmentsChanged();
 }
 
 void PhAgentModel::dismissSelection() {

@@ -38,8 +38,8 @@ public:
   void setSystemPrompt(const std::string &prompt) override;
   void setApprovalCallback(ApprovalCallback callback) override;
 
-  void runTurn(const std::string &userMessage,
-               const EventCallback &callback) override;
+  using PhAgentBackend::runTurn;
+  void runTurn(const PhAgentTurn &turn, const EventCallback &callback) override;
   // A request already on the wire finishes, but nothing it asks for runs.
   void cancel() override;
   void reset() override;

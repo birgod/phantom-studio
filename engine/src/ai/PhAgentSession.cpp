@@ -224,6 +224,7 @@ bool PhAgentSession::remembersHistory() const {
 }
 
 void PhAgentSession::send(const std::string &text, const Json &context,
+                          const std::vector<PhAgentAttachment> &attachments,
                           const EntryCallback &callback) {
   auto notify = [&](size_t index, const PhAgentEntry &entry) {
     if (callback)
@@ -237,7 +238,11 @@ void PhAgentSession::send(const std::string &text, const Json &context,
   std::vector<std::pair<size_t, PhAgentEntry>> pending;
   {
     std::lock_guard lock(_impl->mutex);
-    const size_t user = _impl->transcript.addUser(text, context);
+    Json described = Json::array();
+    for (const auto &attachment : attachments)
+      described.push_back(attachment.describe());
+    const size_t user = _impl->transcript.addUser(
+        text, context, described.empty() ? Json() : described);
     pending.emplace_back(user, _impl->transcript.entries()[user]);
     if (_impl->title.empty())
       _impl->title = titleFrom(text);
@@ -261,7 +266,8 @@ void PhAgentSession::send(const std::string &text, const Json &context,
     notify(index, entry);
 
   if (backend && !_impl->cancelled.load()) {
-    backend->runTurn(withContext(text, context), [&](const PhAgentEvent &e) {
+    const PhAgentTurn turn{withContext(text, context), attachments};
+    backend->runTurn(turn, [&](const PhAgentEvent &e) {
       PhAgentEntry entry;
       int index;
       {

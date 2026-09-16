@@ -824,6 +824,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _agentModel = new PhAgentModel(_selection, this);
   auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
                                     {{"agentModel", _agentModel}});
+  // Files and assets are attached by dropping them on the conversation; a
+  // QQuickWidget delivers no drag to its scene until it takes them itself.
+  if (auto *qw = qobject_cast<QQuickWidget *>(agentDock->widget()))
+    qw->setAcceptDrops(true);
 
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);

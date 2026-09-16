@@ -40,13 +40,14 @@ const char *phAgentEntryKindName(PhAgentEntry::Kind kind) {
   return kKindNames[static_cast<size_t>(kind)];
 }
 
-size_t PhAgentTranscript::addUser(const std::string &text,
-                                  const Json &context) {
+size_t PhAgentTranscript::addUser(const std::string &text, const Json &context,
+                                  const Json &attachments) {
   _streaming = -1;
   PhAgentEntry entry;
   entry.kind = PhAgentEntry::Kind::User;
   entry.text = text;
   entry.context = context;
+  entry.attachments = attachments;
   _entries.push_back(std::move(entry));
   return _entries.size() - 1;
 }
@@ -164,6 +165,8 @@ Json PhAgentTranscript::toJson() const {
                  {"text", entry.text}};
     if (!entry.context.is_null())
       json["context"] = entry.context;
+    if (!entry.attachments.is_null())
+      json["attachments"] = entry.attachments;
     if (entry.kind == PhAgentEntry::Kind::Tool) {
       json["toolId"] = entry.toolId;
       json["toolName"] = entry.toolName;
@@ -189,6 +192,8 @@ PhAgentTranscript PhAgentTranscript::fromJson(const Json &json) {
     entry.text = item.value("text", std::string());
     if (item.contains("context"))
       entry.context = item["context"];
+    if (item.contains("attachments"))
+      entry.attachments = item["attachments"];
     entry.toolId = item.value("toolId", std::string());
     entry.toolName = item.value("toolName", std::string());
     if (item.contains("toolArgs"))

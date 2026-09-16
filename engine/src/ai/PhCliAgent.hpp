@@ -45,8 +45,8 @@ public:
   // Claude Code only: prompts arrive through PhMcpServer::kApprovalToolName.
   void setApprovalCallback(ApprovalCallback callback) override;
 
-  void runTurn(const std::string &userMessage,
-               const EventCallback &callback) override;
+  using PhAgentBackend::runTurn;
+  void runTurn(const PhAgentTurn &turn, const EventCallback &callback) override;
   void cancel() override;
   void reset() override;
 
@@ -60,8 +60,7 @@ private:
   bool startProcess(const std::vector<std::string> &args,
                     const std::vector<std::string> &envUnset = {});
   void stopProcess();
-  void runClaudeTurn(const std::string &userMessage,
-                     const EventCallback &callback);
+  void runClaudeTurn(const PhAgentTurn &turn, const EventCallback &callback);
   void runCodexTurn(const std::string &userMessage,
                     const EventCallback &callback);
   void runAntigravityTurn(const std::string &userMessage,

@@ -15,9 +15,10 @@ class PhAgentTranscriptModel : public QAbstractListModel {
 public:
   enum Role {
     KindRole = Qt::UserRole + 1,
-    TextRole,     // as written
-    MarkdownRole, // assistant text with object ids turned into links
-    ContextRole,  // [{ id, name, type, scene }]
+    TextRole,        // as written
+    MarkdownRole,    // assistant text with object ids turned into links
+    ContextRole,     // [{ id, name, type, scene }]
+    AttachmentsRole, // [{ kind, name, bytes }]
     ToolIdRole,
     ToolNameRole,
     ToolSummaryRole,

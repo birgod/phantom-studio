@@ -1,9 +1,11 @@
 #pragma once
 
+#include "PhAgentAttachment.hpp"
 #include "PhApi.hpp"
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 // One thing that happens during an agent turn, reported as it runs.
 struct PhAgentEvent {
@@ -31,6 +33,12 @@ struct PhAgentEvent {
   int outputTokens = 0;      // Usage: what it wrote this turn
 };
 
+// One turn's input: what was typed, and what was put in with it.
+struct PhAgentTurn {
+  std::string message;
+  std::vector<PhAgentAttachment> attachments;
+};
+
 // A tool the agent wants to run, as put to the user for approval.
 struct PhAgentToolUse {
   std::string id;
@@ -54,8 +62,12 @@ public:
   // Unset runs every tool without asking.
   virtual void setApprovalCallback(ApprovalCallback callback) = 0;
 
-  virtual void runTurn(const std::string &userMessage,
+  virtual void runTurn(const PhAgentTurn &turn,
                        const EventCallback &callback) = 0;
+  // A turn that is only a message.
+  void runTurn(const std::string &message, const EventCallback &callback) {
+    runTurn(PhAgentTurn{message, {}}, callback);
+  }
   // Any thread. Ends the running turn as soon as the backend can; runTurn
   // then returns without an Error.
   virtual void cancel() = 0;

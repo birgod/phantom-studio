@@ -74,6 +74,7 @@ QHash<int, QByteArray> PhAgentTranscriptModel::roleNames() const {
           {TextRole, "text"},
           {MarkdownRole, "markdown"},
           {ContextRole, "context"},
+          {AttachmentsRole, "attachments"},
           {ToolIdRole, "toolId"},
           {ToolNameRole, "toolName"},
           {ToolSummaryRole, "toolSummary"},
@@ -104,6 +105,16 @@ QVariant PhAgentTranscriptModel::data(const QModelIndex &index,
             {"name", QString::fromStdString(item.value("name", std::string()))},
             {"type",
              QString::fromStdString(item.value("type", std::string()))}};
+    return chips;
+  }
+  case AttachmentsRole: {
+    QVariantList chips;
+    if (entry.attachments.is_array())
+      for (const auto &item : entry.attachments)
+        chips << QVariantMap{
+            {"kind", QString::fromStdString(item.value("kind", std::string()))},
+            {"name", QString::fromStdString(item.value("name", std::string()))},
+            {"bytes", static_cast<double>(item.value("bytes", 0))}};
     return chips;
   }
   case ToolIdRole:

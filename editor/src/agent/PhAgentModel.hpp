@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhAgentTranscriptModel.hpp"
+#include <PhAgentAttachment.hpp>
 #include <PhAgentBackend.hpp>
 #include <QObject>
 #include <QString>
@@ -59,6 +60,11 @@ class PhAgentModel : public QObject {
   Q_PROPERTY(
       QVariantMap selectionChip READ selectionChip NOTIFY selectionChipChanged)
 
+  // Files, images and assets going with the next message: [{ name, kind,
+  // bytes, preview }].
+  Q_PROPERTY(
+      QVariantList attachments READ attachments NOTIFY attachmentsChanged)
+
 public:
   PhAgentModel(PhSelectionModel *selection, QObject *parent = nullptr);
   ~PhAgentModel() override;
@@ -98,6 +104,21 @@ public:
   Q_INVOKABLE void approve(const QString &toolId, bool always);
   Q_INVOKABLE void reject(const QString &toolId);
 
+  QVariantList attachments() const { return _attachmentChips; }
+  // Each returns what went wrong, or empty. Files become an image or text;
+  // anything else is refused rather than pasted in as noise.
+  Q_INVOKABLE QString attachFiles(const QStringList &paths);
+  // Ask for files and attach them, all in one place: the picker, the reading
+  // and what went wrong belong together.
+  Q_INVOKABLE void attachFromDialog();
+  // A project asset dragged from the asset browser: attached by id, so the
+  // agent opens it with the asset tools rather than reading its bytes.
+  Q_INVOKABLE QString attachDropped(const QString &descriptor);
+  // The clipboard's image (a screenshot), if it holds one.
+  Q_INVOKABLE QString attachClipboardImage();
+  Q_INVOKABLE bool clipboardHasImage() const;
+  Q_INVOKABLE void removeAttachment(int index);
+
   Q_INVOKABLE void dismissSelection();
   // phobject:<id> selects the object; anything else opens externally.
   Q_INVOKABLE void openLink(const QString &link);
@@ -124,6 +145,7 @@ signals:
   void authenticatedChanged();
   void awaitingLoginCodeChanged();
   void selectionChipChanged();
+  void attachmentsChanged();
 
 private:
   struct Pending {
@@ -136,6 +158,7 @@ private:
   void adoptSession(std::unique_ptr<PhAgentSession> session);
   void refreshSessions();
   void refreshSelectionChip();
+  QString addAttachment(PhAgentAttachment attachment);
   bool requestApproval(const PhAgentToolUse &use);
   void resolve(const QString &toolId, bool decision, bool always);
   void releaseApprovals();
@@ -164,6 +187,8 @@ private:
   bool _awaitingLoginCode = false;
 
   QVariantMap _selectionChip;
+  std::vector<PhAgentAttachment> _attachments;
+  QVariantList _attachmentChips;
   std::string _dismissedObject; // hidden until the selection changes
 
   std::mutex _approvalMutex;

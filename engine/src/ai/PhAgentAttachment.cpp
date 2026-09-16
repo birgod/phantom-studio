@@ -1,0 +1,161 @@
+#include "PhAgentAttachment.hpp"
+#include "PhBase64.hpp"
+#include "PhFile.hpp"
+#include "PhImage.hpp"
+#include "PhImageOps.hpp"
+#include <algorithm>
+#include <filesystem>
+
+namespace {
+
+// What a model can take in whole; a bigger picture is scaled to it.
+constexpr int kLongestSide = 1568;
+// Past this, a picture is re-encoded rather than sent as it is.
+constexpr size_t kMaxImageBytes = 4 * 1024 * 1024;
+constexpr size_t kMaxTextBytes = 200 * 1024;
+
+std::string extensionOf(const std::string &path) {
+  std::string ext = std::filesystem::path(path).extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  return ext;
+}
+
+const char *imageMimeFor(const std::string &extension) {
+  if (extension == ".png")
+    return "image/png";
+  if (extension == ".jpg" || extension == ".jpeg")
+    return "image/jpeg";
+  if (extension == ".webp")
+    return "image/webp";
+  if (extension == ".gif")
+    return "image/gif";
+  return nullptr;
+}
+
+bool looksBinary(const std::vector<uint8_t> &bytes) {
+  const size_t sample = std::min<size_t>(bytes.size(), 4096);
+  for (size_t i = 0; i < sample; ++i)
+    if (bytes[i] == 0)
+      return true;
+  return false;
+}
+
+} // namespace
+
+const char *phAgentAttachmentKindName(PhAgentAttachment::Kind kind) {
+  switch (kind) {
+  case PhAgentAttachment::Kind::Image:
+    return "image";
+  case PhAgentAttachment::Kind::Text:
+    return "text";
+  case PhAgentAttachment::Kind::Asset:
+    return "asset";
+  }
+  return "image";
+}
+
+std::optional<PhAgentAttachment>
+PhAgentAttachment::fromFile(const std::string &path, std::string &error) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly)) {
+    error = "cannot read " + path;
+    return std::nullopt;
+  }
+  std::vector<uint8_t> bytes = file.readAllBytes();
+  if (bytes.empty()) {
+    error = path + " is empty";
+    return std::nullopt;
+  }
+
+  PhAgentAttachment attachment;
+  attachment.name = std::filesystem::path(path).filename().string();
+  attachment.path = path;
+  attachment.bytes = bytes.size();
+
+  const std::string extension = extensionOf(path);
+  if (const char *mime = imageMimeFor(extension)) {
+    attachment.kind = Kind::Image;
+    PhImage image;
+    const bool decoded = image.load(bytes.data(), bytes.size());
+    const int longest = decoded ? std::max(image.width(), image.height()) : 0;
+    // Send the file as it is when it is already small enough; only a picture
+    // too large to be read whole is re-encoded.
+    if (decoded && (longest > kLongestSide || bytes.size() > kMaxImageBytes)) {
+      std::shared_ptr<PhImage> scaled;
+      if (longest > kLongestSide) {
+        const float scale = static_cast<float>(kLongestSide) / longest;
+        scaled = PhImageOps::resize(
+            image, std::max(1, static_cast<int>(image.width() * scale)),
+            std::max(1, static_cast<int>(image.height() * scale)));
+      }
+      const PhImage &source = scaled ? *scaled : image;
+      PhByteArray png;
+      if (!source.encode("png", png)) {
+        error = "could not re-encode " + attachment.name;
+        return std::nullopt;
+      }
+      attachment.mimeType = "image/png";
+      attachment.base64 = phBase64Encode(png.data(), png.size());
+      attachment.truncated = true; // scaled down
+    } else {
+      attachment.mimeType = mime;
+      attachment.base64 = phBase64Encode(bytes.data(), bytes.size());
+    }
+    return attachment;
+  }
+
+  if (looksBinary(bytes)) {
+    error = attachment.name +
+            " is neither an image nor text; put it in the project as an asset "
+            "and attach that instead";
+    return std::nullopt;
+  }
+
+  attachment.kind = Kind::Text;
+  attachment.truncated = bytes.size() > kMaxTextBytes;
+  const size_t length = std::min(bytes.size(), kMaxTextBytes);
+  attachment.text.assign(reinterpret_cast<const char *>(bytes.data()), length);
+  return attachment;
+}
+
+PhAgentAttachment PhAgentAttachment::fromAsset(const std::string &assetId,
+                                               const std::string &name) {
+  PhAgentAttachment attachment;
+  attachment.kind = Kind::Asset;
+  attachment.assetId = assetId;
+  attachment.name = name.empty() ? assetId : name;
+  return attachment;
+}
+
+nlohmann::json PhAgentAttachment::describe() const {
+  nlohmann::json json = {{"kind", phAgentAttachmentKindName(kind)},
+                         {"name", name}};
+  if (bytes > 0)
+    json["bytes"] = bytes;
+  if (!assetId.empty())
+    json["asset"] = assetId;
+  if (truncated)
+    json["truncated"] = true;
+  return json;
+}
+
+std::string
+phAgentAttachmentsAsText(const std::vector<PhAgentAttachment> &attachments) {
+  std::string out;
+  for (const auto &attachment : attachments) {
+    if (attachment.kind == PhAgentAttachment::Kind::Image)
+      continue;
+    if (attachment.kind == PhAgentAttachment::Kind::Asset) {
+      out += "\n\n<attached-asset name=\"" + attachment.name + "\" id=\"" +
+             attachment.assetId +
+             "\" />\nThe asset tools (asset_list, asset_thumbnail, "
+             "mesh_describe, mesh_render) take that id.";
+      continue;
+    }
+    out += "\n\n<attached-file name=\"" + attachment.name + "\"" +
+           (attachment.truncated ? " truncated=\"true\"" : "") + ">\n" +
+           attachment.text + "\n</attached-file>";
+  }
+  return out;
+}

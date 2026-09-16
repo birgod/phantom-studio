@@ -16,6 +16,8 @@ struct PhAgentEntry {
   std::string text;
   // User: what the editor attached ([{ id, name, type, scene }]).
   nlohmann::json context;
+  // User: the files and assets put in with the message (never their bytes).
+  nlohmann::json attachments;
   // Tool
   std::string toolId;
   std::string toolName;
@@ -33,7 +35,8 @@ public:
   const std::vector<PhAgentEntry> &entries() const { return _entries; }
   bool empty() const { return _entries.empty(); }
 
-  size_t addUser(const std::string &text, const nlohmann::json &context);
+  size_t addUser(const std::string &text, const nlohmann::json &context,
+                 const nlohmann::json &attachments = {});
   size_t addNotice(const std::string &text);
 
   // Returns the index of the entry the event created or changed, or -1 when

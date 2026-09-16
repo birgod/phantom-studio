@@ -12,6 +12,7 @@ Item {
     required property string text
     required property string markdown
     required property var context
+    required property var attachments
     required property string toolId
     required property string toolName
     required property string toolSummary
@@ -71,6 +72,7 @@ Item {
     component Chip: Rectangle {
         id: chip
         property string label
+        property string icon: "at"
         implicitWidth: chipRow.implicitWidth + 12
         implicitHeight: 20
         radius: theme.metric.radiusLarge
@@ -80,7 +82,7 @@ Item {
             id: chipRow
             anchors.centerIn: parent
             spacing: 4
-            Icon { name: "at"; tint: theme.color.iconMuted; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
+            Icon { name: chip.icon; tint: theme.color.iconMuted; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter }
             PhLabel {
                 text: chip.label
                 color: theme.color.textMuted
@@ -115,7 +117,7 @@ Item {
 
                     Flow {
                         id: chips
-                        visible: entry.context.length > 0
+                        visible: entry.context.length > 0 || entry.attachments.length > 0
                         width: parent.width
                         spacing: 4
                         Repeater {
@@ -123,6 +125,15 @@ Item {
                             Chip {
                                 required property var modelData
                                 label: modelData.name + (modelData.type ? " · " + modelData.type : "")
+                            }
+                        }
+                        Repeater {
+                            model: entry.attachments
+                            Chip {
+                                required property var modelData
+                                icon: modelData.kind === "image" ? "photo"
+                                    : modelData.kind === "asset" ? "package" : "file-text"
+                                label: modelData.name
                             }
                         }
                     }

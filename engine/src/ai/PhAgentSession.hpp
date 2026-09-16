@@ -59,8 +59,14 @@ public:
 
   // Blocking; call on a worker thread. `context` is what the editor attaches
   // ([{ id, name, type, scene }]); it is shown as chips and told to the agent.
+  // `attachments` are the files, images and assets put in with the message.
   void send(const std::string &text, const nlohmann::json &context,
+            const std::vector<PhAgentAttachment> &attachments,
             const EntryCallback &callback);
+  void send(const std::string &text, const nlohmann::json &context,
+            const EntryCallback &callback) {
+    send(text, context, {}, callback);
+  }
   // Any thread. Returns at once; send() returns shortly after, and must have
   // returned before the session is destroyed.
   void cancel();

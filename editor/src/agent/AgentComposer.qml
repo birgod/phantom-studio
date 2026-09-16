@@ -14,6 +14,24 @@ Rectangle {
     border.color: input.activeFocus ? theme.color.focusRing : theme.color.field.border
 
     readonly property var approvalLabels: ["Ask before edits", "Edit automatically"]
+
+    function attachmentIcon(kind) {
+        return kind === "image" ? "photo" : kind === "asset" ? "package" : "file-text"
+    }
+
+    function sizeLabel(bytes) {
+        if (!bytes) return ""
+        if (bytes < 1024) return bytes + " B"
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB"
+        return (bytes / 1048576).toFixed(1) + " MB"
+    }
+
+    function report(error) {
+        if (error && error.length > 0)
+            editor.warn("Attachment", error)
+    }
+
+
     readonly property bool canSend: input.text.trim().length > 0 && !agentModel.busy
 
     function focusInput() { input.forceActiveFocus() }
@@ -36,6 +54,8 @@ Rectangle {
         implicitHeight: 22
         leftPadding: 6
         rightPadding: 4
+        Layout.minimumWidth: 40
+        Layout.maximumWidth: implicitWidth
         ToolTip.visible: hovered && ToolTip.text.length > 0
         ToolTip.delay: 500
         onClicked: editor.showChoiceMenu(options, current, function(index) {
@@ -60,6 +80,48 @@ Rectangle {
         }
     }
 
+    // Files from the desktop, assets from the asset browser: dropped on the
+    // box the message is written in, which is where they are going.
+    DropArea {
+        id: attachDrop
+        anchors.fill: parent
+        keys: ["text/uri-list", editor.dragKey]
+        onDropped: drop => {
+            let error = ""
+            if (drop.hasUrls) {
+                const paths = []
+                for (let i = 0; i < drop.urls.length; ++i)
+                    paths.push(drop.urls[i].toString())
+                error = agentModel.attachFiles(paths)
+            } else {
+                error = agentModel.attachDropped(drop.getDataAsString(editor.dragKey))
+            }
+            drop.accept(Qt.CopyAction)
+            if (error.length > 0)
+                composer.report(error)
+            else
+                composer.focusInput()
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: attachDrop.containsDrag
+            radius: composer.radius
+            color: theme.color.accent
+            opacity: 0.08
+            border.color: theme.color.accent
+            border.width: 2
+        }
+        PhLabel {
+            anchors.centerIn: parent
+            visible: attachDrop.containsDrag
+            text: "Drop to attach"
+            color: theme.color.accent
+            font.pixelSize: theme.font.size.medium
+            font.bold: true
+        }
+    }
+
     ColumnLayout {
         id: column
         anchors.left: parent.left
@@ -67,6 +129,104 @@ Rectangle {
         anchors.top: parent.top
         anchors.margins: 6
         spacing: 4
+
+        // Attached files, images and assets
+        Flow {
+            id: attachmentsFlow
+            visible: agentModel.attachments.length > 0
+            Layout.fillWidth: true
+            // A Flow's implicit height is only known once it has a width; the
+            // children's extent is right either way.
+            Layout.preferredHeight: visible ? Math.max(implicitHeight, childrenRect.height) : 0
+            Layout.bottomMargin: visible ? 2 : 0
+            spacing: 4
+
+            Repeater {
+                model: agentModel.attachments
+                Rectangle {
+                    id: attachmentChip
+                    required property var modelData
+                    required property int index
+
+                    width: attachmentRow.implicitWidth + 12
+                    height: 30
+                    radius: theme.metric.radiusLarge
+                    color: theme.color.surfaceRaised
+                    border.color: theme.color.border
+
+                    ToolTip.visible: attachmentHover.hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: attachmentChip.modelData.name
+                                  + (attachmentChip.modelData.truncated
+                                     ? "  (shortened to fit)" : "")
+                    HoverHandler { id: attachmentHover }
+
+                    Row {
+                        id: attachmentRow
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 6
+                        spacing: 6
+
+                        // A picture shows itself; anything else shows what it is.
+                        Item {
+                            width: 20; height: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            Image {
+                                anchors.fill: parent
+                                visible: attachmentChip.modelData.preview !== undefined
+                                source: attachmentChip.modelData.preview ?? ""
+                                fillMode: Image.PreserveAspectCrop
+                                clip: true
+                                asynchronous: true
+                            }
+                            Image {
+                                anchors.centerIn: parent
+                                visible: attachmentChip.modelData.preview === undefined
+                                sourceSize.width: 14; sourceSize.height: 14
+                                source: "image://phicon/"
+                                        + composer.attachmentIcon(attachmentChip.modelData.kind)
+                                        + "?color=" + encodeURIComponent(theme.color.icon)
+                            }
+                        }
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 0
+                            PhLabel {
+                                text: attachmentChip.modelData.name
+                                elide: Text.ElideMiddle
+                                width: Math.min(implicitWidth, 200)
+                                color: theme.color.text
+                                font.pixelSize: theme.font.size.small
+                            }
+                            PhLabel {
+                                text: attachmentChip.modelData.kind
+                                      + (attachmentChip.modelData.bytes
+                                         ? " · " + composer.sizeLabel(attachmentChip.modelData.bytes) : "")
+                                color: theme.color.textFaint
+                                font.pixelSize: theme.font.size.tiny
+                            }
+                        }
+
+                        Image {
+                            anchors.verticalCenter: parent.verticalCenter
+                            sourceSize.width: 12; sourceSize.height: 12
+                            source: "image://phicon/x?color=" + encodeURIComponent(
+                                        removeArea.containsMouse ? theme.color.iconActive
+                                                                 : theme.color.iconMuted)
+                            MouseArea {
+                                id: removeArea
+                                anchors.fill: parent
+                                anchors.margins: -4
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: agentModel.removeAttachment(attachmentChip.index)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Attached selection
         Rectangle {
@@ -141,6 +301,12 @@ Rectangle {
                     } else if (event.key === Qt.Key_Escape && agentModel.busy) {
                         agentModel.cancel()
                         event.accepted = true
+                    } else if (event.key === Qt.Key_V
+                               && (event.modifiers & Qt.ControlModifier)
+                               && agentModel.clipboardHasImage()) {
+                        // A screenshot pastes as a picture; text pastes as text.
+                        composer.report(agentModel.attachClipboardImage())
+                        event.accepted = true
                     }
                 }
             }
@@ -149,6 +315,24 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 0
+
+            PhToolButton {
+                id: attachButton
+                implicitWidth: 24
+                implicitHeight: 22
+                // A narrow panel shrinks what it can; the buttons are not it.
+                Layout.minimumWidth: implicitWidth
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: "Attach files (or drop them here, or paste an image)"
+                onClicked: agentModel.attachFromDialog()
+                contentItem: Image {
+                    fillMode: Image.Pad
+                    sourceSize.width: 14; sourceSize.height: 14
+                    source: "image://phicon/paperclip?color="
+                            + encodeURIComponent(theme.color.icon)
+                }
+            }
 
             Chooser {
                 label: agentModel.backend.length > 0 ? agentModel.backend : "No provider"
@@ -198,6 +382,7 @@ Rectangle {
                 id: sendButton
                 implicitWidth: 26
                 implicitHeight: 26
+                Layout.minimumWidth: implicitWidth
                 enabled: agentModel.busy || composer.canSend
                 ToolTip.visible: hovered
                 ToolTip.delay: 500

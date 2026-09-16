@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
 #include <vector>
@@ -105,6 +106,24 @@ std::string writeStreamingClaude() {
          "'{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
          "\"usage\":{\"output_tokens\":7}}'\n"
          "done\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
+// Records the message envelope it is handed, then answers.
+std::string writeRecordingClaude() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-recording-claude.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         // -r: without it the shell eats the JSON's own backslashes.
+         "read -r line\n"
+         "printf '%s' \"$line\" > \"$0.input\"\n"
+         "printf '%s\\n' "
+         "'{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}'\n";
   out.close();
   fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
                             fs::perms::others_read);
@@ -291,3 +310,39 @@ TEST(PhCliAgent, ParsesAntigravityPrintTurn) {
 }
 
 #endif
+
+// An attached picture is sent as a picture; a file is sent as text in the
+// message, which is all a CLI without image input could take anyway.
+TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
+  const std::string program = writeRecordingClaude();
+  PhCliAgent agent;
+  agent.setProgram(program);
+
+  PhAgentAttachment image;
+  image.kind = PhAgentAttachment::Kind::Image;
+  image.name = "shot.png";
+  image.mimeType = "image/png";
+  image.base64 = "iVBORw0";
+  PhAgentAttachment file;
+  file.kind = PhAgentAttachment::Kind::Text;
+  file.name = "notes.txt";
+  file.text = "remember the milk";
+
+  agent.runTurn(PhAgentTurn{"look", {image, file}}, nullptr);
+
+  std::ifstream in(program + ".input");
+  std::string line;
+  std::getline(in, line);
+  const auto sent = nlohmann::json::parse(line, nullptr, false);
+  ASSERT_FALSE(sent.is_discarded()) << line;
+  const auto content = sent["message"]["content"];
+  ASSERT_EQ(content.size(), 2u);
+  EXPECT_EQ(content[0]["type"], "text");
+  EXPECT_NE(content[0]["text"].get<std::string>().find("remember the milk"),
+            std::string::npos);
+  EXPECT_NE(content[0]["text"].get<std::string>().find("notes.txt"),
+            std::string::npos);
+  EXPECT_EQ(content[1]["type"], "image");
+  EXPECT_EQ(content[1]["source"]["media_type"], "image/png");
+  EXPECT_EQ(content[1]["source"]["data"], "iVBORw0");
+}

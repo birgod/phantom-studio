@@ -213,9 +213,13 @@ bool PhCliAgent::ensureClaudeProcess() {
   return startProcess(args, envUnset);
 }
 
-void PhCliAgent::runTurn(const std::string &userMessage,
+void PhCliAgent::runTurn(const PhAgentTurn &turn,
                          const EventCallback &callback) {
   _cancelled.store(false);
+  // Only Claude Code takes pictures; the others get a prompt, so what can be
+  // said in text is said there.
+  const std::string userMessage =
+      turn.message + phAgentAttachmentsAsText(turn.attachments);
   if (_config.program.empty())
     _config.program =
         _config.protocol == PhCliAgentConfig::Protocol::CodexExecJson ? "codex"
@@ -230,10 +234,10 @@ void PhCliAgent::runTurn(const std::string &userMessage,
     runAntigravityTurn(userMessage, callback);
     return;
   }
-  runClaudeTurn(userMessage, callback);
+  runClaudeTurn(turn, callback);
 }
 
-void PhCliAgent::runClaudeTurn(const std::string &userMessage,
+void PhCliAgent::runClaudeTurn(const PhAgentTurn &turn,
                                const EventCallback &callback) {
   auto emit = [&](const PhAgentEvent &e) {
     if (callback)
@@ -253,12 +257,19 @@ void PhCliAgent::runClaudeTurn(const std::string &userMessage,
   if (!proc)
     return; // cancelled while starting
 
+  Json content = Json::array(
+      {{{"type", "text"},
+        {"text", turn.message + phAgentAttachmentsAsText(turn.attachments)}}});
+  for (const auto &attachment : turn.attachments)
+    if (attachment.kind == PhAgentAttachment::Kind::Image)
+      content.push_back({{"type", "image"},
+                         {"source",
+                          {{"type", "base64"},
+                           {"media_type", attachment.mimeType},
+                           {"data", attachment.base64}}}});
   const Json envelope = {
       {"type", "user"},
-      {"message",
-       {{"role", "user"},
-        {"content",
-         Json::array({{{"type", "text"}, {"text", userMessage}}})}}}};
+      {"message", {{"role", "user"}, {"content", std::move(content)}}}};
   if (!proc->writeLine(envelope.dump())) {
     if (!_cancelled.load())
       emit(makeError("failed to send message to CLI agent"));

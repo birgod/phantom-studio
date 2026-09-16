@@ -117,8 +117,10 @@ const std::vector<PhAiMessage> &PhApiAgent::history() const {
   return _impl->history;
 }
 
-void PhApiAgent::runTurn(const std::string &userMessage,
+void PhApiAgent::runTurn(const PhAgentTurn &turn,
                          const EventCallback &callback) {
+  const std::string userMessage =
+      turn.message + phAgentAttachmentsAsText(turn.attachments);
   auto emit = [&](PhAgentEvent event) {
     if (callback)
       callback(event);
@@ -136,14 +138,18 @@ void PhApiAgent::runTurn(const std::string &userMessage,
     return;
   }
 
-  _impl->history.push_back({PhAiRole::User, userMessage});
+  PhAiMessage user{PhAiRole::User, userMessage};
+  for (const auto &attachment : turn.attachments)
+    if (attachment.kind == PhAgentAttachment::Kind::Image)
+      user.images.push_back({attachment.mimeType, attachment.base64});
+  _impl->history.push_back(std::move(user));
 
   // RAG: retrieve context for this user message once, up front, and inject it
   // into every iteration's system prompt. Retrieval failures are non-fatal.
   std::string retrievalContext;
   if (_impl->knowledge && _impl->retrieveTopK > 0) {
     const std::vector<PhVectorMatch> hits =
-        _impl->knowledge->retrieve(userMessage, _impl->retrieveTopK);
+        _impl->knowledge->retrieve(turn.message, _impl->retrieveTopK);
     if (!hits.empty()) {
       retrievalContext =
           "Relevant context from the knowledge base. Use it when "

@@ -1,11 +1,16 @@
 #include "PhAgentSession.hpp"
+#include "PhAgentAttachment.hpp"
 #include "PhAgentSessionStore.hpp"
 #include "PhAgentTranscript.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
+#include "PhByteArray.hpp"
+#include "PhImage.hpp"
 #include "PhMcpServer.hpp"
 #include "PhToolCatalog.hpp"
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -258,4 +263,82 @@ TEST(PhAgentSession, CancelFromAnotherThreadEndsTheTurnAsInterrupted) {
   EXPECT_EQ(entries.back().text, "Interrupted");
   EXPECT_FALSE(session->busy());
   EXPECT_EQ(f.provider->calls, 1);
+}
+
+namespace {
+std::filesystem::path writeFile(const std::string &name,
+                                const std::string &bytes) {
+  const auto path = std::filesystem::temp_directory_path() / name;
+  std::ofstream(path, std::ios::binary) << bytes;
+  return path;
+}
+} // namespace
+
+TEST(PhAgentAttachment, ReadsPicturesAndTextAndRefusesTheRest) {
+  std::string error;
+  const auto text = writeFile("ph-attachment.txt", "hello\nthere");
+  auto attachment = PhAgentAttachment::fromFile(text.string(), error);
+  ASSERT_TRUE(attachment) << error;
+  EXPECT_EQ(attachment->kind, PhAgentAttachment::Kind::Text);
+  EXPECT_EQ(attachment->name, "ph-attachment.txt");
+  EXPECT_EQ(attachment->text, "hello\nthere");
+  EXPECT_EQ(attachment->describe().value("kind", std::string()), "text");
+
+  // The text goes into the message; a picture does not (it travels as one).
+  PhAgentAttachment image;
+  image.kind = PhAgentAttachment::Kind::Image;
+  image.name = "shot.png";
+  const std::string rendered = phAgentAttachmentsAsText({*attachment, image});
+  EXPECT_NE(rendered.find("hello"), std::string::npos);
+  EXPECT_EQ(rendered.find("shot.png"), std::string::npos);
+
+  // A real picture: encoded here, read back as an image.
+  PhImage picture(4, 4, PhPixelFormat::RGBA8);
+  std::memset(picture.data(), 0x40, picture.totalBytes());
+  PhByteArray png;
+  ASSERT_TRUE(picture.encode("png", png));
+  const auto imagePath = writeFile(
+      "ph-attachment.png",
+      std::string(reinterpret_cast<const char *>(png.data()), png.size()));
+  auto shot = PhAgentAttachment::fromFile(imagePath.string(), error);
+  ASSERT_TRUE(shot) << error;
+  EXPECT_EQ(shot->kind, PhAgentAttachment::Kind::Image);
+  EXPECT_EQ(shot->mimeType, "image/png");
+  EXPECT_FALSE(shot->base64.empty());
+  EXPECT_GT(shot->bytes, 0u);
+
+  const auto binary = writeFile("ph-attachment.bin", std::string("\0\1\2", 3));
+  EXPECT_FALSE(PhAgentAttachment::fromFile(binary.string(), error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_FALSE(PhAgentAttachment::fromFile("/nonexistent/file", error));
+
+  // An asset is named, not read.
+  const auto asset = PhAgentAttachment::fromAsset("abc#mesh:0", "Cube");
+  EXPECT_NE(phAgentAttachmentsAsText({asset}).find("abc#mesh:0"),
+            std::string::npos);
+}
+
+// What is attached goes to the provider with the message, and the transcript
+// keeps a note of it without the bytes.
+TEST(PhAgentSession, CarriesAttachmentsAndRemembersThem) {
+  Fixture f;
+  auto session = f.session();
+  PhAgentAttachment image;
+  image.kind = PhAgentAttachment::Kind::Image;
+  image.name = "shot.png";
+  image.mimeType = "image/png";
+  image.base64 = "iVBORw0";
+  image.bytes = 7;
+
+  session->send("what is this?", nullptr, {image}, nullptr);
+
+  const auto entries = session->transcript().entries();
+  ASSERT_FALSE(entries.empty());
+  ASSERT_TRUE(entries[0].attachments.is_array());
+  EXPECT_EQ(entries[0].attachments[0]["name"], "shot.png");
+  EXPECT_FALSE(entries[0].attachments[0].contains("base64"));
+
+  const auto reloaded = PhAgentTranscript::fromJson(
+      nlohmann::json::parse(session->transcript().toJson().dump()));
+  EXPECT_EQ(reloaded.entries()[0].attachments[0]["name"], "shot.png");
 }
