@@ -5,6 +5,7 @@
 #include <PhLog.hpp>
 #include <PhMeta.hpp>
 #include <PhObject.hpp>
+#include <PhObjectAffinity.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptNaming.hpp>
 #include <PhScriptOutput.hpp>
@@ -293,12 +294,18 @@ PhScriptResult runPythonString(const std::string &code,
   }
 }
 
+// `owner` / `ownerType` name the object the call is on, so it runs on the
+// thread that object belongs to. Without the GIL while it waits: that thread
+// may run a Python hook of its own on the way.
 py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
-                               const std::vector<PhVariant> &args) {
+                               const std::vector<PhVariant> &args,
+                               void *owner = nullptr,
+                               const PhTypeInfo *ownerType = nullptr) {
   PhInvokeResult result;
   {
     py::gil_scoped_release release;
-    result = methodInfo->tryCall(object, args);
+    phRunWhereOwned(owner, ownerType,
+                    [&] { result = methodInfo->tryCall(object, args); });
   }
   if (!result.success) {
     throw std::runtime_error(result.diagnostic);
@@ -1534,7 +1541,12 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
                              "' has no property '" + name + "'");
   }
 
-  PhPropertyResult result = propertyInfo->tryGetValue(adjustedPtr);
+  PhPropertyResult result;
+  {
+    py::gil_scoped_release release;
+    phRunWhereOwned(ptr, typeInfo,
+                    [&] { result = propertyInfo->tryGetValue(adjustedPtr); });
+  }
   if (!result.success)
     throw std::runtime_error(result.diagnostic);
   return PhPythonBindings::toPyObject(result.value);
@@ -1556,8 +1568,14 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
                              "' has no property '" + name + "'");
   }
 
-  PhPropertyResult result = propertyInfo->trySetValue(
-      adjustedPtr, toPhVariantForProperty(propertyInfo, value));
+  const PhVariant converted = toPhVariantForProperty(propertyInfo, value);
+  PhPropertyResult result;
+  {
+    py::gil_scoped_release release;
+    phRunWhereOwned(ptr, typeInfo, [&] {
+      result = propertyInfo->trySetValue(adjustedPtr, converted);
+    });
+  }
   if (!result.success)
     throw std::runtime_error(result.diagnostic);
 }
@@ -1593,8 +1611,9 @@ py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
 
   std::vector<PhVariant> variants =
       buildMethodArguments(methodInfo, args, kwargs);
-  return callReflectedMethod(
-      methodInfo, methodInfo->isStatic() ? nullptr : adjustedPtr, variants);
+  if (methodInfo->isStatic())
+    return callReflectedMethod(methodInfo, nullptr, variants);
+  return callReflectedMethod(methodInfo, adjustedPtr, variants, ptr, typeInfo);
 }
 
 bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
@@ -2691,7 +2710,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
             std::vector<PhVariant> variants =
                 buildMethodArguments(methodInfo, args, kwargs);
 
-            return callReflectedMethod(methodInfo, ptr, variants);
+            return callReflectedMethod(methodInfo, ptr, variants, ptr,
+                                       typeInfo);
           });
       py::exec("def __phantom_method(self, *args, **kwargs):\n"
                "    return __phantom_invoke(self, *args, **kwargs)\n",

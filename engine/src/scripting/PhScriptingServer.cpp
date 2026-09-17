@@ -1241,9 +1241,13 @@ PH_REGISTRATION {
       .method("runString", &PhScriptingServer::runString)
       .params({"code", "languageName"})
       .meta(PhMeta::Description,
-            "Run code on the calling thread, outside any scene. Code that "
-            "reads or changes a scene belongs in SceneServer.runScript, which "
-            "runs it on the thread that owns the scene.")
+            "Run code. It reaches anything reflected, e.g. "
+            "PhEngine().get_subsystem(\"SceneServer\").get_scene(id); calls "
+            "on a scene and its objects run on that scene's own thread. The "
+            "last expression, or a variable named result, comes back as "
+            "value, and print() as output. Edits made this way are not undo "
+            "steps: use command_execute for a change the user may want to "
+            "take back.")
       .method("runStringWithContext", &PhScriptingServer::runStringWithContext)
       .params({"code", "languageName", "context"})
       .method("runFile", &PhScriptingServer::runFile)

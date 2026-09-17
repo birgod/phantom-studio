@@ -1,4 +1,5 @@
 #include "PhDotNetInterop.hpp"
+#include "PhObjectAffinity.hpp"
 
 #include "PhDotNetBridge.hpp"
 
@@ -217,7 +218,13 @@ PhDotNetValue apiGetProperty(void *object, const char *objectType,
   try {
     if (PhTypeInfo *type = valueTypeOf(objectType))
       return toInterop(type->getPropertyValue(object, name));
-    return toInterop(static_cast<PhObject *>(object)->getProperty(name));
+    PhVariant read;
+    // On the thread the object belongs to: the script runs wherever its caller
+    // does.
+    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
+      read = static_cast<PhObject *>(object)->getProperty(name);
+    });
+    return toInterop(read);
   } catch (const std::exception &e) {
     PH_LOG_ERROR("DotNet get '{}' failed: {}", name, e.what());
     return PhDotNetValue{};
@@ -233,10 +240,12 @@ int32_t apiSetProperty(void *object, const char *objectType, const char *name,
       return type->trySetPropertyValue(object, name, fromInterop(value)).success
                  ? 1
                  : 0;
-    return static_cast<PhObject *>(object)->setProperty(name,
-                                                        fromInterop(value))
-               ? 1
-               : 0;
+    const PhVariant written = fromInterop(value);
+    bool set = false;
+    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
+      set = static_cast<PhObject *>(object)->setProperty(name, written);
+    });
+    return set ? 1 : 0;
   } catch (const std::exception &e) {
     PH_LOG_ERROR("DotNet set '{}' failed: {}", name, e.what());
     return 0;
@@ -255,7 +264,11 @@ PhDotNetValue apiCallMethod(void *object, const char *objectType,
       converted.push_back(fromInterop(args[i]));
     if (PhTypeInfo *type = valueTypeOf(objectType))
       return toInterop(type->invoke(name, object, converted));
-    return toInterop(static_cast<PhObject *>(object)->invoke(name, converted));
+    PhVariant returned;
+    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
+      returned = static_cast<PhObject *>(object)->invoke(name, converted);
+    });
+    return toInterop(returned);
   } catch (const std::exception &e) {
     PH_LOG_ERROR("DotNet call '{}' failed: {}", name, e.what());
     return PhDotNetValue{};

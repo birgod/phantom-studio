@@ -1,17 +1,16 @@
 #include "PhSceneServer.hpp"
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphScene.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
+#include "PhObjectAffinity.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
-#include "PhScriptingServer.hpp"
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
@@ -54,6 +53,21 @@ bool PhSceneServer::initialize() {
     return false;
   }
   _impl->initialized = true;
+  // A scene object belongs to its scene's runtime thread. Say so to anyone who
+  // reaches one from elsewhere -- a script run from the editor, a remote tool
+  // -- so the call is carried there instead of racing the runtime's step.
+  phSetAffinityExecutor(
+      this, [this](const PhObject &object, const std::function<void()> &work) {
+        const auto runtime = findRuntimeForObject(object.getId());
+        if (!runtime)
+          return false;
+        // The directory follows at the next step: a script making many calls
+        // reads the objects themselves, and should not rebuild it after each
+        // one.
+        runtime->runTaskSync([&work](PhScene &) { work(); },
+                             PhSceneRuntime::Publish::WithNextStep);
+        return true;
+      });
   return true;
 }
 
@@ -61,6 +75,7 @@ void PhSceneServer::finalize() {
   if (!_impl->initialized) {
     return;
   }
+  phClearAffinityExecutor(this);
   shutdownAllRuntimes();
   unloadAllScenes();
   {
@@ -203,30 +218,9 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
   return infos;
 }
 
-PhScriptResult PhSceneServer::runScript(const std::string &sceneId,
-                                        const std::string &code,
-                                        const std::string &language) {
+PhScene *PhSceneServer::getScene(const std::string &sceneId) const {
   const auto runtime = getRuntimeForSceneId(sceneId);
-  if (!runtime)
-    return PhScriptResult::fail("no scene has the id " + sceneId);
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return PhScriptResult::fail("scripting is not available");
-
-  PhScriptResult result =
-      PhScriptResult::fail("the scene's runtime did not run the script");
-  // Not on the caller's thread: a script that creates a node there changes the
-  // scene while its runtime steps and draws it, and the node is never
-  // published -- it exists, and nobody can see it.
-  runtime->runTaskSync([&](PhScene &scene) {
-    PhScriptContext context;
-    context.setValue(PhScriptContext::ScopeName, "scene:" + sceneId);
-    context.setValue(
-        "scene",
-        PhVariant::fromRawPtr(dynamic_cast<void *>(&scene), &typeid(scene)));
-    result = scripting->runStringWithContext(code, language, context);
-  });
-  return result;
+  return runtime ? runtime->scene() : nullptr;
 }
 
 size_t PhSceneServer::getSceneCount() const {
@@ -482,16 +476,12 @@ PH_REGISTRATION {
       .method("hasSceneId", &PhSceneServer::hasSceneId)
       .params({"sceneId"})
       .method("getSceneCount", &PhSceneServer::getSceneCount)
-      .method("runScript", &PhSceneServer::runScript)
-      .params({"sceneId", "code", "language"})
-      .defaults({std::string("python")})
-      .meta(PhMeta::Description,
-            "Run code in a scene, on the thread that owns it. The script sees "
-            "the scene as `scene` and the engine as the PhantomEngine module; "
-            "the last expression, or a variable named result, comes back as "
-            "value, and print() as output. Names it defines stay for the next "
-            "script in the same scene. Its edits are not undo steps: use "
-            "command_execute for a change the user may want to take back.")
+      .method("getScene", &PhSceneServer::getScene)
+      .params({"sceneId"})
+      .meta(
+          PhMeta::Description,
+          "The scene itself, for code that goes on to call it. Calls on it and "
+          "its objects from another thread run on the scene's own thread.")
       .method("getSceneInfos", &PhSceneServer::getSceneInfos)
       .meta(PhMeta::Description,
             "The open scenes: id, name, type, play state, frame rates. A "

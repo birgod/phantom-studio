@@ -145,7 +145,15 @@ public:
   // published its object directory. Use this when a reader must not observe
   // the pre-task directory snapshot.
   void postTask(Task task, TaskCompletion completion);
-  bool runTaskSync(Task task);
+  // When a synchronous task's change reaches the object directory. Now: before
+  // runTaskSync returns, for a caller that answers its next question from the
+  // directory (a tool listing the scene). WithNextStep: the step that follows
+  // publishes it, for a caller that makes many small calls, reads the live
+  // objects rather than the directory, and should not rebuild it for each.
+  enum class Publish { Now, WithNextStep };
+  // Runs on the runtime thread and waits. Taken as soon as it arrives, not at
+  // the next step; what the task throws is rethrown here.
+  bool runTaskSync(Task task, Publish publish = Publish::Now);
   void beginPropertyEdit(uint64_t sessionId);
   // enforceLock gates the edit on the target's edit-lock. Editor-driven edits
   // pass true; runtime/graph-driven edits (e.g. Set Property node) pass false,
@@ -193,6 +201,10 @@ private:
   void applyControl(Control control);
 
   void loopThread(std::stop_token stopToken);
+  struct QueuedTask;
+  // Runs queued tasks in order, then their completions once the directory
+  // shows them. Runtime thread, or a thread that has stopped the loop.
+  void runTasks(std::vector<QueuedTask> &tasks);
   // advanceSimulation=false drains queued work and renders without
   // stepping the simulation (see flush()).
   void stepRuntime(double frameTime, bool advanceSimulation = true);

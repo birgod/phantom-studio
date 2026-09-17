@@ -29,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <future>
@@ -100,11 +101,13 @@ struct StepResult {
 };
 } // namespace
 
+struct PhSceneRuntime::QueuedTask {
+  Task task;
+  TaskCompletion completion;
+};
+
 struct PhSceneRuntime::Impl {
-  struct QueuedTask {
-    PhSceneRuntime::Task task;
-    PhSceneRuntime::TaskCompletion completion;
-  };
+  using QueuedTask = PhSceneRuntime::QueuedTask;
 
   // The threaded loop is kept running by `threaded`/`loopRunning`, independent
   // of scene play state, so an opened-but-stopped scene still renders and
@@ -114,6 +117,15 @@ struct PhSceneRuntime::Impl {
   std::mutex taskMutex;
   std::vector<QueuedTask> pendingTasks;
   std::vector<QueuedTask> processingTasks;
+  // Callers blocked in runTaskSync (guarded by taskMutex). While there are
+  // any, the loop does not sleep out the frame: it runs the queue as it fills
+  // -- in order, their tasks and whatever was queued ahead of them. At 60fps a
+  // script making a hundred calls would otherwise take a hundred frames.
+  size_t syncWaiters = 0;
+  std::condition_variable taskArrived;
+  // Set when tasks ran between steps, so the next step still redraws and
+  // republishes what they changed.
+  std::atomic<bool> ranSinceStep{false};
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
 
   std::jthread thread;
@@ -641,7 +653,18 @@ void PhSceneRuntime::setThreaded(bool threaded) {
       _impl->thread.request_stop();
       _impl->thread.join();
     }
-    _impl->loopRunning.store(false, std::memory_order_release);
+    // Under the lock runTaskSync queues with: a caller arriving after this
+    // sees the loop gone and runs its task where it is, and one already
+    // waiting has its task -- and everything queued ahead of it -- run here,
+    // now that nothing else touches the scene.
+    std::vector<QueuedTask> stranded;
+    {
+      std::lock_guard lock(_impl->taskMutex);
+      _impl->loopRunning.store(false, std::memory_order_release);
+      if (_impl->syncWaiters > 0)
+        stranded.swap(_impl->pendingTasks);
+    }
+    runTasks(stranded);
     _impl->threaded.store(false, std::memory_order_release);
   }
 }
@@ -705,8 +728,29 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       if (elapsed < targetTicks) {
         const uint64_t sleepNs =
             ((targetTicks - elapsed) * 1'000'000'000ull) / frequency;
-        if (sleepNs > 0)
-          SDL_DelayPrecise(sleepNs);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::nanoseconds(sleepNs);
+        // A condition variable wakes too loosely to pace a frame, so it only
+        // covers the stretch before the last couple of milliseconds, which
+        // SDL_DelayPrecise then hits exactly.
+        const auto coarseDeadline = deadline - std::chrono::milliseconds(2);
+        for (;;) {
+          std::unique_lock lock(_impl->taskMutex);
+          if (!_impl->taskArrived.wait_until(lock, coarseDeadline, [this] {
+                return _impl->syncWaiters > 0 && !_impl->pendingTasks.empty();
+              }))
+            break;
+          std::vector<QueuedTask> tasks;
+          tasks.swap(_impl->pendingTasks);
+          lock.unlock();
+          runTasks(tasks);
+          _impl->ranSinceStep.store(true);
+        }
+        const auto remaining = deadline - std::chrono::steady_clock::now();
+        if (remaining > std::chrono::nanoseconds::zero())
+          SDL_DelayPrecise(static_cast<uint64_t>(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(remaining)
+                  .count()));
       }
     }
 
@@ -736,7 +780,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
   }
-  const bool tasksRan = !_impl->processingTasks.empty();
+  const bool tasksRan =
+      !_impl->processingTasks.empty() || _impl->ranSinceStep.exchange(false);
   std::vector<TaskCompletion> taskCompletions;
   taskCompletions.reserve(_impl->processingTasks.size());
   for (auto &queued : _impl->processingTasks) {
@@ -1096,47 +1141,88 @@ void PhSceneRuntime::postTask(Task task, TaskCompletion completion) {
       Impl::QueuedTask{std::move(task), std::move(completion)});
 }
 
-bool PhSceneRuntime::runTaskSync(Task task) {
+bool PhSceneRuntime::runTaskSync(Task task, Publish publish) {
   if (!task || !_impl->scene)
     return false;
 
-  const bool threaded = _impl->threaded.load(std::memory_order_acquire);
-  const bool loopRunning = _impl->loopRunning.load(std::memory_order_acquire);
-  if (threaded && loopRunning) {
+  // The task, then what the next reader should see of it.
+  auto run = [this, publish](Task &work) {
+    work(*_impl->scene);
+    _impl->ranSinceStep.store(true);
+    if (publish == Publish::Now) {
+      refreshLifecycleSnapshot();
+      publishObjectDirectory();
+    }
+  };
+
+  if (_impl->threaded.load(std::memory_order_acquire)) {
     bool onRuntimeThread = false;
     {
       std::lock_guard lock(_impl->threadIdentityMutex);
       onRuntimeThread = _impl->runtimeThreadId == std::this_thread::get_id();
     }
     if (onRuntimeThread) {
-      task(*_impl->scene);
-      refreshLifecycleSnapshot();
-      publishObjectDirectory();
+      run(task);
       return true;
     }
 
     auto done = std::make_shared<std::promise<void>>();
     auto future = done->get_future();
-    postTask([this, task = std::move(task), done](PhScene &scene) mutable {
-      task(scene);
-      refreshLifecycleSnapshot();
-      publishObjectDirectory();
-      done->set_value();
-    });
-    future.wait();
-    return true;
-  }
-
-  if (threaded) {
-    task(*_impl->scene);
-    refreshLifecycleSnapshot();
-    publishObjectDirectory();
+    bool queued = false;
+    {
+      std::lock_guard lock(_impl->taskMutex);
+      if (_impl->loopRunning.load(std::memory_order_acquire)) {
+        ++_impl->syncWaiters;
+        _impl->pendingTasks.push_back(QueuedTask{
+            [this, run, task = std::move(task), done](PhScene &) mutable {
+              {
+                std::lock_guard lock(_impl->taskMutex);
+                --_impl->syncWaiters;
+              }
+              try {
+                run(task);
+                done->set_value();
+              } catch (...) {
+                done->set_exception(std::current_exception());
+              }
+            },
+            {}});
+        queued = true;
+      }
+    }
+    if (queued) {
+      _impl->taskArrived.notify_one();
+      future.get();
+      return true;
+    }
+    // The loop is being torn down and nothing else touches the scene.
+    run(task);
     return true;
   }
 
   postTask(std::move(task));
   flush();
   return true;
+}
+
+void PhSceneRuntime::runTasks(std::vector<QueuedTask> &tasks) {
+  if (tasks.empty())
+    return;
+  std::vector<TaskCompletion> completions;
+  for (auto &queued : tasks) {
+    if (queued.task)
+      queued.task(*_impl->scene);
+    if (queued.completion)
+      completions.push_back(std::move(queued.completion));
+  }
+  tasks.clear();
+  // A completion reads the directory its task changed (see stepRuntime).
+  if (!completions.empty()) {
+    refreshLifecycleSnapshot();
+    publishObjectDirectory();
+    for (auto &completion : completions)
+      completion();
+  }
 }
 
 void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {

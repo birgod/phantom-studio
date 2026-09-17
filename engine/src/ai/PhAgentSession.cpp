@@ -146,8 +146,8 @@ const char *PhAgentSession::defaultSystemPrompt() {
          "scene_objects before editing by id. Engine services (assets, "
          "plugins, physics backends, undo) are subsystems: object_describe "
          "{ subsystem } shows what one offers. When the tools do not cover "
-         "something, write Python and run it in the scene with "
-         "SceneServer.runScript. When you mention an object, "
+         "something, write Python and run it with ScriptingServer.runString. "
+         "When you mention an object, "
          "include its id so the user can jump to it. Keep replies short.";
 }
 

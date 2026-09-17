@@ -509,7 +509,7 @@ void PhToolCatalog::installReflectionTools() {
        "asset, opened on demand), on { subsystem: <name> } (an engine service: "
        "e.g. SceneServer.getSceneInfos, AssetServer.allAssets, PluginServer."
        "plugins, PhysicsServer.getProviders, CommandServer.undo, "
-       "SceneServer.runScript to write and run Python in a scene), or a static "
+       "ScriptingServer.runString to write and run Python), or a static "
        "method of { type }. Params: { object|subsystem|type, method, args:[], "
        "kwargs:{} }. object_describe shows what a target offers.",
        [] {

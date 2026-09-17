@@ -13,6 +13,7 @@
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptInstance.hpp>
@@ -3657,48 +3658,62 @@ assert source.empty is True
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
-// An agent writes Python and runs it in a scene through the generic tools. The
-// code runs on the scene's own thread -- what it makes is published like any
-// edit -- and what it defines is there for its next script in that scene.
-TEST_F(PhantomPythonTest, AnAgentRunsPythonInAScene) {
+// An agent writes Python that walks from the engine to a scene and edits it.
+// The scene runs on its own thread, as in the editor, so every call the script
+// makes has to be carried there -- and must neither deadlock on the GIL nor
+// wait out a frame each.
+TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto scene = std::make_shared<PhScene3d>();
   const std::string path = "scenes/agent-script.scene";
-  scenes->registerScene(path, scene);
+  ASSERT_TRUE(scenes->registerScene(path, scene));
   const std::string sceneId = scenes->getSceneId(path);
+  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
 
   PhToolCatalog catalog;
   catalog.installReflectionTools();
   auto run = [&](const std::string &code) {
     return catalog.call("object_call",
-                        {{"subsystem", "SceneServer"},
-                         {"method", "runScript"},
-                         {"args", nlohmann::json::array({sceneId, code})}});
+                        {{"subsystem", "ScriptingServer"},
+                         {"method", "runString"},
+                         {"args", nlohmann::json::array({code, "python"})}});
   };
 
-  const auto made = run("node = scene.create_node('FromScript')\n"
+  const auto made = run("from PhantomEngine import PhEngine\n"
+                        "scene = PhEngine().get_subsystem('SceneServer')"
+                        ".get_scene('" +
+                        sceneId +
+                        "')\n"
+                        "node = scene.create_node('FromScript')\n"
+                        "for i in range(50):\n"
+                        "    node.name = 'FromScript %d' % i\n"
                         "print('made', node.name)\n"
                         "node.id\n");
   ASSERT_TRUE(made.value("success", false)) << made.dump();
-  EXPECT_NE(made.value("output", std::string()).find("made FromScript"),
+  EXPECT_NE(made.value("output", std::string()).find("made FromScript 49"),
             std::string::npos)
       << made.dump();
 
-  PhNode3d *child = nullptr;
-  for (auto *each : scene->getRootNode()->getChildren())
-    if (each->getName() == "FromScript")
-      child = each;
-  ASSERT_NE(child, nullptr);
-  EXPECT_EQ(made["value"], child->getId());
+  std::string childId;
+  runtime->runTaskSync([&](PhScene &) {
+    for (auto *each : scene->getRootNode()->getChildren())
+      if (each->getName() == "FromScript 49")
+        childId = each->getId();
+  });
+  ASSERT_FALSE(childId.empty());
+  EXPECT_EQ(made["value"], childId);
 
-  // `node` is still defined for the next script in this scene.
-  const auto again = run("node.name = 'Renamed'\n");
+  // What the script defined is there for the next one.
+  const auto again = run("node.name\n");
   ASSERT_TRUE(again.value("success", false)) << again.dump();
-  EXPECT_EQ(child->getName(), "Renamed");
+  EXPECT_EQ(again["value"], "FromScript 49");
 
   const auto broken = run("raise ValueError('no')\n");
   EXPECT_FALSE(broken.value("success", true)) << broken.dump();
 
+  runtime->setThreaded(false);
   scenes->unregisterScene(path);
 }

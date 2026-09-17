@@ -6,6 +6,7 @@
 #include <PhFrameRate.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
+#include <PhObjectAffinity.hpp>
 #include <PhScene.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
@@ -1299,4 +1300,58 @@ TEST(PhSceneServerOwnership, FindsTheRuntimeOfSomethingJustCreated) {
   EXPECT_EQ(server.findRuntimeForObject("no-such-id"), nullptr);
 
   server.unregisterScene("scenes/ownership.scene");
+}
+
+// Code on another thread -- a script run from the editor, a remote tool --
+// reaches a scene object through phRunWhereOwned. The call runs on the scene's
+// own thread, and is taken as it arrives rather than at the next frame.
+TEST(PhSceneServerOwnership, CarriesACallToTheThreadThatOwnsTheObject) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<PhScene3d>();
+  // Slow enough that waiting for the next frame per call would show.
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(4.0f);
+  ASSERT_TRUE(server.registerScene("scenes/affinity.scene", scene));
+  auto runtime =
+      server.getRuntimeForSceneId(server.getSceneId("scenes/affinity.scene"));
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  PhNode3d *node = nullptr;
+  runtime->runTaskSync([&](PhScene &) { node = scene->createNode("Owned"); });
+  ASSERT_NE(node, nullptr);
+
+  const auto caller = std::this_thread::get_id();
+  constexpr int kCalls = 20;
+  int onOwner = 0;
+  const auto started = std::chrono::steady_clock::now();
+  for (int i = 0; i < kCalls; ++i)
+    phRunWhereOwned(node, [&, i] {
+      onOwner += std::this_thread::get_id() != caller ? 1 : 0;
+      node->setName("Owned " + std::to_string(i));
+    });
+  const auto elapsed = std::chrono::steady_clock::now() - started;
+  EXPECT_EQ(onOwner, kCalls);
+  // A frame per call would be five seconds at 4fps.
+  EXPECT_LT(elapsed, std::chrono::seconds(2));
+
+  std::string name;
+  phRunWhereOwned(node, [&] { name = node->getName(); });
+  EXPECT_EQ(name, "Owned 19");
+
+  // Thrown on the scene's thread, caught on this one.
+  EXPECT_THROW(
+      phRunWhereOwned(node, [] { throw std::runtime_error("refused"); }),
+      std::runtime_error);
+
+  // Nothing owns a node that is in no scene: it runs where it is.
+  auto loose = std::make_unique<PhNode3d>("Loose");
+  std::thread::id ranOn;
+  phRunWhereOwned(loose.get(), [&] { ranOn = std::this_thread::get_id(); });
+  EXPECT_EQ(ranOn, caller);
+
+  runtime->setThreaded(false);
+  server.unregisterScene("scenes/affinity.scene");
 }
