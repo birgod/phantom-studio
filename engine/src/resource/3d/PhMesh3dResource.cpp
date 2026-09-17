@@ -7,6 +7,7 @@
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
+#include <stdexcept>
 
 struct PhMesh3dResource::Impl {
   std::shared_ptr<PhMesh3d> mesh = std::make_shared<PhMesh3d>();
@@ -148,6 +149,16 @@ void PhMesh3dResource::onEnable() {
 
 void PhMesh3dResource::onDisable() {}
 
+PhMeshProjection::Result
+PhMesh3dResource::project(const PhMeshProjection::View &view,
+                          const std::vector<PhVector2f> &probes) const {
+  PhMeshProjection projection;
+  if (!projection.render(*getMesh(), view))
+    throw std::runtime_error("nothing to draw: the mesh has no triangles in "
+                             "that region, or the view has no direction");
+  return projection.result(probes);
+}
+
 PH_REGISTRATION {
   PhType<PhMesh3dResource>("Mesh3dResource")
       .module("Resource")
@@ -159,6 +170,21 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)
+      .method("project", &PhMesh3dResource::project)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"view", "probes"})
+      .defaults({PhVariant(std::make_shared<PhMeshProjection::View>()),
+                 PhVariant(std::make_shared<std::vector<PhVector2f>>())})
+      .meta(PhMeta::Description,
+            "Draw the mesh orthographically in its local coordinates, to find "
+            "features that have no name (a lens, a hole). view: { direction "
+            "(default {0,0,-1}: looking at the +Z side; {0,-1,0} looks down), "
+            "up?, region?: {min, max} to zoom in or cut a section, size? "
+            "(longest side px, default 768), shading?: Shaded|Depth|Normal, "
+            "grid? (a line every tenth) }. probes: [{x, y}, ...] pixels to "
+            "turn into the surface point under them. Returns the image and "
+            "the exact mapping: local = origin + x*right + y*down (+ depth*"
+            "forward) for pixel x, y. A model's meshes are in its resources.")
       .readonly_property("vertexCount", &PhMesh3dResource::getVertexCount)
       .readonly_property("indexCount", &PhMesh3dResource::getIndexCount)
       .readonly_property("isGpuReady", &PhMesh3dResource::isGpuReady)

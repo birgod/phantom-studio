@@ -1,44 +1,24 @@
 #include "PhToolCatalog.hpp"
-#include "PhAddGraphNodeCommand.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
-#include "PhBase64.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhCommand.hpp"
 #include "PhCommandServer.hpp"
-#include "PhConnectGraphCommand.hpp"
-#include "PhDeleteNodeCommand.hpp"
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhImageOps.hpp"
 #include "PhJsonRpcPeer.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshProjection.hpp"
-#include "PhNode2d.hpp"
-#include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
-#include "PhPreviewServer.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflectionRpc.hpp"
-#include "PhRemoveGraphNodeCommand.hpp"
-#include "PhResourceContainer.hpp"
-#include "PhResourceServer.hpp"
 #include "PhScene.hpp"
-#include "PhSceneCapture.hpp"
 #include "PhSceneObject.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
-#include "PhTensor.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <algorithm>
 #include <exception>
+#include <functional>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -84,6 +64,20 @@ size_t PhToolCatalog::size() const { return _impl->tools.size(); }
 bool PhToolCatalog::isReadOnly(const std::string &name) const {
   const Tool *tool = find(name);
   return tool && tool->readOnly;
+}
+
+bool PhToolCatalog::isReadOnly(const std::string &name,
+                               const Json &args) const {
+  const Tool *tool = find(name);
+  if (!tool)
+    return false;
+  if (tool->readOnly)
+    return true;
+  try {
+    return tool->readOnlyWhen && tool->readOnlyWhen(args);
+  } catch (const std::exception &) {
+    return false; // what cannot be told is asked about
+  }
 }
 
 PhToolCatalog::Json PhToolCatalog::listJson() const {
@@ -140,15 +134,6 @@ PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
   return schema;
 }
 
-// A node of this scene, by id. The scene is checked as well as the type: an id
-// resolves process-wide, and a node of another scene is not this one's to
-// touch.
-template <typename NodeT>
-NodeT *sceneNode(PhScene &scene, const std::string &id) {
-  auto *node = dynamic_cast<NodeT *>(PhObjectRegistry::resolve(id));
-  return node && node->getScene() == &scene ? node : nullptr;
-}
-
 // Every id an argument names, so the runtime that owns them can be found.
 std::vector<std::string> referencedIds(const PhToolCatalog::Json &args) {
   std::vector<std::string> ids;
@@ -202,6 +187,37 @@ PhSceneServer *sceneServer() {
   return PhEngine::getInstance().getSubsystem<PhSceneServer>();
 }
 
+// What a model can take in whole, on its longest side.
+constexpr int kLongestImageSide = 1568;
+
+// Run a reflection helper with the images it meets sent as MCP image blocks
+// beside the JSON text, which marks each place one stood with { "$image": {
+// attached: <n> } }. Runs on the calling thread: the sink is thread-local.
+PhToolCatalog::Json withImages(const std::function<PhToolCatalog::Json()> &fn) {
+  using Json = PhToolCatalog::Json;
+  Json images = Json::array();
+  Json result;
+  {
+    PhReflectionRpc::ScopedImageSink sink([&images](const PhImage &image) {
+      Json encoded = PhReflectionRpc::encodeImage(image, kLongestImageSide);
+      images.push_back({{"type", "image"},
+                        {"data", std::move(encoded["data"])},
+                        {"mimeType", encoded["mimeType"]}});
+      return Json{{"$image",
+                   {{"attached", images.size()},
+                    {"width", encoded["width"]},
+                    {"height", encoded["height"]}}}};
+    });
+    result = reflect(fn);
+  }
+  if (images.empty())
+    return result;
+  Json content = Json::array({{{"type", "text"}, {"text", result.dump()}}});
+  for (auto &image : images)
+    content.push_back(std::move(image));
+  return {{"content", std::move(content)}};
+}
+
 // Run a reflection helper on the thread that owns the params' "object": when
 // the object belongs to a scene runtime, execute synchronously on that
 // runtime's thread; otherwise inline. Keeps live-scene access on the owning
@@ -215,25 +231,21 @@ runReflection(const PhToolCatalog::Json &params,
     if (!objectId.empty())
       runtime = server->findRuntimeForObject(objectId);
   }
+  const auto run = [&] { return withImages([&] { return fn(params); }); };
   if (!runtime)
-    return reflect([&] { return fn(params); });
+    return run();
 
   PhToolCatalog::Json result;
   std::exception_ptr error;
   runtime->runTaskSync([&](PhScene &) {
     try {
-      result = fn(params);
+      result = run();
     } catch (...) {
       error = std::current_exception();
     }
   });
-  if (error) {
-    try {
-      std::rethrow_exception(error);
-    } catch (const PhJsonRpcPeer::Error &e) {
-      throw std::runtime_error(e.message);
-    }
-  }
+  if (error)
+    std::rethrow_exception(error);
   return result;
 }
 
@@ -500,7 +512,7 @@ void PhToolCatalog::installReflectionTools() {
          return schema;
        }(),
        [](const Json &args) {
-         return reflect([&] { return PhReflectionRpc::callFunction(args); });
+         return withImages([&] { return PhReflectionRpc::callFunction(args); });
        }});
 
   add({"object_call",
@@ -508,8 +520,10 @@ void PhToolCatalog::installReflectionTools() {
        "asset, opened on demand), on { subsystem: <name> } (an engine service: "
        "e.g. SceneServer.getSceneInfos, AssetServer.allAssets, PluginServer."
        "plugins, PhysicsServer.getProviders, CommandServer.undo, "
-       "ScriptingServer.runString to write and run Python), or a static "
-       "method of { type }. Params: { object|subsystem|type, method, args:[], "
+       "ScriptingServer.runString to write and run Python, SceneServer.capture "
+       "to see a scene, PreviewServer.thumbnail to see an asset), or a static "
+       "method of { type }. Images in the result come back as images. Params: "
+       "{ object|subsystem|type, method, args:[], "
        "kwargs:{} }. object_describe shows what a target offers.",
        [] {
          Json schema = targetSchema({"method"});
@@ -520,53 +534,12 @@ void PhToolCatalog::installReflectionTools() {
        }(),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::callMethod);
-       }});
+       },
+       false,
+       [](const Json &args) { return PhReflectionRpc::isReadOnlyCall(args); }});
 }
 
-namespace {
-
-PhVector3f vectorArg(const PhToolCatalog::Json &json, const char *what);
-
-// An image as an MCP image block, shrunk to what a model can take in whole.
-PhToolCatalog::Json imageBlock(const PhImage &source) {
-  std::shared_ptr<PhImage> converted;
-  const PhImage *image = &source;
-  if (image->format() != PhPixelFormat::RGBA8 &&
-      image->format() != PhPixelFormat::RGB8) {
-    converted = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
-    if (!converted)
-      throw std::runtime_error("the image's pixel format cannot be shown");
-    image = converted.get();
-  }
-  constexpr int kLongest = 1568;
-  const int longest = std::max(image->width(), image->height());
-  if (longest > kLongest) {
-    const float scale = static_cast<float>(kLongest) / longest;
-    converted = PhImageOps::resize(
-        *image, std::max(1, static_cast<int>(image->width() * scale)),
-        std::max(1, static_cast<int>(image->height() * scale)));
-    image = converted.get();
-  }
-  PhByteArray png;
-  if (!image->encode("png", png))
-    throw std::runtime_error("could not encode the image");
-  return {{"type", "image"},
-          {"data", phBase64Encode(png.data(), png.size())},
-          {"mimeType", "image/png"}};
-}
-
-PhToolCatalog::Json withText(PhToolCatalog::Json info,
-                             std::optional<PhToolCatalog::Json> image = {}) {
-  PhToolCatalog::Json content =
-      PhToolCatalog::Json::array({{{"type", "text"}, {"text", info.dump()}}});
-  if (image)
-    content.push_back(std::move(*image));
-  return {{"content", std::move(content)}};
-}
-
-} // namespace
-
-void PhToolCatalog::installSceneTools() {
+void PhToolCatalog::installCommandTools() {
   add({"command_execute",
        "Run one of the engine's editing commands: this is how the project is "
        "changed, and every command can be taken back (Ctrl+Z). Find them with "
@@ -633,243 +606,7 @@ void PhToolCatalog::installSceneTools() {
            throw std::runtime_error(error);
          return true;
        }});
-
-  add({"scene_render",
-       "See a live scene, unsaved edits and play state included. 3D: through "
-       "the editor's view (default), a camera / panoramic camera / projector "
-       "id (what it sees or throws), or a free eye {position, target, "
-       "fieldOfView?}. 2D: the editor's view (default), a world region {x, y, "
-       "width, height}, or a canvas / output node id for exactly what it "
-       "shows, at its own resolution. Params: { scene?, view?: <id>, "
-       "position?, "
-       "target?, fieldOfView?, region?, size? (longest side px, default 768), "
-       "overlays? (grid, gizmos; default false) }. Returns the image and how "
-       "it was taken.",
-       [] {
-         Json schema = objectSchema({});
-         auto &props = schema["properties"];
-         props["scene"] = {{"type", "string"}};
-         props["view"] = {{"type", "string"}};
-         props["position"] = {{"type", "object"}};
-         props["target"] = {{"type", "object"}};
-         props["fieldOfView"] = {{"type", "number"}};
-         props["region"] = {{"type", "object"}};
-         props["size"] = {{"type", "integer"}};
-         props["overlays"] = {{"type", "boolean"}};
-         return schema;
-       }(),
-       [](const Json &args) -> Json {
-         auto *server = sceneServer();
-         if (!server)
-           throw std::runtime_error("scene server unavailable");
-         PhSceneCaptureRequest request;
-         request.viewId = args.value("view", std::string());
-         std::shared_ptr<PhSceneRuntime> runtime;
-         if (args.contains("scene"))
-           runtime =
-               server->getRuntimeForSceneId(args["scene"].get<std::string>());
-         else if (!request.viewId.empty())
-           runtime = server->findRuntimeForObject(request.viewId);
-         if (!runtime)
-           throw std::runtime_error(
-               "name a loaded scene, or a view that belongs to one");
-
-         if (args.contains("position") || args.contains("target")) {
-           if (!args.contains("position") || !args.contains("target"))
-             throw std::runtime_error("a free view needs position and target");
-           request.position = vectorArg(args["position"], "position");
-           request.target = vectorArg(args["target"], "target");
-         }
-         request.fieldOfView = args.value("fieldOfView", 60.0f);
-         if (args.contains("region")) {
-           const Json &r = args["region"];
-           request.region =
-               PhRectf(r.value("x", 0.0f), r.value("y", 0.0f),
-                       r.value("width", 0.0f), r.value("height", 0.0f));
-         }
-         request.size = args.value("size", 768);
-         request.overlays = args.value("overlays", false);
-
-         PhSceneCaptureResult result;
-         runtime->runTaskSync([&](PhScene &scene) {
-           result = PhSceneCapture::capture(scene, request,
-                                            runtime->renderRequests());
-         });
-         if (!result.image)
-           throw std::runtime_error(
-               result.error.empty() ? "nothing was rendered" : result.error);
-         Json info = result.view;
-         info["width"] = result.image->width();
-         info["height"] = result.image->height();
-         return withText(std::move(info), imageBlock(*result.image));
-       },
-       true});
-
-  add({"graph_port_value",
-       "Read what is flowing through a graph node's port right now: an image "
-       "comes back as an image, a tensor as its shape and statistics, anything "
-       "else as its value. Params: { node: <id>, port: <name or id> }.",
-       objectSchema({"node", "port"}),
-       [](const Json &args) -> Json {
-         auto *server = sceneServer();
-         const std::string nodeId = args.at("node").get<std::string>();
-         const std::string portName = args.at("port").get<std::string>();
-         auto runtime = server ? server->findRuntimeForObject(nodeId) : nullptr;
-         if (!runtime)
-           throw std::runtime_error("no graph node with the id " + nodeId);
-
-         Json info;
-         PhVariant value;
-         bool found = false;
-         std::string ports;
-         runtime->runTaskSync([&](PhScene &) {
-           auto *node =
-               dynamic_cast<PhGraphNode *>(PhObjectRegistry::resolve(nodeId));
-           if (!node)
-             return;
-           PhGraphPort *port = node->findPortByName(portName);
-           if (!port)
-             port = node->findPort(portName);
-           if (!port) {
-             for (auto *candidate : node->getAllPorts())
-               ports += (ports.empty() ? "" : ", ") + candidate->getName();
-             return;
-           }
-           found = true;
-           value = port->value(); // shares, never copies, pixels
-           info = {{"node", nodeId},
-                   {"port", port->getName()},
-                   {"direction", port->isInput() ? "input" : "output"},
-                   {"dataType", port->dataType()},
-                   {"revision", port->revision()}};
-         });
-         if (!found)
-           throw std::runtime_error(ports.empty()
-                                        ? "no graph node with the id " + nodeId
-                                        : "no port " + portName +
-                                              " (ports: " + ports + ")");
-
-         if (auto image = value.getAs<PhImage>()) {
-           info["kind"] = "image";
-           info["width"] = image->width();
-           info["height"] = image->height();
-           return withText(std::move(info), imageBlock(*image));
-         }
-         if (auto tensor = value.getAs<PhTensor>()) {
-           info["kind"] = "tensor";
-           info["shape"] = tensor->shape();
-           info["dtype"] = phDTypeName(tensor->dtype());
-           if (const float *data = tensor->floatData();
-               data && tensor->elementCount() > 0) {
-             const int64_t count = tensor->elementCount();
-             double sum = 0.0;
-             float lo = data[0], hi = data[0];
-             for (int64_t i = 0; i < count; ++i) {
-               lo = std::min(lo, data[i]);
-               hi = std::max(hi, data[i]);
-               sum += data[i];
-             }
-             info["min"] = lo;
-             info["max"] = hi;
-             info["mean"] = sum / static_cast<double>(count);
-             info["first"] =
-                 std::vector<float>(data, data + std::min<int64_t>(count, 16));
-           }
-           return withText(std::move(info));
-         }
-         info["kind"] = "value";
-         info["value"] = PhReflectionRpc::toJson(value);
-         return withText(std::move(info));
-       },
-       true});
 }
-
-namespace {
-PhAssetServer *assetServer() {
-  return PhEngine::getInstance().getSubsystem<PhAssetServer>();
-}
-
-// Resolve an "asset" argument that may be an asset id or a project path (with
-// an optional "#<sub>" container-subresource fragment).
-const PhAsset *resolveAssetArg(const std::string &ref, PhAsset &synthetic) {
-  auto *as = assetServer();
-  if (!as || ref.empty())
-    return nullptr;
-  const std::string base = PhSubAsset::ownerOf(ref);
-  const PhAsset *owner = as->getById(base);
-  if (!owner)
-    owner = as->getByPath(base);
-  if (!owner)
-    return nullptr;
-  if (!PhSubAsset::isSubAsset(ref))
-    return owner;
-  // Container subresource: synthesize an asset keyed by the global id, backed
-  // by the owner's source.
-  synthetic = *owner;
-  synthetic.id = PhSubAsset::makeId(owner->id, PhSubAsset::localOf(ref));
-  synthetic.typeName.clear();
-  return &synthetic;
-}
-
-PhToolCatalog::Json vectorJson(const PhVector3f &v) {
-  return {{"x", v.x()}, {"y", v.y()}, {"z", v.z()}};
-}
-
-// { x, y, z } or [x, y, z].
-PhVector3f vectorArg(const PhToolCatalog::Json &json, const char *what) {
-  if (json.is_array() && json.size() == 3)
-    return {json[0].get<float>(), json[1].get<float>(), json[2].get<float>()};
-  if (json.is_object())
-    return {json.value("x", 0.0f), json.value("y", 0.0f),
-            json.value("z", 0.0f)};
-  throw std::runtime_error(std::string(what) +
-                           " must be {x, y, z} or [x, y, z]");
-}
-
-// The resource an asset argument names, opened: a whole asset, or a
-// container's sub-resource ("<asset>#<local id>").
-std::shared_ptr<PhResource> openResourceArg(const std::string &ref) {
-  auto *as = assetServer();
-  auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (!as || !rs)
-    throw std::runtime_error("asset server unavailable");
-  PhAsset synthetic;
-  const PhAsset *asset = resolveAssetArg(ref, synthetic);
-  if (!asset)
-    throw std::runtime_error("asset not found: " + ref);
-  const std::string ownerId = PhSubAsset::ownerOf(asset->id);
-  if (!rs->isCreated(asset->id))
-    as->openAssetById(ownerId);
-  std::shared_ptr<PhResource> resource = rs->getById(asset->id);
-  if (!resource)
-    throw std::runtime_error("could not open: " + ref);
-  resource->load();
-  return resource;
-}
-
-// A mesh argument: a mesh resource, or a model that holds exactly one mesh
-// (an STL, say), so the common case needs no sub-resource id.
-std::shared_ptr<PhMesh3dResource> openMeshArg(const std::string &ref) {
-  std::shared_ptr<PhResource> resource = openResourceArg(ref);
-  if (auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(resource))
-    return mesh;
-  if (auto container =
-          std::dynamic_pointer_cast<PhResourceContainer>(resource)) {
-    std::vector<std::string> meshes;
-    for (const auto &entry : container->getResourceEntries())
-      if (std::dynamic_pointer_cast<PhMesh3dResource>(entry.resource))
-        meshes.push_back(PhSubAsset::makeId(resource->getId(), entry.id));
-    if (meshes.size() == 1)
-      return openMeshArg(meshes.front());
-    std::string list;
-    for (const auto &id : meshes)
-      list += (list.empty() ? "" : ", ") + id;
-    throw std::runtime_error(ref + " holds " + std::to_string(meshes.size()) +
-                             " meshes; name one: " + list);
-  }
-  throw std::runtime_error("not a mesh: " + ref);
-}
-} // namespace
 
 namespace {
 
@@ -998,160 +735,4 @@ void PhToolCatalog::installSettingsTools() {
                      {"value", PhReflectionRpc::toJson(property->getValue(
                                    server->getSection(type)))}};
        }});
-}
-
-void PhToolCatalog::installAssetTools() {
-  add({"mesh_render",
-       "Draw a mesh orthographically in its local coordinates and see it, to "
-       "find features that have no name (a lens, a hole). Returns the image "
-       "and the exact mapping: local = origin + x*right + y*down (+ depth*"
-       "forward) for image pixel x, y. Grid lines mark tenths of the width and "
-       "height. Params: { mesh, view?: front|back|left|right|top|bottom "
-       "(default front: looking at the +Z side), direction?: {x,y,z} and up? "
-       "instead of view, region?: {min:{x,y,z}, max:{x,y,z}} to zoom in or cut "
-       "a section, size? (longest side px, default 768), shading?: "
-       "shaded|depth|normal, probe?: [[x, y], ...] pixels to turn into the "
-       "local surface point under them }. Zoom with region and probe the "
-       "feature's center for a precise position.",
-       [] {
-         Json schema = objectSchema({"mesh"});
-         auto &props = schema["properties"];
-         props["view"] = {
-             {"type", "string"},
-             {"enum", {"front", "back", "left", "right", "top", "bottom"}}};
-         props["direction"] = {{"type", "object"}};
-         props["up"] = {{"type", "object"}};
-         props["region"] = {{"type", "object"}};
-         props["size"] = {{"type", "integer"}};
-         props["shading"] = {{"type", "string"},
-                             {"enum", {"shaded", "depth", "normal"}}};
-         props["probe"] = {{"type", "array"}};
-         return schema;
-       }(),
-       [](const Json &args) -> Json {
-         const auto resource = openMeshArg(args.at("mesh").get<std::string>());
-
-         PhMeshProjection::View view;
-         const std::string name = args.value("view", std::string("front"));
-         static const std::map<std::string, std::pair<PhVector3f, PhVector3f>>
-             kViews = {{"front", {{0, 0, -1}, {0, 1, 0}}},
-                       {"back", {{0, 0, 1}, {0, 1, 0}}},
-                       {"right", {{-1, 0, 0}, {0, 1, 0}}},
-                       {"left", {{1, 0, 0}, {0, 1, 0}}},
-                       {"top", {{0, -1, 0}, {0, 0, -1}}},
-                       {"bottom", {{0, 1, 0}, {0, 0, 1}}}};
-         const auto named = kViews.find(name);
-         if (named == kViews.end())
-           throw std::runtime_error("unknown view: " + name);
-         view.direction = named->second.first;
-         view.up = named->second.second;
-         if (args.contains("direction")) {
-           view.direction = vectorArg(args["direction"], "direction");
-           view.up = PhVector3f(0, 1, 0);
-         }
-         if (args.contains("up"))
-           view.up = vectorArg(args["up"], "up");
-         if (args.contains("region")) {
-           const Json &region = args["region"];
-           PhAABB box;
-           box.expand(vectorArg(region.at("min"), "region.min"));
-           box.expand(vectorArg(region.at("max"), "region.max"));
-           view.region = box;
-         }
-         view.size = std::clamp(args.value("size", 768), 64, 1568);
-         const std::string shading =
-             args.value("shading", std::string("shaded"));
-         view.shading = shading == "depth" ? PhMeshProjection::Shading::Depth
-                        : shading == "normal"
-                            ? PhMeshProjection::Shading::Normal
-                            : PhMeshProjection::Shading::Shaded;
-
-         PhMeshProjection projection;
-         if (!projection.render(*resource->getMesh(), view))
-           throw std::runtime_error(
-               "nothing to draw: the mesh has no triangles in that region, or "
-               "direction is parallel to up");
-
-         PhByteArray png;
-         if (!projection.image().encode("png", png))
-           throw std::runtime_error("could not encode the image");
-
-         Json mapping = {{"width", projection.image().width()},
-                         {"height", projection.image().height()},
-                         {"pixelSize", projection.pixelSize()},
-                         {"origin", vectorJson(projection.origin())},
-                         {"right", vectorJson(projection.right())},
-                         {"down", vectorJson(projection.down())},
-                         {"forward", vectorJson(projection.forward())},
-                         {"region",
-                          {{"min", vectorJson(projection.region().min)},
-                           {"max", vectorJson(projection.region().max)}}}};
-         if (args.contains("probe")) {
-           Json probes = Json::array();
-           for (const auto &point : args["probe"]) {
-             const float x = point.is_array() ? point.at(0).get<float>()
-                                              : point.value("x", 0.0f);
-             const float y = point.is_array() ? point.at(1).get<float>()
-                                              : point.value("y", 0.0f);
-             const auto hit = projection.probe(x, y);
-             Json item = {{"pixel", {x, y}}, {"hit", hit.hit}};
-             if (hit.hit) {
-               item["position"] = vectorJson(hit.position);
-               item["normal"] = vectorJson(hit.normal);
-             }
-             probes.push_back(std::move(item));
-           }
-           mapping["probe"] = std::move(probes);
-         }
-         return Json{
-             {"content",
-              Json::array({{{"type", "text"}, {"text", mapping.dump()}},
-                           {{"type", "image"},
-                            {"data", phBase64Encode(png.data(), png.size())},
-                            {"mimeType", "image/png"}}})}};
-       },
-       true});
-
-  add({"asset_thumbnail",
-       "Render an asset's preview and return it as an image so you can see it. "
-       "Params: { asset: <id or path, optionally '#<sub>' for a 3D model's "
-       "mesh/material/texture>, size? (px, default 256) }.",
-       [] {
-         Json schema = Json{{"type", "object"},
-                            {"properties",
-                             {{"asset", {{"type", "string"}}},
-                              {"size", {{"type", "integer"}}}}},
-                            {"required", Json::array({"asset"})}};
-         return schema;
-       }(),
-       [](const Json &args) -> Json {
-         auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
-         if (!ts)
-           throw std::runtime_error("thumbnail server unavailable");
-         const std::string ref = args.at("asset").get<std::string>();
-         int size = args.value("size", 256);
-         size = std::clamp(size, 16, 1024);
-
-         PhAsset synthetic;
-         const PhAsset *asset = resolveAssetArg(ref, synthetic);
-         if (!asset)
-           throw std::runtime_error("asset not found: " + ref);
-         if (!ts->supports(*asset))
-           throw std::runtime_error("no thumbnail for asset type: " + ref);
-
-         const std::string path = ts->generateThumbnail(*asset, size);
-         if (path.empty())
-           throw std::runtime_error("thumbnail generation failed: " + ref);
-
-         PhFile file(path);
-         if (!file.open(PhFile::ReadOnly))
-           throw std::runtime_error("cannot read thumbnail: " + path);
-         const std::vector<uint8_t> bytes = file.readAllBytes();
-         const std::string base64 = phBase64Encode(bytes.data(), bytes.size());
-         // MCP image content block.
-         return Json{{"content", Json::array({{{"type", "image"},
-                                               {"data", base64},
-                                               {"mimeType", "image/png"}}})}};
-       },
-       true});
 }

@@ -541,8 +541,9 @@ TEST(PhRenderTextureReadback, AcquiresClearedColor) {
   PhEngine::getInstance().finalize();
 }
 
-// The asset_thumbnail MCP tool renders an image asset and returns an MCP image
-// content block (base64 PNG). Skips when no GPU/display.
+// PreviewServer.thumbnail, called through object_call, renders an image asset
+// and the tool sends it as an MCP image block (base64 PNG) beside the text.
+// Skips when no GPU/display.
 TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
@@ -570,8 +571,6 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
 
   PhToolCatalog catalog;
   catalog.installReflectionTools();
-  catalog.installAssetTools();
-  ASSERT_TRUE(catalog.has("asset_thumbnail"));
 
   // The asset server lists the registered asset, reached by name.
   const auto list = catalog.call(
@@ -583,11 +582,20 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
       found = true;
   EXPECT_TRUE(found) << list.dump();
 
-  // asset_thumbnail by id → image content block.
-  const auto result =
-      catalog.call("asset_thumbnail", {{"asset", asset.id}, {"size", 64}});
-  ASSERT_TRUE(result.contains("content") && result["content"].is_array());
-  const auto &block = result["content"][0];
+  // The preview by id → the JSON marks where the image stood, and the image
+  // follows as its own block.
+  const auto result = catalog.call(
+      "object_call", {{"subsystem", "PreviewServer"},
+                      {"method", "thumbnail"},
+                      {"kwargs", {{"asset", asset.id}, {"size", 64}}}});
+  ASSERT_TRUE(result.contains("content") && result["content"].is_array())
+      << result.dump();
+  ASSERT_EQ(result["content"].size(), 2u);
+  const auto text =
+      nlohmann::json::parse(result["content"][0].value("text", "{}"));
+  EXPECT_EQ(text["$image"]["attached"], 1) << text.dump();
+  EXPECT_GT(text["$image"].value("width", 0), 0) << text.dump();
+  const auto &block = result["content"][1];
   EXPECT_EQ(block.value("type", std::string()), "image");
   EXPECT_EQ(block.value("mimeType", std::string()), "image/png");
   EXPECT_FALSE(block.value("data", std::string()).empty());

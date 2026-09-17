@@ -5,8 +5,6 @@
 #include "PhRect.hpp"
 #include "PhVector.hpp"
 #include <memory>
-#include <nlohmann/json.hpp>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,26 +13,46 @@ struct PhSceneRenderRequest;
 
 // What to look at when capturing a live scene.
 struct PhSceneCaptureRequest {
+  // The scene. SceneServer.capture finds it from viewId when this is empty.
+  std::string sceneId;
   // 3D: a camera, panoramic camera or projector (or the node holding one).
   // 2D: a canvas or output node, captured at its own resolution.
   // Empty: what the editor is showing.
   std::string viewId;
-  // 3D free view, instead of an id: a perspective eye looking at a point.
-  std::optional<PhVector3f> position;
-  std::optional<PhVector3f> target;
+  // 3D free view, instead of an id: a perspective eye at `position` looking at
+  // `target`. Taken when the two differ.
+  PhVector3f position = PhVector3f::Zero();
+  PhVector3f target = PhVector3f::Zero();
   float fieldOfView = 60.0f; // vertical, degrees
-  // 2D: the part of the world to show, instead of the editor's view.
-  std::optional<PhRectf> region;
+  // 2D: the part of the world to show. One with no area is the editor's view.
+  PhRectf region;
   int size = 768;        // longest side, px (a canvas keeps its own)
   bool overlays = false; // grid, gizmos, selection
+
+  bool isFreeView() const { return position != target; }
 };
 
+// The picture, and how it was taken -- so what is in it can be matched to
+// coordinates.
 struct PhSceneCaptureResult {
   std::shared_ptr<PhImage> image; // RGBA8
   std::string error;
-  // How the picture was taken: the eye and lens for 3D, the world rectangle
-  // (or the canvas) for 2D -- so what is in it can be matched to coordinates.
-  nlohmann::json view;
+  // "editor", "free", "region", or the id looked through.
+  std::string source;
+  // 3D: "perspective", "orthographic" or "panoramic", and the eye in world
+  // space.
+  std::string projection;
+  PhVector3f position = PhVector3f::Zero();
+  PhVector3f forward = PhVector3f::Zero();
+  PhVector3f up = PhVector3f::Zero();
+  float fieldOfView = 0.0f;
+  float aspect = 0.0f;
+  PhVector2f lensShift = PhVector2f::Zero();
+  // 2D: the world rectangle shown. +y is up: the image's top row is at
+  // region.y + region.height.
+  PhRectf region;
+  // 2D: the canvas or output captured, by name.
+  std::string canvas;
 };
 
 // One picture of a live scene, drawn on request rather than as a viewport:

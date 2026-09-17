@@ -114,8 +114,11 @@ PH_REGISTRATION {
       .method("initialize", &PhPhysicsServer::initialize)
       .method("finalize", &PhPhysicsServer::finalize)
       .method("hasProvider", &PhPhysicsServer::hasProvider)
+      .meta(PhMeta::ReadOnly, true)
       .method("getProviderNames", &PhPhysicsServer::getProviderNames)
+      .meta(PhMeta::ReadOnly, true)
       .method("getProviders", &PhPhysicsServer::getProviders)
+      .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Every physics backend and what it can simulate. Check before "
             "choosing one for a scene: a model built on joints or tendons "

@@ -3,6 +3,7 @@
 #include "PhAssetServer.hpp"
 #include "PhAssetTypeDesc.hpp"
 #include "PhAudioPreviewProvider.hpp"
+#include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhFontPreviewProvider.hpp"
 #include "PhImage.hpp"
@@ -19,10 +20,12 @@
 #include "PhSubResourcePreviewProvider.hpp"
 #include "PhThread.hpp"
 #include "PhTypeHandlerRegistry.hpp"
+#include <algorithm>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -285,6 +288,32 @@ std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
   return {};
 }
 
+std::shared_ptr<PhImage> PhPreviewServer::thumbnail(const std::string &ref,
+                                                    int size) {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    throw std::runtime_error("asset server unavailable");
+  const std::string base = PhSubAsset::ownerOf(ref);
+  const PhAsset *owner = assets->getById(base);
+  if (!owner)
+    owner = assets->getByPath(base);
+  if (!owner)
+    throw std::runtime_error("asset not found: " + ref);
+  PhAsset asset = *owner;
+  if (PhSubAsset::isSubAsset(ref)) {
+    // A sub-resource is previewed by its global id, from its owner's source.
+    asset.id = PhSubAsset::makeId(owner->id, PhSubAsset::localOf(ref));
+    asset.typeName.clear();
+  }
+  if (!supports(asset))
+    throw std::runtime_error("no preview for " + ref);
+  const std::string path = generateThumbnail(asset, std::clamp(size, 16, 1024));
+  auto image = std::make_shared<PhImage>();
+  if (path.empty() || !image->load(path.c_str()))
+    throw std::runtime_error("the preview of " + ref + " could not be made");
+  return image;
+}
+
 std::string PhPreviewServer::generateThumbnail(const PhAsset &asset, int size) {
   const std::string cached = cachedPath(asset, size);
   if (!cached.empty())
@@ -377,5 +406,13 @@ PH_REGISTRATION {
       .method("update", &PhPreviewServer::update)
       .meta(PhMeta::Internal, true)
       .method("invalidate", &PhPreviewServer::invalidate)
-      .params({"assetId"});
+      .params({"assetId"})
+      .method("thumbnail", &PhPreviewServer::thumbnail)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"asset", "size"})
+      .defaults({256})
+      .meta(PhMeta::Description,
+            "An asset's preview as an image, to see what it is. asset: an id "
+            "or project path, optionally '#<sub>' for a 3D model's mesh, "
+            "material or texture; size in px.");
 }

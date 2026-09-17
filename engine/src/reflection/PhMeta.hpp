@@ -66,6 +66,10 @@ inline constexpr std::string_view Transient = "transient";
 // An override keeps it: every server re-registers initialize/finalize, and
 // marking PhSubsystem's covers them all.
 inline constexpr std::string_view Internal = "internal";
+// Method-level. Calling it changes nothing (looking, listing, drawing a
+// picture), so an agent's approval gate lets the call through as it does a
+// property read. Kept by an override, as Internal is.
+inline constexpr std::string_view ReadOnly = "readOnly";
 
 // --- Assets -----------------------------------------------------------------
 inline constexpr std::string_view AssetKind = "assetKind";

@@ -1,13 +1,19 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhImage.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhMeta.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
+#include "PhObjectRegistry.hpp"
+#include "PhPrimitiveMesh3d.hpp"
 #include "PhPrimitiveMeshResources.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneServer.hpp"
+#include "PhTensor.hpp"
 #include "PhToolCatalog.hpp"
 #include <gtest/gtest.h>
 #include <memory>
@@ -48,7 +54,7 @@ struct SubsystemToolFixture {
     commands->clear();
     scenes->registerScene(path, scene);
     catalog.installReflectionTools();
-    catalog.installSceneTools();
+    catalog.installCommandTools();
   }
   ~SubsystemToolFixture() { scenes->unregisterScene(path); }
 
@@ -254,4 +260,112 @@ TEST(PhSubsystemTool, ReadsASceneTreeWithItsGraphPorts) {
 
   EXPECT_THROW(f.call("getObjectDirectory", Json::array({"no-such-scene"})),
                std::runtime_error);
+}
+
+// What flows through a port is the port's value: an image comes back as an
+// image beside the JSON, a tensor as its shape and statistics.
+TEST(PhSubsystemTool, ReadsWhatFlowsThroughAPort) {
+  SubsystemToolFixture f;
+  auto graph = std::make_shared<PhGraphScene>();
+  const std::string graphPath = "scenes/ports.graph";
+  f.scenes->registerScene(graphPath, graph);
+  const std::string graphId = f.scenes->getSceneId(graphPath);
+  f.catalog.call("command_execute",
+                 {{"type", "CreateGraphNodeCommand"},
+                  {"kwargs", {{"graph", graphId}, {"nodeType", "MathNode"}}}});
+
+  std::string portId;
+  const Json tree = f.call("getObjectDirectory", Json::array({graphId}));
+  for (const auto &object : tree["objects"])
+    for (const auto &port : object["ports"])
+      if (portId.empty())
+        portId = port["id"];
+  ASSERT_FALSE(portId.empty());
+  auto *port = dynamic_cast<PhGraphPort *>(PhObjectRegistry::resolve(portId));
+  ASSERT_TRUE(port);
+
+  port->setValue(
+      PhVariant(PhImage::createSolid(40, 20, PhColor(1.0f, 0.0f, 0.0f))));
+  Json result =
+      f.catalog.call("object_get", {{"object", portId}, {"property", "value"}});
+  ASSERT_TRUE(result.contains("content")) << result.dump();
+  ASSERT_EQ(result["content"].size(), 2u);
+  const Json marker =
+      Json::parse(result["content"][0]["text"].get<std::string>());
+  EXPECT_EQ(marker["$image"]["attached"], 1) << marker.dump();
+  EXPECT_EQ(marker["$image"]["width"], 40) << marker.dump();
+  EXPECT_EQ(result["content"][1]["type"], "image");
+
+  auto tensor = std::make_shared<PhTensor>(std::vector<int64_t>{2, 3});
+  for (int i = 0; i < 6; ++i)
+    tensor->floatData()[i] = static_cast<float>(i);
+  port->setValue(PhVariant(tensor));
+  result =
+      f.catalog.call("object_get", {{"object", portId}, {"property", "value"}});
+  EXPECT_EQ(result["$tensor"]["shape"], Json::array({2, 3})) << result.dump();
+  EXPECT_EQ(result["$tensor"]["max"], 5.0) << result.dump();
+  EXPECT_EQ(result["$tensor"]["mean"], 2.5) << result.dump();
+
+  port->setValue(PhVariant());
+  f.scenes->unregisterScene(graphPath);
+}
+
+// A mesh is drawn by calling it: the picture, the mapping from pixels back to
+// local coordinates, and the surface under the pixels asked about.
+TEST(PhSubsystemTool, ProjectsAMeshWithItsMapping) {
+  SubsystemToolFixture f;
+  auto resource = std::make_shared<PhMesh3dResource>();
+  // 2 wide (x), 1 tall (y), 4 deep (z), centered on the origin.
+  resource->setMesh(PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 1.0f, 4.0f));
+  const auto project = [&](Json kwargs) {
+    return f.catalog.call("object_call", {{"object", resource->getId()},
+                                          {"method", "project"},
+                                          {"kwargs", std::move(kwargs)}});
+  };
+  const auto vec = [](double x, double y, double z) {
+    return Json{{"x", x}, {"y", y}, {"z", z}};
+  };
+
+  Json kwargs = Json::object();
+  kwargs["view"] = {{"direction", vec(0, -1, 0)}, {"size", 200}};
+  kwargs["probes"] = Json::array({Json{{"x", 50}, {"y", 1}}});
+  const Json result = project(kwargs);
+  ASSERT_TRUE(result.contains("content")) << result.dump();
+  ASSERT_EQ(result["content"].size(), 2u);
+  const Json info =
+      Json::parse(result["content"][0]["text"].get<std::string>());
+  EXPECT_NEAR(info["pixelSize"].get<double>(), 0.02, 1e-6) << info.dump();
+  ASSERT_EQ(info["probes"].size(), 1u) << info.dump();
+  EXPECT_EQ(info["probes"][0]["hit"], true) << info.dump();
+  EXPECT_NEAR(info["probes"][0]["position"]["y"].get<double>(), 0.5, 1e-3);
+  EXPECT_EQ(result["content"][1]["type"], "image");
+
+  // A region given by its corners is a box without also saying it exists.
+  Json section = Json::object();
+  section["view"] = {
+      {"size", 100},
+      {"region", {{"min", vec(-1, -0.5, -2)}, {"max", vec(1, 0.5, 0)}}}};
+  const Json sectionResult = project(section);
+  const Json sectionInfo =
+      Json::parse(sectionResult["content"][0]["text"].get<std::string>());
+  EXPECT_EQ(sectionInfo["region"]["max"]["z"], 0.0) << sectionInfo.dump();
+}
+
+// object_call both reads and edits, so whether a call needs approval is a
+// question about the method it names, not the tool.
+TEST(PhSubsystemTool, ACallThatOnlyReadsNeedsNoApproval) {
+  SubsystemToolFixture f;
+  const auto reads = [&](Json args) {
+    return f.catalog.isReadOnly("object_call", args);
+  };
+  EXPECT_FALSE(f.catalog.isReadOnly("object_call"));
+  EXPECT_TRUE(reads({{"subsystem", "SceneServer"}, {"method", "capture"}}));
+  EXPECT_FALSE(reads({{"subsystem", "SceneServer"}, {"method", "startScene"}}));
+  EXPECT_FALSE(reads({{"subsystem", "SceneServer"}, {"method", "noSuch"}}));
+  EXPECT_FALSE(reads({{"subsystem", "NoSuchServer"}, {"method", "capture"}}));
+
+  auto resource = std::make_shared<PhMesh3dResource>();
+  EXPECT_TRUE(reads({{"object", resource->getId()}, {"method", "project"}}));
+  EXPECT_FALSE(reads(
+      {{"object", resource->getId()}, {"method", "prepareGpuResources"}}));
 }

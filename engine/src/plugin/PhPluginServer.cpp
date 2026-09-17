@@ -878,7 +878,9 @@ PH_REGISTRATION {
       .method("finalizePlugins", &PhPluginServer::finalizePlugins)
       .meta(PhMeta::Internal, true)
       .method("loadedPluginCount", &PhPluginServer::loadedPluginCount)
+      .meta(PhMeta::ReadOnly, true)
       .method("plugins", &PhPluginServer::plugins)
+      .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Every plugin this build discovered, whatever became of it. One "
             "that is not running keeps its entry with the reason in "
@@ -886,8 +888,12 @@ PH_REGISTRATION {
             "well as what the build has. providedTypes is taken from the "
             "registry as the plugin loaded: what it really provides.")
       .method("pluginInfo", &PhPluginServer::pluginInfo)
+      .meta(PhMeta::ReadOnly, true)
       .params({"id"})
       .method("isLoaded", &PhPluginServer::isLoaded)
+      .meta(PhMeta::ReadOnly, true)
       .method("bundleDir", &PhPluginServer::bundleDir)
-      .method("extension", &PhPluginServer::extension);
+      .meta(PhMeta::ReadOnly, true)
+      .method("extension", &PhPluginServer::extension)
+      .meta(PhMeta::ReadOnly, true);
 }

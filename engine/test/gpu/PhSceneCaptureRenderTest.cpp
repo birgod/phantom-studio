@@ -13,6 +13,8 @@
 #include <PhScene3d.hpp>
 #include <PhSceneCapture.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhToolCatalog.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <gtest/gtest.h>
 #include <memory>
@@ -114,7 +116,7 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
   ASSERT_TRUE(result.image) << result.error;
   EXPECT_EQ(result.image->width(), 320);
   EXPECT_EQ(result.image->height(), 160);
-  EXPECT_EQ(result.view["source"], "editor");
+  EXPECT_EQ(result.source, "editor");
   const auto [cameraLeft, cameraRight] = redByHalf(*result.image);
   ASSERT_GT(cameraLeft + cameraRight, 100);
   ASSERT_TRUE(cameraLeft == 0 || cameraRight == 0);
@@ -155,6 +157,42 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
   result = PhSceneCapture::capture(f.scene, request, {});
   EXPECT_FALSE(result.image);
   EXPECT_FALSE(result.error.empty());
+}
+
+// An agent looks through the scene server like any other call: the picture
+// comes back as an image beside the JSON that says how it was taken.
+TEST_F(PhSceneCaptureRender, TheSceneServerShowsASceneToATool) {
+  Scene3dFixture f;
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_TRUE(scenes);
+  const std::string path = "scenes/capture-tool.scene";
+  ASSERT_TRUE(scenes->registerScene(
+      path, std::shared_ptr<PhScene>(std::shared_ptr<PhScene>{}, &f.scene)));
+  const std::string sceneId = scenes->getSceneId(path);
+
+  PhToolCatalog catalog;
+  catalog.installReflectionTools();
+  nlohmann::json request = {{"sceneId", sceneId}, {"size", 320}};
+  request["position"] = {{"x", 0.0}, {"y", 0.0}, {"z", 5.0}};
+  const auto result =
+      catalog.call("object_call", {{"subsystem", "SceneServer"},
+                                   {"method", "capture"},
+                                   {"args", nlohmann::json::array({request})}});
+  scenes->unregisterScene(path);
+
+  ASSERT_TRUE(result.contains("content")) << result.dump();
+  ASSERT_EQ(result["content"].size(), 2u) << result.dump();
+  const auto info =
+      nlohmann::json::parse(result["content"][0].value("text", "{}"));
+  EXPECT_EQ(info["source"], "free") << info.dump();
+  EXPECT_EQ(info["projection"], "perspective") << info.dump();
+  EXPECT_EQ(info["position"]["z"], 5.0) << info.dump();
+  EXPECT_EQ(info["image"]["$image"]["attached"], 1) << info.dump();
+  EXPECT_EQ(info["image"]["$image"]["width"], 320) << info.dump();
+  const auto &image = result["content"][1];
+  EXPECT_EQ(image["type"], "image");
+  EXPECT_EQ(image["mimeType"], "image/png");
+  EXPECT_FALSE(image.value("data", std::string()).empty());
 }
 
 TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {

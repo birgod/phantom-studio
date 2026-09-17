@@ -81,9 +81,19 @@ TEST(PhMeshProjection, RegionCutsASection) {
   expectNear(hit.position, {0.0f, 0.0f, -2.0f});
 }
 
+// Looking straight down needs no up of its own: -Z is up, as a top view has
+// it.
+TEST(PhMeshProjection, LooksStraightDownWithoutBeingToldWhichWayIsUp) {
+  PhMeshProjection projection;
+  ASSERT_TRUE(projection.render(*box(), view({0, -1, 0}, {0, 1, 0}, 200)));
+  const auto nearTop = projection.probe(50.0f, 1.0f);
+  ASSERT_TRUE(nearTop.hit);
+  expectNear(nearTop.position, {0.0f, 0.5f, -1.98f});
+}
+
 TEST(PhMeshProjection, RefusesWhatItCannotDraw) {
   PhMeshProjection projection;
-  EXPECT_FALSE(projection.render(*box(), view({0, 1, 0}, {0, 1, 0}, 200)));
+  EXPECT_FALSE(projection.render(*box(), view({0, 0, 0}, {0, 1, 0}, 200)));
 
   PhMeshProjection::View v = view({0, 0, -1}, {0, 1, 0}, 200);
   PhAABB empty;

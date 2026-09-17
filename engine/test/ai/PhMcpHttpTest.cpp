@@ -142,7 +142,7 @@ TEST_F(McpHttpFixture, AuthTokenEnforced) {
 }
 
 TEST_F(McpHttpFixture, ToolAllowlistFilters) {
-  server.setToolAllowlist({"scene_render"});
+  server.setToolAllowlist({"object_get"});
 
   Json list = rpc({{"jsonrpc", "2.0"},
                    {"id", 1},
@@ -150,15 +150,15 @@ TEST_F(McpHttpFixture, ToolAllowlistFilters) {
                    {"params", {}}});
   ASSERT_TRUE(list.contains("result")) << list.dump();
   EXPECT_EQ(list["result"]["tools"].size(), 1u);
-  EXPECT_EQ(list["result"]["tools"][0]["name"], "scene_render");
+  EXPECT_EQ(list["result"]["tools"][0]["name"], "object_get");
 
   // A registered-but-disallowed tool is rejected as unknown.
   Json call = rpc({{"jsonrpc", "2.0"},
                    {"id", 2},
                    {"method", "tools/call"},
                    {"params",
-                    {{"name", "object_get"},
-                     {"arguments", {{"object", "x"}, {"property", "y"}}}}}});
+                    {{"name", "object_call"},
+                     {"arguments", {{"object", "x"}, {"method", "y"}}}}}});
   ASSERT_TRUE(call.contains("error")) << call.dump();
   EXPECT_EQ(call["error"]["code"].get<int>(), PhJsonRpcPeer::kMethodNotFound);
 }

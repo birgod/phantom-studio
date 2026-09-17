@@ -2,6 +2,7 @@
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGraphNode.hpp"
+#include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
@@ -17,7 +18,8 @@
 #include <unordered_map>
 
 // Which scene an object belongs to, whatever kind of object it is. A component
-// belongs to its node's scene; a graph node to its graph.
+// belongs to its node's scene; a graph node to its graph, and a port to its
+// node's.
 const PhScene *sceneOf(const PhObject &object) {
   if (auto *scene = dynamic_cast<const PhScene *>(&object))
     return scene;
@@ -31,6 +33,8 @@ const PhScene *sceneOf(const PhObject &object) {
     return component->getNode() ? component->getNode()->getScene() : nullptr;
   if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
     return node->getGraph();
+  if (auto *port = dynamic_cast<const PhGraphPort *>(&object))
+    return port->getNode() ? port->getNode()->getGraph() : nullptr;
   return nullptr;
 }
 
@@ -233,6 +237,24 @@ PhSceneServer::getObjectDirectory(const std::string &sceneId) const {
   if (!directory)
     throw std::runtime_error("scene " + sceneId + " has not published yet");
   return *directory;
+}
+
+PhSceneCaptureResult
+PhSceneServer::capture(const PhSceneCaptureRequest &request) const {
+  const auto runtime = !request.sceneId.empty()
+                           ? getRuntimeForSceneId(request.sceneId)
+                           : findRuntimeForObject(request.viewId);
+  if (!runtime)
+    throw std::runtime_error(
+        "name a loaded scene (sceneId), or a view that belongs to one");
+  PhSceneCaptureResult result;
+  runtime->runTaskSync([&](PhScene &scene) {
+    result = PhSceneCapture::capture(scene, request, runtime->renderRequests());
+  });
+  if (!result.image)
+    throw std::runtime_error(result.error.empty() ? "nothing was rendered"
+                                                  : result.error);
+  return result;
 }
 
 size_t PhSceneServer::getSceneCount() const {
@@ -484,17 +506,22 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("getSceneId", &PhSceneServer::getSceneId)
+      .meta(PhMeta::ReadOnly, true)
       .params({"name"})
       .method("hasSceneId", &PhSceneServer::hasSceneId)
+      .meta(PhMeta::ReadOnly, true)
       .params({"sceneId"})
       .method("getSceneCount", &PhSceneServer::getSceneCount)
+      .meta(PhMeta::ReadOnly, true)
       .method("getScene", &PhSceneServer::getScene)
+      .meta(PhMeta::ReadOnly, true)
       .params({"sceneId"})
       .meta(
           PhMeta::Description,
           "The scene itself, for code that goes on to call it. Calls on it and "
           "its objects from another thread run on the scene's own thread.")
       .method("getObjectDirectory", &PhSceneServer::getObjectDirectory)
+      .meta(PhMeta::ReadOnly, true)
       .params({"sceneId"})
       .meta(
           PhMeta::Description,
@@ -503,9 +530,25 @@ PH_REGISTRATION {
           "ids ConnectGraphCommand takes). Read from the snapshot the "
           "scene last published, not the live scene.")
       .method("getSceneInfos", &PhSceneServer::getSceneInfos)
+      .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The open scenes: id, name, type, play state, frame rates. A "
-            "scene's id is what getObjectDirectory and scene_render take.")
+            "scene's id is what getObjectDirectory and capture take.")
+      .method("capture", &PhSceneServer::capture)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"request"})
+      .meta(
+          PhMeta::Description,
+          "See a live scene, unsaved edits and play state included. request: "
+          "{ sceneId?, viewId?, position?, target?, fieldOfView?, region?, "
+          "size? (longest side px, default 768), overlays? (grid, gizmos) }. "
+          "3D looks through the editor's view (default), a camera / panoramic "
+          "camera / projector id in viewId (what it sees or throws), or a "
+          "free eye at position looking at target. 2D shows the editor's view "
+          "(default), a world region { position: {x, y}, size: {x, y} }, or a "
+          "canvas / output node id in viewId, at its own resolution. Returns "
+          "the image and how it was taken: the eye and lens in 3D, the world "
+          "rectangle in 2D (+y up).")
       .method("unregisterScene", &PhSceneServer::unregisterScene)
       .params({"name"})
       .meta(PhMeta::Internal, true)

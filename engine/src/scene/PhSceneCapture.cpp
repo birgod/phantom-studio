@@ -12,6 +12,7 @@
 #include "PhObjectRegistry.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
 #include "PhProjectorComponent3d.hpp"
+#include "PhReflection.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
@@ -21,16 +22,11 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 namespace {
 
-using Json = nlohmann::json;
-
 const PhColor kClear(0.12f, 0.12f, 0.13f, 1.0f);
-
-Json vec(const PhVector3f &v) {
-  return {{"x", v.x()}, {"y", v.y()}, {"z", v.z()}};
-}
 
 // Width and height for a view of this aspect whose longest side is `size`.
 std::pair<int, int> sizeFor(float aspect, int size) {
@@ -51,14 +47,12 @@ std::shared_ptr<PhImage> copyOf(const PhImage *frame) {
   return out;
 }
 
-Json eyeOf(const PhNode3d &node) {
+void setEye(PhSceneCaptureResult &result, const PhNode3d &node) {
   const PhMatrix4f world = node.getWorldMatrix();
-  const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
-  PhVector3f forward(world(0, 2), world(1, 2), world(2, 2));
-  PhVector3f up(world(0, 1), world(1, 1), world(2, 1));
-  return {{"position", vec(position)},
-          {"forward", vec(forward.normalized())},
-          {"up", vec(up.normalized())}};
+  result.position = PhVector3f(world(0, 3), world(1, 3), world(2, 3));
+  result.forward =
+      PhVector3f(world(0, 2), world(1, 2), world(2, 2)).normalized();
+  result.up = PhVector3f(world(0, 1), world(1, 1), world(2, 1)).normalized();
 }
 
 PhSceneCaptureResult capture3d(PhScene3d &scene,
@@ -70,9 +64,9 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   PhProjectorComponent3d *projector = nullptr;
   PhColor clear = kClear;
   float aspect = 0.0f;
-  Json source;
+  std::string source;
 
-  if (request.position && request.target) {
+  if (request.isFreeView()) {
     source = "free";
   } else if (!request.viewId.empty()) {
     PhObject *object = PhObjectRegistry::resolve(request.viewId);
@@ -136,8 +130,8 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
                           projector->getNearPlane(), projector->getFarPlane());
       eye->setLensShift(projector->getLensShift());
     } else {
-      rig->transform().setPosition(*request.position);
-      rig->transform().lookAt(*request.target);
+      rig->transform().setPosition(request.position);
+      rig->transform().lookAt(request.target);
       aspect = 16.0f / 9.0f;
       eye->setPerspective(request.fieldOfView, aspect, 0.01f, 1000.0f);
     }
@@ -170,18 +164,18 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
 
   const PhNode3d *eyeNode =
       panoramic ? panoramic->getNode() : camera->getNode();
-  result.view = eyeNode ? eyeOf(*eyeNode) : Json::object();
-  result.view["source"] = source;
+  if (eyeNode)
+    setEye(result, *eyeNode);
+  result.source = source;
   if (panoramic) {
-    result.view["projection"] = "panoramic";
+    result.projection = "panoramic";
   } else {
     const bool ortho = camera->getProjectionType() ==
                        PhCameraComponent3d::ProjectionType::Orthographic;
-    result.view["projection"] = ortho ? "orthographic" : "perspective";
-    result.view["fieldOfView"] = camera->getFieldOfView();
-    result.view["aspect"] = aspect;
-    const PhVector2f shift = camera->getLensShift();
-    result.view["lensShift"] = {{"x", shift.x()}, {"y", shift.y()}};
+    result.projection = ortho ? "orthographic" : "perspective";
+    result.fieldOfView = camera->getFieldOfView();
+    result.aspect = aspect;
+    result.lensShift = camera->getLensShift();
   }
   return result;
 }
@@ -224,10 +218,8 @@ PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
     for (size_t i = 0, n = image->totalBytes(); i + 3 < n; i += 4)
       std::swap(image->data()[i], image->data()[i + 2]);
   result.image = std::move(image);
-  result.view = {{"source", node.getId()},
-                 {"canvas", node.getName()},
-                 {"width", width},
-                 {"height", height}};
+  result.source = node.getId();
+  result.canvas = node.getName();
   return result;
 }
 
@@ -250,13 +242,9 @@ PhSceneCaptureResult capture2d(PhScene2d &scene,
   // The world rectangle shown: the one asked for, or the editor's.
   PhRectf region;
   std::optional<PhMatrix4f> view;
-  if (request.region) {
-    region = *request.region;
-    if (region.isEmpty()) {
-      PhSceneCaptureResult result;
-      result.error = "the region has no area";
-      return result;
-    }
+  const bool regionAsked = !request.region.isEmpty();
+  if (regionAsked) {
+    region = request.region;
     const PhVector2f center = region.center();
     PhMatrix4f ortho = PhMatrix4f::Zero();
     ortho(0, 0) = 2.0f / region.width();
@@ -294,14 +282,8 @@ PhSceneCaptureResult capture2d(PhScene2d &scene,
     result.error = "the scene did not render";
     return result;
   }
-  result.view = {{"source", request.region ? "region" : "editor"},
-                 {"region",
-                  {{"x", region.x()},
-                   {"y", region.y()},
-                   {"width", region.width()},
-                   {"height", region.height()}}},
-                 {"note", "+y is up: the top row of the image is region.y + "
-                          "region.height"}};
+  result.source = regionAsked ? "region" : "editor";
+  result.region = region;
   return result;
 }
 
@@ -316,6 +298,36 @@ PhSceneCapture::capture(PhScene &scene, const PhSceneCaptureRequest &request,
     return capture2d(*scene2d, request);
   PhSceneCaptureResult result;
   result.error = "only 3D and 2D scenes have a picture; a graph's state is in "
-                 "SceneServer.getObjectDirectory and graph_port_value";
+                 "SceneServer.getObjectDirectory, and what flows through a "
+                 "port is the port's value";
   return result;
+}
+
+PH_REGISTRATION {
+  PhType<PhSceneCaptureRequest>("SceneCaptureRequest")
+      .module("Scene")
+      .constructor<>()
+      .property("sceneId", &PhSceneCaptureRequest::sceneId)
+      .property("viewId", &PhSceneCaptureRequest::viewId)
+      .property("position", &PhSceneCaptureRequest::position)
+      .property("target", &PhSceneCaptureRequest::target)
+      .property("fieldOfView", &PhSceneCaptureRequest::fieldOfView)
+      .property("region", &PhSceneCaptureRequest::region)
+      .property("size", &PhSceneCaptureRequest::size)
+      .property("overlays", &PhSceneCaptureRequest::overlays);
+
+  PhType<PhSceneCaptureResult>("SceneCaptureResult")
+      .module("Scene")
+      .constructor<>()
+      .property("image", &PhSceneCaptureResult::image)
+      .property("source", &PhSceneCaptureResult::source)
+      .property("projection", &PhSceneCaptureResult::projection)
+      .property("position", &PhSceneCaptureResult::position)
+      .property("forward", &PhSceneCaptureResult::forward)
+      .property("up", &PhSceneCaptureResult::up)
+      .property("fieldOfView", &PhSceneCaptureResult::fieldOfView)
+      .property("aspect", &PhSceneCaptureResult::aspect)
+      .property("lensShift", &PhSceneCaptureResult::lensShift)
+      .property("region", &PhSceneCaptureResult::region)
+      .property("canvas", &PhSceneCaptureResult::canvas);
 }

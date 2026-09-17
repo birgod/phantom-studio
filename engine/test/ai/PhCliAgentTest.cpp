@@ -100,7 +100,7 @@ std::string writeStreamingClaude() {
          "'{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":"
          "10,\"cache_read_input_tokens\":90},\"content\":[{\"type\":\"text\","
          "\"text\":\"Hello\"},{\"type\":\"tool_use\",\"id\":\"tu1\","
-         "\"name\":\"mcp__phantom__scene_render\",\"input\":{}}]}}' "
+         "\"name\":\"mcp__phantom__object_describe\",\"input\":{}}]}}' "
          "'{\"type\":\"user\",\"message\":{\"content\":[{\"type\":"
          "\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"[]\"}]}}' "
          "'{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
@@ -185,7 +185,7 @@ TEST(PhCliAgent, StreamsTextOnceAndPairsToolsById) {
 
   EXPECT_EQ(deltas, "Hello");
   EXPECT_EQ(wholeTexts, 0); // the finished message does not repeat it
-  EXPECT_EQ(callName, "scene_render");
+  EXPECT_EQ(callName, "object_describe");
   EXPECT_EQ(callId, "tu1");
   EXPECT_EQ(resultId, "tu1");
   EXPECT_EQ(contextTokens, 100);

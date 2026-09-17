@@ -169,7 +169,8 @@ phAgentAttachmentsAsText(const std::vector<PhAgentAttachment> &attachments) {
              attachment.assetId +
              "\" />\nThat id addresses the asset: object_describe / object_get "
              "{ object: id } read it (a mesh's bounds, a model's resources), "
-             "and asset_thumbnail and mesh_render show it.";
+             "PreviewServer.thumbnail { asset: id } shows it, and a mesh's "
+             "project method draws it with exact coordinates.";
       continue;
     }
     out += "\n\n<attached-file name=\"" + attachment.name + "\"" +

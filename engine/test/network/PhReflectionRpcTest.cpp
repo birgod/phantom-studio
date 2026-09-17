@@ -1,5 +1,6 @@
 #include "PhReflectionRpc.hpp"
 #include "PhBaseClassInfo.hpp"
+#include "PhImage.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMemoryTransport.hpp"
 #include "PhMesh3dResource.hpp"
@@ -559,4 +560,34 @@ TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
   PhReflectionRpc::setProperty(
       {{"object", id}, {"property", "mesh"}, {"value", nullptr}});
   EXPECT_EQ(component->getMesh().get(), nullptr);
+}
+
+// With no carrier of its own, an image travels as a PNG in the JSON; one that
+// has a way to send pictures takes them and says what stands in their place.
+TEST(PhReflectionRpc, AnImageIsAPngUnlessTheCarrierTakesIt) {
+  const PhVariant value(
+      PhImage::createSolid(30, 10, PhColor(0.0f, 1.0f, 0.0f)));
+
+  const Json inline_ = PhReflectionRpc::toJson(value);
+  EXPECT_EQ(inline_["$image"]["mimeType"], "image/png");
+  EXPECT_EQ(inline_["$image"]["width"], 30);
+  // The PNG signature, base64-encoded.
+  EXPECT_EQ(
+      inline_["$image"]["data"].get<std::string>().rfind("iVBORw0KGgo", 0), 0u);
+
+  int taken = 0;
+  {
+    PhReflectionRpc::ScopedImageSink sink([&taken](const PhImage &image) {
+      ++taken;
+      return Json{{"taken", image.width()}};
+    });
+    EXPECT_EQ(PhReflectionRpc::toJson(value), Json({{"taken", 30}}));
+  }
+  EXPECT_EQ(taken, 1);
+  EXPECT_TRUE(PhReflectionRpc::toJson(value).contains("$image"));
+
+  // Shrunk to what the carrier can take, keeping the proportions.
+  const Json small = PhReflectionRpc::encodeImage(*value.getAs<PhImage>(), 15);
+  EXPECT_EQ(small["width"], 15);
+  EXPECT_EQ(small["height"], 5);
 }

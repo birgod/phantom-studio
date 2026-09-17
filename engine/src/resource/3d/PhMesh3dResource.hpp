@@ -4,6 +4,7 @@
 #include "PhApi.hpp"
 #include "PhByteArray.hpp"
 #include "PhMesh3d.hpp"
+#include "PhMeshProjection.hpp"
 #include "PhResource.hpp"
 #include <memory>
 #include <vector>
@@ -48,6 +49,13 @@ public:
    * @brief Get the CPU geometry (never null)
    */
   const std::shared_ptr<PhMesh3d> &getMesh() const;
+
+  // The mesh drawn orthographically in its local coordinates, with the mapping
+  // back from pixels and the surface under each of `probes`. Throws when
+  // there is nothing to draw.
+  PhMeshProjection::Result
+  project(const PhMeshProjection::View &view,
+          const std::vector<PhVector2f> &probes = {}) const;
 
   // Geometry accessors delegating to the held PhMesh3d.
   const PhByteArray &getVertexData() const;

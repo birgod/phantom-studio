@@ -5,8 +5,20 @@ PH_REGISTRATION {
   PhType<PhAABB>("AABB")
       .module("Math")
       .constructor<>()
-      .property("min", &PhAABB::min)
-      .property("max", &PhAABB::max)
+      // Setting a corner makes it a box: a caller naming min and max should
+      // not also have to say the box exists.
+      .property(
+          "min", [](const PhAABB &box) { return box.min; },
+          [](PhAABB &box, const PhVector3f &v) {
+            box.min = v;
+            box.valid = true;
+          })
+      .property(
+          "max", [](const PhAABB &box) { return box.max; },
+          [](PhAABB &box, const PhVector3f &v) {
+            box.max = v;
+            box.valid = true;
+          })
       .property("valid", &PhAABB::valid)
       .readonly_property("center",
                          [](const PhAABB &box) {

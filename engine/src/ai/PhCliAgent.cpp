@@ -76,12 +76,15 @@ void PhCliAgent::registerApproval(PhMcpServer &server) {
     _agentToken = PhRandom::randId();
   // The handler must not reach back into this agent: a prompt can still be
   // waiting on a person when the agent is destroyed.
-  server.setApprovalHandler(_agentToken,
-                            [approval = _approval](const std::string &name,
-                                                   const Json &input,
-                                                   const std::string &id) {
-                              return approval({id, toolName(name), input});
-                            });
+  // A call that only reads is let through here: the CLI's allow list goes by
+  // tool name, and object_call both reads and edits.
+  server.setApprovalHandler(
+      _agentToken,
+      [approval = _approval, &catalog = server.catalog()](
+          const std::string &name, const Json &input, const std::string &id) {
+        const std::string tool = toolName(name);
+        return catalog.isReadOnly(tool, input) || approval({id, tool, input});
+      });
 }
 
 void PhCliAgent::reset() {

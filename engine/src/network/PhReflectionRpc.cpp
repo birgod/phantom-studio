@@ -2,12 +2,15 @@
 #include "PhModuleInfo.hpp"
 
 #include "PhAssetServer.hpp"
+#include "PhBase64.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhCallableInfo.hpp"
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEngine.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhImage.hpp"
+#include "PhImageOps.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMeta.hpp"
 #include "PhMethodInfo.hpp"
@@ -17,6 +20,7 @@
 #include "PhPropertyInfo.hpp"
 #include "PhResource.hpp"
 #include "PhSignalInfo.hpp"
+#include "PhTensor.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhTypeTraits.hpp"
@@ -27,6 +31,7 @@
 #include <set>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 using Json = PhReflectionRpc::Json;
@@ -83,19 +88,25 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
   return nullptr;
 }
 
-// Whether a method is the engine's own to call (PhMeta::Internal), here or on
-// any base it overrides.
-bool isInternal(PhTypeInfo *type, const std::string &name) {
+// Whether any declaration of a method carries a flag, here or on a base it
+// overrides: re-registering an override does not drop what the base declared.
+bool methodMetaBool(PhTypeInfo *type, const std::string &name,
+                    std::string_view key) {
   if (!type)
     return false;
   for (size_t i = 0; i < type->getMethodCount(); ++i)
     if (const PhMethodInfo *method = type->getMethodAt(i);
-        method->getName() == name && method->metaBool(PhMeta::Internal))
+        method->getName() == name && method->metaBool(key))
       return true;
   for (auto *base : PhTypeRegistry::getBaseTypes(type))
-    if (isInternal(base, name))
+    if (methodMetaBool(base, name, key))
       return true;
   return false;
+}
+
+// Whether a method is the engine's own to call (PhMeta::Internal).
+bool isInternal(PhTypeInfo *type, const std::string &name) {
+  return methodMetaBool(type, name, PhMeta::Internal);
 }
 
 void refuseInternal(PhTypeInfo *type, const std::string &name) {
@@ -703,7 +714,78 @@ Json constantJson(const PhConstantInfo &constant) {
                                           : std::string()}};
 }
 
+thread_local PhReflectionRpc::ScopedImageSink::Sink imageSink;
+
+Json imageJson(const PhImage &image) {
+  if (imageSink)
+    return imageSink(image);
+  return {{"$image", PhReflectionRpc::encodeImage(image)}};
+}
+
+// A tensor is too large to spell out and means little as a list of numbers:
+// its shape and a few statistics say what is flowing.
+Json tensorJson(const PhTensor &tensor) {
+  Json result = {{"shape", tensor.shape()},
+                 {"dtype", phDTypeName(tensor.dtype())}};
+  if (const float *data = tensor.floatData();
+      data && tensor.elementCount() > 0) {
+    const int64_t count = tensor.elementCount();
+    double sum = 0.0;
+    float lo = data[0], hi = data[0];
+    for (int64_t i = 0; i < count; ++i) {
+      lo = std::min(lo, data[i]);
+      hi = std::max(hi, data[i]);
+      sum += data[i];
+    }
+    result["min"] = lo;
+    result["max"] = hi;
+    result["mean"] = sum / static_cast<double>(count);
+    result["first"] =
+        std::vector<float>(data, data + std::min<int64_t>(count, 16));
+  }
+  return {{"$tensor", std::move(result)}};
+}
+
 } // namespace
+
+PhReflectionRpc::ScopedImageSink::ScopedImageSink(Sink sink)
+    : _previous(std::exchange(imageSink, std::move(sink))) {}
+
+PhReflectionRpc::ScopedImageSink::~ScopedImageSink() {
+  imageSink = std::move(_previous);
+}
+
+Json PhReflectionRpc::encodeImage(const PhImage &source, int longestSide) {
+  std::shared_ptr<PhImage> converted;
+  const PhImage *image = &source;
+  if (!image->isValid())
+    throw Error{PhJsonRpcPeer::kInternalError, "the image is empty", {}};
+  if (image->format() != PhPixelFormat::RGBA8 &&
+      image->format() != PhPixelFormat::RGB8) {
+    converted = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+    if (!converted)
+      throw Error{PhJsonRpcPeer::kInternalError,
+                  "the image's pixel format cannot be shown",
+                  {}};
+    image = converted.get();
+  }
+  const int longest = std::max(image->width(), image->height());
+  if (longestSide > 0 && longest > longestSide) {
+    const float scale = static_cast<float>(longestSide) / longest;
+    converted = PhImageOps::resize(
+        *image, std::max(1, static_cast<int>(image->width() * scale)),
+        std::max(1, static_cast<int>(image->height() * scale)));
+    image = converted.get();
+  }
+  PhByteArray png;
+  if (!image->encode("png", png))
+    throw Error{
+        PhJsonRpcPeer::kInternalError, "could not encode the image", {}};
+  return {{"mimeType", "image/png"},
+          {"width", image->width()},
+          {"height", image->height()},
+          {"data", phBase64Encode(png.data(), png.size())}};
+}
 
 Json PhReflectionRpc::toJson(const PhVariant &value) {
   if (!value.isValid() || value.isNull()) {
@@ -722,6 +804,10 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
     return value.toString();
   }
   if (value.isObjectRef() || value.isRawRef()) {
+    if (auto image = value.getAs<PhImage>())
+      return image->isValid() ? imageJson(*image) : Json(nullptr);
+    if (auto tensor = value.getAs<PhTensor>())
+      return tensorJson(*tensor);
     if (auto values = value.getAs<std::vector<PhVariant>>()) {
       Json result = Json::array();
       for (const auto &item : *values)
@@ -879,6 +965,33 @@ PhVariant PhReflectionRpc::createInstance(PhTypeInfo &type,
               diagnostic.empty() ? "could not create " + type.getName()
                                  : diagnostic,
               {}};
+}
+
+bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
+  if (!params.is_object() || !params.contains("method") ||
+      !params["method"].is_string())
+    return false;
+  // The type is found without resolving the target: asking must not open an
+  // asset, and it runs on whatever thread the agent's loop is on.
+  PhTypeInfo *type = nullptr;
+  if (params.contains("subsystem") && params["subsystem"].is_string()) {
+    const PhVariant subsystem = PhEngine::getInstance().getSubsystem(
+        params["subsystem"].get<std::string>());
+    if (subsystem.isValid())
+      type = PhTypeRegistry::getType(&subsystem.getTypeInfo());
+  } else if (params.contains("object") && params["object"].is_string()) {
+    const std::string id = params["object"].get<std::string>();
+    if (PhObject *object = PhObjectRegistry::resolve(id))
+      type = object->getTypeInfo();
+    else if (auto *assets =
+                 PhEngine::getInstance().getSubsystem<PhAssetServer>())
+      if (const PhAsset *asset = assets->getById(id))
+        type = PhTypeRegistry::getTypeByName(asset->typeName);
+  } else if (params.contains("type") && params["type"].is_string()) {
+    type = PhTypeRegistry::getTypeByName(params["type"].get<std::string>());
+  }
+  return methodMetaBool(type, params["method"].get<std::string>(),
+                        PhMeta::ReadOnly);
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {

@@ -36,7 +36,7 @@ struct CommandToolFixture {
     scenes->initialize();
     commands->clear();
     scenes->registerScene(path, scene);
-    catalog.installSceneTools();
+    catalog.installCommandTools();
   }
   ~CommandToolFixture() {
     scenes->unregisterScene(path);

@@ -1,5 +1,6 @@
 #include "PhMeshProjection.hpp"
 #include "PhMesh3d.hpp"
+#include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -82,11 +83,14 @@ bool PhMeshProjection::render(const PhMesh3d &mesh, const View &view) {
   const PhVector3f forward = view.direction.normalized();
   PhVector3f right = forward.cross(view.up);
   if (!std::isfinite(right.norm()) || right.norm() < 1e-6f)
+    right = forward.cross(
+        PhVector3f(0.0f, 0.0f, forward.y() < 0.0f ? -1.0f : 1.0f));
+  if (!std::isfinite(right.norm()) || right.norm() < 1e-6f)
     return false;
   right.normalize();
   const PhVector3f up = right.cross(forward);
 
-  _region = view.region ? *view.region : mesh.getLocalBounds();
+  _region = view.region.isValid() ? view.region : mesh.getLocalBounds();
   if (!_region.isValid())
     return false;
 
@@ -264,6 +268,7 @@ bool PhMeshProjection::render(const PhMesh3d &mesh, const View &view) {
 
 PhMeshProjection::Hit PhMeshProjection::probe(float x, float y) const {
   Hit hit;
+  hit.pixel = PhVector2f(x, y);
   const int px = static_cast<int>(std::floor(x));
   const int py = static_cast<int>(std::floor(y));
   if (px < 0 || py < 0 || px >= _width || py >= _height)
@@ -275,4 +280,60 @@ PhMeshProjection::Hit PhMeshProjection::probe(float x, float y) const {
   hit.position = _origin + _right * x + _down * y + _forward * _depth[index];
   hit.normal = _normals[index];
   return hit;
+}
+
+PhMeshProjection::Result
+PhMeshProjection::result(const std::vector<PhVector2f> &probes) const {
+  Result result;
+  result.image = std::make_shared<PhImage>(_image.width(), _image.height(),
+                                           _image.format());
+  std::memcpy(result.image->data(), _image.data(), _image.totalBytes());
+  result.pixelSize = _pixelSize;
+  result.origin = _origin;
+  result.right = _right;
+  result.down = _down;
+  result.forward = _forward;
+  result.region = _region;
+  result.probes.reserve(probes.size());
+  for (const PhVector2f &pixel : probes)
+    result.probes.push_back(probe(pixel.x(), pixel.y()));
+  return result;
+}
+
+PH_REGISTRATION {
+  PhEnum<PhMeshProjection::Shading>("MeshProjectionShading")
+      .module("Render")
+      .value("Shaded", PhMeshProjection::Shading::Shaded)
+      .value("Depth", PhMeshProjection::Shading::Depth)
+      .value("Normal", PhMeshProjection::Shading::Normal);
+
+  PhType<PhMeshProjection::View>("MeshProjectionView")
+      .module("Render")
+      .constructor<>()
+      .property("direction", &PhMeshProjection::View::direction)
+      .property("up", &PhMeshProjection::View::up)
+      .property("region", &PhMeshProjection::View::region)
+      .property("size", &PhMeshProjection::View::size)
+      .property("shading", &PhMeshProjection::View::shading)
+      .property("grid", &PhMeshProjection::View::grid);
+
+  PhType<PhMeshProjection::Hit>("MeshProjectionHit")
+      .module("Render")
+      .constructor<>()
+      .property("pixel", &PhMeshProjection::Hit::pixel)
+      .property("hit", &PhMeshProjection::Hit::hit)
+      .property("position", &PhMeshProjection::Hit::position)
+      .property("normal", &PhMeshProjection::Hit::normal);
+
+  PhType<PhMeshProjection::Result>("MeshProjection")
+      .module("Render")
+      .constructor<>()
+      .property("image", &PhMeshProjection::Result::image)
+      .property("pixelSize", &PhMeshProjection::Result::pixelSize)
+      .property("origin", &PhMeshProjection::Result::origin)
+      .property("right", &PhMeshProjection::Result::right)
+      .property("down", &PhMeshProjection::Result::down)
+      .property("forward", &PhMeshProjection::Result::forward)
+      .property("region", &PhMeshProjection::Result::region)
+      .property("probes", &PhMeshProjection::Result::probes);
 }

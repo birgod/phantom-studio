@@ -24,6 +24,9 @@ public:
     // Only reads state, so it runs without asking the user. Published to MCP
     // clients as annotations.readOnlyHint.
     bool readOnly = false;
+    // For a tool whose calls differ (object_call): whether this call only
+    // reads, so it too runs without asking. The MCP hint stays false.
+    std::function<bool(const Json &args)> readOnlyWhen = {};
   };
 
   PhToolCatalog();
@@ -37,6 +40,8 @@ public:
   size_t size() const;
   // False for unknown tools: what the catalog cannot vouch for needs approval.
   bool isReadOnly(const std::string &name) const;
+  // The same for one call: also true when the tool vouches for these args.
+  bool isReadOnly(const std::string &name, const Json &args) const;
 
   // MCP tools/list payload: [{ name, description, inputSchema }, ...].
   Json listJson() const;
@@ -53,9 +58,8 @@ public:
   // needs no tool of its own.
   void installReflectionTools();
 
-  // Register the scene tools: scene_render and graph_port_value (which answer
-  // with images) and command_execute (edits as undoable commands).
-  void installSceneTools();
+  // Register command_execute: edits as undoable commands.
+  void installCommandTools();
 
   // Register the settings tools (settings_list, settings_get, settings_set).
   //
@@ -64,12 +68,6 @@ public:
   // registry, precisely because a section can hold a credential. These tools
   // are the only way in, and they withhold any property marked PhMeta::Secret.
   void installSettingsTools();
-
-  // Register the tools that show an asset as an image: asset_thumbnail (the
-  // preview) and mesh_render (a mesh drawn with an exact pixel-to-local
-  // mapping). GPU-backed thumbnails run on the caller's thread -- install where
-  // tool calls are marshaled to a GPU-safe thread.
-  void installAssetTools();
 
 private:
   struct Impl;

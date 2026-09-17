@@ -226,8 +226,8 @@ TEST(PhApiAgent, ReadOnlyToolsBypassApproval) {
 TEST(PhApiAgent, CatalogDeclaresWhichToolsOnlyRead) {
   PhToolCatalog catalog;
   catalog.installReflectionTools();
-  catalog.installSceneTools();
-  EXPECT_TRUE(catalog.isReadOnly("scene_render"));
+  catalog.installCommandTools();
+  EXPECT_TRUE(catalog.isReadOnly("object_describe"));
   EXPECT_TRUE(catalog.isReadOnly("object_get_many"));
   EXPECT_FALSE(catalog.isReadOnly("command_execute"));
   EXPECT_FALSE(catalog.isReadOnly("object_set"));

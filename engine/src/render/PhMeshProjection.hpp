@@ -4,7 +4,7 @@
 #include "PhApi.hpp"
 #include "PhImage.hpp"
 #include "PhVector.hpp"
-#include <optional>
+#include <memory>
 #include <vector>
 
 class PhMesh3d;
@@ -20,6 +20,8 @@ class PhMesh3d;
 // second.
 class PH_API PhMeshProjection {
 public:
+  struct Result;
+
   enum class Shading {
     Shaded, // grey clay lit from the upper left, edges outlined
     Depth,  // near is bright, far is dark
@@ -28,23 +30,27 @@ public:
 
   struct View {
     PhVector3f direction = PhVector3f(0.0f, 0.0f, -1.0f); // the way it looks
+    // Up in the picture. When it is parallel to direction (looking straight
+    // down or up) -Z or +Z is up instead, as a top or bottom view has it.
     PhVector3f up = PhVector3f(0.0f, 1.0f, 0.0f);
-    // The part of the mesh to show, in local coordinates. Unset shows all of
-    // it. Surfaces outside the box are cut away, so a box also makes sections.
-    std::optional<PhAABB> region;
+    // The part of the mesh to show, in local coordinates. An invalid box shows
+    // all of it. Surfaces outside the box are cut away, so a box also makes
+    // sections.
+    PhAABB region;
     int size = 768; // longest side of the image, px
     Shading shading = Shading::Shaded;
     bool grid = true; // a line every tenth of the width and height
   };
 
   struct Hit {
+    PhVector2f pixel = PhVector2f::Zero(); // what was probed
     bool hit = false;
     PhVector3f position = PhVector3f::Zero(); // local
     PhVector3f normal = PhVector3f::Zero();   // local, facing the view
   };
 
-  // False when the mesh has no triangles in the region or the view is
-  // degenerate (direction parallel to up).
+  // False when the mesh has no triangles in the region or the view has no
+  // direction.
   bool render(const PhMesh3d &mesh, const View &view);
 
   const PhImage &image() const { return _image; }
@@ -62,6 +68,9 @@ public:
   // The surface under an image position.
   Hit probe(float x, float y) const;
 
+  // The picture, its mapping, and the surface under each of `probes`.
+  Result result(const std::vector<PhVector2f> &probes = {}) const;
+
 private:
   PhImage _image;
   int _width = 0;
@@ -74,4 +83,17 @@ private:
   PhVector3f _forward = PhVector3f::Zero();
   float _pixelSize = 0.0f;
   PhAABB _region;
+};
+
+// What a caller outside the process gets: everything needed to read the
+// picture back into local coordinates.
+struct PhMeshProjection::Result {
+  std::shared_ptr<PhImage> image;
+  float pixelSize = 0.0f;
+  PhVector3f origin = PhVector3f::Zero();
+  PhVector3f right = PhVector3f::Zero();
+  PhVector3f down = PhVector3f::Zero();
+  PhVector3f forward = PhVector3f::Zero();
+  PhAABB region;
+  std::vector<Hit> probes;
 };

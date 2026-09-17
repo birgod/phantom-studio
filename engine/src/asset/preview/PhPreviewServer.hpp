@@ -69,6 +69,11 @@ public:
   // providers). Empty on failure. Used by request/response tools.
   std::string generateThumbnail(const PhAsset &asset, int size);
 
+  // The preview itself, generated on the calling thread as generateThumbnail.
+  // `asset` is an id or a project path, optionally "#<sub>" for a container's
+  // sub-resource. Throws when there is no such asset or no preview for it.
+  std::shared_ptr<PhImage> thumbnail(const std::string &asset, int size = 256);
+
   // Drop cached thumbnails of this asset (all sizes).
   void invalidate(const std::string &assetId);
 

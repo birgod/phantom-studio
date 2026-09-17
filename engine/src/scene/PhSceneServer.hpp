@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhScene.hpp"
+#include "PhSceneCapture.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
@@ -58,6 +59,9 @@ public:
   // The scene's objects as its runtime last published them: the whole tree,
   // properties and graph ports, read without touching the live scene.
   PhSceneObjectDirectory getObjectDirectory(const std::string &sceneId) const;
+  // A picture of a live scene, drawn on its own thread. Throws when there is
+  // no such scene or nothing could be drawn.
+  PhSceneCaptureResult capture(const PhSceneCaptureRequest &request) const;
   size_t getSceneCount() const;
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);

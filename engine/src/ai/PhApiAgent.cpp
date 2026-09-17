@@ -287,7 +287,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
       resultEvent.toolId = use.id;
       resultEvent.toolName = use.name;
 
-      if (_impl->approval && !_impl->catalog.isReadOnly(use.name) &&
+      if (_impl->approval && !_impl->catalog.isReadOnly(use.name, use.args) &&
           !_impl->approval(use)) {
         toolResult.content = "error: rejected by user";
         resultEvent.toolResult = "rejected by user";

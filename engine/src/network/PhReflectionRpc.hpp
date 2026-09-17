@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <functional>
 #include <nlohmann/json.hpp>
 
+class PhImage;
 class PhJsonRpcPeer;
 class PhPropertyInfo;
 class PhTypeInfo;
@@ -35,6 +37,9 @@ class PhVariant;
 // reads as "<set>" / "<unset>" and refuses writes.
 // Reflected value types (Vector3f, Quaternionf, Color, ...) are objects of
 // their fields ({ "x": 1, "y": 2, "z": 3 }); containers are arrays / objects.
+// An image is a PNG, { "$image": { mimeType, width, height, data } }, unless
+// the carrier takes pictures its own way (ScopedImageSink); a tensor is its
+// shape and statistics, { "$tensor": { shape, dtype, min, max, mean, first } }.
 class PH_API PhReflectionRpc {
 public:
   using Json = nlohmann::json;
@@ -59,12 +64,38 @@ public:
   static Json getConstant(const Json &params);    // { module, name }
   static Json callFunction(const Json &params);   // { module, function, args }
 
+  // Whether a callMethod with these params only reads: the method it names is
+  // marked PhMeta::ReadOnly. False when the target or method cannot be told
+  // without side effects. Opens nothing.
+  static bool isReadOnlyCall(const Json &params);
+
   // Build an instance from { args?: [], kwargs?: {} }, coercing each argument
   // to the constructor's declared type (an id becomes the object it names).
   // Throws PhJsonRpcPeer::Error when nothing matches.
   static PhVariant createInstance(PhTypeInfo &type, const Json &params);
 
   static Json toJson(const PhVariant &value);
+
+  // A picture as PNG: { mimeType, width, height, data: <base64> }, converted
+  // from any pixel format that has an RGBA8 form and shrunk so its longest side
+  // is at most `longestSide` (0 keeps its size).
+  static Json encodeImage(const PhImage &image, int longestSide = 0);
+
+  // While alive, every image toJson meets on this thread becomes what `sink`
+  // returns instead of an inline PNG -- how MCP sends them as image blocks
+  // beside the text. Thread-local, so install it on the thread that converts.
+  class PH_API ScopedImageSink {
+  public:
+    using Sink = std::function<Json(const PhImage &)>;
+    explicit ScopedImageSink(Sink sink);
+    ~ScopedImageSink();
+    ScopedImageSink(const ScopedImageSink &) = delete;
+    ScopedImageSink &operator=(const ScopedImageSink &) = delete;
+
+  private:
+    Sink _previous;
+  };
+
   // What `property` holds on `owner`, as a caller outside the process may see
   // it: enum values by name, a secret only as whether it is set.
   static Json toJson(const PhPropertyInfo &property, void *owner);
