@@ -13,6 +13,7 @@
 #include "PhSceneRuntime.hpp"
 #include <mutex>
 #include <shared_mutex>
+#include <stdexcept>
 #include <unordered_map>
 
 // Which scene an object belongs to, whatever kind of object it is. A component
@@ -221,6 +222,17 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
 PhScene *PhSceneServer::getScene(const std::string &sceneId) const {
   const auto runtime = getRuntimeForSceneId(sceneId);
   return runtime ? runtime->scene() : nullptr;
+}
+
+PhSceneObjectDirectory
+PhSceneServer::getObjectDirectory(const std::string &sceneId) const {
+  const auto runtime = getRuntimeForSceneId(sceneId);
+  if (!runtime)
+    throw std::runtime_error("no scene has the id " + sceneId);
+  const auto directory = runtime->latestObjectDirectory();
+  if (!directory)
+    throw std::runtime_error("scene " + sceneId + " has not published yet");
+  return *directory;
 }
 
 size_t PhSceneServer::getSceneCount() const {
@@ -482,10 +494,18 @@ PH_REGISTRATION {
           PhMeta::Description,
           "The scene itself, for code that goes on to call it. Calls on it and "
           "its objects from another thread run on the scene's own thread.")
+      .method("getObjectDirectory", &PhSceneServer::getObjectDirectory)
+      .params({"sceneId"})
+      .meta(
+          PhMeta::Description,
+          "A scene's whole object tree in one call: id, parentId, name, kind, "
+          "type, current properties, and for graph nodes their ports (the "
+          "ids ConnectGraphCommand takes). Read from the snapshot the "
+          "scene last published, not the live scene.")
       .method("getSceneInfos", &PhSceneServer::getSceneInfos)
       .meta(PhMeta::Description,
             "The open scenes: id, name, type, play state, frame rates. A "
-            "scene's id is what scene_objects and scene_render take.")
+            "scene's id is what getObjectDirectory and scene_render take.")
       .method("unregisterScene", &PhSceneServer::unregisterScene)
       .params({"name"})
       .meta(PhMeta::Internal, true)

@@ -316,6 +316,6 @@ PhSceneCapture::capture(PhScene &scene, const PhSceneCaptureRequest &request,
     return capture2d(*scene2d, request);
   PhSceneCaptureResult result;
   result.error = "only 3D and 2D scenes have a picture; a graph's state is in "
-                 "scene_objects and graph_port_value";
+                 "SceneServer.getObjectDirectory and graph_port_value";
   return result;
 }

@@ -602,23 +602,29 @@ TEST(PhPreviewMaterial, RendersMaterialBall) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto material = std::make_shared<PhPbrMaterial3dResource>();
-  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f));
+  bool rendered = false;
+  {
+    // The preview's renderer holds GPU pipelines and textures, so it has to go
+    // before the device does: finalizing with it still alive handed them back
+    // to a destroyed device -- a use-after-free that only corrupted the heap
+    // badly enough to crash when the machine was busy.
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f));
 
-  PhMaterial3dPreview preview;
-  auto frame = preview.render(material, 128);
-  if (!frame) {
-    PhEngine::getInstance().finalize();
-    GTEST_SKIP() << "offscreen render unavailable";
+    PhMaterial3dPreview preview;
+    if (auto frame = preview.render(material, 128)) {
+      rendered = true;
+      EXPECT_EQ(frame->width(), 128);
+      // The sphere must cover the image center with opaque, reddish pixels.
+      const PhColor center = frame->getPixel(64, 64);
+      EXPECT_GT(center.a, 0.5f);
+      EXPECT_GT(center.r, center.b);
+    }
   }
 
-  EXPECT_EQ(frame->width(), 128);
-  // The sphere must cover the image center with opaque, reddish pixels.
-  const PhColor center = frame->getPixel(64, 64);
-  EXPECT_GT(center.a, 0.5f);
-  EXPECT_GT(center.r, center.b);
-
   PhEngine::getInstance().finalize();
+  if (!rendered)
+    GTEST_SKIP() << "offscreen render unavailable";
 }
 
 // ── Provider unification ────────────────────────────────────────────────────

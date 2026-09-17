@@ -1,5 +1,6 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphScene.hpp"
 #include "PhMeta.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
@@ -208,4 +209,49 @@ TEST(PhSubsystemTool, KeepsTheEnginesOwnMethodsToItself) {
   const Json type =
       f.catalog.call("engine_describe_type", {{"type", "SceneServer"}});
   EXPECT_EQ(type.dump().find("\"unregisterScene\""), std::string::npos);
+}
+
+// The whole tree in one call, and for a graph the ports a connection takes --
+// read from the snapshot, not the live scene.
+TEST(PhSubsystemTool, ReadsASceneTreeWithItsGraphPorts) {
+  SubsystemToolFixture f;
+  const std::string rootId = f.scene->getRootNode()->getId();
+  f.catalog.call("command_execute",
+                 {{"type", "CreateNode3dCommand"},
+                  {"kwargs", {{"parent", rootId}, {"name", "Listed"}}}});
+
+  const Json tree =
+      f.call("getObjectDirectory", Json::array({f.scenes->getSceneId(f.path)}));
+  EXPECT_EQ(tree["rootId"], rootId) << tree.dump();
+  bool listed = false;
+  for (const auto &object : tree["objects"])
+    if (object["name"] == "Listed") {
+      listed = true;
+      EXPECT_EQ(object["kind"], "node3d");
+      EXPECT_EQ(object["parentId"], rootId);
+      EXPECT_TRUE(object["properties"].contains("position")) << object.dump();
+    }
+  EXPECT_TRUE(listed) << tree.dump();
+
+  auto graph = std::make_shared<PhGraphScene>();
+  const std::string graphPath = "scenes/subsystems.graph";
+  f.scenes->registerScene(graphPath, graph);
+  const std::string graphId = f.scenes->getSceneId(graphPath);
+  f.catalog.call("command_execute",
+                 {{"type", "CreateGraphNodeCommand"},
+                  {"kwargs", {{"graph", graphId}, {"nodeType", "MathNode"}}}});
+
+  const Json graphTree = f.call("getObjectDirectory", Json::array({graphId}));
+  bool sawInput = false;
+  for (const auto &object : graphTree["objects"])
+    for (const auto &port : object["ports"]) {
+      EXPECT_FALSE(port.value("id", std::string()).empty()) << port.dump();
+      EXPECT_FALSE(port.value("name", std::string()).empty()) << port.dump();
+      sawInput |= port["direction"] == "Input";
+    }
+  EXPECT_TRUE(sawInput) << graphTree.dump();
+  f.scenes->unregisterScene(graphPath);
+
+  EXPECT_THROW(f.call("getObjectDirectory", Json::array({"no-such-scene"})),
+               std::runtime_error);
 }

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhScene.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <optional>
@@ -54,6 +55,9 @@ public:
   // The scene itself, for code that goes on to call it. Calls made from
   // another thread are carried to the scene's runtime (phRunWhereOwned).
   PhScene *getScene(const std::string &sceneId) const;
+  // The scene's objects as its runtime last published them: the whole tree,
+  // properties and graph ports, read without touching the live scene.
+  PhSceneObjectDirectory getObjectDirectory(const std::string &sceneId) const;
   size_t getSceneCount() const;
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);

@@ -9,6 +9,8 @@
 
 class PhObject;
 class PhScene;
+enum class PhGraphPortDirection;
+enum class PhGraphPortKind;
 
 struct PH_API PhSceneResourceReference {
   std::string propertyName;
@@ -16,6 +18,16 @@ struct PH_API PhSceneResourceReference {
   std::string resourceId;
   std::string resourceName;
   int elementIndex = -1;
+};
+
+// A graph node's port, as a caller wiring the graph needs it: the id a
+// connection takes and the name it is known by.
+struct PH_API PhSceneObjectPort {
+  std::string id;
+  std::string name;
+  PhGraphPortDirection direction{};
+  PhGraphPortKind kind{};
+  std::string dataType;
 };
 
 struct PH_API PhSceneObjectDirectoryEntry {
@@ -56,6 +68,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // disables the affected row, leaving the rest of the component editable.
   std::unordered_map<std::string, std::string> unsupportedProperties;
   std::vector<PhSceneResourceReference> resourceReferences;
+  // Graph nodes only. In the snapshot, so a caller wiring the graph reads the
+  // ports with the rest of the tree instead of reaching into the live scene.
+  std::vector<PhSceneObjectPort> ports;
   int siblingIndex = -1;
   bool active = true;
   bool hiddenInHierarchy = false;

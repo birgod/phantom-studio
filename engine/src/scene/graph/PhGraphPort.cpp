@@ -144,8 +144,8 @@ PH_REGISTRATION {
 }
 
 PH_REGISTRATION {
-  // Ports are described by scene_objects over MCP, so their direction and kind
-  // need names rather than raw integers.
+  // Ports are described to remote callers (SceneServer.getObjectDirectory), so
+  // their direction and kind need names rather than raw integers.
   PhEnum<PhGraphPortDirection>("GraphPortDirection")
       .module("SceneGraph")
       .value("Input", PhGraphPortDirection::Input)

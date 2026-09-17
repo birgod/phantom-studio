@@ -30,7 +30,6 @@
 #include "PhScene.hpp"
 #include "PhSceneCapture.hpp"
 #include "PhSceneObject.hpp"
-#include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
@@ -526,63 +525,6 @@ void PhToolCatalog::installReflectionTools() {
 
 namespace {
 
-PhToolCatalog::Json entryToJson(const PhSceneObjectDirectoryEntry &e) {
-  using Json = PhToolCatalog::Json;
-  Json props = Json::object();
-  for (const auto &[name, value] : e.propertyValues)
-    props[name] = PhReflectionRpc::toJson(value);
-  return Json{{"id", e.id},
-              {"parentId", e.parentId},
-              {"name", e.name},
-              {"kind", e.objectKind},
-              {"type", e.typeName},
-              {"tag", e.tag},
-              {"siblingIndex", e.siblingIndex},
-              {"active", e.active},
-              {"locked", e.locked},
-              {"editableProperties", e.editableProperties},
-              {"unsupportedFeature", e.unsupportedFeature},
-              {"unsupportedProperties", e.unsupportedProperties},
-              {"properties", props}};
-}
-
-// Pick a port by name, or the first one when name is empty.
-PhGraphPort *pickPort(const std::vector<PhGraphPort *> &ports,
-                      const std::string &name) {
-  if (ports.empty())
-    return nullptr;
-  if (name.empty())
-    return ports.front();
-  for (auto *p : ports)
-    if (p->getName() == name)
-      return p;
-  return nullptr;
-}
-
-std::string portNames(const std::vector<PhGraphPort *> &ports) {
-  std::string s;
-  for (auto *p : ports) {
-    if (!s.empty())
-      s += ", ";
-    s += p->getName();
-  }
-  return s;
-}
-
-PhToolCatalog::Json nodePortsJson(const PhGraphNode &node) {
-  PhToolCatalog::Json ports = PhToolCatalog::Json::array();
-  for (auto *p : node.getAllPorts())
-    ports.push_back({{"id", p->getId()},
-                     {"name", p->getName()},
-                     {"direction", p->isInput() ? "input" : "output"},
-                     {"dataType", p->dataType()}});
-  return ports;
-}
-
-} // namespace
-
-namespace {
-
 PhVector3f vectorArg(const PhToolCatalog::Json &json, const char *what);
 
 // An image as an MCP image block, shrunk to what a model can take in whole.
@@ -838,48 +780,6 @@ void PhToolCatalog::installSceneTools() {
          info["kind"] = "value";
          info["value"] = PhReflectionRpc::toJson(value);
          return withText(std::move(info));
-       },
-       true});
-
-  add({"scene_objects",
-       "List a scene's object tree (id, parentId, name, kind, type, current "
-       "properties; graph nodes also list their ports). Params: { scene: "
-       "<sceneId> }.",
-       objectSchema({"scene"}),
-       [](const Json &args) -> Json {
-         auto *server = sceneServer();
-         if (!server)
-           throw std::runtime_error("scene server unavailable");
-         const std::string sceneId = args.at("scene").get<std::string>();
-         auto runtime = server->getRuntimeForSceneId(sceneId);
-         if (!runtime)
-           throw std::runtime_error("no runtime for scene: " + sceneId);
-         auto directory = runtime->latestObjectDirectory();
-         if (!directory)
-           throw std::runtime_error("scene not loaded: " + sceneId);
-
-         // For graph scenes, gather each node's ports on the runtime thread so
-         // the agent can connect by exact port name/id.
-         std::unordered_map<std::string, Json> portsByNode;
-         if (server->getSceneTypeForId(sceneId) ==
-             PhScene::SceneType::SceneGraph) {
-           runtime->runTaskSync([&](PhScene &scene) {
-             if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
-               return;
-             for (auto *node : static_cast<PhGraphScene &>(scene).getNodes())
-               portsByNode[node->getId()] = nodePortsJson(*node);
-           });
-         }
-
-         Json objects = Json::array();
-         for (const auto &entry : directory->objects) {
-           Json object = entryToJson(entry);
-           auto it = portsByNode.find(entry.id);
-           if (it != portsByNode.end())
-             object["ports"] = it->second;
-           objects.push_back(std::move(object));
-         }
-         return Json{{"rootId", directory->rootObjectId}, {"objects", objects}};
        },
        true});
 }

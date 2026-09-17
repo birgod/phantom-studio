@@ -10,7 +10,8 @@ constexpr const char *kDefaultSystemPrompt =
     "Use the provided tools to inspect and edit the scenes to fulfill the "
     "request. Find the open scenes with object_call { subsystem: "
     "\"SceneServer\", method: \"getSceneInfos\" } and their objects with "
-    "scene_objects before editing by id. Finish with a one-line summary.";
+    "getObjectDirectory before editing by id. Finish with a one-line "
+    "summary.";
 }
 
 struct PhAgentNode::Impl {

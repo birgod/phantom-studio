@@ -53,9 +53,8 @@ public:
   // needs no tool of its own.
   void installReflectionTools();
 
-  // Register the scene tools: scene_objects (a scene's whole object tree in one
-  // call, read from the published directory snapshot rather than the live
-  // scene), scene_render, graph_port_value and command_execute.
+  // Register the scene tools: scene_render and graph_port_value (which answer
+  // with images) and command_execute (edits as undoable commands).
   void installSceneTools();
 
   // Register the settings tools (settings_list, settings_get, settings_set).

@@ -8,12 +8,14 @@
 #include "PhContainerInfo.hpp"
 #include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
+#include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhResource.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
@@ -345,6 +347,12 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
       entry.parentId = parent->getId();
     entry.hiddenInHierarchy =
         dynamic_cast<const PhGraphInterfaceNode *>(&object) != nullptr;
+    for (const PhGraphPort *port : node->getAllPorts())
+      entry.ports.push_back({.id = port->getId(),
+                             .name = port->getName(),
+                             .direction = port->direction(),
+                             .kind = port->kind(),
+                             .dataType = port->dataType()});
   }
   return entry;
 }
@@ -369,4 +377,55 @@ PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
     directory.objects.push_back(describeSceneObject(*object));
   }
   return directory;
+}
+
+// The snapshot a remote caller reads the scene from (SceneServer.
+// getObjectDirectory), so its records travel as values.
+PH_REGISTRATION {
+  PhType<PhSceneResourceReference>("SceneResourceReference")
+      .module("Scene")
+      .constructor<>()
+      .property("propertyName", &PhSceneResourceReference::propertyName)
+      .property("refTypeName", &PhSceneResourceReference::refTypeName)
+      .property("resourceId", &PhSceneResourceReference::resourceId)
+      .property("resourceName", &PhSceneResourceReference::resourceName)
+      .property("elementIndex", &PhSceneResourceReference::elementIndex);
+
+  PhType<PhSceneObjectPort>("SceneObjectPort")
+      .module("Scene")
+      .constructor<>()
+      .property("id", &PhSceneObjectPort::id)
+      .property("name", &PhSceneObjectPort::name)
+      .property("direction", &PhSceneObjectPort::direction)
+      .property("kind", &PhSceneObjectPort::kind)
+      .property("dataType", &PhSceneObjectPort::dataType);
+
+  PhType<PhSceneObjectDirectoryEntry>("SceneObjectDirectoryEntry")
+      .module("Scene")
+      .constructor<>()
+      .property("id", &PhSceneObjectDirectoryEntry::id)
+      .property("parentId", &PhSceneObjectDirectoryEntry::parentId)
+      .property("name", &PhSceneObjectDirectoryEntry::name)
+      .property("kind", &PhSceneObjectDirectoryEntry::objectKind)
+      .property("type", &PhSceneObjectDirectoryEntry::typeName)
+      .property("tag", &PhSceneObjectDirectoryEntry::tag)
+      .property("siblingIndex", &PhSceneObjectDirectoryEntry::siblingIndex)
+      .property("active", &PhSceneObjectDirectoryEntry::active)
+      .property("locked", &PhSceneObjectDirectoryEntry::locked)
+      .property("error", &PhSceneObjectDirectoryEntry::error)
+      .property("scriptClass", &PhSceneObjectDirectoryEntry::scriptClass)
+      .property("editableProperties",
+                &PhSceneObjectDirectoryEntry::editableProperties)
+      .property("properties", &PhSceneObjectDirectoryEntry::propertyValues)
+      .property("unsupportedFeature",
+                &PhSceneObjectDirectoryEntry::unsupportedFeature)
+      .property("unsupportedProperties",
+                &PhSceneObjectDirectoryEntry::unsupportedProperties)
+      .property("ports", &PhSceneObjectDirectoryEntry::ports);
+
+  PhType<PhSceneObjectDirectory>("SceneObjectDirectory")
+      .module("Scene")
+      .constructor<>()
+      .property("rootId", &PhSceneObjectDirectory::rootObjectId)
+      .property("objects", &PhSceneObjectDirectory::objects);
 }

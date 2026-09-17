@@ -438,6 +438,26 @@ std::vector<PhVariant> argsFromJson(const Json &params,
   return args;
 }
 
+// The result, or the reason there is none. PhMethodInfo::call() keeps only the
+// value, so a method that threw or refused its arguments used to come back as
+// a successful null.
+Json invokeOrThrow(const PhMethodInfo &info, void *self, const Json &params) {
+  std::vector<PhVariant> args;
+  try {
+    args = argsFromJson(params, info);
+  } catch (const Error &) {
+    throw;
+  } catch (const std::exception &e) {
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                std::string("invoke failed: ") + e.what(),
+                {}};
+  }
+  PhInvokeResult result = info.tryCall(self, args);
+  if (!result.success)
+    throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
+  return PhReflectionRpc::toJson(result.value);
+}
+
 Json callOnTarget(const Json &params) {
   const Target target = resolveTarget(params);
   const std::string method = params.at("method").get<std::string>();
@@ -448,14 +468,7 @@ Json callOnTarget(const Json &params) {
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
-  try {
-    return PhReflectionRpc::toJson(
-        info->call(self, argsFromJson(params, *info)));
-  } catch (const std::exception &e) {
-    throw Error{PhJsonRpcPeer::kInvalidParams,
-                std::string("invoke failed: ") + e.what(),
-                {}};
-  }
+  return invokeOrThrow(*info, self, params);
 }
 
 Json callOnType(const Json &params) {
@@ -470,14 +483,7 @@ Json callOnType(const Json &params) {
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
-  try {
-    return PhReflectionRpc::toJson(
-        info->call(nullptr, argsFromJson(params, *info)));
-  } catch (const std::exception &e) {
-    throw Error{PhJsonRpcPeer::kInvalidParams,
-                std::string("invoke failed: ") + e.what(),
-                {}};
-  }
+  return invokeOrThrow(*info, nullptr, params);
 }
 
 // Reflected name of a declared type. Enums are ordinary registry entries whose

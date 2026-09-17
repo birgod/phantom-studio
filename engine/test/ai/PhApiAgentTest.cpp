@@ -227,9 +227,9 @@ TEST(PhApiAgent, CatalogDeclaresWhichToolsOnlyRead) {
   PhToolCatalog catalog;
   catalog.installReflectionTools();
   catalog.installSceneTools();
-  EXPECT_TRUE(catalog.isReadOnly("scene_objects"));
+  EXPECT_TRUE(catalog.isReadOnly("scene_render"));
   EXPECT_TRUE(catalog.isReadOnly("object_get_many"));
-  EXPECT_FALSE(catalog.isReadOnly("scene_create_node"));
+  EXPECT_FALSE(catalog.isReadOnly("command_execute"));
   EXPECT_FALSE(catalog.isReadOnly("object_set"));
   EXPECT_FALSE(catalog.isReadOnly("no_such_tool"));
 }
