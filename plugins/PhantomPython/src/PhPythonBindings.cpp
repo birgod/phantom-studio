@@ -79,7 +79,6 @@ py::module_ moduleFor(PhTypeInfo *type, const py::module_ &root) {
 
 // Everything a script prints, once the streams below are installed.
 PhScriptOutput g_output("python");
-constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
 std::map<std::string, py::object> g_pythonScopes;
 
 PhTypeInfo *pythonObjectType(py::object object);
@@ -156,9 +155,9 @@ py::object compilePythonStringWithExpressionResult(const std::string &code) {
 }
 
 std::string pythonScopeName(const PhScriptContext *context) {
-  if (!context || !context->hasValue(kPythonScopeContextName))
+  if (!context || !context->hasValue(PhScriptContext::ScopeName))
     return {};
-  return context->value(kPythonScopeContextName).toString();
+  return context->value(PhScriptContext::ScopeName).toString();
 }
 
 void ensureDefaultGlobals(py::dict globals) {
@@ -235,7 +234,7 @@ PhScriptResult runPythonString(const std::string &code,
     setScopedGlobal("__phantom_last_expression_result", sentinel);
     if (context) {
       for (const auto &entry : context->values) {
-        if (entry.name == kPythonScopeContextName)
+        if (entry.name == PhScriptContext::ScopeName)
           continue;
         py::object value = PhPythonBindings::toPyObject(entry.value);
         contextDict[py::str(entry.name)] = value;

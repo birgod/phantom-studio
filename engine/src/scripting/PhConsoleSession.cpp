@@ -6,7 +6,6 @@
 #include <utility>
 
 namespace {
-constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
 
 PhScriptContext scopedConsoleContext(const std::string &sessionId,
                                      int64_t runtimeId,
@@ -14,7 +13,7 @@ PhScriptContext scopedConsoleContext(const std::string &sessionId,
   PhScriptContext result;
   if (context)
     result = *context;
-  result.setValue(kPythonScopeContextName,
+  result.setValue(PhScriptContext::ScopeName,
                   "console:" + sessionId + ":" + std::to_string(runtimeId));
   return result;
 }

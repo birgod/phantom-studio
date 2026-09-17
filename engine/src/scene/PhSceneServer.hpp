@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhScene.hpp"
+#include "PhScriptTypes.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <optional>
@@ -51,6 +52,12 @@ public:
   findRuntimeForObject(const std::string &objectId) const;
 
   std::vector<PhSceneInfo> getSceneInfos() const;
+
+  // Run code inside a scene, on the thread that owns it: the script sees the
+  // scene as `scene`, and what it changes is published like any other edit.
+  // Names it defines stay for the next script run in the same scene.
+  PhScriptResult runScript(const std::string &sceneId, const std::string &code,
+                           const std::string &language = "python");
   size_t getSceneCount() const;
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);

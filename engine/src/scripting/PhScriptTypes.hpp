@@ -13,6 +13,10 @@ struct PH_API PhScriptContextValue {
 };
 
 struct PH_API PhScriptContext {
+  // The value naming the globals code runs in: code run under the same scope
+  // sees what earlier code there defined. Unset, it runs in the default scope.
+  static constexpr const char *ScopeName = "__phantom_python_scope";
+
   std::vector<PhScriptContextValue> values;
 
   void setValue(std::string name, PhVariant value);

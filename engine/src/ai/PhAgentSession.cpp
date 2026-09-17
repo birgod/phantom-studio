@@ -145,7 +145,9 @@ const char *PhAgentSession::defaultSystemPrompt() {
          "\"SceneServer\", method: \"getSceneInfos\" } and their objects with "
          "scene_objects before editing by id. Engine services (assets, "
          "plugins, physics backends, undo) are subsystems: object_describe "
-         "{ subsystem } shows what one offers. When you mention an object, "
+         "{ subsystem } shows what one offers. When the tools do not cover "
+         "something, write Python and run it in the scene with "
+         "SceneServer.runScript. When you mention an object, "
          "include its id so the user can jump to it. Keep replies short.";
 }
 

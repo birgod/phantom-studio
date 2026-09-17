@@ -1240,6 +1240,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("runString", &PhScriptingServer::runString)
       .params({"code", "languageName"})
+      .meta(PhMeta::Description,
+            "Run code on the calling thread, outside any scene. Code that "
+            "reads or changes a scene belongs in SceneServer.runScript, which "
+            "runs it on the thread that owns the scene.")
       .method("runStringWithContext", &PhScriptingServer::runStringWithContext)
       .params({"code", "languageName", "context"})
       .method("runFile", &PhScriptingServer::runFile)
