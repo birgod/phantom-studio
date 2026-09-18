@@ -16,8 +16,9 @@ class PhVariant;
 // over stdio/HTTP/WebSocket alike.
 //
 // A target is addressed as { object: <id> } -- a live object, or an asset,
-// opened on demand -- or { subsystem: <type name> }, an engine service such as
-// SceneServer.
+// opened on demand --, { subsystem: <type name> }, an engine service such as
+// SceneServer, or { settings: <section> }, one settings section. A section is
+// written through its server, so the value is applied and its file saved.
 //
 // Registered methods:
 //   reflect.call      { object|subsystem|type, method, args:[], kwargs:{} }

@@ -182,7 +182,6 @@ bool PhMcpServer::initialize() {
     return false;
   _impl->catalog.installReflectionTools();
   _impl->catalog.installCommandTools();
-  _impl->catalog.installSettingsTools();
   _impl->initialized = true;
   return true;
 }

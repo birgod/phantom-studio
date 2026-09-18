@@ -12,7 +12,6 @@
 #include "PhSceneObject.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
-#include "PhSettingsServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -124,13 +123,14 @@ PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
   return Json{{"type", "object"}, {"properties", props}, {"required", req}};
 }
 
-// What the object_* tools act on: { object: <id> } or { subsystem: <name> },
-// plus the named required fields.
+// What the object_* tools act on: { object: <id> }, { subsystem: <name> } or
+// { settings: <section> }, plus the named required fields.
 PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
   using Json = PhToolCatalog::Json;
   Json schema = objectSchema(std::move(required));
   schema["properties"]["object"] = {{"type", "string"}};
   schema["properties"]["subsystem"] = {{"type", "string"}};
+  schema["properties"]["settings"] = {{"type", "string"}};
   return schema;
 }
 
@@ -417,12 +417,12 @@ void PhToolCatalog::installReflectionTools() {
 
   add({"object_describe",
        "Describe what can be read and called on a target: { object: <id> } (a "
-       "live object, or an asset, opened on demand) or { subsystem: <name> } "
-       "(an "
+       "live object, or an asset, opened on demand), { subsystem: <name> } (an "
        "engine service such as SceneServer, AssetServer, PluginServer, "
        "PhysicsServer or CommandServer; engine_list_types { base: "
-       "\"Subsystem\" } lists them). Start here to find the methods that "
-       "answer a question about the engine.",
+       "\"Subsystem\" } lists them) or { settings: <section> } (one settings "
+       "section; SettingsServer.sections() lists them). Start here to find the "
+       "methods that answer a question about the engine.",
        targetSchema({}),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::describeObject);
@@ -430,9 +430,9 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"object_get",
-       "Read a property of a target: { object: <id> } or { subsystem: <name> "
-       "}. "
-       "Enums read as names; a secret reads only as <set> or <unset>.",
+       "Read a property of a target: { object: <id> }, { subsystem: <name> } "
+       "or { settings: <section> }. Enums read as names; a secret reads only "
+       "as <set> or <unset>.",
        targetSchema({"property"}),
        [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::getProperty);
@@ -440,8 +440,9 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"object_get_many",
-       "Read several properties of a target ({ object } or { subsystem }). If "
-       "properties is omitted, all reflected properties are returned.",
+       "Read several properties of a target ({ object }, { subsystem } or "
+       "{ settings }). If properties is omitted, all reflected properties are "
+       "returned -- a whole settings section in one call.",
        [] {
          Json schema = targetSchema({});
          schema["properties"]["properties"] = {{"type", "array"},
@@ -454,8 +455,11 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"object_set",
-       "Set a property of a target ({ object } or { subsystem }); undoable for "
-       "scene objects.",
+       "Set a property of a target ({ object }, { subsystem } or "
+       "{ settings }); undoable for scene objects. A settings section is "
+       "written through its server, so the value applies at once and its file "
+       "is saved. Secrets are refused: a credential is set by the person who "
+       "owns it.",
        [] {
          Json schema = targetSchema({"property"});
          schema["properties"]["value"] = Json::object();
@@ -465,8 +469,8 @@ void PhToolCatalog::installReflectionTools() {
        [](const Json &args) { return setProperty(args); }});
 
   add({"object_set_many",
-       "Set several properties of a target ({ object } or { subsystem }); one "
-       "undo step for scene objects.",
+       "Set several properties of a target ({ object }, { subsystem } or "
+       "{ settings }); one undo step for scene objects.",
        [] {
          Json schema = targetSchema({"values"});
          schema["properties"]["values"] = {{"type", "object"}};
@@ -605,134 +609,5 @@ void PhToolCatalog::installCommandTools() {
          if (!error.empty())
            throw std::runtime_error(error);
          return true;
-       }});
-}
-
-namespace {
-
-PhSettingsServer *settingsServer() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
-  if (!server)
-    throw std::runtime_error("settings server unavailable");
-  return server;
-}
-
-// A section by reflected type name, e.g. "GpuSettings".
-PhTypeInfo *settingsSection(const PhToolCatalog::Json &args) {
-  const std::string name = args.value("section", std::string{});
-  if (name.empty())
-    throw std::runtime_error("section is required");
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
-  if (!type || !settingsServer()->getSection(type))
-    throw std::runtime_error("no such settings section: " + name);
-  return type;
-}
-
-bool isSecret(const PhPropertyInfo *property) {
-  return property && property->metaBool(PhMeta::Secret);
-}
-
-} // namespace
-
-void PhToolCatalog::installSettingsTools() {
-  add({"settings_list",
-       "List the settings sections. Each reports its storage scope (Project = "
-       "committed with the project, User = personal to this machine) and its "
-       "domain (Runtime = honoured by the engine, Editor = by the GUI only).",
-       Json{{"type", "object"}, {"properties", Json::object()}},
-       [](const Json &) -> Json {
-         Json sections = Json::array();
-         for (PhTypeInfo *type : settingsServer()->getSections()) {
-           Json properties = Json::array();
-           for (const auto &property : type->getProperties())
-             properties.push_back(
-                 {{"name", property.getName()},
-                  {"type", property.getType() ? property.getType()->getName()
-                                              : std::string{}},
-                  {"readonly", property.isReadOnly()},
-                  {"secret", isSecret(&property)}});
-           sections.push_back(
-               {{"section", type->getName()},
-                {"scope", std::string(phSettingsScopeName(
-                              PhSettingsServer::scopeOf(type)))},
-                {"domain", std::string(phSettingsDomainName(
-                               PhSettingsServer::domainOf(type)))},
-                {"description", type->metaString(PhMeta::Description)},
-                {"properties", properties}});
-         }
-         return sections;
-       },
-       true});
-
-  add({"settings_get",
-       "Read a settings section's values. A property marked secret reports "
-       "whether it is set, never what it is set to.",
-       [] {
-         Json schema{{"type", "object"},
-                     {"properties",
-                      {{"section", {{"type", "string"}}},
-                       {"property", {{"type", "string"}}}}},
-                     {"required", Json::array({"section"})}};
-         return schema;
-       }(),
-       [](const Json &args) -> Json {
-         PhTypeInfo *type = settingsSection(args);
-         void *section = settingsServer()->getSection(type);
-         const std::string one = args.value("property", std::string{});
-
-         Json values = Json::object();
-         for (const auto &property : type->getProperties()) {
-           if (!one.empty() && property.getName() != one)
-             continue;
-           values[property.getName()] =
-               PhReflectionRpc::toJson(property, section);
-         }
-         if (!one.empty() && values.empty())
-           throw std::runtime_error("no such property: " + one);
-         return values;
-       },
-       true});
-
-  add({"settings_set",
-       "Change a setting. Applies at once and is written to the file its scope "
-       "owns. Refuses secrets: a credential is set by the person who owns it.",
-       [] {
-         Json schema{
-             {"type", "object"},
-             {"properties",
-              {{"section", {{"type", "string"}}},
-               {"property", {{"type", "string"}}},
-               {"value", Json::object()}}},
-             {"required", Json::array({"section", "property", "value"})}};
-         return schema;
-       }(),
-       [](const Json &args) -> Json {
-         PhTypeInfo *type = settingsSection(args);
-         const std::string name = args.value("property", std::string{});
-         PhPropertyInfo *property = type->getProperty(name);
-         if (!property)
-           throw std::runtime_error("no such property: " + name);
-         if (property->isReadOnly())
-           throw std::runtime_error("property is read-only: " + name);
-         // Writing is refused as well as reading: an agent that could set a
-         // token could point the editor at a host of its choosing.
-         if (isSecret(property))
-           throw std::runtime_error("property is a secret and cannot be set "
-                                    "through a tool: " +
-                                    name);
-
-         auto *server = settingsServer();
-         if (!server->setValue(type, name, reflect([&] {
-                                 return PhReflectionRpc::fromJson(
-                                     args.at("value"), *property,
-                                     server->getSection(type));
-                               })))
-           throw std::runtime_error("could not set property: " + name);
-         server->saveScope(PhSettingsServer::scopeOf(type));
-
-         return Json{{"section", type->getName()},
-                     {"property", name},
-                     {"value", PhReflectionRpc::toJson(property->getValue(
-                                   server->getSection(type)))}};
        }});
 }

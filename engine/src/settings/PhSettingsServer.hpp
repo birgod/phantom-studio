@@ -11,6 +11,26 @@
 
 class PhVariant;
 
+// What one property of a section offers a caller outside the process.
+struct PhSettingsPropertyInfo {
+  std::string name;
+  std::string type;
+  std::string description;
+  bool readOnly = false;
+  // Reads only as "<set>" / "<unset>", and writes are refused.
+  bool secret = false;
+};
+
+// A section as it is addressed from outside: { settings: <section> } for
+// object_get / object_set / object_describe.
+struct PhSettingsSectionInfo {
+  std::string section; // the reflected type name
+  std::string scope;   // Project (committed) / User (this machine)
+  std::string domain;  // Runtime (honoured by the engine) / Editor (GUI only)
+  std::string description;
+  std::vector<PhSettingsPropertyInfo> properties;
+};
+
 // Owns one instance of every registered PhSettings section and moves their
 // values to and from disk.
 //
@@ -54,6 +74,10 @@ public:
 
   void *getSection(PhTypeInfo *type) const;
   std::vector<PhTypeInfo *> getSections() const;
+
+  // Every section described, without any of their values: what there is to
+  // read, and which values are secrets.
+  std::vector<PhSettingsSectionInfo> sections() const;
   std::vector<PhTypeInfo *> getSections(PhSettingsScope scope,
                                         PhSettingsDomain domain) const;
 

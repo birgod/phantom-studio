@@ -19,6 +19,8 @@
 #include "PhParameterInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhResource.hpp"
+#include "PhSettings.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhSignalInfo.hpp"
 #include "PhTensor.hpp"
 #include "PhTypeInfo.hpp"
@@ -147,11 +149,26 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property);
 struct Target {
   void *instance = nullptr;
   PhTypeInfo *type = nullptr;
-  PhObject *object = nullptr; // null for a subsystem
+  PhObject *object = nullptr;     // null for a subsystem or a settings section
+  PhTypeInfo *settings = nullptr; // set when the target is a settings section
 };
 
-// { object: <id> } or { subsystem: <type name> }.
+// { object: <id> }, { subsystem: <type name> } or { settings: <section> }.
 Target resolveTarget(const Json &params) {
+  if (params.contains("settings")) {
+    // A section is not a PhObject and is in no registry: naming it here is the
+    // only way in, which is what keeps a credential out of a generic sweep.
+    const std::string name = params.at("settings").get<std::string>();
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+    void *section = server && type ? server->getSection(type) : nullptr;
+    if (!section)
+      throw Error{PhJsonRpcPeer::kInvalidParams,
+                  "no settings section named " + name +
+                      " (SettingsServer.sections() lists them)",
+                  {}};
+    return {section, type, nullptr, type};
+  }
   if (params.contains("subsystem")) {
     const std::string name = params.at("subsystem").get<std::string>();
     PhEngine &engine = PhEngine::getInstance();
@@ -1135,8 +1152,19 @@ Json PhReflectionRpc::setProperty(const Json &params) {
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 name + " is a secret and cannot be set from outside",
                 {}};
-  return property->setValue(owner,
-                            fromJson(params.at("value"), *property, owner));
+  const PhVariant value = fromJson(params.at("value"), *property, owner);
+  if (target.settings) {
+    // A section is written through its server: that is what notifies whoever
+    // follows the value and writes the scope's file.
+    if (property->isReadOnly())
+      throw Error{PhJsonRpcPeer::kInvalidParams, name + " is read-only", {}};
+    auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+    if (!server || !server->setValue(target.settings, name, value))
+      throw Error{PhJsonRpcPeer::kInvalidParams, "could not set " + name, {}};
+    server->saveScope(PhSettingsServer::scopeOf(target.settings));
+    return true;
+  }
+  return property->setValue(owner, value);
 }
 
 Json PhReflectionRpc::getProperties(const Json &params) {

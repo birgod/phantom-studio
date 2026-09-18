@@ -52,22 +52,14 @@ public:
 
   // Register the reflection-backed generic tools (engine_list_types,
   // engine_describe_type, object_get, object_set, object_call) that let an AI
-  // introspect and drive anything reflected: a live object or asset by id, or
-  // an engine subsystem by name. What a subsystem answers (the open scenes, the
-  // assets, the plugins, the physics backends) is its reflected methods, so it
-  // needs no tool of its own.
+  // introspect and drive anything reflected: a live object or asset by id, an
+  // engine subsystem by name, or a settings section. What a subsystem answers
+  // (the open scenes, the assets, the plugins, the physics backends) is its
+  // reflected methods, so it needs no tool of its own.
   void installReflectionTools();
 
   // Register command_execute: edits as undoable commands.
   void installCommandTools();
-
-  // Register the settings tools (settings_list, settings_get, settings_set).
-  //
-  // Settings need their own tools rather than riding on object_get/object_set:
-  // a section is not a PhObject and is deliberately absent from the object
-  // registry, precisely because a section can hold a credential. These tools
-  // are the only way in, and they withhold any property marked PhMeta::Secret.
-  void installSettingsTools();
 
 private:
   struct Impl;

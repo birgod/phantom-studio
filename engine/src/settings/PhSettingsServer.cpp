@@ -409,12 +409,63 @@ void PhSettingsServer::removeChangedCallback(size_t id) {
                 [id](const auto &entry) { return entry.first == id; });
 }
 
+std::vector<PhSettingsSectionInfo> PhSettingsServer::sections() const {
+  std::vector<PhSettingsSectionInfo> out;
+  for (PhTypeInfo *type : getSections()) {
+    PhSettingsSectionInfo info{
+        .section = type->getName(),
+        .scope = std::string(phSettingsScopeName(scopeOf(type))),
+        .domain = std::string(phSettingsDomainName(domainOf(type))),
+        .description = type->metaString(PhMeta::Description),
+    };
+    for (const auto &property : type->getProperties())
+      info.properties.push_back(PhSettingsPropertyInfo{
+          .name = property.getName(),
+          .type = property.getType() ? property.getType()->getName()
+                                     : std::string(),
+          .description = property.metaString(PhMeta::Description),
+          .readOnly = property.isReadOnly(),
+          .secret = property.metaBool(PhMeta::Secret),
+      });
+    out.push_back(std::move(info));
+  }
+  return out;
+}
+
 PH_REGISTRATION {
+  PhType<PhSettingsPropertyInfo>("SettingsPropertyInfo")
+      .module("Settings")
+      .constructor<>()
+      .property("name", &PhSettingsPropertyInfo::name)
+      .property("type", &PhSettingsPropertyInfo::type)
+      .property("description", &PhSettingsPropertyInfo::description)
+      .property("readOnly", &PhSettingsPropertyInfo::readOnly)
+      .property("secret", &PhSettingsPropertyInfo::secret);
+
+  PhType<PhSettingsSectionInfo>("SettingsSectionInfo")
+      .module("Settings")
+      .constructor<>()
+      .property("section", &PhSettingsSectionInfo::section)
+      .property("scope", &PhSettingsSectionInfo::scope)
+      .property("domain", &PhSettingsSectionInfo::domain)
+      .property("description", &PhSettingsSectionInfo::description)
+      .property("properties", &PhSettingsSectionInfo::properties);
+
   PhType<PhSettingsServer>("SettingsServer")
       .module("Settings")
       .base_class<PhSubsystem>()
       .method("discoverSections", &PhSettingsServer::discoverSections)
       .meta(PhMeta::Internal, true)
       .method("loadAll", &PhSettingsServer::loadAll)
-      .method("saveAll", &PhSettingsServer::saveAll);
+      .method("saveAll", &PhSettingsServer::saveAll)
+      .method("sections", &PhSettingsServer::sections)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Every settings section: where it is stored (scope Project = "
+            "committed with the project, User = personal to this machine; "
+            "domain Runtime = honoured by the engine, Editor = by the GUI "
+            "only) and what it holds. A section is read and written as a "
+            "target of its own: object_get / object_set { settings: "
+            "<section>, property }. A property marked secret reads only as "
+            "<set> or <unset> and refuses to be written.");
 }
