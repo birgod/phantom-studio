@@ -3,6 +3,7 @@
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
+#include "PhLog.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhPbrMaterial3dResource.hpp"
@@ -117,10 +118,20 @@ bool PhSceneContainer3dResource::addNode(Node node) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  auto *codec = Ph3dCodecForExtension(
-      PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension()));
-  if (!codec)
+  const std::string extension =
+      PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
+  auto *codec = Ph3dCodecForExtension(extension);
+  if (!codec) {
+    // Nothing downstream looks like a failure: the container publishes no
+    // meshes, so the asset browser expands it to nothing and the mesh picker
+    // offers nothing. This is the only place that knows why, and formats come
+    // and go with plugins -- an extension read yesterday can be unread today.
+    PH_LOG_ERROR("PhSceneContainer3dResource: no 3D codec reads '{}', so '{}' "
+                 "holds nothing -- the plugin that reads it may be turned off "
+                 "or held back",
+                 extension, filepath);
     return false;
+  }
 
   Ph3dDecodeResult result;
   if (!codec->decode(filepath, result)) {
@@ -397,8 +408,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string meshId = "meshes/" + index;
     const std::string primitiveId = "primitives/" + index;
 
-    const bool lines =
-        primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
+    const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
     auto meshData = std::make_shared<PhMesh3d>();
     meshData->setTopology(lines ? PhMesh3d::Topology::Lines
                                 : PhMesh3d::Topology::Triangles);

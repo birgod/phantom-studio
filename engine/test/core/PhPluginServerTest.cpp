@@ -43,6 +43,17 @@ void unsetTestEnvironment(const char *name) {
 #endif
 }
 
+long currentPid() {
+#ifdef _WIN32
+  return static_cast<long>(_getpid());
+#else
+  return static_cast<long>(getpid());
+#endif
+}
+
+// Past any pid either platform hands out, so nothing can answer for it.
+constexpr const char *DeadPid = "2147483600";
+
 // The real test plugins (PhTestPluginA / PhTestPluginB) are built into their
 // own directory and report what was called on them through this file, which is
 // the only channel that survives the library boundary being exercised.
@@ -494,7 +505,8 @@ TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
 // One marker is not evidence about the plugin: a process killed during startup
 // leaves one for whatever happened to be loading. The plugin gets another go.
 TEST_F(PluginLifecycle, OneInterruptedLoadIsForgiven) {
-  const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
+  const auto markers =
+      fs::path(PhFilePath::resolve("cache://plugins/loading")) / DeadPid;
   fs::create_directories(markers);
   {
     std::ofstream(markers / "TestA") << "TestA";
@@ -514,7 +526,8 @@ TEST_F(PluginLifecycle, OneInterruptedLoadIsForgiven) {
 // reason -- the one failure nothing of ours can report on its own, because
 // nothing of ours runs after the process dies.
 TEST_F(PluginLifecycle, APluginThatFailsToLoadTwiceIsHeldBack) {
-  const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
+  const auto markers =
+      fs::path(PhFilePath::resolve("cache://plugins/loading")) / DeadPid;
   const auto suspects =
       fs::path(PhFilePath::resolve("cache://plugins/suspect"));
   fs::create_directories(markers);
@@ -539,6 +552,30 @@ TEST_F(PluginLifecycle, APluginThatFailsToLoadTwiceIsHeldBack) {
   EXPECT_FALSE(fs::exists(suspects / "TestA"));
 }
 
+// The cache is shared by every engine this account runs, so a marker can
+// belong to a process that is mapping that plugin *right now* -- a parallel
+// test run maps the same plugins at the same moment. Reading one as evidence
+// hands a strike to a plugin that is loading perfectly well, and two of those
+// in a row hold it back for good.
+TEST_F(PluginLifecycle, AMarkerFromALiveRunIsNotEvidence) {
+  const auto live = fs::path(PhFilePath::resolve("cache://plugins/loading")) /
+                    std::to_string(currentPid());
+  fs::create_directories(live);
+  {
+    std::ofstream(live / "Ghost") << "Ghost";
+  }
+
+  PhPluginServer server;
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+
+  // That run is still going, so its markers are left alone and nothing is
+  // held against what they name.
+  EXPECT_TRUE(fs::exists(live / "Ghost"));
+  EXPECT_FALSE(fs::exists(
+      fs::path(PhFilePath::resolve("cache://plugins/suspect")) / "Ghost"));
+  EXPECT_TRUE(server.isLoaded("TestA"));
+}
+
 // A load that merely fails is not a crash: it must not poison the next run.
 TEST_F(PluginLifecycle, RefusedPluginsLeaveNoMarkerBehind) {
   const auto markers = fs::path(PhFilePath::resolve("cache://plugins/loading"));
@@ -550,8 +587,9 @@ TEST_F(PluginLifecycle, RefusedPluginsLeaveNoMarkerBehind) {
   server.initializePlugins();
 
   // TestC is refused for its ABI, TestB fails initialize(); neither is a crash.
-  for (const auto &info : server.plugins())
-    EXPECT_FALSE(fs::exists(markers / info.id)) << info.id;
+  // Nothing of this run is left anywhere under the marker tree.
+  for (const auto &entry : fs::recursive_directory_iterator(markers, error))
+    EXPECT_TRUE(entry.is_directory(error)) << entry.path().string();
 }
 
 // The map has to answer for plugins that are *not* loaded: a scene referring to

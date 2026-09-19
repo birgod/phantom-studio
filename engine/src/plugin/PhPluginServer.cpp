@@ -13,6 +13,7 @@
 #include "PhTypeRegistry.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -25,6 +26,10 @@
 
 #ifdef PH_PLATFORM_WINDOWS
 #include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -85,13 +90,47 @@ std::unordered_set<std::string> disabledByEnvironment() {
   return ids;
 }
 
+long currentProcessId() {
+#ifdef PH_PLATFORM_WINDOWS
+  return static_cast<long>(GetCurrentProcessId());
+#else
+  return static_cast<long>(::getpid());
+#endif
+}
+
+// Whether that process is still on this machine. A pid nobody answers for is
+// the only thing that makes a leftover marker evidence.
+bool isProcessRunning(long pid) {
+#ifdef PH_PLATFORM_WINDOWS
+  HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+  if (!process)
+    return false;
+  const bool running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+  CloseHandle(process);
+  return running;
+#else
+  // EPERM means it is there and belongs to someone else.
+  return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
 // One file per plugin, written just before its library is mapped and removed
-// once that returned. A file still there on the next run means the process
-// died in between -- the one failure a plugin system cannot report on its own,
-// because nothing of ours runs afterwards.
-fs::path loadMarkerPath(const std::string &id) {
+// once that returned. A file still there after the process that wrote it is
+// gone means it died in between -- the one failure a plugin system cannot
+// report on its own, because nothing of ours runs afterwards.
+//
+// The markers sit under a directory named for that process, and a run only
+// reads another process's directory once that process is gone. The cache is
+// shared by every engine in this account: a parallel test run maps the same
+// plugins at the same moment, and reading a live process's marker as evidence
+// hands a strike to a plugin that is loading perfectly well.
+fs::path loadMarkerDirectory(long pid) {
   return PhFilePath::resolve("cache://plugins/loading") /
-         PhFilePath::fromUtf8(id);
+         PhFilePath::fromUtf8(std::to_string(pid));
+}
+
+fs::path loadMarkerPath(const std::string &id) {
+  return loadMarkerDirectory(currentProcessId()) / PhFilePath::fromUtf8(id);
 }
 
 // A plugin that left a marker once, but has not been held back yet.
@@ -296,9 +335,9 @@ void PhPluginServer::Impl::saveTypeMemory() const {
     file.write(text.str());
 }
 
-// A marker left behind means the previous run died while mapping that plugin.
-// Held back and recorded, so the next start is not the same crash again; the
-// panel offers to try it once more.
+// A marker a finished process left behind means that run died while mapping
+// that plugin. Held back and recorded, so the next start is not the same crash
+// again; the panel offers to try it once more.
 void PhPluginServer::Impl::quarantineCrashedPlugins() {
   std::error_code error;
   const auto directory = PhFilePath::resolve("cache://plugins/loading");
@@ -309,34 +348,51 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
   auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
   bool recorded = false;
 
-  for (const auto &entry : fs::directory_iterator(directory, error)) {
-    const std::string id = PhFilePath::toUtf8(entry.path().filename());
-    const auto suspect = suspectPath(id);
-    fs::remove(entry.path(), error);
-
-    // First strike: remembered, but the plugin still gets to run. A single
-    // interrupted startup is far more often the machine than the plugin.
-    if (!fs::exists(suspect, error)) {
-      fs::create_directories(suspect.parent_path(), error);
-      {
-        std::ofstream(suspect) << id;
-      }
-      PH_LOG_WARN("PhPluginServer: {} did not finish loading last run -- "
-                  "trying it once more",
-                  id);
+  for (const auto &run : fs::directory_iterator(directory, error)) {
+    // Anything but a process directory is from an older layout; it says
+    // nothing about any process, so it only has to stop piling up.
+    if (!run.is_directory(error)) {
+      fs::remove(run.path(), error);
       continue;
     }
+    const std::string name = PhFilePath::toUtf8(run.path().filename());
+    long pid = 0;
+    const auto [end, parsed] =
+        std::from_chars(name.data(), name.data() + name.size(), pid);
+    // A run still going is mapping these right now -- not evidence.
+    if (parsed != std::errc() || end != name.data() + name.size() ||
+        isProcessRunning(pid))
+      continue;
 
-    // Second strike in a row: it is the plugin.
-    fs::remove(suspect, error);
-    crashed.insert(id);
-    PH_LOG_WARN("PhPluginServer: {} failed to load twice running -- holding it "
-                "back",
-                id);
-    if (settings && !settings->isQuarantined(id)) {
-      settings->quarantined.push_back(id);
-      recorded = true;
+    for (const auto &entry : fs::directory_iterator(run.path(), error)) {
+      const std::string id = PhFilePath::toUtf8(entry.path().filename());
+      const auto suspect = suspectPath(id);
+
+      // First strike: remembered, but the plugin still gets to run. A single
+      // interrupted startup is far more often the machine than the plugin.
+      if (!fs::exists(suspect, error)) {
+        fs::create_directories(suspect.parent_path(), error);
+        {
+          std::ofstream(suspect) << id;
+        }
+        PH_LOG_WARN("PhPluginServer: {} did not finish loading last run -- "
+                    "trying it once more",
+                    id);
+        continue;
+      }
+
+      // Second strike in a row: it is the plugin.
+      fs::remove(suspect, error);
+      crashed.insert(id);
+      PH_LOG_WARN("PhPluginServer: {} failed to load twice running -- holding "
+                  "it back",
+                  id);
+      if (settings && !settings->isQuarantined(id)) {
+        settings->quarantined.push_back(id);
+        recorded = true;
+      }
     }
+    fs::remove_all(run.path(), error);
   }
 
   if (recorded)
@@ -376,6 +432,12 @@ void PhPluginServer::Impl::resolve() {
       plugin.info.enabled = false;
       plugin.info.state = PhPluginState::Disabled;
       plugin.info.statusMessage = "held back after it failed to finish loading";
+      // The one state nobody chose, and it lasts until someone clears it. Said
+      // every start, because what it takes away -- a file format, a physics
+      // backend -- goes missing somewhere far from here and says nothing.
+      PH_LOG_WARN("PhPluginServer: {} is held back after failing to load twice "
+                  "-- Settings > Plugins offers to try it again",
+                  plugin.info.id);
       continue;
     }
 
@@ -720,6 +782,11 @@ void PhPluginServer::loadDiscoveredPlugins() {
       continue;
     _impl->map(plugin);
   }
+
+  // Every marker this run wrote has been removed by now; the directory that
+  // held them would otherwise outlive the process and name a pid forever.
+  std::error_code markerError;
+  fs::remove(loadMarkerDirectory(currentProcessId()), markerError);
 
   _impl->saveTypeMemory();
   // Descriptors cached before these types existed describe a world without
