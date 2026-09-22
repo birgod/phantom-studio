@@ -42,8 +42,8 @@ struct PhAiMessage {
   std::vector<PhAiImage> images;
   std::vector<PhAiDocument> documents;
   // The provider's own form of the message, sent back verbatim on the next
-  // request (Claude's thinking blocks must return unchanged). Other providers
-  // ignore it.
+  // request (Claude's thinking blocks and OpenAI's reasoning items must return
+  // unchanged).
   nlohmann::json providerContent;
 };
 
