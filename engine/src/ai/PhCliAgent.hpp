@@ -15,7 +15,7 @@ class PhProcess;
 class PhMcpServer;
 
 // Engine-side, Qt-free CLI agent driver. Supports Claude Code stream-json,
-// Codex exec JSONL, and Antigravity print mode, reporting all through
+// Codex exec JSONL, and Antigravity stream-json, reporting all through
 // PhAgentEvent. Meant to be called on a worker thread.
 class PH_API PhCliAgent : public PhAgentBackend {
 public:
@@ -43,7 +43,7 @@ public:
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }
-  // Claude Code prompts and Codex's Phantom MCP calls use the same callback.
+  // CLI backends share the same callback for Phantom tool approval.
   void setApprovalCallback(ApprovalCallback callback) override;
 
   bool acceptsDocuments() const override {
@@ -61,6 +61,8 @@ public:
 private:
   PhMcpServer *mcpServer() const;
   void registerApproval(PhMcpServer &server);
+  void registerToolCalls(const EventCallback &emit);
+  void clearAntigravityContext();
   bool prepareMcpServer();
   bool ensureClaudeProcess();
   bool startProcess(
@@ -88,6 +90,9 @@ private:
   ApprovalCallback _approval;
   std::string _agentToken; // names this agent to PhMcpServer
   std::string _mcpConfigPath;
-  std::string _sessionId; // Claude Code's, for --resume
+  std::string _sessionId; // Claude --resume / AGY --conversation
+  std::string _antigravityContextId;
+  int _antigravityOutputTokens = 0;
+  int _antigravityContextTokens = 0;
   std::unordered_map<std::string, std::string> _toolNames;
 };

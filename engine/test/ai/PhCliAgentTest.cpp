@@ -72,7 +72,10 @@ std::string writeFakeAntigravity() {
       (fs::temp_directory_path() / "ph-fake-antigravity.sh").string();
   std::ofstream out(path);
   out << "#!/bin/sh\n"
-         "printf '%s\\n' 'antigravity reply'\n";
+         "read -r line\n"
+         "printf '%s\\n' "
+         "'{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"response\":\"antigravity reply\"}}'\n";
   out.close();
   fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
                             fs::perms::others_read);
@@ -288,10 +291,10 @@ TEST(PhCliAgent, ReportsCodexNonJsonErrorOutput) {
   EXPECT_NE(error.find("unexpected argument"), std::string::npos);
 }
 
-TEST(PhCliAgent, ParsesAntigravityPrintTurn) {
+TEST(PhCliAgent, ParsesAntigravityStreamJsonTurn) {
   PhCliAgent agent;
   PhCliAgentConfig config;
-  config.protocol = PhCliAgentConfig::Protocol::AntigravityPrint;
+  config.protocol = PhCliAgentConfig::Protocol::AntigravityStreamJson;
   config.program = "agy";
   agent.setConfig(config);
   agent.setProgram(writeFakeAntigravity());

@@ -4,12 +4,32 @@
 #include "PhProcess.hpp"
 #include "PhRandom.hpp"
 #include "PhToolCatalog.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
 namespace {
 using Json = nlohmann::json;
+
+struct TurnEvents {
+  std::mutex mutex;
+  PhAgentBackend::EventCallback callback;
+  void emit(const PhAgentEvent &event) {
+    std::lock_guard lock(mutex);
+    if (callback)
+      callback(event);
+  }
+};
+
+// A pending HTTP approval may outlive the turn and its caller.
+struct DisconnectEvents {
+  std::shared_ptr<TurnEvents> events;
+  ~DisconnectEvents() {
+    std::lock_guard lock(events->mutex);
+    events->callback = {};
+  }
+};
 
 constexpr std::string_view kPhantomToolPrefix = "mcp__phantom__";
 
@@ -41,6 +61,7 @@ PhCliAgent::PhCliAgent() = default;
 
 PhCliAgent::~PhCliAgent() {
   stopProcess();
+  clearAntigravityContext();
   if (!_mcpConfigPath.empty()) {
     std::error_code ec;
     std::filesystem::remove(_mcpConfigPath, ec);
@@ -85,10 +106,24 @@ void PhCliAgent::registerApproval(PhMcpServer &server) {
       });
 }
 
+void PhCliAgent::clearAntigravityContext() {
+  if (_antigravityContextId.empty())
+    return;
+  std::error_code ec;
+  const auto root = std::filesystem::temp_directory_path(ec);
+  if (!ec)
+    std::filesystem::remove_all(root / ("phantom-agy-" + _antigravityContextId),
+                                ec);
+  _antigravityContextId.clear();
+}
+
 void PhCliAgent::reset() {
   stopProcess();
+  clearAntigravityContext();
   _toolNames.clear();
   _sessionId.clear();
+  _antigravityOutputTokens = 0;
+  _antigravityContextTokens = 0;
 }
 
 void PhCliAgent::cancel() {
@@ -103,13 +138,28 @@ void PhCliAgent::cancel() {
 Json PhCliAgent::saveState() const {
   if (_sessionId.empty())
     return nullptr;
-  return {{"sessionId", _sessionId}};
+  Json state = {{"sessionId", _sessionId}};
+  if (_config.protocol == PhCliAgentConfig::Protocol::AntigravityStreamJson)
+    state["outputTokens"] = _antigravityOutputTokens;
+  if (!_antigravityContextId.empty())
+    state["contextId"] = _antigravityContextId;
+  return state;
 }
 
 void PhCliAgent::restoreState(const Json &state) {
   stopProcess();
+  clearAntigravityContext();
+  const auto context = state.is_object()
+                           ? state.value("contextId", std::string())
+                           : std::string();
+  if (!context.empty() && context.size() <= 64 &&
+      context.find_first_not_of("0123456789abcdefABCDEF-") == std::string::npos)
+    _antigravityContextId = context;
   _sessionId = state.is_object() ? state.value("sessionId", std::string())
                                  : std::string();
+  _antigravityOutputTokens =
+      state.is_object() ? state.value("outputTokens", 0) : 0;
+  _antigravityContextTokens = 0;
 }
 
 PhMcpServer *PhCliAgent::mcpServer() const {
@@ -148,6 +198,46 @@ void PhCliAgent::stopProcess() {
     }
     _agentToken.clear();
   }
+}
+
+void PhCliAgent::registerToolCalls(const EventCallback &emit) {
+  auto &server = *mcpServer();
+  _agentToken = PhRandom::randId();
+  auto active = std::make_shared<std::atomic<bool>>(true);
+  {
+    std::lock_guard lock(_procMutex);
+    _toolCallsActive = active;
+    if (_cancelled.load())
+      active->store(false);
+  }
+  // The MCP request owns the call id, approval, and result. JSONL's MCP
+  // events are suppressed below so each call appears exactly once.
+  server.setToolCallHandler(
+      _agentToken, [approval = _approval, &catalog = server.catalog(), emit,
+                    active](const std::string &name, const Json &input,
+                            const std::function<Json()> &execute) {
+        PhAgentEvent event;
+        event.type = PhAgentEvent::Type::ToolCall;
+        event.toolId = PhRandom::randId();
+        event.toolName = name;
+        event.toolArgs = input;
+        emit(event);
+        const bool allowed =
+            active->load() && (!approval || catalog.isReadOnly(name, input) ||
+                               approval({event.toolId, name, input}));
+        const Json result =
+            allowed && active->load()
+                ? execute()
+                : Json{{"content",
+                        {{{"type", "text"},
+                          {"text", "Tool rejected or cancelled by user"}}}},
+                       {"isError", true}};
+        event.type = PhAgentEvent::Type::ToolResult;
+        event.toolResult = result;
+        event.toolError = result.value("isError", false);
+        emit(event);
+        return result;
+      });
 }
 
 bool PhCliAgent::prepareMcpServer() {
@@ -242,14 +332,22 @@ void PhCliAgent::runTurn(const PhAgentTurn &turn,
   if (_config.program.empty())
     _config.program =
         _config.protocol == PhCliAgentConfig::Protocol::CodexExecJson ? "codex"
-        : _config.protocol == PhCliAgentConfig::Protocol::AntigravityPrint
+        : _config.protocol == PhCliAgentConfig::Protocol::AntigravityStreamJson
             ? "agy"
             : "claude";
   if (_config.protocol == PhCliAgentConfig::Protocol::CodexExecJson) {
     runCodexTurn(userMessage, callback);
     return;
   }
-  if (_config.protocol == PhCliAgentConfig::Protocol::AntigravityPrint) {
+  if (_config.protocol == PhCliAgentConfig::Protocol::AntigravityStreamJson) {
+    for (const auto &attachment : turn.attachments)
+      if (attachment.kind == PhAgentAttachment::Kind::Image ||
+          attachment.kind == PhAgentAttachment::Kind::Document) {
+        if (callback)
+          callback(makeError("Antigravity CLI stream input supports text only; "
+                             "use Gemini API for images and PDFs"));
+        return;
+      }
     runAntigravityTurn(userMessage, callback);
     return;
   }
@@ -401,25 +499,9 @@ void PhCliAgent::runClaudeTurn(const PhAgentTurn &turn,
 
 void PhCliAgent::runCodexTurn(const std::string &userMessage,
                               const EventCallback &callback) {
-  struct Events {
-    std::mutex mutex;
-    EventCallback callback;
-    void emit(const PhAgentEvent &event) {
-      std::lock_guard lock(mutex);
-      if (callback)
-        callback(event);
-    }
-  };
-  auto events = std::make_shared<Events>();
+  auto events = std::make_shared<TurnEvents>();
   events->callback = callback;
-  // An HTTP approval may outlive the cancelled CLI and this turn's caller.
-  struct Disconnect {
-    std::shared_ptr<Events> events;
-    ~Disconnect() {
-      std::lock_guard lock(events->mutex);
-      events->callback = {};
-    }
-  } disconnect{events};
+  DisconnectEvents disconnect{events};
   auto emit = [events](const PhAgentEvent &event) { events->emit(event); };
 
   if (!prepareMcpServer()) {
@@ -434,42 +516,7 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
   const bool hasMcp = mcpServer() && mcpServer()->httpPort() != 0;
   if (hasMcp) {
     auto &server = *mcpServer();
-    _agentToken = PhRandom::randId();
-    auto active = std::make_shared<std::atomic<bool>>(true);
-    {
-      std::lock_guard lock(_procMutex);
-      _toolCallsActive = active;
-      if (_cancelled.load())
-        active->store(false);
-    }
-    // The MCP request owns the call id, approval, and result. JSONL's MCP
-    // events are suppressed below so each call appears exactly once.
-    server.setToolCallHandler(
-        _agentToken, [approval = _approval, &catalog = server.catalog(), emit,
-                      active](const std::string &name, const Json &input,
-                              const std::function<Json()> &execute) {
-          PhAgentEvent event;
-          event.type = PhAgentEvent::Type::ToolCall;
-          event.toolId = PhRandom::randId();
-          event.toolName = name;
-          event.toolArgs = input;
-          emit(event);
-          const bool allowed =
-              active->load() && (!approval || catalog.isReadOnly(name, input) ||
-                                 approval({event.toolId, name, input}));
-          const Json result =
-              allowed && active->load()
-                  ? execute()
-                  : Json{{"content",
-                          {{{"type", "text"},
-                            {"text", "Tool rejected or cancelled by user"}}}},
-                         {"isError", true}};
-          event.type = PhAgentEvent::Type::ToolResult;
-          event.toolResult = result;
-          event.toolError = result.value("isError", false);
-          emit(event);
-          return result;
-        });
+    registerToolCalls(emit);
     const std::string url =
         "http://127.0.0.1:" + std::to_string(server.httpPort()) + "/mcp";
     std::string config =
@@ -602,17 +649,67 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
 
 void PhCliAgent::runAntigravityTurn(const std::string &userMessage,
                                     const EventCallback &callback) {
-  auto emit = [&](const PhAgentEvent &e) {
-    if (callback)
-      callback(e);
-  };
-
-  std::vector<std::string> args{"--print", userMessage, "--print-timeout", "5m",
-                                "--dangerously-skip-permissions"};
+  auto events = std::make_shared<TurnEvents>();
+  events->callback = callback;
+  DisconnectEvents disconnect{events};
+  auto emit = [events](const PhAgentEvent &event) { events->emit(event); };
+  if (!prepareMcpServer()) {
+    emit(makeError("failed to start MCP HTTP server for Antigravity"));
+    return;
+  }
+  const bool hasMcp = mcpServer() && mcpServer()->httpPort() != 0;
+  std::vector<std::string> args{"--input-format",
+                                "stream-json",
+                                "--output-format",
+                                "stream-json",
+                                "--disable-slash-commands",
+                                "--print-timeout",
+                                "0"};
+  if (hasMcp) {
+    registerToolCalls(emit);
+    try {
+      namespace fs = std::filesystem;
+      if (_antigravityContextId.empty())
+        _antigravityContextId = PhRandom::randId();
+      const auto root =
+          fs::temp_directory_path() / ("phantom-agy-" + _antigravityContextId);
+      fs::create_directories(root);
+      fs::permissions(root, fs::perms::owner_all);
+      const auto plugin = root / ".agents/plugins/phantom";
+      fs::create_directories(plugin);
+      auto write = [](const fs::path &path, const Json &json) {
+        std::ofstream file(path);
+        file << json.dump();
+        file.close();
+        if (!file)
+          throw std::runtime_error("cannot write " + path.string());
+      };
+      const auto &server = *mcpServer();
+      Json headers = {{PhMcpServer::kAgentHeader, _agentToken}};
+      if (!server.authToken().empty())
+        headers["Authorization"] = "Bearer " + server.authToken();
+      write(plugin / "plugin.json",
+            {{"name", "phantom"}, {"description", "Phantom Studio tools"}});
+      write(plugin / "mcp_config.json",
+            {{"mcpServers",
+              {{"phantom",
+                {{"serverUrl", "http://127.0.0.1:" +
+                                   std::to_string(server.httpPort()) + "/mcp"},
+                 {"headers", headers}}}}}});
+      args.insert(args.end(), {"--add-dir", root.string()});
+    } catch (const std::exception &error) {
+      stopProcess();
+      emit(makeError(std::string("failed to configure Antigravity MCP: ") +
+                     error.what()));
+      return;
+    }
+  }
   if (!_model.empty())
     args.insert(args.end(), {"--model", _model});
-
+  if (!_sessionId.empty())
+    args.insert(args.end(), {"--conversation", _sessionId});
   if (!startProcess(args)) {
+    stopProcess();
     emit(makeError("failed to start Antigravity CLI (is `agy` installed?)"));
     return;
   }
@@ -621,36 +718,159 @@ void PhCliAgent::runAntigravityTurn(const std::string &userMessage,
     std::lock_guard lock(_procMutex);
     proc = _proc;
   }
+  // AGY has no system-prompt flag; carry the engine context with each prompt.
+  const std::string prompt = _systemPrompt.empty()
+                                 ? userMessage
+                                 : _systemPrompt + "\n\n" + userMessage;
+  if (!proc->writeLine(
+          Json{{"event", "user"}, {"message", {{"content", prompt}}}}.dump())) {
+    stopProcess();
+    if (!_cancelled.load())
+      emit(makeError("failed to send message to Antigravity CLI"));
+    return;
+  }
   proc->closeStdin();
 
-  std::string text;
+  bool done = false;
+  bool failed = false;
+  bool streamed = false;
+  _antigravityContextTokens = 0;
+  std::unordered_map<int, PhAgentEvent> toolSteps;
+  std::string diagnostics;
   std::string line;
   while (proc->readLine(line)) {
-    if (!text.empty())
-      text.push_back('\n');
-    text += line;
+    if (_cancelled.load())
+      break;
+    const Json event = Json::parse(line, nullptr, false);
+    if (!event.is_object()) {
+      appendDiagnosticLine(diagnostics, line);
+      continue;
+    }
+    try {
+      const auto type = event.value("event", std::string());
+      if (type == "init") {
+        _sessionId = event.value("conversation_id", _sessionId);
+      } else if (type == "step_update") {
+        const auto &step = event.at("step_update");
+        const auto kind = step.value("step_type", std::string());
+        if (kind == "agent_response") {
+          PhAgentEvent delta;
+          delta.type = PhAgentEvent::Type::AssistantDelta;
+          delta.text = step.value("text_delta", std::string());
+          if (!delta.text.empty()) {
+            streamed = true;
+            emit(delta);
+          }
+        } else if (kind == "tool" && step.contains("tool_info")) {
+          const auto &info = step.at("tool_info");
+          const auto name = info.value("name", step.value("tool_name", "tool"));
+          if (hasMcp && name == "call_mcp_tool" &&
+              info.contains("parameters") && info["parameters"].is_object() &&
+              info["parameters"].value("ServerName", std::string()) ==
+                  "phantom_phantom")
+            continue;
+          const int index = step.at("step_index").get<int>();
+          auto [it, inserted] = toolSteps.try_emplace(index);
+          auto &tool = it->second;
+          if (inserted) {
+            tool.type = PhAgentEvent::Type::ToolCall;
+            tool.toolId = _sessionId + ":" + std::to_string(index);
+            tool.toolName = name;
+            tool.toolArgs = info.value("parameters", Json::object());
+            emit(tool);
+          }
+          const auto state = step.value("state", std::string());
+          if ((state == "DONE" || state == "ERROR" || state == "CANCELED") &&
+              tool.type != PhAgentEvent::Type::ToolResult) {
+            tool.type = PhAgentEvent::Type::ToolResult;
+            tool.toolError = state != "DONE" || (info.contains("error") &&
+                                                 !info["error"].is_null());
+            tool.toolResult = tool.toolError ? info.value("error", Json(state))
+                                             : info.value("output", Json());
+            emit(tool);
+          }
+        }
+      } else if (type == "result") {
+        const auto &result = event.at("result");
+        const auto session = result.value("conversation_id", std::string());
+        if (!session.empty())
+          _sessionId = session;
+        if (result.value("status", std::string()) != "SUCCESS") {
+          failed = true;
+          emit(makeError(result.value(
+              "error", "Antigravity run ended with status " +
+                           result.value("status", std::string("missing")))));
+          continue;
+        }
+        if (result.contains("denied_actions") &&
+            result["denied_actions"].is_array() &&
+            !result["denied_actions"].empty()) {
+          failed = true;
+          std::string message =
+              "Antigravity CLI could not obtain tool permission: " +
+              result["denied_actions"].dump();
+          for (const auto &action : result["denied_actions"])
+            if (action.value("action", std::string()) == "mcp") {
+              message += ". For Phantom MCP, add mcp(phantom_phantom/*) to "
+                         "permissions.allow in "
+                         "~/.gemini/antigravity-cli/settings.json. "
+                         "Phantom still asks before edits.";
+              break;
+            }
+          emit(makeError(message));
+          continue;
+        }
+        if (!streamed) {
+          PhAgentEvent text;
+          text.type = PhAgentEvent::Type::AssistantText;
+          text.text = result.value("response", std::string());
+          if (!text.text.empty())
+            emit(text);
+        }
+        if (result.contains("usage") && result["usage"].is_object()) {
+          const auto &usage = result["usage"];
+          const int output = usage.value("output_tokens", 0);
+          PhAgentEvent counts;
+          counts.type = PhAgentEvent::Type::Usage;
+          // Result counters are cumulative over the resumed conversation.
+          counts.contextTokens = _antigravityContextTokens;
+          counts.outputTokens = std::max(0, output - _antigravityOutputTokens);
+          _antigravityOutputTokens = output;
+          emit(counts);
+        }
+        done = true;
+      }
+      if (type == "step_update") {
+        const auto &step = event.at("step_update");
+        if (step.value("step_type", std::string()) == "agent_response" &&
+            step.contains("usage") && step["usage"].is_object()) {
+          const auto &usage = step["usage"];
+          _antigravityContextTokens = usage.value("input_tokens", 0) +
+                                      usage.value("cache_read_tokens", 0);
+        }
+      }
+    } catch (const Json::exception &error) {
+      failed = true;
+      emit(
+          makeError(std::string("invalid Antigravity event: ") + error.what()));
+      break;
+    }
   }
-
+  if (failed)
+    proc->terminate();
   const int exitCode = proc->wait();
   stopProcess();
-  if (_cancelled.load())
+  if (_cancelled.load() || failed)
     return;
-  if (exitCode != 0) {
-    std::string message =
-        "Antigravity CLI exited with code " + std::to_string(exitCode);
-    if (!text.empty())
-      message += ": " + text;
-    emit(makeError(message));
+  if (exitCode != 0 || !done) {
+    emit(makeError("Antigravity CLI " +
+                   (exitCode != 0
+                        ? "exited with code " + std::to_string(exitCode)
+                        : "exited without completing the turn") +
+                   (diagnostics.empty() ? "" : ": " + diagnostics)));
     return;
   }
-
-  if (!text.empty()) {
-    PhAgentEvent e;
-    e.type = PhAgentEvent::Type::AssistantText;
-    e.text = text;
-    emit(e);
-  }
-  PhAgentEvent done;
-  done.type = PhAgentEvent::Type::Done;
-  emit(done);
+  PhAgentEvent completed;
+  completed.type = PhAgentEvent::Type::Done;
+  emit(completed);
 }

@@ -6,7 +6,7 @@
 
 // Gemini Interactions API provider. Talks to
 // https://generativelanguage.googleapis.com/v1beta/interactions over HTTPS
-// (no SDK). The API key is read from GEMINI_API_KEY.
+// (no SDK). Credentials come from settings or the environment.
 class PhGeminiProvider : public PhAiProvider {
 public:
   std::string name() const override { return "gemini"; }
@@ -16,6 +16,7 @@ public:
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return false; }
   bool supportsEmbedding() const override { return true; }
+  bool supportsDocuments() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 
@@ -30,12 +31,14 @@ public:
   std::string name() const override { return "antigravity"; }
   std::string displayName() const override { return "Antigravity CLI"; }
   Kind kind() const override { return Kind::CliAgent; }
-  bool supportsTools() const override { return false; }
-  bool supportsVision() const override { return true; }
-  bool supportsStreaming() const override { return false; }
+  bool supportsTools() const override { return true; }
+  bool supportsVision() const override { return false; }
+  bool supportsStreaming() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 
   PhCliAgentConfig cliConfig() const override;
   PhAiResponse complete(const PhAiRequest &request) override;
+  PhAiResponse complete(const PhAiRequest &request,
+                        const TokenCallback &onToken) override;
 };

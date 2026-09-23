@@ -7,7 +7,11 @@
 #include <vector>
 
 struct PhCliAgentConfig {
-  enum class Protocol { ClaudeStreamJson, CodexExecJson, AntigravityPrint };
+  enum class Protocol {
+    ClaudeStreamJson,
+    CodexExecJson,
+    AntigravityStreamJson
+  };
   enum class AuthMode { None, ClaudeCode };
 
   std::string program;
