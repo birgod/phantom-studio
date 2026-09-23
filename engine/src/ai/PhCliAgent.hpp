@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class PhProcess;
@@ -42,7 +43,7 @@ public:
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }
-  // Claude Code only: prompts arrive through PhMcpServer::kApprovalToolName.
+  // Claude Code prompts and Codex's Phantom MCP calls use the same callback.
   void setApprovalCallback(ApprovalCallback callback) override;
 
   bool acceptsDocuments() const override {
@@ -60,9 +61,12 @@ public:
 private:
   PhMcpServer *mcpServer() const;
   void registerApproval(PhMcpServer &server);
+  bool prepareMcpServer();
   bool ensureClaudeProcess();
-  bool startProcess(const std::vector<std::string> &args,
-                    const std::vector<std::string> &envUnset = {});
+  bool startProcess(
+      const std::vector<std::string> &args,
+      const std::vector<std::string> &envUnset = {},
+      const std::vector<std::pair<std::string, std::string>> &envSet = {});
   void stopProcess();
   void runClaudeTurn(const PhAgentTurn &turn, const EventCallback &callback);
   void runCodexTurn(const std::string &userMessage,
@@ -72,6 +76,7 @@ private:
 
   mutable std::mutex _procMutex; // guards _proc against cancel()
   std::shared_ptr<PhProcess> _proc;
+  std::shared_ptr<std::atomic<bool>> _toolCallsActive;
   std::atomic<bool> _cancelled{false};
   PhCliAgentConfig _config;
   PhMcpServer *_mcpServer = nullptr;

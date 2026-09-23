@@ -41,9 +41,6 @@ PhCliAgent::PhCliAgent() = default;
 
 PhCliAgent::~PhCliAgent() {
   stopProcess();
-  if (!_agentToken.empty())
-    if (auto *server = mcpServer())
-      server->setApprovalHandler(_agentToken, {});
   if (!_mcpConfigPath.empty()) {
     std::error_code ec;
     std::filesystem::remove(_mcpConfigPath, ec);
@@ -66,7 +63,8 @@ void PhCliAgent::setApprovalCallback(ApprovalCallback callback) {
   _approval = std::move(callback);
   if (had != static_cast<bool>(_approval))
     stopProcess(); // whether prompts are routed is fixed at launch
-  else if (_approval && !_agentToken.empty())
+  else if (_approval && !_agentToken.empty() &&
+           _config.protocol == PhCliAgentConfig::Protocol::ClaudeStreamJson)
     if (auto *server = mcpServer())
       registerApproval(*server);
 }
@@ -96,6 +94,8 @@ void PhCliAgent::reset() {
 void PhCliAgent::cancel() {
   _cancelled.store(true);
   std::lock_guard lock(_procMutex);
+  if (_toolCallsActive)
+    _toolCallsActive->store(false);
   if (_proc)
     _proc->terminate();
 }
@@ -117,10 +117,12 @@ PhMcpServer *PhCliAgent::mcpServer() const {
                     : PhEngine::getInstance().getSubsystem<PhMcpServer>();
 }
 
-bool PhCliAgent::startProcess(const std::vector<std::string> &args,
-                              const std::vector<std::string> &envUnset) {
+bool PhCliAgent::startProcess(
+    const std::vector<std::string> &args,
+    const std::vector<std::string> &envUnset,
+    const std::vector<std::pair<std::string, std::string>> &envSet) {
   auto proc = std::make_shared<PhProcess>();
-  if (!proc->start(_config.program, args, {}, envUnset, _workingDirectory))
+  if (!proc->start(_config.program, args, envSet, envUnset, _workingDirectory))
     return false;
   std::lock_guard lock(_procMutex);
   _proc = std::move(proc);
@@ -134,9 +136,23 @@ void PhCliAgent::stopProcess() {
   {
     std::lock_guard lock(_procMutex);
     proc = std::move(_proc);
+    if (_toolCallsActive)
+      _toolCallsActive->store(false);
   }
   if (proc && proc->isRunning())
     proc->terminate();
+  if (!_agentToken.empty()) {
+    if (auto *server = mcpServer()) {
+      server->setApprovalHandler(_agentToken, {});
+      server->setToolCallHandler(_agentToken, {});
+    }
+    _agentToken.clear();
+  }
+}
+
+bool PhCliAgent::prepareMcpServer() {
+  auto *server = mcpServer();
+  return !server || server->httpPort() != 0 || server->serveHttp(0);
 }
 
 bool PhCliAgent::ensureClaudeProcess() {
@@ -158,8 +174,8 @@ bool PhCliAgent::ensureClaudeProcess() {
                                 "--verbose"};
 
   if (PhMcpServer *server = mcpServer()) {
-    if (server->httpPort() == 0)
-      server->serveHttp(0); // the CLI can only reach tools over HTTP
+    if (!prepareMcpServer())
+      return false;
     if (server->httpPort() != 0) {
       Json headers = Json::object();
       if (!server->authToken().empty())
@@ -385,26 +401,99 @@ void PhCliAgent::runClaudeTurn(const PhAgentTurn &turn,
 
 void PhCliAgent::runCodexTurn(const std::string &userMessage,
                               const EventCallback &callback) {
-  auto emit = [&](const PhAgentEvent &e) {
-    if (callback)
-      callback(e);
+  struct Events {
+    std::mutex mutex;
+    EventCallback callback;
+    void emit(const PhAgentEvent &event) {
+      std::lock_guard lock(mutex);
+      if (callback)
+        callback(event);
+    }
   };
+  auto events = std::make_shared<Events>();
+  events->callback = callback;
+  // An HTTP approval may outlive the cancelled CLI and this turn's caller.
+  struct Disconnect {
+    std::shared_ptr<Events> events;
+    ~Disconnect() {
+      std::lock_guard lock(events->mutex);
+      events->callback = {};
+    }
+  } disconnect{events};
+  auto emit = [events](const PhAgentEvent &event) { events->emit(event); };
 
-  std::vector<std::string> args{"exec", "--json", "--sandbox",
-                                "workspace-write", "--ephemeral"};
-  if (PhMcpServer *server = mcpServer(); server && server->httpPort() != 0) {
+  if (!prepareMcpServer()) {
+    emit(makeError("failed to start MCP HTTP server for Codex"));
+    return;
+  }
+  // Phantom projects do not have to be Git repositories.
+  std::vector<std::string> args{"exec",        "--json",
+                                "--sandbox",   "workspace-write",
+                                "--ephemeral", "--skip-git-repo-check"};
+  std::vector<PhProcess::EnvVar> env;
+  const bool hasMcp = mcpServer() && mcpServer()->httpPort() != 0;
+  if (hasMcp) {
+    auto &server = *mcpServer();
+    _agentToken = PhRandom::randId();
+    auto active = std::make_shared<std::atomic<bool>>(true);
+    {
+      std::lock_guard lock(_procMutex);
+      _toolCallsActive = active;
+      if (_cancelled.load())
+        active->store(false);
+    }
+    // The MCP request owns the call id, approval, and result. JSONL's MCP
+    // events are suppressed below so each call appears exactly once.
+    server.setToolCallHandler(
+        _agentToken, [approval = _approval, &catalog = server.catalog(), emit,
+                      active](const std::string &name, const Json &input,
+                              const std::function<Json()> &execute) {
+          PhAgentEvent event;
+          event.type = PhAgentEvent::Type::ToolCall;
+          event.toolId = PhRandom::randId();
+          event.toolName = name;
+          event.toolArgs = input;
+          emit(event);
+          const bool allowed =
+              active->load() && (!approval || catalog.isReadOnly(name, input) ||
+                                 approval({event.toolId, name, input}));
+          const Json result =
+              allowed && active->load()
+                  ? execute()
+                  : Json{{"content",
+                          {{{"type", "text"},
+                            {"text", "Tool rejected or cancelled by user"}}}},
+                         {"isError", true}};
+          event.type = PhAgentEvent::Type::ToolResult;
+          event.toolResult = result;
+          event.toolError = result.value("isError", false);
+          emit(event);
+          return result;
+        });
     const std::string url =
-        "http://127.0.0.1:" + std::to_string(server->httpPort()) + "/mcp";
-    args.insert(args.end(),
-                {"-c", "mcp_servers.phantom.url=\"" + url + "\"", "-c",
-                 "mcp_servers.phantom.enabled=true", "-c",
-                 "mcp_servers.phantom.default_tools_approval_mode=\"auto\""});
+        "http://127.0.0.1:" + std::to_string(server.httpPort()) + "/mcp";
+    std::string config =
+        "mcp_servers.phantom={url=" + Json(url).dump() +
+        ",enabled=true,required=true,tool_timeout_sec=600,"
+        "default_tools_approval_mode=\"approve\","
+        "env_http_headers={\"X-Phantom-Agent\"=\"PHANTOM_MCP_AGENT\"}";
+    env.emplace_back("PHANTOM_MCP_AGENT", _agentToken);
+    if (!server.authToken().empty()) {
+      config += ",bearer_token_env_var=\"PHANTOM_MCP_TOKEN\"";
+      env.emplace_back("PHANTOM_MCP_TOKEN", server.authToken());
+    }
+    config += "}";
+    args.insert(args.end(), {"-c", config});
   }
   if (!_model.empty())
     args.insert(args.end(), {"--model", _model});
-  args.push_back(userMessage);
+  if (!_systemPrompt.empty())
+    args.insert(args.end(),
+                {"-c", "developer_instructions=" + Json(_systemPrompt).dump()});
+  args.push_back("-");
 
-  if (!startProcess(args)) {
+  if (!startProcess(args, {}, env)) {
+    stopProcess();
     emit(makeError("failed to start Codex (is `codex` installed?)"));
     return;
   }
@@ -413,23 +502,38 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
     std::lock_guard lock(_procMutex);
     proc = _proc;
   }
+  if (!proc->write(userMessage)) {
+    stopProcess();
+    if (!_cancelled.load())
+      emit(makeError("failed to send message to Codex"));
+    return;
+  }
   proc->closeStdin();
 
   bool done = false;
+  bool failed = false;
   std::string diagnostics;
   std::string line;
   while (proc->readLine(line)) {
+    if (_cancelled.load())
+      break;
     if (line.empty())
       continue;
     const Json j = Json::parse(line, nullptr, false);
-    if (j.is_discarded()) {
+    if (!j.is_object()) {
       appendDiagnosticLine(diagnostics, line);
       continue;
     }
 
     const std::string type = j.value("type", std::string());
-    const Json item = j.value("item", Json::object());
+    const Json item = j.contains("item") && j["item"].is_object()
+                          ? j["item"]
+                          : Json::object();
     const std::string itemType = item.value("type", std::string());
+
+    if (hasMcp && itemType == "mcp_tool_call" &&
+        item.value("server", std::string()) == "phantom")
+      continue;
 
     if (type == "item.completed" && itemType == "agent_message") {
       PhAgentEvent e;
@@ -443,29 +547,42 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
       e.type = type == "item.started" ? PhAgentEvent::Type::ToolCall
                                       : PhAgentEvent::Type::ToolResult;
       e.toolId = item.value("id", std::string());
-      e.toolName = item.value("name", item.value("tool_name", "tool"));
+      e.toolName = item.value(
+          "tool", item.value("name", item.value("tool_name", "tool")));
       if (e.toolName == "tool" && item.contains("server"))
         e.toolName = item.value("server", std::string()) + ".tool";
       e.toolArgs = item.value("arguments",
                               item.value("args", item.value("input", Json())));
       e.toolResult = item.value(
           "result", item.value("output", item.value("text", Json())));
-      e.toolError = item.value("is_error", false) ||
-                    item.value("status", std::string()) == "failed";
+      e.toolError =
+          (e.toolResult.is_object() && e.toolResult.value("isError", false)) ||
+          item.value("is_error", false) ||
+          item.value("status", std::string()) == "failed";
       emit(e);
     } else if (type == "turn.failed" || type == "error") {
-      emit(makeError(j.value("message", j.value("error", "Codex error"))));
+      failed = failed || type == "turn.failed";
+      const Json error = j.value("error", Json());
+      emit(makeError(j.value(
+          "message", error.is_object()
+                         ? error.value("message", std::string("Codex error"))
+                     : error.is_string() ? error.get<std::string>()
+                                         : std::string("Codex error"))));
     } else if (type == "turn.completed") {
-      PhAgentEvent e;
-      e.type = PhAgentEvent::Type::Done;
-      emit(e);
+      if (j.contains("usage") && j["usage"].is_object()) {
+        PhAgentEvent usage;
+        usage.type = PhAgentEvent::Type::Usage;
+        usage.contextTokens = j["usage"].value("input_tokens", 0);
+        usage.outputTokens = j["usage"].value("output_tokens", 0);
+        emit(usage);
+      }
       done = true;
     }
   }
 
   const int exitCode = proc->wait();
   stopProcess();
-  if (_cancelled.load())
+  if (_cancelled.load() || failed)
     return;
   if (exitCode != 0) {
     std::string message = "Codex exited with code " + std::to_string(exitCode);
@@ -475,10 +592,12 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
     return;
   }
   if (!done) {
-    PhAgentEvent e;
-    e.type = PhAgentEvent::Type::Done;
-    emit(e);
+    emit(makeError("Codex exited without completing the turn"));
+    return;
   }
+  PhAgentEvent completed;
+  completed.type = PhAgentEvent::Type::Done;
+  emit(completed);
 }
 
 void PhCliAgent::runAntigravityTurn(const std::string &userMessage,

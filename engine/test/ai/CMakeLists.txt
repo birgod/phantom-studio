@@ -162,3 +162,11 @@ set_target_properties(PhSubsystemToolTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSubsystemToolTest)
+
+add_executable(PhCodexMcpTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCodexMcpTest.cpp)
+target_link_libraries(PhCodexMcpTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhCodexMcpTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhCodexMcpTest)

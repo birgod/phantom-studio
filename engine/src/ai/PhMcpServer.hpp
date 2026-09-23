@@ -65,6 +65,14 @@ public:
   // A null handler removes the agent's registration.
   void setApprovalHandler(const std::string &agent, ApprovalHandler handler);
 
+  // Intercept this agent's tools/call before dispatch (e.g. approval and
+  // transcript events for a CLI without a permission-prompt protocol).
+  // execute returns MCP content and must only be called synchronously.
+  using ToolCallHandler = std::function<nlohmann::json(
+      const std::string &, const nlohmann::json &,
+      const std::function<nlohmann::json()> &execute)>;
+  void setToolCallHandler(const std::string &agent, ToolCallHandler handler);
+
   // Begin serving MCP over a transport (takes ownership); starts the reader
   // loop on a background thread. Replaces any current stream session.
   void serve(std::unique_ptr<PhRpcTransport> transport);

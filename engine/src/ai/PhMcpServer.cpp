@@ -42,6 +42,7 @@ struct PhMcpServer::Impl {
 
   std::mutex approvalMutex;
   std::unordered_map<std::string, ApprovalHandler> approvalHandlers;
+  std::unordered_map<std::string, ToolCallHandler> toolCallHandlers;
 
   ApprovalHandler approvalHandlerForRequest() {
     if (currentAgent.empty())
@@ -125,36 +126,55 @@ struct PhMcpServer::Impl {
       const Json args =
           params.contains("arguments") ? params["arguments"] : Json::object();
 
-      // Run the tool through the dispatcher so it executes on the owning
-      // thread.
-      Json result;
-      std::exception_ptr error;
-      dispatcher([&] {
-        try {
-          result = catalog.call(name, args);
-        } catch (...) {
-          error = std::current_exception();
-        }
-      });
-
-      // Tool execution failures are reported in-band (isError), not as protocol
-      // errors, per MCP.
-      if (error) {
-        try {
-          std::rethrow_exception(error);
-        } catch (const std::exception &e) {
-          return Json{{"content", {{{"type", "text"}, {"text", e.what()}}}},
-                      {"isError", true}};
-        }
+      ToolCallHandler handler;
+      if (!currentAgent.empty()) {
+        std::lock_guard lock(approvalMutex);
+        if (const auto it = toolCallHandlers.find(currentAgent);
+            it != toolCallHandlers.end())
+          handler = it->second;
+        else if (!approvalHandlers.contains(currentAgent))
+          throw Error{PhJsonRpcPeer::kInvalidRequest,
+                      "agent is no longer registered",
+                      {}};
       }
-      // A tool may return ready-made MCP content blocks (e.g. image data);
-      // pass them through. Otherwise the plain result is rendered as text.
-      if (result.is_object() && result.contains("content") &&
-          result["content"].is_array())
-        return Json{{"content", result["content"]}, {"isError", false}};
-      return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
-                  {"isError", false}};
+      const auto execute = [&] { return callTool(name, args); };
+      return handler ? handler(name, args, execute) : execute();
     });
+  }
+
+  PhJsonRpcPeer::Json callTool(const std::string &name,
+                               const PhJsonRpcPeer::Json &args) {
+    using Json = PhJsonRpcPeer::Json;
+
+    // Run the tool through the dispatcher so it executes on the owning
+    // thread.
+    Json result;
+    std::exception_ptr error;
+    dispatcher([&] {
+      try {
+        result = catalog.call(name, args);
+      } catch (...) {
+        error = std::current_exception();
+      }
+    });
+
+    // Tool execution failures are reported in-band (isError), not as protocol
+    // errors, per MCP.
+    if (error) {
+      try {
+        std::rethrow_exception(error);
+      } catch (const std::exception &e) {
+        return Json{{"content", {{{"type", "text"}, {"text", e.what()}}}},
+                    {"isError", true}};
+      }
+    }
+    // A tool may return ready-made MCP content blocks (e.g. image data);
+    // pass them through. Otherwise the plain result is rendered as text.
+    if (result.is_object() && result.contains("content") &&
+        result["content"].is_array())
+      return Json{{"content", result["content"]}, {"isError", false}};
+    return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
+                {"isError", false}};
   }
 
   void stopHttp() {
@@ -220,6 +240,15 @@ void PhMcpServer::setApprovalHandler(const std::string &agent,
     _impl->approvalHandlers[agent] = std::move(handler);
   else
     _impl->approvalHandlers.erase(agent);
+}
+
+void PhMcpServer::setToolCallHandler(const std::string &agent,
+                                     ToolCallHandler handler) {
+  std::lock_guard lock(_impl->approvalMutex);
+  if (handler)
+    _impl->toolCallHandlers[agent] = std::move(handler);
+  else
+    _impl->toolCallHandlers.erase(agent);
 }
 
 void PhMcpServer::setToolAllowlist(const std::vector<std::string> &tools) {

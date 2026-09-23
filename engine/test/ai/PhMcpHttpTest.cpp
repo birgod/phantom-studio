@@ -214,3 +214,49 @@ TEST_F(McpHttpFixture, ApprovalToolAnswersOnlyTheAgentThatRegistered) {
       Json::parse(call["result"]["content"][0]["text"].get<std::string>());
   EXPECT_EQ(decision["behavior"], "deny");
 }
+
+TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
+  int dispatched = 0;
+  bool allow = false;
+  server.setDispatcher([&](const std::function<void()> &execute) {
+    ++dispatched;
+    execute();
+  });
+  server.setToolCallHandler(
+      "codex-agent", [&](const std::string &name, const Json &args,
+                         const std::function<Json()> &execute) {
+        EXPECT_EQ(name, "object_set");
+        EXPECT_EQ(args["value"], 99);
+        if (allow)
+          return execute();
+        return Json{{"content", {{{"type", "text"}, {"text", "rejected"}}}},
+                    {"isError", true}};
+      });
+  PhHttpClient client(loopbackUrl(server.httpPort()));
+  const Json request = {{"jsonrpc", "2.0"},
+                        {"id", 1},
+                        {"method", "tools/call"},
+                        {"params",
+                         {{"name", "object_set"},
+                          {"arguments",
+                           {{"object", widget->getId()},
+                            {"property", "value"},
+                            {"value", 99}}}}}};
+  const auto call = [&] {
+    const auto response =
+        client.post("/mcp", request.dump(), "application/json",
+                    {{PhMcpServer::kAgentHeader, "codex-agent"}});
+    EXPECT_EQ(response.status, 200);
+    return Json::parse(response.body);
+  };
+  EXPECT_TRUE(call()["result"]["isError"]);
+  EXPECT_EQ(dispatched, 0);
+  EXPECT_EQ(widget->value, 0);
+  allow = true;
+  EXPECT_FALSE(call()["result"]["isError"]);
+  EXPECT_EQ(dispatched, 1);
+  EXPECT_EQ(widget->value, 99);
+  server.setToolCallHandler("codex-agent", {});
+  EXPECT_TRUE(call().contains("error"));
+  EXPECT_EQ(dispatched, 1);
+}
