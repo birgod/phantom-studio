@@ -237,6 +237,18 @@ set_target_properties(PhBlend2dRenderTest PROPERTIES
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhBlend2dRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhProceduralLayer2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProceduralLayer2dRenderTest.cpp)
+
+target_link_libraries(PhProceduralLayer2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProceduralLayer2dRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhProceduralLayer2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhSwitcherRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcherRenderTest.cpp)
 
 target_link_libraries(PhSwitcherRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
