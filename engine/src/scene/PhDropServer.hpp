@@ -144,6 +144,11 @@ public:
   // True if a plugin registered a 3D importer for this file extension
   // (case-insensitive, no dot). Lets the editor treat such files as importable.
   bool hasFileImporter3d(const std::string &extension) const;
+  // Run that importer on a bare file, with no asset behind it: the subtree
+  // keeps its resources to itself and nothing is published. Null when no
+  // importer claims the extension or it declines the file. Previews use this,
+  // so they show what a drop would make.
+  PhNode3d *importFile3d(const std::string &filePath);
 
   // Servers used by handlers; resolved from the engine when not set explicitly.
   PhAssetServer *assetServer() const;

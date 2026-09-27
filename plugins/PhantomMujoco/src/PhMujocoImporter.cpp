@@ -339,24 +339,68 @@ PhPhysicsDeformableDof deformableDofFromName(const std::string &name) {
   return PhPhysicsDeformableDof::Vertex;
 }
 
-double interpolationBasis(const mjtNum *coordinate, int controlPoint,
-                          int order) {
-  const auto basis1d = [order](double value, int index) {
+// The nodes of an interpolated flex, laid out as MuJoCo does (mju_cellLookup):
+// a grid of cells, (cells * order + 1) nodes per axis, x outermost. A negative
+// flex_interp is a shell: its interior nodes are rebuilt from the boundary and
+// belong to no body (their body id reads as the world's).
+struct FlexNodeGrid {
+  int order = 0;
+  bool shell = false;
+  std::array<int, 3> cells{};
+  std::array<int, 3> nodes{};
+
+  FlexNodeGrid(const mjModel *model, int flex) {
+    const int interp = model->flex_interp[flex];
+    order = std::abs(interp);
+    shell = interp < 0;
+    for (int axis = 0; axis < 3; ++axis) {
+      cells[axis] = std::max(model->flex_cellnum[3 * flex + axis], 1);
+      nodes[axis] = cells[axis] * order + 1;
+    }
+  }
+
+  std::array<int, 3> nodeCoordinate(int node) const {
+    return {node / (nodes[1] * nodes[2]), (node / nodes[2]) % nodes[1],
+            node % nodes[2]};
+  }
+
+  bool isInterior(int node) const {
+    const auto n = nodeCoordinate(node);
+    for (int axis = 0; axis < 3; ++axis)
+      if (n[axis] == 0 || n[axis] == nodes[axis] - 1)
+        return false;
+    return true;
+  }
+
+  // Where the node sits in the flex's [0,1]^3 parameter space.
+  PhVector3f parameter(int node) const {
+    const auto n = nodeCoordinate(node);
+    return {static_cast<float>(n[0]) / (nodes[0] - 1),
+            static_cast<float>(n[1]) / (nodes[1] - 1),
+            static_cast<float>(n[2]) / (nodes[2] - 1)};
+  }
+
+  // The node's weight at a vertex: zero unless the node belongs to the cell
+  // MuJoCo looks the vertex up in.
+  double basis(const mjtNum *coordinate, int node) const {
+    const auto n = nodeCoordinate(node);
     double result = 1.0;
-    for (int other = 0; other <= order; ++other) {
-      if (other == index)
-        continue;
-      result *= (order * value - other) / static_cast<double>(index - other);
+    for (int axis = 0; axis < 3; ++axis) {
+      const double scaled = coordinate[axis] * cells[axis];
+      const int cell =
+          std::clamp(static_cast<int>(std::floor(scaled)), 0, cells[axis] - 1);
+      const int index = n[axis] - cell * order;
+      if (index < 0 || index > order)
+        return 0.0;
+      const double local = std::clamp(scaled - cell, 0.0, 1.0);
+      for (int other = 0; other <= order; ++other)
+        if (other != index)
+          result *=
+              (order * local - other) / static_cast<double>(index - other);
     }
     return result;
-  };
-  const int side = order + 1;
-  const int x = controlPoint / (side * side);
-  const int y = (controlPoint / side) % side;
-  const int z = controlPoint % side;
-  return basis1d(coordinate[0], x) * basis1d(coordinate[1], y) *
-         basis1d(coordinate[2], z);
-}
+  }
+};
 
 PhPhysicsDeformableSelfCollision selfCollisionFromMujoco(int mode) {
   switch (mode) {
@@ -2499,12 +2543,26 @@ PhNode3d *importMujocoScene(const std::string &path,
         appendPin(static_cast<uint32_t>(i), bodyId);
       }
     } else {
+      const FlexNodeGrid grid(model, f);
       const int nodeAddress = model->flex_nodeadr[f];
       const int nodeCount = model->flex_nodenum[f];
+      // A node no vertex depends on is not an attachment of the surface:
+      // MuJoCo holds the nodes of empty cells (no mesh inside) on the parent
+      // only to keep them still.
+      std::vector<bool> drivesSurface(static_cast<size_t>(nodeCount), false);
+      for (int vertex = 0; vertex < vertexCount; ++vertex) {
+        const auto *coordinate =
+            model->flex_vert0 + 3 * (vertexAddress + vertex);
+        for (int i = 0; i < nodeCount; ++i)
+          if (std::abs(grid.basis(coordinate, i)) > 1.0e-6)
+            drivesSurface[static_cast<size_t>(i)] = true;
+      }
       std::vector<int> controlTargets(static_cast<size_t>(nodeCount), -1);
       for (int i = 0; i < nodeCount; ++i) {
         const int bodyId = model->flex_nodebodyid[nodeAddress + i];
         if (bodyId < 0 || bodyId >= model->nbody ||
+            !drivesSurface[static_cast<size_t>(i)] ||
+            (grid.shell && grid.isInterior(i)) ||
             (bodyId > 0 &&
              generatedFlexOwner[static_cast<size_t>(bodyId)] == f))
           continue;
@@ -2529,8 +2587,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         const auto *coordinate =
             model->flex_vert0 + 3 * (vertexAddress + vertex);
         for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
-          if (std::abs(interpolationBasis(coordinate, controlPoint,
-                                          model->flex_interp[f])) <= 1.0e-6)
+          if (std::abs(grid.basis(coordinate, controlPoint)) <= 1.0e-6)
             continue;
           const int candidate =
               controlTargets[static_cast<size_t>(controlPoint)];
@@ -2555,18 +2612,13 @@ PhNode3d *importMujocoScene(const std::string &path,
       for (int target : controlTargets)
         if (target >= 0)
           ++requiredCounts[target];
-      const int order = model->flex_interp[f];
-      const int side = order + 1;
       for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
         const int targetBodyId =
             controlTargets[static_cast<size_t>(controlPoint)];
         if (targetBodyId < 0 ||
             constraintCounts[targetBodyId] >= requiredCounts[targetBodyId])
           continue;
-        const PhVector3f control(
-            static_cast<float>(controlPoint / (side * side)) / order,
-            static_cast<float>((controlPoint / side) % side) / order,
-            static_cast<float>(controlPoint % side) / order);
+        const PhVector3f control = grid.parameter(controlPoint);
         uint32_t nearest = static_cast<uint32_t>(vertexCount);
         float nearestDistance = std::numeric_limits<float>::max();
         for (int vertex = 0; vertex < vertexCount; ++vertex) {

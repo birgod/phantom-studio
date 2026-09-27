@@ -9571,3 +9571,41 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
     physicsServer->unregisterProvider("mujoco");
   PhEngine::getInstance().finalize();
 }
+
+// MuJoCo 3.12 lays interpolated flex nodes out as a grid of cells, and a
+// negative flex_interp is a shell whose interior nodes belong to no body. The
+// importer read them as one cell: a shell divided by zero (crashing the editor
+// on the asset's thumbnail) and its interior nodes looked pinned to the world.
+TEST(PhantomMujocoImportTest, ImportsMultiCellAndShellFlexesWithoutInventingPins) {
+  for (const char *relative :
+       {"flex/bunny_shell.xml", "flex/bunny_multicell.xml"}) {
+    std::vector<std::filesystem::path> paths;
+    if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
+      paths.emplace_back(std::filesystem::path(configured) / relative);
+    paths.emplace_back(
+        std::filesystem::path("/home/buresu/Desktop/mujoco-3.12.0/model") /
+        relative);
+    const auto path = std::ranges::find_if(
+        paths, [](const auto &p) { return std::filesystem::exists(p); });
+    if (path == paths.end())
+      GTEST_SKIP() << relative << " (MuJoCo 3.12 sample) not present";
+
+    SCOPED_TRACE(relative);
+    PhScene3d scene;
+    auto *imported = importMujocoScene(path->string());
+    ASSERT_NE(imported, nullptr);
+    scene.getRootNode()->addChild(imported);
+
+    std::vector<PhDeformableComponent3d *> deformables;
+    const auto collect = [&](auto &self, PhNode3d *node) -> void {
+      for (auto *deformable : node->getComponents<PhDeformableComponent3d>())
+        deformables.push_back(deformable);
+      for (auto *child : node->getChildren())
+        self(self, child);
+    };
+    collect(collect, scene.getRootNode());
+    ASSERT_EQ(deformables.size(), 1u);
+    EXPECT_TRUE(deformables[0]->getPins().empty());
+    EXPECT_TRUE(deformables[0]->getFixedVertices().empty());
+  }
+}

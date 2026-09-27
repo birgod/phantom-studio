@@ -4,6 +4,7 @@
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dPreview.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -120,4 +121,26 @@ TEST_F(PhantomMujocoRenderTest, MugTextureAndLightingAreVisible) {
   expectSceneIsVisibleWithoutWashout(path, {0.25f, 0.18f, 0.25f},
                                      {0.0f, 0.04f, 0.0f},
                                      "PHANTOM_TEST_MUG_RENDER_OUTPUT");
+}
+
+// No 3D codec reads an MJCF and its container publishes only visuals, so the
+// preview has to build the tree the way a drop does -- through the importer.
+TEST_F(PhantomMujocoRenderTest, ThePreviewBuildsAnMjcfThroughItsImporter) {
+  const auto path =
+      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+
+  PhScene3dPreview preview;
+  ASSERT_TRUE(preview.open(path.string()));
+  auto image = preview.render(64);
+  ASSERT_NE(image, nullptr);
+
+  size_t visible = 0;
+  for (int y = 0; y < image->height(); ++y)
+    for (int x = 0; x < image->width(); ++x)
+      if (image->getPixel(x, y).a > 0.0f)
+        ++visible;
+  EXPECT_GT(visible, 0u);
+
+  if (const char *output = std::getenv("PHANTOM_TEST_PREVIEW_RENDER_OUTPUT"))
+    EXPECT_TRUE(image->save(output));
 }

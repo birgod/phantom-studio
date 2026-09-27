@@ -4,6 +4,8 @@
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAssetTypeDesc.hpp"
+#include "PhComponent2d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhGraphNode.hpp"
@@ -21,8 +23,6 @@
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
-#include "PhComponent2d.hpp"
-#include "PhComponent3d.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
@@ -125,6 +125,15 @@ void PhDropServer::unregisterFileImporter3d(const std::string &extension) {
 
 bool PhDropServer::hasFileImporter3d(const std::string &extension) const {
   return _impl->fileImporters3d.contains(lowered(extension));
+}
+
+PhNode3d *PhDropServer::importFile3d(const std::string &filePath) {
+  const auto it = _impl->fileImporters3d.find(extensionOf(filePath));
+  if (it == _impl->fileImporters3d.end())
+    return nullptr;
+  PhDropPayload payload;
+  payload.sourcePath = filePath;
+  return it->second(payload, *this);
 }
 
 std::shared_ptr<PhResource>

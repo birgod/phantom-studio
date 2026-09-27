@@ -2,6 +2,7 @@
 #include "PhAABB.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhDropServer.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMesh3dResource.hpp"
@@ -129,6 +130,13 @@ bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
 
 bool PhScene3dPreview::open(const std::string &sourcePath) {
   close();
+
+  // A plugin's whole-file importer wins over the container, as it does on a
+  // drop: an MJCF container publishes only visuals, and the node tree comes
+  // from the importer.
+  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>())
+    if (PhNode3d *root = drops->importFile3d(sourcePath))
+      return _impl->setupScene(root);
 
   // Private container: nothing is published into the shared resource server.
   auto container = std::make_shared<PhSceneContainer3dResource>();
