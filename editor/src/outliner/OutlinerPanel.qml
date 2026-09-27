@@ -389,7 +389,11 @@ Rectangle {
                     required property bool hasChildren
                     required property int depth
                     required property int row
-                    readonly property var nodeIndex: treeView.index(row, 0)
+                    // Asked at the moment of use, never cached: a binding on `row`
+                    // does not re-run when the row keeps its number but the item
+                    // behind it is replaced (a node moved under a sibling), and
+                    // the stale index points at a freed item.
+                    function nodeIndex() { return treeView.index(row, 0) }
                     readonly property string itemKey: model.stableKey
                     readonly property bool selected: treeView.currentRow === row
                     readonly property bool isScene: model.itemKind === "scene"
@@ -509,7 +513,7 @@ Rectangle {
                                 leftPadding: 3
                                 background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
                                 Component.onCompleted: { selectAll(); forceActiveFocus() }
-                                onEditingFinished: outlinerPanel.commitRename(nodeIndex, text)
+                                onEditingFinished: outlinerPanel.commitRename(nodeIndex(), text)
                                 Keys.onEscapePressed: outlinerPanel.renamingKey = ""
                             }
                         }
@@ -526,10 +530,10 @@ Rectangle {
                         iconSize: 12
                         running: model.sceneState === "Running"
                         paused: model.sceneState === "Paused"
-                        onPlayPauseClicked: running ? outlinerModel.pauseScene(nodeIndex)
-                                                    : outlinerModel.startScene(nodeIndex)
-                        onStopClicked: outlinerModel.stopScene(nodeIndex)
-                        onStepClicked: outlinerModel.stepScene(nodeIndex)
+                        onPlayPauseClicked: running ? outlinerModel.pauseScene(nodeIndex())
+                                                    : outlinerModel.startScene(nodeIndex())
+                        onStopClicked: outlinerModel.stopScene(nodeIndex())
+                        onStepClicked: outlinerModel.stepScene(nodeIndex())
                     }
 
                     // Lock toggle: flips the object's edit lock through the
@@ -636,10 +640,10 @@ Rectangle {
                         }
                         onClicked: (mouse) => {
                             treeView.forceActiveFocus()
-                            selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
-                            outlinerModel.selectItem(nodeIndex)
+                            selModel.setCurrentIndex(nodeIndex(), ItemSelectionModel.ClearAndSelect)
+                            outlinerModel.selectItem(nodeIndex())
                             if (mouse.button === Qt.RightButton)
-                                outlinerModel.showContextMenu(nodeIndex)
+                                outlinerModel.showContextMenu(nodeIndex())
                         }
                         onDoubleClicked: (mouse) => {
                             if (mouse.button !== Qt.LeftButton)
@@ -647,7 +651,7 @@ Rectangle {
                             // Graph nodes focus/frame in the graph canvas;
                             // other items keep the expand-toggle behavior.
                             if (model.itemKind === "graphNode")
-                                outlinerModel.activateItem(nodeIndex)
+                                outlinerModel.activateItem(nodeIndex())
                             else if (hasChildren)
                                 treeView.toggleExpanded(row)
                         }
@@ -783,7 +787,7 @@ Rectangle {
                             // "incompatible": let the drop decide rather than
                             // falling through to the whole-panel target.
                             acceptable = !desc
-                                || outlinerModel.canDropItem(desc, nodeIndex)
+                                || outlinerModel.canDropItem(desc, nodeIndex())
                             if (!acceptable)
                                 drag.accepted = false
                         }
@@ -791,11 +795,11 @@ Rectangle {
                         onDropped: (drop) => {
                             acceptable = false
                             var desc = drop.getDataAsString(editor.dragKey)
-                            if (!desc || !outlinerModel.canDropItem(desc, nodeIndex))
+                            if (!desc || !outlinerModel.canDropItem(desc, nodeIndex()))
                                 return
-                            outlinerPanel.prepareCreation(nodeIndex)
-                            var newIdx = outlinerModel.dropItem(desc, nodeIndex)
-                            outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex)
+                            outlinerPanel.prepareCreation(nodeIndex())
+                            var newIdx = outlinerModel.dropItem(desc, nodeIndex())
+                            outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex())
                             if (newIdx.valid) {
                                 treeView.expand(row)
                                 selModel.setCurrentIndex(newIdx, ItemSelectionModel.ClearAndSelect)
