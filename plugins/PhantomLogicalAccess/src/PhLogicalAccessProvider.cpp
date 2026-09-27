@@ -78,7 +78,7 @@ PhLogicalAccessProvider::openReader(const std::string &id) {
          provider->getReaderList()) {
       if (!unit || unit->getName() != readerName)
         continue;
-      auto reader = std::make_unique<PhLogicalAccessReader>(unit);
+      auto reader = std::make_unique<PhLogicalAccessReader>(provider, unit);
       if (!reader->open())
         return nullptr;
       return reader;

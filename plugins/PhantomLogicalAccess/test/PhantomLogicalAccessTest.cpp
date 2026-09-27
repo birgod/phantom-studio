@@ -1,6 +1,7 @@
 #include "PhLogicalAccessProvider.hpp"
 #include <PhRfidServer.hpp>
 #include <algorithm>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <logicalaccess/dynlibrary/librarymanager.hpp>
 #include <logicalaccess/plugins/llacommon/settings.hpp>
@@ -58,6 +59,24 @@ TEST_F(PhantomLogicalAccessTest, OpeningSomethingThatIsNotThereYieldsNothing) {
   EXPECT_EQ(provider.openReader("PCSC/no such reader"), nullptr);
   EXPECT_EQ(provider.openReader("NoSuchBackend/whatever"), nullptr);
   EXPECT_EQ(provider.openReader("unqualified"), nullptr); // no backend prefix
+}
+
+// ⚠️ The unit keeps only a weak_ptr to its LLA provider, and every
+// LibraryManager::getReaderProvider() call builds a new one. If the reader does
+// not hold it, it dies when openReader() returns and the first poll
+// dereferences the expired provider. The fault only shows once a reader is
+// attached and opened, so this skips on machines without one.
+TEST_F(PhantomLogicalAccessTest, AnOpenedReaderOutlivesTheProviderLookup) {
+  PhLogicalAccessProvider provider;
+  const std::vector<PhRfidReaderInfo> readers = provider.listReaders();
+  if (readers.empty())
+    GTEST_SKIP() << "no reader attached";
+
+  std::unique_ptr<PhRfidReader> reader = provider.openReader(readers[0].id);
+  ASSERT_NE(reader, nullptr) << readers[0].id;
+  PhRfidTag tag;
+  for (int i = 0; i < 3; ++i)
+    reader->waitInsertion(std::chrono::milliseconds(10), tag);
 }
 
 TEST_F(PhantomLogicalAccessTest, TheServerTakesTheProviderAndGivesItBack) {

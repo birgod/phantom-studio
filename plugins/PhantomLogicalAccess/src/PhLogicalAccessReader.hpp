@@ -5,8 +5,9 @@
 #include <string>
 
 namespace logicalaccess {
+class ReaderProvider;
 class ReaderUnit;
-}
+} // namespace logicalaccess
 
 // One liblogicalaccess reader unit, behind the engine's reader contract.
 //
@@ -16,8 +17,8 @@ class ReaderUnit;
 // exception would take down the editor the moment a card left the field.
 class PhLogicalAccessReader : public PhRfidReader {
 public:
-  explicit PhLogicalAccessReader(
-      std::shared_ptr<logicalaccess::ReaderUnit> unit);
+  PhLogicalAccessReader(std::shared_ptr<logicalaccess::ReaderProvider> provider,
+                        std::shared_ptr<logicalaccess::ReaderUnit> unit);
   ~PhLogicalAccessReader() override;
 
   // Opens the connection to the reader itself (not to a card). False when the

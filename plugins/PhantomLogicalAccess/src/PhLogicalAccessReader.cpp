@@ -57,6 +57,12 @@ lla::MifareKeyType mifareKeyType(PhRfidKeyKind kind) {
 } // namespace
 
 struct PhLogicalAccessReader::Impl {
+  // ⚠️ The unit only holds a weak_ptr to its provider, and the backends build a
+  // new provider on every LibraryManager::getReaderProvider() call -- so nobody
+  // else keeps it alive. Once it goes, the PC/SC context goes with it and the
+  // unit's next poll dereferences the expired provider. Declared before the
+  // unit so it is released after it.
+  std::shared_ptr<lla::ReaderProvider> provider;
   std::shared_ptr<lla::ReaderUnit> unit;
   bool readerOpen = false;
   PhRfidTag tag; // the card last seen, kept across the poll that disconnects
@@ -64,8 +70,10 @@ struct PhLogicalAccessReader::Impl {
 };
 
 PhLogicalAccessReader::PhLogicalAccessReader(
+    std::shared_ptr<lla::ReaderProvider> provider,
     std::shared_ptr<lla::ReaderUnit> unit)
     : _impl(std::make_unique<Impl>()) {
+  _impl->provider = std::move(provider);
   _impl->unit = std::move(unit);
 }
 
