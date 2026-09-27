@@ -74,6 +74,9 @@ struct PhNode2d::Impl {
   std::unordered_map<PhComponent2d *, PhObject::PropertyChangeConnectionId>
       componentPropertyChangeConnections;
   bool active = true;
+  // What the components were last told (refreshActivity). They start out
+  // assuming they are active.
+  bool activeInHierarchy = true;
   std::string tag;
   uint32_t flags = 0;
 };
@@ -85,11 +88,14 @@ PhNode2d::PhNode2d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 }
 
 PhNode2d::~PhNode2d() {
-  if (_impl->parent) {
-    auto &siblings = _impl->parent->_impl->children;
+  if (auto *parent = _impl->parent) {
+    auto &siblings = parent->_impl->children;
     siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
                    siblings.end());
     _impl->parent = nullptr;
+    // The siblings moved up one: whichever of them a switcher shows by position
+    // may have changed.
+    parent->refreshActivity();
   }
   for (auto *child : _impl->children) {
     child->_impl->parent = nullptr;
@@ -248,12 +254,16 @@ void PhNode2d::setParent(PhNode2d *parent) {
     siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
                    siblings.end());
   }
+  auto *oldParent = _impl->parent;
   _impl->parent = parent;
   if (parent)
     parent->_impl->children.push_back(this);
   setScene(parent ? parent->getScene() : nullptr);
   syncChildLifecycleToParent(*this, parent);
   applyPreferredSize();
+  if (oldParent)
+    oldParent->refreshActivity();
+  (parent ? parent : this)->refreshActivity();
 }
 
 PhNode2d *PhNode2d::getParent() const { return _impl->parent; }
@@ -295,6 +305,9 @@ void PhNode2d::insertChild(PhNode2d *child, size_t index) {
   child->setScene(getScene());
   syncChildLifecycleToParent(*child, this);
   child->applyPreferredSize();
+  if (oldParent && oldParent != this)
+    oldParent->refreshActivity();
+  refreshActivity();
 }
 
 void PhNode2d::removeChild(PhNode2d *child) {
@@ -358,6 +371,11 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
     component->load();
   if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
+  if (!_impl->activeInHierarchy)
+    component->onActiveInHierarchyChanged(false);
+  // It may be one that decides which children are shown.
+  for (auto *child : _impl->children)
+    child->refreshActivity();
   notifyPropertyChanged("components");
 }
 
@@ -402,6 +420,8 @@ void PhNode2d::removeComponent(PhComponent2d *component) {
     component->unload();
   (*it)->setNode(nullptr);
   _impl->components.erase(it);
+  for (auto *child : _impl->children)
+    child->refreshActivity();
   notifyPropertyChanged("components");
 }
 
@@ -522,16 +542,45 @@ void PhNode2d::setActive(bool active) {
   if (_impl->active == active)
     return;
   _impl->active = active;
+  refreshActivity();
   notifyPropertyChanged("active");
 }
 bool PhNode2d::isActive() const { return _impl->active; }
 
-bool PhNode2d::isActiveInHierarchy() const {
+bool PhNode2d::isShown() const {
   if (!_impl->active)
+    return false;
+  if (auto *parent = _impl->parent)
+    for (const auto &c : parent->_impl->components)
+      if (c && !c->showsChild(*this))
+        return false;
+  return true;
+}
+
+bool PhNode2d::isActiveInHierarchy() const {
+  if (!isShown())
     return false;
   if (_impl->parent)
     return _impl->parent->isActiveInHierarchy();
   return true;
+}
+
+void PhNode2d::refreshActivity() {
+  const bool active = isActiveInHierarchy();
+  if (active != _impl->activeInHierarchy) {
+    _impl->activeInHierarchy = active;
+    for (auto &c : _impl->components)
+      c->onActiveInHierarchyChanged(active);
+  }
+  for (auto *child : _impl->children)
+    child->refreshActivity();
+}
+
+void PhNode2d::rewind() {
+  for (auto &c : _impl->components)
+    c->onRewind();
+  for (auto *child : _impl->children)
+    child->rewind();
 }
 
 bool PhNode2d::isLockedInHierarchy() const {

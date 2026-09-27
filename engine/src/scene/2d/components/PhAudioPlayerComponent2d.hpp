@@ -53,6 +53,9 @@ public:
   // PhTransportProvider: the owned player, so a timeline can conduct it.
   PhTransport *transport() override;
 
+  void onActiveInHierarchyChanged(bool active) override;
+  void onRewind() override;
+
   void onLoad() override;
   void onUnload() override;
   void onStart() override;

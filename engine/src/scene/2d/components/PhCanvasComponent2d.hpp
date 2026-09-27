@@ -57,7 +57,4 @@ public:
   std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
 
   void onStop() override;
-
-private:
-  bool ensureGpu(int width, int height);
 };

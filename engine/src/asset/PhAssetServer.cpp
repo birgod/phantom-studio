@@ -8,6 +8,7 @@
 #include <PhImageTextureResource.hpp>
 #include <PhLog.hpp>
 #include <PhObject.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhResource.hpp>
@@ -150,6 +151,40 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
                                          : &typeid(void));
   };
   return r;
+}
+
+PhVariant PhAssetServer::resolveReference(const std::string &id,
+                                          PhTypeInfo *holder,
+                                          PhTypeInfo *target,
+                                          std::string *error) {
+  const std::type_info *wrapper =
+      holder ? &holder->getTypeInfo() : &typeid(void);
+  if (id.empty())
+    return PhVariant::fromSharedPtr(std::shared_ptr<void>(), wrapper);
+
+  PhVariant resolved = referenceResolver().resolve(id, holder);
+  PhObject *object = nullptr;
+  if (resolved.isValid())
+    object = static_cast<PhObject *>(resolved.getObjectRef().get());
+  else if ((object = PhObjectRegistry::resolve(id)))
+    // A live object that is not a resource: not owned by the reference.
+    resolved = PhVariant::fromSharedPtr(
+        std::shared_ptr<void>(std::shared_ptr<void>{}, object), wrapper);
+  if (!object) {
+    if (error)
+      *error = "nothing has the id " + id;
+    return {};
+  }
+
+  PhTypeInfo *actual = object->getTypeInfo();
+  if (target && actual && actual != target &&
+      !PhTypeRegistry::isDerivedFrom(actual, target)) {
+    if (error)
+      *error = id + " is a " + actual->getName() + ", not a " +
+               target->getName();
+    return {};
+  }
+  return resolved;
 }
 
 namespace {

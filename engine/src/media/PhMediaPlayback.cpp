@@ -15,6 +15,9 @@ struct PhMediaPlayback::Impl {
   bool mute = false;
   bool playing = false;
 
+  bool suspended = false;
+  bool resumePlaying = false; // what letting go of a suspension resumes
+
   PhTransport *transport() const {
     return opened ? opened->transport() : nullptr;
   }
@@ -44,8 +47,20 @@ struct PhMediaPlayback::Impl {
     transport->setVolume(volume);
     transport->setMute(mute);
     opened->open();
-    if (autoPlay || playing)
+    if (suspended)
+      resumePlaying = autoPlay || playing;
+    else if (autoPlay || playing)
       transport->play();
+  }
+
+  // Play, unless suspended -- then only remember to.
+  void play() {
+    if (suspended) {
+      resumePlaying = true;
+      return;
+    }
+    if (auto *t = transport())
+      t->play();
   }
 
   void ensureSource() {
@@ -151,8 +166,10 @@ bool PhMediaPlayback::mute() const { return _impl->mute; }
 bool PhMediaPlayback::setPlaying(bool playing) {
   const bool changed = _impl->playing != playing;
   _impl->playing = playing;
-  if (auto *transport = _impl->transport())
-    playing ? transport->play() : transport->pause();
+  if (playing)
+    _impl->play();
+  else
+    pauseTransport();
   return changed;
 }
 
@@ -170,16 +187,15 @@ double PhMediaPlayback::duration() const {
 
 void PhMediaPlayback::play() {
   _impl->playing = true;
-  if (auto *transport = _impl->transport())
-    transport->play();
+  _impl->play();
 }
 void PhMediaPlayback::pause() {
   _impl->playing = false;
-  if (auto *transport = _impl->transport())
-    transport->pause();
+  pauseTransport();
 }
 void PhMediaPlayback::stop() {
   _impl->playing = false;
+  _impl->resumePlaying = false;
   if (auto *transport = _impl->transport())
     transport->stop();
 }
@@ -187,3 +203,29 @@ void PhMediaPlayback::seek(double seconds) {
   if (auto *transport = _impl->transport())
     transport->seek(seconds);
 }
+
+void PhMediaPlayback::pauseTransport() {
+  _impl->resumePlaying = false;
+  if (auto *transport = _impl->transport())
+    transport->pause();
+}
+
+void PhMediaPlayback::setSuspended(bool suspended) {
+  if (_impl->suspended == suspended)
+    return;
+  _impl->suspended = suspended;
+  auto *transport = _impl->transport();
+  if (suspended) {
+    // Before any source is open, adopt() records what it would have done.
+    if (transport) {
+      _impl->resumePlaying = transport->isPlaying();
+      transport->pause();
+    }
+    return;
+  }
+  if (transport && _impl->resumePlaying)
+    transport->play();
+  _impl->resumePlaying = false;
+}
+
+bool PhMediaPlayback::isSuspended() const { return _impl->suspended; }

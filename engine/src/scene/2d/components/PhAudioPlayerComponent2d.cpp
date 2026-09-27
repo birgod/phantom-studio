@@ -2,10 +2,15 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioPlayer.hpp"
 #include "PhReflection.hpp"
+#include <utility>
 
 struct PhAudioPlayerComponent2d::Impl {
   PhAudioPlayer player; // owned playback core
   bool playOnStart = true;
+  // Held paused while the node is inactive, and whether to play when it is
+  // active again.
+  bool suspended = false;
+  bool resumePlaying = false;
 };
 
 PhAudioPlayerComponent2d::PhAudioPlayerComponent2d()
@@ -85,9 +90,27 @@ void PhAudioPlayerComponent2d::onLoad() { _impl->player.open(); }
 void PhAudioPlayerComponent2d::onUnload() { _impl->player.close(); }
 
 void PhAudioPlayerComponent2d::onStart() {
-  if (_impl->playOnStart)
+  if (!_impl->playOnStart)
+    return;
+  if (_impl->suspended)
+    _impl->resumePlaying = true;
+  else
     _impl->player.play();
 }
+
+void PhAudioPlayerComponent2d::onActiveInHierarchyChanged(bool active) {
+  if (_impl->suspended == !active)
+    return;
+  _impl->suspended = !active;
+  if (_impl->suspended) {
+    _impl->resumePlaying = _impl->player.isPlaying();
+    _impl->player.pause();
+  } else if (std::exchange(_impl->resumePlaying, false)) {
+    _impl->player.play();
+  }
+}
+
+void PhAudioPlayerComponent2d::onRewind() { _impl->player.seek(0.0); }
 
 void PhAudioPlayerComponent2d::onStop() { _impl->player.stop(); }
 

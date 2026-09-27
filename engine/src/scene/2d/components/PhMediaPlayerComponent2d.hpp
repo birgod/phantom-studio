@@ -82,6 +82,8 @@ public:
   bool hasLiveContent() const override;
 
   void onUpdateContent() override;
+  void onActiveInHierarchyChanged(bool active) override;
+  void onRewind() override;
 
   void onLoad() override;
   void onUnload() override;

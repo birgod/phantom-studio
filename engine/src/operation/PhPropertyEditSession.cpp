@@ -1,5 +1,7 @@
 #include "PhPropertyEditSession.hpp"
+#include "PhAssetServer.hpp"
 #include "PhCommandServer.hpp"
+#include "PhLog.hpp"
 #include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
@@ -19,17 +21,41 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
   return PhTypeRegistry::getEnumInfoByName(metadataEnum.toString());
 }
 
+// Unset when the value cannot be what the property holds -- the caller then
+// leaves the property alone rather than storing an empty reference.
 PhVariant coercePropertyValue(PhObject *target, const std::string &name,
                               const PhVariant &value) {
-  if (!target || !value.isString())
+  if (!target)
     return value;
-  if (auto *type = target->getTypeInfo()) {
-    void *object = target;
-    if (auto *property = type->findProperty(name, object, &object)) {
-      if (auto *enumInfo = enumInfoForProperty(property))
-        return enumInfo->toVariant(enumInfo->fromString(value.toString()));
-    }
+  auto *type = target->getTypeInfo();
+  void *object = target;
+  PhPropertyInfo *property =
+      type ? type->findProperty(name, object, &object) : nullptr;
+  if (!property)
+    return value;
+
+  if (property->hasMetadata(PhMeta::RefType) &&
+      !property->hasMetadata(PhMeta::Owned)) {
+    // A reference is written by id -- what a graph wire, a script or a text
+    // field carries. Anything else is assumed to be the reference itself.
+    if (!value.isString())
+      return value;
+    const PhVariant targetName = property->getMetadata(PhMeta::RefType);
+    std::string error;
+    PhVariant resolved = PhAssetServer::resolveReference(
+        value.toString(), property->getType(),
+        targetName.isString()
+            ? PhTypeRegistry::getTypeByName(targetName.toString())
+            : nullptr,
+        &error);
+    if (!resolved.isValid())
+      PH_LOG_WARN("cannot set {}.{}: {}", target->getName(), name, error);
+    return resolved;
   }
+
+  if (value.isString())
+    if (auto *enumInfo = enumInfoForProperty(property))
+      return enumInfo->toVariant(enumInfo->fromString(value.toString()));
   return value;
 }
 } // namespace
@@ -42,7 +68,9 @@ void PhPropertyEditSession::applyDirect(PhObject *target,
   if (auto *t = target->getTypeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
-      p->setValue(o, coercePropertyValue(target, name, value));
+      if (PhVariant coerced = coercePropertyValue(target, name, value);
+          coerced.isValid())
+        p->setValue(o, coerced);
   }
 }
 
@@ -94,6 +122,8 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
     return;
 
   value = coercePropertyValue(target, name, value);
+  if (!value.isValid())
+    return;
 
   if (_active) {
     // Switching property/target mid-gesture flushes the previous one.

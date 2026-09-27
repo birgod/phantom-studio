@@ -133,7 +133,18 @@ public:
   // State
   void setActive(bool active);
   bool isActive() const;
+  // Whether this node takes part where it hangs: its own `active`, and whether
+  // its parent's components show it (a switcher shows one child of many). What
+  // a walk down the tree asks at each step.
+  bool isShown() const;
+  // Shown, and so is every ancestor.
   bool isActiveInHierarchy() const;
+  // Re-derive isActiveInHierarchy() over this subtree and tell the components
+  // of every node whose answer changed. Called by whatever changes an answer:
+  // `active`, the hierarchy, a component deciding what it shows.
+  void refreshActivity();
+  // Every component of this subtree starts over (PhComponent2d::onRewind).
+  void rewind();
   bool isLockedInHierarchy() const override;
 
   // Tags / flags

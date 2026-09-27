@@ -1055,40 +1055,23 @@ namespace {
 // id stores an empty reference and the call still reports success.
 PhVariant referenceFromJson(const Json &value, PhTypeInfo *holder,
                             PhTypeInfo *target) {
-  if (value.is_null() ||
-      (value.is_string() && value.get<std::string>().empty()))
-    return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
-                                    holder ? &holder->getTypeInfo()
-                                           : &typeid(void));
+  if (value.is_null())
+    return PhAssetServer::resolveReference({}, holder, target);
   const std::string id =
       value.is_string() ? value.get<std::string>()
       : value.is_object() && value.contains("$ref") && value["$ref"].is_string()
           ? value["$ref"].get<std::string>()
           : std::string();
-  if (id.empty())
+  if (id.empty() && !value.is_string())
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 "a reference is an id or { \"$ref\": id }",
                 {}};
 
-  PhVariant resolved = PhAssetServer::referenceResolver().resolve(id, holder);
-  PhObject *object = nullptr;
-  if (resolved.isValid())
-    object = static_cast<PhObject *>(heldPointer(resolved));
-  else if ((object = PhObjectRegistry::resolve(id)))
-    // A live object that is not a resource (a scene node): not owned here.
-    resolved = PhVariant::fromSharedPtr(
-        std::shared_ptr<void>(std::shared_ptr<void>{}, object),
-        holder ? &holder->getTypeInfo() : &typeid(void));
-  if (!object)
-    throw Error{PhJsonRpcPeer::kInvalidParams, "nothing has the id " + id, {}};
-
-  PhTypeInfo *actual = object->getTypeInfo();
-  if (target && actual && actual != target &&
-      !PhTypeRegistry::isDerivedFrom(actual, target))
-    throw Error{PhJsonRpcPeer::kInvalidParams,
-                id + " is a " + actual->getName() + ", not a " +
-                    target->getName(),
-                {}};
+  std::string error;
+  PhVariant resolved =
+      PhAssetServer::resolveReference(id, holder, target, &error);
+  if (!resolved.isValid())
+    throw Error{PhJsonRpcPeer::kInvalidParams, error, {}};
   return resolved;
 }
 

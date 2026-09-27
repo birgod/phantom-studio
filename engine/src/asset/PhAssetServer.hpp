@@ -172,6 +172,16 @@ public:
   // file and assigning a reference by id both need.
   static PhArchiveRefResolver referenceResolver();
 
+  // The value a reference slot takes for the object with this id: a resource,
+  // opened on demand, or a live object (a scene node), wrapped as `holder` --
+  // the slot's own type -- so the property accepts it. An empty id is the empty
+  // reference. Unset, with `error` filled, when nothing has the id or it is not
+  // a `target`: an unresolved id stores an empty reference, and whoever asked
+  // would be told it worked.
+  static PhVariant resolveReference(const std::string &id, PhTypeInfo *holder,
+                                    PhTypeInfo *target,
+                                    std::string *error = nullptr);
+
   // Store project-local files under assets:// when possible.
   static std::string makeAssetSourcePath(const std::string &path);
 

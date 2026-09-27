@@ -370,7 +370,7 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
   // Topmost hierarchy item draws in front: emit later siblings first (behind).
   for (size_t i = parent->getChildCount(); i-- > 0;) {
     auto *c = parent->getChild(i);
-    if (!c || !c->isActive())
+    if (!c || !c->isShown())
       continue;
     if (!c->hasFlag(PhNode2dFlag::HiddenInHierarchy))
       out.push_back(c);
@@ -382,8 +382,11 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
 // object that says its content is live but is never updated leaves the scene
 // redrawing an unchanging picture forever, and one updated without saying so
 // changes while nothing redraws.
+//
+// Neither goes below a node that is not shown. Content there is not drawn, and
+// taking its frames anyway is what kept every hidden movie decoding.
 static void updateNodeContent(PhNode2d *node) {
-  if (!node)
+  if (!node || !node->isShown())
     return;
   for (auto *comp : node->getAllComponents())
     if (comp)
@@ -427,7 +430,7 @@ void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhScene2d::renderEpoch() const { return _impl->renderEpoch; }
 
 static bool nodeHasLiveContent(const PhNode2d *node) {
-  if (!node)
+  if (!node || !node->isShown())
     return false;
   for (auto *comp : node->getAllComponents())
     if (comp && comp->hasLiveContent())

@@ -72,6 +72,20 @@ set_target_properties(PhScene2dTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhSwitcher2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcher2dTest.cpp)
+
+target_link_libraries(PhSwitcher2dTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhSwitcher2dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhWarp2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWarp2dTest.cpp)
 
 target_link_libraries(PhWarp2dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -126,6 +140,7 @@ ph_gtest_discover_tests(PhImageGraphTest)
 ph_gtest_discover_tests(PhAudioGraphTest)
 ph_gtest_discover_tests(PhProcessNodeTest)
 ph_gtest_discover_tests(PhScene2dTest)
+ph_gtest_discover_tests(PhSwitcher2dTest)
 ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhVectorShape2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)

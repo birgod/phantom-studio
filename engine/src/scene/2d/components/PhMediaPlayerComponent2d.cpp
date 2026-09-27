@@ -132,6 +132,14 @@ void PhMediaPlayerComponent2d::onUpdateContent() {
   _impl->frameTexture->update();
 }
 
+// Paused while unseen rather than closed: reopening a movie is not free, and a
+// switcher that brings it back expects the picture at once.
+void PhMediaPlayerComponent2d::onActiveInHierarchyChanged(bool active) {
+  _impl->playback.setSuspended(!active);
+}
+
+void PhMediaPlayerComponent2d::onRewind() { _impl->playback.seek(0.0); }
+
 void PhMediaPlayerComponent2d::onLoad() { _impl->playback.setActive(true); }
 void PhMediaPlayerComponent2d::onUnload() { _impl->playback.setActive(false); }
 

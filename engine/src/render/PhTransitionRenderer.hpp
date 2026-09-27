@@ -1,0 +1,32 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhMatrix.hpp"
+#include "PhTransition.hpp"
+#include <memory>
+
+class PhGpuCommandBuffer;
+class PhGpuSampler;
+class PhGpuTexture;
+
+// Draws a transition between two premultiplied pictures as a quad, into the
+// render pass that is open. Knows nothing of where the pictures came from.
+class PH_API PhTransitionRenderer {
+public:
+  PhTransitionRenderer();
+  ~PhTransitionRenderer();
+
+  PhTransitionRenderer(const PhTransitionRenderer &) = delete;
+  PhTransitionRenderer &operator=(const PhTransitionRenderer &) = delete;
+
+  // `mvp` places the unit quad (0,0)-(1,1); texture v runs up it, the way a
+  // 2D render target is laid out. `progress` is 0 (all `from`) to 1 (all
+  // `to`), already eased.
+  void draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp, PhTransition kind,
+            PhGpuTexture &from, PhGpuTexture &to, PhGpuSampler &sampler,
+            float progress, float opacity);
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

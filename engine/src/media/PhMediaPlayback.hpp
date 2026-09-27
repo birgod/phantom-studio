@@ -32,6 +32,8 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
+  void pauseTransport();
+
 public:
   PhMediaPlayback();
   ~PhMediaPlayback();
@@ -94,4 +96,11 @@ public:
   void pause();
   void stop();
   void seek(double seconds);
+
+  // Held paused because nobody can see it (the owner's node is inactive), and
+  // let go again with whatever it was doing. Not a pause: the authored
+  // `playing` is untouched and nothing is saved differently, and a play that
+  // arrives meanwhile is kept for when it is let go.
+  void setSuspended(bool suspended);
+  bool isSuspended() const;
 };

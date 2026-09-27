@@ -1,5 +1,6 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAgentNode.hpp>
+#include <PhAssetNode.hpp>
 #include <PhArchive.hpp>
 #include <PhBoolNode.hpp>
 #include <PhClampNode.hpp>
@@ -63,6 +64,9 @@
 #include <PhSelectNode.hpp>
 #include <PhSequenceNode.hpp>
 #include <PhSetPropertyNode.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMovieResource.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhSineNode.hpp>
 #include <PhSwitchNode.hpp>
 #include <PhTcpClientNode.hpp>
@@ -1425,6 +1429,70 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().z(), 4.0f);
+}
+
+// A reference travels through the graph as its id, and Set Property turns it
+// back into the asset -- the same resolution a scene file and MCP use. Before,
+// the id arrived at a reference property as text and nothing was assigned.
+TEST(PhGraphDataflowTest, SetPropertyWritesTheAssetTheAssetNodeNames) {
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene2d>();
+  auto *layer = targetScene->getRootNode()->createChild("Layer");
+  auto *player = static_cast<PhMediaPlayerComponent2d *>(
+      layer->createComponent("MediaPlayerComponent2d"));
+  ASSERT_NE(player, nullptr);
+  ASSERT_TRUE(server->registerScene("asset-target-2d", targetScene));
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
+  ASSERT_TRUE(targetRuntime);
+
+  auto movie = std::make_shared<PhMovieResource>();
+
+  PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
+  auto asset = std::make_shared<PhAssetNode>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  asset->setAsset(std::static_pointer_cast<PhResource>(movie));
+  setter->setTargetId(player->getId());
+  setter->setProperty("source");
+
+  auto *tp = scene.addNode(tick);
+  auto *ap = scene.addNode(asset);
+  auto *sp = scene.addNode(setter);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(ap->getOutputs()[0], sp->getInputs()[1]);
+
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
+  targetRuntime->update();
+
+  EXPECT_EQ(ap->getOutputs()[0]->value().toString(), movie->getId());
+  EXPECT_EQ(player->getSource().get(), movie.get());
+}
+
+// What does not resolve, or is not what the property holds, leaves it alone.
+// Storing an empty reference instead would turn a typo into a blank screen.
+TEST(PhGraphDataflowTest, AReferenceByIdIsCheckedBeforeItIsWritten) {
+  PhScene2d scene;
+  auto *layer = scene.getRootNode()->createChild("Layer");
+  auto *player = static_cast<PhMediaPlayerComponent2d *>(
+      layer->createComponent("MediaPlayerComponent2d"));
+  ASSERT_NE(player, nullptr);
+  auto movie = std::make_shared<PhMovieResource>();
+
+  PhPropertyEditSession::applyDirect(player, "source", PhVariant(movie->getId()));
+  ASSERT_EQ(player->getSource().get(), movie.get());
+
+  PhPropertyEditSession::applyDirect(player, "source",
+                                     PhVariant(std::string("no-such-id")));
+  EXPECT_EQ(player->getSource().get(), movie.get());
+  PhPropertyEditSession::applyDirect(player, "source",
+                                     PhVariant(layer->getId())); // a node
+  EXPECT_EQ(player->getSource().get(), movie.get());
+
+  // The empty id is the empty reference: how a source is cleared.
+  PhPropertyEditSession::applyDirect(player, "source", PhVariant(std::string()));
+  EXPECT_EQ(player->getSource().get(), nullptr);
 }
 
 TEST(PhGraphDataflowTest, SetPropertyFailedExecPulsesWhenTargetMissing) {

@@ -51,6 +51,38 @@ public:
   // the owning scene must keep redrawing even while stopped.
   virtual bool hasLiveContent() const { return false; }
 
+  // --- Children -------------------------------------------------------------
+
+  // Whether `child` of this component's node takes part in the scene. A
+  // switcher shows one child of many; everything else shows all of them. A
+  // child that is not shown is inactive in hierarchy -- not drawn, not
+  // updated, its content paused -- exactly as if its own `active` were off.
+  //
+  // Whoever changes the answer calls PhNode2d::refreshActivity() on the node.
+  virtual bool showsChild(const PhNode2d & /*child*/) const { return true; }
+
+  // Whether this component draws its node's children itself right now, into a
+  // pass of its own. Whatever draws the node then stops there rather than
+  // descending (a canvas does the same for a canvas inside it).
+  virtual bool drawsChildren() const { return false; }
+
+  // Draw what has to exist before the pass that shows it. Called for the
+  // components of every node about to be drawn, before that pass opens -- a
+  // render pass cannot be opened inside another.
+  virtual void renderOffscreen2d(PhGpuCommandBuffer & /*cb*/) {}
+
+  // --- Activity -------------------------------------------------------------
+
+  // The node started or stopped taking part in the scene: its own `active`, an
+  // ancestor's, or a switcher choosing another child. Content with a clock of
+  // its own (a movie) pauses here rather than playing on unseen. A component
+  // is told only of changes; until then it may assume it is active.
+  virtual void onActiveInHierarchyChanged(bool /*active*/) {}
+
+  // Start over: whatever this plays over time goes back to its beginning.
+  // Asked by whoever shows it anew -- a switcher selecting a branch.
+  virtual void onRewind() {}
+
   // The size this component wants its node to be, asked once when it is added
   // to a node nobody has sized yet. Zero means "no opinion", which is what
   // almost every component says.
