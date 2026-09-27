@@ -51,6 +51,14 @@ public:
   // Composite `layers` and put the result wherever this target presents to.
   // Layers draw back-to-front (first = bottom). Main thread unless
   // caps().requiresMainThread is false; never called concurrently.
+  //
+  // ⚠️ The layer textures are canvas masters that runtimes keep rendering on
+  // their own threads, cycled -- and SDL picks a cycled texture's backing when
+  // a pass is recorded, not when it is submitted. Reads of them must therefore
+  // be recorded *and* submitted under PhGpuServer::renderMutex(), or they can
+  // bind a backing nothing has written yet and show a stale or garbage frame.
+  // On the output worker the server already holds it around present(); a
+  // main-thread target takes it itself, after anything that can wait.
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
 

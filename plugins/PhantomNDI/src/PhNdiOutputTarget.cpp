@@ -148,6 +148,10 @@ bool PhNdiOutputTarget::available() { return PhNdiRuntime::available(); }
 PhOutputTargetCaps PhNdiOutputTarget::caps() const {
   PhOutputTargetCaps caps;
   caps.acceptsAudio = true; // a stream carries sound as well as picture
+  // A stream has no window to present on the application thread, and on the
+  // output worker the server composites under the GPU render lock -- which a
+  // read of the runtimes' canvas textures needs (see PhOutputTarget::present).
+  caps.requiresMainThread = false;
   return caps;
 }
 

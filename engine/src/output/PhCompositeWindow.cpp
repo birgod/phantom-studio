@@ -127,6 +127,15 @@ void PhCompositeWindow::present(PhLayerCompositor &compositor,
                                    sh, /*wait=*/false))
     return; // nothing to present this frame (e.g. minimized)
 
+  // ⚠️ Record and submit under the GPU render lock. The layers are canvas
+  // masters a runtime renders on its own thread with cycle=true, and SDL swaps
+  // a cycled texture's backing when the pass is *recorded*, not submitted. A
+  // read recorded in between binds the new backing and, submitted first, runs
+  // before anything is written to it: one frame of an older picture or of
+  // uninitialized memory -- a flash that appears only now and then. The
+  // swapchain acquire stays outside: that is the part that can wait on the
+  // display, and holding the lock across it queues the scene behind vsync.
+  std::lock_guard lock(PhGpuServer::renderMutex());
   if (!compositor.render(*cb, swapchain, layers))
     return;
 

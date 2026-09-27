@@ -36,6 +36,7 @@ protected:
   PhNode2d *_canvasNode = nullptr;
   PhNode2d *_mappingNode = nullptr;
   PhCanvasSourceComponent2d *_source = nullptr;
+  PhRendererComponent2d *_fill = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -72,6 +73,7 @@ protected:
     fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto renderer = std::make_shared<PhRendererComponent2d>();
     renderer->setTint(kFill);
+    _fill = renderer.get();
     fill->addComponent(std::move(renderer));
 
     // Size left unchosen on purpose: the layer fills its parent, and content
@@ -291,4 +293,41 @@ TEST_F(PhCanvasSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
   step();
   EXPECT_FLOAT_EQ(layer->size().x(), 10.0f)
       << "the fit fought the author on a later frame";
+}
+
+// ⚠️ Why whatever reads a canvas master off the runtime's thread records *and*
+// submits under PhGpuServer::renderMutex() (PhOutputTarget::present). The
+// master is rendered with cycle=true, and SDL binds a cycled texture's backing
+// when a pass is recorded, not when it is submitted. So a read recorded after
+// the canvas's pass but submitted before it runs first and never sees that
+// frame -- with a cycled backing it sees an older one or uninitialized memory.
+// That was the Window output's occasional one-frame flash: the window
+// composited on the main thread without the lock, in between.
+//
+// Replayed here on one thread so the order is deterministic. The lock is what
+// makes the two threads' record-and-submit indivisible, which is the second
+// half: in that order the read does see the frame.
+TEST_F(PhCanvasSourceRender, AReadSubmittedBeforeTheCanvasMissesItsFrame) {
+  auto *canvas = _canvasNode->getComponent<PhCanvasComponent2d>();
+  ASSERT_NE(canvas, nullptr);
+  renderFrame(); // red, fully submitted
+  _fill->setTint({0.0f, 1.0f, 0.0f, 1.0f});
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  ASSERT_NE(gs, nullptr);
+  auto writer = gs->getDevice()->acquireCommandBuffer();
+  ASSERT_TRUE(writer && writer->isValid());
+  _scene->beginRenderEpoch();
+  ASSERT_TRUE(canvas->render(*writer)); // recorded, not yet submitted
+
+  auto master = canvas->getSharedGpuTexture();
+  ASSERT_NE(master, nullptr);
+  const PhColor early = centrePixelOf(*master); // submits and waits
+  writer->submit(/*waitForIdle=*/true);
+
+  EXPECT_LT(early.g, 0.5f)
+      << "a read submitted before the canvas saw its frame -- if SDL now "
+         "orders by recording, the output lock may no longer be needed";
+  EXPECT_NEAR(centrePixelOf(*master).g, 1.0f, 0.02f)
+      << "recorded and submitted after the canvas, the read sees the frame";
 }
