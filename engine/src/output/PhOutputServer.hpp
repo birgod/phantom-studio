@@ -27,10 +27,11 @@ struct PhOutputInfo {
 // reflected asset like any other, so a plugin adds a target by declaring a
 // class -- there is no registration call and no list to be left out of.
 //
-// Which canvases those are comes from the output layout scene: a canvas
-// carrying a PhOutputComponent2d is a target surface, and what is placed on it
-// is what that device shows. So crop, placement and edge blending are the
-// ordinary 2D scene tools rather than an output editor of their own.
+// Which canvases those are comes from the open 2D scenes: every
+// PhOutputComponent2d sends the canvas it sits on, fitted to its device. One
+// canvas can carry several. Crop, placement and edge blending are a mapping
+// canvas showing another one -- the ordinary 2D scene tools rather than an
+// output editor of their own.
 //
 // Outputs pointing at the same resource become layers of one presentation.
 // That is not a window quirk: it is what a video wall, a multiviewer and a

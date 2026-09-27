@@ -1,26 +1,33 @@
 #include "PhComponentRules.hpp"
 #include "PhMeta.hpp"
 #include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
 #include <utility>
 
-std::vector<std::string> phComponentRoles(const PhTypeInfo *type) {
-  if (!type || !type->hasMetadata(PhMeta::ExclusiveRoles))
-    return {};
-  std::vector<std::string> roles;
+namespace {
+std::vector<std::string> splitWords(const std::string &list) {
+  std::vector<std::string> words;
   std::string current;
-  for (char c : type->metaString(PhMeta::ExclusiveRoles)) {
+  for (char c : list) {
     if (std::isspace(static_cast<unsigned char>(c))) {
       if (!current.empty())
-        roles.push_back(std::exchange(current, {}));
+        words.push_back(std::exchange(current, {}));
     } else {
       current.push_back(c);
     }
   }
   if (!current.empty())
-    roles.push_back(std::move(current));
-  return roles;
+    words.push_back(std::move(current));
+  return words;
+}
+} // namespace
+
+std::vector<std::string> phComponentRoles(const PhTypeInfo *type) {
+  if (!type || !type->hasMetadata(PhMeta::ExclusiveRoles))
+    return {};
+  return splitWords(type->metaString(PhMeta::ExclusiveRoles));
 }
 
 std::string phEditComponentFor(const PhTypeInfo *type) {
@@ -46,6 +53,26 @@ phComponentConflict(const PhTypeInfo *candidate,
     for (const std::string &role : phComponentRoles(existing))
       if (std::find(roles.begin(), roles.end(), role) != roles.end())
         return existing->getName();
+  }
+  return {};
+}
+
+std::string
+phComponentMissingRequirement(const PhTypeInfo *candidate,
+                              const std::vector<const PhTypeInfo *> &present) {
+  if (!candidate || !candidate->hasMetadata(PhMeta::RequiresComponents))
+    return {};
+  for (const std::string &name :
+       splitWords(candidate->metaString(PhMeta::RequiresComponents))) {
+    const PhTypeInfo *required = PhTypeRegistry::getTypeByName(name);
+    const bool found =
+        required && std::any_of(present.begin(), present.end(),
+                                [&](const PhTypeInfo *existing) {
+                                  return existing &&
+                                         existing->isDerivedFrom(required);
+                                });
+    if (!found)
+      return name;
   }
   return {};
 }

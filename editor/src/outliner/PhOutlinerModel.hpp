@@ -237,10 +237,8 @@ signals:
                         bool after);
 
 private:
-  // Put an output on a display. Which one is a fact about this machine, so it
-  // is recorded in PhOutputBindings against the output node's id rather than
-  // in the scene -- committing it would send the show to the wrong screen on
-  // everyone else's computer.
+  // Put a window output device on a display, by the screen's name on the
+  // device asset: an SDL_DisplayID is only valid for this run.
   void sendOutputToScreen(const std::string &targetId,
                           const std::string &screen, bool fullscreen);
 

@@ -63,6 +63,18 @@ public:
   // Top-level canvas nodes (root children carrying a PhCanvasComponent2d), in
   // hierarchy order.
   std::vector<PhNode2d *> getCanvases() const;
+  // The canvas with this name, or null. Canvases are named by a layer showing
+  // one (PhCanvasSourceComponent2d); with two of one name, the first wins.
+  PhNode2d *findCanvas(const std::string &name) const;
+  // The canvas `node` is drawn into: itself or its nearest ancestor carrying a
+  // PhCanvasComponent2d. Null outside any canvas.
+  static PhNode2d *enclosingCanvas(PhNode2d *node);
+  // Whether `canvas` shows `other` through a layer, directly or through the
+  // canvases it shows.
+  bool canvasShows(const PhNode2d *canvas, const PhNode2d *other) const;
+  // The canvases in the order they have to render: each after the ones it
+  // shows, otherwise hierarchy order.
+  std::vector<PhNode2d *> getCanvasRenderOrder() const;
   // World-space AABB enclosing all canvas rects. Empty when there are no
   // canvases.
   std::optional<PhRectf> canvasesBounds() const;
@@ -76,20 +88,13 @@ public:
   void beginRenderEpoch();
   uint64_t renderEpoch() const;
 
-  // The pixel layout of the surface currently being drawn into, set by the
-  // canvas around its children. A pipeline is built against a colour
-  // attachment format, so a component that assumed one would be incompatible
-  // with a surface in another -- and the validation layer is the only thing
-  // that says so.
-  void setCurrentSurfaceFormat(PhGpuTextureFormat format);
-  PhGpuTextureFormat currentSurfaceFormat() const;
-
-  // Draw the canvases an output shows, before the output itself. A viewport
-  // renders every canvas anyway, but an output does not need one open:
-  // headless, the only render request is the output's, and without this it
-  // would composite sources that were never drawn. The epoch guard makes the
-  // repeat free when a viewport did get there first.
-  void renderSourceCanvases(PhGpuCommandBuffer &cb);
+  // Draw every canvas into its master in getCanvasRenderOrder() -- otherwise a
+  // canvas shows the previous step of the ones it shows, a frame of lag that
+  // only appears once something moves. Everything that consumes a canvas calls
+  // this first: an output does not need a viewport open, and headless its
+  // request is the only one. The epoch guard makes a repeat within one step
+  // free.
+  void renderCanvases(PhGpuCommandBuffer &cb);
 
   // Viewport ortho: maps scene world coords → NDC accounting for zoom/pan.
   PhMatrix4f computeOrtho() const;

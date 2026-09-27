@@ -1,7 +1,6 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
 #include "PhOutputBinding.hpp"
 #include "PhResource.hpp"
 #include "PhVector.hpp"
@@ -68,25 +67,18 @@ public:
   // derived each time it is needed.
   virtual uint32_t occupiedDisplay() const { return 0; }
 
-  // What a new output node showing this device should be sized to. A device
-  // has a resolution it is happiest at, so the common case needs no typing.
+  // The raster this device runs at. A canvas sent to it is fitted into it by
+  // the compositor, and is never resized to it: the canvas is the resolution
+  // the content was authored at.
   virtual PhVector2i defaultResolution() const { return {1920, 1080}; }
-
-  // The pixel layout the output surface is drawn in. **Not a conversion
-  // setting**: choosing the one the device already speaks is what lets the
-  // read-back bytes go straight out, so the device is what has to answer it --
-  // a capture card wants BGRA and a stream wants RGBA, and neither is a
-  // decision anyone should be asked to make.
-  virtual PhGpuTextureFormat surfaceFormat() const {
-    return PhGpuTextureFormat::RGBA8;
-  }
 
   // Which mix this device carries, for targets that take sound. Empty means
   // the master mix -- what the speakers get.
   //
-  // On the device and not on the output node because a target has one audio
-  // stream: two nodes composited into one stream cannot each name a bus, and
-  // when they could, whichever happened to be built first silently won.
+  // On the device and not on the output component because a target has one
+  // audio stream: two canvases composited into one stream cannot each name a
+  // bus, and when they could, whichever happened to be built first silently
+  // won.
   void setAudioBus(const std::string &bus);
   const std::string &getAudioBus() const;
 

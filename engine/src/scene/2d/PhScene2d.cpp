@@ -1,10 +1,10 @@
 #include "PhScene2d.hpp"
 #include "PhCanvasComponent2d.hpp"
+#include "PhCanvasSourceComponent2d.hpp"
 #include "PhComponent2d.hpp"
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhNode2d.hpp"
-#include "PhOutputComponent2d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -150,11 +150,6 @@ struct PhScene2d::Impl {
   // Bumped once per runtime step so a canvas renders its master only once even
   // when several requests (viewport + outputs) consume it that step.
   uint64_t renderEpoch = 0;
-
-  // Which surface is being drawn into right now (canvases set this around
-  // their children). RGBA8 outside any canvas: that is what the viewport
-  // target and the overlays are.
-  PhGpuTextureFormat surfaceFormat = PhGpuTextureFormat::RGBA8;
 };
 
 PhScene2d::PhScene2d(SceneType type)
@@ -227,20 +222,66 @@ PhScene2d::describeComponentType(const std::string &typeName) const {
 
 std::vector<PhNode2d *> PhScene2d::getCanvases() const {
   std::vector<PhNode2d *> out;
-  std::vector<PhNode2d *> outputs;
-  for (auto *child : _impl->root->getChildren()) {
-    if (!child || !child->getComponent<PhCanvasComponent2d>())
-      continue;
-    // Outputs last. An output shows other canvases, so it has to be drawn
-    // after them or it shows the previous step's picture -- a frame of lag
-    // that only appears once something is moving.
-    if (child->getComponent<PhOutputComponent2d>())
-      outputs.push_back(child);
-    else
+  for (auto *child : _impl->root->getChildren())
+    if (child && child->getComponent<PhCanvasComponent2d>())
       out.push_back(child);
-  }
-  out.insert(out.end(), outputs.begin(), outputs.end());
   return out;
+}
+
+PhNode2d *PhScene2d::findCanvas(const std::string &name) const {
+  if (name.empty())
+    return nullptr;
+  for (auto *canvas : getCanvases())
+    if (canvas->getName() == name)
+      return canvas;
+  return nullptr;
+}
+
+PhNode2d *PhScene2d::enclosingCanvas(PhNode2d *node) {
+  for (; node; node = node->getParent())
+    if (node->getComponent<PhCanvasComponent2d>())
+      return node;
+  return nullptr;
+}
+
+namespace {
+// The canvases `canvas` shows directly: its layers' sources. The walk stops at
+// nested canvases, as the canvas's own drawing does -- they are not its
+// content.
+void collectShown(const PhScene2d &scene, const PhNode2d *node,
+                  std::vector<PhNode2d *> &out) {
+  for (size_t i = 0; i < node->getChildCount(); ++i) {
+    auto *child = node->getChild(i);
+    if (!child || child->getComponent<PhCanvasComponent2d>())
+      continue;
+    for (auto *source : child->getComponents<PhCanvasSourceComponent2d>())
+      if (auto *shown = scene.findCanvas(source->getSourceCanvas()))
+        out.push_back(shown);
+    collectShown(scene, child, out);
+  }
+}
+} // namespace
+
+bool PhScene2d::canvasShows(const PhNode2d *canvas,
+                            const PhNode2d *other) const {
+  std::vector<const PhNode2d *> visited;
+  std::vector<const PhNode2d *> pending{canvas};
+  while (!pending.empty()) {
+    const PhNode2d *current = pending.back();
+    pending.pop_back();
+    if (!current ||
+        std::find(visited.begin(), visited.end(), current) != visited.end())
+      continue;
+    visited.push_back(current);
+    std::vector<PhNode2d *> shown;
+    collectShown(*this, current, shown);
+    for (auto *next : shown) {
+      if (next == other)
+        return true;
+      pending.push_back(next);
+    }
+  }
+  return false;
 }
 
 std::optional<PhRectf> PhScene2d::canvasesBounds() const {
@@ -353,20 +394,33 @@ static void updateNodeContent(PhNode2d *node) {
 
 void PhScene2d::updateContent() { updateNodeContent(_impl->root.get()); }
 
-void PhScene2d::renderSourceCanvases(PhGpuCommandBuffer &cb) {
-  for (auto *node : getCanvases()) {
-    if (!node || node->getComponent<PhOutputComponent2d>())
-      continue;
-    if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
-      canvas->render(cb);
-  }
+std::vector<PhNode2d *> PhScene2d::getCanvasRenderOrder() const {
+  // Depth first over "shows": a canvas comes once everything it shows has. A
+  // loop is refused by the layer that would close it, so a canvas met again
+  // while still open is simply not waited for.
+  std::vector<PhNode2d *> order;
+  std::vector<const PhNode2d *> open;
+  auto visit = [&](auto &self, PhNode2d *node) -> void {
+    if (std::find(order.begin(), order.end(), node) != order.end() ||
+        std::find(open.begin(), open.end(), node) != open.end())
+      return;
+    open.push_back(node);
+    std::vector<PhNode2d *> shown;
+    collectShown(*this, node, shown);
+    for (auto *next : shown)
+      self(self, next);
+    open.pop_back();
+    order.push_back(node);
+  };
+  for (auto *node : getCanvases())
+    visit(visit, node);
+  return order;
 }
 
-void PhScene2d::setCurrentSurfaceFormat(PhGpuTextureFormat format) {
-  _impl->surfaceFormat = format;
-}
-PhGpuTextureFormat PhScene2d::currentSurfaceFormat() const {
-  return _impl->surfaceFormat;
+void PhScene2d::renderCanvases(PhGpuCommandBuffer &cb) {
+  for (auto *node : getCanvasRenderOrder())
+    if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+      canvas->render(cb);
 }
 
 void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }

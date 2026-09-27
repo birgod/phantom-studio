@@ -56,8 +56,7 @@ struct PhRendererComponent2d::Impl {
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
   PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
-                                PhVertexLayout2d layout, BlendMode blend,
-                                PhGpuTextureFormat target);
+                                PhVertexLayout2d layout, BlendMode blend);
   // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
   // applies to any shape (rect or warp), not just the default rect.
   bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
@@ -65,20 +64,14 @@ struct PhRendererComponent2d::Impl {
 };
 
 PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
-    const PhMaterial2d &mat, PhVertexLayout2d layout, BlendMode blend,
-    PhGpuTextureFormat target) {
+    const PhMaterial2d &mat, PhVertexLayout2d layout, BlendMode blend) {
   const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
                           : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
                                                                  : "/pos";
   const char *blendTag = blend == BlendMode::Additive   ? "/add"
                          : blend == BlendMode::Multiply ? "/mul"
                                                         : "/over";
-  // The target format is part of the key: a pipeline is built against a colour
-  // attachment format, so one made for an RGBA surface cannot draw into a BGRA
-  // one. Forgetting this is not a compile error and not a visible one -- only
-  // the validation layer says anything.
-  std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag + "/" +
-                    std::to_string(static_cast<int>(target));
+  std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag;
   if (auto it = pipelines.find(key); it != pipelines.end())
     return it->second.pipeline.get();
 
@@ -127,7 +120,7 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
-  desc.colorAttachmentFormats.push_back(target);
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
   desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
@@ -360,10 +353,7 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   // show because nobody set the mode it needed.
   const BlendMode blend =
       material->requiredBlendMode().value_or(_impl->blendMode);
-  auto *scene = dynamic_cast<PhScene2d *>(node->getScene());
-  auto *pipeline = _impl->ensurePipeline(*material, shape->layout, blend,
-                                         scene ? scene->currentSurfaceFormat()
-                                               : PhGpuTextureFormat::RGBA8);
+  auto *pipeline = _impl->ensurePipeline(*material, shape->layout, blend);
   if (!pipeline)
     return;
   if (!_impl->uploadShape(*shape, fh, fv))

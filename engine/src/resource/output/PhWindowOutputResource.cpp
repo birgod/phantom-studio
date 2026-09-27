@@ -104,7 +104,7 @@ PH_REGISTRATION {
       .property("windowSize", &PhWindowOutputResource::getWindowSize,
                 &PhWindowOutputResource::setWindowSize)
       .meta(PhMeta::Description,
-            "How large the window is when it is not fullscreen. Not the "
-            "surface resolution, which is the output node's size.")
+            "How large the window is when it is not fullscreen. The canvas "
+            "is fitted into it and keeps its own resolution.")
       .method("getScreenOptions", &PhWindowOutputResource::getScreenOptions);
 }

@@ -28,7 +28,7 @@ class PhScene2dView : public PhSceneView {
   // the Edit affordance instead of switching to an empty overlay.
   Q_PROPERTY(bool selectionEditable READ selectionEditable NOTIFY
                  selectionEditableChanged)
-  // Whether drags are pulled onto canvas/output/layer centres, canvas edges and
+  // Whether drags are pulled onto canvas/layer centres, canvas edges and
   // guide lines. One switch for the whole 2D editor: the scene holds it, every
   // drag reads it there, so Select and Edit cannot disagree about it.
   Q_PROPERTY(bool snapEnabled READ snapEnabled WRITE setSnapEnabled NOTIFY

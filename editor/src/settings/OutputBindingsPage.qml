@@ -63,8 +63,8 @@ ColumnLayout {
             text: !outputBindingModel.projectOpen
                   ? qsTr("Open a project to see the output devices it defines.")
                   : qsTr("This project defines no output devices yet. Add one "
-                       + "from the asset browser (New ▸ Output), then point an "
-                       + "output node at it.")
+                       + "from the asset browser (New ▸ Output), then add an "
+                       + "Output component to a canvas and point it there.")
         }
     }
 

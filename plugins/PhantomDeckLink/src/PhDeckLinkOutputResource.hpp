@@ -19,12 +19,6 @@ public:
 
   PhVector2i defaultResolution() const override;
 
-  // The compositor and GPU readback use BGRA. BGRA output takes that data
-  // directly; optional YUV output converts it before writing the card buffer.
-  PhGpuTextureFormat surfaceFormat() const override {
-    return PhGpuTextureFormat::BGRA8;
-  }
-
   void setDeviceName(const std::string &name);
   const std::string &getDeviceName() const { return _deviceName; }
   std::string getDeviceOptions() const;

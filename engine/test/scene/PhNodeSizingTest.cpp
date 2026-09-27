@@ -51,34 +51,21 @@ TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
   EXPECT_FLOAT_EQ(node->size().y(), 1080.0f);
 }
 
-// An output starts at whatever its device runs at, so the common case needs no
-// typing. The device is picked after the node exists, so pointing at one is
-// the moment that answer arrives -- asking only when the component was added
-// would be asking before anything could reply.
-TEST_F(PhNodeSizingTest, AnOutputTakesItsDevicesSize) {
+// The canvas is the resolution the content was authored at, so sending it out
+// never resizes it -- even when nobody has chosen its size yet, and even when
+// the device runs at something else. The compositor fits it instead.
+TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Projector L");
+  auto *node = new PhNode2d("Main");
   scene.getRootNode()->addChild(node);
+  node->addComponent(std::make_shared<PhCanvasComponent2d>());
+  ASSERT_FALSE(node->hasAuthoredSize());
+
   auto output = std::make_shared<PhOutputComponent2d>();
   auto *raw = output.get();
   node->addComponent(std::move(output));
-
   raw->setTarget(PhSharedRef<PhOutputResource>(
-      std::make_shared<PhWindowOutputResource>()));
-
-  // A window: small enough not to cover the editor it was rigged from.
-  EXPECT_FLOAT_EQ(node->size().x(), 1280.0f);
-  EXPECT_FLOAT_EQ(node->size().y(), 720.0f);
-}
-
-// Pointed nowhere there is no device to ask, so an output is a surface like
-// any other. Guessing a device's size before one is chosen would be inventing
-// an answer, and 1080p is what every other surface starts at.
-TEST_F(PhNodeSizingTest, AnOutputWithNoDeviceIs1080p) {
-  PhScene2d scene;
-  auto *node = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(node);
-  node->addComponent(std::make_shared<PhOutputComponent2d>());
+      std::make_shared<PhWindowOutputResource>())); // a 1280x720 window
 
   EXPECT_FLOAT_EQ(node->size().x(), 1920.0f);
   EXPECT_FLOAT_EQ(node->size().y(), 1080.0f);
@@ -126,6 +113,7 @@ TEST_F(PhNodeSizingTest, ANewOutputStartsSwitchedOff) {
   PhScene2d scene;
   auto *node = new PhNode2d("Projector L");
   scene.getRootNode()->addChild(node);
+  node->addComponent(std::make_shared<PhCanvasComponent2d>());
   auto output = std::make_shared<PhOutputComponent2d>();
   auto *raw = output.get();
   node->addComponent(std::move(output));
@@ -171,31 +159,6 @@ TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
 
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
   EXPECT_FLOAT_EQ(node->size().x(), 100.0f) << "the default was chosen";
-}
-
-// The output's resolution is the node's size under another name, not a second
-// copy of it: two numbers for one thing is two numbers that can disagree.
-TEST_F(PhNodeSizingTest, ResolutionAndNodeSizeAreOneValue) {
-  PhScene2d scene;
-  auto *node = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(node);
-  auto output = std::make_shared<PhOutputComponent2d>();
-  auto *raw = output.get();
-  node->addComponent(std::move(output));
-
-  raw->setResolution({3840, 2160});
-  EXPECT_FLOAT_EQ(node->size().x(), 3840.0f);
-  EXPECT_FLOAT_EQ(node->size().y(), 2160.0f);
-
-  node->setSize({1280.0f, 800.0f});
-  EXPECT_EQ(raw->getResolution().x(), 1280);
-  EXPECT_EQ(raw->getResolution().y(), 800);
-
-  // A surface dragged to very nearly a whole pixel is one someone meant to be
-  // that pixel; reporting the number below it would just look wrong.
-  node->setSize({1919.6f, 1079.7f});
-  EXPECT_EQ(raw->getResolution().x(), 1920);
-  EXPECT_EQ(raw->getResolution().y(), 1080);
 }
 
 // Reported: a media player comes back at the wrong size after a save and
@@ -251,26 +214,22 @@ TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
   EXPECT_FLOAT_EQ(layer->size().x(), 100.0f) << "the fit fought the author";
 }
 
-// Reported: a guide added to an output stayed 100x100. A lattice is only
-// useful over the whole surface.
+// Reported: a guide added to a mapping surface stayed 100x100. A lattice is
+// only useful over the whole surface.
 TEST_F(PhNodeSizingTest, AGuideCoversWhatItGuides) {
   PhScene2d scene;
-  auto *output = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(output);
-  auto outputComponent = std::make_shared<PhOutputComponent2d>();
-  auto *raw = outputComponent.get();
-  output->addComponent(std::move(outputComponent));
-  raw->setTarget(PhSharedRef<PhOutputResource>(
-      std::make_shared<PhWindowOutputResource>()));
-  ASSERT_FLOAT_EQ(output->size().x(), 1280.0f);
+  auto *surface = new PhNode2d("Projector L");
+  scene.getRootNode()->addChild(surface);
+  surface->setSize({1280.0f, 800.0f});
+  surface->addComponent(std::make_shared<PhCanvasComponent2d>());
 
   // Built, filled, then parented -- the way the editor does it.
   auto *guide = new PhNode2d("Guide");
   guide->addComponent(std::make_shared<PhGuideComponent2d>());
-  output->insertChild(guide, 0);
+  surface->insertChild(guide, 0);
 
   EXPECT_FLOAT_EQ(guide->size().x(), 1280.0f);
-  EXPECT_FLOAT_EQ(guide->size().y(), 720.0f);
+  EXPECT_FLOAT_EQ(guide->size().y(), 800.0f);
 }
 
 // The same thing through the real archive, because that is where it bit: a

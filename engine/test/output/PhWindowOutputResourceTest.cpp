@@ -126,14 +126,13 @@ TEST_F(PhWindowOutputResourceTest, TheScreenListOffersWhatIsAttached) {
         << display.name << " is attached but not offered";
 }
 
-// The window's own size is not the surface's: a 4K output can be watched in a
-// small window while rigging.
-TEST_F(PhWindowOutputResourceTest, TheWindowSizeIsItsOwnValue) {
+// A window runs at its own size, which starts small enough not to cover the
+// editor it was opened from.
+TEST_F(PhWindowOutputResourceTest, AWindowRunsAtItsOwnSize) {
   EXPECT_EQ(_device->getWindowSize(), PhVector2i(1280, 720));
   _device->setWindowSize({640, 480});
   EXPECT_EQ(_device->getWindowSize(), PhVector2i(640, 480));
-  EXPECT_EQ(_device->defaultResolution(), PhVector2i(1280, 720))
-      << "the surface a new output node gets is a separate answer";
+  EXPECT_EQ(_device->defaultResolution(), PhVector2i(640, 480));
 }
 
 // Editing a device rebuilds the target built from it -- the server compares

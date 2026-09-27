@@ -2008,34 +2008,49 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     menu.addAction(tr("Save as Prefab"), this,
                    [this, index] { emit requestSavePrefab(index); });
 
-  // An output node is a device's picture; this is where that device is chosen.
-  // Plain canvases are not offered: a canvas is content, and what reaches a
-  // device is decided by the output that shows it.
+  // A canvas going out to a window: this is where that window's screen is
+  // chosen. One entry per window device, so a canvas sent to a stream and a
+  // monitor offers only the monitor -- a stream has no screen to be put on.
   if (item && item->kind == ItemKind::Node2d) {
     const std::string sceneId = sceneIdForName(item->sceneName);
-    const std::string outputId = item->objectId.toStdString();
-    // Which device it is pointed at: the binding is keyed on that, not on this
-    // node, so that renaming a screen -- or showing one device from two nodes
-    // -- does not move the show to another display. A node pointed nowhere has
-    // nothing to place, so the menu stays away.
-    std::string targetId;
-    if (auto dir = latestObjectDirectoryForSceneId(sceneId)) {
+    const std::string nodeId = item->objectId.toStdString();
+    // Keyed on the device, not on this node, so that renaming a canvas -- or
+    // sending one device from two canvases -- does not move the show to
+    // another display. An output pointed nowhere has nothing to place.
+    struct WindowDevice {
+      std::string id;
+      std::string name;
+    };
+    std::vector<WindowDevice> windows;
+    auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    const PhTypeInfo *windowType =
+        PhTypeRegistry::getTypeByName("WindowOutputResource");
+    if (auto dir = latestObjectDirectoryForSceneId(sceneId); dir && assets) {
       for (const auto *comp :
-           dir->childObjects(outputId, PhSceneObjectKind::Component2d, true)) {
+           dir->childObjects(nodeId, PhSceneObjectKind::Component2d, true)) {
         if (comp->typeName != "OutputComponent2d")
           continue;
-        for (const auto &ref : comp->resourceReferences)
-          if (ref.propertyName == "target")
-            targetId = ref.resourceId;
-        break;
+        for (const auto &ref : comp->resourceReferences) {
+          if (ref.propertyName != "target" || ref.resourceId.empty())
+            continue;
+          const PhAsset *asset = assets->getById(ref.resourceId);
+          const PhTypeInfo *type =
+              asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+          const bool listed = std::any_of(
+              windows.begin(), windows.end(),
+              [&](const WindowDevice &w) { return w.id == ref.resourceId; });
+          if (type && windowType && type->isDerivedFrom(windowType) && !listed)
+            windows.push_back({ref.resourceId, ref.resourceName});
+        }
       }
     }
-    if (!targetId.empty()) {
+    if (!windows.empty()) {
       if (!menu.isEmpty())
         menu.addSeparator();
       QMenu *out = menu.addMenu(tr("Send to Display"));
       const std::vector<PhDisplayInfo> displays = PhDisplay::list();
-      auto addDisplayItems = [&](QMenu *target, bool fullscreen) {
+      auto addDisplayItems = [&](QMenu *target, const std::string &targetId,
+                                 bool fullscreen) {
         for (const auto &d : displays) {
           const QString label = QString::fromStdString(d.name) +
                                 QString(" (%1×%2)").arg(d.width).arg(d.height) +
@@ -2048,10 +2063,17 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
           });
         }
       };
-      addDisplayItems(out, false);
-      if (!displays.empty()) {
-        QMenu *fs = out->addMenu(tr("Fullscreen"));
-        addDisplayItems(fs, true);
+      auto addDevice = [&](QMenu *target, const std::string &targetId) {
+        addDisplayItems(target, targetId, false);
+        if (!displays.empty())
+          addDisplayItems(target->addMenu(tr("Fullscreen")), targetId, true);
+      };
+      if (windows.size() == 1) {
+        addDevice(out, windows.front().id);
+      } else {
+        for (const auto &window : windows)
+          addDevice(out->addMenu(QString::fromStdString(window.name)),
+                    window.id);
       }
     }
   }

@@ -184,7 +184,7 @@ PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
   PhSceneCaptureResult result;
   auto *canvas = node.getComponent<PhCanvasComponent2d>();
   if (!canvas) {
-    result.error = node.getId() + " is not a canvas or output";
+    result.error = node.getId() + " is not a canvas";
     return result;
   }
   auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -195,9 +195,9 @@ PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
   }
 
   std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
-  // The canvases an output shows are drawn first, as the output path does.
+  // The canvases this one shows are drawn first, as the output path does.
   if (auto cb = device->acquireCommandBuffer()) {
-    scene.renderSourceCanvases(*cb);
+    scene.renderCanvases(*cb);
     cb->submit(/*waitForIdle=*/false);
   }
   int width = 0, height = 0;
@@ -213,10 +213,6 @@ PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
     result.error = "could not read the canvas back";
     return result;
   }
-  // An output facing a device that speaks BGRA draws in BGRA.
-  if (texture->format() == PhGpuTextureFormat::BGRA8)
-    for (size_t i = 0, n = image->totalBytes(); i + 3 < n; i += 4)
-      std::swap(image->data()[i], image->data()[i + 2]);
   result.image = std::move(image);
   result.source = node.getId();
   result.canvas = node.getName();

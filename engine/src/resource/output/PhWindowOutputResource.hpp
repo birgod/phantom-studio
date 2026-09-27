@@ -27,10 +27,8 @@ public:
 
   bool occupiesDisplay() const override { return true; }
 
-  // 1280x720 rather than the screen's own size: a window is the target you
-  // reach for while rigging, and one that opened full-screen-sized would cover
-  // the editor it was made from.
-  PhVector2i defaultResolution() const override { return {1280, 720}; }
+  // A window runs at its own size (fullscreen, at its screen's).
+  PhVector2i defaultResolution() const override { return _windowSize; }
 
   uint32_t occupiedDisplay() const override;
 
@@ -48,9 +46,11 @@ public:
   void setFullscreen(bool fullscreen);
   bool getFullscreen() const;
 
-  // How large the window is when it is not fullscreen. Not the surface's
-  // resolution -- that is the output node's size, and a 4K surface can
-  // perfectly well be watched in a small window while rigging.
+  // How large the window is when it is not fullscreen. The canvas is fitted
+  // into it, so a 4K canvas can perfectly well be watched in a small window
+  // while rigging. 1280x720 rather than the screen's own size by default: a
+  // window is the target you reach for while rigging, and one that opened
+  // full-screen-sized would cover the editor it was made from.
   void setWindowSize(const PhVector2i &size);
   PhVector2i getWindowSize() const { return _windowSize; }
 

@@ -4372,10 +4372,12 @@ void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
   }
 
   for (const QString &type : types) {
-    const std::string conflict = phComponentConflict(
-        PhTypeRegistry::getTypeByName(type.toStdString()), presentTypes);
+    const PhTypeInfo *info = PhTypeRegistry::getTypeByName(type.toStdString());
+    const std::string conflict = phComponentConflict(info, presentTypes);
+    const std::string missing =
+        phComponentMissingRequirement(info, presentTypes);
     QAction *action = menu.addAction(phDisplayTypeName(type));
-    if (conflict.empty()) {
+    if (conflict.empty() && missing.empty()) {
       QObject::connect(action, &QAction::triggered, &menu,
                        [add, type] { add(type); });
       continue;
@@ -4384,8 +4386,11 @@ void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
     // entry silently missing.
     action->setEnabled(false);
     action->setToolTip(
-        QObject::tr("Conflicts with %1")
-            .arg(phDisplayTypeName(QString::fromStdString(conflict))));
+        !conflict.empty()
+            ? QObject::tr("Conflicts with %1")
+                  .arg(phDisplayTypeName(QString::fromStdString(conflict)))
+            : QObject::tr("Requires %1")
+                  .arg(phDisplayTypeName(QString::fromStdString(missing))));
   }
 }
 } // namespace

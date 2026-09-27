@@ -360,10 +360,8 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
     return false;
 
   // Pass 1: render each canvas's content subtree into its own master texture.
+  scene.renderCanvases(*commandBuffer);
   const std::vector<PhNode2d *> canvases = scene.getCanvases();
-  for (auto *canvasNode : canvases)
-    if (auto *canvas = canvasNode->getComponent<PhCanvasComponent2d>())
-      canvas->render(*commandBuffer);
 
   // Pass 2: composite the canvases into the viewport render target.
   PhGpuColorTargetInfo colorTarget;

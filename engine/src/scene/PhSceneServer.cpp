@@ -546,7 +546,7 @@ PH_REGISTRATION {
           "camera / projector id in viewId (what it sees or throws), or a "
           "free eye at position looking at target. 2D shows the editor's view "
           "(default), a world region { position: {x, y}, size: {x, y} }, or a "
-          "canvas / output node id in viewId, at its own resolution. Returns "
+          "canvas node id in viewId, at its own resolution. Returns "
           "the image and how it was taken: the eye and lens in 3D, the world "
           "rectangle in 2D (+y up).")
       .method("unregisterScene", &PhSceneServer::unregisterScene)

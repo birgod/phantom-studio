@@ -15,14 +15,14 @@
 #include <gtest/gtest.h>
 #include <memory>
 
-// An output is a node in an ordinary 2D scene, beside the canvases it shows,
-// and it points at a device the way a media player points at a movie. Keeping
-// the routing in one scene is what makes it visible: the canvas being drawn and
-// the output showing it are in the same picture.
+// An output is a component on a canvas, and it points at a device the way a
+// media player points at a movie. The canvas is what goes out; there is no
+// second surface and no layer routing the first into it.
 //
-// These pin the part that is not just 2D -- that an output node pointed at a
-// device becomes a real target, that a plain canvas never does, and that the
-// device asset is what decides which target is "the same one".
+// These pin the part that is not just 2D -- that an output pointed at a device
+// becomes a real target, that a canvas without one never does, that one canvas
+// can carry several, and that the device asset is what decides which target is
+// "the same one".
 //
 // A stub device keeps this headless: the question is which targets exist and
 // what they were built from, not what they look like.
@@ -178,11 +178,10 @@ protected:
     return node;
   }
 
-  PhOutputComponent2d *addOutput(PhScene2d &scene, const std::string &name,
-                                 std::shared_ptr<PhOutputResource> device) {
-    auto *node = new PhNode2d(name);
-    scene.getRootNode()->addChild(node);
-    node->setSize({1280.0f, 800.0f});
+  // An output on an existing node -- a canvas, unless the test is about what
+  // happens without one.
+  PhOutputComponent2d *addOutputTo(PhNode2d &node,
+                                   std::shared_ptr<PhOutputResource> device) {
     auto output = std::make_shared<PhOutputComponent2d>();
     output->setTarget(std::move(device));
     // Switched on explicitly: an output arrives off, because adding one is the
@@ -190,8 +189,14 @@ protected:
     // been pointed anywhere. Every test that wants a live target says so.
     output->setOutputEnabled(true);
     auto *raw = output.get();
-    node->addComponent(std::move(output));
+    node.addComponent(std::move(output));
     return raw;
+  }
+
+  // A canvas sent out through `device`: the whole of rigging one.
+  PhOutputComponent2d *addOutput(PhScene2d &scene, const std::string &name,
+                                 std::shared_ptr<PhOutputResource> device) {
+    return addOutputTo(*addCanvas(scene, name), std::move(device));
   }
 
   // The server reads the runtime's published directory, so the scene has to
@@ -207,20 +212,64 @@ bool PhOutputSceneTest::_engineReady = false;
 
 } // namespace
 
-// The premise: an output node pointed at a device is a target. Nothing names
-// it and nothing is written back to settings -- putting it there and pointing
-// it somewhere is the whole act.
-TEST_F(PhOutputSceneTest, AnOutputNodeBecomesATarget) {
+// The premise: a canvas with an output pointed at a device goes out through
+// it. Nothing names it and nothing is written back to settings -- adding the
+// component and pointing it somewhere is the whole act.
+TEST_F(PhOutputSceneTest, ACanvasWithAnOutputBecomesATarget) {
   auto scene = openScene(kShow);
   auto device = addDevice("Projector L");
-  addCanvas(*scene, "Main");
-  addOutput(*scene, "Screen", device);
+  auto *canvas = addCanvas(*scene, "Main");
+  addOutputTo(*canvas, device);
   publish(kShow);
 
   _outputs->syncOutputs();
   ASSERT_EQ(_outputs->outputCount(), 1u);
   EXPECT_EQ(_stub.openCount, 1);
-  EXPECT_EQ(_outputs->getOutputs().front().targetId, device->getId());
+  const PhOutputInfo info = _outputs->getOutputs().front();
+  EXPECT_EQ(info.targetId, device->getId());
+  EXPECT_EQ(info.canvasId, canvas->getId()) << "the canvas itself goes out";
+}
+
+// One canvas, several devices: a stream for the audience and a window on the
+// desk show the same picture. Each output is its own component, so each is its
+// own target, and removing one leaves the other running.
+TEST_F(PhOutputSceneTest, OneCanvasGoesOutThroughSeveralDevices) {
+  auto scene = openScene(kShow);
+  auto *canvas = addCanvas(*scene, "Main");
+  auto *stream = addOutputTo(*canvas, addDevice("Program"));
+  addOutputTo(*canvas, addDevice("Desk Monitor"));
+  publish(kShow);
+
+  _outputs->syncOutputs();
+  ASSERT_EQ(_outputs->outputCount(), 2u);
+  EXPECT_EQ(_stub.openCount, 2);
+  for (const auto &info : _outputs->getOutputs())
+    EXPECT_EQ(info.canvasId, canvas->getId());
+
+  canvas->removeComponent(stream);
+  publish(kShow);
+  _outputs->syncOutputs();
+  ASSERT_EQ(_outputs->outputCount(), 1u);
+  EXPECT_EQ(_stub.closeCount, 1) << "only the removed device closes";
+}
+
+// An output sends the canvas on its node. On a node with no canvas there is
+// nothing to send -- and nothing to crash over either.
+TEST_F(PhOutputSceneTest, AnOutputWithoutACanvasSendsNothing) {
+  auto scene = openScene(kShow);
+  auto *node = new PhNode2d("Loose");
+  scene->getRootNode()->addChild(node);
+  addOutputTo(*node, addDevice("Projector L"));
+  publish(kShow);
+
+  _outputs->syncOutputs();
+  EXPECT_EQ(_outputs->outputCount(), 0u);
+  EXPECT_EQ(_stub.openCount, 0);
+
+  node->addComponent(std::make_shared<PhCanvasComponent2d>());
+  publish(kShow);
+  _outputs->syncOutputs();
+  EXPECT_EQ(_outputs->outputCount(), 1u) << "and goes out once it has one";
 }
 
 // The device is a separate asset, so an output can exist before one has been
@@ -244,8 +293,7 @@ TEST_F(PhOutputSceneTest, AnOutputPointedAtNothingSendsNothing) {
 // A new output sends nothing until someone says so.
 TEST_F(PhOutputSceneTest, ANewOutputSendsNothingUntilSwitchedOn) {
   auto scene = openScene(kShow);
-  auto *node = new PhNode2d("Screen");
-  scene->getRootNode()->addChild(node);
+  auto *node = addCanvas(*scene, "Screen");
   auto output = std::make_shared<PhOutputComponent2d>();
   output->setTarget(PhSharedRef<PhOutputResource>(addDevice("Projector L")));
   auto *raw = output.get();
@@ -262,10 +310,8 @@ TEST_F(PhOutputSceneTest, ANewOutputSendsNothingUntilSwitchedOn) {
   EXPECT_EQ(_outputs->outputCount(), 1u);
 }
 
-// A canvas is content, not a destination. The two being separate concepts is
-// what keeps the resolution the artwork was drawn at independent of whatever
-// the device happens to run at.
-TEST_F(PhOutputSceneTest, APlainCanvasIsNotAnOutput) {
+// A canvas goes nowhere until an output is added to it.
+TEST_F(PhOutputSceneTest, ACanvasWithoutAnOutputSendsNothing) {
   auto scene = openScene(kShow);
   addCanvas(*scene, "Main");
   addCanvas(*scene, "Second");
@@ -277,7 +323,7 @@ TEST_F(PhOutputSceneTest, APlainCanvasIsNotAnOutput) {
 }
 
 // Rigging an output should not require lighting up a projector: switched off,
-// the surface still draws so it can be laid out, but nothing is sent.
+// the canvas still draws so it can be laid out, but nothing is sent.
 TEST_F(PhOutputSceneTest, ADisabledOutputDrawsButDoesNotSend) {
   auto scene = openScene(kShow);
   auto *output = addOutput(*scene, "Screen", addDevice("Projector L"));
@@ -331,9 +377,9 @@ TEST_F(PhOutputSceneTest, RepeatedSyncKeepsOneOutput) {
   EXPECT_EQ(_stub.openCount, 1);
 }
 
-// Two outputs pointing at one device share its target -- one stream, two
+// Two canvases pointing at one device share its target -- one stream, two
 // layers. The device having an identity of its own is what makes "the same
-// one" something you point at rather than a name two nodes have to agree on.
+// one" something you point at rather than a name two canvases have to agree on.
 TEST_F(PhOutputSceneTest, OutputsPointingAtOneDeviceShareIt) {
   auto scene = openScene(kShow);
   auto device = addDevice("Program");
@@ -419,31 +465,17 @@ TEST_F(PhOutputSceneTest, TwoDevicesCannotShareOneScreen) {
   EXPECT_EQ(_stub.openCount, 1);
 }
 
-// A device knows what it runs at, so adding an output does not start with
-// typing a resolution.
-TEST_F(PhOutputSceneTest, ANewOutputIsSizedByItsDevice) {
+// ⚠️ The canvas is the resolution the content was authored at. Choosing a
+// device -- even one whose raster differs -- must not resize it; the
+// compositor fits the canvas into the device instead.
+TEST_F(PhOutputSceneTest, ChoosingADeviceDoesNotResizeTheCanvas) {
   auto scene = openScene(kShow);
-  auto *node = new PhNode2d("Screen");
-  scene->getRootNode()->addChild(node);
-  auto output = std::make_shared<PhOutputComponent2d>();
+  auto *canvas = addCanvas(*scene, "Main");
+  auto *output = addOutputTo(*canvas, nullptr);
   output->setTarget(PhSharedRef<PhOutputResource>(addDevice("Projector L")));
 
-  const PhVector2f preferred = output->preferredNodeSize();
-  EXPECT_FLOAT_EQ(preferred.x(), 800.0f);
-  EXPECT_FLOAT_EQ(preferred.y(), 600.0f);
-}
-
-// An output shows other canvases, so it has to be drawn after them. Getting
-// this backwards costs a frame of lag that only shows once something moves.
-TEST_F(PhOutputSceneTest, OutputsAreDrawnAfterTheCanvasesTheyShow) {
-  auto scene = openScene(kShow);
-  addOutput(*scene, "Projector L", nullptr); // added first, on purpose
-  addCanvas(*scene, "Main");
-
-  const auto canvases = scene->getCanvases();
-  ASSERT_EQ(canvases.size(), 2u);
-  EXPECT_EQ(canvases.front()->getName(), "Main");
-  EXPECT_EQ(canvases.back()->getName(), "Projector L");
+  EXPECT_FLOAT_EQ(canvas->size().x(), 1920.0f);
+  EXPECT_FLOAT_EQ(canvas->size().y(), 1080.0f);
 }
 
 // The master switch takes everything down rather than freezing the last frame

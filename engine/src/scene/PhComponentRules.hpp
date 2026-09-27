@@ -21,6 +21,15 @@ class PhTypeInfo;
 // Roles are space separated when a component fills several. The names live as
 // `Role` constants on the provider interfaces, so a declaration cannot drift
 // from the lookup it guards.
+//
+// A third declaration says what a component needs beside it:
+//
+//   .type_meta(PhMeta::RequiresComponents, "CanvasComponent2d")
+//
+// That one is advisory -- the editor does not offer the component elsewhere --
+// and deliberately not enforced by addComponent: components load in the order
+// they were saved, and a node whose canvas was removed and added back again
+// saves its output first. Enforcing it would drop that output on the next load.
 
 // Builds the PhMeta::ExclusiveRoles value from provider Role constants, so a
 // declaration names the interface it guards instead of repeating its string.
@@ -43,6 +52,12 @@ PH_API std::string phEditComponentFor(const PhTypeInfo *type);
 PH_API std::string
 phComponentConflict(const PhTypeInfo *candidate,
                     const std::vector<const PhTypeInfo *> &present);
+
+// The type `candidate` requires (PhMeta::RequiresComponents) that nothing in
+// `present` is or derives from, or empty when all are there.
+PH_API std::string
+phComponentMissingRequirement(const PhTypeInfo *candidate,
+                              const std::vector<const PhTypeInfo *> &present);
 
 // The component types currently on `node`, for phComponentConflict.
 template <typename NodeT>

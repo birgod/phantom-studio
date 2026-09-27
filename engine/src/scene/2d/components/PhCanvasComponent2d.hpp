@@ -45,8 +45,9 @@ public:
   // Master frame texture/sampler (valid after a successful render()).
   PhGpuTexture *getGpuTexture() const;
   PhGpuSampler *getGpuSampler() const;
-  // The same texture, shared. An output showing this canvas holds one of these
-  // so the frame stays alive for as long as it is being shown.
+  // The same texture, shared. Whatever shows this canvas -- a device, another
+  // canvas's layer -- holds one of these so the frame stays alive for as long
+  // as it is being shown.
   std::shared_ptr<PhGpuTexture> getSharedGpuTexture() const;
 
   // Render the canvas and return its master texture directly (zero-copy output
@@ -56,12 +57,6 @@ public:
   std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
 
   void onStop() override;
-
-protected:
-  // The pixel layout of the master texture. A plain canvas is RGBA8; an output
-  // uses whatever its device speaks, which is what keeps the read-back bytes
-  // ready to send without a conversion step.
-  virtual PhGpuTextureFormat surfaceFormat() const;
 
 private:
   bool ensureGpu(int width, int height);

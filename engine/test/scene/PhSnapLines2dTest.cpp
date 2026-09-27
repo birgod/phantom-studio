@@ -1,7 +1,6 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhGuideComponent2d.hpp>
 #include <PhNode2d.hpp>
-#include <PhOutputComponent2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhSnapLines2d.hpp>
@@ -60,26 +59,6 @@ TEST(PhSnapLines2dTest, ACanvasOffersItsEdgesAndItsCentre) {
   EXPECT_TRUE(hasLine(ys, -540.0f));
   EXPECT_TRUE(hasLine(ys, 0.0f));
   EXPECT_TRUE(hasLine(ys, 540.0f));
-}
-
-// An output is a canvas, so it needs no case of its own -- and it is the one
-// people line things up against most, since it is the machine's frame.
-TEST(PhSnapLines2dTest, AnOutputOffersTheSameLinesACanvasDoes) {
-  PhScene2d scene;
-  auto *node = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(node);
-  node->setPosition({2000.0f, 0.0f});
-  node->setSize({1280.0f, 800.0f});
-  node->addComponent(std::make_shared<PhOutputComponent2d>());
-
-  std::vector<float> xs;
-  std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
-
-  EXPECT_TRUE(hasLine(xs, 2000.0f)) << "the output centre";
-  EXPECT_TRUE(hasLine(xs, 1360.0f));
-  EXPECT_TRUE(hasLine(xs, 2640.0f));
-  EXPECT_TRUE(hasLine(ys, 0.0f));
 }
 
 // A layer's edges are wherever its content happens to end, but its middle is a

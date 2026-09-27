@@ -43,9 +43,8 @@ void phCollectSnapLines2d(const PhScene2d &scene, const PhNode2d *dragged,
   if (!scene.isSnapEnabled())
     return;
 
-  // One walk, and each component answers for its own node: an output is a
-  // canvas, so it needs no case of its own, and a plugin that adds a drawable
-  // is a layer the day it is added.
+  // One walk, and each component answers for its own node: a plugin that adds
+  // a drawable is a layer the day it is added.
   for (auto *object : scene.collectObjects()) {
     if (auto *guide = dynamic_cast<PhGuideComponent2d *>(object)) {
       if (!isUnder(guide->getNode(), dragged))

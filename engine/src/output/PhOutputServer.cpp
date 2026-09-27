@@ -22,6 +22,7 @@
 #include <limits>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 
 namespace {
 // Output viewport ids live in a tagged high range so they never collide with
@@ -34,10 +35,11 @@ constexpr const char *kTargetProperty = "target";
 // One canvas going to one target.
 struct Output {
   uint64_t id = 0;
-  // The layout scene canvas that declared this. Empty for outputs created
+  // The PhOutputComponent2d that declared this. Empty for outputs created
   // imperatively (tests, transient editor actions), which syncOutputs
-  // therefore leaves alone.
-  std::string canvasNodeId;
+  // therefore leaves alone. The component and not the canvas: one canvas can
+  // go out through several devices.
+  std::string componentId;
   std::string sceneId;
   std::string canvasId;
   uint64_t viewportId = 0;
@@ -58,11 +60,12 @@ struct Output {
   PhOutputLayout layout;
 };
 
-// One canvas in the layout scene that carries a PhOutputComponent2d: a target
-// surface and the device it goes out through.
+// One PhOutputComponent2d on a canvas: the canvas and the device it goes out
+// through.
 struct LayoutOutput {
-  // Which open output scene declared it: two profiles can be open at once.
+  // Which open scene declared it: two shows can be open at once.
   std::string sceneId;
+  std::string componentId;
   std::string canvasId;
   // The output resource this points at. A screen with none is not a
   // destination yet, so it is skipped rather than defaulted -- guessing would
@@ -131,18 +134,25 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
   if (!directory)
     return out;
 
+  // An output means "send the canvas on this node", so one on a node without
+  // a canvas has nothing to send.
+  std::unordered_set<std::string> canvases;
+  for (const auto &entry : directory->objects)
+    if (entry.typeName == "CanvasComponent2d")
+      canvases.insert(entry.parentId);
+
   for (const auto &entry : directory->objects) {
     if (entry.typeName != "OutputComponent2d" || !entry.active ||
-        entry.parentId.empty())
+        !canvases.contains(entry.parentId))
       continue;
-    // A node that has been switched off still draws -- you can lay it out --
-    // but nothing is sent.
+    // Switched off: the canvas draws as always, but nothing is sent.
     if (auto it = entry.propertyValues.find("outputEnabled");
         it != entry.propertyValues.end() && !it->second.toBool())
       continue;
 
     LayoutOutput screen;
     screen.sceneId = sceneId;
+    screen.componentId = entry.id;
     screen.canvasId = entry.parentId;
     for (const auto &ref : entry.resourceReferences)
       if (ref.propertyName == kTargetProperty)
@@ -155,11 +165,11 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
   return out;
 }
 
-// Every output node of every open 2D scene. There is no setting naming an
-// active one: the scene you open is the one that goes out, which also puts the
-// choice on the right side of the settings split -- which rig this machine is
-// driving is a fact about this machine, and the session already records which
-// scenes are open.
+// Every output of every open 2D scene. There is no setting naming an active
+// one: the scene you open is the one that goes out, which also puts the choice
+// on the right side of the settings split -- which rig this machine is driving
+// is a fact about this machine, and the session already records which scenes
+// are open.
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
@@ -212,17 +222,17 @@ struct PhOutputServer::Impl {
     return nullptr;
   }
 
-  Output *findByCanvasNodeId(const std::string &nodeId) {
-    if (nodeId.empty())
+  Output *findByComponentId(const std::string &componentId) {
+    if (componentId.empty())
       return nullptr;
     for (auto &o : outputs)
-      if (o.canvasNodeId == nodeId)
+      if (o.componentId == componentId)
         return &o;
     return nullptr;
   }
 
-  // The screens declared at the last sync, so present() notices a screen being
-  // added or an output scene opening without rebuilding anything each frame.
+  // The outputs declared at the last sync, so present() notices one being
+  // added or a scene opening without rebuilding anything each frame.
   std::string sceneSignature;
 
   // Only used when no playback device is open and the frame loop has to pace
@@ -484,9 +494,9 @@ void PhOutputServer::syncOutputs() {
   std::lock_guard lock(_impl->mutex);
   auto *bindings = PhSettingsServer::section<PhOutputBindings>();
 
-  // Every screen of every open output scene. Closing a profile retires its
-  // outputs; opening another one raises them. Nothing names an active profile,
-  // because "which venue this machine is at" is not a project decision.
+  // Every output of every open scene. Closing a show retires its outputs;
+  // opening another one raises them. Nothing names an active show, because
+  // "which venue this machine is at" is not a project decision.
   //
   // The master switch works by producing no screens at all, so turning output
   // off closes the windows rather than freezing the last frame in them --
@@ -500,13 +510,14 @@ void PhOutputServer::syncOutputs() {
   // describes a device that is no longer the one the project asks for.
   std::vector<uint64_t> stale;
   for (const auto &o : _impl->outputs) {
-    if (o.canvasNodeId.empty())
+    if (o.componentId.empty())
       continue; // created imperatively; not ours to reconcile
     const auto declared = std::find_if(
         screens.begin(), screens.end(), [&](const LayoutOutput &s) {
-          return s.canvasId == o.canvasNodeId && s.sceneId == o.sceneId;
+          return s.componentId == o.componentId && s.sceneId == o.sceneId;
         });
-    if (declared == screens.end() || declared->targetId != o.targetId) {
+    if (declared == screens.end() || declared->targetId != o.targetId ||
+        declared->canvasId != o.canvasId) {
       stale.push_back(o.id);
       continue;
     }
@@ -518,10 +529,10 @@ void PhOutputServer::syncOutputs() {
   for (uint64_t id : stale)
     removeOutput(id);
 
-  // A screen is a target surface: the whole of it goes to the whole of the
-  // target, because placement is the sources laid out on it.
+  // The whole canvas goes to the whole of the target, fitted to it: placement
+  // on a wall is a mapping canvas's job, not this one's.
   for (const auto &screen : screens) {
-    if (_impl->findByCanvasNodeId(screen.canvasId))
+    if (_impl->findByComponentId(screen.componentId))
       continue;
     // A device whose asset is gone is not an error to report every frame: the
     // scene still points at it, so restoring the asset restores the output.
@@ -532,7 +543,7 @@ void PhOutputServer::syncOutputs() {
     const uint64_t id = addOutput(screen.sceneId, screen.canvasId,
                                   std::move(resource), PhOutputLayout{});
     if (auto *added = _impl->findOutput(id))
-      added->canvasNodeId = screen.canvasId;
+      added->componentId = screen.componentId;
   }
 }
 
@@ -573,15 +584,15 @@ void PhOutputServer::driveAudioIfUnclocked() {
 
 void PhOutputServer::present() {
   std::lock_guard lock(_impl->mutex);
-  // Output scenes open and close, and screens are added to and removed from
-  // them, while outputs wait to be bound. Noticing both is what makes a screen
-  // appear the moment it is created and survive its scene closing and
-  // reopening. Only output scenes are walked, and they are small.
+  // Scenes open and close, and outputs are added to and removed from them,
+  // while outputs wait to be bound. Noticing both is what makes an output go
+  // live the moment it is added and survive its scene closing and reopening.
+  // Only the published directories are read; nothing is rebuilt per frame.
   {
     std::string signature;
     for (const auto &screen : collectOpenScreens()) {
-      signature +=
-          screen.sceneId + '/' + screen.canvasId + '#' + screen.targetId;
+      signature += screen.sceneId + '/' + screen.componentId + '|' +
+                   screen.canvasId + '#' + screen.targetId;
       // The device's version too: editing an asset's properties has to rebuild
       // the target, and nothing else here would notice that it had changed.
       if (auto resource = resourceFor(screen.targetId))

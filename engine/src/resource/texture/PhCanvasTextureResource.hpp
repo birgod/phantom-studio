@@ -10,12 +10,11 @@ class PhGpuTexture;
  * @brief A texture whose pixels are a canvas frame handed over from outside
  *
  * The renderer samples a PhTextureResource, and a canvas produces a GPU texture
- * — this is the adapter between them, so an output source can show one scene's
- * canvas in another scene.
+ * — this is the adapter between them, so a layer can show another canvas.
  *
  * **Not an asset.** It has no reflected constructor and never appears in the
  * asset browser: it is created and owned by whoever publishes into it
- * (PhOutputSourceComponent2d), and it holds no reference of its own. That
+ * (PhCanvasSourceComponent2d), and it holds no reference of its own. That
  * matters because a resource is authored without a scene, so resource/ may not
  * look one up — the component does the looking and pushes the result here.
  *

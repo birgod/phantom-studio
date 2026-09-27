@@ -15,13 +15,13 @@ class PhScene2d;
 //
 // What each kind of thing offers:
 //
-// | canvas / output | edges and centre | the surface is what content sits
+// | canvas          | edges and centre | the surface is what content sits
 // |                 |                  | inside, its middle is what content
 // |                 |                  | centres on |
 // | layer           | centre           | a layer's edges are wherever its
 // |                 |                  | content happens to end; its middle is
 // |                 |                  | a thing to line another layer up with
-// | | guide           | its lattice      | that is what a guide is |
+// | guide           | its lattice      | that is what a guide is |
 //
 // `dragged` and everything under it is skipped. A node's own lines sit exactly
 // where the node already is, so they would win every contest by a zero-length

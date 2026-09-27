@@ -115,6 +115,11 @@ inline constexpr std::string_view Unique = "unique";
 // answer the same single-provider lookup declare the same role, so a second one
 // is rejected instead of being silently ignored. See PhComponentRules.hpp.
 inline constexpr std::string_view ExclusiveRoles = "exclusiveRoles";
+// Space-separated component types (or bases of them) this one only means
+// something beside. The editor offers it only where they are present; nothing
+// rejects it, because a node is loaded in the order it was saved. See
+// PhComponentRules.hpp.
+inline constexpr std::string_view RequiresComponents = "requiresComponents";
 // Reflected name of the editor-only overlay component that edits this one in
 // the viewport. The editor attaches it in Edit mode instead of hard-coding a
 // tool per component type.

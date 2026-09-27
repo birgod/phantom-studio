@@ -12,9 +12,6 @@ public:
   createTarget(const PhOutputBinding &binding) override;
 
   PhVector2i defaultResolution() const override;
-  PhGpuTextureFormat surfaceFormat() const override {
-    return PhGpuTextureFormat::BGRA8;
-  }
 
   void setChannel(int channel);
   int getChannel() const { return _channel; }
@@ -24,9 +21,7 @@ public:
   std::string getDeviceOptions() const;
 
   void setOutputDestination(const std::string &destination);
-  const std::string &getOutputDestination() const {
-    return _outputDestination;
-  }
+  const std::string &getOutputDestination() const { return _outputDestination; }
   std::string getOutputDestinationOptions() const;
 
   void setVideoFormat(const std::string &format);
