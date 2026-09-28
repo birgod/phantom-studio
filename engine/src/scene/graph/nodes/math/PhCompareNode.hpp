@@ -5,6 +5,11 @@
 #include <memory>
 
 // Logic node: out (bool) = a <op> b.
+//
+// Numbers compare as numbers. When either side is text, both compare as text --
+// a number as its shortest form, so "1" equals 1: equal means the same
+// characters, and the ordering is by character code. The approximate
+// operations have no tolerance to apply to text and are exact.
 class PH_API PhCompareNode : public PhGraphNode {
 public:
   enum class Operation {

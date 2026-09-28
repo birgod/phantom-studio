@@ -2,6 +2,7 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhImage.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhLookupNode.hpp"
 #include "PhMemoryTransport.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
@@ -529,6 +530,20 @@ TEST(PhReflectionRpcValueTypes, ReadAndWriteVectorAndQuaternionFields) {
 
 // A reference is assigned by id and arrives as the object. Before, an id stored
 // an empty reference and the call still answered true.
+// A JSON object into a map property is the map. Before, the object was never
+// turned into the map's own type, so the property was set to an empty map and
+// the call answered true.
+TEST(PhReflectionRpcValues, AnObjectFillsAMap) {
+  auto node = std::make_shared<PhLookupNode>();
+  PhReflectionRpc::setProperty(
+      {{"object", node->getId()},
+       {"property", "table"},
+       {"value", {{"9BD6C8CA", "0"}, {"9B77C3CA", "1"}}}});
+  const std::map<std::string, std::string> expected{{"9BD6C8CA", "0"},
+                                                    {"9B77C3CA", "1"}};
+  EXPECT_EQ(node->table(), expected);
+}
+
 TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
   auto component = std::make_shared<PhMeshComponent3d>();
   auto mesh = std::make_shared<PhMesh3dResource>();

@@ -4,7 +4,12 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <vector>
 
 // Inheritance-aware extraction from a PhVariant.
 //
@@ -50,6 +55,71 @@ inline void *toRaw(const PhVariant &value, PhTypeInfo *target) {
   if (!actualType)
     return nullptr;
   return PhTypeChain::upcast(actualType, target, pointer);
+}
+
+// An element, from a variant that holds it loosely: text for a string, any
+// number for a number. What a container arriving from outside is made of.
+template <typename T> std::optional<T> element(const PhVariant &value) {
+  if constexpr (std::is_same_v<T, PhVariant>) {
+    return value;
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    if (!value.isString())
+      return std::nullopt;
+    return value.toString();
+  } else if constexpr (std::is_same_v<T, bool>) {
+    if (!value.isBool() && !value.isNumeric())
+      return std::nullopt;
+    return value.toBool();
+  } else if constexpr (std::is_integral_v<T>) {
+    if (!value.isNumeric() && !value.isBool())
+      return std::nullopt;
+    return static_cast<T>(value.toInteger());
+  } else if constexpr (std::is_floating_point_v<T>) {
+    if (!value.isNumeric())
+      return std::nullopt;
+    return static_cast<T>(value.toReal());
+  } else {
+    if (auto held = value.getAs<T>())
+      return *held;
+    return std::nullopt;
+  }
+}
+
+// A container of C's own type, from the loose one a binding hands over: a
+// script's dict or list, a JSON object or array, all of which arrive as
+// PhVariant elements. Nullopt when an element is not what C holds -- half a
+// map is not a map.
+template <typename C> std::optional<C> container(const PhVariant &value) {
+  if constexpr (requires { typename C::mapped_type; }) {
+    auto loose = value.getAs<std::map<std::string, PhVariant>>();
+    if (!loose)
+      return std::nullopt;
+    C out;
+    for (const auto &[key, looseValue] : *loose) {
+      auto k = element<typename C::key_type>(PhVariant(key));
+      auto v = element<typename C::mapped_type>(looseValue);
+      if (!k || !v)
+        return std::nullopt;
+      out.emplace(std::move(*k), std::move(*v));
+    }
+    return out;
+  } else if constexpr (requires(C c, typename C::value_type e) {
+                         c.push_back(e);
+                       }) {
+    auto loose = value.getAs<std::vector<PhVariant>>();
+    if (!loose)
+      return std::nullopt;
+    C out;
+    for (const auto &looseElement : *loose) {
+      auto e = element<typename C::value_type>(looseElement);
+      if (!e)
+        return std::nullopt;
+      out.push_back(std::move(*e));
+    }
+    return out;
+  } else {
+    return std::nullopt;
+  }
 }
 
 } // namespace PhVariantCast

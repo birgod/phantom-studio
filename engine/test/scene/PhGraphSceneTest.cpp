@@ -1,7 +1,8 @@
 #include <PhAddGraphNodeCommand.hpp>
+#include <PhAddGroupSlotCommand.hpp>
 #include <PhAgentNode.hpp>
-#include <PhAssetNode.hpp>
 #include <PhArchive.hpp>
+#include <PhAssetNode.hpp>
 #include <PhBoolNode.hpp>
 #include <PhClampNode.hpp>
 #include <PhCommandServer.hpp>
@@ -11,13 +12,9 @@
 #include <PhDateTimeNode.hpp>
 #include <PhDebounceNode.hpp>
 #include <PhDelayNode.hpp>
-#include <PhAddGroupSlotCommand.hpp>
-#include <PhEditGroupSlotCommand.hpp>
 #include <PhDisconnectGraphCommand.hpp>
 #include <PhDoNNode.hpp>
-#include <PhGroupNodesCommand.hpp>
-#include <PhRemoveGroupSlotCommand.hpp>
-#include <PhUngroupNodesCommand.hpp>
+#include <PhEditGroupSlotCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhFlipFlopNode.hpp>
 #include <PhGateNode.hpp>
@@ -31,6 +28,7 @@
 #include <PhGraphScene.hpp>
 #include <PhGraphTriggerState.hpp>
 #include <PhGroupNode.hpp>
+#include <PhGroupNodesCommand.hpp>
 #include <PhHttpRequestNode.hpp>
 #include <PhHttpServerNode.hpp>
 #include <PhIfNode.hpp>
@@ -46,17 +44,22 @@
 #include <PhLerpNode.hpp>
 #include <PhLlmNode.hpp>
 #include <PhLogNode.hpp>
+#include <PhLookupNode.hpp>
 #include <PhManualTriggerNode.hpp>
 #include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMovieResource.hpp>
 #include <PhNextTickNode.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhOnceNode.hpp>
 #include <PhProcessNode.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhRandomNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhRemoveGroupSlotCommand.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
@@ -64,13 +67,11 @@
 #include <PhSelectNode.hpp>
 #include <PhSequenceNode.hpp>
 #include <PhSetPropertyNode.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
-#include <PhMovieResource.hpp>
-#include <PhPropertyEditSession.hpp>
 #include <PhSineNode.hpp>
 #include <PhSwitchNode.hpp>
 #include <PhTcpClientNode.hpp>
 #include <PhTcpServerNode.hpp>
+#include <PhTextNode.hpp>
 #include <PhTextureSourceNode.hpp>
 #include <PhThrottleNode.hpp>
 #include <PhTickNode.hpp>
@@ -79,6 +80,7 @@
 #include <PhTweenNode.hpp>
 #include <PhUdpReceiveNode.hpp>
 #include <PhUdpSendNode.hpp>
+#include <PhUngroupNodesCommand.hpp>
 #include <PhValueNode.hpp>
 #include <PhVec2Node.hpp>
 #include <PhVec3Node.hpp>
@@ -530,7 +532,8 @@ TEST(PhGraphGroupTest, GroupNodesAreCollectedRecursively) {
   auto *group = buildAdderGroup(scene, xExt, yExt, sumExt);
   // Root sees only the group; recursive walk sees anchors + internal math.
   EXPECT_EQ(scene.getNodeCount(), 1u);
-  EXPECT_GE(scene.getAllNodesRecursive().size(), 4u); // group + 2 anchors + math
+  EXPECT_GE(scene.getAllNodesRecursive().size(),
+            4u); // group + 2 anchors + math
   EXPECT_EQ(scene.findNodeRecursive(group->getId()), group);
 }
 
@@ -609,15 +612,14 @@ TEST(PhGraphGroupTest, ExecFlowsThroughGroupBoundary) {
   PhGraphScene scene;
   auto *group = static_cast<PhGroupNode *>(
       scene.addNode(std::make_shared<PhGroupNode>("ExecGroup")));
-  const std::string st =
-      group->addSlot(PhGraphPortDirection::Input, "trigger", "exec",
-                     PhGraphPortKind::Exec);
+  const std::string st = group->addSlot(PhGraphPortDirection::Input, "trigger",
+                                        "exec", PhGraphPortKind::Exec);
   const auto *slot = group->findSlot(st);
 
   auto counter = std::make_shared<ExecCountingGraphNode>();
   auto *cp = group->addNode(counter);
-  group->container().connect(
-      group->inputAnchor()->findPort(slot->proxyPortId), cp->getInputs()[0]);
+  group->container().connect(group->inputAnchor()->findPort(slot->proxyPortId),
+                             cp->getInputs()[0]);
 
   auto tick = std::make_shared<PhTickNode>();
   auto *tp = scene.addNode(tick);
@@ -816,8 +818,8 @@ TEST(PhGraphGroupTest, UngroupRestoresFlatGraph) {
   ASSERT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
 
   // Ungroup: math returns to the root and the wiring is reconnected directly.
-  commands.execute(std::make_unique<PhUngroupNodesCommand>(&scene, std::string{},
-                                                           group->getId()));
+  commands.execute(std::make_unique<PhUngroupNodesCommand>(
+      &scene, std::string{}, group->getId()));
   EXPECT_NE(scene.findNode(math->getId()), nullptr);
   EXPECT_EQ(dynamic_cast<PhGroupNode *>(scene.getNodes().back()) == group,
             false); // group detached from the scene
@@ -866,7 +868,7 @@ TEST(PhGraphGroupTest, GroupNodesCommandPromotesBoundaries) {
   auto *group = dynamic_cast<PhGroupNode *>(scene.getNodes().back());
   ASSERT_NE(group, nullptr);
   EXPECT_EQ(group->interfaceSlots().size(), 3u);
-  EXPECT_EQ(scene.findNode(math->getId()), nullptr);         // moved into group
+  EXPECT_EQ(scene.findNode(math->getId()), nullptr); // moved into group
   EXPECT_NE(scene.findNodeRecursive(math->getId()), nullptr);
 
   scene.process();
@@ -1043,8 +1045,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhImageLoadNode>(P::OnInputChanged, "ImageLoadNode");
   expectNodePolicy<PhImagePreviewNode>(P::OnInputChanged, "ImagePreviewNode");
   expectNodePolicy<PhImageResizeNode>(P::OnInputChanged, "ImageResizeNode");
-  expectNodePolicy<PhImageToBase64Node>(P::OnInputChanged,
-                                        "ImageToBase64Node");
+  expectNodePolicy<PhImageToBase64Node>(P::OnInputChanged, "ImageToBase64Node");
   expectNodePolicy<PhImageToTextureNode>(P::OnInputChanged,
                                          "ImageToTextureNode");
   expectNodePolicy<PhLerpNode>(P::OnInputChanged, "LerpNode");
@@ -1072,6 +1073,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhProcessNode>(P::OnExecute, "ProcessNode");
   expectNodePolicy<PhRandomNode>(P::OnExecute, "RandomNode");
   expectNodePolicy<PhSequenceNode>(P::OnExecute, "SequenceNode");
+  expectNodePolicy<PhLookupNode>(P::OnExecute, "LookupNode");
   expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "SetPropertyNode");
   expectNodePolicy<PhTcpClientNode>(P::OnExecute, "TcpClientNode");
   expectNodePolicy<PhTcpServerNode>(P::OnExecute, "TcpServerNode");
@@ -1079,10 +1081,8 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhSwitchNode>(P::OnExecute, "SwitchNode");
   expectNodePolicy<PhTweenNode>(P::OnExecute, "TweenNode");
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "UdpSendNode");
-  expectNodePolicy<PhWebSocketClientNode>(P::OnExecute,
-                                          "WebSocketClientNode");
-  expectNodePolicy<PhWebSocketServerNode>(P::OnExecute,
-                                          "WebSocketServerNode");
+  expectNodePolicy<PhWebSocketClientNode>(P::OnExecute, "WebSocketClientNode");
+  expectNodePolicy<PhWebSocketServerNode>(P::OnExecute, "WebSocketServerNode");
 
   expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 
@@ -1480,7 +1480,8 @@ TEST(PhGraphDataflowTest, AReferenceByIdIsCheckedBeforeItIsWritten) {
   ASSERT_NE(player, nullptr);
   auto movie = std::make_shared<PhMovieResource>();
 
-  PhPropertyEditSession::applyDirect(player, "source", PhVariant(movie->getId()));
+  PhPropertyEditSession::applyDirect(player, "source",
+                                     PhVariant(movie->getId()));
   ASSERT_EQ(player->getSource().get(), movie.get());
 
   PhPropertyEditSession::applyDirect(player, "source",
@@ -1491,7 +1492,8 @@ TEST(PhGraphDataflowTest, AReferenceByIdIsCheckedBeforeItIsWritten) {
   EXPECT_EQ(player->getSource().get(), movie.get());
 
   // The empty id is the empty reference: how a source is cleared.
-  PhPropertyEditSession::applyDirect(player, "source", PhVariant(std::string()));
+  PhPropertyEditSession::applyDirect(player, "source",
+                                     PhVariant(std::string()));
   EXPECT_EQ(player->getSource().get(), nullptr);
 }
 
@@ -1628,6 +1630,132 @@ TEST(PhGraphDataflowTest, CompareNodeApproximateOperations) {
   cmp.setEpsilon(0.01);
   cmp.process();
   EXPECT_TRUE(outputs[0]->value().toBool());
+}
+
+// Text on either side compares as text. A tag's UID is text, and "which card
+// is this" is an equality between two of them.
+TEST(PhGraphDataflowTest, CompareNodeComparesText) {
+  PhCompareNode cmp;
+  auto inputs = cmp.getInputs();
+  auto outputs = cmp.getOutputs();
+
+  inputs[0]->setValue(PhVariant(std::string("04A1B2C3")));
+  inputs[1]->setValue(PhVariant(std::string("04A1B2C3")));
+  cmp.setOperation(PhCompareNode::Operation::Equal);
+  cmp.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+
+  inputs[1]->setValue(PhVariant(std::string("04A1B2C4")));
+  cmp.process();
+  EXPECT_FALSE(outputs[0]->value().toBool());
+  cmp.setOperation(PhCompareNode::Operation::Less);
+  cmp.process();
+  EXPECT_TRUE(outputs[0]->value().toBool()) << "by character code";
+
+  // A number against text is its shortest form: 1 is "1", not "1.000000".
+  inputs[0]->setValue(PhVariant(std::string("1")));
+  inputs[1]->setValue(1.0);
+  cmp.setOperation(PhCompareNode::Operation::Equal);
+  cmp.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+
+  // No tolerance to apply to text: approximate is exact.
+  inputs[1]->setValue(PhVariant(std::string("1.0")));
+  cmp.setOperation(PhCompareNode::Operation::ApproximatelyEqual);
+  cmp.process();
+  EXPECT_FALSE(outputs[0]->value().toBool());
+}
+
+TEST(PhGraphDataflowTest, TextNodeEmitsItsText) {
+  PhTextNode text;
+  text.setText("hello");
+  text.process();
+  EXPECT_EQ(text.getOutputs()[0]->value().toString(), "hello");
+}
+
+// Each pulse on `in` answers the key that is there at the time -- the same
+// card twice is two answers -- and what is not in the table goes to notFound
+// with the fallback.
+TEST(PhGraphDataflowTest, LookupNodeAnswersEachPulse) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto key = std::make_shared<PhTextNode>();
+  auto lookup = std::make_shared<PhLookupNode>();
+  auto found = std::make_shared<ExecCountingGraphNode>();
+  auto notFound = std::make_shared<ExecCountingGraphNode>();
+  found->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  notFound->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  lookup->setTable({{"04A1B2C3", "0"}, {"012E4CD8", "1"}});
+  lookup->setFallback("-1");
+
+  auto *tp = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *kp = static_cast<PhTextNode *>(scene.addNode(key));
+  auto *lp = scene.addNode(lookup);
+  auto *fp = static_cast<ExecCountingGraphNode *>(scene.addNode(found));
+  auto *np = static_cast<ExecCountingGraphNode *>(scene.addNode(notFound));
+  ASSERT_NE(scene.connect(tp->getOutputs()[0], lp->findInput("in")), nullptr);
+  ASSERT_NE(scene.connect(kp->getOutputs()[0], lp->findInput("key")), nullptr);
+  ASSERT_NE(scene.connect(lp->findOutput("found"), fp->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(lp->findOutput("notFound"), np->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  kp->setText("012E4CD8");
+  scene.processNode(kp);
+  scene.processNode(tp);
+  EXPECT_EQ(lp->findOutput("value")->value().toString(), "1");
+  EXPECT_TRUE(lp->findOutput("matched")->value().toBool());
+  EXPECT_EQ(fp->processCount, 1);
+
+  scene.processNode(tp); // the same key again
+  EXPECT_EQ(fp->processCount, 2);
+
+  kp->setText("FFFFFFFF");
+  scene.processNode(kp);
+  scene.processNode(tp);
+  EXPECT_EQ(lp->findOutput("value")->value().toString(), "-1");
+  EXPECT_FALSE(lp->findOutput("matched")->value().toBool());
+  EXPECT_EQ(np->processCount, 1);
+  EXPECT_EQ(fp->processCount, 2);
+  scene.stop();
+}
+
+// What a script's dict or a JSON object is by the time it reaches a property:
+// a map of loose values. It fills the table. Before, the setter was not called
+// at all and the write still reported success -- an empty table.
+TEST(PhGraphDataflowTest, ALooseMapFillsTheLookupTable) {
+  PhLookupNode lookup;
+  auto loose = std::make_shared<std::map<std::string, PhVariant>>(
+      std::map<std::string, PhVariant>{
+          {"9BD6C8CA", PhVariant(std::string("0"))},
+          {"9B77C3CA", PhVariant(std::string("1"))}});
+  ASSERT_TRUE(lookup.setProperty("table", PhVariant(loose)));
+  const std::map<std::string, std::string> expected{{"9BD6C8CA", "0"},
+                                                    {"9B77C3CA", "1"}};
+  EXPECT_EQ(lookup.table(), expected);
+
+  // Half a map is not a map: an element of the wrong kind leaves it alone.
+  auto wrong = std::make_shared<std::map<std::string, PhVariant>>(
+      std::map<std::string, PhVariant>{{"X", PhVariant(1.5)}});
+  lookup.setProperty("table", PhVariant(wrong));
+  EXPECT_EQ(lookup.table(), expected);
+}
+
+// What a lookup table gives a property is text; the property says what its
+// text means. A number that is not one leaves the property alone.
+TEST(PhGraphDataflowTest, TextBecomesTheNumberAPropertyHolds) {
+  PhScene2d scene;
+  auto *node = scene.getRootNode()->createChild("Layer");
+  PhPropertyEditSession::applyDirect(node, "opacity",
+                                     PhVariant(std::string("0.25")));
+  EXPECT_FLOAT_EQ(node->opacity(), 0.25f);
+  PhPropertyEditSession::applyDirect(node, "opacity",
+                                     PhVariant(std::string("half")));
+  EXPECT_FLOAT_EQ(node->opacity(), 0.25f);
+  PhPropertyEditSession::applyDirect(node, "active",
+                                     PhVariant(std::string("false")));
+  EXPECT_FALSE(node->isActive());
 }
 
 TEST(PhGraphDataflowTest, BoolNodeOperations) {

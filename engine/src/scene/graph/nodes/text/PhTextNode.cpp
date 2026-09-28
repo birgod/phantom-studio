@@ -1,0 +1,40 @@
+#include "PhTextNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhReflection.hpp"
+
+struct PhTextNode::Impl {
+  std::string text;
+};
+
+PhTextNode::PhTextNode() : _impl(std::make_unique<Impl>()) {
+  setName("Text");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  addOutput("out", "string");
+}
+
+PhTextNode::~PhTextNode() = default;
+
+const std::string &PhTextNode::text() const { return _impl->text; }
+void PhTextNode::setText(const std::string &text) {
+  if (_impl->text == text)
+    return;
+  _impl->text = text;
+  notifyPropertyChanged("text");
+}
+
+void PhTextNode::process() {
+  auto outs = getOutputs();
+  if (!outs.empty())
+    outs.front()->setValue(PhVariant(_impl->text));
+}
+
+PH_REGISTRATION {
+  PhType<PhTextNode>("TextNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta(PhMeta::Category, "Text")
+      .property(
+          "text", [](const PhTextNode &n) { return n.text(); },
+          [](PhTextNode &n, const std::string &v) { n.setText(v); });
+}

@@ -6,6 +6,10 @@
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include <charconv>
+#include <cstdint>
+#include <optional>
+#include <typeinfo>
 
 namespace {
 const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
@@ -19,6 +23,39 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
   if (!metadataEnum.isValid())
     return nullptr;
   return PhTypeRegistry::getEnumInfoByName(metadataEnum.toString());
+}
+
+bool isNumberType(const std::type_info &t) {
+  return t == typeid(int) || t == typeid(unsigned) || t == typeid(int64_t) ||
+         t == typeid(uint64_t) || t == typeid(int16_t) ||
+         t == typeid(uint16_t) || t == typeid(int8_t) || t == typeid(uint8_t) ||
+         t == typeid(float) || t == typeid(double);
+}
+
+// A number or a truth value written as text. Nullopt when the property holds
+// neither, so the text goes through untouched; unset when it does but the text
+// does not say one.
+std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
+                                        const std::string &text) {
+  PhTypeInfo *type = property.getType();
+  if (!type)
+    return std::nullopt;
+  const std::type_info &t = type->getTypeInfo();
+  if (t == typeid(bool)) {
+    if (text == "true" || text == "1")
+      return PhVariant(true);
+    if (text == "false" || text == "0")
+      return PhVariant(false);
+    return PhVariant();
+  }
+  if (!isNumberType(t))
+    return std::nullopt;
+  double number = 0.0;
+  const char *end = text.data() + text.size();
+  const auto [last, error] = std::from_chars(text.data(), end, number);
+  if (error != std::errc() || last != end)
+    return PhVariant();
+  return PhVariant(number);
 }
 
 // Unset when the value cannot be what the property holds -- the caller then
@@ -53,9 +90,21 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
     return resolved;
   }
 
-  if (value.isString())
-    if (auto *enumInfo = enumInfoForProperty(property))
-      return enumInfo->toVariant(enumInfo->fromString(value.toString()));
+  if (!value.isString())
+    return value;
+  // Text is how a value arrives from a wire, a table or a message, so each
+  // kind of property says what its text means: an enum's name, a number.
+  if (auto *enumInfo = enumInfoForProperty(property))
+    return enumInfo->toVariant(enumInfo->fromString(value.toString()));
+  if (auto scalar = scalarFromText(*property, value.toString())) {
+    if (!scalar->isValid())
+      PH_LOG_WARN("cannot set {}.{}: '{}' is not a {}", target->getName(), name,
+                  value.toString(),
+                  property->getType()->getTypeInfo() == typeid(bool)
+                      ? "truth value"
+                      : "number");
+    return *scalar;
+  }
   return value;
 }
 } // namespace

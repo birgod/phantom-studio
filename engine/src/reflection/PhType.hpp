@@ -158,6 +158,11 @@ private:
       return [rawSet](void *obj, const PhVariant &v) {
         if (auto ptr = v.getAs<D>())
           rawSet(obj, *ptr);
+        // A script's dict or a JSON object holds loose elements. Refilled here,
+        // once, for every binding; before, the setter was simply not called and
+        // the write still reported success.
+        else if (auto converted = PhVariantCast::container<D>(v))
+          rawSet(obj, *converted);
       };
     } else if constexpr (std::is_enum_v<D>) {
       // Archived enums round-trip through TOML/JSON as integers whose variant
@@ -592,6 +597,12 @@ public:
         } else if (const auto *rawPtr =
                        static_cast<const PropType *>(value.getRawPtr())) {
           sfn(*instance, *rawPtr);
+        } else if constexpr (SequentialContainer<PropType> ||
+                             AssociativeContainer<PropType>) {
+          // The same refilling as makeSetter: a script's dict or a JSON
+          // object arrives with loose elements.
+          if (auto converted = PhVariantCast::container<PropType>(value))
+            sfn(*instance, *converted);
         }
       } else {
         sfn(*instance, value.getValue<PropType>());

@@ -281,6 +281,18 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
       PhTypeInfo *type = PhTypeRegistry::getType(target);
       if (isValueObjectType(type))
         return applyValueObjectFields(type, PhVariant(), *fields);
+      // A JSON object into a map: the same refilling a list gets below, keyed.
+      // Without it the map arrived empty and the call still answered true.
+      PhContainerInfo *info = type ? type->getContainerInfo() : nullptr;
+      if (info && info->getType() == PhContainerType::Associative) {
+        PhVariant container = info->create();
+        if (void *ptr = heldPointer(container)) {
+          for (const auto &[key, element] : *fields)
+            info->setValue(ptr, coerce(PhVariant(key), info->getKeyTypeId()),
+                           coerce(element, info->getValueTypeId()));
+          return container;
+        }
+      }
     }
     // A list arrives as loose variants; the parameter wants a container of its
     // own element type. Filling one here is what keeps a list argument from

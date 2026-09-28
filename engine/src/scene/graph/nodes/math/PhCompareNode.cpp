@@ -4,6 +4,8 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <string>
 
 struct PhCompareNode::Impl {
   Operation operation = Operation::Greater;
@@ -13,8 +15,8 @@ struct PhCompareNode::Impl {
 PhCompareNode::PhCompareNode() : _impl(std::make_unique<Impl>()) {
   setName("Compare");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
-  addInput("a", "number");
-  addInput("b", "number");
+  addInput("a", "any");
+  addInput("b", "any");
   addOutput("out", "bool");
 }
 
@@ -39,37 +41,72 @@ void PhCompareNode::setEpsilon(double epsilon) {
   notifyPropertyChanged("epsilon");
 }
 
+namespace {
+
+template <typename T>
+bool ordered(PhCompareNode::Operation op, const T &a, const T &b) {
+  using Op = PhCompareNode::Operation;
+  switch (op) {
+  case Op::Greater:
+    return a > b;
+  case Op::Less:
+    return a < b;
+  case Op::GreaterEqual:
+    return a >= b;
+  case Op::LessEqual:
+    return a <= b;
+  case Op::Equal:
+  case Op::ApproximatelyEqual:
+    return a == b;
+  case Op::NotEqual:
+  case Op::ApproximatelyNotEqual:
+    return a != b;
+  }
+  return false;
+}
+
+// A side as text. A number is written the shortest way that reads back the
+// same -- 1, not 1.000000 -- so text that holds a number equals that number.
+// An unconnected side is the empty text, as it is the number zero.
+std::string textOf(const PhVariant &v) {
+  if (!v.isValid())
+    return {};
+  if (v.isString())
+    return v.toString();
+  if (v.isBool())
+    return v.toBool() ? "true" : "false";
+  if (v.isInteger())
+    return std::format("{}", v.toInteger());
+  if (v.isNumeric())
+    return std::format("{}", v.toReal());
+  return v.toString();
+}
+
+} // namespace
+
 void PhCompareNode::process() {
   auto ins = getInputs();
   auto outs = getOutputs();
-  const double a = ins.size() > 0 ? ins[0]->value().toReal() : 0.0;
-  const double b = ins.size() > 1 ? ins[1]->value().toReal() : 0.0;
+  const PhVariant a = ins.size() > 0 ? ins[0]->value() : PhVariant();
+  const PhVariant b = ins.size() > 1 ? ins[1]->value() : PhVariant();
+
   bool r = false;
-  switch (_impl->operation) {
-  case Operation::Greater:
-    r = a > b;
-    break;
-  case Operation::Less:
-    r = a < b;
-    break;
-  case Operation::GreaterEqual:
-    r = a >= b;
-    break;
-  case Operation::LessEqual:
-    r = a <= b;
-    break;
-  case Operation::Equal:
-    r = a == b;
-    break;
-  case Operation::NotEqual:
-    r = a != b;
-    break;
-  case Operation::ApproximatelyEqual:
-    r = std::abs(a - b) <= _impl->epsilon;
-    break;
-  case Operation::ApproximatelyNotEqual:
-    r = std::abs(a - b) > _impl->epsilon;
-    break;
+  if (a.isString() || b.isString()) {
+    r = ordered(_impl->operation, textOf(a), textOf(b));
+  } else {
+    const double x = a.isValid() ? a.toReal() : 0.0;
+    const double y = b.isValid() ? b.toReal() : 0.0;
+    switch (_impl->operation) {
+    case Operation::ApproximatelyEqual:
+      r = std::abs(x - y) <= _impl->epsilon;
+      break;
+    case Operation::ApproximatelyNotEqual:
+      r = std::abs(x - y) > _impl->epsilon;
+      break;
+    default:
+      r = ordered(_impl->operation, x, y);
+      break;
+    }
   }
   if (!outs.empty())
     outs.front()->setValue(r);
