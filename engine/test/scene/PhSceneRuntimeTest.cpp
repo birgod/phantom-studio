@@ -77,6 +77,19 @@ public:
   void onSceneUpdate(double) override { ++updateCount; }
 };
 
+class CountingScene : public PhScene {
+public:
+  CountingScene() : PhScene(SceneType::Custom) {}
+
+  std::mutex mutex;
+  std::vector<std::chrono::steady_clock::time_point> updates;
+
+  void onSceneUpdate(double) override {
+    std::lock_guard lock(mutex);
+    updates.push_back(std::chrono::steady_clock::now());
+  }
+};
+
 class DirectoryScene : public PhScene {
 public:
   DirectoryScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
@@ -348,6 +361,35 @@ TEST(PhSceneRuntimeTest, RunsLifecycleTransitionsOnThreadedRuntime) {
   EXPECT_EQ(scene->pauseCount, 1);
   EXPECT_EQ(scene->resumeCount, 1);
   EXPECT_EQ(scene->stopCount, 1);
+}
+
+// The threaded loop has to hold its rate on average, not just come close each
+// frame: a loop that ran each frame a fraction of a millisecond long (as it did
+// on Windows, at 59fps) drifts against a 60Hz output and shows one frame twice
+// every second.
+TEST(PhSceneRuntimeTest, ThreadedRuntimeHoldsTargetRate) {
+  auto scene = std::make_shared<CountingScene>();
+  scene->setAutoStart(false);
+  scene->setFrameRate(PhFrameRate::Fps_60);
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.start();
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  runtime.stop();
+  runtime.setThreaded(false);
+
+  // Timed from frame to frame rather than counted over a wall-clock window,
+  // which alone would be off by up to a frame -- half a frame per second here.
+  // The first half second is skipped to let the schedule settle.
+  const auto &updates = scene->updates;
+  ASSERT_GT(updates.size(), 60u);
+  const size_t first = 30;
+  const size_t last = updates.size() - 1;
+  const double seconds =
+      std::chrono::duration<double>(updates[last] - updates[first]).count();
+  const double rate = static_cast<double>(last - first) / seconds;
+  EXPECT_NEAR(rate, 60.0, 0.2);
 }
 
 TEST(PhSceneRuntimeTest, RunsLoadUnloadOnThreadedRuntime) {

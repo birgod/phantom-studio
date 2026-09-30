@@ -99,6 +99,31 @@ struct StepResult {
   PhPhysicsWriteBack writeBack;
   double simDt = 0.0;
 };
+
+// Wait until the performance counter reaches `deadline`, to within a few
+// microseconds. Sleeps while the deadline is far, then yields for the last
+// stretch.
+//
+// Not SDL_DelayPrecise: handed the ~2ms left after the coarse wait, it leaves
+// the final sub-millisecond to the OS timer, and on Windows even the
+// high-resolution waitable timer overshoots that by up to ~0.5ms. Measured on
+// D3D12, that turned a 16.667ms frame into 16.96ms -- the scene ran at 59fps,
+// and against a 60Hz output every second showed one frame twice.
+void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
+  // Longer than the timer's worst overshoot, so the sleep never passes the
+  // deadline; the yield loop covers the rest.
+  const uint64_t spinTicks = frequency * 3 / 2000; // 1.5ms
+  for (;;) {
+    const uint64_t current = SDL_GetPerformanceCounter();
+    if (current >= deadline)
+      return;
+    const uint64_t remaining = deadline - current;
+    if (remaining > spinTicks)
+      SDL_DelayNS((remaining - spinTicks) * 1'000'000'000ull / frequency);
+    else
+      std::this_thread::yield();
+  }
+}
 } // namespace
 
 struct PhSceneRuntime::QueuedTask {
@@ -700,6 +725,11 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();
+  // When the current frame was due to start. Frames are scheduled from this and
+  // not from when each one actually began, so a frame that starts a little late
+  // does not push every frame after it: the error stays within a frame instead
+  // of accumulating into a slower rate. 0 = no schedule yet (or unpaced).
+  uint64_t frameDue = 0;
   // The loop does not start the scene: play state is driven by Control entries
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
@@ -714,26 +744,33 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 
     stepRuntime(frameTime);
 
-    // Pace the update thread to the target rate. Work in nanoseconds and use a
-    // high-resolution wait: SDL_Delay(ms) truncates to whole milliseconds and
-    // snaps to the OS scheduler granularity, so e.g. a 16.6ms frame degrades to
-    // ~15.6ms/jitter. SDL_DelayPrecise hits the target without that rounding.
-    // The target rate is owned by the scene; reading it here (on the runtime
-    // thread) is safe and picks up property edits applied in stepRuntime.
+    // Pace the update thread to the target rate. Work in performance-counter
+    // ticks and wait precisely: SDL_Delay(ms) truncates to whole milliseconds
+    // and snaps to the OS scheduler granularity, so e.g. a 16.6ms frame
+    // degrades to ~15.6ms/jitter. The target rate is owned by the scene;
+    // reading it here (on the runtime thread) is safe and picks up property
+    // edits applied in stepRuntime.
     const float target = _impl->scene->resolvedFps();
     if (target > 0.0f) {
       const uint64_t targetTicks = static_cast<uint64_t>(
           static_cast<double>(frequency) / static_cast<double>(target));
-      const uint64_t elapsed = SDL_GetPerformanceCounter() - now;
-      if (elapsed < targetTicks) {
+      // More than a whole frame behind (a hitch, a rate change, the first
+      // frame): start the schedule over rather than rushing frames out to
+      // catch up.
+      if (frameDue == 0 || now - frameDue > targetTicks)
+        frameDue = now;
+      frameDue += targetTicks;
+      const uint64_t deadline = frameDue;
+      const uint64_t afterWork = SDL_GetPerformanceCounter();
+      if (afterWork < deadline) {
         const uint64_t sleepNs =
-            ((targetTicks - elapsed) * 1'000'000'000ull) / frequency;
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::nanoseconds(sleepNs);
+            ((deadline - afterWork) * 1'000'000'000ull) / frequency;
         // A condition variable wakes too loosely to pace a frame, so it only
         // covers the stretch before the last couple of milliseconds, which
-        // SDL_DelayPrecise then hits exactly.
-        const auto coarseDeadline = deadline - std::chrono::milliseconds(2);
+        // waitUntilCounter then hits exactly.
+        const auto coarseDeadline = std::chrono::steady_clock::now() +
+                                    std::chrono::nanoseconds(sleepNs) -
+                                    std::chrono::milliseconds(2);
         for (;;) {
           std::unique_lock lock(_impl->taskMutex);
           if (!_impl->taskArrived.wait_until(lock, coarseDeadline, [this] {
@@ -746,12 +783,10 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
           runTasks(tasks);
           _impl->ranSinceStep.store(true);
         }
-        const auto remaining = deadline - std::chrono::steady_clock::now();
-        if (remaining > std::chrono::nanoseconds::zero())
-          SDL_DelayPrecise(static_cast<uint64_t>(
-              std::chrono::duration_cast<std::chrono::nanoseconds>(remaining)
-                  .count()));
+        waitUntilCounter(deadline, frequency);
       }
+    } else {
+      frameDue = 0;
     }
 
     const double total =
