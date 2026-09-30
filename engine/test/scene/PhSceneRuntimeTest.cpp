@@ -376,8 +376,12 @@ TEST(PhSceneRuntimeTest, ThreadedRuntimeHoldsTargetRate) {
   runtime.start();
 
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  // The reading shown to the user: an average, so it sits on the rate rather
+  // than swinging around it frame to frame.
+  const float reported = runtime.getCurrentFPS();
   runtime.stop();
   runtime.setThreaded(false);
+  EXPECT_NEAR(reported, 60.0f, 0.5f);
 
   // Timed from frame to frame rather than counted over a wall-clock window,
   // which alone would be off by up to a frame -- half a frame per second here.

@@ -160,6 +160,33 @@ struct PhSceneRuntime::Impl {
   std::atomic<bool> loopRunning{false};
 
   std::atomic<float> currentFPS{0.0f};
+  // The frames counted toward the next currentFPS reading, and the tick the
+  // count began at (0 = not started). Stepping thread only.
+  uint64_t fpsWindowStart = 0;
+  uint32_t fpsWindowFrames = 0;
+
+  // Count a frame that began at `tick`, publishing the rate over each half
+  // second. An average, not 1 / the last frame: frames are scheduled on an
+  // absolute clock, so one that wakes half a millisecond late is followed by
+  // one that much shorter -- the rate holds, but a per-frame reading swung
+  // between 58 and 62 on it and read as a scene that could not hold 60.
+  void countFrame(uint64_t tick) {
+    if (fpsWindowStart == 0) {
+      fpsWindowStart = tick;
+      return;
+    }
+    ++fpsWindowFrames;
+    const uint64_t frequency = SDL_GetPerformanceFrequency();
+    const uint64_t elapsed = tick - fpsWindowStart;
+    if (elapsed < frequency / 2)
+      return;
+    currentFPS.store(static_cast<float>(static_cast<double>(fpsWindowFrames) *
+                                        static_cast<double>(frequency) /
+                                        static_cast<double>(elapsed)),
+                     std::memory_order_relaxed);
+    fpsWindowStart = tick;
+    fpsWindowFrames = 0;
+  }
   // Numerator in the high half, denominator in the low: both halves change
   // together, so a reader never sees one rate's numerator with another's
   // denominator.
@@ -789,12 +816,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       frameDue = 0;
     }
 
-    const double total =
-        static_cast<double>(SDL_GetPerformanceCounter() - now) /
-        static_cast<double>(frequency);
-    if (total > 0.0)
-      _impl->currentFPS.store(static_cast<float>(1.0 / total),
-                              std::memory_order_relaxed);
+    _impl->countFrame(now);
   }
 
   // Loop teardown leaves the scene's play state intact (decoupled from the
@@ -1144,9 +1166,7 @@ void PhSceneRuntime::update() {
   _impl->tickLastTime = now;
   if (frameTime > 0.25)
     frameTime = 0.25;
-  if (frameTime > 0.0)
-    _impl->currentFPS.store(static_cast<float>(1.0 / frameTime),
-                            std::memory_order_relaxed);
+  _impl->countFrame(now);
   stepRuntime(frameTime);
 }
 

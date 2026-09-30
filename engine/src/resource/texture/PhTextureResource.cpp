@@ -177,7 +177,13 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     return false;
 
   _impl->gpuTexture->uploadFromImage(*cmdBuffer, image);
-  cmdBuffer->submit();
+  // Not waiting for idle: the pixels are already in the transfer buffer, and
+  // anything that samples the texture is submitted after this on the same
+  // queue. Waiting made every streamed frame (a movie, a camera) wait for the
+  // whole GPU -- on Direct3D 12 including queued presents, so up to a display
+  // refresh -- inside the render lock: ~22ms per 1080p frame, which pushed the
+  // scene below its rate and stalled every other runtime waiting on the lock.
+  cmdBuffer->submit(/*waitForIdle=*/false);
 
   _impl->gpuReady = true;
   clearDirty();
@@ -279,7 +285,8 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
                                 _impl->stagingTexture[1].get(),
                                 _impl->stagingSampler.get()))
     return false;
-  cmdBuffer->submit();
+  // Not waiting for idle, for the same reason as uploadDirect.
+  cmdBuffer->submit(/*waitForIdle=*/false);
 
   _impl->gpuReady = true;
   clearDirty();

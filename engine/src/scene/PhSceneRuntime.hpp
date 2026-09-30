@@ -179,8 +179,8 @@ public:
   void setThreaded(bool threaded);
   bool isThreaded() const;
 
-  // Measured loop rate. The target rate is owned by the scene (resolvedFps),
-  // read on the runtime thread each step.
+  // Measured loop rate, averaged over each half second. The target rate is
+  // owned by the scene (resolvedFps), read on the runtime thread each step.
   float getCurrentFPS() const;
 
   // The rate the scene is aiming for, i.e. the rate frames are published at.
