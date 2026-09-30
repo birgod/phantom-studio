@@ -35,6 +35,10 @@ public:
   // Center the window on the given display (SDL_DisplayID; 0 = primary).
   void moveToDisplay(uint32_t displayId);
 
+  // Keep the window above every window that is not itself always-on-top, even
+  // while another window has focus.
+  void setAlwaysOnTop(bool enabled);
+
   // Put the window on `displayId` (0 = leave it where it is) and, when
   // `fullscreen`, make it fullscreen *there*.
   //

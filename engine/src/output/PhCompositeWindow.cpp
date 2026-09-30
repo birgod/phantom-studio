@@ -69,6 +69,15 @@ bool PhCompositeWindow::open() {
   _impl->watch.windowId =
       SDL_GetWindowID(static_cast<SDL_Window *>(_impl->window.nativeWindow()));
 
+  // An output is watched, not worked in: it stays above the editor whichever
+  // window has focus, and a pointer crossing it never ends up in the picture.
+  // SDL's cursor is shown only over SDL's own windows -- the editor's are Qt's
+  // and set their own -- and outputs are the only SDL windows, so hiding it
+  // process-wide hides it over outputs alone. It is left hidden on close, since
+  // another output may still be open.
+  _impl->window.setAlwaysOnTop(true);
+  SDL_HideCursor();
+
   // Placement and fullscreen in one step: doing them separately restores an
   // output onto the primary screen instead of the one it was put on.
   _impl->window.placeOnDisplay(_impl->displayId, _impl->fullscreen);

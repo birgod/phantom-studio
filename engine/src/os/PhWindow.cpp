@@ -107,6 +107,11 @@ void PhWindow::moveToDisplay(uint32_t displayId) {
   SDL_SetWindowPosition(_impl->window, pos, pos);
 }
 
+void PhWindow::setAlwaysOnTop(bool enabled) {
+  if (_impl->window)
+    SDL_SetWindowAlwaysOnTop(_impl->window, enabled);
+}
+
 bool PhWindow::placeOnDisplay(uint32_t displayId, bool fullscreen) {
   if (!_impl->window)
     return false;
