@@ -10,11 +10,30 @@ struct PhGpuCommandBuffer::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUCommandBuffer *commandBuffer = nullptr;
   SDL_GPURenderPass *renderPass = nullptr;
+  // SDL forbids cancelling a command buffer once it holds a swapchain texture;
+  // such a buffer can only be submitted.
+  bool swapchainAcquired = false;
 };
 
 PhGpuCommandBuffer::PhGpuCommandBuffer() : _impl(std::make_unique<Impl>()) {}
 
-PhGpuCommandBuffer::~PhGpuCommandBuffer() = default;
+// A command buffer SDL handed out must go back to it -- submitted or cancelled
+// -- or it is never recycled, together with its allocator and whatever it
+// holds on to. Callers that bail out early (no swapchain image this frame, a
+// failed pass) used to drop it on the floor: harmless while every frame waited
+// for the GPU to go idle and an image was always ready, but once nothing
+// waited, an output window skipping frames leaked one per skip -- ~24MB/s,
+// until the process ran out of commit and the device was lost.
+PhGpuCommandBuffer::~PhGpuCommandBuffer() {
+  if (!_impl || !_impl->commandBuffer)
+    return;
+  if (_impl->renderPass)
+    SDL_EndGPURenderPass(_impl->renderPass);
+  if (_impl->swapchainAcquired)
+    SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
+  else
+    SDL_CancelGPUCommandBuffer(_impl->commandBuffer);
+}
 
 PhGpuCommandBuffer::PhGpuCommandBuffer(PhGpuCommandBuffer &&) noexcept =
     default;
@@ -43,6 +62,7 @@ bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
                              _impl->commandBuffer, window, &texture, &w, &h);
   if (!ok || !texture)
     return false;
+  _impl->swapchainAcquired = true;
 
   PhGpuTextureDesc desc;
   desc.type = PhGpuTextureType::Texture2D;
@@ -332,6 +352,7 @@ void PhGpuCommandBuffer::initInternal(void *device, void *commandBuffer) {
 void PhGpuCommandBuffer::invalidate() {
   _impl->commandBuffer = nullptr;
   _impl->renderPass = nullptr;
+  _impl->swapchainAcquired = false;
 }
 
 void *PhGpuCommandBuffer::nativeCommandBuffer() const {

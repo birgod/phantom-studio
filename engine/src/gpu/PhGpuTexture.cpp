@@ -459,9 +459,10 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   SDL_EndGPUCopyPass(copyPass);
 
   SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  // Submitted either way: it is SDL's again, not this wrapper's to release.
+  commandBuffer.invalidate();
   if (!fence)
     return false;
-  commandBuffer.invalidate();
 
   if (pipelined) {
     // Don't wait: hand the fence forward. The next call drains it (above). The
