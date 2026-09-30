@@ -97,6 +97,7 @@ void PhOutlineRenderer::setSize(int width, int height) {
   mask->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   mask->setSize(width, height);
   mask->setMipLevels(1);
+  mask->setClearColor(PhColor::Transparent);
   if (!mask->create())
     return;
 
@@ -224,7 +225,7 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
 
   PhGpuColorTargetInfo colorTarget;
   colorTarget.texture = _impl->maskTarget.get();
-  colorTarget.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
+  colorTarget.clearColor = PhColor::Transparent;
   colorTarget.clear = true;
   colorTarget.store = true;
 

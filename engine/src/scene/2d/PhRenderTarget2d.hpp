@@ -25,15 +25,18 @@ public:
   PhRenderTarget2d(const PhRenderTarget2d &) = delete;
   PhRenderTarget2d &operator=(const PhRenderTarget2d &) = delete;
 
-  // (Re)create for this size. `mipmaps` for a target that is shown minified
-  // (a canvas in a zoomed-out viewport); regenerated after every render.
-  bool ensure(int width, int height, bool mipmaps);
+  // (Re)create for this size, cleared to `clear` by every render. `mipmaps`
+  // for a target that is shown minified (a canvas in a zoomed-out viewport);
+  // regenerated after every render. The textures are built for the colour they
+  // are cleared to, so a new one recreates them, like a new size does.
+  bool ensure(int width, int height, bool mipmaps, const PhColor &clear);
   void reset();
 
-  // Draw `nodes`, back to front, in `frame`'s space, over `clear`. Runs the
-  // nodes' renderOffscreen2d first: a pass cannot be opened inside this one.
+  // Draw `nodes`, back to front, in `frame`'s space, over the colour given to
+  // ensure(). Runs the nodes' renderOffscreen2d first: a pass cannot be opened
+  // inside this one.
   bool render(PhGpuCommandBuffer &cb, const PhNode2d &frame,
-              const std::vector<PhNode2d *> &nodes, const PhColor &clear);
+              const std::vector<PhNode2d *> &nodes);
 
   PhGpuTexture *texture() const;
   PhGpuSampler *sampler() const;

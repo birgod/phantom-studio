@@ -68,14 +68,16 @@ void PhRenderTarget2d::reset() {
   _impl->height = 0;
 }
 
-bool PhRenderTarget2d::ensure(int w, int h, bool mipmaps) {
+bool PhRenderTarget2d::ensure(int w, int h, bool mipmaps,
+                              const PhColor &clear) {
   Impl &impl = *_impl;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice() || w <= 0 || h <= 0)
     return false;
 
   if (impl.texture && impl.texture->isValid() && impl.width == w &&
-      impl.height == h && impl.mipmaps == mipmaps)
+      impl.height == h && impl.mipmaps == mipmaps &&
+      impl.texture->clearColor() == clear)
     return true;
 
   reset();
@@ -89,6 +91,7 @@ bool PhRenderTarget2d::ensure(int w, int h, bool mipmaps) {
   tex->setMipLevels(mipmaps ? static_cast<uint32_t>(std::bit_width(
                                   static_cast<uint32_t>(std::max(w, h))))
                             : 1u);
+  tex->setClearColor(clear);
   if (!tex->create())
     return false;
 
@@ -104,6 +107,7 @@ bool PhRenderTarget2d::ensure(int w, int h, bool mipmaps) {
     msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     msaa->setMipLevels(1);
     msaa->setSampleCount(sampleCount);
+    msaa->setClearColor(clear);
     if (!msaa->create())
       return false;
   }
@@ -129,8 +133,7 @@ bool PhRenderTarget2d::ensure(int w, int h, bool mipmaps) {
 }
 
 bool PhRenderTarget2d::render(PhGpuCommandBuffer &cb, const PhNode2d &frame,
-                              const std::vector<PhNode2d *> &nodes,
-                              const PhColor &clear) {
+                              const std::vector<PhNode2d *> &nodes) {
   Impl &impl = *_impl;
   if (!impl.texture)
     return false;
@@ -146,7 +149,7 @@ bool PhRenderTarget2d::render(PhGpuCommandBuffer &cb, const PhNode2d &frame,
   } else {
     colorTarget.texture = impl.texture.get();
   }
-  colorTarget.clearColor = clear;
+  colorTarget.clearColor = impl.texture->clearColor();
   colorTarget.clear = true;
   colorTarget.store = true;
   // Cycle the resolved texture: a window output reads last frame's while this

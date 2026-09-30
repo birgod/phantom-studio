@@ -9,7 +9,6 @@
 #include <PhVersion.hpp>
 #include <QDialog>
 #include <QFile>
-#include <QPalette>
 #include <QQmlContext>
 #include <QQuickWidget>
 #include <QUrl>
@@ -147,7 +146,8 @@ void phShowAboutDialog(QWidget *parent) {
   // the item cannot work here: the licence page appears while the dialog is
   // already on screen, and a QDialog does not re-lay-out for an item that grew.
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  view->setClearColor(dialog.palette().color(QPalette::Window));
+  // The page paints its own background; see PhMainWindow::createQuickWidget.
+  view->setClearColor(Qt::transparent);
   // Room for the licence list; the card centres in it.
   dialog.resize(520, 420);
 

@@ -22,6 +22,25 @@ PhColor toLinear(const PhColor &c) {
                  c.a);
 }
 
+// Linear HDR, what the scene draws into and clears to `clearColor`.
+std::unique_ptr<PhGpuTexture> newSceneTarget(PhGpuDevice &device, int width,
+                                             int height,
+                                             const PhColor &clearColor) {
+  auto target = device.newTexture();
+  if (!target)
+    return nullptr;
+  target->setType(PhGpuTextureType::Texture2D);
+  target->setFormat(PhPostProcessChain::HdrFormat);
+  // Sampler as well as ColorTarget: the tone-map pass reads it back.
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  target->setSize(width, height);
+  target->setMipLevels(1);
+  target->setClearColor(clearColor);
+  if (!target->create())
+    return nullptr;
+  return target;
+}
+
 } // namespace
 
 struct PhScene3dRenderer::Impl {
@@ -76,18 +95,9 @@ void PhScene3dRenderer::setSize(int width, int height) {
   // anti-aliasing MSAA used to, and in exchange the depth buffer survives into
   // the overlay pass -- an MSAA depth buffer cannot be attached to the
   // single-sampled pass that draws over the tone-mapped image.
-  auto sceneTarget = gs->getDevice()->newTexture();
+  auto sceneTarget = newSceneTarget(*gs->getDevice(), width, height,
+                                    toLinear(_impl->clearColor));
   if (!sceneTarget) {
-    return;
-  }
-  sceneTarget->setType(PhGpuTextureType::Texture2D);
-  sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
-  // Sampler as well as ColorTarget: the tone-map pass reads it back.
-  sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
-                        PhGpuTextureUsage::Sampler);
-  sceneTarget->setSize(width, height);
-  sceneTarget->setMipLevels(1);
-  if (!sceneTarget->create()) {
     return;
   }
 
@@ -145,6 +155,18 @@ bool PhScene3dRenderer::isReady() const {
 
 void PhScene3dRenderer::setClearColor(const PhColor &color) {
   _impl->clearColor = color;
+
+  // The scene target is built for the colour it is cleared to; a new one only
+  // takes a new target, not the rest of the frame's.
+  const PhColor linear = toLinear(color);
+  if (!_impl->sceneTarget || _impl->sceneTarget->clearColor() == linear)
+    return;
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return;
+  if (auto target = newSceneTarget(*gs->getDevice(), _impl->width,
+                                   _impl->height, linear))
+    _impl->sceneTarget = std::move(target);
 }
 
 void PhScene3dRenderer::setShadingMode(PhShadingMode mode) {

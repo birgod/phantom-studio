@@ -196,8 +196,12 @@ void PhSwitcherComponent2d::renderOffscreen2d(PhGpuCommandBuffer &cb) {
 
   const int w = static_cast<int>(node->size().x());
   const int h = static_cast<int>(node->size().y());
-  if (!_impl->outgoingTarget.ensure(w, h, /*mipmaps=*/false) ||
-      !_impl->incomingTarget.ensure(w, h, /*mipmaps=*/false))
+  // A missing branch (none was shown, or it was deleted) is transparent: the
+  // other one fades in from nothing, or out to it.
+  if (!_impl->outgoingTarget.ensure(w, h, /*mipmaps=*/false,
+                                    PhColor::Transparent) ||
+      !_impl->incomingTarget.ensure(w, h, /*mipmaps=*/false,
+                                    PhColor::Transparent))
     return;
 
   PhNode2d *outgoing = nullptr;
@@ -206,16 +210,13 @@ void PhSwitcherComponent2d::renderOffscreen2d(PhGpuCommandBuffer &cb) {
       if (child && child->getId() == _impl->outgoingId)
         outgoing = child;
 
-  // A missing branch (none was shown, or it was deleted) is transparent: the
-  // other one fades in from nothing, or out to it.
-  const PhColor clear{0.0f, 0.0f, 0.0f, 0.0f};
   std::vector<PhNode2d *> nodes;
   phCollectDrawSubtree2d(outgoing, nodes);
-  if (!_impl->outgoingTarget.render(cb, *node, nodes, clear))
+  if (!_impl->outgoingTarget.render(cb, *node, nodes))
     return;
   nodes.clear();
   phCollectDrawSubtree2d(selectedChild(), nodes);
-  if (!_impl->incomingTarget.render(cb, *node, nodes, clear))
+  if (!_impl->incomingTarget.render(cb, *node, nodes))
     return;
 
   _impl->rendered = true;

@@ -61,6 +61,8 @@ bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
                     PhGpuTextureUsage::Sampler);
   texture->setSize(atlasSize, atlasSize);
   texture->setMipLevels(1);
+  // The baker's first blit clears the atlas to this.
+  texture->setClearColor(PhColor::Transparent);
   if (!texture->create()) {
     PH_LOG_ERROR("PhCookieAtlas: texture create failed");
     return false;

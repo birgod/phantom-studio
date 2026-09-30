@@ -84,16 +84,16 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
       _impl->renderedEpoch == scene->renderEpoch())
     return true;
 
-  const PhVector2f sz = node->size();
-  if (!_impl->target.ensure(static_cast<int>(sz.x()), static_cast<int>(sz.y()),
-                            /*mipmaps=*/true))
-    return false;
-
   // The master is cleared to the background, so it is self-contained: content
   // composites over it, and external consumers present it as-is.
+  const PhVector2f sz = node->size();
+  if (!_impl->target.ensure(static_cast<int>(sz.x()), static_cast<int>(sz.y()),
+                            /*mipmaps=*/true, _impl->backgroundColor))
+    return false;
+
   std::vector<PhNode2d *> nodes;
   phCollectDrawNodes2d(node, nodes);
-  if (!_impl->target.render(cb, *node, nodes, _impl->backgroundColor))
+  if (!_impl->target.render(cb, *node, nodes))
     return false;
 
   if (scene)

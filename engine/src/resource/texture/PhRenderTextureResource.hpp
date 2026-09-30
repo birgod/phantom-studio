@@ -50,6 +50,8 @@ public:
   // mapping. Single-sampled: the chain's FXAA does the anti-aliasing, and a
   // single-sampled depth buffer is one the overlay pass can share.
   PhGpuTexture *getSceneTarget() const;
+  // What the scene target is cleared to: the clear colour, linearized for it.
+  PhColor getSceneClearColor() const;
 
   // Run exposure / tone mapping / FXAA from the scene target into the color
   // target. Must be called outside a render pass.
@@ -66,4 +68,5 @@ public:
 
 protected:
   void onEnable() override;
+  void onDisable() override;
 };

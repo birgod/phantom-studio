@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhColor.hpp"
 #include <cstdint>
 #include <memory>
 
@@ -98,6 +99,13 @@ struct PhGpuTextureDesc {
   uint32_t depthOrLayers = 1;
   uint32_t mipLevels = 1;
   PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+  // What a render pass clears this target to. Direct3D 12 bakes it into the
+  // resource: clearing to anything else still works but is slower, and the
+  // debug layer warns about it on every clear. The defaults are what a pass
+  // clears to when it sets nothing (PhGpuColorTargetInfo and
+  // PhGpuDepthStencilTargetInfo).
+  PhColor clearColor;
+  float clearDepth = 1.0f;
 };
 
 class PH_API PhGpuTexture {
@@ -118,6 +126,7 @@ public:
   void setType(PhGpuTextureType type);
   void setMipLevels(uint32_t levels);
   void setSampleCount(PhGpuSampleCount count);
+  void setClearColor(const PhColor &color);
 
   // Create texture using the current configuration
   bool create();
@@ -134,6 +143,7 @@ public:
   uint32_t depthOrLayers() const;
   uint32_t mipLevels() const;
   PhGpuSampleCount sampleCount() const;
+  PhColor clearColor() const;
 
   // Upload texture data from PhImage.
   // Note: This uses the command buffer to upload the data.

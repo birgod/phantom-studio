@@ -6,7 +6,6 @@
 #include "PhSettingsModel.hpp"
 
 #include <QDialog>
-#include <QPalette>
 #include <QPointer>
 #include <QQmlContext>
 #include <QQuickWidget>
@@ -33,7 +32,8 @@ void phShowSettingsDialog(QWidget *parent) {
 
   auto *view = new QQuickWidget(dialog);
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  view->setClearColor(dialog->palette().color(QPalette::Window));
+  // The page paints its own background; see PhMainWindow::createQuickWidget.
+  view->setClearColor(Qt::transparent);
 
   // Parented to the view, not to the dialog: the model has to outlive the QML
   // that reads it. ~QQuickWidget tears the item tree down in its own body,

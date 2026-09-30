@@ -276,6 +276,25 @@ static void drawHoverOutline(PhPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
   batch.flush(cb, ortho, viewportW, viewportH);
 }
 
+// A viewport colour target, cleared to `clearColor` by the composite pass.
+static std::unique_ptr<PhGpuTexture> newViewportTarget(
+    PhGpuDevice &device, int width, int height, PhGpuSampleCount sampleCount,
+    const PhColor &clearColor) {
+  auto texture = device.newTexture();
+  if (!texture)
+    return nullptr;
+  texture->setType(PhGpuTextureType::Texture2D);
+  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget);
+  texture->setSize(width, height);
+  texture->setMipLevels(1);
+  texture->setSampleCount(sampleCount);
+  texture->setClearColor(clearColor);
+  if (!texture->create())
+    return nullptr;
+  return texture;
+}
+
 PhScene2dRenderer::PhScene2dRenderer() : _impl(std::make_unique<Impl>()) {}
 PhScene2dRenderer::~PhScene2dRenderer() = default;
 
@@ -296,31 +315,18 @@ void PhScene2dRenderer::setSize(int width, int height) {
   if (!gs || !gs->getDevice())
     return;
 
-  auto rt = gs->getDevice()->newTexture();
+  auto rt = newViewportTarget(*gs->getDevice(), width, height,
+                              PhGpuSampleCount::Count1, _impl->clearColor);
   if (!rt)
-    return;
-  rt->setType(PhGpuTextureType::Texture2D);
-  rt->setFormat(PhGpuTextureFormat::RGBA8);
-  rt->setUsage(PhGpuTextureUsage::ColorTarget);
-  rt->setSize(width, height);
-  rt->setMipLevels(1);
-  if (!rt->create())
     return;
 
   // MSAA target rendered into, then resolved to renderTarget.
   const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
   std::unique_ptr<PhGpuTexture> msaa;
   if (sampleCount != PhGpuSampleCount::Count1) {
-    msaa = gs->getDevice()->newTexture();
+    msaa = newViewportTarget(*gs->getDevice(), width, height, sampleCount,
+                             _impl->clearColor);
     if (!msaa)
-      return;
-    msaa->setType(PhGpuTextureType::Texture2D);
-    msaa->setFormat(PhGpuTextureFormat::RGBA8);
-    msaa->setUsage(PhGpuTextureUsage::ColorTarget);
-    msaa->setSize(width, height);
-    msaa->setMipLevels(1);
-    msaa->setSampleCount(sampleCount);
-    if (!msaa->create())
       return;
   }
 
@@ -341,6 +347,20 @@ bool PhScene2dRenderer::isReady() const {
 
 void PhScene2dRenderer::setClearColor(const PhColor &c) {
   _impl->clearColor = c;
+
+  // Only the texture the pass clears is built for the colour. With MSAA that
+  // is the MSAA target, and the resolve target -- which carries the read-back
+  // pipeline -- is left alone.
+  auto &cleared = _impl->msaaTarget ? _impl->msaaTarget : _impl->renderTarget;
+  if (!cleared || cleared->clearColor() == c)
+    return;
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return;
+  if (auto texture =
+          newViewportTarget(*gs->getDevice(), _impl->width, _impl->height,
+                            cleared->sampleCount(), c))
+    cleared = std::move(texture);
 }
 
 void PhScene2dRenderer::setPipelinedReadback(bool on) {

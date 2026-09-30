@@ -7,6 +7,24 @@
 #include "PhImage.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
+#include <cmath>
+
+namespace {
+
+// The clear colour is authored in display space and the scene target is
+// linear; see PhScene3dRenderer.
+PhColor toLinear(const PhColor &c) {
+  return PhColor(std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f),
+                 c.a);
+}
+
+bool matchesSize(const PhGpuTexture *texture, int width, int height) {
+  return texture && texture->isValid() &&
+         texture->width() == static_cast<uint32_t>(width) &&
+         texture->height() == static_cast<uint32_t>(height);
+}
+
+} // namespace
 
 struct PhRenderTextureResource::Impl {
   int width = 1920;
@@ -68,9 +86,16 @@ PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
 }
 
 PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
-  if (!_impl->sceneTarget)
+  // Also rebuilt here for a new clear colour, which the target is created for:
+  // this is the render thread, so the setter never has to touch the GPU.
+  if (!_impl->sceneTarget ||
+      _impl->sceneTarget->clearColor() != getSceneClearColor())
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
   return _impl->sceneTarget.get();
+}
+
+PhColor PhRenderTextureResource::getSceneClearColor() const {
+  return toLinear(_impl->clearColor);
 }
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
@@ -96,11 +121,13 @@ void PhRenderTextureResource::prepareGpuResources() {
                                           PhGpuTextureFormat::RGBA8))
     return;
 
+  const PhColor sceneClear = getSceneClearColor();
+  const bool sceneMatches =
+      matchesSize(_impl->sceneTarget.get(), _impl->width, _impl->height) &&
+      _impl->sceneTarget->clearColor() == sceneClear;
   const bool depthMatches =
-      _impl->depthTarget && _impl->depthTarget->isValid() &&
-      _impl->depthTarget->width() == static_cast<uint32_t>(_impl->width) &&
-      _impl->depthTarget->height() == static_cast<uint32_t>(_impl->height);
-  if (depthMatches)
+      matchesSize(_impl->depthTarget.get(), _impl->width, _impl->height);
+  if (sceneMatches && depthMatches)
     return;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -110,24 +137,29 @@ void PhRenderTextureResource::prepareGpuResources() {
   // The scene renders here in linear HDR; the post chain resolves it into the
   // sampled colour target. Single-sampled throughout, so the depth buffer can
   // be shared with the overlay pass that runs after tone mapping.
-  _impl->sceneTarget = gs->getDevice()->newTexture();
-  _impl->sceneTarget->setType(PhGpuTextureType::Texture2D);
-  _impl->sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
-  _impl->sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
-                               PhGpuTextureUsage::Sampler);
-  _impl->sceneTarget->setSize(_impl->width, _impl->height);
-  _impl->sceneTarget->setMipLevels(1);
-  if (!_impl->sceneTarget->create())
-    _impl->sceneTarget.reset();
+  if (!sceneMatches) {
+    _impl->sceneTarget = gs->getDevice()->newTexture();
+    _impl->sceneTarget->setType(PhGpuTextureType::Texture2D);
+    _impl->sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
+    _impl->sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
+                                 PhGpuTextureUsage::Sampler);
+    _impl->sceneTarget->setSize(_impl->width, _impl->height);
+    _impl->sceneTarget->setMipLevels(1);
+    _impl->sceneTarget->setClearColor(sceneClear);
+    if (!_impl->sceneTarget->create())
+      _impl->sceneTarget.reset();
+  }
 
-  _impl->depthTarget = gs->getDevice()->newTexture();
-  _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
-  _impl->depthTarget->setFormat(PhGpuTextureFormat::D32F);
-  _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
-  _impl->depthTarget->setSize(_impl->width, _impl->height);
-  _impl->depthTarget->setMipLevels(1);
-  if (!_impl->depthTarget->create())
-    _impl->depthTarget.reset();
+  if (!depthMatches) {
+    _impl->depthTarget = gs->getDevice()->newTexture();
+    _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
+    _impl->depthTarget->setFormat(PhGpuTextureFormat::D32F);
+    _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+    _impl->depthTarget->setSize(_impl->width, _impl->height);
+    _impl->depthTarget->setMipLevels(1);
+    if (!_impl->depthTarget->create())
+      _impl->depthTarget.reset();
+  }
 }
 
 std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
@@ -154,6 +186,15 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
 }
 
 void PhRenderTextureResource::onEnable() { prepareGpuResources(); }
+
+// The base releases the colour target; the targets behind it go too, while the
+// device that made them is still there to release them.
+void PhRenderTextureResource::onDisable() {
+  PhTextureResource::onDisable();
+  _impl->sceneTarget.reset();
+  _impl->depthTarget.reset();
+  _impl->postProcess.invalidate();
+}
 
 PH_REGISTRATION {
   PhType<PhRenderTextureResource>("RenderTextureResource")

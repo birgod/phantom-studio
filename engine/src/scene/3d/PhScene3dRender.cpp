@@ -630,7 +630,10 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
   auto *node = camera.getNode();
   if (!node || !target.isValid())
     return false;
-  if (!_impl->panorama.ensureCreated(camera.getFaceSize()))
+  const PhColor authored = camera.getBackgroundColor();
+  const PhColor background(std::pow(authored.r, 2.2f), std::pow(authored.g, 2.2f),
+                           std::pow(authored.b, 2.2f), authored.a);
+  if (!_impl->panorama.ensureCreated(camera.getFaceSize(), background))
     return false;
 
   const PhMatrix4f world = node->getWorldMatrix();
@@ -647,10 +650,7 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = _impl->panorama.faceTexture();
-    const PhColor authored = camera.getBackgroundColor();
-    colorInfo.clearColor =
-        PhColor(std::pow(authored.r, 2.2f), std::pow(authored.g, 2.2f),
-                std::pow(authored.b, 2.2f), authored.a);
+    colorInfo.clearColor = background;
     // Only the first face clears: a clear covers the whole attachment, so a
     // later one would wipe the faces already drawn.
     colorInfo.clear = face == 0;
@@ -740,11 +740,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = scene;
-    // Display-space colour into a linear target; see PhScene3dRenderer.
-    const PhColor authoredClear = rt->getClearColor();
-    colorInfo.clearColor = PhColor(
-        std::pow(authoredClear.r, 2.2f), std::pow(authoredClear.g, 2.2f),
-        std::pow(authoredClear.b, 2.2f), authoredClear.a);
+    colorInfo.clearColor = rt->getSceneClearColor();
     colorInfo.clear = true;
     colorInfo.store = true;
 

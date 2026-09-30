@@ -25,8 +25,9 @@ public:
   PhPanoramaRenderer(const PhPanoramaRenderer &) = delete;
   PhPanoramaRenderer &operator=(const PhPanoramaRenderer &) = delete;
 
-  // Size the face atlas. Cheap when it already matches.
-  bool ensureCreated(int faceSize);
+  // Size the face atlas, for faces cleared to `clearColor`. Cheap when both
+  // already match.
+  bool ensureCreated(int faceSize, const PhColor &clearColor);
 
   // Where face `face` is, for the pass that draws it.
   void faceViewport(uint32_t face, int &x, int &y, int &size) const;

@@ -2860,6 +2860,12 @@ QQuickWidget *PhMainWindow::createQuickWidget(bool isolated) {
   }
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  // Clear to what Qt's Direct3D 12 backend bakes into the widget's offscreen
+  // target: anything else is a mismatched clear, which the debug layer (on for
+  // the engine's device, so for the whole process) warns about on every frame
+  // of every panel. Invisible either way -- each panel's QML paints its own
+  // background over all of it.
+  qw->setClearColor(Qt::transparent);
   qw->installEventFilter(new PhQuickWidgetFocusFilter(qw));
   return qw;
 }

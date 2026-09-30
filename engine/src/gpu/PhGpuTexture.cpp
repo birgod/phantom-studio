@@ -131,6 +131,8 @@ PhGpuSampleCount PhGpuTexture::sampleCount() const {
   return _impl->desc.sampleCount;
 }
 
+PhColor PhGpuTexture::clearColor() const { return _impl->desc.clearColor; }
+
 void PhGpuTexture::setFormat(PhGpuTextureFormat format) {
   _impl->desc.format = format;
 }
@@ -156,6 +158,10 @@ void PhGpuTexture::setSampleCount(PhGpuSampleCount count) {
   _impl->desc.sampleCount = count;
 }
 
+void PhGpuTexture::setClearColor(const PhColor &color) {
+  _impl->desc.clearColor = color;
+}
+
 bool PhGpuTexture::create() {
   if (!_impl->device)
     return false;
@@ -174,7 +180,23 @@ bool PhGpuTexture::create() {
   createInfo.sample_count = static_cast<SDL_GPUSampleCount>(
       static_cast<uint8_t>(_impl->desc.sampleCount));
 
+  // Only Direct3D 12 reads these; SDL otherwise bakes in zero for every target.
+  createInfo.props = SDL_CreateProperties();
+  const PhColor &color = _impl->desc.clearColor;
+  SDL_SetFloatProperty(createInfo.props,
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_R_FLOAT, color.r);
+  SDL_SetFloatProperty(createInfo.props,
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_G_FLOAT, color.g);
+  SDL_SetFloatProperty(createInfo.props,
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_B_FLOAT, color.b);
+  SDL_SetFloatProperty(createInfo.props,
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_A_FLOAT, color.a);
+  SDL_SetFloatProperty(createInfo.props,
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT,
+                       _impl->desc.clearDepth);
+
   _impl->texture = SDL_CreateGPUTexture(_impl->device, &createInfo);
+  SDL_DestroyProperties(createInfo.props);
 
   if (!_impl->texture)
     return false;

@@ -4,7 +4,6 @@
 
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QPalette>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWidget>
@@ -22,9 +21,13 @@ QVariantMap open(QWidget *parent, const QString &qmlUrl, const QString &title,
 
   auto *qw = new QQuickWidget(&dialog);
   qw->setResizeMode(QQuickWidget::SizeViewToRootObject);
-  // Match the dialog's background so the QML form blends in instead of
-  // rendering on the QQuickWidget's default opaque white.
-  qw->setClearColor(dialog.palette().color(QPalette::Window));
+  // Transparent and composited over the dialog, so the QML form sits on the
+  // dialog's own background instead of the QQuickWidget's default opaque white.
+  // Not the dialog's colour as the clear colour: a form need not paint a
+  // background, and Qt's Direct3D 12 backend bakes transparent into the target,
+  // so any other clear is one the debug layer warns about on every frame.
+  qw->setAttribute(Qt::WA_AlwaysStackOnTop);
+  qw->setClearColor(Qt::transparent);
 
   PhIconProvider::install(qw->engine());
 

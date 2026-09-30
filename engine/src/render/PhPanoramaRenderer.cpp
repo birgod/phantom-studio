@@ -86,10 +86,12 @@ bool PhPanoramaRenderer::Impl::ensurePipeline() {
 PhPanoramaRenderer::PhPanoramaRenderer() : _impl(std::make_unique<Impl>()) {}
 PhPanoramaRenderer::~PhPanoramaRenderer() = default;
 
-bool PhPanoramaRenderer::ensureCreated(int faceSize) {
+bool PhPanoramaRenderer::ensureCreated(int faceSize,
+                                       const PhColor &clearColor) {
   if (faceSize <= 0)
     return false;
-  if (isValid() && _impl->faceSize == faceSize)
+  if (isValid() && _impl->faceSize == faceSize &&
+      _impl->faces->clearColor() == clearColor)
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -107,6 +109,7 @@ bool PhPanoramaRenderer::ensureCreated(int faceSize) {
   faces->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   faces->setSize(atlas, atlas);
   faces->setMipLevels(1);
+  faces->setClearColor(clearColor);
   if (!faces->create()) {
     PH_LOG_ERROR("PhPanoramaRenderer: face target create failed");
     return false;
@@ -170,6 +173,8 @@ bool PhPanoramaRenderer::composite(PhGpuCommandBuffer &commandBuffer,
 
   PhGpuColorTargetInfo colorInfo;
   colorInfo.texture = &target;
+  // The draw covers every texel, so the clear only has to be the cheap one.
+  colorInfo.clearColor = target.clearColor();
   colorInfo.clear = true;
   colorInfo.store = true;
   if (!commandBuffer.beginRenderPass(&colorInfo, 1, nullptr))

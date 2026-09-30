@@ -110,9 +110,10 @@ bool PhYCoCgResolver::resolve(PhGpuCommandBuffer &commandBuffer,
   PhGpuColorTargetInfo target{};
   target.texture = &destination;
   // Cleared rather than loaded: cycling hands back a fresh allocation whose
-  // contents are undefined, and the pass covers every pixel anyway.
+  // contents are undefined, and the pass covers every pixel anyway -- so the
+  // clear only has to be the cheap one.
   target.clear = true;
-  target.clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  target.clearColor = destination.clearColor();
   target.store = true;
   // The frame is re-resolved every video frame while the previous result may
   // still be sampled by a draw in flight.
