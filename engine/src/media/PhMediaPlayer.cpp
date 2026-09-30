@@ -78,7 +78,12 @@ public:
     if (dst != out)
       phMapAudioChannels(dst, _channels, out, channels, producedFrames);
 
-    _consumed.fetch_add(static_cast<uint64_t>(producedFrames));
+    {
+      std::lock_guard clockLock(_clockMtx);
+      _blockStart += _blockFrames;
+      _blockFrames = static_cast<uint64_t>(producedFrames);
+      _blockTime = std::chrono::steady_clock::now();
+    }
     pushTap(dst, i);
     return producedFrames;
   }
@@ -97,13 +102,30 @@ public:
     std::lock_guard lock(_mtx);
     _head = 0;
     _count = 0;
-    _consumed.store(0);
-    _baseSec.store(sec);
+    std::lock_guard clockLock(_clockMtx);
+    _blockStart = 0;
+    _blockFrames = 0;
+    _baseSec = sec;
   }
 
+  // Where playback is, in seconds. The device takes samples a block at a time
+  // (10ms on WASAPI), so a count of what it has taken moves in steps, and a
+  // 60fps reader sees it jump by up to a block -- which picks video frames
+  // unevenly: two at once, then none. So the block last handed over is taken
+  // to play out over its own duration, and the clock moves through it with
+  // wall time. It stops at the block's end if the next one is late, so it never
+  // runs ahead of the samples actually delivered, nor backwards.
   double clockSec() const {
-    return _baseSec.load() +
-           static_cast<double>(_consumed.load()) / _sampleRate;
+    std::lock_guard clockLock(_clockMtx);
+    double played = static_cast<double>(_blockStart);
+    if (_blockFrames > 0) {
+      const double elapsed = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - _blockTime)
+                                 .count();
+      played += std::min(elapsed * _sampleRate,
+                         static_cast<double>(_blockFrames));
+    }
+    return _baseSec + played / _sampleRate;
   }
 
   void setPlaying(bool playing) { _playing.store(playing); }
@@ -128,8 +150,14 @@ private:
   size_t _count = 0; // samples currently buffered
   int _channels;
   int _sampleRate;
-  std::atomic<uint64_t> _consumed{0};
-  std::atomic<double> _baseSec{0.0};
+  // The playback clock: frames handed over before the latest block, that block,
+  // and when it was handed over. Guarded separately from the ring so a reader
+  // of the clock never waits on a decode-side push.
+  mutable std::mutex _clockMtx;
+  uint64_t _blockStart = 0;
+  uint64_t _blockFrames = 0;
+  std::chrono::steady_clock::time_point _blockTime;
+  double _baseSec = 0.0;
   std::atomic<bool> _playing{false};
 
   std::mutex _tapMtx;

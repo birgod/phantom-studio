@@ -34,6 +34,16 @@ struct PhGpuTexture::Impl {
   SDL_GPUTransferBuffer *downloadBuffer = nullptr;
   uint32_t downloadBufferSize = 0;
 
+  // Upload staging kept for a texture that is uploaded into repeatedly (a video
+  // frame, a camera). Creating one per upload is what Direct3D 12 makes
+  // expensive: every SDL transfer buffer there is its own committed resource,
+  // which cost ~3ms per 1080p frame on average and spiked past 10ms -- inside
+  // the render lock, so the whole scene paid for it. A texture uploaded once
+  // (a still image) never gets one, so it holds no memory it will not use.
+  SDL_GPUTransferBuffer *uploadBuffer = nullptr;
+  uint32_t uploadBufferSize = 0;
+  bool uploadedBefore = false;
+
   // Pipelined (async) readback: a submitted-but-not-yet-waited download from
   // the previous frame. It is fetched at the start of the next download so the
   // CPU never stalls on the GPU within a frame -- the readback overlaps the
@@ -101,6 +111,12 @@ void PhGpuTexture::destroy() {
     _impl->downloadBuffer = nullptr;
     _impl->downloadBufferSize = 0;
   }
+  if (_impl->uploadBuffer && _impl->device) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+    _impl->uploadBuffer = nullptr;
+    _impl->uploadBufferSize = 0;
+  }
+  _impl->uploadedBefore = false;
   if (_impl->texture && _impl->device && !_impl->borrowed) {
     SDL_ReleaseGPUTexture(_impl->device, _impl->texture);
   }
@@ -276,18 +292,42 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
   SDL_GPUTransferBufferCreateInfo transferInfo{};
   transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  transferInfo.size = dataSize;
+  transferInfo.size = static_cast<uint32_t>(dataSize);
 
-  SDL_GPUTransferBuffer *transferBuffer =
-      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+  // A second upload means this texture is streamed into: keep the staging
+  // buffer from now on (see Impl::uploadBuffer).
+  const bool persistent = _impl->uploadedBefore;
+  SDL_GPUTransferBuffer *transferBuffer = nullptr;
+  if (persistent) {
+    if (_impl->uploadBuffer && _impl->uploadBufferSize != transferInfo.size) {
+      SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+      _impl->uploadBuffer = nullptr;
+      _impl->uploadBufferSize = 0;
+    }
+    if (!_impl->uploadBuffer) {
+      _impl->uploadBuffer =
+          SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+      _impl->uploadBufferSize = _impl->uploadBuffer ? transferInfo.size : 0;
+    }
+    transferBuffer = _impl->uploadBuffer;
+  } else {
+    transferBuffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+  }
 
   if (!transferBuffer)
     return false;
+  // Releases a one-off buffer; the kept one lives until destroy().
+  auto releaseTransient = [&] {
+    if (!persistent)
+      SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  };
 
+  // Cycled when kept: the previous frame's copy may not have run yet, and
+  // cycling hands this write a free backing instead of overwriting that one.
   void *mappedData =
-      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, persistent);
   if (!mappedData) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    releaseTransient();
     return false;
   }
 
@@ -324,7 +364,7 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    releaseTransient();
     return false;
   }
 
@@ -332,7 +372,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
   SDL_EndGPUCopyPass(copyPass);
 
-  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  releaseTransient();
+  _impl->uploadedBefore = true;
 
   return true;
 }
