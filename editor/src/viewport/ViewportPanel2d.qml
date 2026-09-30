@@ -97,7 +97,9 @@ Rectangle {
     }
 
     // FPS readout "scene (viewport)": scene = runtime update rate, viewport =
-    // Qt present rate. Polled every frame so the latest values are shown.
+    // Qt present rate. Polled on a timer, not per frame: a FrameAnimation keeps
+    // the window rendering every frame just to run, which made this panel -- and
+    // with it the whole editor window -- redraw and present continuously.
     Text {
         id: fpsText
         anchors.left: parent.left
@@ -109,8 +111,11 @@ Rectangle {
         color: theme.color.viewport.overlayText
         font.pixelSize: theme.font.size.normal
     }
-    FrameAnimation {
+    Timer {
+        interval: 250
+        repeat: true
         running: true
+        triggeredOnStart: true
         onTriggered: {
             fpsText.sceneFps = scene2dView.sceneFps
             fpsText.viewFps = scene2dView.renderFps

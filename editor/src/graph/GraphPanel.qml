@@ -1538,7 +1538,9 @@ Rectangle {
     }
 
     // FPS readout: graph has no rendered viewport, so only the scene (runtime
-    // update rate) is shown. Polled every frame for the latest value.
+    // update rate) is shown. Polled on a timer, not per frame: a FrameAnimation
+    // keeps the window rendering every frame just to run, which kept the whole
+    // editor window redrawing and presenting continuously.
     Text {
         id: fpsText
         anchors.left: parent.left
@@ -1550,8 +1552,11 @@ Rectangle {
         color: theme.color.graph.overlayText
         font.pixelSize: theme.font.size.normal
     }
-    FrameAnimation {
+    Timer {
+        interval: 250
+        repeat: true
         running: true
+        triggeredOnStart: true
         onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
     }
 

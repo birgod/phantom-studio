@@ -64,6 +64,35 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   _fpsTimer->setInterval(500);
   connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleRenderFps);
   _fpsTimer->start();
+
+  // The view draws when the runtime has something new, not continuously. A
+  // QQuickWidget redraw re-composites and presents the whole top-level window,
+  // so a view that re-rendered after every frame kept a 4K editor presenting
+  // at the display rate even with the scene standing still -- and where the
+  // window sits on a screen driven by another GPU than the one rendering it,
+  // every one of those presents is also copied across adapters. A few
+  // milliseconds between checks is well inside a frame at the rates scenes run.
+  _frameTimer = new QTimer(this);
+  _frameTimer->setTimerType(Qt::PreciseTimer);
+  _frameTimer->setInterval(4);
+  connect(_frameTimer, &QTimer::timeout, this, &PhSceneView::pollRuntimeFrame);
+  _frameTimer->start();
+}
+
+void PhSceneView::requestRender() {
+  if (_renderOwedSince.time_since_epoch().count() == 0)
+    _renderOwedSince = std::chrono::steady_clock::now();
+  update();
+}
+
+void PhSceneView::pollRuntimeFrame() {
+  if (!_renderingActive)
+    return;
+  const auto frame = latestRuntimeFrame();
+  if (!frame || frame->frameIndex == _requestedFrameIndex)
+    return;
+  _requestedFrameIndex = frame->frameIndex;
+  requestRender();
 }
 
 // Do not invalidate the scene graph here: releaseResources() dispatches to the
@@ -205,16 +234,26 @@ void PhSceneView::handleBeforeRendering() {
   _lastRenderTime = now;
 
   _frameCount.fetch_add(1, std::memory_order_relaxed);
-  update();
-  window()->update();
 }
 
 void PhSceneView::sampleRenderFps() {
   const uint32_t frames = _frameCount.exchange(0, std::memory_order_relaxed);
+  const auto now = std::chrono::steady_clock::now();
 
-  // No frames presented this window => the view is hidden (e.g. tabbed behind),
-  // so pause its scene rendering; resume as soon as Qt presents it again.
-  setRenderingActive(frames > 0);
+  // Asked to draw and still not drawn a while later => the view is hidden
+  // (e.g. tabbed behind), so pause its scene rendering. A view with nothing
+  // new to draw is merely idle and keeps its state.
+  if (frames > 0) {
+    _renderOwedSince = {};
+    setRenderingActive(true);
+  } else if (_renderOwedSince.time_since_epoch().count() != 0 &&
+             now - _renderOwedSince > std::chrono::milliseconds(250)) {
+    setRenderingActive(false);
+  }
+  // A paused view produces no frames to wake it, so probe: Qt draws it only
+  // if it is shown, and that resumes it on the next sample.
+  if (!_renderingActive)
+    requestRender();
 
   // renderFps is updated per-frame in handleBeforeRendering; just refresh the
   // QML bindings (scene rate is owned by the runtime and read on demand).

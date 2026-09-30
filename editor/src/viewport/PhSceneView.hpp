@@ -116,9 +116,15 @@ private:
   // Computes a time-windowed average from the frames counted since the last
   // sample, then emits renderFpsChanged(). Runs on the GUI thread (timer).
   // Also pauses/resumes the runtime render request based on whether Qt is still
-  // presenting this view (no frames in a window => hidden => stop rendering
+  // presenting this view (asked to draw but did not => hidden => stop rendering
   // it).
   void sampleRenderFps();
+  // Asks Qt to draw this view when the runtime has published a frame it has not
+  // shown yet. GUI thread (timer).
+  void pollRuntimeFrame();
+  // Schedules a Qt render and remembers that one is owed, for hidden-view
+  // detection.
+  void requestRender();
   // Gate the runtime render request on whether the view is actually displayed.
   void setRenderingActive(bool active);
 
@@ -137,7 +143,13 @@ private:
   std::chrono::steady_clock::time_point _lastRenderTime{};
   // GUI-thread timer that samples the rate and refreshes QML bindings.
   QTimer *_fpsTimer = nullptr;
-
+  // GUI-thread timer that watches for new runtime frames.
+  QTimer *_frameTimer = nullptr;
+  // The runtime frame a render was last requested for; GUI thread only.
+  uint64_t _requestedFrameIndex = 0;
+  // When the oldest render still owed was requested (epoch = none owed); GUI
+  // thread only.
+  std::chrono::steady_clock::time_point _renderOwedSince{};
   // Pointer-move coalescing state; GUI thread only (completions are marshaled
   // back to it), so no synchronization is needed.
   bool _pointerMoveInFlight = false;
