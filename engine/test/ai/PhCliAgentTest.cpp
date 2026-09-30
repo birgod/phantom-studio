@@ -312,8 +312,6 @@ TEST(PhCliAgent, ParsesAntigravityStreamJsonTurn) {
   EXPECT_TRUE(done);
 }
 
-#endif
-
 // An attached picture is sent as a picture; a file is sent as text in the
 // message, which is all a CLI without image input could take anyway.
 TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
@@ -358,3 +356,5 @@ TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
   EXPECT_EQ(content[2]["title"], "plan.pdf");
   EXPECT_EQ(content[2]["source"]["media_type"], "application/pdf");
 }
+
+#endif
