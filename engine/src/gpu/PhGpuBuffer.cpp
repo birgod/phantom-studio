@@ -125,6 +125,7 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(cmdBuffer);
   if (!copyPass) {
+    SDL_CancelGPUCommandBuffer(cmdBuffer);
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
@@ -138,21 +139,27 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   bufferDst.offset = offset;
   bufferDst.size = data.size();
 
-  SDL_UploadToGPUBuffer(copyPass, &transferSrc, &bufferDst, false);
+  // A stream buffer is rewritten whole every frame, usually while draws from
+  // its last contents are still queued -- or recorded into a command buffer
+  // that has not been submitted yet, which this copy (submitted now) would
+  // otherwise overtake. Cycling gives the new contents their own backing and
+  // leaves those draws theirs. Only a whole rewrite may cycle: a fresh backing
+  // does not carry over the bytes a partial update leaves alone.
+  const bool cycle =
+      _impl->desc.usage == PhGpuBufferUsage::Stream && offset == 0;
+  SDL_UploadToGPUBuffer(copyPass, &transferSrc, &bufferDst, cycle);
 
   SDL_EndGPUCopyPass(copyPass);
 
+  // Not waiting for idle: the data is already in the transfer buffer, whose
+  // release SDL defers until the copy has run, and anything drawing from this
+  // buffer is submitted after it on the same queue. Waiting made every update
+  // wait for the whole GPU -- on Direct3D 12 including queued presents -- and
+  // the 2D transform gizmo updates several buffers every frame, inside the
+  // render lock: selecting a node visibly dragged the scene below its rate.
   bool submitResult = SDL_SubmitGPUCommandBuffer(cmdBuffer);
-  if (!submitResult) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
-    return false;
-  }
-
-  SDL_WaitForGPUIdle(_impl->device);
-
   SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
-
-  return true;
+  return submitResult;
 }
 
 void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }
