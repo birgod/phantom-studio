@@ -161,6 +161,14 @@ bool PhEngine::initialize() {
   // loop and timer cadence, not just SDL's own delays. No-op off Windows.
   SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "1");
 
+  // Never minimize a fullscreen output when it loses focus. Outputs are put
+  // fullscreen with an explicit display mode (see PhWindow::placeOnDisplay),
+  // which SDL treats as exclusive fullscreen, and its "auto" default minimizes
+  // those on focus loss (on Windows) -- so clicking the editor made the output
+  // on the projector vanish. An output is watched, not interacted with; it has
+  // to stay up whichever window has focus.
+  SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_AUDIO |
                 SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());

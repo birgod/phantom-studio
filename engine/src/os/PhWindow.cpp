@@ -129,8 +129,10 @@ bool PhWindow::placeOnDisplay(uint32_t displayId, bool fullscreen) {
 
   // A fullscreen mode carries the display it belongs to, so this states the
   // screen rather than inferring it from where the window ended up. The
-  // desktop mode keeps the current resolution, i.e. it behaves like the
-  // borderless fullscreen this had before -- only on the right screen.
+  // desktop mode keeps the current resolution, i.e. it looks like the
+  // borderless fullscreen this had before -- only on the right screen. SDL
+  // does count it as exclusive fullscreen, though, which it minimizes on focus
+  // loss by default; PhEngine::initialize turns that off.
   if (displayId != 0)
     if (const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(displayId))
       SDL_SetWindowFullscreenMode(_impl->window, mode);
