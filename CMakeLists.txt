@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 
+# conan_install() writes CMakePresets.json into the binary dir. In-source, that
+# lands in the source root, and IDEs then pick it and keep configuring there.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+    message(FATAL_ERROR "In-source builds are not allowed. Use the conan-release preset (build/).")
+endif()
+
 project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
