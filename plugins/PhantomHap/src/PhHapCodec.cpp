@@ -3,6 +3,7 @@
 #include <PhLog.hpp>
 #include <PhReflection.hpp>
 #include <PhThread.hpp>
+#include <PhVideoFramePool.hpp>
 #include <condition_variable>
 #include <cstring>
 #include <hap.h>
@@ -135,48 +136,6 @@ void chunkCallback(HapDecodeWorkFunction work, void *context,
 }
 
 // ---------------------------------------------------------------------------
-// Frame buffers
-// ---------------------------------------------------------------------------
-
-// A decoded frame stays alive as long as its consumer holds it, so each decode
-// takes a buffer and the frame gives it back when it goes. Reused rather than
-// freed: every frame is the same size, and there is rarely more than one in
-// flight.
-//
-// Shared rather than owned by the session, because a frame may outlive the
-// session that produced it -- closing a decoder must not strand a frame that is
-// still being uploaded.
-class BufferPool : public std::enable_shared_from_this<BufferPool> {
-public:
-  std::shared_ptr<std::vector<unsigned char>> take(size_t size) {
-    std::vector<unsigned char> buffer;
-    {
-      std::lock_guard lock(_mutex);
-      if (!_free.empty()) {
-        buffer = std::move(_free.back());
-        _free.pop_back();
-      }
-    }
-    buffer.resize(size);
-    return {new std::vector<unsigned char>(std::move(buffer)),
-            [pool = shared_from_this()](std::vector<unsigned char> *used) {
-              pool->give(std::move(*used));
-              delete used;
-            }};
-  }
-
-private:
-  void give(std::vector<unsigned char> &&buffer) {
-    std::lock_guard lock(_mutex);
-    if (_free.size() < 4)
-      _free.push_back(std::move(buffer));
-  }
-
-  std::mutex _mutex;
-  std::vector<std::vector<unsigned char>> _free;
-};
-
-// ---------------------------------------------------------------------------
 // Decoding
 // ---------------------------------------------------------------------------
 
@@ -261,18 +220,18 @@ public:
       return false;
     }
 
-    // Planes go back to back in one buffer, which is how the frame hands
-    // several of them to a single consumer.
-    size_t planeOffsets[2] = {0, 0};
-    size_t frameBytes = 0;
-    for (unsigned int i = 0; i < textureCount; ++i) {
-      planeOffsets[i] = frameBytes;
-      frameBytes += phImageByteSize(_width, _height, planeFormats[i]);
-    }
+    // Decoded straight into the image the engine uploads, planes back to back
+    // the way PhImage lays out a multi-plane format -- so the frame reaches the
+    // texture without another copy. Released back to the pool by the frame, or
+    // here if this returns early.
+    std::shared_ptr<PhImage> image =
+        _pool.acquireImage(_width, _height, format);
+    if (!image || !image->isValid())
+      return false;
 
-    // Released back to the pool by the frame, or here if this returns early.
-    std::shared_ptr<std::vector<unsigned char>> buffer =
-        _pool->take(frameBytes);
+    size_t planeOffsets[2] = {0, 0};
+    for (unsigned int i = 0; i < textureCount; ++i)
+      planeOffsets[i] = phImagePlaneOffset(_width, _height, format, i);
 
     size_t decodedBytes = 0;
     for (unsigned int i = 0; i < textureCount; ++i) {
@@ -282,7 +241,7 @@ public:
       unsigned int decodedFormat = 0;
       const unsigned int result = HapDecode(
           packet.data, packetBytes, i, chunkCallback, &_workers,
-          buffer->data() + planeOffsets[i],
+          image->data() + planeOffsets[i],
           static_cast<unsigned long>(planeBytes), &used, &decodedFormat);
 
       if (result != HapResult_No_Error || used == 0) {
@@ -304,13 +263,14 @@ public:
     frame.ptsSec = packet.ptsSec;
     frame.planeCount = static_cast<int>(textureCount);
     for (unsigned int i = 0; i < textureCount; ++i) {
-      frame.planeData[i] = buffer->data() + planeOffsets[i];
+      frame.planeData[i] = image->data() + planeOffsets[i];
       frame.planeStride[i] =
           static_cast<int>(phImageRowBytes(_width, planeFormats[i]));
       frame.planeOffset[i] = static_cast<int>(planeOffsets[i]);
     }
     frame.dataSize = static_cast<int>(decodedBytes);
-    frame.storage = std::move(buffer);
+    frame.image = image;
+    frame.storage = std::move(image);
     return true;
   }
 
@@ -320,7 +280,13 @@ private:
   int _width = 0;
   int _height = 0;
   ChunkWorkers _workers;
-  std::shared_ptr<BufferPool> _pool = std::make_shared<BufferPool>();
+  // A frame may outlive the session that produced it -- closing a decoder must
+  // not strand a frame that is still being uploaded -- and the pool's buffers
+  // stay valid past the pool for exactly that reason. Sized past the player's
+  // read-ahead queue (16 frames): a seek or a loop drops the whole queue at
+  // once, and every buffer kept is one the refill does not allocate and
+  // page-fault in again -- megabytes each at 4K.
+  PhVideoFramePool _pool{20};
 };
 
 } // namespace

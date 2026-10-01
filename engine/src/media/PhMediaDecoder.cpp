@@ -93,6 +93,30 @@ PhEncodedVideoPacket toPhPacket(const avb_encoded_packet &packet) {
   return result;
 }
 
+// What native_owner points at for a frame the adapter produced: the frame's
+// keepalive, plus its pixels as a PhImage when the codec decoded into one.
+struct AdapterFrame {
+  std::shared_ptr<void> storage;
+  std::shared_ptr<const PhImage> image;
+};
+
+// Marks a frame as the adapter's, in native_handle -- which a CPU frame
+// otherwise leaves unused. The backends pass a custom decoder's frame through
+// untouched, so seeing this on the way out means native_owner is an
+// AdapterFrame; every other frame's native_owner belongs to its backend.
+const char kAdapterFrameTag = 0;
+
+// The image a frame already carries, when the adapter produced it -- taken
+// rather than copied, and still valid once the frame is released.
+std::shared_ptr<PhImage> adapterImage(const avb_video_frame &frame) {
+  if (frame.native_handle != &kAdapterFrameTag || !frame.native_owner)
+    return nullptr;
+  const auto *owned = static_cast<const AdapterFrame *>(frame.native_owner);
+  // Pooled, so mutable underneath; the const is the frame's promise to its
+  // consumers, and this decoder is the one consumer that hands it on.
+  return std::const_pointer_cast<PhImage>(owned->image);
+}
+
 // Hands the frame's pixels to the backend along with the keepalive that owns
 // them: native_owner carries the frame's storage until releaseFrame drops it.
 // avb's struct predates const, so the pointers cross unqualified -- nothing on
@@ -119,7 +143,17 @@ bool toAvbFrame(PhVideoFrame &frame, avb_video_frame &result) {
   result.data = result.plane_data[0];
   result.stride = result.plane_stride[0];
   result.data_size = frame.dataSize;
-  result.native_owner = new std::shared_ptr<void>(std::move(frame.storage));
+  // The image only when it is the whole frame, as PhImage lays it out --
+  // anything else is described by the planes alone.
+  std::shared_ptr<const PhImage> image;
+  if (frame.image && frame.image->format() == frame.format &&
+      frame.image->width() == frame.width &&
+      frame.image->height() == frame.height &&
+      frame.planeData[0] == frame.image->data())
+    image = std::move(frame.image);
+  result.native_handle = const_cast<char *>(&kAdapterFrameTag);
+  result.native_owner =
+      new AdapterFrame{std::move(frame.storage), std::move(image)};
   return true;
 }
 
@@ -185,7 +219,7 @@ avb_result adapterDecodePacket(void *rawContext,
 void adapterReleaseFrame(void *, avb_video_frame *frame) {
   if (!frame)
     return;
-  delete static_cast<std::shared_ptr<void> *>(frame->native_owner);
+  delete static_cast<AdapterFrame *>(frame->native_owner);
   *frame = avb_video_frame{};
 }
 
@@ -434,7 +468,11 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
   if (blockFormat == PhPixelFormat::Unknown) {
     image = frameToRgba(frame, _impl->pool);
   } else {
-    auto blocks = frameToBlocks(frame, blockFormat, _impl->pool);
+    // A codec that decoded into an image hands that image on as it is;
+    // copying is only for frames whose memory belongs to someone else.
+    auto blocks = adapterImage(frame);
+    if (!blocks || blocks->format() != blockFormat)
+      blocks = frameToBlocks(frame, blockFormat, _impl->pool);
     if (_impl->acceptCompressed || !blocks) {
       image = std::move(blocks);
     } else {
