@@ -5,6 +5,7 @@
 #include "PhImage.hpp"
 #include "PhLog.hpp"
 #include "PhVideoFramePool.hpp"
+#include "PhYuvConversion.hpp"
 #include <avbridge.h>
 #include <cstring>
 #include <libyuv/convert_argb.h>
@@ -314,9 +315,65 @@ static std::shared_ptr<PhImage> frameToBlocks(const avb_video_frame &frame,
   return image;
 }
 
+// The YUV encoding a frame declares, with the usual guess when it declares
+// nothing: BT.709 for HD and up, BT.601 below, video range.
+static PhYuvEncoding yuvEncodingOf(const avb_video_frame &frame) {
+  PhYuvEncoding encoding;
+  switch (frame.color_matrix) {
+  case AVB_COLOR_MATRIX_BT601:
+    encoding.matrix = PhYuvMatrix::BT601;
+    break;
+  case AVB_COLOR_MATRIX_BT709:
+    encoding.matrix = PhYuvMatrix::BT709;
+    break;
+  case AVB_COLOR_MATRIX_BT2020_NCL:
+    encoding.matrix = PhYuvMatrix::BT2020;
+    break;
+  default:
+    encoding.matrix = frame.width > 1024 || frame.height >= 600
+                          ? PhYuvMatrix::BT709
+                          : PhYuvMatrix::BT601;
+    break;
+  }
+  encoding.fullRange = frame.color_range == AVB_COLOR_RANGE_FULL;
+  return encoding;
+}
+
+// A CPU NV12 frame as an NV12 PhImage, planes packed the way PhImage lays them
+// out and the frame's YUV encoding attached.
+static std::shared_ptr<PhImage> frameToNv12(const avb_video_frame &frame,
+                                            PhVideoFramePool &pool) {
+  const int w = frame.width;
+  const int h = frame.height;
+  if (w <= 0 || h <= 0 || frame.memory_type != AVB_VIDEO_MEMORY_CPU ||
+      frame.plane_count < 2 || !frame.plane_data[0] || !frame.plane_data[1])
+    return nullptr;
+
+  auto image = pool.acquireImage(w, h, PhPixelFormat::NV12);
+  if (!image || !image->isValid())
+    return nullptr;
+  for (int plane = 0; plane < 2; ++plane) {
+    const size_t rowBytes =
+        phImageRowBytes(phImagePlaneWidth(w, PhPixelFormat::NV12, plane),
+                        phImagePlaneFormat(PhPixelFormat::NV12, plane));
+    const int rows = phImagePlaneHeight(h, PhPixelFormat::NV12, plane);
+    const size_t srcStride = frame.plane_stride[plane] > 0
+                                 ? static_cast<size_t>(frame.plane_stride[plane])
+                                 : rowBytes;
+    uint8_t *dst = image->data() +
+                   phImagePlaneOffset(w, h, PhPixelFormat::NV12, plane);
+    for (int y = 0; y < rows; ++y)
+      std::memcpy(dst + y * rowBytes, frame.plane_data[plane] + y * srcStride,
+                  rowBytes);
+  }
+  image->setYuvEncoding(yuvEncodingOf(frame));
+  return image;
+}
+
 // Convert a CPU avb_video_frame into an RGBA8 PhImage (bytes R,G,B,A).
 // libyuv "ABGR" is byte order R,G,B,A, so the *ToABGR family is the RGBA
-// target.
+// target. NV12 does not come here: it keeps its own format (frameToNv12) and
+// is converted with the matrix it declares.
 static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame,
                                             PhVideoFramePool &pool) {
   const int w = frame.width;
@@ -345,11 +402,6 @@ static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame,
     result = libyuv::ARGBToABGR(frame.plane_data[0], frame.plane_stride[0], dst,
                                 dstStride, w, h);
     break;
-  case AVB_PIXEL_FORMAT_NV12:
-    result = libyuv::NV12ToABGR(frame.plane_data[0], frame.plane_stride[0],
-                                frame.plane_data[1], frame.plane_stride[1], dst,
-                                dstStride, w, h);
-    break;
   case AVB_PIXEL_FORMAT_I420:
     result = libyuv::I420ToABGR(frame.plane_data[0], frame.plane_stride[0],
                                 frame.plane_data[1], frame.plane_stride[1],
@@ -374,9 +426,10 @@ struct PhMediaDecoder::Impl {
   bool acceptCompressed = false;
   // Frames leave here and live in the player's queue until they are shown, so
   // the buffer count in flight is the queue depth -- not one. The pool holds
-  // the ones that came back; anything beyond that is allocated and dropped as
-  // before, which is what a burst should cost and a steady state should not.
-  PhVideoFramePool pool;
+  // the ones that came back, sized past that queue (16 frames): a seek or a
+  // loop drops all of it at once, and each buffer kept is one the refill does
+  // not allocate and page-fault in again.
+  PhVideoFramePool pool{20};
 };
 
 PhMediaDecoder::PhMediaDecoder() : _impl(std::make_unique<Impl>()) {}
@@ -392,8 +445,18 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   avb_decode_options opts = avb_decode_options_default();
   opts.enable_video = enableVideo ? 1 : 0;
   opts.enable_audio = enableAudio ? 1 : 0;
-  opts.video_format = AVB_PIXEL_FORMAT_RGBA8;
+  // NV12, what decoders produce: the backend does no colour conversion, the
+  // frame is 12 bits a pixel instead of 32 all the way to the GPU, and the
+  // conversion to RGB happens there with the matrix the stream declares.
+  // Callers that did not opt in get it converted in readVideoFrame().
+  opts.video_format = AVB_PIXEL_FORMAT_NV12;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
+#ifdef _WIN32
+  // Lets Media Foundation decode on the GPU and read the frames back: at UHD
+  // the software decoder alone is slower than the frame rate. Windows only
+  // until the other backends' hardware paths are proven the same way.
+  opts.hardware_policy = AVB_HARDWARE_PREFER;
+#endif
   // The engine can always consume block-compressed codec output: callers that
   // did not opt in receive an RGBA decompression in readVideoFrame(). Keeping
   // this internal capability enabled also lets AUTO select a packet-level
@@ -404,6 +467,17 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
 
   const std::string resolved = PhFilePath::resolveString(path);
   avb_result r = avb_decoder_open(&_impl->dec, resolved.c_str(), &opts);
+  if (r != AVB_OK && enableVideo) {
+    // A backend that cannot hand out NV12 still gets to play the file, as
+    // RGBA the way it always has.
+    if (_impl->dec) {
+      avb_decoder_close(_impl->dec);
+      _impl->dec = nullptr;
+    }
+    opts.video_format = AVB_PIXEL_FORMAT_RGBA8;
+    opts.hardware_policy = AVB_HARDWARE_DISABLED;
+    r = avb_decoder_open(&_impl->dec, resolved.c_str(), &opts);
+  }
   if (r != AVB_OK) {
     if (_impl->dec) {
       const char *e = avb_decoder_get_last_error(_impl->dec);
@@ -465,7 +539,18 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
 
   const PhPixelFormat blockFormat = blockFormatOf(frame);
   std::shared_ptr<PhImage> image;
-  if (blockFormat == PhPixelFormat::Unknown) {
+  if (frame.format == AVB_PIXEL_FORMAT_NV12) {
+    auto yuv = frameToNv12(frame, _impl->pool);
+    if (_impl->acceptCompressed || !yuv) {
+      image = std::move(yuv);
+    } else {
+      // Scratch, like the blocks below: back to the pool as this scope ends.
+      auto rgba = _impl->pool.acquireImage(frame.width, frame.height,
+                                           PhPixelFormat::RGBA8);
+      if (rgba && phConvertYuvImage(*yuv, *rgba))
+        image = std::move(rgba);
+    }
+  } else if (blockFormat == PhPixelFormat::Unknown) {
     image = frameToRgba(frame, _impl->pool);
   } else {
     // A codec that decoded into an image hands that image on as it is;

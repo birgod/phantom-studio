@@ -43,9 +43,10 @@ public:
   void prepareGpuResources() override;
   void update() override;
   bool isLive() const override;
-  std::shared_ptr<const PhImage> acquireImage() const override {
-    return getImage();
-  }
+  // The image as readable pixels: a pushed video frame may be one the GPU
+  // reads as it is (blocks, YUV), which is expanded here -- once per frame,
+  // and only for whoever asks.
+  std::shared_ptr<const PhImage> acquireImage() const override;
 
 protected:
   void onLoad() override;

@@ -84,21 +84,41 @@ int phBlockBytes(PhPixelFormat format) {
   }
 }
 
+bool phIsYuvFormat(PhPixelFormat format) {
+  return format == PhPixelFormat::NV12;
+}
+
 int phImagePlaneCount(PhPixelFormat format) {
-  return format == PhPixelFormat::BC3_YCoCg_BC4_A ? 2 : 1;
+  return format == PhPixelFormat::BC3_YCoCg_BC4_A ||
+                 format == PhPixelFormat::NV12
+             ? 2
+             : 1;
 }
 
 PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane) {
   if (format == PhPixelFormat::BC3_YCoCg_BC4_A)
     return plane == 0 ? PhPixelFormat::BC3_YCoCg : PhPixelFormat::BC4_R;
+  if (format == PhPixelFormat::NV12)
+    return plane == 0 ? PhPixelFormat::R8 : PhPixelFormat::RG8;
   return plane == 0 ? format : PhPixelFormat::Unknown;
+}
+
+int phImagePlaneWidth(int width, PhPixelFormat format, int plane) {
+  return format == PhPixelFormat::NV12 && plane == 1 ? (width + 1) / 2 : width;
+}
+
+int phImagePlaneHeight(int height, PhPixelFormat format, int plane) {
+  return format == PhPixelFormat::NV12 && plane == 1 ? (height + 1) / 2
+                                                     : height;
 }
 
 size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
                           int plane) {
   size_t offset = 0;
   for (int i = 0; i < plane; ++i)
-    offset += phImageByteSize(width, height, phImagePlaneFormat(format, i));
+    offset += phImageByteSize(phImagePlaneWidth(width, format, i),
+                              phImagePlaneHeight(height, format, i),
+                              phImagePlaneFormat(format, i));
   return offset;
 }
 
@@ -114,13 +134,9 @@ size_t phImageByteSize(int width, int height, PhPixelFormat format) {
   if (width <= 0 || height <= 0)
     return 0;
 
-  if (phImagePlaneCount(format) > 1) {
-    size_t total = 0;
-    for (int plane = 0; plane < phImagePlaneCount(format); ++plane)
-      total +=
-          phImageByteSize(width, height, phImagePlaneFormat(format, plane));
-    return total;
-  }
+  if (phImagePlaneCount(format) > 1)
+    return phImagePlaneOffset(width, height, format,
+                              phImagePlaneCount(format));
 
   const size_t rows = phIsBlockCompressed(format)
                           ? static_cast<size_t>((height + 3) / 4)
@@ -133,6 +149,7 @@ struct PhImage::Impl {
   int width = 0;
   int height = 0;
   Format format = Format::Unknown;
+  PhYuvEncoding yuv;
 };
 
 PhImage::PhImage() : _impl(std::make_unique<Impl>()) {}
@@ -180,6 +197,12 @@ const uint8_t *PhImage::data() const { return _impl->pixelData.data(); }
 bool PhImage::isValid() const {
   return _impl->width > 0 && _impl->height > 0 &&
          _impl->format != Format::Unknown && !_impl->pixelData.empty();
+}
+
+PhYuvEncoding PhImage::yuvEncoding() const { return _impl->yuv; }
+
+void PhImage::setYuvEncoding(const PhYuvEncoding &encoding) {
+  _impl->yuv = encoding;
 }
 
 namespace {
@@ -495,6 +518,7 @@ PH_REGISTRATION {
       .value("BC3_YCoCg", PhPixelFormat::BC3_YCoCg)
       .value("BC4_R", PhPixelFormat::BC4_R)
       .value("BC3_YCoCg_BC4_A", PhPixelFormat::BC3_YCoCg_BC4_A)
+      .value("NV12", PhPixelFormat::NV12)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)

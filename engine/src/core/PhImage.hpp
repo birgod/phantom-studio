@@ -36,7 +36,22 @@ enum class PhPixelFormat : uint8_t {
   // (Hap Q Alpha). No single block format carries both, and the two cannot be
   // merged -- BC3's alpha channel is already spent on luma.
   BC3_YCoCg_BC4_A,
+  // 8-bit YUV 4:2:0, two planes: full-size luma (R8), then interleaved CbCr at
+  // half size in each direction (RG8). What video decoders produce; kept as
+  // is so the conversion to RGB runs on the GPU, with the matrix and range the
+  // image carries (PhImage::yuvEncoding).
+  NV12,
 };
+
+// How a YUV image's samples map to RGB. Ignored for every other format.
+enum class PhYuvMatrix : uint8_t { BT601, BT709, BT2020 };
+struct PhYuvEncoding {
+  PhYuvMatrix matrix = PhYuvMatrix::BT709;
+  // Full range (0-255) rather than video range (16-235 luma, 16-240 chroma).
+  bool fullRange = false;
+};
+
+PH_API bool phIsYuvFormat(PhPixelFormat format);
 
 PH_API int phChannelCount(PhPixelFormat format);
 PH_API int phBytesPerChannel(PhPixelFormat format);
@@ -54,11 +69,15 @@ PH_API size_t phImageByteSize(int width, int height, PhPixelFormat format);
 // A single-plane question: for a multi-plane format, ask per plane.
 PH_API size_t phImageRowBytes(int width, PhPixelFormat format);
 
-// A format may carry more than one plane, stored back to back and covering the
-// same width and height. Single-plane formats answer 1 / themselves / 0, so a
-// caller that walks planes needs no special case for them.
+// A format may carry more than one plane, stored back to back. Most cover the
+// image's width and height; a subsampled plane (NV12's chroma) is smaller, and
+// phImagePlaneWidth/Height say by how much. Single-plane formats answer 1 /
+// themselves / 0 / the image's size, so a caller that walks planes needs no
+// special case for them.
 PH_API int phImagePlaneCount(PhPixelFormat format);
 PH_API PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane);
+PH_API int phImagePlaneWidth(int width, PhPixelFormat format, int plane);
+PH_API int phImagePlaneHeight(int height, PhPixelFormat format, int plane);
 PH_API size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
                                  int plane);
 
@@ -98,6 +117,11 @@ public:
   uint8_t *data();
   const uint8_t *data() const;
   bool isValid() const;
+
+  // How YUV samples are to be turned into RGB (phIsYuvFormat formats only).
+  // Set by whoever fills the image; kept across resize and clear.
+  PhYuvEncoding yuvEncoding() const;
+  void setYuvEncoding(const PhYuvEncoding &encoding);
 
   // Loading
   bool load(const char *filepath, const PhImageDecodeParams &params = {});

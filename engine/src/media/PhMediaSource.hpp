@@ -55,11 +55,11 @@ public:
   // simply hands back what it last published.
   virtual PhVideoFrame acquireFrame() = 0;
 
-  // Hand frames over in the compressed form the codec stored them in, when it
-  // stored GPU-ready blocks (HAP). A consumer that uploads to a texture asks
-  // for this; one that reads pixels leaves it off and keeps the RGBA8
-  // guarantee. A live input produces pixels and has nothing to hand over
-  // compressed, so the default is to ignore the request.
+  // Hand frames over in the form the GPU takes them: the blocks a GPU-ready
+  // codec stored (HAP), or the decoder's NV12. A consumer that uploads to a
+  // texture asks for this; one that reads pixels leaves it off and keeps the
+  // RGBA8 guarantee. A live input produces pixels and has nothing else to hand
+  // over, so the default is to ignore the request.
   virtual void setAcceptCompressedVideo(bool accept) { (void)accept; }
 
   // Interleaved float audio produced since the last call, at `channels`.

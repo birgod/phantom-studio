@@ -1,6 +1,7 @@
 #include "PhImageTextureResource.hpp"
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
+#include "PhImageOps.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
 
@@ -15,6 +16,13 @@ struct PhImageTextureResource::Impl {
   std::shared_ptr<const PhImage> pending;
   bool hasPending = false;
   bool live = false;
+
+  // acquireImage()'s expansion of `image`, when it is not readable as is.
+  // Keyed by the image it was made from, held so a recycled buffer that comes
+  // back at the same address still counts as a different frame.
+  std::mutex readableMutex;
+  std::shared_ptr<const PhImage> readableSource;
+  std::shared_ptr<const PhImage> readable;
 };
 
 PhImageTextureResource::PhImageTextureResource()
@@ -102,6 +110,19 @@ void PhImageTextureResource::update() {
 }
 
 bool PhImageTextureResource::isLive() const { return _impl->live; }
+
+std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
+  std::shared_ptr<const PhImage> image = getImage();
+  if (!image || !PhImageOps::needsExpansion(image->format()))
+    return image;
+
+  std::lock_guard lock(_impl->readableMutex);
+  if (_impl->readableSource != image) {
+    _impl->readable = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+    _impl->readableSource = image;
+  }
+  return _impl->readable;
+}
 
 void PhImageTextureResource::onEnable() { prepareGpuResources(); }
 

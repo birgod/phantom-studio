@@ -9,6 +9,7 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhYCoCgResolver.hpp"
+#include "PhYuvResolver.hpp"
 #include <mutex>
 
 struct PhTextureResource::Impl {
@@ -17,11 +18,14 @@ struct PhTextureResource::Impl {
   // Takes precedence over gpuTexture, which stays null in that case.
   std::shared_ptr<PhGpuTexture> adoptedTexture;
   std::unique_ptr<PhGpuSampler> gpuSampler;
-  // Only for the YCoCg route: the compressed planes the resolve pass reads.
-  // [0] is the BC3 YCoCg plane, [1] the BC4 alpha of Hap Q Alpha (null when the
-  // frame has none). Null for every other texture, which is the common case.
+  // Only for the resolve routes: the planes the resolve pass reads. For YCoCg,
+  // [0] is the BC3 YCoCg plane and [1] the BC4 alpha of Hap Q Alpha (null when
+  // the frame has none); for YUV, [0] is luma and [1] the half-size chroma.
+  // Null for every other texture, which is the common case.
   std::unique_ptr<PhGpuTexture> stagingTexture[2];
   std::unique_ptr<PhGpuSampler> stagingSampler;
+  // YUV only: chroma is half size, so it is filtered up rather than pointed.
+  std::unique_ptr<PhGpuSampler> chromaSampler;
   bool gpuReady = false;
   int gpuWidth = 0;
   int gpuHeight = 0;
@@ -104,6 +108,9 @@ bool deviceSamplesEveryPlane(const PhGpuDevice &device, PhPixelFormat format) {
 bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (!image.isValid())
     return false;
+
+  if (phIsYuvFormat(image.format()))
+    return uploadYuvResolved(image);
 
   if (!phIsBlockCompressed(image.format()))
     return uploadDirect(image, gpuFormatFor(image.format()));
@@ -284,6 +291,111 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
                                 *_impl->stagingSampler, *_impl->gpuTexture,
                                 _impl->stagingTexture[1].get(),
                                 _impl->stagingSampler.get()))
+    return false;
+  // Not waiting for idle, for the same reason as uploadDirect.
+  cmdBuffer->submit(/*waitForIdle=*/false);
+
+  _impl->gpuReady = true;
+  clearDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
+  std::lock_guard lock(_impl->gpuMutex);
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+
+  auto *device = gs->getDevice();
+
+  const bool needsCreate =
+      !_impl->gpuReady || !_impl->gpuTexture || !_impl->gpuSampler ||
+      !_impl->stagingTexture[0] || !_impl->stagingTexture[1] ||
+      !_impl->stagingSampler || !_impl->chromaSampler ||
+      _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
+      _impl->imageFormat != image.format();
+
+  if (needsCreate) {
+    for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture[0],
+                          &_impl->stagingTexture[1]}) {
+      if (*texture) {
+        (*texture)->destroy();
+        texture->reset();
+      }
+    }
+    for (auto *sampler : {&_impl->gpuSampler, &_impl->stagingSampler,
+                          &_impl->chromaSampler}) {
+      if (*sampler) {
+        (*sampler)->destroy();
+        sampler->reset();
+      }
+    }
+
+    // One texture per plane, each at the plane's own size: luma R8 at full
+    // size, the interleaved chroma pair RG8 at half.
+    for (int plane = 0; plane < 2; ++plane) {
+      auto &staging = _impl->stagingTexture[plane];
+      staging = device->newTexture();
+      staging->setType(PhGpuTextureType::Texture2D);
+      staging->setFormat(plane == 0 ? PhGpuTextureFormat::R8
+                                    : PhGpuTextureFormat::RG8);
+      staging->setSize(phImagePlaneWidth(image.width(), image.format(), plane),
+                       phImagePlaneHeight(image.height(), image.format(),
+                                          plane));
+      staging->setUsage(PhGpuTextureUsage::Sampler);
+      staging->setMipLevels(1);
+      if (!staging->create())
+        return false;
+    }
+
+    // Luma maps one texel to one pixel; chroma is upsampled, so filtered.
+    auto makeSampler = [&](PhGpuSamplerFilter filter) {
+      auto sampler = device->newSampler();
+      sampler->setMinFilter(filter);
+      sampler->setMagFilter(filter);
+      sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+      sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+      sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+      return sampler->create() ? std::move(sampler) : nullptr;
+    };
+    _impl->stagingSampler = makeSampler(PhGpuSamplerFilter::Nearest);
+    _impl->chromaSampler = makeSampler(PhGpuSamplerFilter::Linear);
+    if (!_impl->stagingSampler || !_impl->chromaSampler)
+      return false;
+
+    // What the rest of the engine sees: an ordinary RGBA8 texture.
+    _impl->gpuTexture = device->newTexture();
+    _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
+    _impl->gpuTexture->setFormat(PhGpuTextureFormat::RGBA8);
+    _impl->gpuTexture->setSize(image.width(), image.height());
+    _impl->gpuTexture->setUsage(PhGpuTextureUsage::Sampler |
+                                PhGpuTextureUsage::ColorTarget);
+    _impl->gpuTexture->setMipLevels(1);
+    if (!_impl->gpuTexture->create())
+      return false;
+
+    if (!createSampler())
+      return false;
+
+    _impl->gpuWidth = image.width();
+    _impl->gpuHeight = image.height();
+    _impl->imageFormat = image.format();
+  }
+
+  auto cmdBuffer = device->acquireCommandBuffer();
+  if (!cmdBuffer)
+    return false;
+
+  for (int plane = 0; plane < 2; ++plane)
+    if (!_impl->stagingTexture[plane]->uploadFromImage(*cmdBuffer, image, true,
+                                                       plane))
+      return false;
+  if (!PhYuvResolver::resolve(*cmdBuffer, *_impl->stagingTexture[0],
+                              *_impl->stagingSampler, *_impl->stagingTexture[1],
+                              *_impl->chromaSampler, image.yuvEncoding(),
+                              *_impl->gpuTexture))
     return false;
   // Not waiting for idle, for the same reason as uploadDirect.
   cmdBuffer->submit(/*waitForIdle=*/false);
@@ -493,6 +605,10 @@ void PhTextureResource::destroyGpuResources() {
   if (_impl->stagingSampler) {
     _impl->stagingSampler->destroy();
     _impl->stagingSampler.reset();
+  }
+  if (_impl->chromaSampler) {
+    _impl->chromaSampler->destroy();
+    _impl->chromaSampler.reset();
   }
   _impl->gpuReady = false;
   _impl->gpuWidth = 0;

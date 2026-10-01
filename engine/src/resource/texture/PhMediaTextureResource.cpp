@@ -1,6 +1,6 @@
 #include "PhMediaTextureResource.hpp"
-#include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
+#include "PhImageOps.hpp"
 #include "PhMediaPlayback.hpp"
 #include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
@@ -12,9 +12,10 @@ struct PhMediaTextureResource::Impl {
   std::shared_ptr<const PhImage> uploaded; // last frame put on the GPU
   uint64_t uploadedCount = 0;              // which one, by the source's count
 
-  // acquireImage() promises pixels, but a HAP frame is uploaded as blocks.
-  // Decompressed on demand and kept until the frame changes, so a CPU consumer
-  // pays once per frame and everyone else pays nothing.
+  // acquireImage() promises pixels, but a frame is uploaded as the decoder
+  // produced it: blocks for HAP, YUV for most other codecs. Expanded on demand
+  // and kept until the frame changes, so a CPU consumer pays once per frame
+  // and everyone else pays nothing.
   //
   // Keyed by the frame count, not by the image address: the decoder pools its
   // buffers, so a later frame can arrive at the address an earlier one had and
@@ -99,13 +100,14 @@ void PhMediaTextureResource::prepareGpuResources() {
 }
 
 std::shared_ptr<const PhImage> PhMediaTextureResource::acquireImage() const {
-  if (!_impl->uploaded || !phIsBlockCompressed(_impl->uploaded->format()))
+  if (!_impl->uploaded ||
+      !PhImageOps::needsExpansion(_impl->uploaded->format()))
     return _impl->uploaded;
 
   if (!_impl->hasDecompressed ||
       _impl->decompressedCount != _impl->uploadedCount) {
-    auto decoded = std::make_shared<PhImage>();
-    if (!phDecompressBlockImage(*_impl->uploaded, *decoded))
+    auto decoded = PhImageOps::convert(*_impl->uploaded, PhPixelFormat::RGBA8);
+    if (!decoded)
       return nullptr;
     _impl->decompressed = std::move(decoded);
     _impl->decompressedCount = _impl->uploadedCount;

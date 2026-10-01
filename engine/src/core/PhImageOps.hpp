@@ -25,8 +25,16 @@ PH_API std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y,
                                      int width, int height);
 
 // Convert pixel format. RGB->gray uses luminance; gray->RGB replicates.
+// Block-compressed and YUV sources (frames meant for the GPU) are accepted
+// too: they are expanded to RGBA8 first, as the GPU would read them.
 PH_API std::shared_ptr<PhImage> convert(const PhImage &src,
                                         PhPixelFormat target);
+
+// Whether reading this format's pixels needs convert() first: true for the
+// formats a decoder hands out for the GPU (block-compressed, YUV).
+inline bool needsExpansion(PhPixelFormat format) {
+  return phIsBlockCompressed(format) || phIsYuvFormat(format);
+}
 
 // Composite `over` onto `base` (alpha-over by default). Both are read as RGBA;
 // output is RGBA8 sized to `base`. `over` is sampled at matching pixels (no

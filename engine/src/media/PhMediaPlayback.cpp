@@ -36,8 +36,8 @@ struct PhMediaPlayback::Impl {
     opened = std::move(next);
     if (!opened)
       return;
-    // Frames go straight into a texture, so a codec that already stores
-    // GPU-ready blocks (HAP) should not have them expanded on the way.
+    // Frames go straight into a texture, so neither GPU-ready blocks (HAP) nor
+    // a decoder's YUV should be expanded to RGBA on the CPU on the way.
     opened->setAcceptCompressedVideo(true);
 
     auto *transport = opened->transport();

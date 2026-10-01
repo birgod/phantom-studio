@@ -14,13 +14,15 @@ class PhImage;
  * interleaved (draining one to EOF while ignoring the other can deadlock the
  * backend), which is the caller's responsibility (see PhMediaPlayer).
  *
- * Video frames are returned as RGBA8 PhImage (NV12/I420/BGRA are converted via
- * libyuv). Audio is interleaved float, optionally resampled to a target
- * rate/channel count so downstream mixing stays uniform.
+ * Video frames are returned as RGBA8 PhImage (converted via libyuv, with the
+ * YUV matrix the stream declares). Audio is interleaved float, optionally
+ * resampled to a target rate/channel count so downstream mixing stays uniform.
  *
- * setAcceptCompressedVideo() opts out of the RGBA8 guarantee for GPU-ready
- * codecs (HAP): frames then arrive as the block-compressed PhImage formats,
- * which a texture uploads without decompressing.
+ * setAcceptCompressedVideo() opts out of the RGBA8 guarantee for frames the
+ * GPU reads better as decoded: block-compressed formats from GPU-ready codecs
+ * (HAP), and NV12 with its PhYuvEncoding from everything else. A texture
+ * uploads either without converting on the CPU; PhImageOps::convert expands
+ * them for anyone who needs pixels.
  *
  * Formats the backend cannot decode itself come from PhVideoCodecs() -- the
  * decoder adapts whatever is registered there onto the backend's demuxer.
@@ -47,15 +49,17 @@ public:
   PhMediaDecoder(PhMediaDecoder &&) = delete;
   PhMediaDecoder &operator=(PhMediaDecoder &&) = delete;
 
-  // Accept block-compressed video frames (BC1/BC3) straight from codecs that
-  // store them, instead of having them decompressed to RGBA8. Set before
-  // open(); the caller must then handle whatever readVideoFrame() returns
-  // (phIsBlockCompressed / phDecompressBlockImage). Without a plugin for such
-  // a codec this changes nothing.
+  // Accept frames in the form the GPU takes them -- block-compressed (BC1/BC3)
+  // from codecs that store them, NV12 from the rest -- instead of having them
+  // converted to RGBA8. Set before open(); the caller must then handle
+  // whatever readVideoFrame() returns (PhImageOps::needsExpansion / convert,
+  // or a texture upload, which takes both).
   void setAcceptCompressedVideo(bool accept);
   bool acceptCompressedVideo() const;
 
-  // Open a file for decoding. Video is requested as RGBA8 CPU frames; audio as
+  // Open a file for decoding. Video is requested as NV12 CPU frames (RGBA8
+  // from a backend that has no NV12), hardware-decoded where the platform
+  // backend can; audio as
   // interleaved f32, resampled to audioSampleRate/audioChannels when non-zero
   // (0 keeps the source value). Returns false on failure (see lastError()).
   bool open(const std::string &path, bool enableVideo = true,
@@ -65,8 +69,9 @@ public:
   bool isOpen() const;
   const Info &info() const;
 
-  // Next decoded video frame as RGBA8. Returns nullptr at EOF or when there is
-  // no video track. *ptsSec receives the presentation time when non-null.
+  // Next decoded video frame: RGBA8, or as described at
+  // setAcceptCompressedVideo(). Returns nullptr at EOF or when there is no
+  // video track. *ptsSec receives the presentation time when non-null.
   std::shared_ptr<PhImage> readVideoFrame(double *ptsSec = nullptr);
 
   // Read up to maxFrames interleaved float frames (info().channels per frame).

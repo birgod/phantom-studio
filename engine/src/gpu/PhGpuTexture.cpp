@@ -252,13 +252,18 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   if (!image.isValid())
     return false;
 
-  if (static_cast<uint32_t>(image.width()) != _impl->desc.width ||
-      static_cast<uint32_t>(image.height()) != _impl->desc.height)
-    return false;
-
   if (plane < 0 || plane >= phImagePlaneCount(image.format()))
     return false;
   const PhPixelFormat planeFormat = phImagePlaneFormat(image.format(), plane);
+  // The plane's own size: a subsampled one (NV12's chroma) is smaller than
+  // the image, and the texture it goes into is sized for the plane.
+  const int planeWidth = phImagePlaneWidth(image.width(), image.format(), plane);
+  const int planeHeight =
+      phImagePlaneHeight(image.height(), image.format(), plane);
+
+  if (static_cast<uint32_t>(planeWidth) != _impl->desc.width ||
+      static_cast<uint32_t>(planeHeight) != _impl->desc.height)
+    return false;
 
   // A block-compressed image is uploaded verbatim: the blocks are what the GPU
   // samples, so there is nothing to widen or convert here.
@@ -284,9 +289,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
   size_t dataSize =
       blockCompressed
-          ? phImageByteSize(image.width(), image.height(), planeFormat)
-          : static_cast<size_t>(image.width()) * image.height() *
-                gpuBytesPerPixel;
+          ? phImageByteSize(planeWidth, planeHeight, planeFormat)
+          : static_cast<size_t>(planeWidth) * planeHeight * gpuBytesPerPixel;
   const size_t planeOffset =
       phImagePlaneOffset(image.width(), image.height(), image.format(), plane);
 

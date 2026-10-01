@@ -49,9 +49,10 @@ public:
   void setSourcePath(const std::string &path);
   const std::string &getSourcePath() const;
 
-  // Take frames in their compressed form when the codec stores GPU-ready blocks
-  // (HAP). Set by owners that hand frames to a texture; a CPU consumer leaves
-  // it off and keeps the RGBA8 guarantee. Applied at the next open().
+  // Take frames in the form the GPU takes them: GPU-ready blocks (HAP) or the
+  // decoder's NV12. Set by owners that hand frames to a texture; a CPU
+  // consumer leaves it off and keeps the RGBA8 guarantee. Applied at the next
+  // open().
   void setAcceptCompressedVideo(bool accept) override;
   bool acceptCompressedVideo() const;
 

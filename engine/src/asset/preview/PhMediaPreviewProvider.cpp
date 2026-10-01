@@ -1,6 +1,6 @@
 #include "PhMediaPreviewProvider.hpp"
-#include "PhBlockCompression.hpp"
 #include "PhImage.hpp"
+#include "PhImageOps.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhMovieResource.hpp"
 #include "PhTypeInfo.hpp"
@@ -16,9 +16,10 @@ PhMediaPreviewProvider::generate(const PhAsset &asset,
 std::shared_ptr<PhImage>
 PhMediaPreviewProvider::decodePosterFrame(const std::string &sourcePath) {
   PhMediaDecoder decoder;
-  // Take compressed frames as well: a codec the engine can only decode through
+  // Take GPU-ready frames as well: a codec the engine can only decode through
   // a block-producing plugin (HAP) would otherwise have no thumbnail on a
   // machine whose system codecs cannot read it -- while playing back fine.
+  // Expanded below, like any frame meant for the GPU.
   decoder.setAcceptCompressedVideo(true);
   if (!decoder.open(sourcePath, true, false))
     return nullptr;
@@ -34,11 +35,7 @@ PhMediaPreviewProvider::decodePosterFrame(const std::string &sourcePath) {
     frame = decoder.readVideoFrame();
   }
 
-  if (frame && phIsBlockCompressed(frame->format())) {
-    auto decoded = std::make_shared<PhImage>();
-    if (!phDecompressBlockImage(*frame, *decoded))
-      return nullptr;
-    return decoded;
-  }
+  if (frame && PhImageOps::needsExpansion(frame->format()))
+    return PhImageOps::convert(*frame, PhPixelFormat::RGBA8);
   return frame;
 }

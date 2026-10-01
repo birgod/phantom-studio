@@ -90,4 +90,5 @@ private:
   bool createSampler();
   bool uploadDirect(const PhImage &image, PhGpuTextureFormat format);
   bool uploadYCoCgResolved(const PhImage &image);
+  bool uploadYuvResolved(const PhImage &image);
 };

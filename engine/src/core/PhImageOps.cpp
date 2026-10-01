@@ -1,5 +1,7 @@
 #include "PhImageOps.hpp"
+#include "PhBlockCompression.hpp"
 #include "PhColor.hpp"
+#include "PhYuvConversion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -192,6 +194,19 @@ std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y, int width,
 }
 
 std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
+  // Formats meant for the GPU (decoder output) are expanded to RGBA8 first,
+  // the same way the GPU would read them.
+  if (src.isValid() && (phIsBlockCompressed(src.format()) ||
+                        phIsYuvFormat(src.format()))) {
+    auto rgba = std::make_shared<PhImage>();
+    const bool expanded = phIsYuvFormat(src.format())
+                              ? phConvertYuvImage(src, *rgba)
+                              : phDecompressBlockImage(src, *rgba);
+    if (!expanded)
+      return nullptr;
+    return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
+  }
+
   if (!src.isValid() || !is8bit(src.format()) || !is8bit(target))
     return nullptr;
   // RG8 has no meaningful RGBA mapping here.
