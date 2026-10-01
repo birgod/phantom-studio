@@ -350,6 +350,10 @@ bool PhScene3dRenderer::collectReadback() {
   return _impl->displayTarget && _impl->displayTarget->collectPendingDownload();
 }
 
+bool PhScene3dRenderer::hasPendingReadback() const {
+  return _impl->displayTarget && _impl->displayTarget->hasPendingDownload();
+}
+
 bool PhScene3dRenderer::readbackSkipped() const {
   return _impl->displayTarget && _impl->displayTarget->lastDownloadSkipped();
 }

@@ -371,6 +371,10 @@ bool PhScene2dRenderer::collectReadback() {
   return _impl->renderTarget && _impl->renderTarget->collectPendingDownload();
 }
 
+bool PhScene2dRenderer::hasPendingReadback() const {
+  return _impl->renderTarget && _impl->renderTarget->hasPendingDownload();
+}
+
 bool PhScene2dRenderer::readbackSkipped() const {
   return _impl->renderTarget && _impl->renderTarget->lastDownloadSkipped();
 }

@@ -399,6 +399,38 @@ TEST_F(PhProjectorRender, StoppedViewportShowsChangeWithoutAnotherChange) {
       << "the change's picture never arrived";
 }
 
+// A new selection changes what an editor view draws but not what it is a
+// picture of, so it is read back without waiting too -- and the selected
+// picture must still arrive with nothing else happening after the click.
+TEST_F(PhProjectorRender, StoppedViewportShowsNewSelectionWithoutAnotherChange) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  auto request = makeViewportRequest(*scene, 1);
+  runtime.setRenderRequest(request);
+  runtime.update();
+  const auto first = runtime.latestFrame(1);
+  if (!first)
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  ASSERT_GT(scene->getRootNode()->getChildCount(), 0u);
+  request.selectedObjectIds = {scene->getRootNode()->getChild(0)->getId()};
+  runtime.setRenderRequest(request);
+
+  std::shared_ptr<const PhSceneRenderFrame> latest;
+  for (int i = 0; i < 200; ++i) {
+    runtime.update();
+    latest = runtime.latestFrame(1);
+    if (latest && latest->frameIndex != first->frameIndex)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_NE(latest, nullptr);
+  EXPECT_NE(latest->frameIndex, first->frameIndex)
+      << "the selected picture never arrived";
+}
+
 TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
   ProjectorSceneFixture fixture;
   PhScene3dRenderer renderer;

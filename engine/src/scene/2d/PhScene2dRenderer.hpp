@@ -29,6 +29,7 @@ public:
   // rendering again (see PhScene3dRenderer::collectReadback).
   bool collectReadback();
   bool readbackSkipped() const;
+  bool hasPendingReadback() const;
   // The world -> NDC mapping to draw with. Unset (default) uses the scene's
   // own view, the one the editor pans and zooms; a render that looks somewhere
   // else must not move that view under the person using it.

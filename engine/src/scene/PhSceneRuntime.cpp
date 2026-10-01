@@ -79,6 +79,19 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
          a.selectedObjectIds == b.selectedObjectIds && a.canvasId == b.canvasId;
 }
 
+// Whether the last picture made for `a` is still a picture of what `b` asks
+// for -- the same size, from the same viewpoint -- merely an older one. When
+// it is, showing it one step longer while the new one is read back is
+// harmless; when it is not (a resize would stretch it), the new picture has to
+// be there at once. A selection or a clear colour changes what is drawn, not
+// what it is a picture of.
+bool sameRenderShape(const PhSceneRenderRequest &a,
+                     const PhSceneRenderRequest &b) {
+  return a.width == b.width && a.height == b.height &&
+         a.cameraId == b.cameraId && a.editorView == b.editorView &&
+         a.canvasId == b.canvasId;
+}
+
 std::shared_ptr<const PhSceneRenderFrame>
 makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
           const PhImage &image) {
@@ -1002,6 +1015,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       }
     }
 
+    // The picture for this very request is already being read back: nothing
+    // to render until it lands. Without this, a request that just changed (a
+    // new selection) would look unrendered until its read-back arrived, and be
+    // drawn again on every step in between.
+    if (!canvasOutput && !sceneMaybeDirty && !state.previewOwed &&
+        (state.renderer2d.hasPendingReadback() ||
+         state.renderer3d.hasPendingReadback()) &&
+        sameRenderOutput(state.renderingRequest, request))
+      continue;
+
     // Skip re-rendering a static scene whose output cannot have changed.
     if (state.hasRenderedFrame && !sceneMaybeDirty && !state.previewOwed &&
         sameRenderOutput(state.lastRenderedRequest, request))
@@ -1043,14 +1066,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // with a camera preview open. The image arrives a step later instead,
     // picked up above. A live scene reads back that way throughout.
     //
-    // A first frame, or a changed request -- a resize, a new clear colour or
-    // selection -- still waits: what the view has is then the wrong picture,
-    // not merely an older one (a resized view would stretch the old size), so
-    // the new one is published on this very step.
-    const bool requestChanged =
+    // A first frame, or a request for a different picture -- a resize, another
+    // camera -- still waits: what the view has is then the wrong picture, not
+    // merely an older one (a resized view would stretch the old size), so the
+    // new one is published on this very step. A new selection or clear colour
+    // does not: waiting there stalled the scene ~40ms on every selection click.
+    const bool wrongPicture =
         !state.hasRenderedFrame ||
-        !sameRenderOutput(state.lastRenderedRequest, request);
-    const bool pipelineReadback = continuousRendering || !requestChanged;
+        !sameRenderShape(state.lastRenderedRequest, request);
+    const bool pipelineReadback = continuousRendering || !wrongPicture;
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;

@@ -54,6 +54,8 @@ public:
   // The last render's pipelined read-back was dropped (the one before it was
   // still in flight): render again to have it shown.
   bool readbackSkipped() const;
+  // A pipelined read-back is still in flight.
+  bool hasPendingReadback() const;
 
   // Render scene and download pixels to CPU image
   // Returns true on success
