@@ -397,7 +397,6 @@ void PhScene2dView::onHoverLeft() {
       return;
     static_cast<PhScene2d &>(scene).setHoverNode(nullptr);
   });
-  update();
 }
 
 void PhScene2dView::onHoverMoved(float x, float y) {
@@ -440,8 +439,8 @@ void PhScene2dView::onHoverMoved(float x, float y) {
           [view, sceneId, cursor] {
             if (!view || view->baseSceneId() != sceneId)
               return;
+            // The cursor only: the hover highlight comes with the next frame.
             view->setCursor(toQtCursor(cursor));
-            view->update();
           },
           Qt::QueuedConnection);
   });

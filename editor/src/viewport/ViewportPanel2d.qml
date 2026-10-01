@@ -96,18 +96,20 @@ Rectangle {
         font.pixelSize: theme.font.size.normal
     }
 
-    // FPS readout "scene (viewport)": scene = runtime update rate, viewport =
-    // Qt present rate. Polled on a timer, not per frame: a FrameAnimation keeps
-    // the window rendering every frame just to run, which made this panel -- and
-    // with it the whole editor window -- redraw and present continuously.
+    // FPS readout: the scene's update rate, which is what drives every output.
+    // The view's own redraw rate is not shown -- it renders on demand (nothing
+    // for a still scene, 30 fps while an output is live), so it says nothing
+    // about performance. Polled on a timer, not per frame: a FrameAnimation
+    // keeps the window rendering every frame just to run, which made this panel
+    // -- and with it the whole editor window -- redraw and present
+    // continuously.
     Text {
         id: fpsText
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 6
         property real sceneFps: 0
-        property real viewFps: 0
-        text: sceneFps.toFixed(2) + " (" + viewFps.toFixed(2) + ") FPS"
+        text: sceneFps.toFixed(2) + " FPS"
         color: theme.color.viewport.overlayText
         font.pixelSize: theme.font.size.normal
     }
@@ -116,10 +118,7 @@ Rectangle {
         repeat: true
         running: true
         triggeredOnStart: true
-        onTriggered: {
-            fpsText.sceneFps = scene2dView.sceneFps
-            fpsText.viewFps = scene2dView.renderFps
-        }
+        onTriggered: fpsText.sceneFps = scene2dView.sceneFps
     }
 
     // Small toggle/momentary button used across the 2D viewport toolbar. Shows

@@ -58,11 +58,10 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   connect(this, &QQuickItem::windowChanged, this,
           &PhSceneView::handleWindowChanged);
 
-  // renderFps is measured per-frame on the render thread; this timer only
-  // drives hidden-view detection (frame count) and refreshes the QML bindings.
+  // Drives hidden-view detection (frame count) and refreshes the QML bindings.
   _fpsTimer = new QTimer(this);
   _fpsTimer->setInterval(500);
-  connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleRenderFps);
+  connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleVisibility);
   _fpsTimer->start();
 
   // The view draws when the runtime has something new, not continuously. A
@@ -221,22 +220,10 @@ void PhSceneView::handleBeforeRendering() {
     return;
   onPreRender();
   doRender();
-
-  // Instantaneous present rate: 1 / interval since the previous frame, stored
-  // raw so the readout shows the latest frame rather than a smoothed average.
-  const auto now = std::chrono::steady_clock::now();
-  if (_lastRenderTime.time_since_epoch().count() != 0) {
-    const double dt =
-        std::chrono::duration<double>(now - _lastRenderTime).count();
-    if (dt > 0.0)
-      _renderFps.store(static_cast<float>(1.0 / dt), std::memory_order_relaxed);
-  }
-  _lastRenderTime = now;
-
   _frameCount.fetch_add(1, std::memory_order_relaxed);
 }
 
-void PhSceneView::sampleRenderFps() {
+void PhSceneView::sampleVisibility() {
   const uint32_t frames = _frameCount.exchange(0, std::memory_order_relaxed);
   const auto now = std::chrono::steady_clock::now();
 
@@ -255,9 +242,8 @@ void PhSceneView::sampleRenderFps() {
   if (!_renderingActive)
     requestRender();
 
-  // renderFps is updated per-frame in handleBeforeRendering; just refresh the
-  // QML bindings (scene rate is owned by the runtime and read on demand).
-  emit renderFpsChanged();
+  // Refresh the QML binding (the scene rate is owned by the runtime and read
+  // on demand).
   emit sceneFpsChanged();
 }
 
@@ -300,7 +286,11 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
   // key events itself, so they propagate up to the QML Keys handler.
   forceActiveFocus();
   e->accept();
-  update();
+  // No update() here or in the other input handlers: input changes the scene,
+  // the scene publishes a frame, and that frame is what redraws the view
+  // (pollRuntimeFrame). Redrawing per event re-composited the whole editor
+  // window for every pointer move -- over 100 times a second -- with nothing
+  // new to show.
 }
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
@@ -309,7 +299,6 @@ void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
                   PhInputTranslator::toPhModifiers(e->modifiers()),
                   PointerMoveKind::Drag);
   e->accept();
-  update();
 }
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
@@ -322,7 +311,6 @@ void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
     ungrabMouse();
   }
   e->accept();
-  update();
 }
 
 void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
@@ -337,7 +325,6 @@ void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
                   static_cast<float>(e->position().y()),
                   PhInputTranslator::toPhModifiers(e->modifiers()),
                   PointerMoveKind::Hover);
-  update();
 }
 
 void PhSceneView::resetPointerMoveCoalescing() {
@@ -424,8 +411,6 @@ void PhSceneView::wheelEvent(QWheelEvent *e) {
                       [this](bool) { onAfterWheelScroll(); });
     e->accept();
   }
-  if (e->isAccepted())
-    update();
 }
 
 void PhSceneView::pinchZoom(float scaleDelta) {
@@ -437,7 +422,6 @@ void PhSceneView::pinchZoom(float scaleDelta) {
   scroll.dy = scaleDelta;
   flushPendingPointerMove();
   postViewportEvent(scroll, [this](bool) { onAfterWheelScroll(); });
-  update();
 }
 
 bool PhSceneView::event(QEvent *e) {

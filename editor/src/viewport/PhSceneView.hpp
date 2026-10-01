@@ -16,7 +16,6 @@ class QTimer;
 
 class PhSceneView : public QQuickItem {
   Q_OBJECT
-  Q_PROPERTY(float renderFps READ renderFps NOTIFY renderFpsChanged)
   Q_PROPERTY(float sceneFps READ sceneFps NOTIFY sceneFpsChanged)
 
 public:
@@ -34,16 +33,11 @@ public:
   // point so every scene viewport receives the same zoom gesture.
   void pinchZoom(float scaleDelta);
 
-  // Latest instantaneous viewport present rate (1 / interval between
-  // handleBeforeRendering() calls), updated every frame without smoothing.
-  float renderFps() const { return _renderFps.load(std::memory_order_relaxed); }
-
   // Scene update rate reported by the owning runtime (the runtime-thread loop
   // rate when threaded, or the engine tick rate when non-threaded).
   float sceneFps() const;
 
 signals:
-  void renderFpsChanged();
   void sceneFpsChanged();
 
 protected:
@@ -113,12 +107,10 @@ private:
   void resetPointerMoveCoalescing();
   void flushPendingPointerMove();
   void releaseResources() override final;
-  // Computes a time-windowed average from the frames counted since the last
-  // sample, then emits renderFpsChanged(). Runs on the GUI thread (timer).
-  // Also pauses/resumes the runtime render request based on whether Qt is still
+  // Pauses/resumes the runtime render request based on whether Qt is still
   // presenting this view (asked to draw but did not => hidden => stop rendering
-  // it).
-  void sampleRenderFps();
+  // it), and refreshes the sceneFps binding. Runs on the GUI thread (timer).
+  void sampleVisibility();
   // Asks Qt to draw this view when the runtime has published a frame it has not
   // shown yet. GUI thread (timer).
   void pollRuntimeFrame();
@@ -137,11 +129,7 @@ private:
   bool _renderingActive = true;
   // Incremented on the Qt render thread, drained on the GUI thread.
   std::atomic<uint32_t> _frameCount{0};
-  // Latest instantaneous present rate, written on the render thread.
-  std::atomic<float> _renderFps{0.0f};
-  // Render-thread timestamp of the previous frame, for the instantaneous rate.
-  std::chrono::steady_clock::time_point _lastRenderTime{};
-  // GUI-thread timer that samples the rate and refreshes QML bindings.
+  // GUI-thread timer that samples visibility and refreshes QML bindings.
   QTimer *_fpsTimer = nullptr;
   // GUI-thread timer that watches for new runtime frames.
   QTimer *_frameTimer = nullptr;
