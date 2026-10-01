@@ -346,6 +346,14 @@ bool PhScene3dRenderer::renderImpl(
   return true;
 }
 
+bool PhScene3dRenderer::collectReadback() {
+  return _impl->displayTarget && _impl->displayTarget->collectPendingDownload();
+}
+
+bool PhScene3dRenderer::readbackSkipped() const {
+  return _impl->displayTarget && _impl->displayTarget->lastDownloadSkipped();
+}
+
 const PhImage *PhScene3dRenderer::image() const {
   return _impl->cpuImage.isValid() ? &_impl->cpuImage : nullptr;
 }

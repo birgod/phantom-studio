@@ -166,6 +166,18 @@ public:
   bool download(PhGpuCommandBuffer &commandBuffer, void *destination,
                 bool pipelined = false);
 
+  // The pipelined read-back's other half, without starting another: if the
+  // last download(pipelined) has finished on the GPU, copy it into the
+  // destination that call was given and return true. Never waits; false when
+  // nothing is pending or it is not done yet. Lets a view that stopped
+  // rendering still show the last frame it issued.
+  bool collectPendingDownload();
+  bool hasPendingDownload() const;
+  // The last download(pipelined) was dropped -- the one before it was still
+  // in flight -- so what it would have read back never arrives. A caller that
+  // renders only on change has to render again to show it.
+  bool lastDownloadSkipped() const;
+
   // The same pipelined read-back without the copy: the pixels stay in the
   // transfer buffer the GPU wrote them into, and the caller reads them there.
   //

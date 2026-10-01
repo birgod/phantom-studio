@@ -51,6 +51,9 @@ struct PhGpuTexture::Impl {
   SDL_GPUFence *pendingFence = nullptr;
   void *pendingDest = nullptr;
   uint32_t pendingSize = 0;
+  // The last pipelined download was dropped because the one before it had not
+  // finished: whatever it would have read back will never arrive.
+  bool downloadSkipped = false;
 
   // Borrowed read-back (downloadBorrowed): the same pipeline, except the pixels
   // are left where the GPU put them and a consumer reads them there.
@@ -396,11 +399,13 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   // it here: a busy GPU must make a preview drop a frame, not stall the scene
   // and every hardware output fed by it.
   bool previousReadbackReady = false;
+  _impl->downloadSkipped = false;
   if (_impl->pendingFence) {
     if (pipelined &&
         !SDL_QueryGPUFence(_impl->device, _impl->pendingFence)) {
       SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
       commandBuffer.invalidate();
+      _impl->downloadSkipped = true;
       return false;
     }
     if (!pipelined)
@@ -489,6 +494,33 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 
   return true;
 }
+
+bool PhGpuTexture::collectPendingDownload() {
+  if (!_impl->pendingFence || !_impl->device)
+    return false;
+  if (!SDL_QueryGPUFence(_impl->device, _impl->pendingFence))
+    return false;
+  SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
+  _impl->pendingFence = nullptr;
+  bool copied = false;
+  if (_impl->pendingDest && _impl->downloadBuffer) {
+    void *mapped =
+        SDL_MapGPUTransferBuffer(_impl->device, _impl->downloadBuffer, false);
+    if (mapped) {
+      std::memcpy(_impl->pendingDest, mapped, _impl->pendingSize);
+      SDL_UnmapGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+      copied = true;
+    }
+  }
+  _impl->pendingDest = nullptr;
+  return copied;
+}
+
+bool PhGpuTexture::hasPendingDownload() const {
+  return _impl->pendingFence != nullptr;
+}
+
+bool PhGpuTexture::lastDownloadSkipped() const { return _impl->downloadSkipped; }
 
 PhGpuTexture::Borrowed
 PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {

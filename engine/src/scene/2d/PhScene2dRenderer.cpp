@@ -367,6 +367,14 @@ void PhScene2dRenderer::setPipelinedReadback(bool on) {
   _impl->pipelinedReadback = on;
 }
 
+bool PhScene2dRenderer::collectReadback() {
+  return _impl->renderTarget && _impl->renderTarget->collectPendingDownload();
+}
+
+bool PhScene2dRenderer::readbackSkipped() const {
+  return _impl->renderTarget && _impl->renderTarget->lastDownloadSkipped();
+}
+
 bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!isReady())
     return false;

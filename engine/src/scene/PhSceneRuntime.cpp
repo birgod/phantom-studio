@@ -61,6 +61,9 @@ struct RuntimeViewportRenderState {
   // A preview render that was held back by the output-preview rate limit and
   // is still owed: the scene changed, but this view has not shown it yet.
   bool previewOwed = false;
+  // The request the last render was made for. With a pipelined read-back its
+  // image arrives a step later, and is published as having been made for this.
+  PhSceneRenderRequest renderingRequest;
   // Set by removeRenderRequest from any thread; the runtime thread does the
   // actual erase at the top of its render section.
   bool removePending = false;
@@ -977,6 +980,28 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
     auto &state = *statePtr;
 
+    // Pick up a pipelined read-back an earlier render left in flight. Views
+    // render only when something changed, so the step after the last change
+    // renders nothing -- and without this, that change would never be shown.
+    // Never waits: not done yet means not done yet, and the next step asks
+    // again.
+    if (!canvasOutput && (state.renderer2d.collectReadback() ||
+                          state.renderer3d.collectReadback())) {
+      const PhImage *collected = state.renderer2d.image();
+      if (dynamic_cast<PhScene3d *>(_impl->scene.get()))
+        collected = state.renderer3d.image();
+      if (collected) {
+        auto frame = makeFrame(state.renderingRequest,
+                               state.nextFrameIndex++, *collected);
+        {
+          std::lock_guard lock(_impl->renderMutex);
+          state.latestFrame = std::move(frame);
+        }
+        state.lastRenderedRequest = state.renderingRequest;
+        state.hasRenderedFrame = true;
+      }
+    }
+
     // Skip re-rendering a static scene whose output cannot have changed.
     if (state.hasRenderedFrame && !sceneMaybeDirty && !state.previewOwed &&
         sameRenderOutput(state.lastRenderedRequest, request))
@@ -1007,6 +1032,27 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
     state.previewOwed = false;
     state.lastRenderAttemptTick = SDL_GetPerformanceCounter();
+    state.renderingRequest = request;
+
+    // Read back without waiting for anything a view keeps asking for: a live
+    // scene, and an editor view re-rendering the same request because the
+    // scene changed under it. A synchronous read-back waits for the whole GPU
+    // queue to drain -- every other scene's work and every output's presents
+    // ahead of it, ~40ms on Direct3D 12 -- and an editor view re-renders on
+    // every pointer move, so a still 3D scene dropped to ~25fps as soon as the
+    // mouse was over it. Its image arrives a step later instead, picked up
+    // above.
+    //
+    // A first frame, or a changed request -- a resize, a new clear colour or
+    // selection -- still waits: what the view has is then the wrong picture,
+    // not merely an older one (a resized view would stretch the old size), so
+    // the new one is published on this very step. One-shot renders stay
+    // synchronous too, so their image is there on return.
+    const bool requestChanged =
+        !state.hasRenderedFrame ||
+        !sameRenderOutput(state.lastRenderedRequest, request);
+    const bool pipelineReadback =
+        continuousRendering || (request.editorView && !requestChanged);
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
@@ -1044,11 +1090,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         } else {
           state.renderer2d.setSize(request.width, request.height);
           state.renderer2d.setClearColor(scene2d->getClearColor());
-          // A continuously updating editor viewport must not make the scene
-          // thread wait for a full GPU readback every frame. Keep one frame in
-          // flight, as the 3D viewport does; one-shot renders stay synchronous
-          // so their requested image is available immediately.
-          state.renderer2d.setPipelinedReadback(continuousRendering);
+          state.renderer2d.setPipelinedReadback(pipelineReadback);
           if (state.renderer2d.render(*scene2d))
             image = state.renderer2d.image();
         }
@@ -1068,7 +1110,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
-          state.renderer3d.setPipelinedReadback(continuousRendering);
+          state.renderer3d.setPipelinedReadback(pipelineReadback);
           if (state.renderer3d.render(*scene3d, *panoramic))
             image = state.renderer3d.image();
         } else if (camera) {
@@ -1081,10 +1123,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
           state.renderer3d.setShadingMode(request.shadingMode);
-          // Pipeline only continuous rendering. A stopped, static scene uses
-          // render-on-demand, so it must complete this one readback now rather
-          // than waiting for a next frame that may never be requested.
-          state.renderer3d.setPipelinedReadback(continuousRendering);
+          state.renderer3d.setPipelinedReadback(pipelineReadback);
           // Both branches render from the camera the request named. Falling
           // back to the scene's own camera here would ignore a request that
           // asked for a particular one -- and the guard above already required
@@ -1098,6 +1137,13 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         }
       }
     }
+    // A read-back dropped because the previous one was still in flight: this
+    // render's picture will never arrive, so render again on a later step even
+    // if nothing changes in between -- otherwise the last change before the
+    // input stopped could be the one left unshown.
+    if (!canvasOutput && (state.renderer2d.readbackSkipped() ||
+                          state.renderer3d.readbackSkipped()))
+      state.previewOwed = true;
 
     if (canvasGpuTexture) {
       auto frame = std::make_shared<PhSceneRenderGpuFrame>();

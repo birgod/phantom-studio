@@ -46,6 +46,14 @@ public:
   // frame of latency) but the render thread never stalls on the GPU. For a
   // steady per-frame viewport; leave off for one-shot renders (previews).
   void setPipelinedReadback(bool on);
+  // Finish a pipelined read-back the last render left in flight, without
+  // rendering again: true when it was done and image() now holds it. Never
+  // waits. A view that renders only on change calls this on the steps between
+  // changes, so its last frame still arrives.
+  bool collectReadback();
+  // The last render's pipelined read-back was dropped (the one before it was
+  // still in flight): render again to have it shown.
+  bool readbackSkipped() const;
 
   // Render scene and download pixels to CPU image
   // Returns true on success

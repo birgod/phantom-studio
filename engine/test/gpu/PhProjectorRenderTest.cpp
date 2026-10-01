@@ -13,9 +13,11 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSceneRuntime.hpp>
+#include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <thread>
 
 // Projectors are shaded one batch per pass rather than one additive draw each,
 // so the pass folds the whole batch into a single premultiplied composite.
@@ -55,6 +57,15 @@ addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
   return projector.get();
 }
 
+// Meshes the shared_ptr-scene fixture builds; a scene refers to its meshes
+// without owning them. Released before the engine goes down: dropped at
+// process exit instead, they release GPU buffers into a device that is already
+// gone, and the test binary crashed on the way out after every test passed.
+std::vector<std::shared_ptr<void>> &builtMeshes() {
+  static std::vector<std::shared_ptr<void>> meshes;
+  return meshes;
+}
+
 class PhProjectorRender : public ::testing::Test {
 protected:
   static bool _engineReady;
@@ -64,6 +75,7 @@ protected:
   }
 
   static void TearDownTestSuite() {
+    builtMeshes().clear();
     if (_engineReady)
       PhEngine::getInstance().finalize();
   }
@@ -84,9 +96,8 @@ struct ProjectorSceneFixture {
   // Same content as the instance fixture, for tests that need to own the scene
   // as a shared_ptr (PhSceneRuntime takes one).
   static void build(PhScene3d &target) {
-    static std::vector<std::shared_ptr<void>> keepAlive;
     auto mesh = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
-    keepAlive.push_back(mesh);
+    builtMeshes().push_back(mesh);
     auto *planeNode = new PhNode3d("Plane");
     target.getRootNode()->addChild(planeNode);
     auto mc = std::make_shared<PhMeshComponent3d>();
@@ -353,6 +364,39 @@ TEST_F(PhProjectorRender,
   EXPECT_GT(frame->rgba[0], 200);
   EXPECT_LT(frame->rgba[1], 15);
   EXPECT_LT(frame->rgba[2], 15);
+}
+
+// An editor view re-rendering the same request because the scene changed reads
+// back without waiting, so its picture lands a step later. It must still land
+// when nothing else happens after the change -- a view that renders only on
+// change would otherwise keep showing the picture from before it.
+TEST_F(PhProjectorRender, StoppedViewportShowsChangeWithoutAnotherChange) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  runtime.setRenderRequest(makeViewportRequest(*scene, 1));
+  runtime.update();
+  const auto first = runtime.latestFrame(1);
+  if (!first)
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // A change inside the scene (a task) under the same request.
+  runtime.postTask([](PhScene &) {});
+  runtime.update();
+
+  // No further changes: the read-back that change started is picked up.
+  std::shared_ptr<const PhSceneRenderFrame> latest;
+  for (int i = 0; i < 200; ++i) {
+    runtime.update();
+    latest = runtime.latestFrame(1);
+    if (latest && latest->frameIndex != first->frameIndex)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_NE(latest, nullptr);
+  EXPECT_NE(latest->frameIndex, first->frameIndex)
+      << "the change's picture never arrived";
 }
 
 TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
