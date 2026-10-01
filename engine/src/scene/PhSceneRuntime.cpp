@@ -1034,25 +1034,23 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     state.lastRenderAttemptTick = SDL_GetPerformanceCounter();
     state.renderingRequest = request;
 
-    // Read back without waiting for anything a view keeps asking for: a live
-    // scene, and an editor view re-rendering the same request because the
-    // scene changed under it. A synchronous read-back waits for the whole GPU
-    // queue to drain -- every other scene's work and every output's presents
-    // ahead of it, ~40ms on Direct3D 12 -- and an editor view re-renders on
-    // every pointer move, so a still 3D scene dropped to ~25fps as soon as the
-    // mouse was over it. Its image arrives a step later instead, picked up
-    // above.
+    // Read back without waiting whenever a view re-renders the same request
+    // because the scene changed under it -- an editor view or a camera preview
+    // alike, both re-render on every pointer move. A synchronous read-back
+    // waits for the whole GPU queue to drain -- every other scene's work and
+    // every output's presents ahead of it, ~40ms on Direct3D 12 -- so a still
+    // 3D scene dropped to ~25fps as soon as the mouse was over it, and further
+    // with a camera preview open. The image arrives a step later instead,
+    // picked up above. A live scene reads back that way throughout.
     //
     // A first frame, or a changed request -- a resize, a new clear colour or
     // selection -- still waits: what the view has is then the wrong picture,
     // not merely an older one (a resized view would stretch the old size), so
-    // the new one is published on this very step. One-shot renders stay
-    // synchronous too, so their image is there on return.
+    // the new one is published on this very step.
     const bool requestChanged =
         !state.hasRenderedFrame ||
         !sameRenderOutput(state.lastRenderedRequest, request);
-    const bool pipelineReadback =
-        continuousRendering || (request.editorView && !requestChanged);
+    const bool pipelineReadback = continuousRendering || !requestChanged;
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
