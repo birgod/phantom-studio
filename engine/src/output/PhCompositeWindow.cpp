@@ -8,6 +8,7 @@
 #include "PhWindow.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <mutex>
 
 namespace {
 // Watched by an SDL event filter (runs on the event-pumping thread) to flag a
@@ -37,6 +38,10 @@ struct PhCompositeWindow::Impl {
   PhWindow window;
   bool claimed = false;
   CloseWatch watch;
+  // Keeps present() (output worker) and close() (main thread) apart: the
+  // window must not be released from under a frame being presented into it.
+  // Never held while waiting on anything but the GPU lock.
+  std::mutex presentMutex;
 };
 
 PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
@@ -50,6 +55,23 @@ PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
 }
 
 PhCompositeWindow::~PhCompositeWindow() { close(); }
+
+// Presented from the output worker, not the GUI thread. The editor's thread
+// stalls for tens of milliseconds at a time -- a panel rebuilding on
+// selection, a 4K editor window presenting -- and every frame due in that time
+// was dropped from the projector. The window is still created, claimed,
+// released and destroyed on the main thread (open / close); only acquiring the
+// swapchain image and presenting move, which Direct3D 12, Vulkan and Metal all
+// allow off the window's thread even though SDL documents the conservative
+// rule. What the move does require is that the main thread never waits on a
+// present in progress -- DXGI can message the window's thread from inside one
+// -- which is why the server presents this without its own lock held.
+PhOutputTargetCaps PhCompositeWindow::caps() const {
+  PhOutputTargetCaps caps;
+  caps.requiresMainThread = false;
+  caps.selfSynchronized = true;
+  return caps;
+}
 
 std::string PhCompositeWindow::describe() const {
   std::string desc = _impl->fullscreen ? "Fullscreen" : "Window";
@@ -104,6 +126,9 @@ bool PhCompositeWindow::open() {
 void PhCompositeWindow::close() {
   if (!_impl)
     return;
+  // Waits out a present in progress; one that starts after this sees the
+  // window unclaimed and does nothing.
+  std::lock_guard presentLock(_impl->presentMutex);
   SDL_RemoveEventWatch(eventWatch, &_impl->watch);
   if (_impl->claimed) {
     if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -120,6 +145,7 @@ bool PhCompositeWindow::closeRequested() const {
 
 void PhCompositeWindow::present(PhLayerCompositor &compositor,
                                 const std::vector<PhCompositeLayer> &layers) {
+  std::lock_guard presentLock(_impl->presentMutex);
   if (!_impl->claimed)
     return;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();

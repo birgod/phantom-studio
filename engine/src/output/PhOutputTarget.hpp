@@ -16,15 +16,22 @@ class PhAudioTap;
 struct PhOutputTargetCaps {
   bool acceptsAudio = false;  // carries sound as well as picture (NDI, SDI)
   bool providesClock = false; // hardware clock drives presentation (DeckLink)
-  // Windows/swapchains must present on the application thread. Hardware and
-  // network targets can opt out so editor UI load never limits their source
-  // frame delivery.
+  // Present on the application thread. Targets opt out so editor UI load never
+  // limits their frame delivery: a GUI thread that stalls for a few frames --
+  // a panel rebuilding, a 4K editor presenting -- would otherwise drop them.
   bool requiresMainThread = true;
+  // The target keeps present() and close() apart itself and takes
+  // PhGpuServer::renderMutex() itself where it needs it, so the output worker
+  // may call present() without holding any server lock. A window needs this:
+  // its swapchain present can wait on the window's own (main) thread -- DXGI
+  // sends it messages -- and the main thread must never be left waiting on the
+  // worker's present in return. Only meaningful with !requiresMainThread.
+  bool selfSynchronized = false;
 };
 
-// Somewhere the engine's picture goes: a window now, NDI / DeckLink / a
-// recorder as plugins. Lifecycle runs on the main thread; presentation runs
-// there by default, or on the output worker when caps() opts out.
+// Somewhere the engine's picture goes: a window, NDI / DeckLink / a recorder
+// as plugins. Lifecycle runs on the main thread; presentation runs there by
+// default, or on the output worker when caps() opts out.
 //
 // Built by a PhOutputResource, which is the asset a scene points at and where
 // this device's parameters are authored. A target therefore takes no generic
@@ -50,15 +57,18 @@ public:
 
   // Composite `layers` and put the result wherever this target presents to.
   // Layers draw back-to-front (first = bottom). Main thread unless
-  // caps().requiresMainThread is false; never called concurrently.
+  // caps().requiresMainThread is false; never called concurrently with itself.
+  // With caps().selfSynchronized it may run concurrently with close() and the
+  // other main-thread calls, and must keep itself safe against them.
   //
   // ⚠️ The layer textures are canvas masters that runtimes keep rendering on
   // their own threads, cycled -- and SDL picks a cycled texture's backing when
   // a pass is recorded, not when it is submitted. Reads of them must therefore
   // be recorded *and* submitted under PhGpuServer::renderMutex(), or they can
   // bind a backing nothing has written yet and show a stale or garbage frame.
-  // On the output worker the server already holds it around present(); a
-  // main-thread target takes it itself, after anything that can wait.
+  // On the output worker the server already holds it around present(), except
+  // for a selfSynchronized target; that one and a main-thread target take it
+  // themselves, after anything that can wait.
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
 

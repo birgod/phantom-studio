@@ -58,6 +58,9 @@ struct RuntimeViewportRenderState {
   uint64_t lastRenderAttemptTick = 0;
   PhSceneRenderRequest lastRenderedRequest;
   bool hasRenderedFrame = false;
+  // A preview render that was held back by the output-preview rate limit and
+  // is still owed: the scene changed, but this view has not shown it yet.
+  bool previewOwed = false;
   // Set by removeRenderRequest from any thread; the runtime thread does the
   // actual erase at the top of its render section.
   bool removePending = false;
@@ -975,24 +978,34 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     auto &state = *statePtr;
 
     // Skip re-rendering a static scene whose output cannot have changed.
-    if (state.hasRenderedFrame && !sceneMaybeDirty &&
+    if (state.hasRenderedFrame && !sceneMaybeDirty && !state.previewOwed &&
         sameRenderOutput(state.lastRenderedRequest, request))
       continue;
 
-    // A CPU-backed editor viewport is expensive (GPU readback, an 8 MB copy at
-    // 1080p, then a Qt upload). When a raw canvas is also feeding a hardware
-    // output, keep that output at the scene rate and preview it at 30 fps. User
-    // edits and request changes bypass the throttle and render immediately.
+    // A CPU-backed editor viewport is expensive (GPU readback, a copy of the
+    // whole view -- 8 MB at 1080p, four times that on a 4K screen -- then a Qt
+    // upload on the GUI thread). When a raw canvas is also feeding a hardware
+    // output, keep that output at the scene rate and preview it at 30 fps.
+    //
+    // Edits are held to that rate too. Exempting them meant that merely moving
+    // the pointer over a selection -- every move is a task -- previewed at the
+    // full scene rate: the step overran, the GUI thread stalled on uploads, and
+    // the output dropped frames while the editor was being used. An edit still
+    // shows within one preview interval: a held-back render is owed and goes
+    // out as soon as the interval allows, live scene or not. Only a change to
+    // the request itself (a resize) renders at once.
     if (hasCanvasOutputRequest && !canvasOutput && request.editorView &&
-        continuousRendering && !tasksRan && !eventsRan &&
         state.hasRenderedFrame &&
         sameRenderOutput(state.lastRenderedRequest, request) &&
         state.lastRenderAttemptTick != 0) {
       const uint64_t previewInterval = SDL_GetPerformanceFrequency() / 30;
       if (SDL_GetPerformanceCounter() - state.lastRenderAttemptTick <
-          previewInterval)
+          previewInterval) {
+        state.previewOwed = true;
         continue;
+      }
     }
+    state.previewOwed = false;
     state.lastRenderAttemptTick = SDL_GetPerformanceCounter();
 
     const uint64_t frameIndex = state.nextFrameIndex++;

@@ -8,6 +8,15 @@ struct PhGpuBuffer::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUBuffer *buffer = nullptr;
   PhGpuBufferDesc desc;
+
+  // Upload staging kept for a buffer that is rewritten again and again (a
+  // stream buffer, or anything updated twice), sized to the whole buffer.
+  // Creating one per update is what Direct3D 12 makes expensive -- each is its
+  // own committed resource -- and the 2D transform gizmo rewrites several
+  // buffers every frame: with a node selected that alone was 6-10ms of every
+  // editor-view render, inside the render lock.
+  SDL_GPUTransferBuffer *uploadBuffer = nullptr;
+  bool updatedBefore = false;
 };
 
 PhGpuBuffer::PhGpuBuffer() : _impl(std::make_unique<Impl>()) {}
@@ -18,6 +27,11 @@ PhGpuBuffer::PhGpuBuffer(PhGpuBuffer &&) noexcept = default;
 PhGpuBuffer &PhGpuBuffer::operator=(PhGpuBuffer &&) noexcept = default;
 
 void PhGpuBuffer::destroy() {
+  if (_impl->uploadBuffer && _impl->device) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+    _impl->uploadBuffer = nullptr;
+  }
+  _impl->updatedBefore = false;
   if (_impl->buffer && _impl->device) {
     SDL_ReleaseGPUBuffer(_impl->device, _impl->buffer);
     _impl->buffer = nullptr;
@@ -97,20 +111,42 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   if (offset + data.size() > _impl->desc.size)
     return false;
 
-  SDL_GPUTransferBufferCreateInfo transferInfo{};
-  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  transferInfo.size = data.size();
-
-  SDL_GPUTransferBuffer *transferBuffer =
-      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+  // A stream buffer is rewritten every frame from its first update; anything
+  // else keeps staging once it has been updated a second time (see
+  // Impl::uploadBuffer). A one-off upload never holds memory it won't reuse.
+  const bool keep = _impl->desc.usage == PhGpuBufferUsage::Stream ||
+                    _impl->updatedBefore;
+  SDL_GPUTransferBuffer *transferBuffer = nullptr;
+  if (keep) {
+    if (!_impl->uploadBuffer) {
+      SDL_GPUTransferBufferCreateInfo transferInfo{};
+      transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+      transferInfo.size = _impl->desc.size;
+      _impl->uploadBuffer =
+          SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    }
+    transferBuffer = _impl->uploadBuffer;
+  } else {
+    SDL_GPUTransferBufferCreateInfo transferInfo{};
+    transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    transferInfo.size = static_cast<uint32_t>(data.size());
+    transferBuffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+  }
 
   if (!transferBuffer)
     return false;
+  // Releases a one-off buffer; the kept one lives until destroy().
+  auto releaseTransient = [&] {
+    if (!keep)
+      SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  };
 
+  // Cycled when kept: the previous update's copy may not have run yet, and
+  // cycling hands this write a free backing instead of overwriting that one.
   void *mappedData =
-      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, keep);
   if (!mappedData) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    releaseTransient();
     return false;
   }
 
@@ -119,14 +155,14 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
 
   SDL_GPUCommandBuffer *cmdBuffer = SDL_AcquireGPUCommandBuffer(_impl->device);
   if (!cmdBuffer) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    releaseTransient();
     return false;
   }
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(cmdBuffer);
   if (!copyPass) {
     SDL_CancelGPUCommandBuffer(cmdBuffer);
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    releaseTransient();
     return false;
   }
 
@@ -158,7 +194,8 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   // the 2D transform gizmo updates several buffers every frame, inside the
   // render lock: selecting a node visibly dragged the scene below its rate.
   bool submitResult = SDL_SubmitGPUCommandBuffer(cmdBuffer);
-  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  releaseTransient();
+  _impl->updatedBefore = true;
   return submitResult;
 }
 

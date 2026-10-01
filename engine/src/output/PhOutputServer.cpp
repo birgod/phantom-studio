@@ -79,7 +79,11 @@ constexpr uint64_t kNeverPresented = std::numeric_limits<uint64_t>::max();
 struct TargetEntry {
   // The output resource's asset id.
   std::string key;
-  std::unique_ptr<PhOutputTarget> target;
+  // Shared so the output worker can finish presenting a selfSynchronized
+  // target after letting go of the server lock, even if the main thread drops
+  // the entry meanwhile. It is always closed on the main thread first; the
+  // worker's copy only ever outlives a closed target.
+  std::shared_ptr<PhOutputTarget> target;
   // Set when this target took over a screen, so a second device pointed at the
   // same display can be refused rather than opening a window that could never
   // present.
@@ -252,6 +256,9 @@ bool PhOutputServer::initialize() {
     return true;
   _impl->presentationThread = std::jthread([this](std::stop_token stop) {
     PhThread::setCurrentThreadName("Output presentation");
+    // It presents the windows on the projectors: it polls for frames and must
+    // wake on time to pick each one up.
+    PhThread::setCurrentThreadPriority(PhThread::Priority::High);
     while (!stop.stop_requested()) {
       presentTargets(true);
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -611,7 +618,18 @@ void PhOutputServer::present() {
 }
 
 void PhOutputServer::presentTargets(bool workerThread) {
-  std::lock_guard lock(_impl->mutex);
+  // Presents a selfSynchronized target owes, run once the server lock is let
+  // go: the main thread takes that lock for everything it does with outputs,
+  // and must never be left waiting on a present in progress (see
+  // PhOutputTargetCaps::selfSynchronized).
+  struct PendingPresent {
+    std::shared_ptr<PhOutputTarget> target;
+    std::vector<PhCompositeLayer> layers;
+    std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
+  };
+  std::vector<PendingPresent> unlocked;
+
+  std::unique_lock lock(_impl->mutex);
 
   std::vector<uint64_t> toRemove;
 
@@ -680,10 +698,13 @@ void PhOutputServer::presentTargets(bool workerThread) {
       entry.target->setFrameRate(frameRate);
     }
     if (changed && !layers.empty()) {
-      if (workerThread) {
-        std::lock_guard gpuLock(PhGpuServer::renderMutex());
+      if (!workerThread) {
         entry.target->present(_impl->compositor, layers);
+      } else if (entry.target->caps().selfSynchronized) {
+        unlocked.push_back(
+            {entry.target, std::move(layers), std::move(frameOwners)});
       } else {
+        std::lock_guard gpuLock(PhGpuServer::renderMutex());
         entry.target->present(_impl->compositor, layers);
       }
     }
@@ -692,6 +713,12 @@ void PhOutputServer::presentTargets(bool workerThread) {
   if (!workerThread)
     for (uint64_t id : toRemove)
       removeOutput(id);
+
+  lock.unlock();
+  // The compositor is shared, but every use of it is under the GPU render lock,
+  // which these targets take themselves.
+  for (auto &pending : unlocked)
+    pending.target->present(_impl->compositor, pending.layers);
 }
 
 PH_REGISTRATION {

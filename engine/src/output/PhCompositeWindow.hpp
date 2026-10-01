@@ -27,6 +27,7 @@ public:
   PhCompositeWindow(const PhCompositeWindow &) = delete;
   PhCompositeWindow &operator=(const PhCompositeWindow &) = delete;
 
+  PhOutputTargetCaps caps() const override;
   bool open() override;
   void close() override;
   bool closeRequested() const override;
