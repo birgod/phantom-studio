@@ -127,8 +127,12 @@ bool PhProcess::start(const std::string &program,
   std::vector<char> cmdMutable(cmd.begin(), cmd.end());
   cmdMutable.push_back('\0');
 
+  // No console window: the child's input and output are the pipes above. A
+  // console program started from the editor -- which has no console of its
+  // own -- would otherwise get a fresh one, flashing up on every launch.
   const BOOL ok = CreateProcessA(
-      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, 0, envBlock.data(),
+      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+      envBlock.data(),
       workingDirectory.empty() ? nullptr : workingDirectory.c_str(), &si,
       &_impl->pi);
   // The child owns these ends now.
