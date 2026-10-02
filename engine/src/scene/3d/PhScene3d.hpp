@@ -132,6 +132,26 @@ public:
   // its own passes, so it must run outside any.
   void renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer);
 
+  // Offscreen cameras -- a camera with a target texture, a panoramic one --
+  // draw once per runtime step, like a 2D canvas's master: the viewport, an
+  // output and the runtime's own pass for a scene nobody is looking at would
+  // otherwise each draw them again. beginRenderEpoch() starts a step;
+  // claimOffscreenFrame() is true for the first caller in it, which then draws
+  // them. A scene no runtime drives (a preview, a test) never starts an epoch,
+  // and every caller draws.
+  void beginRenderEpoch();
+  bool claimOffscreenFrame();
+  // Whether there is any such camera at all.
+  bool hasOffscreenCameras();
+  // Whether a texture one draws into was rebuilt (resized, reformatted) since
+  // it was last drawn into, and so is empty: a scene that is holding still
+  // still owes it a frame. Applies pending texture settings to find out, so
+  // call it under the GPU render lock.
+  bool offscreenTargetsStale();
+  // The whole offscreen pass for a scene nothing else is rendering this step:
+  // the maps and environment the cameras are lit by, then the cameras.
+  void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer);
+
   // The same six views and fold, into a target the caller names -- for a
   // viewer that wants the picture without the camera having been given a
   // render texture to keep it in. `target` must be the HDR format the scene is

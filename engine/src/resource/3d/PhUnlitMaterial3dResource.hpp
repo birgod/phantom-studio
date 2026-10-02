@@ -34,6 +34,7 @@ public:
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;
+  void updateTextures() override;
 
 protected:
   const char *fragmentShaderName() const override { return "surface_unlit"; }

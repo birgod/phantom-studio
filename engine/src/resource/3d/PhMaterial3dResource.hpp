@@ -71,4 +71,11 @@ public:
   // isLive: a video, a render texture another scene draws), so a scene showing
   // it has to keep redrawing even while nothing in it changes.
   virtual bool hasLiveTexture() const { return false; }
+  // Bring the textures it samples up to date (PhTextureResource::update): a
+  // video's newest frame is uploaded here. The other half of hasLiveTexture --
+  // a texture said to be live but never updated would keep the scene redrawing
+  // a picture that never changes. Called once per step by whatever draws the
+  // material; repeats within a step cost nothing, so a material shared by
+  // several meshes is fine.
+  virtual void updateTextures() {}
 };

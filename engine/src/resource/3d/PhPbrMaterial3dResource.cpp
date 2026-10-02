@@ -403,6 +403,14 @@ bool PhPbrMaterial3dResource::hasLiveTexture() const {
   return false;
 }
 
+void PhPbrMaterial3dResource::updateTextures() {
+  for (auto *map :
+       {&_impl->baseColorMap, &_impl->normalMap, &_impl->metalnessRoughnessMap,
+        &_impl->geometryOcclusionMap, &_impl->emissionColorMap})
+    if (*map)
+      (*map)->update();
+}
+
 void PhPbrMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);

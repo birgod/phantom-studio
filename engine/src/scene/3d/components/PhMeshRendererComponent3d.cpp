@@ -636,6 +636,12 @@ bool PhMeshRendererComponent3d::hasLiveContent() const {
   return false;
 }
 
+void PhMeshRendererComponent3d::onUpdateContent() {
+  for (const auto &slot : _impl->materials)
+    if (auto *mat = slot.get())
+      mat->updateTextures();
+}
+
 bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
   // Scene geometry is lit, so it belongs before tone mapping, never in the
   // overlay pass.

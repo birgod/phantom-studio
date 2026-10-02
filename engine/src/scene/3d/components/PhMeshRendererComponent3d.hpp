@@ -54,6 +54,8 @@ public:
   // A material showing a live texture (a video, a canvas's render texture)
   // changes with no change to this scene, so the scene has to keep redrawing.
   bool hasLiveContent() const override;
+  // The other half: takes those textures' new frames, once per step.
+  void onUpdateContent() override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   uint64_t depthSignature() const override;
 

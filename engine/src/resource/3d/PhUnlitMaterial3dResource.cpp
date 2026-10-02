@@ -74,6 +74,11 @@ bool PhUnlitMaterial3dResource::hasLiveTexture() const {
   return _impl->baseColorMap && _impl->baseColorMap->isLive();
 }
 
+void PhUnlitMaterial3dResource::updateTextures() {
+  if (_impl->baseColorMap)
+    _impl->baseColorMap->update();
+}
+
 void PhUnlitMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);

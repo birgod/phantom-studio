@@ -259,6 +259,8 @@ struct PhSceneRuntime::Impl {
   // Whether the canvases feeding render textures have been drawn at least
   // once. Until then a static scene still owes them their first frame.
   bool canvasTargetsDrawn = false;
+  // Likewise for a 3D scene's offscreen cameras.
+  bool offscreenCamerasDrawn = false;
 
   // Fixed-timestep interpolation: the last two world poses per dynamic body, so
   // a rendered frame shows a smooth blend between physics steps instead of the
@@ -974,6 +976,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // it instead of re-rendering.
   if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get()))
     scene2d->beginRenderEpoch();
+  else if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
+    scene3d->beginRenderEpoch();
 
   for (const auto &request : requests) {
     // Canvas-output requests size from the canvas itself, so they ignore the
@@ -1213,6 +1217,25 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           cb->submit(/*waitForIdle=*/false);
           _impl->canvasTargetsDrawn = true;
         }
+  }
+
+  // The same for a 3D camera drawing into a render texture: a 2D scene or a
+  // material showing that texture does not open a viewport onto this scene.
+  // Skipped when a view already drew the cameras this step, and when the scene
+  // holds still -- unless a texture was rebuilt and is empty.
+  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
+      scene3d && scene3d->hasOffscreenCameras()) {
+    std::lock_guard gpuLock(gpuRenderMutex());
+    const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
+                      scene3d->offscreenTargetsStale();
+    if (owed && scene3d->claimOffscreenFrame())
+      if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+        if (auto *device = gs->getDevice())
+          if (auto cb = device->acquireCommandBuffer()) {
+            scene3d->renderOffscreenCameras(*cb);
+            cb->submit(/*waitForIdle=*/false);
+            _impl->offscreenCamerasDrawn = true;
+          }
   }
 
   _impl->scene->flushPendingDeletions();

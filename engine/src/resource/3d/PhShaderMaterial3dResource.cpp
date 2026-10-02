@@ -210,6 +210,12 @@ bool PhShaderMaterial3dResource::hasLiveTexture() const {
   return false;
 }
 
+void PhShaderMaterial3dResource::updateTextures() {
+  for (const auto &[name, texture] : _impl->textures)
+    if (texture)
+      texture->update();
+}
+
 PH_REGISTRATION {
   PhType<PhShaderMaterial3dResource>("ShaderMaterial3dResource")
       .module("Resource")

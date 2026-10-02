@@ -14,6 +14,8 @@
 #include <unordered_map>
 #include <vector>
 
+class PhRenderTextureResource;
+
 // PhScene3d's state, shared between the translation units that implement it:
 // the scene proper, the frame graph (PhScene3dRender.cpp) and the physics
 // bridge (PhScene3dPhysics.cpp). One class, three concerns, one file each.
@@ -72,6 +74,16 @@ struct PhScene3d::Impl {
   bool hasFrameEnvironment = false;
 
   std::vector<PhComponent3d *> priorityHandlers;
+
+  // Offscreen cameras draw once per step (see claimOffscreenFrame). Epoch 0
+  // means no runtime is counting steps, and every caller draws.
+  uint64_t renderEpoch = 0;
+  uint64_t offscreenEpoch = 0;
+  // The version each target texture had when it was last drawn into. A
+  // texture's version moves when its colour target is rebuilt, which leaves it
+  // empty until drawn into again.
+  std::unordered_map<const PhRenderTextureResource *, uint64_t>
+      offscreenVersions;
 
   std::mutex renderMutex;
   std::vector<std::unique_ptr<PhNode3d>> pendingDestroyNodes;

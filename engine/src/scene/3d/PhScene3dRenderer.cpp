@@ -271,10 +271,14 @@ bool PhScene3dRenderer::renderImpl(
   // Render cameras with a target texture before the viewport pass.
   // Target textures see the same maps: they are a property of the scene and
   // the viewpoints in it, not of the camera reading them.
-  scene.renderTargetTextures(*commandBuffer);
-  // Panoramas last among the offscreen work: each is six full scene passes, and
-  // they read the same maps and environment everything else does.
-  scene.renderPanoramicCameras(*commandBuffer);
+  // Once per step: a second view of the same step (a camera preview beside the
+  // main view, an output) would only draw the same pictures again.
+  if (scene.claimOffscreenFrame()) {
+    scene.renderTargetTextures(*commandBuffer);
+    // Panoramas last among the offscreen work: each is six full scene passes,
+    // and they read the same maps and environment everything else does.
+    scene.renderPanoramicCameras(*commandBuffer);
+  }
 
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).

@@ -697,6 +697,60 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
                                    camera.getBackgroundColor());
 }
 
+void PhScene3d::beginRenderEpoch() { ++_impl->renderEpoch; }
+
+bool PhScene3d::claimOffscreenFrame() {
+  if (_impl->renderEpoch == 0)
+    return true;
+  if (_impl->offscreenEpoch == _impl->renderEpoch)
+    return false;
+  _impl->offscreenEpoch = _impl->renderEpoch;
+  return true;
+}
+
+bool PhScene3d::hasOffscreenCameras() {
+  std::vector<PhCameraComponent3d *> cameras;
+  collectTargetCameras(getRootNode(), cameras);
+  if (!cameras.empty())
+    return true;
+  std::vector<PhPanoramicCameraComponent3d *> panoramas;
+  collectPanoramicCameras(getRootNode(), panoramas);
+  return !panoramas.empty();
+}
+
+bool PhScene3d::offscreenTargetsStale() {
+  std::vector<PhRenderTextureResource *> targets;
+  std::vector<PhCameraComponent3d *> cameras;
+  collectTargetCameras(getRootNode(), cameras);
+  for (auto *camera : cameras)
+    targets.push_back(camera->getTargetTexture().get());
+  std::vector<PhPanoramicCameraComponent3d *> panoramas;
+  collectPanoramicCameras(getRootNode(), panoramas);
+  for (auto *camera : panoramas)
+    targets.push_back(camera->getTargetTexture().get());
+
+  for (auto *rt : targets) {
+    if (!rt)
+      continue;
+    // A size or format set since the last frame only rebuilds the target once
+    // applied, so apply it before asking.
+    rt->syncTargets();
+    auto it = _impl->offscreenVersions.find(rt);
+    if (it == _impl->offscreenVersions.end() || it->second != rt->getVersion())
+      return true;
+  }
+  return false;
+}
+
+void PhScene3d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
+  // What the viewport's renderer does before it draws the target cameras, in
+  // the runtime's mode: they are part of the show, not of the editor.
+  prepareLightMaps(commandBuffer, PhScene3dRenderMode::Runtime);
+  prepareEnvironment(commandBuffer, PhScene3dRenderMode::Runtime);
+  renderTargetTextures(commandBuffer);
+  renderPanoramicCameras(commandBuffer);
+}
+
 void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
@@ -713,8 +767,9 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
     PhGpuTexture *scene = rt->getSceneTarget();
     if (!scene)
       continue;
-    if (renderPanoramicViewLocked(commandBuffer, *camera, *scene))
-      rt->postProcess(commandBuffer);
+    if (renderPanoramicViewLocked(commandBuffer, *camera, *scene) &&
+        rt->postProcess(commandBuffer))
+      _impl->offscreenVersions[rt] = rt->getVersion();
   }
 }
 
@@ -809,7 +864,8 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
     // target other materials sample.
-    rt->postProcess(commandBuffer);
+    if (rt->postProcess(commandBuffer))
+      _impl->offscreenVersions[rt] = rt->getVersion();
 
     // Overlay-pass components draw onto the finished image, against the depth
     // the scene left behind.
