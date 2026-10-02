@@ -19,6 +19,7 @@
 #include <vector>
 
 class PhCommandServer;
+class PhDisplayClock;
 struct PhPhysicsCapabilities;
 struct PhPhysicsSceneSnapshot;
 class PhObject;
@@ -115,7 +116,7 @@ public:
 
   // Serializes all GPU render/download work across threads (runtime loop
   // threads, thumbnail worker). Hold it around any offscreen render.
-  static std::mutex &gpuRenderMutex();
+  static std::timed_mutex &gpuRenderMutex();
 
   explicit PhSceneRuntime(std::shared_ptr<PhScene> scene);
   ~PhSceneRuntime();
@@ -216,11 +217,17 @@ private:
   // Wait, within half a frame, for the scenes this one draws with to finish
   // their step of this moment (PhSceneBoard). Runtime thread.
   void waitForSources();
+  // The display this scene is stepped by: the one it draws for, when that
+  // refreshes at the scene's rate or a whole multiple of it (`refreshes` per
+  // step). Null when it keeps its own clock.
+  std::shared_ptr<PhDisplayClock> displayPacing(float fps,
+                                                int &refreshes) const;
   // The source this scene is stepped by: one it waits for at its own rate.
   // Empty when it keeps its own clock.
   std::string pacingSource(float fps) const;
-  // Wait for that source's next step: at most a frame and a quarter from when
-  // the last step began, or a frame while the source has stalled.
+  // Wait for that source's next step: until half a frame after it was due,
+  // or, while the source has stalled, a frame from when this scene's last
+  // step began.
   void followSource(const std::string &source, float fps);
   // async: run the physics solve off the runtime thread (the running loop, so a
   // heavy solve doesn't block rendering). false runs it inline and applies the

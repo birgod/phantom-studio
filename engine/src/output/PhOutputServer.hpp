@@ -51,6 +51,21 @@ struct PH_API PhOutputStats {
   double intervalMaxMs = 0.0;
   // Presents the device could not take at that instant, offered again.
   uint64_t retriedPresents = 0;
+
+  // By the display's own refresh, for a target whose display can be watched
+  // (PhDisplayClock); zero otherwise. Refreshes that brought no new frame, and
+  // frames replaced before any refresh showed them: the stutter as the
+  // audience sees it, which an even handover interval can still hide when the
+  // frames sit right on a refresh. Counted from when each frame was handed
+  // over -- a device that finishes one after its refresh shows it a refresh
+  // later than counted. A source slower than the display repeats by design.
+  double refreshHz = 0.0;
+  uint64_t refreshesRepeated = 0;
+  uint64_t framesNeverShown = 0;
+  // How long before the refresh that shows it each frame was handed over: the
+  // room it had either way. Near zero is a frame about to miss its refresh.
+  double refreshMarginAvgMs = 0.0;
+  double refreshMarginMinMs = 0.0;
 };
 
 // Routes canvas frames to output targets. Each output binds a canvas

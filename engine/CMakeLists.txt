@@ -370,6 +370,7 @@ target_link_libraries(PhEngine
         MbedTLS::mbedcrypto
         $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
         $<$<PLATFORM_ID:Windows>:ws2_32>
+        $<$<PLATFORM_ID:Windows>:dxgi>
 )
 
 # Platform-specific DLL settings

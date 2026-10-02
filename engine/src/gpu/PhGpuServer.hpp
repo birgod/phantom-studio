@@ -49,5 +49,7 @@ public:
   // Serializes all GPU render/download work across threads (runtime loop
   // threads, thumbnail worker, offscreen previews, render-texture readback).
   // Hold it around any command-buffer submit that touches shared targets.
-  static std::mutex &renderMutex();
+  // Timed, so that work that can wait for another frame -- an editor preview
+  // -- can give up on it rather than queue behind a show (try_lock_until).
+  static std::timed_mutex &renderMutex();
 };

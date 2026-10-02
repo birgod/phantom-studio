@@ -20,6 +20,9 @@ namespace {
 struct Board {
   std::mutex mutex;
   std::condition_variable stepped;
+  // Frames handed to devices by every output, and its signal.
+  uint64_t presents = 0;
+  std::condition_variable presentedSignal;
   std::map<std::string, PhSceneBoard::SceneEntry> scenes;
   std::map<std::string, uint64_t> steps;
   std::map<std::string, int64_t> stepTimes;
@@ -28,6 +31,9 @@ struct Board {
   uint64_t version = 0;
   uint64_t computedVersion = ~0ull;
   std::vector<PhSceneDependency> dependencies;
+  // The scenes with an output, and the display each goes out on
+  // (setOutputScenes).
+  std::map<std::string, std::shared_ptr<PhDisplayClock>> outputScenes;
 };
 
 // ⚠️ Never destroyed. A runtime posts to the board from its destructor, and a
@@ -260,6 +266,29 @@ bool PhSceneBoard::waitForStep(const std::string &sceneId, uint64_t seen,
   });
 }
 
+void PhSceneBoard::presented() {
+  auto &b = board();
+  {
+    std::lock_guard lock(b.mutex);
+    ++b.presents;
+  }
+  b.presentedSignal.notify_all();
+}
+
+uint64_t PhSceneBoard::presentCount() {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  return b.presents;
+}
+
+bool PhSceneBoard::waitForPresent(
+    uint64_t seen, std::chrono::steady_clock::time_point deadline) {
+  auto &b = board();
+  std::unique_lock lock(b.mutex);
+  return b.presentedSignal.wait_until(lock, deadline,
+                                      [&] { return b.presents > seen; });
+}
+
 float PhSceneBoard::targetFps(const std::string &sceneId) {
   auto &b = board();
   std::lock_guard lock(b.mutex);
@@ -301,6 +330,59 @@ std::vector<PhSceneDependency> PhSceneBoard::dependencies() {
   auto &b = board();
   std::lock_guard lock(b.mutex);
   return b.dependencies;
+}
+
+void PhSceneBoard::setOutputScenes(
+    std::map<std::string, std::shared_ptr<PhDisplayClock>> scenes) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  b.outputScenes = std::move(scenes);
+}
+
+bool PhSceneBoard::feedsOutput(const std::string &sceneId) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  std::vector<std::string> pending{sceneId};
+  std::unordered_set<std::string> seen;
+  while (!pending.empty()) {
+    const std::string current = pending.back();
+    pending.pop_back();
+    if (!seen.insert(current).second)
+      continue;
+    if (b.outputScenes.contains(current))
+      return true;
+    for (const auto &edge : b.dependencies)
+      if (edge.upstreamSceneId == current)
+        pending.push_back(edge.downstreamSceneId);
+  }
+  return false;
+}
+
+std::shared_ptr<PhDisplayClock>
+PhSceneBoard::displayClockOf(const std::string &sceneId) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  if (auto it = b.scenes.find(sceneId);
+      it != b.scenes.end() && !it->second.followDisplay)
+    return nullptr;
+  // Down the edges a scene waits on, to the first scene that goes out: a
+  // scene waited for draws for whatever the scene waiting on it draws for.
+  std::vector<std::string> pending{sceneId};
+  std::unordered_set<std::string> seen;
+  while (!pending.empty()) {
+    const std::string current = pending.back();
+    pending.pop_back();
+    if (!seen.insert(current).second)
+      continue;
+    if (auto it = b.outputScenes.find(current);
+        it != b.outputScenes.end() && it->second)
+      return it->second;
+    for (const auto &edge : b.dependencies)
+      if (edge.upstreamSceneId == current &&
+          edge.policy == PhSceneSyncPolicy::Wait)
+        pending.push_back(edge.downstreamSceneId);
+  }
+  return nullptr;
 }
 
 PH_REGISTRATION {

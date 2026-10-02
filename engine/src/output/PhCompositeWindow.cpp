@@ -1,4 +1,5 @@
 #include "PhCompositeWindow.hpp"
+#include "PhDisplayClock.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
@@ -46,6 +47,10 @@ struct PhCompositeWindow::Impl {
   // PhOutputTarget::lastPresentDelivered). Written and read on the presenting
   // thread.
   bool delivered = true;
+  // The refresh of the display the window was put on. Set on the main thread
+  // in open() and close(), read from the worker: hence the lock.
+  mutable std::mutex clockMutex;
+  std::shared_ptr<PhDisplayClock> clock;
 };
 
 PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
@@ -107,6 +112,11 @@ bool PhCompositeWindow::open() {
   // Placement and fullscreen in one step: doing them separately restores an
   // output onto the primary screen instead of the one it was put on.
   _impl->window.placeOnDisplay(_impl->displayId, _impl->fullscreen);
+  {
+    // After placing it: the clock is the display's, not the window's.
+    std::lock_guard clockLock(_impl->clockMutex);
+    _impl->clock = PhDisplayClock::forWindow(_impl->window.nativeWindow());
+  }
 
   auto *device = gs->getDevice();
   if (!device->claimWindow(_impl->window.nativeWindow())) {
@@ -134,6 +144,10 @@ void PhCompositeWindow::close() {
   // window unclaimed and does nothing.
   std::lock_guard presentLock(_impl->presentMutex);
   SDL_RemoveEventWatch(eventWatch, &_impl->watch);
+  {
+    std::lock_guard clockLock(_impl->clockMutex);
+    _impl->clock.reset();
+  }
   if (_impl->claimed) {
     if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
         gs && gs->getDevice())
@@ -187,4 +201,9 @@ void PhCompositeWindow::present(PhLayerCompositor &compositor,
 
 bool PhCompositeWindow::lastPresentDelivered() const {
   return _impl->delivered;
+}
+
+std::shared_ptr<PhDisplayClock> PhCompositeWindow::displayClock() const {
+  std::lock_guard clockLock(_impl->clockMutex);
+  return _impl->clock;
 }

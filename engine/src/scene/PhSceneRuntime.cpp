@@ -1,6 +1,7 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
+#include "PhDisplayClock.hpp"
 #include "PhSceneBoard.hpp"
 #include "PhCanvasComponent2d.hpp"
 #include "PhEngine.hpp"
@@ -43,7 +44,7 @@
 #include <unordered_set>
 #include <vector>
 
-std::mutex &PhSceneRuntime::gpuRenderMutex() {
+std::timed_mutex &PhSceneRuntime::gpuRenderMutex() {
   // The GPU submission lock lives on PhGpuServer now; kept here as an alias so
   // scene-side callers need not reach into the GPU layer.
   return PhGpuServer::renderMutex();
@@ -63,6 +64,12 @@ struct RuntimeViewportRenderState {
   // A preview render that was held back by the output-preview rate limit and
   // is still owed: the scene changed, but this view has not shown it yet.
   bool previewOwed = false;
+  // What drawing this view costs a step -- picking up its read-back, the
+  // render, the copy out -- as a peak that decays: whether the next one fits
+  // in what is left of the frame (see viewFits in stepRuntime).
+  int64_t costNs = 0;
+  // Frames to publish this view's pictures in (makeFrame).
+  std::vector<std::shared_ptr<PhSceneRenderFrame>> framePool;
   // The request the last render was made for. With a pipelined read-back its
   // image arrives a step later, and is published as having been made for this.
   PhSceneRenderRequest renderingRequest;
@@ -94,12 +101,33 @@ bool sameRenderShape(const PhSceneRenderRequest &a,
          a.canvasId == b.canvasId;
 }
 
+// The frames a view has published, kept to be written again once nobody else
+// holds them.
+//
+// ⚠️ Not a new one each time. A view's frame is the whole picture -- 33MB at
+// 4K -- and a fresh buffer that size is fresh pages: the copy into it faulted
+// every one of them in, and was zero-filled first. That made the copy take
+// anything from 2 to 10ms, on the runtime thread of a scene a projector was
+// waiting for.
+using FramePool = std::vector<std::shared_ptr<PhSceneRenderFrame>>;
+
 std::shared_ptr<const PhSceneRenderFrame>
 makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
-          const PhImage &image) {
+          const PhImage &image, FramePool &pool) {
   if (!image.isValid())
     return nullptr;
-  auto frame = std::make_shared<PhSceneRenderFrame>();
+  std::shared_ptr<PhSceneRenderFrame> frame;
+  for (auto &spare : pool)
+    if (spare.use_count() == 1) {
+      frame = spare;
+      break;
+    }
+  if (!frame) {
+    frame = std::make_shared<PhSceneRenderFrame>();
+    // Three: the one shown, the one the editor is picking up, this one.
+    if (pool.size() < 3)
+      pool.push_back(frame);
+  }
   frame->viewportId = request.viewportId;
   frame->frameIndex = frameIndex;
   frame->width = image.width();
@@ -272,6 +300,9 @@ struct PhSceneRuntime::Impl {
   // When the step before this one began, for a scene stepped by its source
   // (followSource): what its wait for the source is counted from.
   std::chrono::steady_clock::time_point followedAt{};
+  // When the last step paced by a display was due to begin (PhFrameStamp
+  // nanoseconds): what the next one is counted from (PhDisplayClock::nextStep).
+  int64_t displayStepNs = 0;
   // Likewise for a 3D scene's offscreen cameras.
   bool offscreenCamerasDrawn = false;
 
@@ -805,6 +836,35 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
 
+  // Sleep until `deadline` (performance-counter ticks), running any task a
+  // caller is waiting on meanwhile.
+  const auto sleepUntil = [&](uint64_t deadline) {
+    const uint64_t afterWork = SDL_GetPerformanceCounter();
+    if (afterWork >= deadline)
+      return;
+    const uint64_t sleepNs =
+        ((deadline - afterWork) * 1'000'000'000ull) / frequency;
+    // A condition variable wakes too loosely to pace a frame, so it only
+    // covers the stretch before the last couple of milliseconds, which
+    // waitUntilCounter then hits exactly.
+    const auto coarseDeadline = std::chrono::steady_clock::now() +
+                                std::chrono::nanoseconds(sleepNs) -
+                                std::chrono::milliseconds(2);
+    for (;;) {
+      std::unique_lock lock(_impl->taskMutex);
+      if (!_impl->taskArrived.wait_until(lock, coarseDeadline, [this] {
+            return _impl->syncWaiters > 0 && !_impl->pendingTasks.empty();
+          }))
+        break;
+      std::vector<QueuedTask> tasks;
+      tasks.swap(_impl->pendingTasks);
+      lock.unlock();
+      runTasks(tasks);
+      _impl->ranSinceStep.store(true);
+    }
+    waitUntilCounter(deadline, frequency);
+  };
+
   while (!stopToken.stop_requested()) {
     const uint64_t now = SDL_GetPerformanceCounter();
     double frameTime =
@@ -835,6 +895,25 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       }
     }
 
+    // One that draws for a display at the display's rate is stepped by the
+    // display's refresh, not by the computer's clock (see PhDisplayClock).
+    if (target > 0.0f) {
+      int refreshes = 0;
+      if (auto clock = displayPacing(target, refreshes)) {
+        const int64_t nowNs = PhFrameStamp::now();
+        _impl->displayStepNs =
+            clock->nextStep(_impl->displayStepNs, nowNs, refreshes);
+        frameDue = 0;
+        if (const int64_t aheadNs = _impl->displayStepNs - nowNs; aheadNs > 0)
+          sleepUntil(SDL_GetPerformanceCounter() +
+                     static_cast<uint64_t>(static_cast<double>(aheadNs) *
+                                           static_cast<double>(frequency) /
+                                           1e9));
+        _impl->countFrame(now);
+        continue;
+      }
+    }
+
     if (target > 0.0f) {
       const uint64_t targetTicks = static_cast<uint64_t>(
           static_cast<double>(frequency) / static_cast<double>(target));
@@ -844,31 +923,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       if (frameDue == 0 || now - frameDue > targetTicks)
         frameDue = now;
       frameDue += targetTicks;
-      const uint64_t deadline = frameDue;
-      const uint64_t afterWork = SDL_GetPerformanceCounter();
-      if (afterWork < deadline) {
-        const uint64_t sleepNs =
-            ((deadline - afterWork) * 1'000'000'000ull) / frequency;
-        // A condition variable wakes too loosely to pace a frame, so it only
-        // covers the stretch before the last couple of milliseconds, which
-        // waitUntilCounter then hits exactly.
-        const auto coarseDeadline = std::chrono::steady_clock::now() +
-                                    std::chrono::nanoseconds(sleepNs) -
-                                    std::chrono::milliseconds(2);
-        for (;;) {
-          std::unique_lock lock(_impl->taskMutex);
-          if (!_impl->taskArrived.wait_until(lock, coarseDeadline, [this] {
-                return _impl->syncWaiters > 0 && !_impl->pendingTasks.empty();
-              }))
-            break;
-          std::vector<QueuedTask> tasks;
-          tasks.swap(_impl->pendingTasks);
-          lock.unlock();
-          runTasks(tasks);
-          _impl->ranSinceStep.store(true);
-        }
-        waitUntilCounter(deadline, frequency);
-      }
+      sleepUntil(frameDue);
     } else {
       frameDue = 0;
     }
@@ -889,6 +944,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Every path into a step comes through here, and here is the runtime thread
   // by definition -- which is the only thread allowed to ask the scene.
+  // When this step began: what the room left for its views is counted from.
+  const int64_t stepStartNs = PhFrameStamp::now();
   _impl->publishTargetRatio();
   {
     std::lock_guard lock(_impl->taskMutex);
@@ -988,10 +1045,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       if (state.request.enabled)
         requests.push_back(state.request);
   }
-  const bool hasCanvasOutputRequest =
-      std::any_of(requests.begin(), requests.end(), [](const auto &request) {
-        return request.enabled && !request.canvasId.empty();
-      });
+  // Whether what this scene draws goes out: through an output of its own, or
+  // through a scene that shows it and has one (a 3D camera on a canvas that
+  // goes to a projector). Either way its previews are held back below.
+  const bool feedsOutput =
+      std::any_of(requests.begin(), requests.end(),
+                  [](const auto &request) {
+                    return request.enabled && !request.canvasId.empty();
+                  }) ||
+      PhSceneBoard::feedsOutput(_impl->scene->getId());
 
   // Before anything is taken from another scene's pictures: let those scenes
   // finish their step of this moment first (see PhSceneBoard).
@@ -1079,6 +1141,39 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     PhSceneBoard::stepped(_impl->scene->getId());
   };
 
+  // ⚠️ And the editor's views of a scene whose pictures go out wait for the
+  // output to have presented them, half a frame at most (yieldToOutputs).
+  // Drawing them at once took the GPU just as the scenes after this one and
+  // the output came for it: the views held it for milliseconds at a time --
+  // ten, now and then -- and a frame that met one landed in the display's
+  // next refresh instead of this one, a frame shown twice. Afterwards, the
+  // rest of the frame is theirs.
+  //
+  // Never past the point the view would no longer fit before the next step
+  // (viewFits): the wait is the views', not the frame's.
+  const uint64_t presentsBefore = PhSceneBoard::presentCount();
+  const float stepFps = _impl->scene->resolvedFps();
+  const int64_t framePeriodNs =
+      static_cast<int64_t>(stepFps > 0.0f ? 1e9 / stepFps : 1e9 / 60.0);
+  // A millisecond short of the next step: the room the views have.
+  const int64_t viewsEndNs = stepStartNs + framePeriodNs - 1'000'000;
+  const auto viewFits = [&](int64_t costNs) {
+    return !feedsOutput || PhFrameStamp::now() + costNs < viewsEndNs;
+  };
+  bool yielded = false;
+  const auto yieldToOutputs = [&](int64_t costNs) {
+    if (yielded || !feedsOutput)
+      return;
+    yielded = true;
+    const int64_t untilNs = std::min(PhFrameStamp::now() + framePeriodNs / 2,
+                                     viewsEndNs - costNs);
+    const int64_t waitNs = untilNs - PhFrameStamp::now();
+    if (waitNs > 0)
+      PhSceneBoard::waitForPresent(presentsBefore,
+                                   std::chrono::steady_clock::now() +
+                                       std::chrono::nanoseconds(waitNs));
+  };
+
   for (const auto &request : requests) {
     // Canvas-output requests size from the canvas itself, so they ignore the
     // request's width/height (which a viewport request requires to be > 0).
@@ -1108,14 +1203,18 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // renders nothing -- and without this, that change would never be shown.
     // Never waits: not done yet means not done yet, and the next step asks
     // again.
-    if (!canvasOutput && (state.renderer2d.collectReadback() ||
-                          state.renderer3d.collectReadback())) {
+    const int64_t collectStartNs = PhFrameStamp::now();
+    const bool readbackCollected =
+        !canvasOutput && (state.renderer2d.collectReadback() ||
+                          state.renderer3d.collectReadback());
+    const int64_t collectNs = PhFrameStamp::now() - collectStartNs;
+    if (readbackCollected) {
       const PhImage *collected = state.renderer2d.image();
       if (dynamic_cast<PhScene3d *>(_impl->scene.get()))
         collected = state.renderer3d.image();
       if (collected) {
-        auto frame = makeFrame(state.renderingRequest,
-                               state.nextFrameIndex++, *collected);
+        auto frame = makeFrame(state.renderingRequest, state.nextFrameIndex++,
+                               *collected, state.framePool);
         {
           std::lock_guard lock(_impl->renderMutex);
           state.latestFrame = std::move(frame);
@@ -1142,8 +1241,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
     // A CPU-backed editor viewport is expensive (GPU readback, a copy of the
     // whole view -- 8 MB at 1080p, four times that on a 4K screen -- then a Qt
-    // upload on the GUI thread). When a raw canvas is also feeding a hardware
-    // output, keep that output at the scene rate and preview it at 30 fps.
+    // upload on the GUI thread). When what the scene draws goes out, keep that
+    // output at the scene rate and preview it at 30 fps -- a camera preview as
+    // much as the main view: it is the same render and read-back.
+    //
+    // ⚠️ A scene whose pictures another scene sends out counts as going out
+    // too. Its previews cost the same, on the same GPU: a 3D scene's
+    // full-rate preview kept the device busy for milliseconds at a time, and
+    // the projector's frames -- the camera's own among them -- came late
+    // behind it.
     //
     // Edits are held to that rate too. Exempting them meant that merely moving
     // the pointer over a selection -- every move is a task -- previewed at the
@@ -1152,18 +1258,32 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // shows within one preview interval: a held-back render is owed and goes
     // out as soon as the interval allows, live scene or not. Only a change to
     // the request itself (a resize) renders at once.
-    if (hasCanvasOutputRequest && !canvasOutput && request.editorView &&
-        state.hasRenderedFrame &&
+    //
+    // ⚠️ And only when it fits in what is left of the frame (viewFits, and the
+    // GPU lock taken by then -- below). A view drawn anyway ran the step past
+    // the start of the next: a scene stepped by the display then missed a
+    // refresh outright, a camera frame never drawn, and a scene following one
+    // went on without it, putting out the frame before again. A view that does
+    // not fit waits for a step with room -- but not for ever: one held back a
+    // quarter of a second is drawn regardless.
+    bool mayDefer = false;
+    if (feedsOutput && !canvasOutput && state.hasRenderedFrame &&
         sameRenderOutput(state.lastRenderedRequest, request) &&
         state.lastRenderAttemptTick != 0) {
-      const uint64_t previewInterval = SDL_GetPerformanceFrequency() / 30;
-      if (SDL_GetPerformanceCounter() - state.lastRenderAttemptTick <
-          previewInterval) {
+      const uint64_t sinceLast =
+          SDL_GetPerformanceCounter() - state.lastRenderAttemptTick;
+      if (sinceLast < SDL_GetPerformanceFrequency() / 30) {
+        state.previewOwed = true;
+        continue;
+      }
+      mayDefer = sinceLast < SDL_GetPerformanceFrequency() / 4;
+      if (mayDefer && !viewFits(state.costNs)) {
         state.previewOwed = true;
         continue;
       }
     }
     state.previewOwed = false;
+    const uint64_t previousAttemptTick = state.lastRenderAttemptTick;
     state.lastRenderAttemptTick = SDL_GetPerformanceCounter();
     state.renderingRequest = request;
 
@@ -1191,10 +1311,25 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     std::shared_ptr<PhGpuTexture> canvasGpuTexture;
     int canvasGpuWidth = 0, canvasGpuHeight = 0;
 
+    if (!canvasOutput)
+      yieldToOutputs(state.costNs);
+    const int64_t viewRenderNs = PhFrameStamp::now();
+
     // Hold the shared GPU lock only around the GPU work; the CPU frame copy
     // below runs outside it so other runtimes are not blocked by the memcpy.
     {
-      std::lock_guard gpuLock(gpuRenderMutex());
+      std::unique_lock gpuLock(gpuRenderMutex(), std::defer_lock);
+      if (!mayDefer) {
+        gpuLock.lock();
+      } else if (!gpuLock.try_lock_until(
+                     std::chrono::steady_clock::time_point(
+                         std::chrono::nanoseconds(viewsEndNs - state.costNs)))) {
+        // Someone else's GPU work ran long, and the view would no longer fit
+        // behind it. Not an attempt: the quarter second still counts.
+        state.lastRenderAttemptTick = previousAttemptTick;
+        state.previewOwed = true;
+        continue;
+      }
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         if (!request.canvasId.empty()) {
           // Raw canvas output: render the master texture and share it directly
@@ -1294,13 +1429,19 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     } else if (image) {
       // Build the frame first: the copy out of the render target is the
       // expensive half, and no reader needs the lock held for it.
-      auto frame = makeFrame(request, frameIndex, *image);
+      auto frame = makeFrame(request, frameIndex, *image, state.framePool);
       {
         std::lock_guard lock(_impl->renderMutex);
         state.latestFrame = std::move(frame);
       }
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
+    }
+    if (!canvasOutput) {
+      // Its read-back's pick-up, made at the top of this step, and the render
+      // and copy since: a peak, decaying a tenth a step it is not reached.
+      const int64_t cost = collectNs + (PhFrameStamp::now() - viewRenderNs);
+      state.costNs = std::max(cost, state.costNs - state.costNs / 10);
     }
   }
 
@@ -1340,6 +1481,25 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     completion();
 }
 
+std::shared_ptr<PhDisplayClock>
+PhSceneRuntime::displayPacing(float fps, int &refreshes) const {
+  auto clock = PhSceneBoard::displayClockOf(_impl->scene->getId());
+  if (!clock || !clock->locked())
+    return nullptr;
+  // A step of one refresh, or of a few: 30fps on a 60Hz display steps on every
+  // other blank. Within 0.6%, so that 60 on a 59.94Hz display follows it --
+  // the scene's motion is timed by the step's measured length, so it runs no
+  // slower for it -- and a rate that is really another one does not.
+  const double step = 1e9 / fps;
+  const double period = static_cast<double>(clock->periodNs());
+  const double multiple = std::round(step / period);
+  if (multiple < 1.0 || multiple > 4.0 ||
+      std::abs(step - multiple * period) > step * 0.006)
+    return nullptr;
+  refreshes = static_cast<int>(multiple);
+  return clock;
+}
+
 std::string PhSceneRuntime::pacingSource(float fps) const {
   for (const auto &upstream :
        PhSceneBoard::upstreamsOf(_impl->scene->getId()))
@@ -1360,18 +1520,33 @@ std::string PhSceneRuntime::pacingSource(float fps) const {
 // flip. Stepping right after the source finishes has no line to sit on.
 //
 // ⚠️ And a source that is late is still followed. The scene steps without it
-// once it is a frame and a quarter late, but goes on waiting for it after
-// that: one that came back to its own clock instead met the source's next step
-// wherever that clock happened to be, up to a frame late, and stayed there.
-// Only while the source does not step at all does the scene keep its own rate.
+// once it is half a frame late, but goes on waiting for it after that: one
+// that came back to its own clock instead met the source's next step wherever
+// that clock happened to be, up to a frame late, and stayed there. Only while
+// the source does not step at all does the scene keep its own rate.
+//
+// ⚠️ Half a frame, not a quarter. Stepping without the source is itself a
+// repeat of its picture, and a source a few milliseconds late is usually
+// still in time for the display's refresh -- outputs aim their frames at its
+// middle. At a quarter, a source behind by 4ms, which a busy machine does
+// twice a second, made one.
 void PhSceneRuntime::followSource(const std::string &source, float fps) {
   auto &seen = _impl->sourceSteps[source];
   const auto stalled = seen.timedOut && PhSceneBoard::stepCount(source) == seen.step;
-  // Counted from when the last step began, not from now: the step's own work
-  // is part of the frame.
+  // A stalled source: a frame from when this scene's last step began, its own
+  // rate. Otherwise half a frame past when the source's next step was due --
+  // counted from the source's last one, not from this scene's.
+  //
+  // ⚠️ From this scene's own last step, a step of its that ran long -- an
+  // editor view waiting on the GPU -- came back to find the deadline already
+  // past, and stepped at once without the source's next picture, which was
+  // a few milliseconds away: the frame before, put out again.
+  const auto frame = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / fps));
   const auto deadline =
-      _impl->followedAt + std::chrono::nanoseconds(static_cast<int64_t>(
-                              (stalled ? 1.0e9 : 1.25e9) / fps));
+      stalled ? _impl->followedAt + frame
+              : std::chrono::steady_clock::time_point(std::chrono::nanoseconds(
+                    PhSceneBoard::lastStepTimeNs(source))) +
+                    frame * 3 / 2;
   if (!PhSceneBoard::waitForStep(source, seen.step, deadline))
     seen.timedOut = true;
   _impl->followedAt = std::chrono::steady_clock::now();
@@ -1719,7 +1894,8 @@ void PhSceneRuntime::publishObjectDirectory() {
   PhSceneBoard::publishScene({_impl->scene->getId(), _impl->scene->getName(),
                               _impl->scene->getSceneType(),
                               _impl->scene->resolvedFps(),
-                              _impl->scene->waitForSources(), directory});
+                              _impl->scene->waitForSources(),
+                              _impl->scene->followDisplay(), directory});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

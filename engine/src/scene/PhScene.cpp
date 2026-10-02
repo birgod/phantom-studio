@@ -10,6 +10,7 @@ struct PhScene::Impl {
   bool loaded = false;
   bool autoStart = true;
   bool waitForSources = true;
+  bool followDisplay = true;
   PhFrameRate frameRate = PhFrameRate::Fps_60;
   float customFrameRate = 60.0f;
   uint32_t renderWidth = 1920;
@@ -136,6 +137,15 @@ void PhScene::setWaitForSources(bool wait) {
   notifyPropertyChanged("waitForSources");
 }
 
+bool PhScene::followDisplay() const { return _impl->followDisplay; }
+
+void PhScene::setFollowDisplay(bool follow) {
+  if (_impl->followDisplay == follow)
+    return;
+  _impl->followDisplay = follow;
+  notifyPropertyChanged("followDisplay");
+}
+
 PhFrameRate PhScene::frameRate() const { return _impl->frameRate; }
 
 void PhScene::setFrameRate(PhFrameRate frameRate) {
@@ -237,6 +247,8 @@ PH_REGISTRATION {
                 &PhScene::setCustomFrameRate)
       .property("waitForSources", &PhScene::waitForSources,
                 &PhScene::setWaitForSources)
+      .property("followDisplay", &PhScene::followDisplay,
+                &PhScene::setFollowDisplay)
       .method("load", &PhScene::load)
       .method("unload", &PhScene::unload)
       .method("isLoaded", &PhScene::isLoaded)

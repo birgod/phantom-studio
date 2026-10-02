@@ -5,9 +5,12 @@
 #include "PhSceneObjectDirectory.hpp"
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+class PhDisplayClock;
 
 // How one scene uses another's pictures.
 enum class PhSceneDependencyKind {
@@ -61,6 +64,7 @@ public:
     PhScene::SceneType type = PhScene::SceneType::Custom;
     float targetFps = 0.0f;
     bool waitForSources = true; // PhScene::waitForSources
+    bool followDisplay = true;  // PhScene::followDisplay
     std::shared_ptr<const PhSceneObjectDirectory> directory;
   };
 
@@ -82,6 +86,15 @@ public:
   static bool waitForStep(const std::string &sceneId, uint64_t seen,
                           std::chrono::steady_clock::time_point deadline);
 
+  // An output handed a frame to its device: the end of what the scenes
+  // drawing for outputs were doing for them, and the start of the time their
+  // editor previews can have (see PhSceneRuntime::stepRuntime).
+  static void presented();
+  static uint64_t presentCount();
+  // Wait until an output has presented beyond `seen`, or `deadline`.
+  static bool waitForPresent(uint64_t seen,
+                             std::chrono::steady_clock::time_point deadline);
+
   static std::vector<SceneEntry> scenes();
   // The scene's target rate as it last published it, 0 if unknown.
   static float targetFps(const std::string &sceneId);
@@ -94,4 +107,18 @@ public:
   // The ones `sceneId` draws with.
   static std::vector<PhSceneDependency>
   upstreamsOf(const std::string &sceneId);
+
+  // The scenes with an output, and the display each goes out on -- null for
+  // an output with no display of its own to watch -- as the output server last
+  // found them. Replaces what was there.
+  static void setOutputScenes(
+      std::map<std::string, std::shared_ptr<PhDisplayClock>> scenes);
+  // Whether `sceneId`'s pictures reach an output: it has one, or a scene that
+  // draws with them does, however many scenes down.
+  static bool feedsOutput(const std::string &sceneId);
+  // The display `sceneId` draws for: its own output's, or that of a scene
+  // waiting for it, however many scenes down. Null when there is none, or the
+  // scene is set not to follow one (PhScene::followDisplay).
+  static std::shared_ptr<PhDisplayClock>
+  displayClockOf(const std::string &sceneId);
 };

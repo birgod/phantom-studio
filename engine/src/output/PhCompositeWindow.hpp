@@ -34,6 +34,7 @@ public:
   void present(PhLayerCompositor &compositor,
                const std::vector<PhCompositeLayer> &layers) override;
   bool lastPresentDelivered() const override;
+  std::shared_ptr<PhDisplayClock> displayClock() const override;
   std::string describe() const override;
 
 private:

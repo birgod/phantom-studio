@@ -2,6 +2,8 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhColor.hpp>
+#include <PhDisplayClock.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhEngine.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -23,6 +25,7 @@
 #include <PhSceneServer.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <iterator>
@@ -153,6 +156,7 @@ protected:
       return;
     if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
       outputs->clear();
+    PhSceneBoard::setOutputScenes({});
     _scenes->unregisterScene(kShowPath);
     _scenes->unregisterScene(kStudioPath);
     _show.reset();
@@ -400,9 +404,97 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsRateWhenItsSourceStops) {
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   const uint64_t steps = PhSceneBoard::stepCount(showId()) - before;
   show()->setThreaded(false);
-  // 30 at 60fps; 24 would be a frame and a quarter each.
+  // 30 at 60fps; 20 would be a frame and a half each.
   EXPECT_GE(steps, 27u);
   EXPECT_LE(steps, 33u);
+}
+
+// ── The display ──────────────────────────────────────────────────────────────
+
+// A scene whose pictures go out on a display draws for that display, and so
+// does every scene it waits for: they time their steps by its refresh.
+TEST_F(PhSceneDependencyRender, AScenesSourcesDrawForTheDisplayItGoesOutOn) {
+  pointLayer();
+  auto clock = PhDisplayClock::manual();
+  PhSceneBoard::setOutputScenes({{showId(), clock}});
+  EXPECT_EQ(PhSceneBoard::displayClockOf(showId()), clock);
+  EXPECT_EQ(PhSceneBoard::displayClockOf(studioId()), clock)
+      << "the source does not draw for the display";
+
+  // Unless told to keep its own clock.
+  edit(*studio(), [&] { _studio->setFollowDisplay(false); });
+  EXPECT_EQ(PhSceneBoard::displayClockOf(studioId()), nullptr);
+  // Or not waited for: it then draws for nobody in particular.
+  edit(*studio(), [&] { _studio->setFollowDisplay(true); });
+  edit(*show(), [&] { _show->setWaitForSources(false); });
+  EXPECT_EQ(PhSceneBoard::displayClockOf(studioId()), nullptr);
+}
+
+// A scene whose pictures another scene sends out goes out too -- whether or
+// not that scene waits for it, and whether or not the output has a display to
+// time by. Its editor previews are then held back for the output's sake.
+TEST_F(PhSceneDependencyRender, AScenesSourcesFeedItsOutput) {
+  pointLayer();
+  EXPECT_FALSE(PhSceneBoard::feedsOutput(studioId()));
+  PhSceneBoard::setOutputScenes({{showId(), nullptr}});
+  EXPECT_TRUE(PhSceneBoard::feedsOutput(showId()));
+  EXPECT_TRUE(PhSceneBoard::feedsOutput(studioId()));
+  EXPECT_EQ(PhSceneBoard::displayClockOf(studioId()), nullptr)
+      << "no display to time by";
+  edit(*show(), [&] { _show->setWaitForSources(false); });
+  EXPECT_TRUE(PhSceneBoard::feedsOutput(studioId()));
+}
+
+// ⚠️ On its own thread, such a scene keeps its place in the display's refresh.
+// A 60fps scene on its own clock slides through a 60.3Hz display by 5ms a
+// second, and each time its frames cross a blank one is shown twice and the
+// next never.
+TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
+  constexpr int64_t kPeriod = 16'580'000; // 60.3Hz: 0.5% off the scene's 60
+  auto clock = PhDisplayClock::manual();
+  PhSceneBoard::setOutputScenes({{showId(), clock}});
+  const int64_t start = PhFrameStamp::now();
+  std::atomic<bool> stop{false};
+  std::thread display([&] {
+    const auto origin = std::chrono::steady_clock::time_point(
+        std::chrono::nanoseconds(start));
+    for (int64_t k = 1; !stop; ++k) {
+      std::this_thread::sleep_until(origin + std::chrono::nanoseconds(k * kPeriod));
+      clock->blanked(PhFrameStamp::now());
+    }
+  });
+  show()->setThreaded(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
+  // Where in the refresh each step ends, over two seconds.
+  std::vector<double> phases;
+  uint64_t seen = PhSceneBoard::stepCount(showId());
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < until) {
+    if (!PhSceneBoard::waitForStep(showId(), seen,
+                                   std::chrono::steady_clock::now() +
+                                       std::chrono::milliseconds(100)))
+      continue;
+    seen = PhSceneBoard::stepCount(showId());
+    const int64_t at = PhSceneBoard::lastStepTimeNs(showId());
+    phases.push_back(static_cast<double>((at - start) % kPeriod));
+  }
+  show()->setThreaded(false);
+  stop = true;
+  display.join();
+  PhSceneBoard::setOutputScenes({});
+
+  ASSERT_GT(phases.size(), 100u);
+  EXPECT_NEAR(static_cast<double>(phases.size()), 2e9 / kPeriod, 4.0)
+      << "not a step per refresh";
+  // The narrowest stretch of the refresh holding every step's end: the
+  // refresh less its widest gap between two of them, round the end too.
+  std::sort(phases.begin(), phases.end());
+  double widestGap = phases.front() + kPeriod - phases.back();
+  for (size_t i = 1; i < phases.size(); ++i)
+    widestGap = std::max(widestGap, phases[i] - phases[i - 1]);
+  EXPECT_LT((kPeriod - widestGap) / 1e6, 5.0)
+      << "the steps slid through the refresh";
 }
 
 // ── What reaches the output ──────────────────────────────────────────────────

@@ -2,6 +2,7 @@
 #include "PhAudioBus.hpp"
 #include "PhAudioServer.hpp"
 #include "PhCompositeWindow.hpp"
+#include "PhDisplayClock.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuServer.hpp"
 #include "PhLayerCompositor.hpp"
@@ -11,6 +12,7 @@
 #include "PhOutputTarget.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
@@ -21,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <unordered_set>
@@ -49,6 +52,37 @@ struct StatsAccumulator {
   double intervalMax = 0.0;
   std::string originSceneId;
   uint64_t originStep = 0;
+  // By the display's refresh (PhDisplayClock).
+  double refreshHz = 0.0;
+  uint64_t onDisplay = 0;
+  uint64_t refreshesRepeated = 0;
+  uint64_t neverShown = 0;
+  double marginSum = 0.0;
+  double marginMin = 0.0;
+  int64_t lastBlankNs = 0;
+
+  // The refresh that shows a frame handed over at `nowNs`: whether it is the
+  // one after the last frame's, and how much room the frame had.
+  void onRefresh(PhDisplayClock &clock, int64_t nowNs) {
+    if (!clock.locked())
+      return;
+    const int64_t blank = clock.nextBlank(nowNs);
+    const double margin = static_cast<double>(blank - nowNs) * 1e-6;
+    marginMin = onDisplay == 0 ? margin : std::min(marginMin, margin);
+    marginSum += margin;
+    ++onDisplay;
+    if (lastBlankNs != 0) {
+      const int64_t refreshes = std::llround(
+          static_cast<double>(blank - lastBlankNs) /
+          static_cast<double>(clock.periodNs()));
+      if (refreshes == 0)
+        ++neverShown; // the frame before was replaced before it was shown
+      else if (refreshes > 1)
+        refreshesRepeated += static_cast<uint64_t>(refreshes - 1);
+    }
+    lastBlankNs = blank;
+    refreshHz = clock.refreshHz();
+  }
 
   // One output frame handed over at `nowNs`, made from `stamp`.
   void shownFrame(const PhFrameStamp &stamp, int64_t nowNs) {
@@ -288,6 +322,8 @@ struct PhOutputServer::Impl {
   // The outputs declared at the last sync, so present() notices one being
   // added or a scene opening without rebuilding anything each frame.
   std::string sceneSignature;
+  // What present() last told the scene board about outputs and displays.
+  std::map<std::string, std::shared_ptr<PhDisplayClock>> publishedOutputScenes;
 
   // Only used when no playback device is open and the frame loop has to pace
   // the mixer itself.
@@ -545,6 +581,11 @@ void PhOutputServer::clear() {
   // After the targets, before the device: the compositor's pipelines outlive
   // any one target but not the GPU.
   _impl->compositor.invalidate();
+  // No display is gone out on any more; the clocks' watchers stop with them.
+  if (!_impl->publishedOutputScenes.empty()) {
+    _impl->publishedOutputScenes.clear();
+    PhSceneBoard::setOutputScenes({});
+  }
 }
 
 void PhOutputServer::syncOutputs() {
@@ -662,6 +703,23 @@ void PhOutputServer::present() {
     }
   }
 
+  // Which scenes go out, and on which display, for the scenes drawing for them
+  // to time their steps by (PhSceneBoard::displayClockOf) and to spare the
+  // outputs their previews' cost. Posted only when it changes.
+  {
+    std::map<std::string, std::shared_ptr<PhDisplayClock>> scenes;
+    for (const auto &o : _impl->outputs) {
+      auto &clock = scenes[o.sceneId];
+      for (const auto &t : _impl->targets)
+        if (t.key == o.targetId && t.target && !clock)
+          clock = t.target->displayClock();
+    }
+    if (scenes != _impl->publishedOutputScenes) {
+      _impl->publishedOutputScenes = scenes;
+      PhSceneBoard::setOutputScenes(std::move(scenes));
+    }
+  }
+
   driveAudioIfUnclocked();
 
   presentTargets(false);
@@ -682,6 +740,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
   };
   struct PendingPresent {
     std::shared_ptr<PhOutputTarget> target;
+    std::shared_ptr<PhDisplayClock> clock;
     std::vector<PhCompositeLayer> layers;
     std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
     std::vector<Advance> advances;
@@ -692,15 +751,24 @@ void PhOutputServer::presentTargets(bool workerThread) {
   // could not take (no swapchain image free) -- put the mark back so the next
   // poll offers it again rather than wait for a newer one, which at the scene
   // rate is a whole frame away: a visible stutter. Under the server lock.
+  // A frame delivered to a display also tells that display's clock where in
+  // the refresh frames are arriving, which is what the scenes drawing for it
+  // time their steps by (PhDisplayClock::presented).
   const auto settle = [this](const std::vector<Advance> &advances,
-                             bool delivered) {
+                             bool delivered, PhDisplayClock *clock) {
     const int64_t now = PhFrameStamp::now();
+    if (delivered && clock && !advances.empty())
+      clock->presented(now);
+    if (delivered && !advances.empty())
+      PhSceneBoard::presented();
     for (const auto &advance : advances) {
       auto *o = _impl->findOutput(advance.outputId);
       if (!o)
         continue;
       if (delivered) {
         o->stats.shownFrame(advance.stamp, now);
+        if (clock)
+          o->stats.onRefresh(*clock, now);
       } else if (o->lastFrameIndex == advance.marked) {
         o->lastFrameIndex = advance.previous;
         ++o->stats.retried;
@@ -780,16 +848,17 @@ void PhOutputServer::presentTargets(bool workerThread) {
       entry.target->setFrameRate(frameRate);
     }
     if (changed && !layers.empty()) {
+      auto clock = entry.target->displayClock();
       if (!workerThread) {
         entry.target->present(_impl->compositor, layers);
-        settle(advances, entry.target->lastPresentDelivered());
+        settle(advances, entry.target->lastPresentDelivered(), clock.get());
       } else if (entry.target->caps().selfSynchronized) {
-        unlocked.push_back({entry.target, std::move(layers),
+        unlocked.push_back({entry.target, std::move(clock), std::move(layers),
                             std::move(frameOwners), std::move(advances)});
       } else {
         std::lock_guard gpuLock(PhGpuServer::renderMutex());
         entry.target->present(_impl->compositor, layers);
-        settle(advances, entry.target->lastPresentDelivered());
+        settle(advances, entry.target->lastPresentDelivered(), clock.get());
       }
     }
   }
@@ -805,7 +874,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
     pending.target->present(_impl->compositor, pending.layers);
     const bool delivered = pending.target->lastPresentDelivered();
     std::lock_guard relock(_impl->mutex);
-    settle(pending.advances, delivered);
+    settle(pending.advances, delivered, pending.clock.get());
   }
 }
 
@@ -836,6 +905,13 @@ std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {
     }
     stats.intervalMaxMs = s.intervalMax;
     stats.retriedPresents = s.retried;
+    stats.refreshHz = s.refreshHz;
+    stats.refreshesRepeated = s.refreshesRepeated;
+    stats.framesNeverShown = s.neverShown;
+    if (s.onDisplay > 0)
+      stats.refreshMarginAvgMs =
+          s.marginSum / static_cast<double>(s.onDisplay);
+    stats.refreshMarginMinMs = s.marginMin;
     out.push_back(std::move(stats));
   }
   return out;
@@ -864,7 +940,12 @@ PH_REGISTRATION {
       .property("intervalAvgMs", &PhOutputStats::intervalAvgMs)
       .property("intervalJitterMs", &PhOutputStats::intervalJitterMs)
       .property("intervalMaxMs", &PhOutputStats::intervalMaxMs)
-      .property("retriedPresents", &PhOutputStats::retriedPresents);
+      .property("retriedPresents", &PhOutputStats::retriedPresents)
+      .property("refreshHz", &PhOutputStats::refreshHz)
+      .property("refreshesRepeated", &PhOutputStats::refreshesRepeated)
+      .property("framesNeverShown", &PhOutputStats::framesNeverShown)
+      .property("refreshMarginAvgMs", &PhOutputStats::refreshMarginAvgMs)
+      .property("refreshMarginMinMs", &PhOutputStats::refreshMarginMinMs);
 
   PhType<PhOutputServer>("OutputServer")
       .module("Output")

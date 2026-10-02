@@ -4,10 +4,12 @@
 #include "PhFrameRate.hpp"
 #include "PhLayerCompositor.hpp"
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 class PhAudioTap;
+class PhDisplayClock;
 
 // What a target can do beyond taking pictures. Both fields are about things the
 // server has to arrange for, not things the target does alone: audio has to be
@@ -79,6 +81,15 @@ public:
   // given up on there is one the audience never sees: the screen holds the one
   // before for an extra refresh, which is a stutter.
   virtual bool lastPresentDelivered() const { return true; }
+
+  // The refresh of the display this target puts its frames on, when it puts
+  // them on one and its blanks can be watched. The scenes drawing for it time
+  // their steps by it, and the statistics count what the display showed by it
+  // (see PhDisplayClock). Null for a target with no display of its own -- a
+  // stream, a recorder -- or none that can be watched.
+  virtual std::shared_ptr<PhDisplayClock> displayClock() const {
+    return nullptr;
+  }
 
   // The rate frames are arriving at (the source scene's target rate). A target
   // that declares a rate to whatever is downstream -- NDI writes one into every

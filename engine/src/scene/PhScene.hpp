@@ -95,6 +95,14 @@ public:
   // that must never hold this scene back. See PhSceneBoard.
   bool waitForSources() const;
   void setWaitForSources(bool wait);
+  // Whether a scene going out to a display -- or drawing for one that does --
+  // times its steps by that display's refresh rather than by its own clock,
+  // when the two rates agree (60 to 59.94 counts). On by default: two clocks
+  // at one rate drift through each other, and every time the frames cross the
+  // display's refresh one is shown twice and the next not at all. Off keeps
+  // the scene's own clock. See PhDisplayClock.
+  bool followDisplay() const;
+  void setFollowDisplay(bool follow);
   // The same rate as the ratio it actually is, for anything that has to declare
   // it outside the engine (see PhFrameRatio).
   PhFrameRatio resolvedFrameRatio() const;

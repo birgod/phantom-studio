@@ -111,8 +111,8 @@ PhGpuSampleCount PhGpuServer::getMsaaSampleCount() const {
   return _impl->msaaSampleCount;
 }
 
-std::mutex &PhGpuServer::renderMutex() {
-  static std::mutex mutex;
+std::timed_mutex &PhGpuServer::renderMutex() {
+  static std::timed_mutex mutex;
   return mutex;
 }
 
