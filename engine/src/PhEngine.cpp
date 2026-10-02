@@ -27,6 +27,7 @@
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
 #include "PhSettingsServer.hpp"
+#include "PhThread.hpp"
 #include "PhSubsystem.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -161,6 +162,10 @@ bool PhEngine::initialize() {
   // This is process-wide via timeBeginPeriod, so it also tightens Qt's render
   // loop and timer cadence, not just SDL's own delays. No-op off Windows.
   SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "1");
+  // And keep it, along with full speed, when no window of ours can be seen --
+  // the editor in the tray, an output that is not a window (see the function).
+  if (PhThread::exemptProcessFromBackgroundThrottling())
+    PH_LOG_INFO("Background throttling: opted out");
 
   // Never minimize a fullscreen output when it loses focus. Outputs are put
   // fullscreen with an explicit display mode (see PhWindow::placeOnDisplay),

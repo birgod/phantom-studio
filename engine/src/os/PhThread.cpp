@@ -87,4 +87,36 @@ uint32_t hardwareConcurrency() {
   return static_cast<uint32_t>(std::thread::hardware_concurrency());
 }
 
+// ⚠️ Two things Windows does to a process it judges to be in the background,
+// either of which undoes a show's timing:
+//
+// - It stops honouring the process's timer resolution once none of its
+//   windows can be seen (Windows 11; 10 from 2004 with the same policy). The
+//   1ms the engine asks for (SDL_HINT_TIMER_RESOLUTION) silently becomes the
+//   15.6ms default, and every short sleep -- the output worker polls for
+//   frames with one -- turns into a sixtieth of a second.
+// - It runs the process's threads under EcoQoS ("efficiency mode"): lower
+//   clocks, and the efficiency cores where there are any.
+//
+// Whether it judges so is a heuristic -- a process playing sound was spared
+// when measured here, on mains power -- and nothing to rely on: an output with
+// no window and no sound, a laptop on battery, a later build of Windows. So
+// the process opts out of both, which is what these flags are for. Asking is
+// harmless where they are unknown: the call fails and nothing changes.
+bool exemptProcessFromBackgroundThrottling() {
+#if defined(_WIN32)
+  PROCESS_POWER_THROTTLING_STATE state{};
+  state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+  // Controlled, and off: never throttle execution speed, always honour the
+  // timer resolution asked for.
+  state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED |
+                      PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+  state.StateMask = 0;
+  return SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
+                               &state, sizeof(state)) != FALSE;
+#else
+  return false;
+#endif
+}
+
 } // namespace PhThread
