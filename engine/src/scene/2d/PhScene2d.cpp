@@ -237,6 +237,15 @@ PhNode2d *PhScene2d::findCanvas(const std::string &name) const {
   return nullptr;
 }
 
+PhNode2d *PhScene2d::findCanvasById(const std::string &id) const {
+  if (id.empty())
+    return nullptr;
+  for (auto *canvas : getCanvases())
+    if (canvas->getId() == id)
+      return canvas;
+  return nullptr;
+}
+
 PhNode2d *PhScene2d::enclosingCanvas(PhNode2d *node) {
   for (; node; node = node->getParent())
     if (node->getComponent<PhCanvasComponent2d>())
@@ -255,7 +264,7 @@ void collectShown(const PhScene2d &scene, const PhNode2d *node,
     if (!child || child->getComponent<PhCanvasComponent2d>())
       continue;
     for (auto *source : child->getComponents<PhCanvasSourceComponent2d>())
-      if (auto *shown = scene.findCanvas(source->getSourceCanvas()))
+      if (auto *shown = source->sourceCanvasNode())
         out.push_back(shown);
     collectShown(scene, child, out);
   }

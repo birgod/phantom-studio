@@ -20,6 +20,7 @@
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSpriteComponent2d.hpp>
 #include <PhTextureResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <gtest/gtest.h>
@@ -149,12 +150,13 @@ protected:
     _wall->getRootNode()->addChild(content);
     content->setSize({kContentSize, kContentSize});
     content->addComponent(std::make_shared<PhCanvasComponent2d>());
+    // A texture asset on a canvas is a sprite, whatever drew the texture.
     auto *feed = new PhNode2d("Camera feed");
     content->addChild(feed);
-    auto feedSource = std::make_shared<PhCanvasSourceComponent2d>();
-    feedSource->setSourceTexture(
-        PhSharedRef<PhTextureResource>(_cameraTexture));
-    feed->addComponent(std::move(feedSource));
+    feed->setSize({kContentSize, kContentSize});
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setTexture(PhSharedRef<PhTextureResource>(_cameraTexture));
+    feed->addComponent(std::move(sprite));
     feed->addComponent(std::make_shared<PhRendererComponent2d>());
 
     auto *wall = new PhNode2d("Wall");

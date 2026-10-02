@@ -63,9 +63,11 @@ public:
   // Top-level canvas nodes (root children carrying a PhCanvasComponent2d), in
   // hierarchy order.
   std::vector<PhNode2d *> getCanvases() const;
-  // The canvas with this name, or null. Canvases are named by a layer showing
-  // one (PhCanvasSourceComponent2d); with two of one name, the first wins.
+  // The canvas with this name, or null; with two of one name, the first wins.
   PhNode2d *findCanvas(const std::string &name) const;
+  // The canvas whose node has this id, or null. What a layer showing a canvas
+  // (PhCanvasSourceComponent2d) refers to it by.
+  PhNode2d *findCanvasById(const std::string &id) const;
   // The canvas `node` is drawn into: itself or its nearest ancestor carrying a
   // PhCanvasComponent2d. Null outside any canvas.
   static PhNode2d *enclosingCanvas(PhNode2d *node);

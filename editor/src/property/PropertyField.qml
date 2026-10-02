@@ -277,7 +277,9 @@ RowLayout {
 
     Component { id: optionsEditor
         PhComboField {
-            model: prop.options ?? []
+            // Labels when the options carry their own (value\tlabel); the
+            // value is still what is matched and committed.
+            model: prop.optionLabels ?? prop.options ?? []
             currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
             onActivated: i => field.doCommit((prop.options ?? [])[i])
             onEditBegin: field.editBegin()

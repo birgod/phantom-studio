@@ -200,6 +200,67 @@ TEST_F(PhCanvasSourceRender, ACanvasRendersAfterTheCanvasesItShows) {
       << "the render order must not reorder what the viewport draws";
 }
 
+// ⚠️ A canvas is referred to by id, so two canvases of one name stay two. The
+// case that broke: a new canvas is called "Canvas", so a mapping canvas and
+// its content can easily share the name -- and resolving it by name found the
+// mapping canvas first, which then refused to show itself.
+TEST_F(PhCanvasSourceRender, ACanvasSharingTheMappingsNameStillShows) {
+  _canvasNode->setName("Projector L");
+  _source->setSourceCanvas(_canvasNode->getId());
+  renderFrame();
+  step();
+
+  PhTextureResource *texture = _source->texture();
+  ASSERT_NE(texture, nullptr);
+  ASSERT_NE(texture->getGpuTexture(), nullptr)
+      << "the layer resolved to its own canvas";
+  EXPECT_NEAR(centrePixelOf(*texture->getGpuTexture()).r, kFill.r, 0.02f);
+}
+
+// A scene saved before ids holds the name. It resolves -- never to the canvas
+// the layer is drawn into, which is the one it cannot mean -- and is replaced
+// by the id it resolved to, so the next save stores that.
+TEST_F(PhCanvasSourceRender, AnOldNameIsResolvedAndBecomesTheId) {
+  _canvasNode->setName("Projector L");
+  _source->setSourceCanvas("Projector L");
+  renderFrame();
+  step();
+
+  EXPECT_EQ(_source->getSourceCanvas(), _canvasNode->getId())
+      << "the name was not replaced by the id of the canvas it meant";
+  PhTextureResource *texture = _source->texture();
+  ASSERT_NE(texture, nullptr);
+  ASSERT_NE(texture->getGpuTexture(), nullptr);
+  EXPECT_NEAR(centrePixelOf(*texture->getGpuTexture()).r, kFill.r, 0.02f);
+}
+
+// Renaming the canvas shown is a rename, not a reconnection.
+TEST_F(PhCanvasSourceRender, RenamingTheShownCanvasKeepsTheRouting) {
+  _source->setSourceCanvas(_canvasNode->getId());
+  renderFrame();
+  step();
+  _canvasNode->setName("Content");
+  renderFrame();
+  step();
+
+  EXPECT_EQ(_source->sourceCanvasNode(), _canvasNode);
+  PhTextureResource *texture = _source->texture();
+  ASSERT_NE(texture, nullptr);
+  ASSERT_NE(texture->getGpuTexture(), nullptr) << "the rename cut the routing";
+}
+
+// The dropdown stores the id and shows the name; where names repeat, the size
+// tells the choices apart.
+TEST_F(PhCanvasSourceRender, TheChoicesShowNamesAndStoreIds) {
+  _canvasNode->setName("Projector L");
+  const std::string options = _source->getSourceCanvasOptions();
+  EXPECT_NE(options.find(_canvasNode->getId() + "\tProjector L (32x32)"),
+            std::string::npos)
+      << options;
+  EXPECT_EQ(options.find(_mappingNode->getId()), std::string::npos)
+      << "the layer's own canvas was offered";
+}
+
 // Naming nothing is not an error -- a mapping being rigged has no source yet.
 TEST_F(PhCanvasSourceRender, NoSourceIsEmptyRatherThanBroken) {
   step();

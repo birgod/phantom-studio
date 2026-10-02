@@ -2858,6 +2858,22 @@ void PhPropertyModel::setRotZ(float v) {
 
 namespace {
 
+// One line of an options_method list. A line is either a bare value, shown as
+// itself, or "value\tlabel": what is stored apart from what is shown -- an id
+// under a name, so two things of one name stay two choices and a rename does
+// not change what was chosen.
+void appendOption(const QString &line, QVariantList &options,
+                  QVariantList &labels) {
+  const qsizetype tab = line.indexOf('\t');
+  if (tab < 0) {
+    options.append(line);
+    labels.append(line);
+    return;
+  }
+  options.append(line.left(tab));
+  labels.append(line.mid(tab + 1));
+}
+
 // Map a container's element std::type_info to the editor "kind" string used by
 // the QML list editor. Empty when the element is not a directly-editable scalar
 // (the list then renders read-only). Mirrors phVariantTypeName's scalar set.
@@ -3557,11 +3573,13 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         auto parts = QString::fromStdString(listResult.toString())
                          .split('\n', Qt::SkipEmptyParts);
         QVariantList options;
+        QVariantList labels;
         for (const auto &s : parts)
-          options.append(s);
+          appendOption(s, options, labels);
         if (!options.isEmpty()) {
           pm["typeName"] = "stringOptions";
           pm["options"] = options;
+          pm["optionLabels"] = labels;
         }
       }
     }
@@ -3727,12 +3745,14 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
       auto optionsIt = entry.propertyOptions.find(prop->getName());
       if (optionsIt != entry.propertyOptions.end()) {
         QVariantList options;
+        QVariantList labels;
         for (const auto &option :
              QString::fromStdString(optionsIt->second).split('\n'))
-          options.append(option);
+          appendOption(option, options, labels);
         if (options.size() > 1) {
           pm["typeName"] = QString("stringOptions");
           pm["options"] = options;
+          pm["optionLabels"] = labels;
         }
       }
     }
