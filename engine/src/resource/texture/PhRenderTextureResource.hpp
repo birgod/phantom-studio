@@ -8,6 +8,12 @@
 
 class PhGpuCommandBuffer;
 
+// Format of the colour target: what samplers read and what the post-process
+// chain resolves into. The scene itself always renders in
+// PhPostProcessChain::HdrFormat; this only decides how much of that precision
+// survives tone mapping.
+enum class PhRenderTextureFormat : uint8_t { RGBA8, RGBA16F, RGBA32F };
+
 /**
  * @brief GPU render target texture usable as a camera target
  *
@@ -38,6 +44,9 @@ public:
 
   void setSize(int width, int height);
 
+  void setFormat(PhRenderTextureFormat format);
+  PhRenderTextureFormat getFormat() const;
+
   void setClearColor(const PhColor &color);
   PhColor getClearColor() const;
 
@@ -63,7 +72,8 @@ public:
 
   // Live preview / CPU consumers: read the color target back to an RGBA8 CPU
   // image (synchronous GPU download, serialized with scene rendering). Null
-  // until the target exists. Whatever a camera last rendered into it.
+  // until the target exists. Whatever a camera last rendered into it; a float
+  // target is clamped and quantized on the way.
   std::shared_ptr<const PhImage> acquireImage() const override;
 
 protected:

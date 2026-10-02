@@ -126,6 +126,15 @@ TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
   EXPECT_EQ(texture.getClearColor(), opaqueColor);
 }
 
+TEST(PhRenderTextureTest, DefaultsToEightBitFormat) {
+  PhRenderTextureResource texture;
+
+  EXPECT_EQ(texture.getFormat(), PhRenderTextureFormat::RGBA8);
+
+  texture.setFormat(PhRenderTextureFormat::RGBA16F);
+  EXPECT_EQ(texture.getFormat(), PhRenderTextureFormat::RGBA16F);
+}
+
 // PhAudioPlayer: transport control (device-independent; the audio server is
 // absent here, so position advances only via seek, not real playback).
 TEST(PhAudioPlayerTest, TransportControl) {

@@ -52,6 +52,9 @@ enum class PhGpuTextureFormat : uint8_t {
 };
 
 PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);
+// Bytes one texel of an uncompressed colour format takes; what a download
+// lays out per pixel.
+PH_API uint32_t phTexelBytes(PhGpuTextureFormat format);
 
 // Texture usage flags
 enum class PhGpuTextureUsage : uint32_t {

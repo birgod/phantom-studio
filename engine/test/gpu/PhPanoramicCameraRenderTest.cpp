@@ -50,7 +50,9 @@ struct PanoramaSceneFixture {
   PhPanoramicCameraComponent3d *camera = nullptr;
   std::shared_ptr<PhRenderTextureResource> target;
 
-  PanoramaSceneFixture(PhEnvironmentLayout layout, int width, int height) {
+  PanoramaSceneFixture(
+      PhEnvironmentLayout layout, int width, int height,
+      PhRenderTextureFormat format = PhRenderTextureFormat::RGBA8) {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
     addPlate(PhVector3f(0.0f, 0.0f, -4.0f), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
@@ -59,6 +61,7 @@ struct PanoramaSceneFixture {
 
     target = std::make_shared<PhRenderTextureResource>();
     target->setSize(width, height);
+    target->setFormat(format);
     target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     keepAlive.push_back(target);
 
@@ -149,6 +152,30 @@ TEST_F(PhPanoramicCameraRender, EquirectangularPutsEachDirectionInItsPlace) {
   const PhColor up = image->getPixel(128, 6);
   EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
   EXPECT_LT(up.r, up.b * 0.5f);
+}
+
+// A float target goes through the same chain into a deeper image, and still
+// reads back as the eight-bit picture a preview expects.
+TEST_F(PhPanoramicCameraRender, FloatTargetReadsBackAsTheSamePicture) {
+  for (auto format :
+       {PhRenderTextureFormat::RGBA16F, PhRenderTextureFormat::RGBA32F}) {
+    PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128,
+                                 format);
+
+    auto image = renderPanorama(fixture);
+    if (!image || !image->isValid())
+      GTEST_SKIP() << "offscreen render unavailable";
+    ASSERT_EQ(image->format(), PhPixelFormat::RGBA8);
+    ASSERT_EQ(image->width(), 256);
+
+    const PhColor back = image->getPixel(128, 64);
+    EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
+    EXPECT_LT(back.g, back.r * 0.5f);
+
+    const PhColor up = image->getPixel(128, 6);
+    EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
+    EXPECT_LT(up.r, up.b * 0.5f);
+  }
 }
 
 // Domemaster puts the zenith at the centre and the horizon at the rim, and

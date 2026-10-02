@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
@@ -92,6 +93,10 @@ struct PhRender3dContext {
   PhShadingMode shadingMode = PhShadingMode::Full;
   PhRender3dPass pass = PhRender3dPass::Opaque;
   PhMeshRenderBatch3d *meshBatch = nullptr;
+  // Colour target format of the Overlay pass, which is whatever the display
+  // image is -- a render texture can pick its own. Opaque and Transparent
+  // always draw into PhPostProcessChain::HdrFormat.
+  PhGpuTextureFormat overlayFormat = PhGpuTextureFormat::RGBA8;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

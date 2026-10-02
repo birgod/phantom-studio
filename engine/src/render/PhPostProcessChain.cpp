@@ -45,6 +45,7 @@ struct PhPostProcessChain::Impl {
 
   int width = 0;
   int height = 0;
+  PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
 
   PhToneMapping toneMapping = PhToneMapping::ACES;
   float exposure = 1.0f;
@@ -101,7 +102,7 @@ bool PhPostProcessChain::Impl::ensurePipelines() {
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = shader.get();
     desc.topology = PhGpuPrimitiveTopology::TriangleList;
-    desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
+    desc.colorAttachmentFormats = {format};
     desc.sampleCount = PhGpuSampleCount::Count1;
 
     auto pipeline = device->newPipeline();
@@ -147,6 +148,15 @@ bool PhPostProcessChain::Impl::runPass(PhGpuCommandBuffer &cb,
 PhPostProcessChain::PhPostProcessChain() : _impl(std::make_unique<Impl>()) {}
 PhPostProcessChain::~PhPostProcessChain() = default;
 
+void PhPostProcessChain::setFormat(PhGpuTextureFormat format) {
+  if (_impl->format == format)
+    return;
+  invalidate();
+  _impl->format = format;
+}
+
+PhGpuTextureFormat PhPostProcessChain::format() const { return _impl->format; }
+
 void PhPostProcessChain::setSize(int width, int height) {
   if (_impl->width == width && _impl->height == height && _impl->intermediate)
     return;
@@ -166,8 +176,8 @@ void PhPostProcessChain::setSize(int width, int height) {
     return;
   texture->setType(PhGpuTextureType::Texture2D);
   // Tone mapping has already landed in display range, so the hand-off to FXAA
-  // needs no more than eight bits.
-  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  // needs no more precision than the target it ends up in.
+  texture->setFormat(_impl->format);
   // FXAA samples what tone mapping wrote.
   texture->setUsage(PhGpuTextureUsage::ColorTarget |
                     PhGpuTextureUsage::Sampler);

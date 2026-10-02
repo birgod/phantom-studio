@@ -26,6 +26,13 @@ public:
   PhPostProcessChain(const PhPostProcessChain &) = delete;
   PhPostProcessChain &operator=(const PhPostProcessChain &) = delete;
 
+  // Format of the `ldrTarget` render() writes. The pipelines are built for it
+  // and the intermediate matches it, so a deeper target keeps its precision
+  // through FXAA. Safe to call every frame with an unchanged format; a change
+  // drops the pipelines and the intermediate, so setSize() must follow.
+  void setFormat(PhGpuTextureFormat format);
+  PhGpuTextureFormat format() const;
+
   // (Re)create the intermediate targets. Safe to call every frame with an
   // unchanged size.
   void setSize(int width, int height);

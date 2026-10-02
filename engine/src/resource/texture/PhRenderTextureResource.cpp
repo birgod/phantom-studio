@@ -8,6 +8,8 @@
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 namespace {
 
@@ -24,11 +26,46 @@ bool matchesSize(const PhGpuTexture *texture, int width, int height) {
          texture->height() == static_cast<uint32_t>(height);
 }
 
+PhGpuTextureFormat toGpuFormat(PhRenderTextureFormat format) {
+  switch (format) {
+  case PhRenderTextureFormat::RGBA16F:
+    return PhGpuTextureFormat::RGBA16F;
+  case PhRenderTextureFormat::RGBA32F:
+    return PhGpuTextureFormat::RGBA32F;
+  default:
+    return PhGpuTextureFormat::RGBA8;
+  }
+}
+
+// Subnormals come out as zero: they are far below what one 8-bit step can
+// tell apart, which is all the caller does with the result.
+float halfToFloat(uint16_t half) {
+  const uint32_t sign = static_cast<uint32_t>(half & 0x8000u) << 16;
+  const uint32_t exponent = (half >> 10) & 0x1fu;
+  const uint32_t mantissa = half & 0x3ffu;
+  uint32_t bits = sign;
+  if (exponent == 0x1fu)
+    bits |= 0x7f800000u | (mantissa << 13);
+  else if (exponent != 0)
+    bits |= ((exponent + 127 - 15) << 23) | (mantissa << 13);
+  float value;
+  std::memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+// The colour target holds display-referred values, so this is a clamp and a
+// round, nothing more. Written so NaN lands on zero.
+uint8_t toUnorm8(float value) {
+  const float clamped = value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
+  return static_cast<uint8_t>(clamped * 255.0f + 0.5f);
+}
+
 } // namespace
 
 struct PhRenderTextureResource::Impl {
   int width = 1920;
   int height = 1080;
+  PhRenderTextureFormat format = PhRenderTextureFormat::RGBA8;
   PhColor clearColor = PhColor::Transparent;
   std::unique_ptr<PhGpuTexture> sceneTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
@@ -65,6 +102,18 @@ int PhRenderTextureResource::getHeight() const { return _impl->height; }
 void PhRenderTextureResource::setSize(int width, int height) {
   setWidth(width);
   setHeight(height);
+}
+
+// Only the colour target changes; the scene and depth targets keep theirs.
+void PhRenderTextureResource::setFormat(PhRenderTextureFormat format) {
+  if (_impl->format == format)
+    return;
+  _impl->format = format;
+  markGpuDirty();
+}
+
+PhRenderTextureFormat PhRenderTextureResource::getFormat() const {
+  return _impl->format;
 }
 
 void PhRenderTextureResource::setClearColor(const PhColor &color) {
@@ -107,6 +156,7 @@ bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
   PhGpuTexture *color = getColorTarget();
   if (!scene || !color)
     return false;
+  _impl->postProcess.setFormat(color->format());
   _impl->postProcess.setSize(_impl->width, _impl->height);
   return _impl->postProcess.render(cb, *scene, *color);
 }
@@ -118,7 +168,7 @@ void PhRenderTextureResource::prepareGpuResources() {
     return;
 
   if (!isGpuReady() && !createColorTarget(_impl->width, _impl->height,
-                                          PhGpuTextureFormat::RGBA8))
+                                          toGpuFormat(_impl->format)))
     return;
 
   const PhColor sceneClear = getSceneClearColor();
@@ -171,17 +221,43 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
   if (!gs || !gs->getDevice())
     return nullptr;
 
-  auto image = std::make_shared<PhImage>(_impl->width, _impl->height,
-                                         PhPixelFormat::RGBA8);
+  // Sized from the target itself: download() fills all of it, and a resize not
+  // yet applied would otherwise overrun the image.
+  const int width = static_cast<int>(color->width());
+  const int height = static_cast<int>(color->height());
+  const size_t pixels = static_cast<size_t>(width) * height;
+  const PhGpuTextureFormat format = color->format();
+  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+  std::vector<uint8_t> raw;
+  if (format != PhGpuTextureFormat::RGBA8)
+    raw.resize(pixels * phTexelBytes(format));
 
-  // Serialize with scene rendering: a camera may be writing this target on a
-  // runtime thread. download() submits its own command buffer and waits.
-  std::lock_guard lock(PhGpuServer::renderMutex());
-  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
-  if (!commandBuffer || !commandBuffer->isValid())
-    return nullptr;
-  if (!color->download(*commandBuffer, image->data()))
-    return nullptr;
+  {
+    // Serialize with scene rendering: a camera may be writing this target on a
+    // runtime thread. download() submits its own command buffer and waits.
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+    if (!commandBuffer || !commandBuffer->isValid())
+      return nullptr;
+    if (!color->download(*commandBuffer,
+                         raw.empty() ? image->data() : raw.data()))
+      return nullptr;
+  }
+
+  uint8_t *dst = image->data();
+  if (format == PhGpuTextureFormat::RGBA16F) {
+    for (size_t i = 0; i < pixels * 4; ++i) {
+      uint16_t half;
+      std::memcpy(&half, raw.data() + i * sizeof(half), sizeof(half));
+      dst[i] = toUnorm8(halfToFloat(half));
+    }
+  } else if (format == PhGpuTextureFormat::RGBA32F) {
+    for (size_t i = 0; i < pixels * 4; ++i) {
+      float value;
+      std::memcpy(&value, raw.data() + i * sizeof(value), sizeof(value));
+      dst[i] = toUnorm8(value);
+    }
+  }
   return image;
 }
 
@@ -197,6 +273,12 @@ void PhRenderTextureResource::onDisable() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhRenderTextureFormat>("RenderTextureFormat")
+      .module("Resource")
+      .value("RGBA8", PhRenderTextureFormat::RGBA8)
+      .value("RGBA16F", PhRenderTextureFormat::RGBA16F)
+      .value("RGBA32F", PhRenderTextureFormat::RGBA32F);
+
   PhType<PhRenderTextureResource>("RenderTextureResource")
       .module("Resource")
       .constructor<>()
@@ -205,6 +287,8 @@ PH_REGISTRATION {
                 &PhRenderTextureResource::setWidth)
       .property("height", &PhRenderTextureResource::getHeight,
                 &PhRenderTextureResource::setHeight)
+      .property("format", &PhRenderTextureResource::getFormat,
+                &PhRenderTextureResource::setFormat)
       .property("clearColor", &PhRenderTextureResource::getClearColor,
                 &PhRenderTextureResource::setClearColor);
 }

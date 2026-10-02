@@ -21,6 +21,29 @@ bool phIsBlockCompressed(PhGpuTextureFormat format) {
   }
 }
 
+uint32_t phTexelBytes(PhGpuTextureFormat format) {
+  switch (format) {
+  case PhGpuTextureFormat::R8:
+    return 1;
+  case PhGpuTextureFormat::RG8:
+  case PhGpuTextureFormat::R16:
+  case PhGpuTextureFormat::R16F:
+    return 2;
+  case PhGpuTextureFormat::RG16:
+  case PhGpuTextureFormat::RG16F:
+  case PhGpuTextureFormat::R32F:
+    return 4;
+  case PhGpuTextureFormat::RGBA16:
+  case PhGpuTextureFormat::RGBA16F:
+  case PhGpuTextureFormat::RG32F:
+    return 8;
+  case PhGpuTextureFormat::RGBA32F:
+    return 16;
+  default:
+    return 4;
+  }
+}
+
 struct PhGpuTexture::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUTexture *texture = nullptr;
@@ -396,7 +419,8 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
-  const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
+  const uint32_t size =
+      _impl->desc.width * _impl->desc.height * phTexelBytes(_impl->desc.format);
 
   // Pipelined path: first drain the previous frame's readback when it is ready,
   // then reuse the transfer buffer for this frame's copy below. Never wait for
@@ -533,7 +557,8 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     return borrowed;
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
-  const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
+  const uint32_t size =
+      _impl->desc.width * _impl->desc.height * phTexelBytes(_impl->desc.format);
 
   // Take the oldest finished read-back. Do not wait for it: up to three copies
   // can remain in flight, and a slow GPU should shed intermediate frames

@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhGpuCommandBuffer;
+class PhGpuPipeline;
 
 class PH_API PhGridRendererComponent3d : public PhComponent3d {
 private:
@@ -50,5 +51,5 @@ protected:
   void onStop() override;
 
 private:
-  bool ensurePipeline();
+  PhGpuPipeline *ensurePipeline(PhGpuTextureFormat format);
 };

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 
 struct FragGridUniform {
   float invVP[16];    // offset   0, 64 bytes
@@ -29,7 +30,10 @@ static_assert(sizeof(FragGridUniform) == 208);
 
 struct PhGridRendererComponent3d::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  // One per overlay target format. The editor viewport and a render texture
+  // can differ, and the same grid may draw into both every frame.
+  std::unordered_map<PhGpuTextureFormat, std::shared_ptr<PhGpuPipeline>>
+      pipelines;
   float nearFade = 20.0f;
   float farFade = 200.0f;
   int plane = 0; // 0 = XZ, 1 = XY, 2 = YZ
@@ -73,38 +77,43 @@ bool PhGridRendererComponent3d::getAxisAligned() const {
   return _impl->axisAligned;
 }
 
-bool PhGridRendererComponent3d::ensurePipeline() {
-  if (_impl->pipeline)
-    return true;
+PhGpuPipeline *
+PhGridRendererComponent3d::ensurePipeline(PhGpuTextureFormat format) {
+  if (auto it = _impl->pipelines.find(format); it != _impl->pipelines.end())
+    return it->second.get();
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
-    return false;
+    return nullptr;
   auto *device = gs->getDevice();
 
-  const std::string vertPath = "exe://shader/grid.vert.spv";
-  const std::string fragPath = "exe://shader/grid.frag.spv";
+  if (!_impl->gpuShader) {
+    const std::string vertPath = "exe://shader/grid.vert.spv";
+    const std::string fragPath = "exe://shader/grid.frag.spv";
 
-  auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
-      !gpuShader->loadFragmentBytecodeFromFile(fragPath)) {
-    return false;
-  }
-  // The vertex stage only emits the quad's NDC; everything else is
-  // per-fragment.
-  gpuShader->setVertexUniformBufferCount(0);
-  gpuShader->setFragmentSamplerCount(0);
-  gpuShader->setFragmentUniformBufferCount(1); // set=3 binding=0: FragGridBlock
-  if (!gpuShader->create() || !gpuShader->isValid()) {
-    return false;
+    auto gpuShader = device->newShader();
+    if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
+        !gpuShader->loadFragmentBytecodeFromFile(fragPath)) {
+      return nullptr;
+    }
+    // The vertex stage only emits the quad's NDC; everything else is
+    // per-fragment.
+    gpuShader->setVertexUniformBufferCount(0);
+    gpuShader->setFragmentSamplerCount(0);
+    // set=3 binding=0: FragGridBlock
+    gpuShader->setFragmentUniformBufferCount(1);
+    if (!gpuShader->create() || !gpuShader->isValid()) {
+      return nullptr;
+    }
+    _impl->gpuShader = std::move(gpuShader);
   }
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = gpuShader.get();
+  desc.shader = _impl->gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   // No vertex bindings: positions are generated from gl_VertexIndex
 
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.colorAttachmentFormats.push_back(format);
   // The 3D targets are single-sampled; the post-process chain's FXAA does
   // the anti-aliasing.
   desc.sampleCount = PhGpuSampleCount::Count1;
@@ -123,23 +132,24 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    return false;
+    return nullptr;
   }
 
-  _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
+  PhGpuPipeline *created = pipeline.get();
+  _impl->pipelines.emplace(format, std::move(pipeline));
+  return created;
 }
 
 void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
-  if (!ensurePipeline())
+  PhGpuPipeline *pipeline = ensurePipeline(context.overlayFormat);
+  if (!pipeline)
     return;
 
   PhGpuCommandBuffer &cb = context.commandBuffer;
   const PhMatrix4f &viewProjection = context.viewProjection;
   const PhVector3f &cameraPosition = context.cameraPosition;
 
-  cb.bindGraphicsPipeline(*_impl->pipeline);
+  cb.bindGraphicsPipeline(*pipeline);
 
   // Two things put this pass' accuracy at the mercy of the far plane, and both
   // had to go. Unlike ordinary geometry, which is transformed forwards from its
@@ -245,7 +255,7 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
 void PhGridRendererComponent3d::onStart() {}
 
 void PhGridRendererComponent3d::onStop() {
-  _impl->pipeline.reset();
+  _impl->pipelines.clear();
   _impl->gpuShader.reset();
 }
 

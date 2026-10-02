@@ -816,6 +816,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     if (commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
       context.pass = PhRender3dPass::Overlay;
       context.projectors = nullptr;
+      context.overlayFormat = color->format();
       renderNode(getRootNode(), context);
       commandBuffer.endRenderPass();
     }
