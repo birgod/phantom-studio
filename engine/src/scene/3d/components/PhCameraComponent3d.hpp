@@ -37,6 +37,10 @@ public:
   PhMatrix4f getProjectionMatrix() const;
   PhMatrix4f getViewMatrix() const;
   PhMatrix4f getViewProjectionMatrix() const;
+  // The same for a picture of another aspect, leaving the camera's own alone:
+  // a camera shown in several places at once has one aspect per place, and
+  // setting it for each would be a property change every frame.
+  PhMatrix4f getViewProjectionMatrix(float aspectRatio) const;
 
   void setFieldOfView(float fov);
   float getFieldOfView() const;

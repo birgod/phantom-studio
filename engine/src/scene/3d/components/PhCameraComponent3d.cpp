@@ -273,6 +273,13 @@ PhMatrix4f PhCameraComponent3d::getViewProjectionMatrix() const {
   return getProjectionMatrix() * getViewMatrix();
 }
 
+PhMatrix4f
+PhCameraComponent3d::getViewProjectionMatrix(float aspectRatio) const {
+  PhProjection3d projection = _impl->projection;
+  projection.setAspectRatio(aspectRatio);
+  return projection.getMatrix() * getViewMatrix();
+}
+
 void PhCameraComponent3d::setFieldOfView(float fov) {
   if (_impl->projection.getFieldOfView() == fov) {
     return;

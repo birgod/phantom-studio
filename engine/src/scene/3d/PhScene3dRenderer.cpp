@@ -275,6 +275,7 @@ bool PhScene3dRenderer::renderImpl(
   // main view, an output) would only draw the same pictures again.
   if (scene.claimOffscreenFrame()) {
     scene.renderTargetTextures(*commandBuffer);
+    scene.renderCameraFeeds(*commandBuffer);
     // Panoramas last among the offscreen work: each is six full scene passes,
     // and they read the same maps and environment everything else does.
     scene.renderPanoramicCameras(*commandBuffer);

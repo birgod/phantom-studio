@@ -1,0 +1,88 @@
+#include "PhCameraFeed.hpp"
+#include "PhRenderTextureResource.hpp"
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+
+namespace {
+
+// Weak, so a feed nobody holds any more is simply not drawn; pruned whenever
+// the list is walked.
+struct FeedRegistry {
+  std::mutex mutex;
+  std::vector<std::weak_ptr<PhCameraFeed>> feeds;
+};
+
+FeedRegistry &registry() {
+  static FeedRegistry instance;
+  return instance;
+}
+
+} // namespace
+
+struct PhCameraFeed::Impl {
+  std::string sceneId;
+  std::string cameraId;
+  int width = 0;
+  int height = 0;
+  std::shared_ptr<PhRenderTextureResource> texture;
+  std::atomic<bool> hasFrame{false};
+};
+
+PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId,
+                           int width, int height)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->sceneId = std::move(sceneId);
+  _impl->cameraId = std::move(cameraId);
+  _impl->width = width;
+  _impl->height = height;
+  _impl->texture = std::make_shared<PhRenderTextureResource>();
+  _impl->texture->setSize(width, height);
+  _impl->texture->enable();
+}
+
+// Last out, whichever thread that is: the scene holds its feeds only for the
+// pass that draws them, so nothing is drawing into the texture by now.
+PhCameraFeed::~PhCameraFeed() { _impl->texture->disable(); }
+
+const std::string &PhCameraFeed::sceneId() const { return _impl->sceneId; }
+const std::string &PhCameraFeed::cameraId() const { return _impl->cameraId; }
+int PhCameraFeed::width() const { return _impl->width; }
+int PhCameraFeed::height() const { return _impl->height; }
+
+PhRenderTextureResource &PhCameraFeed::texture() const {
+  return *_impl->texture;
+}
+
+bool PhCameraFeed::hasFrame() const { return _impl->hasFrame.load(); }
+void PhCameraFeed::markFrame() { _impl->hasFrame.store(true); }
+
+std::shared_ptr<PhCameraFeed>
+PhCameraFeed::acquire(const std::string &sceneId, const std::string &cameraId,
+                      int width, int height) {
+  if (sceneId.empty() || cameraId.empty() || width <= 0 || height <= 0)
+    return nullptr;
+  auto &reg = registry();
+  std::lock_guard lock(reg.mutex);
+  std::erase_if(reg.feeds, [](const auto &weak) { return weak.expired(); });
+  for (const auto &weak : reg.feeds)
+    if (auto feed = weak.lock();
+        feed && feed->sceneId() == sceneId && feed->cameraId() == cameraId &&
+        feed->width() == width && feed->height() == height)
+      return feed;
+  auto feed = std::make_shared<PhCameraFeed>(sceneId, cameraId, width, height);
+  reg.feeds.push_back(feed);
+  return feed;
+}
+
+std::vector<std::shared_ptr<PhCameraFeed>>
+PhCameraFeed::forScene(const std::string &sceneId) {
+  std::vector<std::shared_ptr<PhCameraFeed>> out;
+  auto &reg = registry();
+  std::lock_guard lock(reg.mutex);
+  std::erase_if(reg.feeds, [](const auto &weak) { return weak.expired(); });
+  for (const auto &weak : reg.feeds)
+    if (auto feed = weak.lock(); feed && feed->sceneId() == sceneId)
+      out.push_back(std::move(feed));
+  return out;
+}

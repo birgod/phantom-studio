@@ -22,6 +22,7 @@ class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhPanoramicCameraComponent3d;
+class PhRenderTextureResource;
 class PhGpuTexture;
 class PhGpuCommandBuffer;
 class PhMeshRenderBatch3d;
@@ -152,6 +153,10 @@ public:
   // the maps and environment the cameras are lit by, then the cameras.
   void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer);
 
+  // Draw every feed asked of this scene's cameras from outside it
+  // (PhCameraFeed). Opens its own passes, so it must run outside any.
+  void renderCameraFeeds(PhGpuCommandBuffer &commandBuffer);
+
   // The same six views and fold, into a target the caller names -- for a
   // viewer that wants the picture without the camera having been given a
   // render texture to keep it in. `target` must be the HDR format the scene is
@@ -245,4 +250,14 @@ private:
   // Collect all cameras with a target texture from the node tree.
   void collectTargetCameras(PhNode3d *node,
                             std::vector<PhCameraComponent3d *> &out);
+
+  // One camera into one render texture: the lit scene, the post-process chain,
+  // then the overlay pass. With `adoptAspect` the camera takes the texture's
+  // aspect as its own (its target texture is what it is for); without, the
+  // aspect is used for this picture only (a feed, one of possibly several).
+  // True once the texture holds the new picture. Called with renderMutex held.
+  bool renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
+                              PhCameraComponent3d &camera,
+                              PhRenderTextureResource &target,
+                              bool adoptAspect);
 };

@@ -1,4 +1,5 @@
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraFeed.hpp"
 #include "PhCubeFace.hpp"
 #include "PhEnvironmentComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -709,6 +710,8 @@ bool PhScene3d::claimOffscreenFrame() {
 }
 
 bool PhScene3d::hasOffscreenCameras() {
+  if (!PhCameraFeed::forScene(getId()).empty())
+    return true;
   std::vector<PhCameraComponent3d *> cameras;
   collectTargetCameras(getRootNode(), cameras);
   if (!cameras.empty())
@@ -719,6 +722,12 @@ bool PhScene3d::hasOffscreenCameras() {
 }
 
 bool PhScene3d::offscreenTargetsStale() {
+  // A feed is never rebuilt -- another size is another feed -- so the only way
+  // it is owed a frame is never having had one.
+  for (const auto &feed : PhCameraFeed::forScene(getId()))
+    if (!feed->hasFrame())
+      return true;
+
   std::vector<PhRenderTextureResource *> targets;
   std::vector<PhCameraComponent3d *> cameras;
   collectTargetCameras(getRootNode(), cameras);
@@ -748,6 +757,7 @@ void PhScene3d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
   prepareLightMaps(commandBuffer, PhScene3dRenderMode::Runtime);
   prepareEnvironment(commandBuffer, PhScene3dRenderMode::Runtime);
   renderTargetTextures(commandBuffer);
+  renderCameraFeeds(commandBuffer);
   renderPanoramicCameras(commandBuffer);
 }
 
@@ -779,12 +789,39 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
   std::vector<PhCameraComponent3d *> cameras;
   collectTargetCameras(getRootNode(), cameras);
 
-  for (auto *cam : cameras) {
-    auto texRef = cam->getTargetTexture();
-    auto *rt = texRef.get();
-    if (!rt)
-      continue;
+  for (auto *cam : cameras)
+    if (auto *rt = cam->getTargetTexture().get();
+        rt && renderCameraIntoLocked(commandBuffer, *cam, *rt,
+                                     /*adoptAspect=*/true))
+      _impl->offscreenVersions[rt] = rt->getVersion();
+}
 
+void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  for (const auto &feed : PhCameraFeed::forScene(getId())) {
+    auto *camera =
+        dynamic_cast<PhCameraComponent3d *>(findObjectById(feed->cameraId()));
+    PhNode3d *node = camera ? camera->getNode() : nullptr;
+    if (!camera || !camera->isEnabled() || !node ||
+        !node->isActiveInHierarchy())
+      continue;
+    // A feed has no background of its own to author: it shows the scene
+    // against what the scene is cleared to, as the scene's own view does.
+    feed->texture().setClearColor(getClearColor());
+    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
+                               /*adoptAspect=*/false))
+      feed->markFrame();
+  }
+}
+
+bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
+                                       PhCameraComponent3d &camera,
+                                       PhRenderTextureResource &target,
+                                       bool adoptAspect) {
+  auto *cam = &camera;
+  auto *rt = &target;
+  {
     // Settings changed since the last frame take effect here, before any
     // target is fetched; the targets then stay as they are for the rest of the
     // frame (see syncTargets).
@@ -794,14 +831,16 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhGpuTexture *depth = rt->getDepthTarget();
     if (!color || !color->isValid() || !scene || !scene->isValid() || !depth ||
         !depth->isValid())
-      continue;
+      return false;
 
     // The size in effect, not getWidth()/getHeight(): the editor may already
     // have asked for another one that the next sync will build.
     const float targetWidth = static_cast<float>(color->width());
     const float targetHeight = static_cast<float>(color->height());
-    if (targetHeight > 0.0f)
-      cam->setAspectRatio(targetWidth / targetHeight);
+    const float aspect =
+        targetHeight > 0.0f ? targetWidth / targetHeight : 1.0f;
+    if (adoptAspect)
+      cam->setAspectRatio(aspect);
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = scene;
@@ -818,8 +857,10 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     depthInfo.storeDepth = true;
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
-      continue;
-    PhMatrix4f viewProjection = cam->getViewProjectionMatrix();
+      return false;
+    const PhMatrix4f viewProjection = adoptAspect
+                                          ? cam->getViewProjectionMatrix()
+                                          : cam->getViewProjectionMatrix(aspect);
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
@@ -864,8 +905,8 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
     // target other materials sample.
-    if (rt->postProcess(commandBuffer))
-      _impl->offscreenVersions[rt] = rt->getVersion();
+    if (!rt->postProcess(commandBuffer))
+      return false;
 
     // Overlay-pass components draw onto the finished image, against the depth
     // the scene left behind.
@@ -887,6 +928,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
       commandBuffer.endRenderPass();
     }
   }
+  return true;
 }
 
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {

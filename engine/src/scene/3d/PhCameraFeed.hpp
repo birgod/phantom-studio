@@ -1,0 +1,65 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhRenderTextureResource;
+
+/**
+ * @brief A 3D camera's picture, asked for from outside its scene
+ *
+ * A 2D layer showing a 3D camera (PhCamera3dSourceComponent2d) cannot draw the
+ * 3D scene itself: that scene belongs to another runtime, on another thread.
+ * So the layer asks for a feed -- this camera of this scene, at this size --
+ * and the 3D scene's runtime draws every feed asked of it in its offscreen
+ * pass, into the feed's own render texture, which the layer then shows.
+ *
+ * A render texture asset does the same job and still has its own: a 3D
+ * material can sample one, and one texture can be shown in many places. A feed
+ * is the texture nobody has to make -- sized to where it is shown, and gone
+ * once nothing shows it.
+ *
+ * Feeds are shared: everything asking for the same camera at the same size
+ * gets one feed and one render. A feed lives as long as somebody holds it; the
+ * registry only keeps weak references, so a scene draws exactly the feeds that
+ * are still wanted.
+ */
+class PH_API PhCameraFeed {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhCameraFeed(std::string sceneId, std::string cameraId, int width,
+               int height);
+  ~PhCameraFeed();
+
+  PhCameraFeed(const PhCameraFeed &) = delete;
+  PhCameraFeed &operator=(const PhCameraFeed &) = delete;
+
+  const std::string &sceneId() const;
+  // The PhCameraComponent3d's id.
+  const std::string &cameraId() const;
+  int width() const;
+  int height() const;
+
+  // Drawn into by the 3D scene, shown by whoever holds the feed. Enabled for
+  // as long as the feed exists.
+  PhRenderTextureResource &texture() const;
+
+  // Whether the scene has drawn into it yet. Until then the texture holds
+  // nothing worth showing -- a new colour target is not even cleared.
+  bool hasFrame() const;
+  void markFrame();
+
+  // The feed for this camera at this size: an existing one when somebody
+  // already asked for the same, a new one otherwise. Any thread.
+  static std::shared_ptr<PhCameraFeed> acquire(const std::string &sceneId,
+                                               const std::string &cameraId,
+                                               int width, int height);
+  // The feeds still held that this scene has to draw. Any thread.
+  static std::vector<std::shared_ptr<PhCameraFeed>>
+  forScene(const std::string &sceneId);
+};
