@@ -397,10 +397,13 @@ static void updateNodeContent(PhNode2d *node) {
 
 void PhScene2d::updateContent() { updateNodeContent(_impl->root.get()); }
 
-std::vector<PhNode2d *> PhScene2d::getCanvasRenderOrder() const {
-  // Depth first over "shows": a canvas comes once everything it shows has. A
-  // loop is refused by the layer that would close it, so a canvas met again
-  // while still open is simply not waited for.
+namespace {
+// `roots` and everything they show, each after the ones it shows. Depth first
+// over "shows": a canvas comes once everything it shows has. A loop is refused
+// by the layer that would close it, so a canvas met again while still open is
+// simply not waited for.
+std::vector<PhNode2d *> canvasRenderOrder(const PhScene2d &scene,
+                                          const std::vector<PhNode2d *> &roots) {
   std::vector<PhNode2d *> order;
   std::vector<const PhNode2d *> open;
   auto visit = [&](auto &self, PhNode2d *node) -> void {
@@ -409,19 +412,51 @@ std::vector<PhNode2d *> PhScene2d::getCanvasRenderOrder() const {
       return;
     open.push_back(node);
     std::vector<PhNode2d *> shown;
-    collectShown(*this, node, shown);
+    collectShown(scene, node, shown);
     for (auto *next : shown)
       self(self, next);
     open.pop_back();
     order.push_back(node);
   };
-  for (auto *node : getCanvases())
+  for (auto *node : roots)
     visit(visit, node);
   return order;
 }
 
+std::vector<PhNode2d *> targetCanvases(const PhScene2d &scene) {
+  std::vector<PhNode2d *> out;
+  for (auto *node : scene.getCanvases())
+    if (auto *canvas = node->getComponent<PhCanvasComponent2d>();
+        canvas && canvas->getTargetTexture())
+      out.push_back(node);
+  return out;
+}
+} // namespace
+
+std::vector<PhNode2d *> PhScene2d::getCanvasRenderOrder() const {
+  return canvasRenderOrder(*this, getCanvases());
+}
+
 void PhScene2d::renderCanvases(PhGpuCommandBuffer &cb) {
   for (auto *node : getCanvasRenderOrder())
+    if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+      canvas->render(cb);
+}
+
+bool PhScene2d::hasCanvasTargets() const {
+  return !targetCanvases(*this).empty();
+}
+
+void PhScene2d::renderCanvasTargets(PhGpuCommandBuffer &cb, bool redraw) {
+  const std::vector<PhNode2d *> targets = targetCanvases(*this);
+  if (!redraw) {
+    for (auto *node : targets)
+      node->getComponent<PhCanvasComponent2d>()->writeTargetTexture(cb);
+    return;
+  }
+  // Only these and what they show: a canvas nothing consumes this step is not
+  // drawn for nothing.
+  for (auto *node : canvasRenderOrder(*this, targets))
     if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
       canvas->render(cb);
 }

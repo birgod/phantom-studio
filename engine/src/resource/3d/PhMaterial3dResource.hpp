@@ -66,4 +66,9 @@ public:
   // Whether this material blends with what is behind it, so the scene draws it
   // in the transparent pass. Opaque by default.
   virtual bool isTransparent() const { return false; }
+
+  // Whether a texture it samples changes on its own clock (PhTextureResource::
+  // isLive: a video, a render texture another scene draws), so a scene showing
+  // it has to keep redrawing even while nothing in it changes.
+  virtual bool hasLiveTexture() const { return false; }
 };

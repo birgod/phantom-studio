@@ -51,6 +51,9 @@ public:
 
   void render3d(const PhRender3dContext &context) override;
   bool drawsInPass(PhRender3dPass pass) const override;
+  // A material showing a live texture (a video, a canvas's render texture)
+  // changes with no change to this scene, so the scene has to keep redrawing.
+  bool hasLiveContent() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   uint64_t depthSignature() const override;
 

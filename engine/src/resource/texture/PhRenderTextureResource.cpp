@@ -83,6 +83,10 @@ struct PhRenderTextureResource::Impl {
 
   std::unique_ptr<PhGpuTexture> sceneTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
+  // Set once a 3D camera asks for the scene or depth target. A canvas only
+  // writes the colour target, and should not pay for an HDR target and a depth
+  // buffer it never draws into.
+  bool sceneTargetsWanted = false;
   PhPostProcessChain postProcess;
 
   Settings requestedSettings() const {
@@ -164,14 +168,18 @@ PhGpuTexture *PhRenderTextureResource::getColorTarget() const {
 }
 
 PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
-  if (!_impl->depthTarget)
+  if (!_impl->depthTarget) {
+    _impl->sceneTargetsWanted = true;
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
+  }
   return _impl->depthTarget.get();
 }
 
 PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
-  if (!_impl->sceneTarget)
+  if (!_impl->sceneTarget) {
+    _impl->sceneTargetsWanted = true;
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
+  }
   return _impl->sceneTarget.get();
 }
 
@@ -228,6 +236,9 @@ void PhRenderTextureResource::buildTargets() {
   if ((!matchesSize(current, width, height) ||
        current->format() != colorFormat) &&
       !createColorTarget(width, height, colorFormat))
+    return;
+
+  if (!_impl->sceneTargetsWanted)
     return;
 
   const PhColor sceneClear = getSceneClearColor();
@@ -335,8 +346,9 @@ void PhRenderTextureResource::onDisable() {
   _impl->depthTarget.reset();
   _impl->postProcess.invalidate();
   // Nothing is built any more, so the next build takes the settings as they
-  // are by then.
+  // are by then, and only the targets its users ask for again.
   _impl->hasApplied = false;
+  _impl->sceneTargetsWanted = false;
 }
 
 PH_REGISTRATION {

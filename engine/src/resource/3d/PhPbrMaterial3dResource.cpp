@@ -394,6 +394,15 @@ void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
   bindTexture(cb, 0, _impl->baseColorMap.shared());
 }
 
+bool PhPbrMaterial3dResource::hasLiveTexture() const {
+  for (const auto *map :
+       {&_impl->baseColorMap, &_impl->normalMap, &_impl->metalnessRoughnessMap,
+        &_impl->geometryOcclusionMap, &_impl->emissionColorMap})
+    if (*map && (*map)->isLive())
+      return true;
+  return false;
+}
+
 void PhPbrMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);

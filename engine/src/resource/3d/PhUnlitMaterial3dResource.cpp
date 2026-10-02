@@ -70,6 +70,10 @@ void PhUnlitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
   bindTexture(cb, 0, _impl->baseColorMap.shared());
 }
 
+bool PhUnlitMaterial3dResource::hasLiveTexture() const {
+  return _impl->baseColorMap && _impl->baseColorMap->isLive();
+}
+
 void PhUnlitMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);

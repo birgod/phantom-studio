@@ -9,6 +9,8 @@
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTarget2d.hpp"
+#include "PhRenderTextureResource.hpp"
+#include "PhResourceRef.hpp"
 #include "PhScene2d.hpp"
 
 struct PhCanvasComponent2d::Impl {
@@ -20,6 +22,17 @@ struct PhCanvasComponent2d::Impl {
 
   // Scene render epoch the master was last rendered at (per-step dedupe).
   uint64_t renderedEpoch = 0;
+
+  // Claimed while the canvas is loaded: a target that is not enabled has no
+  // colour target to copy into.
+  PhResourceRef<PhRenderTextureResource> targetTexture;
+  bool loaded = false;
+  // What the target was last given: which texture, at which version (bumped
+  // whenever its colour target is rebuilt), and whether the master has been
+  // redrawn since. Any of them changing means the copy is owed again.
+  const PhRenderTextureResource *writtenTexture = nullptr;
+  uint64_t writtenVersion = 0;
+  bool frameChanged = true;
 };
 
 PhCanvasComponent2d::PhCanvasComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -37,6 +50,58 @@ PhColor PhCanvasComponent2d::getBackgroundColor() const {
 
 PhVector2f PhCanvasComponent2d::preferredNodeSize() const {
   return {1920.0f, 1080.0f};
+}
+
+void PhCanvasComponent2d::setTargetTexture(
+    PhSharedRef<PhRenderTextureResource> texture) {
+  if (_impl->targetTexture.shared() == texture.shared())
+    return;
+  _impl->targetTexture.set(texture.shared());
+  _impl->targetTexture.setActive(_impl->loaded);
+  _impl->writtenTexture = nullptr;
+  notifyPropertyChanged("targetTexture");
+}
+
+PhSharedRef<PhRenderTextureResource>
+PhCanvasComponent2d::getTargetTexture() const {
+  return _impl->targetTexture.shared();
+}
+
+void PhCanvasComponent2d::writeTargetTexture(PhGpuCommandBuffer &cb) {
+  auto *texture = _impl->targetTexture.get();
+  PhGpuTexture *frame = _impl->target.texture();
+  if (!texture || !frame || !frame->isValid())
+    return;
+
+  // Settings the texture was given since the last frame take effect here,
+  // before its colour target is fetched (see syncTargets).
+  texture->syncTargets();
+  PhGpuTexture *color = texture->getColorTarget();
+  if (!color || !color->isValid())
+    return;
+  if (!_impl->frameChanged && _impl->writtenTexture == texture &&
+      _impl->writtenVersion == texture->getVersion())
+    return;
+
+  // The whole frame onto the whole texture: a texture is addressed 0..1
+  // whatever its size, so stretching is what keeps the canvas filling it. The
+  // blit also converts to the texture's format.
+  cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
+                 static_cast<int>(color->height()), PhColor::Transparent);
+  _impl->writtenTexture = texture;
+  _impl->writtenVersion = texture->getVersion();
+  _impl->frameChanged = false;
+}
+
+void PhCanvasComponent2d::onLoad() {
+  _impl->loaded = true;
+  _impl->targetTexture.setActive(true);
+}
+
+void PhCanvasComponent2d::onUnload() {
+  _impl->loaded = false;
+  _impl->targetTexture.setActive(false);
+  _impl->writtenTexture = nullptr;
 }
 
 PhGpuTexture *PhCanvasComponent2d::getGpuTexture() const {
@@ -81,8 +146,11 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   auto *scene = dynamic_cast<PhScene2d *>(node->getScene());
   auto *texture = _impl->target.texture();
   if (scene && texture && texture->isValid() &&
-      _impl->renderedEpoch == scene->renderEpoch())
+      _impl->renderedEpoch == scene->renderEpoch()) {
+    // Already drawn this step; the target may still be owed it.
+    writeTargetTexture(cb);
     return true;
+  }
 
   // The master is cleared to the background, so it is self-contained: content
   // composites over it, and external consumers present it as-is.
@@ -98,6 +166,8 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
 
   if (scene)
     _impl->renderedEpoch = scene->renderEpoch();
+  _impl->frameChanged = true;
+  writeTargetTexture(cb);
   return true;
 }
 
@@ -114,5 +184,7 @@ PH_REGISTRATION {
           [](const PhCanvasComponent2d &c) { return c.getBackgroundColor(); },
           [](PhCanvasComponent2d &c, const PhColor &v) {
             c.setBackgroundColor(v);
-          });
+          })
+      .property("targetTexture", &PhCanvasComponent2d::getTargetTexture,
+                &PhCanvasComponent2d::setTargetTexture);
 }

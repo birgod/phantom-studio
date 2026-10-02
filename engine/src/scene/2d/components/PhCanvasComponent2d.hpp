@@ -4,12 +4,14 @@
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhRef.hpp"
 #include <memory>
 
 class PhGpuCommandBuffer;
 class PhGpuTexture;
 class PhGpuSampler;
 class PhImage;
+class PhRenderTextureResource;
 
 // Marks its owning node as a 2D canvas (artboard). The node's size() is the
 // canvas resolution and its transform places the canvas in scene space. The
@@ -36,6 +38,21 @@ public:
   // the one nobody has to explain is the one everything else already is.
   PhVector2f preferredNodeSize() const override;
 
+  // A render texture this canvas's frame is copied into, so anything that
+  // samples a texture -- a 3D material, another scene -- can show the canvas.
+  // The copy is stretched to the texture's own size and converted to its
+  // format; the canvas keeps rendering at its node size either way.
+  void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);
+  PhSharedRef<PhRenderTextureResource> getTargetTexture() const;
+
+  // Copy the last rendered frame into the target texture, when the texture
+  // does not hold it yet: a new frame since the last copy, another texture, or
+  // the same texture rebuilt (resized, reformatted). render() calls this
+  // itself; it is public so a frame left unchanged can still reach a target
+  // rebuilt in the meantime without being drawn again. Must be called outside
+  // a render pass, under the runtime GPU render lock.
+  void writeTargetTexture(PhGpuCommandBuffer &cb);
+
   // Render the canvas content subtree into the owned GPU texture (transparent
   // clear, canvas-local ortho). Regenerates the mip chain. Recreates the
   // texture when the node size changes. Returns false when the GPU is
@@ -57,4 +74,8 @@ public:
   std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
 
   void onStop() override;
+
+protected:
+  void onLoad() override;
+  void onUnload() override;
 };

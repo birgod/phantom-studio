@@ -96,6 +96,16 @@ public:
   // free.
   void renderCanvases(PhGpuCommandBuffer &cb);
 
+  // Whether any canvas copies its frame into a render texture
+  // (PhCanvasComponent2d::targetTexture).
+  bool hasCanvasTargets() const;
+  // Keep those textures current with nothing else asking for the canvases: a
+  // 3D material sampling one does not need this scene open in a viewport. With
+  // `redraw`, the canvases with a target -- and the ones they show -- render
+  // as renderCanvases() would; without it nothing is drawn, and a target that
+  // was rebuilt since (resized, reformatted) just gets the last frame again.
+  void renderCanvasTargets(PhGpuCommandBuffer &cb, bool redraw);
+
   // Viewport ortho: maps scene world coords → NDC accounting for zoom/pan.
   PhMatrix4f computeOrtho() const;
 

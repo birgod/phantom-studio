@@ -15,12 +15,13 @@ class PhGpuCommandBuffer;
 enum class PhRenderTextureFormat : uint8_t { RGBA8, RGBA16F, RGBA32F };
 
 /**
- * @brief GPU render target texture usable as a camera target
+ * @brief GPU render target texture usable as a camera or canvas target
  *
  * Like Unity's RenderTexture / UE's Render Target. The color target lives in
  * the PhTextureResource base (ColorTarget|Sampler) so it can be sampled by
- * materials and sprites. A camera with this assigned as its targetTexture
- * renders into it each frame.
+ * materials and sprites. A 3D camera with this assigned as its targetTexture
+ * renders into it each frame; a 2D canvas copies its frame into it. The scene
+ * and depth targets only a camera needs are built on first use.
  */
 class PH_API PhRenderTextureResource : public PhTextureResource {
 private:
@@ -78,6 +79,10 @@ public:
 
   bool isSelfEnabled() const override;
   void prepareGpuResources() override;
+  // Rewritten on the GPU by a camera or canvas, on their clock rather than
+  // that of the scene showing it -- and with no upload or version bump to tell
+  // the two apart, the honest answer is that it may change every frame.
+  bool isLive() const override { return true; }
 
   // Live preview / CPU consumers: read the color target back to an RGBA8 CPU
   // image (synchronous GPU download, serialized with scene rendering). Null

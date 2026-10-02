@@ -203,6 +203,13 @@ void PhShaderMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
     bindTextureSlot(cb, 0, _impl->textureOrder[0]);
 }
 
+bool PhShaderMaterial3dResource::hasLiveTexture() const {
+  for (const auto &[name, texture] : _impl->textures)
+    if (texture && texture->isLive())
+      return true;
+  return false;
+}
+
 PH_REGISTRATION {
   PhType<PhShaderMaterial3dResource>("ShaderMaterial3dResource")
       .module("Resource")

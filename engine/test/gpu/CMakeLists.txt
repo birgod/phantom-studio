@@ -300,6 +300,18 @@ set_target_properties(PhCanvasSourceRenderTest PROPERTIES
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhCanvasSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhCanvasTargetRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCanvasTargetRenderTest.cpp)
+
+target_link_libraries(PhCanvasTargetRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCanvasTargetRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCanvasTargetRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhGuideOverlayRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGuideOverlayRenderTest.cpp)
 
 target_link_libraries(PhGuideOverlayRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -101,6 +101,7 @@ public:
   PhSharedRef<PhTextureResource> getEmissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
+  bool hasLiveTexture() const override;
 
 protected:
   const char *fragmentShaderName() const override { return "surface_pbr"; }

@@ -256,6 +256,10 @@ struct PhSceneRuntime::Impl {
   // running.
   uint64_t lastDirectoryPublishTick = 0;
 
+  // Whether the canvases feeding render textures have been drawn at least
+  // once. Until then a static scene still owes them their first frame.
+  bool canvasTargetsDrawn = false;
+
   // Fixed-timestep interpolation: the last two world poses per dynamic body, so
   // a rendered frame shows a smooth blend between physics steps instead of the
   // raw stepped (and, under load, sub-rate) state. Keyed by node id; only
@@ -1191,6 +1195,24 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
     }
+  }
+
+  // A canvas copying into a render texture is being shown whether or not
+  // anything above asked for this scene: a 3D material sampling the texture
+  // does not open a viewport onto it. Free after a request already drew the
+  // canvases this step -- the epoch guard turns the repeat into a no-op -- and
+  // a static scene draws nothing, only refreshing a target rebuilt meanwhile.
+  if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get());
+      scene2d && scene2d->hasCanvasTargets()) {
+    std::lock_guard gpuLock(gpuRenderMutex());
+    if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+      if (auto *device = gs->getDevice())
+        if (auto cb = device->acquireCommandBuffer()) {
+          scene2d->renderCanvasTargets(*cb, sceneMaybeDirty ||
+                                                !_impl->canvasTargetsDrawn);
+          cb->submit(/*waitForIdle=*/false);
+          _impl->canvasTargetsDrawn = true;
+        }
   }
 
   _impl->scene->flushPendingDeletions();

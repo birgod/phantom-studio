@@ -67,6 +67,7 @@ public:
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
+  bool hasLiveTexture() const override;
 
 protected:
   // Bind the pipeline (called from bind())

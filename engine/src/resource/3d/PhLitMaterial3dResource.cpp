@@ -176,6 +176,14 @@ void PhLitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
   bindTexture(cb, 0, _impl->baseColorMap.shared());
 }
 
+bool PhLitMaterial3dResource::hasLiveTexture() const {
+  for (const auto *map :
+       {&_impl->baseColorMap, &_impl->normalMap, &_impl->emissionColorMap})
+    if (*map && (*map)->isLive())
+      return true;
+  return false;
+}
+
 void PhLitMaterial3dResource::onEnable() {
   _impl->active = true;
   _impl->baseColorMap.setActive(true);
