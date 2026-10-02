@@ -9,6 +9,7 @@
 #include "PhReflection.hpp"
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 namespace {
@@ -60,16 +61,34 @@ uint8_t toUnorm8(float value) {
   return static_cast<uint8_t>(clamped * 255.0f + 0.5f);
 }
 
-} // namespace
-
-struct PhRenderTextureResource::Impl {
+struct Settings {
   int width = 1920;
   int height = 1080;
   PhRenderTextureFormat format = PhRenderTextureFormat::RGBA8;
   PhColor clearColor = PhColor::Transparent;
+};
+
+} // namespace
+
+struct PhRenderTextureResource::Impl {
+  // What the setters ask for. Written from the editor while a camera may be
+  // rendering into the targets on another thread, so it is only ever recorded
+  // here and never touches the GPU.
+  mutable std::mutex settingsMutex;
+  Settings requested;
+  // What the targets are built to. Changes only in syncTargets(), under the
+  // GPU lock, so a frame never has its targets swapped out halfway through.
+  Settings applied;
+  bool hasApplied = false;
+
   std::unique_ptr<PhGpuTexture> sceneTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
   PhPostProcessChain postProcess;
+
+  Settings requestedSettings() const {
+    std::lock_guard lock(settingsMutex);
+    return requested;
+  }
 };
 
 PhRenderTextureResource::PhRenderTextureResource()
@@ -78,50 +97,66 @@ PhRenderTextureResource::PhRenderTextureResource()
 PhRenderTextureResource::~PhRenderTextureResource() = default;
 
 void PhRenderTextureResource::setWidth(int width) {
-  if (_impl->width == width)
-    return;
-  _impl->width = width;
-  _impl->sceneTarget.reset();
-  _impl->depthTarget.reset();
-  markGpuDirty();
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->requested.width == width)
+      return;
+    _impl->requested.width = width;
+  }
+  markDirty();
 }
 
-int PhRenderTextureResource::getWidth() const { return _impl->width; }
+int PhRenderTextureResource::getWidth() const {
+  return _impl->requestedSettings().width;
+}
 
 void PhRenderTextureResource::setHeight(int height) {
-  if (_impl->height == height)
-    return;
-  _impl->height = height;
-  _impl->sceneTarget.reset();
-  _impl->depthTarget.reset();
-  markGpuDirty();
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->requested.height == height)
+      return;
+    _impl->requested.height = height;
+  }
+  markDirty();
 }
 
-int PhRenderTextureResource::getHeight() const { return _impl->height; }
+int PhRenderTextureResource::getHeight() const {
+  return _impl->requestedSettings().height;
+}
 
 void PhRenderTextureResource::setSize(int width, int height) {
-  setWidth(width);
-  setHeight(height);
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->requested.width == width && _impl->requested.height == height)
+      return;
+    // Together, so a sync in between never builds the targets half resized.
+    _impl->requested.width = width;
+    _impl->requested.height = height;
+  }
+  markDirty();
 }
 
-// Only the colour target changes; the scene and depth targets keep theirs.
 void PhRenderTextureResource::setFormat(PhRenderTextureFormat format) {
-  if (_impl->format == format)
-    return;
-  _impl->format = format;
-  markGpuDirty();
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->requested.format == format)
+      return;
+    _impl->requested.format = format;
+  }
+  markDirty();
 }
 
 PhRenderTextureFormat PhRenderTextureResource::getFormat() const {
-  return _impl->format;
+  return _impl->requestedSettings().format;
 }
 
 void PhRenderTextureResource::setClearColor(const PhColor &color) {
-  _impl->clearColor = color;
+  std::lock_guard lock(_impl->settingsMutex);
+  _impl->requested.clearColor = color;
 }
 
 PhColor PhRenderTextureResource::getClearColor() const {
-  return _impl->clearColor;
+  return _impl->requestedSettings().clearColor;
 }
 
 PhGpuTexture *PhRenderTextureResource::getColorTarget() const {
@@ -135,16 +170,13 @@ PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
 }
 
 PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
-  // Also rebuilt here for a new clear colour, which the target is created for:
-  // this is the render thread, so the setter never has to touch the GPU.
-  if (!_impl->sceneTarget ||
-      _impl->sceneTarget->clearColor() != getSceneClearColor())
+  if (!_impl->sceneTarget)
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
   return _impl->sceneTarget.get();
 }
 
 PhColor PhRenderTextureResource::getSceneClearColor() const {
-  return toLinear(_impl->clearColor);
+  return toLinear(_impl->applied.clearColor);
 }
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
@@ -157,26 +189,53 @@ bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
   if (!scene || !color)
     return false;
   _impl->postProcess.setFormat(color->format());
-  _impl->postProcess.setSize(_impl->width, _impl->height);
+  _impl->postProcess.setSize(static_cast<int>(color->width()),
+                             static_cast<int>(color->height()));
   return _impl->postProcess.render(cb, *scene, *color);
 }
 
 bool PhRenderTextureResource::isSelfEnabled() const { return true; }
 
+void PhRenderTextureResource::syncTargets() {
+  _impl->applied = _impl->requestedSettings();
+  _impl->hasApplied = true;
+  buildTargets();
+}
+
+// Builds whatever is missing to the settings already applied, never to newly
+// requested ones: this also runs mid-frame, from a getter finding a target
+// gone, and must not resize the ones the frame already holds. The first build
+// is the exception, as nothing has been applied yet.
 void PhRenderTextureResource::prepareGpuResources() {
-  if (_impl->width <= 0 || _impl->height <= 0)
+  if (!_impl->hasApplied) {
+    _impl->applied = _impl->requestedSettings();
+    _impl->hasApplied = true;
+  }
+  buildTargets();
+}
+
+void PhRenderTextureResource::buildTargets() {
+  const Settings &settings = _impl->applied;
+  const int width = settings.width;
+  const int height = settings.height;
+  if (width <= 0 || height <= 0)
     return;
 
-  if (!isGpuReady() && !createColorTarget(_impl->width, _impl->height,
-                                          toGpuFormat(_impl->format)))
+  // isGpuReady() first: getGpuTexture() on a texture that is not ready would
+  // come back to prepareGpuResources().
+  const PhGpuTextureFormat colorFormat = toGpuFormat(settings.format);
+  const PhGpuTexture *current = isGpuReady() ? getGpuTexture() : nullptr;
+  if ((!matchesSize(current, width, height) ||
+       current->format() != colorFormat) &&
+      !createColorTarget(width, height, colorFormat))
     return;
 
   const PhColor sceneClear = getSceneClearColor();
   const bool sceneMatches =
-      matchesSize(_impl->sceneTarget.get(), _impl->width, _impl->height) &&
+      matchesSize(_impl->sceneTarget.get(), width, height) &&
       _impl->sceneTarget->clearColor() == sceneClear;
   const bool depthMatches =
-      matchesSize(_impl->depthTarget.get(), _impl->width, _impl->height);
+      matchesSize(_impl->depthTarget.get(), width, height);
   if (sceneMatches && depthMatches)
     return;
 
@@ -193,7 +252,7 @@ void PhRenderTextureResource::prepareGpuResources() {
     _impl->sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
     _impl->sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
                                  PhGpuTextureUsage::Sampler);
-    _impl->sceneTarget->setSize(_impl->width, _impl->height);
+    _impl->sceneTarget->setSize(width, height);
     _impl->sceneTarget->setMipLevels(1);
     _impl->sceneTarget->setClearColor(sceneClear);
     if (!_impl->sceneTarget->create())
@@ -205,7 +264,7 @@ void PhRenderTextureResource::prepareGpuResources() {
     _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
     _impl->depthTarget->setFormat(PhGpuTextureFormat::D32F);
     _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
-    _impl->depthTarget->setSize(_impl->width, _impl->height);
+    _impl->depthTarget->setSize(width, height);
     _impl->depthTarget->setMipLevels(1);
     if (!_impl->depthTarget->create())
       _impl->depthTarget.reset();
@@ -213,29 +272,34 @@ void PhRenderTextureResource::prepareGpuResources() {
 }
 
 std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
-  PhGpuTexture *color = getColorTarget();
-  if (!color || !color->isValid())
-    return nullptr;
-
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
 
-  // Sized from the target itself: download() fills all of it, and a resize not
-  // yet applied would otherwise overrun the image.
-  const int width = static_cast<int>(color->width());
-  const int height = static_cast<int>(color->height());
-  const size_t pixels = static_cast<size_t>(width) * height;
-  const PhGpuTextureFormat format = color->format();
-  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+  std::shared_ptr<PhImage> image;
   std::vector<uint8_t> raw;
-  if (format != PhGpuTextureFormat::RGBA8)
-    raw.resize(pixels * phTexelBytes(format));
-
+  size_t pixels = 0;
+  PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
   {
     // Serialize with scene rendering: a camera may be writing this target on a
-    // runtime thread. download() submits its own command buffer and waits.
+    // runtime thread. Synced here too, so a target no camera renders into
+    // still follows its settings. download() submits its own command buffer
+    // and waits.
     std::lock_guard lock(PhGpuServer::renderMutex());
+    const_cast<PhRenderTextureResource *>(this)->syncTargets();
+    PhGpuTexture *color = getColorTarget();
+    if (!color || !color->isValid())
+      return nullptr;
+
+    // Sized from the target itself: download() fills all of it.
+    const int width = static_cast<int>(color->width());
+    const int height = static_cast<int>(color->height());
+    pixels = static_cast<size_t>(width) * height;
+    format = color->format();
+    image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+    if (format != PhGpuTextureFormat::RGBA8)
+      raw.resize(pixels * phTexelBytes(format));
+
     auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
     if (!commandBuffer || !commandBuffer->isValid())
       return nullptr;
@@ -270,6 +334,9 @@ void PhRenderTextureResource::onDisable() {
   _impl->sceneTarget.reset();
   _impl->depthTarget.reset();
   _impl->postProcess.invalidate();
+  // Nothing is built any more, so the next build takes the settings as they
+  // are by then.
+  _impl->hasApplied = false;
 }
 
 PH_REGISTRATION {

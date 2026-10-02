@@ -707,6 +707,9 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
     auto *rt = camera->getTargetTexture().get();
     if (!rt)
       continue;
+    // Settings changed since the last frame take effect here, before any
+    // target is fetched (see syncTargets).
+    rt->syncTargets();
     PhGpuTexture *scene = rt->getSceneTarget();
     if (!scene)
       continue;
@@ -727,6 +730,10 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     if (!rt)
       continue;
 
+    // Settings changed since the last frame take effect here, before any
+    // target is fetched; the targets then stay as they are for the rest of the
+    // frame (see syncTargets).
+    rt->syncTargets();
     PhGpuTexture *color = rt->getColorTarget();
     PhGpuTexture *scene = rt->getSceneTarget();
     PhGpuTexture *depth = rt->getDepthTarget();
@@ -734,9 +741,12 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
         !depth->isValid())
       continue;
 
-    if (rt->getHeight() > 0)
-      cam->setAspectRatio(static_cast<float>(rt->getWidth()) /
-                          static_cast<float>(rt->getHeight()));
+    // The size in effect, not getWidth()/getHeight(): the editor may already
+    // have asked for another one that the next sync will build.
+    const float targetWidth = static_cast<float>(color->width());
+    const float targetHeight = static_cast<float>(color->height());
+    if (targetHeight > 0.0f)
+      cam->setAspectRatio(targetWidth / targetHeight);
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = scene;
@@ -782,8 +792,8 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
                               viewProjection,
                               cameraPos,
                               PhRender3dMode::Runtime,
-                              static_cast<float>(rt->getWidth()),
-                              static_cast<float>(rt->getHeight()),
+                              targetWidth,
+                              targetHeight,
                               &projectors,
                               &lighting,
                               PhShadingMode::Full,

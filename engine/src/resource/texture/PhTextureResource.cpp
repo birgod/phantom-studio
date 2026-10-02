@@ -11,13 +11,19 @@
 #include "PhYCoCgResolver.hpp"
 #include "PhYuvResolver.hpp"
 #include <mutex>
+#include <unordered_map>
 
 struct PhTextureResource::Impl {
   std::unique_ptr<PhGpuTexture> gpuTexture;
   // Set when the pixels are drawn by someone else (a canvas master frame).
   // Takes precedence over gpuTexture, which stays null in that case.
   std::shared_ptr<PhGpuTexture> adoptedTexture;
-  std::unique_ptr<PhGpuSampler> gpuSampler;
+  // One sampler per filter/wrap setting this texture has had, kept until the
+  // GPU resources go. A renderer may hold the one it fetched for the rest of
+  // its frame (a projector collects it up front), so a setting changed in the
+  // meantime must not destroy it -- the next fetch just picks another. The
+  // settings are few, and a texture only ever goes through a handful of them.
+  std::unordered_map<uint32_t, std::unique_ptr<PhGpuSampler>> samplers;
   // Only for the resolve routes: the planes the resolve pass reads. For YCoCg,
   // [0] is the BC3 YCoCg plane and [1] the BC4 alpha of Hap Q Alpha (null when
   // the frame has none); for YUV, [0] is luma and [1] the half-size chroma.
@@ -147,7 +153,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
   auto *device = gs->getDevice();
 
   const bool needsCreate =
-      !_impl->gpuReady || !_impl->gpuTexture || !_impl->gpuSampler ||
+      !_impl->gpuReady || !_impl->gpuTexture ||
       _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
       _impl->imageFormat != image.format();
 
@@ -155,10 +161,6 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     if (_impl->gpuTexture) {
       _impl->gpuTexture->destroy();
       _impl->gpuTexture.reset();
-    }
-    if (_impl->gpuSampler) {
-      _impl->gpuSampler->destroy();
-      _impl->gpuSampler.reset();
     }
 
     _impl->gpuTexture = device->newTexture();
@@ -171,7 +173,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     if (!_impl->gpuTexture->create())
       return false;
 
-    if (!createSampler())
+    if (!currentSampler())
       return false;
 
     _impl->gpuWidth = image.width();
@@ -210,7 +212,7 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
   const int planeCount = phImagePlaneCount(image.format());
 
   const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
-                           !_impl->gpuSampler || !_impl->stagingTexture[0] ||
+                           !_impl->stagingTexture[0] ||
                            _impl->gpuWidth != image.width() ||
                            _impl->gpuHeight != image.height() ||
                            _impl->imageFormat != image.format();
@@ -223,11 +225,9 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
         texture->reset();
       }
     }
-    for (auto *sampler : {&_impl->gpuSampler, &_impl->stagingSampler}) {
-      if (*sampler) {
-        (*sampler)->destroy();
-        sampler->reset();
-      }
+    if (_impl->stagingSampler) {
+      _impl->stagingSampler->destroy();
+      _impl->stagingSampler.reset();
     }
 
     // The blocks land here untouched, and the resolve pass reads them. One
@@ -271,7 +271,7 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
     if (!_impl->gpuTexture->create())
       return false;
 
-    if (!createSampler())
+    if (!currentSampler())
       return false;
 
     _impl->gpuWidth = image.width();
@@ -311,7 +311,7 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   auto *device = gs->getDevice();
 
   const bool needsCreate =
-      !_impl->gpuReady || !_impl->gpuTexture || !_impl->gpuSampler ||
+      !_impl->gpuReady || !_impl->gpuTexture ||
       !_impl->stagingTexture[0] || !_impl->stagingTexture[1] ||
       !_impl->stagingSampler || !_impl->chromaSampler ||
       _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
@@ -325,8 +325,7 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
         texture->reset();
       }
     }
-    for (auto *sampler : {&_impl->gpuSampler, &_impl->stagingSampler,
-                          &_impl->chromaSampler}) {
+    for (auto *sampler : {&_impl->stagingSampler, &_impl->chromaSampler}) {
       if (*sampler) {
         (*sampler)->destroy();
         sampler->reset();
@@ -376,7 +375,7 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
     if (!_impl->gpuTexture->create())
       return false;
 
-    if (!createSampler())
+    if (!currentSampler())
       return false;
 
     _impl->gpuWidth = image.width();
@@ -406,17 +405,20 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   return true;
 }
 
-bool PhTextureResource::createSampler() {
+PhGpuSampler *PhTextureResource::currentSampler() {
+  const uint32_t key = static_cast<uint32_t>(_impl->minFilter) |
+                       static_cast<uint32_t>(_impl->magFilter) << 1 |
+                       static_cast<uint32_t>(_impl->wrapU) << 2 |
+                       static_cast<uint32_t>(_impl->wrapV) << 4 |
+                       static_cast<uint32_t>(_impl->wrapW) << 6;
+  if (auto it = _impl->samplers.find(key); it != _impl->samplers.end())
+    return it->second.get();
+
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
-    return false;
+    return nullptr;
 
-  if (_impl->gpuSampler) {
-    _impl->gpuSampler->destroy();
-    _impl->gpuSampler.reset();
-  }
-
-  _impl->gpuSampler = gs->getDevice()->newSampler();
+  auto sampler = gs->getDevice()->newSampler();
 
   auto mapFilter = [](FilterMode mode) {
     return mode == FilterMode::Linear ? PhGpuSamplerFilter::Linear
@@ -435,13 +437,17 @@ bool PhTextureResource::createSampler() {
     }
   };
 
-  _impl->gpuSampler->setMinFilter(mapFilter(_impl->minFilter));
-  _impl->gpuSampler->setMagFilter(mapFilter(_impl->magFilter));
-  _impl->gpuSampler->setAddressModeU(mapWrap(_impl->wrapU));
-  _impl->gpuSampler->setAddressModeV(mapWrap(_impl->wrapV));
-  _impl->gpuSampler->setAddressModeW(mapWrap(_impl->wrapW));
+  sampler->setMinFilter(mapFilter(_impl->minFilter));
+  sampler->setMagFilter(mapFilter(_impl->magFilter));
+  sampler->setAddressModeU(mapWrap(_impl->wrapU));
+  sampler->setAddressModeV(mapWrap(_impl->wrapV));
+  sampler->setAddressModeW(mapWrap(_impl->wrapW));
+  if (!sampler->create())
+    return nullptr;
 
-  return _impl->gpuSampler->create();
+  PhGpuSampler *created = sampler.get();
+  _impl->samplers.emplace(key, std::move(sampler));
+  return created;
 }
 
 bool PhTextureResource::createColorTarget(int width, int height,
@@ -473,7 +479,7 @@ bool PhTextureResource::createColorTarget(int width, int height,
   if (!_impl->gpuTexture->create())
     return false;
 
-  if (!createSampler())
+  if (!currentSampler())
     return false;
 
   _impl->gpuWidth = width;
@@ -505,7 +511,7 @@ bool PhTextureResource::adoptGpuTexture(std::shared_ptr<PhGpuTexture> texture) {
     return false;
   }
 
-  if (!_impl->gpuSampler && !createSampler())
+  if (!currentSampler())
     return false;
 
   _impl->gpuWidth = static_cast<int>(_impl->adoptedTexture->width());
@@ -527,48 +533,66 @@ PhGpuTexture *PhTextureResource::getGpuTexture() const {
 PhGpuSampler *PhTextureResource::getGpuSampler() const {
   if (!_impl->gpuReady)
     const_cast<PhTextureResource *>(this)->prepareGpuResources();
-  return _impl->gpuSampler.get();
+  std::lock_guard lock(_impl->gpuMutex);
+  // Nothing to sample, so no sampler to hand out either.
+  if (!_impl->gpuTexture && !_impl->adoptedTexture)
+    return nullptr;
+  return const_cast<PhTextureResource *>(this)->currentSampler();
 }
 
 bool PhTextureResource::isGpuReady() const { return _impl->gpuReady; }
 
+namespace {
+
+// The sampler settings are read under gpuMutex by whoever fetches the sampler,
+// on the render thread, so they are written under it too.
+template <typename T>
+bool assignLocked(std::mutex &mutex, T &field, T value) {
+  std::lock_guard lock(mutex);
+  if (field == value)
+    return false;
+  field = value;
+  return true;
+}
+
+} // namespace
+
+// A sampler setting only changes which sampler the next getGpuSampler() hands
+// out. The texture is left alone -- rebuilding it from here, on whatever thread
+// the setter runs, would pull it out from under a renderer, and for a render
+// target throw away what was drawn into it.
 void PhTextureResource::setMinFilter(FilterMode mode) {
-  if (_impl->minFilter == mode)
+  if (!assignLocked(_impl->gpuMutex, _impl->minFilter, mode))
     return;
-  _impl->minFilter = mode;
-  markGpuDirty();
+  markDirty();
   notifyPropertyChanged("minFilter");
 }
 
 void PhTextureResource::setMagFilter(FilterMode mode) {
-  if (_impl->magFilter == mode)
+  if (!assignLocked(_impl->gpuMutex, _impl->magFilter, mode))
     return;
-  _impl->magFilter = mode;
-  markGpuDirty();
+  markDirty();
   notifyPropertyChanged("magFilter");
 }
 
 void PhTextureResource::setWrapU(WrapMode mode) {
-  if (_impl->wrapU == mode)
+  if (!assignLocked(_impl->gpuMutex, _impl->wrapU, mode))
     return;
-  _impl->wrapU = mode;
-  markGpuDirty();
+  markDirty();
   notifyPropertyChanged("wrapU");
 }
 
 void PhTextureResource::setWrapV(WrapMode mode) {
-  if (_impl->wrapV == mode)
+  if (!assignLocked(_impl->gpuMutex, _impl->wrapV, mode))
     return;
-  _impl->wrapV = mode;
-  markGpuDirty();
+  markDirty();
   notifyPropertyChanged("wrapV");
 }
 
 void PhTextureResource::setWrapW(WrapMode mode) {
-  if (_impl->wrapW == mode)
+  if (!assignLocked(_impl->gpuMutex, _impl->wrapW, mode))
     return;
-  _impl->wrapW = mode;
-  markGpuDirty();
+  markDirty();
   notifyPropertyChanged("wrapW");
 }
 
@@ -592,10 +616,9 @@ void PhTextureResource::destroyGpuResources() {
   }
   // Only ever release an adopted texture -- its owner destroys it.
   _impl->adoptedTexture.reset();
-  if (_impl->gpuSampler) {
-    _impl->gpuSampler->destroy();
-    _impl->gpuSampler.reset();
-  }
+  for (auto &[key, sampler] : _impl->samplers)
+    sampler->destroy();
+  _impl->samplers.clear();
   for (auto &staging : _impl->stagingTexture) {
     if (staging) {
       staging->destroy();

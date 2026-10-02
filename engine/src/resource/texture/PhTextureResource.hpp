@@ -35,7 +35,8 @@ public:
   PhGpuSampler *getGpuSampler() const;
   bool isGpuReady() const;
 
-  // Sampler settings (applied when prepareGpuResources is called)
+  // Sampler settings. Safe from any thread: they take effect at the next
+  // getGpuSampler(), and the texture itself is never rebuilt for them.
   enum class FilterMode { Nearest, Linear };
   enum class WrapMode { Repeat, ClampToEdge, MirroredRepeat };
 
@@ -87,7 +88,9 @@ protected:
   void destroyGpuResources();
 
 private:
-  bool createSampler();
+  // The sampler for the current filter/wrap settings, created on first use and
+  // kept (see Impl::samplers). Called with gpuMutex held.
+  PhGpuSampler *currentSampler();
   bool uploadDirect(const PhImage &image, PhGpuTextureFormat format);
   bool uploadYCoCgResolved(const PhImage &image);
   bool uploadYuvResolved(const PhImage &image);

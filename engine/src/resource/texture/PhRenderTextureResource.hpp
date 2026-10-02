@@ -50,8 +50,17 @@ public:
   void setClearColor(const PhColor &color);
   PhColor getClearColor() const;
 
+  // The setters above only record what is asked for: they are called from the
+  // editor while a camera may be rendering into the targets on another thread.
+  // This rebuilds whichever targets no longer match. Call it under
+  // PhGpuServer::renderMutex(), once at the start of a frame that renders into
+  // or reads the targets, and before fetching any of them -- they stay as they
+  // are for the rest of it.
+  void syncTargets();
+
   // Color target == base getGpuTexture(): the display image, what samplers
-  // read. Written by the post-process chain, not by the scene.
+  // read. Written by the post-process chain, not by the scene. Its size is the
+  // one in effect, which trails getWidth()/getHeight() until the next sync.
   PhGpuTexture *getColorTarget() const;
   PhGpuTexture *getDepthTarget() const;
 
@@ -79,4 +88,7 @@ public:
 protected:
   void onEnable() override;
   void onDisable() override;
+
+private:
+  void buildTargets();
 };

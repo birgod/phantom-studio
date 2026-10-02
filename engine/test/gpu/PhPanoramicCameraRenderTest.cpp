@@ -178,6 +178,92 @@ TEST_F(PhPanoramicCameraRender, FloatTargetReadsBackAsTheSamePicture) {
   }
 }
 
+// Switching the format on a target that has already been drawn into is what
+// the editor does, and it must rebuild the target rather than keep drawing into
+// the one it replaced.
+TEST_F(PhPanoramicCameraRender, SwitchingFormatBetweenFramesRebuildsTheTarget) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128);
+  if (!renderPanorama(fixture))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  for (auto format :
+       {PhRenderTextureFormat::RGBA16F, PhRenderTextureFormat::RGBA32F,
+        PhRenderTextureFormat::RGBA8}) {
+    fixture.target->setFormat(format);
+    auto image = renderPanorama(fixture);
+    ASSERT_TRUE(image && image->isValid());
+    EXPECT_EQ(fixture.target->getColorTarget()->format(),
+              format == PhRenderTextureFormat::RGBA8
+                  ? PhGpuTextureFormat::RGBA8
+                  : (format == PhRenderTextureFormat::RGBA16F
+                         ? PhGpuTextureFormat::RGBA16F
+                         : PhGpuTextureFormat::RGBA32F));
+
+    const PhColor back = image->getPixel(128, 64);
+    EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
+  }
+}
+
+// Resizing is recorded by the setter and only built at the next frame, so the
+// target the camera holds is never pulled out from under it. Once that frame
+// has run, the target and what it reads back are the new size.
+TEST_F(PhPanoramicCameraRender, ResizingBetweenFramesRebuildsTheTarget) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128);
+  if (!renderPanorama(fixture))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  PhGpuTexture *before = fixture.target->getColorTarget();
+  ASSERT_NE(before, nullptr);
+  fixture.target->setSize(128, 64);
+  EXPECT_EQ(fixture.target->getWidth(), 128);
+  // Still the one in effect: nothing has synced the new size yet.
+  EXPECT_EQ(fixture.target->getColorTarget()->width(), 256u);
+
+  auto image = renderPanorama(fixture);
+  ASSERT_TRUE(image && image->isValid());
+  EXPECT_EQ(image->width(), 128);
+  EXPECT_EQ(image->height(), 64);
+  EXPECT_EQ(fixture.target->getColorTarget()->width(), 128u);
+  EXPECT_EQ(fixture.target->getSceneTarget()->width(), 128u);
+
+  const PhColor back = image->getPixel(64, 32);
+  EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
+}
+
+// A sampler setting only changes how the texture is read. Rebuilding the target
+// for it would throw away what the camera drew -- and, from the editor's
+// thread, pull it out from under the renderer.
+TEST_F(PhPanoramicCameraRender, SamplerSettingsKeepTheTargetAndItsPixels) {
+  PanoramaSceneFixture fixture(PhEnvironmentLayout::Equirectangular, 256, 128);
+  if (!renderPanorama(fixture))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  PhGpuTexture *color = fixture.target->getColorTarget();
+  PhGpuSampler *linear = fixture.target->getGpuSampler();
+  ASSERT_NE(color, nullptr);
+  ASSERT_NE(linear, nullptr);
+
+  fixture.target->setMinFilter(PhTextureResource::FilterMode::Nearest);
+  fixture.target->setWrapU(PhTextureResource::WrapMode::ClampToEdge);
+
+  EXPECT_EQ(fixture.target->getColorTarget(), color)
+      << "a sampler setting rebuilt the texture";
+  PhGpuSampler *nearest = fixture.target->getGpuSampler();
+  ASSERT_NE(nearest, nullptr);
+  EXPECT_NE(nearest, linear);
+
+  // Read back without rendering again: what the camera drew is still there.
+  auto image = fixture.target->acquireImage();
+  ASSERT_TRUE(image && image->isValid());
+  EXPECT_GT(image->getPixel(128, 64).r, 0.4f)
+      << "the pixels did not survive a sampler change";
+
+  // Going back hands out the sampler from before, not yet another one.
+  fixture.target->setMinFilter(PhTextureResource::FilterMode::Linear);
+  fixture.target->setWrapU(PhTextureResource::WrapMode::Repeat);
+  EXPECT_EQ(fixture.target->getGpuSampler(), linear);
+}
+
 // Domemaster puts the zenith at the centre and the horizon at the rim, and
 // leaves the corners outside the disc -- those are not directions at all.
 TEST_F(PhPanoramicCameraRender, DomemasterPutsTheZenithAtTheCentre) {
