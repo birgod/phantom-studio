@@ -18,6 +18,18 @@ FeedRegistry &registry() {
   return instance;
 }
 
+// Its own lock, taken for nothing but the copy in or out: whoever reads it may
+// be holding any other lock at the time.
+struct CameraRegistry {
+  std::mutex mutex;
+  std::vector<PhCameraFeedSource> cameras;
+};
+
+CameraRegistry &cameraRegistry() {
+  static CameraRegistry instance;
+  return instance;
+}
+
 } // namespace
 
 struct PhCameraFeed::Impl {
@@ -85,4 +97,34 @@ PhCameraFeed::forScene(const std::string &sceneId) {
     if (auto feed = weak.lock(); feed && feed->sceneId() == sceneId)
       out.push_back(std::move(feed));
   return out;
+}
+
+void PhCameraFeed::publishCameras(const std::string &sceneId,
+                                  std::vector<PhCameraFeedSource> cameras) {
+  auto &reg = cameraRegistry();
+  std::lock_guard lock(reg.mutex);
+  std::erase_if(reg.cameras, [&](const PhCameraFeedSource &camera) {
+    return camera.sceneId == sceneId;
+  });
+  for (auto &camera : cameras)
+    reg.cameras.push_back(std::move(camera));
+}
+
+void PhCameraFeed::forgetScene(const std::string &sceneId) {
+  publishCameras(sceneId, {});
+}
+
+std::vector<PhCameraFeedSource> PhCameraFeed::availableCameras() {
+  auto &reg = cameraRegistry();
+  std::lock_guard lock(reg.mutex);
+  return reg.cameras;
+}
+
+std::string PhCameraFeed::sceneOfCamera(const std::string &cameraId) {
+  auto &reg = cameraRegistry();
+  std::lock_guard lock(reg.mutex);
+  for (const auto &camera : reg.cameras)
+    if (camera.cameraId == cameraId)
+      return camera.sceneId;
+  return {};
 }

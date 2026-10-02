@@ -1,13 +1,10 @@
 #include "PhCamera3dSourceComponent2d.hpp"
 #include "PhCameraFeed.hpp"
 #include "PhComponentRules.hpp"
-#include "PhEngine.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhScene2d.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -16,18 +13,6 @@ namespace {
 // Large enough for any canvas worth showing a camera on, small enough that a
 // layer scaled up by accident does not ask the GPU for the impossible.
 constexpr int kMaxPictureSide = 8192;
-
-// "scenes/Studio.scene" -> "Studio": what the author called the scene.
-std::string sceneLabel(const std::string &name) {
-  std::string label = name;
-  if (const size_t slash = label.find_last_of("/\\");
-      slash != std::string::npos)
-    label.erase(0, slash + 1);
-  if (const size_t dot = label.find_last_of('.');
-      dot != std::string::npos && dot > 0)
-    label.erase(dot);
-  return label;
-}
 
 int pictureSide(float pixels) {
   return std::clamp(static_cast<int>(std::lround(pixels)), 1, kMaxPictureSide);
@@ -39,21 +24,10 @@ bool feedMatches(const PhCameraFeed *feed, const std::string &sceneId,
          feed->width() == width && feed->height() == height;
 }
 
-// The scene a camera is in, from the camera alone. Empty when no open scene
-// has it -- its scene is not loaded, or it was deleted.
-std::string sceneOfCamera(const std::string &cameraId) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  const auto runtime = server ? server->findRuntimeForObject(cameraId) : nullptr;
-  return runtime ? runtime->lifecycleSnapshot().sceneId : std::string{};
-}
-
 } // namespace
 
 struct PhCamera3dSourceComponent2d::Impl {
   std::string sourceCamera;
-  // Found from the camera, and kept while that scene is open: looking it up
-  // walks every open scene.
-  std::string sceneId;
   // What is shown, and -- while the layer changes size or camera -- the feed
   // that replaces it once it has a picture, so the layer never shows nothing
   // in between.
@@ -70,7 +44,6 @@ void PhCamera3dSourceComponent2d::setSourceCamera(const std::string &cameraId) {
   if (_impl->sourceCamera == cameraId)
     return;
   _impl->sourceCamera = cameraId;
-  _impl->sceneId.clear();
   notifyPropertyChanged("sourceCamera");
 }
 
@@ -81,30 +54,10 @@ const std::string &PhCamera3dSourceComponent2d::getSourceCamera() const {
 std::string PhCamera3dSourceComponent2d::getSourceCameraOptions() const {
   // The leading blank is the empty id, meaning "nothing selected".
   std::string options;
-  auto *server = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  if (!server)
-    return options;
-  for (const auto &info : server->getSceneInfos()) {
-    if (info.type != PhScene::SceneType::Scene3D)
-      continue;
-    // The snapshot each scene publishes, not the live scene: that belongs to
-    // its own runtime, on another thread. A scene that has not published yet
-    // simply has no cameras to offer this time round.
-    const auto runtime = server->getRuntimeForSceneId(info.id);
-    const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
-    if (!directory)
-      continue;
-    const std::string scene = sceneLabel(info.name);
-    for (const auto &entry : directory->objects) {
-      if (entry.typeName != "CameraComponent3d")
-        continue;
-      // A component is known by the node it is on.
-      const auto *node = directory->findObject(entry.parentId);
-      const std::string &name =
-          node && !node->name.empty() ? node->name : entry.name;
-      options += "\n" + entry.id + "\t" + scene + " / " + name;
-    }
-  }
+  // As the 3D scenes last published them -- not asked of the scene server,
+  // which this can be called under (see PhCameraFeed::publishCameras).
+  for (const auto &camera : PhCameraFeed::availableCameras())
+    options += "\n" + camera.cameraId + "\t" + camera.label;
   return options;
 }
 
@@ -143,14 +96,9 @@ bool PhCamera3dSourceComponent2d::hasLiveContent() const {
 
 void PhCamera3dSourceComponent2d::onUpdateContent() {
   const std::string &cameraId = _impl->sourceCamera;
-  auto *server = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  // Look the scene up again once it is no longer open: it may have been
-  // closed, or the camera may only now be loaded.
-  if (!cameraId.empty() &&
-      (_impl->sceneId.empty() || !server ||
-       !server->getRuntimeForSceneId(_impl->sceneId)))
-    _impl->sceneId = sceneOfCamera(cameraId);
-  const std::string &sceneId = _impl->sceneId;
+  // Asked every step: the scene may close, or open only now.
+  const std::string sceneId =
+      cameraId.empty() ? std::string{} : PhCameraFeed::sceneOfCamera(cameraId);
   if (sceneId.empty() || cameraId.empty()) {
     _impl->feed.reset();
     _impl->pending.reset();

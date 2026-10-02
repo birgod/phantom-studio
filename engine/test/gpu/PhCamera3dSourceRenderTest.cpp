@@ -22,6 +22,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -86,6 +87,7 @@ protected:
   // scene is cleared to.
   void buildStudio() {
     _studio = std::make_shared<PhScene3d>();
+    _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
     auto ball = PhPrimitiveMesh3d::createSphere(1.0f, 24, 16);
@@ -144,6 +146,14 @@ protected:
   // The camera is the whole reference: its scene is found from it.
   void point(PhCamera3dSourceComponent2d *layer) {
     layer->setSourceCamera(_camera->getId());
+  }
+
+  // An edit to the studio, the way the editor makes one: a task on its
+  // runtime, which publishes the scene's objects -- cameras included -- after.
+  void editStudio(const std::function<void()> &change) {
+    auto studio = _scenes->getRuntimeForSceneId(studioId());
+    ASSERT_NE(studio, nullptr);
+    ASSERT_TRUE(studio->runTaskSync([&](PhScene &) { change(); }));
   }
 
   // One step of each runtime, then what an output on the canvas does: draw
@@ -214,6 +224,25 @@ TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnSize) {
   EXPECT_LT(canvas.getPixel(x, kLayerHeight * 3 / 4).r, 0.1f);
 }
 
+// ⚠️ Where the camera sees nothing, the layer is transparent: it is one layer
+// among others on the canvas, as a render texture shown by a sprite is. The
+// studio is cleared to opaque black, and that must not come with it.
+TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
+  point(_layer);
+  frames(4);
+
+  auto *texture = _layer->texture();
+  if (!texture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto picture = texture->acquireImage();
+  ASSERT_TRUE(picture && picture->isValid());
+  const int x = kLayerWidth / 2;
+  EXPECT_GT(picture->getPixel(x, kLayerHeight / 4).a, 0.9f)
+      << "the ball itself is not opaque";
+  EXPECT_LT(picture->getPixel(x, kLayerHeight * 3 / 4).a, 0.1f)
+      << "the empty part of the picture is not transparent";
+}
+
 // ⚠️ The layer's aspect is the picture's, and it is not written back: the
 // camera may be shown somewhere else at another one, and changing it every
 // frame would be a property change every frame.
@@ -256,7 +285,7 @@ TEST_F(PhCamera3dSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
 TEST_F(PhCamera3dSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
   frames(1); // the studio publishes its objects as it steps
   const std::string options = _layer->getSourceCameraOptions();
-  EXPECT_NE(options.find(_camera->getId() + "\tstudio / Stage Cam"),
+  EXPECT_NE(options.find(_camera->getId() + "\tStudio / Stage Cam"),
             std::string::npos)
       << options;
 }
@@ -276,13 +305,16 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
     GTEST_SKIP() << "offscreen render unavailable";
 
   // Looking the other way: the ball is behind it, so the picture is empty.
-  auto *backNode = new PhNode3d("Back Cam");
-  _studio->getRootNode()->addChild(backNode);
-  auto back = std::make_shared<PhCameraComponent3d>();
-  back->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
-  auto *backCamera = back.get();
-  backNode->addComponent(std::move(back));
-  backNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+  PhCameraComponent3d *backCamera = nullptr;
+  editStudio([&] {
+    auto *backNode = new PhNode3d("Back Cam");
+    _studio->getRootNode()->addChild(backNode);
+    auto back = std::make_shared<PhCameraComponent3d>();
+    back->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    backCamera = back.get();
+    backNode->addComponent(std::move(back));
+    backNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+  });
 
   _layer->setSourceCamera(backCamera->getId());
   frames(4);

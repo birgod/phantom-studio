@@ -1,5 +1,6 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraFeed.hpp"
 #include "PhCanvasComponent2d.hpp"
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
@@ -299,6 +300,9 @@ PhSceneRuntime::~PhSceneRuntime() {
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
+  // Its cameras can no longer be drawn, so they are no longer offered.
+  if (_impl->scene)
+    PhCameraFeed::forgetScene(_impl->scene->getId());
 }
 
 // Apply a play-state control, waiting for the runtime thread when threaded.
@@ -1542,6 +1546,25 @@ void PhSceneRuntime::publishObjectDirectory() {
     return;
   auto directory = std::make_shared<PhSceneObjectDirectory>(
       buildSceneObjectDirectory(*_impl->scene));
+
+  // A 3D scene's cameras, for layers in other scenes to choose from (see
+  // PhCameraFeed::publishCameras for why they are not read from here).
+  if (dynamic_cast<PhScene3d *>(_impl->scene.get())) {
+    const std::string &sceneName = _impl->scene->getName();
+    std::vector<PhCameraFeedSource> cameras;
+    for (const auto &entry : directory->objects) {
+      if (entry.typeName != "CameraComponent3d")
+        continue;
+      // A component is known by the node it is on.
+      const auto *node = directory->findObject(entry.parentId);
+      const std::string &name =
+          node && !node->name.empty() ? node->name : entry.name;
+      cameras.push_back({entry.id, _impl->scene->getId(),
+                         sceneName.empty() ? name : sceneName + " / " + name});
+    }
+    PhCameraFeed::publishCameras(_impl->scene->getId(), std::move(cameras));
+  }
+
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);
 }

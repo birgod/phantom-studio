@@ -806,9 +806,9 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     if (!camera || !camera->isEnabled() || !node ||
         !node->isActiveInHierarchy())
       continue;
-    // A feed has no background of its own to author: it shows the scene
-    // against what the scene is cleared to, as the scene's own view does.
-    feed->texture().setClearColor(getClearColor());
+    // Not cleared to the scene's colour: a feed is a layer, and where the
+    // camera sees nothing the layers beneath show through -- as they do
+    // through a render texture, which is transparent unless told otherwise.
     if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
                                /*adoptAspect=*/false))
       feed->markFrame();

@@ -7,6 +7,14 @@
 
 class PhRenderTextureResource;
 
+// A camera a feed can be asked of, as its 3D scene last published it.
+struct PH_API PhCameraFeedSource {
+  std::string cameraId;
+  std::string sceneId;
+  // "Scene / Camera": what a dropdown shows for it.
+  std::string label;
+};
+
 /**
  * @brief A 3D camera's picture, asked for from outside its scene
  *
@@ -62,4 +70,16 @@ public:
   // The feeds still held that this scene has to draw. Any thread.
   static std::vector<std::shared_ptr<PhCameraFeed>>
   forScene(const std::string &sceneId);
+
+  // The cameras there are to ask for, kept here by each 3D scene's runtime as
+  // it publishes its objects. ⚠️ Read from here, never from the scene server:
+  // what reads them -- a layer's dropdown -- is asked while its own scene is
+  // publishing, and the server can be holding its lock around exactly that
+  // (registering a scene creates its runtime, which publishes at once).
+  static void publishCameras(const std::string &sceneId,
+                             std::vector<PhCameraFeedSource> cameras);
+  static void forgetScene(const std::string &sceneId);
+  static std::vector<PhCameraFeedSource> availableCameras();
+  // The scene the camera is in, or empty when no open scene has it.
+  static std::string sceneOfCamera(const std::string &cameraId);
 };
