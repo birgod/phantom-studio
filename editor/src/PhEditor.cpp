@@ -281,8 +281,9 @@ void PhEditor::finalize() {
 void PhEditor::show() {
   if (!_initialized)
     initialize();
+  // Maximised, or into the tray, as the launch says (showAtLaunch).
   if (_mainWindow)
-    _mainWindow->showMaximized();
+    _mainWindow->showAtLaunch();
 }
 
 // ── Drag & drop ─────────────────────────────────────────────────────────────

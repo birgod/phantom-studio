@@ -6,6 +6,7 @@
 #include "PhCameraPreview.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
+#include "window/PhTrayMode.hpp"
 #include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorSessionBackend.hpp"
@@ -60,6 +61,8 @@
 #include <PhScriptToolingConfig.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhSettingsServer.hpp>
+#include <QApplication>
+#include <utility>
 #include <PhTextResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhVector.hpp>
@@ -895,8 +898,20 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   const QString lastProject =
       phUiState() ? QString::fromStdString(phUiState()->lastProjectPath)
                   : QString();
-  if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
+  // How the editor comes up: as the command line says, or else as the project
+  // opened at launch says (PhStartupSettings) -- which is only known once it
+  // has loaded, so until then the window is not shown at all (showAtLaunch).
+  // Shown first and hidden after, it flashed up on a machine meant to start
+  // straight into the tray.
+  const QStringList arguments = QApplication::arguments();
+  if (arguments.contains(QStringLiteral("--tray")))
+    _launchMode = PhStartupMode::Tray;
+  else if (arguments.contains(QStringLiteral("--editor")))
+    _launchMode = PhStartupMode::Editor;
+  if (!lastProject.isEmpty() && QFileInfo::exists(lastProject)) {
+    _startupModePending = !_launchMode.has_value();
     loadProject(lastProject);
+  }
 
   refreshEditorState();
 
@@ -961,6 +976,7 @@ PhMainWindow::~PhMainWindow() {
 
 void PhMainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
+  _everShown = true;
   // Heuristic default sizes only apply while no saved layout took over.
   if (!_layoutRestored)
     applyInitialPanelSizes();
@@ -1916,10 +1932,24 @@ void PhMainWindow::setupMenuBar() {
 
   fileMenu->addSeparator();
 
+  // The editor out of the way for a show; the tray brings it back.
+  _trayMode = new PhTrayMode(this, [this] { presentWindow(); });
+  auto *actTray = new QAction(tr("Hide to &Tray"), this);
+  actTray->setEnabled(_trayMode->isAvailable());
+  connect(actTray, &QAction::triggered, this, &PhMainWindow::hideToTray);
+  fileMenu->addAction(actTray);
+
   auto *actQuit = new QAction(tr("&Quit"), this);
   actQuit->setShortcut(QKeySequence::Quit);
   connect(actQuit, &QAction::triggered, this, &QWidget::close);
   fileMenu->addAction(actQuit);
+}
+
+bool PhMainWindow::hideToTray() {
+  if (!_trayMode || !_trayMode->isAvailable())
+    return false;
+  _trayMode->enter();
+  return true;
 }
 
 // Built last, so Help sits where it belongs: at the right end of the menu bar,
@@ -2097,12 +2127,20 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
 }
 
 void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
+  // Taken now, so that a launch project that fails to load does not leave it
+  // for the next project opened by hand.
+  const bool atLaunch = std::exchange(_startupModePending, false);
+
   // Capture the outgoing project's session (incl. final layout) before the
   // engine switches roots — project:// would already resolve into the new one.
   persistOpenScenes();
 
   auto &engine = PhEngine::getInstance();
   if (!engine.load(phantomTomlPath.toStdString())) {
+    // The editor was waiting on this project to say how to come up; it has
+    // nothing to say, and the failure needs a window to be read in.
+    if (atLaunch)
+      comeUp(PhStartupMode::Editor);
     QMessageBox::critical(
         this, tr("Load Failed"),
         tr("Failed to load project:\n%1").arg(phantomTomlPath));
@@ -2134,6 +2172,37 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
 
   setWindowTitle(QString("Phantom Studio — %1")
                      .arg(QFileInfo(phantomTomlPath).absoluteDir().dirName()));
+
+  // After the scenes are open: a show that goes to the tray still has to run.
+  if (atLaunch) {
+    const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+    comeUp(startup ? startup->mode : PhStartupMode::Editor);
+  }
+}
+
+void PhMainWindow::showAtLaunch() {
+  _launchShowRequested = true;
+  // The project opening now says how to come up; its load does it.
+  if (_startupModePending)
+    return;
+  comeUp(_launchMode.value_or(PhStartupMode::Editor));
+}
+
+void PhMainWindow::comeUp(PhStartupMode mode) {
+  // Before PhEditor asked to be shown, it is not this window's to show.
+  if (!std::exchange(_launchShowRequested, false))
+    return;
+  if (mode == PhStartupMode::Tray && hideToTray())
+    return;
+  presentWindow();
+}
+
+void PhMainWindow::presentWindow() {
+  // Maximised the first time, as the editor always comes up; as it was after.
+  if (_everShown)
+    show();
+  else
+    showMaximized();
 }
 
 void PhMainWindow::applyProjectToUi() {

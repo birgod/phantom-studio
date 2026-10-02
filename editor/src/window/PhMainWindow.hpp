@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "PhEditorSession.hpp"
+#include "settings/PhStartupSettings.hpp"
 #include <PhScene.hpp>
 #include <QList>
 #include <QMainWindow>
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 class QMenu;
@@ -34,6 +36,7 @@ class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhSceneFlowModel;
+class PhTrayMode;
 class PhConsoleModel;
 class PhEditorState;
 namespace ads {
@@ -57,6 +60,15 @@ public:
   void applyMcpConfig();
 
   const PhEditorSession &session() const { return _session; }
+
+  // Hide every editor window to the system tray, the outputs running on (see
+  // PhTrayMode). False where there is no tray to come back from.
+  bool hideToTray();
+
+  // Come up at launch: as the command line says (--tray, --editor), or else
+  // as the project opened at launch says once it has loaded -- the window is
+  // not shown before then (PhStartupSettings).
+  void showAtLaunch();
   QString phantomTomlPath() const { return _phantomTomlPath; }
 
   // PhEditorHost: lets PhEditor realize plugin-contributed views.
@@ -109,6 +121,11 @@ private:
 
   void setupMenuBar();
   void setupWindowMenu();
+  // The launch's way of coming up, once it is known: the tray, or the window
+  // (where there is no tray, the window either way). Only after showAtLaunch.
+  void comeUp(PhStartupMode mode);
+  // Show this window: maximised the first time, as it was every time after.
+  void presentWindow();
   void setupHelpMenu();
   // Raise the viewport dock of the scene owning an outliner selection (which
   // also makes it the active scene via onViewportAreaCurrentChanged).
@@ -213,6 +230,15 @@ private:
   ads::CDockWidget *_assetsDock = nullptr;
 
   QMenu *_windowMenu = nullptr;
+  PhTrayMode *_trayMode = nullptr;
+  // Set for the project opened at launch: once it has loaded, its startup mode
+  // is applied (PhStartupSettings). Later project switches leave it alone.
+  bool _startupModePending = false;
+  // What the command line asked for, which the project does not override.
+  std::optional<PhStartupMode> _launchMode;
+  // PhEditor has asked the window up, and it has not come up yet.
+  bool _launchShowRequested = false;
+  bool _everShown = false;
   QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
 
   PhOutlinerModel *_outlinerModel = nullptr;

@@ -83,6 +83,8 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
+  // Up as the launch says: --tray starts in the system tray, --editor in the
+  // editor, and otherwise the project opened decides (PhStartupSettings).
   editor.show();
 
   const int exitCode = app.exec();
