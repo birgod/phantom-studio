@@ -18,7 +18,24 @@ RowLayout {
     // A reference the object cannot be pointed elsewhere: the value is shown
     // and can be followed, but not picked, dropped on or cleared.
     property bool readOnly: false
+    // Set when the choices are fixed (a scene-object reference whose object
+    // says which ones fit): the ids it may take. A scene object dragged in --
+    // from the outliner, or from another such field -- is then accepted when
+    // it is one of them, or the node one of them sits on.
+    property var choiceIds: null
     signal commitId(string id)
+
+    readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
+
+    // The choice a drag stands for, or "" -- see PhEditor::objectChoiceForDrop.
+    function choiceForDrag(event) {
+        if (!choiceIds)
+            return ""
+        var raw = event.getDataAsString(outlinerDragKey)
+        if (!raw)
+            raw = event.getDataAsString(editor.dragKey)
+        return raw ? editor.objectChoiceForDrop(raw, choiceIds) : ""
+    }
     signal commitAsset(string path)
 
     readonly property bool hasValue: valueName.length > 0 && valueName !== "None"
@@ -112,21 +129,30 @@ RowLayout {
         DropArea {
             id: drop
             anchors.fill: parent
-            enabled: root.acceptDrops && !root.readOnly
-            keys: [editor.dragKey]
+            enabled: (root.acceptDrops || root.choiceIds !== null) && !root.readOnly
+            keys: root.choiceIds !== null ? [editor.dragKey, root.outlinerDragKey]
+                                          : [editor.dragKey]
             // The engine answers whether this slot takes the dragged payload,
             // so an incompatible drag reads as rejected instead of silently
             // doing nothing on release.
             property bool acceptable: false
             onEntered: event => {
-                acceptable = editor.canDropOnSlot(
-                    event.getDataAsString(editor.dragKey), root.refTypeName)
+                acceptable = root.choiceIds !== null
+                    ? root.choiceForDrag(event) !== ""
+                    : editor.canDropOnSlot(event.getDataAsString(editor.dragKey),
+                                           root.refTypeName)
                 if (!acceptable)
                     event.accepted = false
             }
             onExited: acceptable = false
             onDropped: event => {
                 acceptable = false
+                if (root.choiceIds !== null) {
+                    var choice = root.choiceForDrag(event)
+                    if (choice !== "")
+                        root.commitId(choice)
+                    return
+                }
                 var raw = event.getDataAsString(editor.dragKey)
                 if (!raw || !editor.canDropOnSlot(raw, root.refTypeName))
                     return

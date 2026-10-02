@@ -1722,6 +1722,15 @@ void PhMainWindow::closeSceneByPath(const QString &assetPath) {
   it->second.dock->closeDockWidget();
 }
 
+void PhMainWindow::revealSceneNode(const QString &nodeId,
+                                   const QString &sceneId, bool is3d) {
+  if (!_selection || nodeId.isEmpty())
+    return;
+  _selection->requestFocus(is3d ? PhSelectionModel::Kind::Node3d
+                                : PhSelectionModel::Kind::Node2d,
+                           nodeId.toStdString(), sceneId.toStdString());
+}
+
 void PhMainWindow::revealAsset(const QString &assetPath) {
   if (!_assetModel || assetPath.isEmpty())
     return;

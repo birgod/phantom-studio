@@ -3,6 +3,11 @@
 #include "PhPropertyModel.hpp"
 #include "PhReflectedProperties.hpp"
 
+#include "PhEditor.hpp"
+
+#include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasSourceComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
@@ -11,10 +16,12 @@
 #include <PhMediaResource.hpp>
 #include <PhMovieResource.hpp>
 #include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhReflection.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -172,6 +179,95 @@ protected:
   std::shared_ptr<FakeLanguage> language;
   std::unique_ptr<PhComponent3d> component;
 };
+
+QVariantMap rowNamed(const QVariantList &rows, const QString &name) {
+  for (const QVariant &row : rows)
+    if (row.toMap().value("name").toString() == name)
+      return row.toMap();
+  return {};
+}
+
+// ⚠️ A reference to a scene object whose object says which ones fit (an
+// options_method) is drawn as a reference field -- search, drop, reveal --
+// over exactly those, not over every object of every scene. Live and threaded
+// inspection have to agree, so both are asked.
+TEST_F(PhPropertyEditsTest, AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) {
+  PhScene2d scene;
+  // Two canvases of one name -- what a new scene starts with -- and a layer on
+  // the first showing the second.
+  auto *wall = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(wall);
+  wall->setSize({3840.0f, 2160.0f});
+  wall->addComponent(std::make_shared<PhCanvasComponent2d>());
+  auto *content = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(content);
+  content->setSize({1920.0f, 1080.0f});
+  content->addComponent(std::make_shared<PhCanvasComponent2d>());
+  auto *layer = new PhNode2d("Layer");
+  wall->addChild(layer);
+  auto source = std::make_shared<PhCanvasSourceComponent2d>();
+  auto *raw = source.get();
+  layer->addComponent(std::move(source));
+  raw->setSourceCanvas(content->getId());
+
+  PhTypeInfo *type = PhTypeRegistry::getType<PhCanvasSourceComponent2d>();
+  ASSERT_NE(type, nullptr);
+  const std::array rowSets = {phReflectedPropertiesFor(raw, type),
+                              phReflectedPropertiesFor(describeSceneObject(*raw))};
+  for (const QVariantList &rows : rowSets) {
+    const QVariantMap row = rowNamed(rows, "sourceCanvas");
+    EXPECT_EQ(row.value("typeName").toString(), "ref");
+    EXPECT_EQ(row.value("value").toString(),
+              QString::fromStdString(content->getId()));
+    EXPECT_EQ(row.value("valueName").toString(), "Canvas (1920x1080)")
+        << "the chosen canvas is not shown by its label";
+    const QVariantList ids = row.value("candidateIds").toList();
+    EXPECT_TRUE(ids.contains(QString::fromStdString(content->getId())));
+    EXPECT_FALSE(ids.contains(QString::fromStdString(wall->getId())))
+        << "the layer's own canvas is offered";
+    EXPECT_EQ(row.value("candidates").toList().size(), ids.size());
+  }
+}
+
+// A camera field holds the camera component, and what the outliner drags is
+// the node it is on. The drop resolves to the component -- and a node with no
+// such choice on it is turned away.
+TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  auto studio = std::make_shared<PhScene3d>();
+  auto *cameraNode = new PhNode3d("Stage Cam");
+  studio->getRootNode()->addChild(cameraNode);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  const std::string cameraId = camera->getId();
+  cameraNode->addComponent(std::move(camera));
+  auto *other = new PhNode3d("Prop");
+  studio->getRootNode()->addChild(other);
+  ASSERT_TRUE(scenes->registerScene("scenes/drop.scene", studio));
+  ASSERT_TRUE(scenes->loadScene(scenes->getSceneId("scenes/drop.scene")));
+
+  const QStringList choices{QString::fromStdString(cameraId)};
+  auto &editor = PhEditor::getInstance();
+  const QString node = QString::fromStdString(cameraNode->getId());
+  EXPECT_EQ(editor.objectChoiceForDrop("scenes/drop.scene:node3d:" + node,
+                                       choices),
+            QString::fromStdString(cameraId))
+      << "the camera's node did not stand for the camera";
+  EXPECT_EQ(editor.objectChoiceForDrop(
+                editor.makeObjectDrag(QString::fromStdString(cameraId),
+                                      "CameraComponent3d", "", "Stage Cam"),
+                choices),
+            QString::fromStdString(cameraId));
+  EXPECT_TRUE(editor
+                  .objectChoiceForDrop(
+                      "scenes/drop.scene:node3d:" +
+                          QString::fromStdString(other->getId()),
+                      choices)
+                  .isEmpty())
+      << "a node with no camera on it was taken";
+
+  scenes->unregisterScene("scenes/drop.scene");
+}
 
 TEST_F(PhPropertyEditsTest, AddingToAListAppendsAnElementOfItsOwnKind) {
   declare("listprop marks double\n");

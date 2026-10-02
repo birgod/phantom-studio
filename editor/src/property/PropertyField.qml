@@ -575,7 +575,11 @@ RowLayout {
             // to stay followable, which a line of text would not be.
             readOnly: field.pReadonly
             acceptDrops: field.commitRefAsset !== null
-            candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
+            // Fixed choices when the object says which fit (options_method);
+            // otherwise everything of the reference's type.
+            choiceIds: prop.candidateIds ?? null
+            candidatesProvider: () => prop.candidates
+                                      ?? field.refCandidatesFor(prop.refTypeName ?? "")
             onCommitId: id => field.commitRef(pName, id)
             onCommitAsset: path => field.commitRefAsset(pName, path)
         } }

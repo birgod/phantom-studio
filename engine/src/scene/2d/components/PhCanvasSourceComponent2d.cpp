@@ -150,5 +150,8 @@ PH_REGISTRATION {
               &PhCanvasSourceComponent2d::getSourceCanvasOptions)
       .property("sourceCanvas", &PhCanvasSourceComponent2d::getSourceCanvas,
                 &PhCanvasSourceComponent2d::setSourceCanvas)
+      // An object reference, picked from (and dropped from) the canvases that
+      // fit -- the options method says which.
+      .meta(PhMeta::Ref, "object")
       .meta("options_method", "getSourceCanvasOptions");
 }

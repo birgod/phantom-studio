@@ -13,6 +13,8 @@
 #include <PhPeripheralServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhRfidServer.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
 #include <PhSerialServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <QUrl>
@@ -326,6 +328,41 @@ bool PhEditor::canDropOnSlot(const QString &descriptor,
   return drops->canAccept(PhDropTarget::PropertySlot, item.toPayload(), slot);
 }
 
+QString PhEditor::objectChoiceForDrop(const QString &dragged,
+                                      const QStringList &choices) const {
+  // A drag descriptor names the object outright; an outliner item key is
+  // "<scene>:<kind>:<id>", and an id has no colon in it.
+  QString objectId;
+  const PhDragItem item = PhDragItem::parse(dragged);
+  if (item.isValid() && item.kind == PhDragItem::Kind::Object)
+    objectId = item.objectId;
+  else if (!dragged.startsWith('{'))
+    objectId = dragged.mid(dragged.lastIndexOf(':') + 1);
+  if (objectId.isEmpty())
+    return {};
+  if (choices.contains(objectId))
+    return objectId;
+
+  // Not a choice itself: perhaps the node one of them sits on. Read from the
+  // snapshots the scenes publish, as everything here that looks at a scene.
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scenes)
+    return {};
+  const std::string id = objectId.toStdString();
+  for (const auto &info : scenes->getSceneInfos()) {
+    const auto runtime = scenes->getRuntimeForSceneId(info.id);
+    const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
+    if (!directory || !directory->findObject(id))
+      continue;
+    for (const auto &entry : directory->objects)
+      if (entry.parentId == id &&
+          choices.contains(QString::fromStdString(entry.id)))
+        return QString::fromStdString(entry.id);
+    return {};
+  }
+  return {};
+}
+
 QString PhEditor::thumbnailForResource(const QString &resourceId,
                                        int size) const {
   if (resourceId.isEmpty())
@@ -381,12 +418,44 @@ void PhEditor::revealResource(const QString &resourceId) {
   // has nowhere to go. Said out loud rather than ignored -- a button that does
   // nothing and explains nothing is worse than no button.
   const std::string path = assets->pathForId(resourceId.toStdString());
+  if (path.empty() && revealSceneObject(resourceId))
+    return;
   if (path.empty()) {
     PH_LOG_WARN("Cannot show '{}': it is not backed by an asset file",
                 resourceId.toStdString());
     return;
   }
   _host->revealAsset(QString::fromStdString(path));
+}
+
+// An object reference points into a scene rather than at an asset: show the
+// node, or the node a component is on, the way the outliner would.
+bool PhEditor::revealSceneObject(const QString &objectId) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!scenes || !_host)
+    return false;
+  const std::string id = objectId.toStdString();
+  for (const auto &info : scenes->getSceneInfos()) {
+    const auto runtime = scenes->getRuntimeForSceneId(info.id);
+    const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
+    const auto *entry = directory ? directory->findObject(id) : nullptr;
+    if (!entry)
+      continue;
+    const bool component =
+        entry->objectKind == PhSceneObjectKind::Component3d ||
+        entry->objectKind == PhSceneObjectKind::Component2d;
+    const auto *node = component ? directory->findObject(entry->parentId) : entry;
+    if (!node)
+      return false;
+    if (node->objectKind != PhSceneObjectKind::Node3d &&
+        node->objectKind != PhSceneObjectKind::Node2d)
+      return false;
+    _host->revealSceneNode(QString::fromStdString(node->id),
+                           QString::fromStdString(info.id),
+                           node->objectKind == PhSceneObjectKind::Node3d);
+    return true;
+  }
+  return false;
 }
 
 void PhEditor::setHost(PhEditorHost *host) {

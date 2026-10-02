@@ -47,6 +47,10 @@ public:
   // Show an asset in the asset browser: navigate to its folder and select it.
   // The host owns that panel; this is how anything else asks.
   virtual void revealAsset(const QString &assetPath) = 0;
+  // Select a scene node and bring it into view, as an outliner double-click
+  // does. `is3d` says which kind of node it is.
+  virtual void revealSceneNode(const QString &nodeId, const QString &sceneId,
+                               bool is3d) = 0;
 };
 
 // Editor-side counterpart of PhEngine: the GUI hub, extension registry, and
@@ -179,6 +183,7 @@ public:
   // Show the asset behind a resource reference. What a reference field does
   // when it is asked where its value came from: any of them, not just a
   // script's, because "which asset is this" is the same question every time.
+  // A reference to a scene object instead selects it, as the outliner would.
   Q_INVOKABLE void revealResource(const QString &resourceId);
 
   Q_INVOKABLE QString makeAssetDrag(const QString &filePath,
@@ -195,6 +200,15 @@ public:
   Q_INVOKABLE bool canDropOnSlot(const QString &descriptor,
                                  const QString &refTypeName) const;
 
+  // A scene object dropped on a reference field whose choices are fixed (an
+  // object ref with an options_method): the choice it stands for, or empty
+  // when it fits none. The object itself when it is one of them; otherwise
+  // the one of them that is its component -- a camera field takes the camera
+  // component, and the outliner drags the node it is on. `dragged` may be a
+  // drag descriptor or an outliner item key; both are read for the id.
+  Q_INVOKABLE QString objectChoiceForDrop(const QString &dragged,
+                                          const QStringList &choices) const;
+
   // Cache-busted thumbnail URL for a referenced resource id (an asset id, or a
   // "<owner>#<sub>" container subresource id). Returns the cached file URL
   // when fresh and otherwise kicks off async generation (so a later refresh
@@ -205,6 +219,9 @@ public:
 private:
   PhEditor() = default;
   ~PhEditor() override;
+
+  // revealResource for a scene object id: false when no open scene has it.
+  bool revealSceneObject(const QString &objectId);
 
   QWidget *hostWidget() const;
   // Window a native popup should be anchored to when it has no anchor item (see

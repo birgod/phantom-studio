@@ -3353,9 +3353,15 @@ bool isObjectRefProperty(const QVariantList &components, int index,
 // A graph-node reference property (("ref", ...)) whose value is a bare string.
 // An object ref becomes a scene-object picker; a property ref becomes a name
 // picker over the chosen target's settable properties (objectRefId).
+//
+// An object ref that also declares an options_method takes its choices from
+// it rather than from every object of every scene: the object knows which ones
+// fit (a camera, a canvas that would not loop). `options` is that method's
+// result, "id\tlabel" per line, or null when there is none.
 void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
                           const std::string &value,
-                          const std::string &objectRefId) {
+                          const std::string &objectRefId,
+                          const std::string *options = nullptr) {
   // The stored id is an implementation detail of the reference UI, so drop a
   // trailing "Id" for display (targetId -> target).
   QString label = QString::fromStdString(prop->getName());
@@ -3368,6 +3374,21 @@ void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
     pm["refTypeName"] = QString("Object");
     pm["value"] = QString::fromStdString(value);
     pm["valueName"] = objectRefDisplayName(value);
+    if (options) {
+      QVariantList candidates;
+      QVariantList ids;
+      QVariantList labels;
+      for (const auto &line :
+           QString::fromStdString(*options).split('\n', Qt::SkipEmptyParts))
+        appendOption(line, ids, labels);
+      for (qsizetype i = 0; i < ids.size(); ++i) {
+        candidates.append(QVariantMap{{"id", ids[i]}, {"name", labels[i]}});
+        if (ids[i].toString().toStdString() == value)
+          pm["valueName"] = labels[i];
+      }
+      pm["candidates"] = candidates;
+      pm["candidateIds"] = ids;
+    }
   } else { // "property"
     pm["typeName"] = QString("stringOptions");
     pm["value"] = QString::fromStdString(value);
@@ -3482,8 +3503,14 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     // Graph-node reference (object target / property name), stored as a bare
     // string. Presented as a picker so the inspector matches the node editor.
     if (isGraphRef(prop)) {
+      std::optional<std::string> options;
+      if (prop->hasMetadata("options_method"))
+        if (auto listed = typeInfo->invoke(
+                prop->getMetadata("options_method").toString(), object);
+            listed.isString())
+          options = listed.toString();
       fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
-                           objectRefId);
+                           objectRefId, options ? &*options : nullptr);
       props.append(pm);
       continue;
     }
@@ -3663,8 +3690,13 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
     }
 
     if (isGraphRef(prop)) {
+      // Choices the runtime resolved for us, as for a plain dropdown.
+      const auto optionsIt = entry.propertyOptions.find(prop->getName());
       fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
-                           objectRefId);
+                           objectRefId,
+                           optionsIt != entry.propertyOptions.end()
+                               ? &optionsIt->second
+                               : nullptr);
       props.append(pm);
       continue;
     }

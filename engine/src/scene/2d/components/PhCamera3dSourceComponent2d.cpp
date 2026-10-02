@@ -140,5 +140,8 @@ PH_REGISTRATION {
               &PhCamera3dSourceComponent2d::getSourceCameraOptions)
       .property("sourceCamera", &PhCamera3dSourceComponent2d::getSourceCamera,
                 &PhCamera3dSourceComponent2d::setSourceCamera)
+      // An object reference, picked from the cameras the options method
+      // lists; a camera node dropped from another scene's outliner fits too.
+      .meta(PhMeta::Ref, "object")
       .meta("options_method", "getSourceCameraOptions");
 }
