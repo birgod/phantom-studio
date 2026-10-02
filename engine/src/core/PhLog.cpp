@@ -1,6 +1,7 @@
 #include "PhLog.hpp"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <memory>
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -23,7 +24,15 @@ void initialize(const std::string &logFile) {
       std::make_shared<spdlog::logger>("phantom", sinks.begin(), sinks.end());
   s_logger->set_level(spdlog::level::trace);
   s_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%s:%#] %v");
+  // ⚠️ Flushed as it is written, not when the file buffer happens to fill.
+  // Left to the buffer, the log reached the file 4KB at a time: the last lines
+  // before a crash or a killed process -- the ones a log is read for -- were
+  // never written, and a quiet session wrote nothing at all until it exited.
+  // Info and above go at once; debug and trace, which can come by the
+  // thousand, within a second.
+  s_logger->flush_on(spdlog::level::info);
   spdlog::register_logger(s_logger);
+  spdlog::flush_every(std::chrono::seconds(1));
 }
 
 void finalize() {
