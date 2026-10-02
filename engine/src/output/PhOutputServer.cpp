@@ -19,6 +19,7 @@
 #include "PhThread.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -31,6 +32,54 @@ constexpr uint64_t kOutputViewportTag = 0xACE0ull << 48;
 
 // The property on PhOutputComponent2d that names the device.
 constexpr const char *kTargetProperty = "target";
+
+// What PhOutputStats is worked out from, kept as running sums.
+struct StatsAccumulator {
+  uint64_t shown = 0;
+  double latencySum = 0.0;
+  double latencyMax = 0.0;
+  double handoverSum = 0.0;
+  uint64_t repeated = 0;
+  uint64_t skipped = 0;
+  uint64_t retried = 0;
+  int64_t lastShownNs = 0;
+  uint64_t intervals = 0;
+  double intervalSum = 0.0;
+  double intervalSquares = 0.0;
+  double intervalMax = 0.0;
+  std::string originSceneId;
+  uint64_t originStep = 0;
+
+  // One output frame handed over at `nowNs`, made from `stamp`.
+  void shownFrame(const PhFrameStamp &stamp, int64_t nowNs) {
+    constexpr double kMs = 1e-6;
+    ++shown;
+    if (stamp.isValid()) {
+      const double latency = static_cast<double>(nowNs - stamp.originTimeNs) * kMs;
+      latencySum += latency;
+      latencyMax = std::max(latencyMax, latency);
+      handoverSum += static_cast<double>(nowNs - stamp.timeNs) * kMs;
+      // The same origin frame again is a repeat; a gap in its steps is origin
+      // frames that never reached this output.
+      if (stamp.originSceneId == originSceneId && shown > 1) {
+        if (stamp.originStep == originStep)
+          ++repeated;
+        else if (stamp.originStep > originStep + 1)
+          skipped += stamp.originStep - originStep - 1;
+      }
+      originSceneId = stamp.originSceneId;
+      originStep = stamp.originStep;
+    }
+    if (lastShownNs != 0) {
+      const double interval = static_cast<double>(nowNs - lastShownNs) * kMs;
+      ++intervals;
+      intervalSum += interval;
+      intervalSquares += interval * interval;
+      intervalMax = std::max(intervalMax, interval);
+    }
+    lastShownNs = nowNs;
+  }
+};
 
 // One canvas going to one target.
 struct Output {
@@ -58,6 +107,7 @@ struct Output {
   uint64_t builtVersion = 0;
   PhOutputBinding builtBinding;
   PhOutputLayout layout;
+  StatsAccumulator stats;
 };
 
 // One PhOutputComponent2d on a canvas: the canvas and the device it goes out
@@ -622,12 +672,41 @@ void PhOutputServer::presentTargets(bool workerThread) {
   // go: the main thread takes that lock for everything it does with outputs,
   // and must never be left waiting on a present in progress (see
   // PhOutputTargetCaps::selfSynchronized).
+  // The frame each output was marked as having shown, and what it had shown
+  // before: a present that delivers nothing puts the old mark back.
+  struct Advance {
+    uint64_t outputId = 0;
+    uint64_t previous = 0;
+    uint64_t marked = 0;
+    PhFrameStamp stamp;
+  };
   struct PendingPresent {
     std::shared_ptr<PhOutputTarget> target;
     std::vector<PhCompositeLayer> layers;
     std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
+    std::vector<Advance> advances;
   };
   std::vector<PendingPresent> unlocked;
+
+  // After a present: count what was handed over, or -- for a frame the target
+  // could not take (no swapchain image free) -- put the mark back so the next
+  // poll offers it again rather than wait for a newer one, which at the scene
+  // rate is a whole frame away: a visible stutter. Under the server lock.
+  const auto settle = [this](const std::vector<Advance> &advances,
+                             bool delivered) {
+    const int64_t now = PhFrameStamp::now();
+    for (const auto &advance : advances) {
+      auto *o = _impl->findOutput(advance.outputId);
+      if (!o)
+        continue;
+      if (delivered) {
+        o->stats.shownFrame(advance.stamp, now);
+      } else if (o->lastFrameIndex == advance.marked) {
+        o->lastFrameIndex = advance.previous;
+        ++o->stats.retried;
+      }
+    }
+  };
 
   std::unique_lock lock(_impl->mutex);
 
@@ -653,6 +732,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
     // Keep each published frame alive until present() has finished using the
     // raw texture pointer stored in its layer.
     std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
+    std::vector<Advance> advances;
     bool changed = false;
     // Frames reach this target as fast as its fastest source publishes them,
     // which is the rate it should be declaring downstream.
@@ -676,6 +756,8 @@ void PhOutputServer::presentTargets(bool workerThread) {
       frameOwners.push_back(frame);
       if (frame->frameIndex != o.lastFrameIndex) {
         changed = true;
+        advances.push_back(
+            {o.id, o.lastFrameIndex, frame->frameIndex, frame->stamp});
         o.lastFrameIndex = frame->frameIndex;
       }
       PhCompositeLayer layer;
@@ -700,12 +782,14 @@ void PhOutputServer::presentTargets(bool workerThread) {
     if (changed && !layers.empty()) {
       if (!workerThread) {
         entry.target->present(_impl->compositor, layers);
+        settle(advances, entry.target->lastPresentDelivered());
       } else if (entry.target->caps().selfSynchronized) {
-        unlocked.push_back(
-            {entry.target, std::move(layers), std::move(frameOwners)});
+        unlocked.push_back({entry.target, std::move(layers),
+                            std::move(frameOwners), std::move(advances)});
       } else {
         std::lock_guard gpuLock(PhGpuServer::renderMutex());
         entry.target->present(_impl->compositor, layers);
+        settle(advances, entry.target->lastPresentDelivered());
       }
     }
   }
@@ -717,14 +801,83 @@ void PhOutputServer::presentTargets(bool workerThread) {
   lock.unlock();
   // The compositor is shared, but every use of it is under the GPU render lock,
   // which these targets take themselves.
-  for (auto &pending : unlocked)
+  for (auto &pending : unlocked) {
     pending.target->present(_impl->compositor, pending.layers);
+    const bool delivered = pending.target->lastPresentDelivered();
+    std::lock_guard relock(_impl->mutex);
+    settle(pending.advances, delivered);
+  }
+}
+
+std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {
+  std::lock_guard lock(_impl->mutex);
+  std::vector<PhOutputStats> out;
+  out.reserve(_impl->outputs.size());
+  for (const auto &o : _impl->outputs) {
+    const StatsAccumulator &s = o.stats;
+    PhOutputStats stats;
+    stats.outputId = o.id;
+    stats.sceneId = o.sceneId;
+    stats.canvasId = o.canvasId;
+    stats.originSceneId = s.originSceneId;
+    stats.framesShown = s.shown;
+    if (s.shown > 0) {
+      stats.latencyAvgMs = s.latencySum / static_cast<double>(s.shown);
+      stats.handoverAvgMs = s.handoverSum / static_cast<double>(s.shown);
+    }
+    stats.latencyMaxMs = s.latencyMax;
+    stats.repeatedFrames = s.repeated;
+    stats.skippedFrames = s.skipped;
+    if (s.intervals > 0) {
+      const double n = static_cast<double>(s.intervals);
+      stats.intervalAvgMs = s.intervalSum / n;
+      stats.intervalJitterMs = std::sqrt(std::max(
+          0.0, s.intervalSquares / n - stats.intervalAvgMs * stats.intervalAvgMs));
+    }
+    stats.intervalMaxMs = s.intervalMax;
+    stats.retriedPresents = s.retried;
+    out.push_back(std::move(stats));
+  }
+  return out;
+}
+
+void PhOutputServer::resetOutputStats() {
+  std::lock_guard lock(_impl->mutex);
+  for (auto &o : _impl->outputs)
+    o.stats = {};
 }
 
 PH_REGISTRATION {
+  PhType<PhOutputStats>("OutputStats")
+      .module("Output")
+      .constructor<>()
+      .property("outputId", &PhOutputStats::outputId)
+      .property("sceneId", &PhOutputStats::sceneId)
+      .property("canvasId", &PhOutputStats::canvasId)
+      .property("originSceneId", &PhOutputStats::originSceneId)
+      .property("framesShown", &PhOutputStats::framesShown)
+      .property("latencyAvgMs", &PhOutputStats::latencyAvgMs)
+      .property("latencyMaxMs", &PhOutputStats::latencyMaxMs)
+      .property("handoverAvgMs", &PhOutputStats::handoverAvgMs)
+      .property("repeatedFrames", &PhOutputStats::repeatedFrames)
+      .property("skippedFrames", &PhOutputStats::skippedFrames)
+      .property("intervalAvgMs", &PhOutputStats::intervalAvgMs)
+      .property("intervalJitterMs", &PhOutputStats::intervalJitterMs)
+      .property("intervalMaxMs", &PhOutputStats::intervalMaxMs)
+      .property("retriedPresents", &PhOutputStats::retriedPresents);
+
   PhType<PhOutputServer>("OutputServer")
       .module("Output")
       .base_class<PhSubsystem>()
+      .method("getOutputStats", &PhOutputServer::getOutputStats)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Per output, since the last reset: delay from the frame it began "
+            "as (a 3D camera's, or the canvas's own) to being handed to the "
+            "device, frames shown twice or never, and the spacing of what was "
+            "delivered. Handed over, not lit: the display's own refresh wait "
+            "and scan-out come on top.")
+      .method("resetOutputStats", &PhOutputServer::resetOutputStats)
       .method("outputCount", &PhOutputServer::outputCount)
       .method("removeOutput", &PhOutputServer::removeOutput)
       .params({"outputId"})

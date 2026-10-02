@@ -86,6 +86,15 @@ public:
   void setCustomFrameRate(float fps);
   // Resolved playback rate in frames-per-second, honoring Fps_Custom.
   float resolvedFps() const;
+
+  // Whether each step waits, briefly, for the scenes whose pictures this one
+  // shows (a 3D camera on a 2D layer, a render texture another scene draws) to
+  // finish their step of the same moment. On by default: two scenes at one
+  // rate then move in step, rather than drifting into a frame shown twice and
+  // the next one skipped. Off takes whatever they last drew -- for a source
+  // that must never hold this scene back. See PhSceneBoard.
+  bool waitForSources() const;
+  void setWaitForSources(bool wait);
   // The same rate as the ratio it actually is, for anything that has to declare
   // it outside the engine (see PhFrameRatio).
   PhFrameRatio resolvedFrameRatio() const;

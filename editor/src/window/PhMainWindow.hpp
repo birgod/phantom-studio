@@ -33,6 +33,7 @@ class PhAssetBrowserModel;
 class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
+class PhSceneFlowModel;
 class PhConsoleModel;
 class PhEditorState;
 namespace ads {
@@ -225,6 +226,7 @@ private:
   ads::CDockWidget *_logDock = nullptr;
   int _unseenLogErrors = 0;
   PhCommandHistoryModel *_historyModel = nullptr;
+  PhSceneFlowModel *_sceneFlowModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
   PhEditorState *_editorState = nullptr;
 

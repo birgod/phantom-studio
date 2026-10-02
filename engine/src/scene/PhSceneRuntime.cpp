@@ -1,6 +1,7 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhCanvasComponent2d.hpp"
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
@@ -260,6 +261,17 @@ struct PhSceneRuntime::Impl {
   // Whether the canvases feeding render textures have been drawn at least
   // once. Until then a static scene still owes them their first frame.
   bool canvasTargetsDrawn = false;
+
+  // Per scene this one draws with: the last of its steps this one went on
+  // from, and whether waiting for the next one ran out of time.
+  struct SourceStep {
+    uint64_t step = 0;
+    bool timedOut = false;
+  };
+  std::unordered_map<std::string, SourceStep> sourceSteps;
+  // When the step before this one began, for a scene stepped by its source
+  // (followSource): what its wait for the source is counted from.
+  std::chrono::steady_clock::time_point followedAt{};
   // Likewise for a 3D scene's offscreen cameras.
   bool offscreenCamerasDrawn = false;
 
@@ -300,9 +312,12 @@ PhSceneRuntime::~PhSceneRuntime() {
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
-  // Its cameras can no longer be drawn, so they are no longer offered.
-  if (_impl->scene)
+  // Its cameras can no longer be drawn, so they are no longer offered, and
+  // nothing waits for it any more.
+  if (_impl->scene) {
     PhCameraFeed::forgetScene(_impl->scene->getId());
+    PhSceneBoard::forgetScene(_impl->scene->getId());
+  }
 }
 
 // Apply a play-state control, waiting for the runtime thread when threaded.
@@ -807,6 +822,19 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     // reading it here (on the runtime thread) is safe and picks up property
     // edits applied in stepRuntime.
     const float target = _impl->scene->resolvedFps();
+
+    // A scene that waits for a source at its own rate is stepped by that
+    // source, not by its own clock (see followSource).
+    if (target > 0.0f) {
+      const std::string source = pacingSource(target);
+      if (!source.empty()) {
+        followSource(source, target);
+        frameDue = 0;
+        _impl->countFrame(now);
+        continue;
+      }
+    }
+
     if (target > 0.0f) {
       const uint64_t targetTicks = static_cast<uint64_t>(
           static_cast<double>(frequency) / static_cast<double>(target));
@@ -965,6 +993,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         return request.enabled && !request.canvasId.empty();
       });
 
+  // Before anything is taken from another scene's pictures: let those scenes
+  // finish their step of this moment first (see PhSceneBoard).
+  waitForSources();
+
   // Content arrives on its own clock, so it is brought up to date once per step
   // -- before any view is drawn and whether or not any is. Doing it per view
   // would take one frame per view from a source with a playhead and show one of
@@ -983,10 +1015,76 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   else if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
     scene3d->beginRenderEpoch();
 
+  // What leaves the scene -- its outputs, its render textures, the feeds of
+  // its cameras -- is drawn before the editor's views of it, and other scenes
+  // are told the step is done as soon as that is submitted (publishShared).
+  //
+  // ⚠️ Not at the end of the step. A view is the costly part of a step -- a
+  // render, then a read-back and a copy of the whole picture, ~5ms at 4K and
+  // three times that when the machine is busy -- and nothing downstream waits
+  // for it. Told after the views, a scene following this one stepped as late as
+  // the views made it, a few milliseconds one frame and fifteen the next, and
+  // the output met the frames at uneven intervals: two in one refresh of the
+  // display, none in the next.
+  std::stable_partition(requests.begin(), requests.end(),
+                        [](const auto &request) {
+                          return !request.canvasId.empty();
+                        });
+  bool sharedPublished = false;
+  const auto publishShared = [&] {
+    if (sharedPublished)
+      return;
+    sharedPublished = true;
+
+    // A canvas copying into a render texture is being shown whether or not
+    // anything asked for this scene: a 3D material sampling the texture does
+    // not open a viewport onto it. Free after an output already drew the
+    // canvases this step -- the epoch guard turns the repeat into a no-op --
+    // and a static scene draws nothing, only refreshing a target rebuilt
+    // meanwhile.
+    if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get());
+        scene2d && scene2d->hasCanvasTargets()) {
+      std::lock_guard gpuLock(gpuRenderMutex());
+      if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+        if (auto *device = gs->getDevice())
+          if (auto cb = device->acquireCommandBuffer()) {
+            scene2d->renderCanvasTargets(*cb, sceneMaybeDirty ||
+                                                  !_impl->canvasTargetsDrawn);
+            cb->submit(/*waitForIdle=*/false);
+            _impl->canvasTargetsDrawn = true;
+          }
+    }
+
+    // The same for a 3D camera drawing into a render texture, or a feed: a 2D
+    // scene or a material showing it does not open a viewport onto this
+    // scene. Skipped when the scene holds still -- unless a texture was
+    // rebuilt and is empty.
+    if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
+        scene3d && scene3d->hasOffscreenCameras()) {
+      std::lock_guard gpuLock(gpuRenderMutex());
+      const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
+                        scene3d->offscreenTargetsStale();
+      if (owed && scene3d->claimOffscreenFrame())
+        if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+          if (auto *device = gs->getDevice())
+            if (auto cb = device->acquireCommandBuffer()) {
+              scene3d->renderOffscreenCameras(*cb);
+              cb->submit(/*waitForIdle=*/false);
+              _impl->offscreenCamerasDrawn = true;
+            }
+    }
+
+    // Everything another scene can take from this step is submitted: a scene
+    // waiting to draw with it can go now.
+    PhSceneBoard::stepped(_impl->scene->getId());
+  };
+
   for (const auto &request : requests) {
     // Canvas-output requests size from the canvas itself, so they ignore the
     // request's width/height (which a viewport request requires to be > 0).
     const bool canvasOutput = !request.canvasId.empty();
+    if (!canvasOutput)
+      publishShared(); // the outputs are drawn; the views follow
     if (request.viewportId == 0 ||
         (!canvasOutput && (request.width <= 0 || request.height <= 0)))
       continue;
@@ -1185,6 +1283,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       frame->frameIndex = frameIndex;
       frame->width = canvasGpuWidth;
       frame->height = canvasGpuHeight;
+      frame->stamp = canvasGpuTexture->contentStamp();
       frame->texture = std::move(canvasGpuTexture);
       {
         std::lock_guard lock(_impl->renderMutex);
@@ -1205,42 +1304,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
   }
 
-  // A canvas copying into a render texture is being shown whether or not
-  // anything above asked for this scene: a 3D material sampling the texture
-  // does not open a viewport onto it. Free after a request already drew the
-  // canvases this step -- the epoch guard turns the repeat into a no-op -- and
-  // a static scene draws nothing, only refreshing a target rebuilt meanwhile.
-  if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get());
-      scene2d && scene2d->hasCanvasTargets()) {
-    std::lock_guard gpuLock(gpuRenderMutex());
-    if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
-      if (auto *device = gs->getDevice())
-        if (auto cb = device->acquireCommandBuffer()) {
-          scene2d->renderCanvasTargets(*cb, sceneMaybeDirty ||
-                                                !_impl->canvasTargetsDrawn);
-          cb->submit(/*waitForIdle=*/false);
-          _impl->canvasTargetsDrawn = true;
-        }
-  }
-
-  // The same for a 3D camera drawing into a render texture: a 2D scene or a
-  // material showing that texture does not open a viewport onto this scene.
-  // Skipped when a view already drew the cameras this step, and when the scene
-  // holds still -- unless a texture was rebuilt and is empty.
-  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-      scene3d && scene3d->hasOffscreenCameras()) {
-    std::lock_guard gpuLock(gpuRenderMutex());
-    const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
-                      scene3d->offscreenTargetsStale();
-    if (owed && scene3d->claimOffscreenFrame())
-      if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
-        if (auto *device = gs->getDevice())
-          if (auto cb = device->acquireCommandBuffer()) {
-            scene3d->renderOffscreenCameras(*cb);
-            cb->submit(/*waitForIdle=*/false);
-            _impl->offscreenCamerasDrawn = true;
-          }
-  }
+  publishShared(); // a scene with no views
 
   _impl->scene->flushPendingDeletions();
 
@@ -1274,6 +1338,92 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // threaded runtime and can put a stale property value back into the editor.
   for (auto &completion : taskCompletions)
     completion();
+}
+
+std::string PhSceneRuntime::pacingSource(float fps) const {
+  for (const auto &upstream :
+       PhSceneBoard::upstreamsOf(_impl->scene->getId()))
+    if (upstream.policy == PhSceneSyncPolicy::Wait &&
+        std::abs(PhSceneBoard::targetFps(upstream.upstreamSceneId) - fps) <
+            0.01f)
+      return upstream.upstreamSceneId;
+  return {};
+}
+
+// ⚠️ Why a scene is stepped by its source rather than wait inside its own
+// frame: two clocks at one rate keep whatever phase they started at, and a
+// wait decided afresh every frame -- "is the source's last picture recent
+// enough, or is its next one closer?" -- flips back and forth whenever that
+// phase sits near the line between the two, which under real load it does.
+// Every flip moved this scene's step by half a frame, and its output came out
+// at intervals of a third and two thirds of a frame: a repeat and a skip per
+// flip. Stepping right after the source finishes has no line to sit on.
+//
+// ⚠️ And a source that is late is still followed. The scene steps without it
+// once it is a frame and a quarter late, but goes on waiting for it after
+// that: one that came back to its own clock instead met the source's next step
+// wherever that clock happened to be, up to a frame late, and stayed there.
+// Only while the source does not step at all does the scene keep its own rate.
+void PhSceneRuntime::followSource(const std::string &source, float fps) {
+  auto &seen = _impl->sourceSteps[source];
+  const auto stalled = seen.timedOut && PhSceneBoard::stepCount(source) == seen.step;
+  // Counted from when the last step began, not from now: the step's own work
+  // is part of the frame.
+  const auto deadline =
+      _impl->followedAt + std::chrono::nanoseconds(static_cast<int64_t>(
+                              (stalled ? 1.0e9 : 1.25e9) / fps));
+  if (!PhSceneBoard::waitForStep(source, seen.step, deadline))
+    seen.timedOut = true;
+  _impl->followedAt = std::chrono::steady_clock::now();
+}
+
+void PhSceneRuntime::waitForSources() {
+  const std::string sceneId = _impl->scene->getId();
+  const auto upstreams = PhSceneBoard::upstreamsOf(sceneId);
+  const float fps = _impl->scene->resolvedFps();
+  const int64_t periodNs =
+      fps > 0.0f ? static_cast<int64_t>(1e9 / fps) : 16'666'667;
+  // A source's last picture is this moment's if it finished within half a
+  // frame; older than that, its next one is closer to now than its last, so
+  // wait for that. Which is why the wait itself is bounded at a little over
+  // half a frame: past that the source is not keeping up, and waiting longer
+  // would only make this scene miss its own frame as well.
+  const int64_t freshNs = periodNs / 2;
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::nanoseconds(periodNs * 6 / 10);
+
+  // ⚠️ Once per source scene, not once per dependency: a scene showing two
+  // things of another -- a camera and a render texture -- has two dependencies
+  // on it. Taken one at a time, the first marked the source's fresh step seen
+  // and the second, finding nothing new, waited for the step after it: most
+  // of a frame on every step, and its picture a frame old.
+  std::vector<std::string_view> handled;
+  for (const auto &upstream : upstreams) {
+    if (upstream.policy != PhSceneSyncPolicy::Wait)
+      continue;
+    const std::string &source = upstream.upstreamSceneId;
+    if (std::find(handled.begin(), handled.end(), source) != handled.end())
+      continue;
+    handled.push_back(source);
+    const uint64_t count = PhSceneBoard::stepCount(source);
+    auto &seen = _impl->sourceSteps[source];
+    // A source that let the last wait run out and has not stepped since is not
+    // waited for again until it does: a stalled source must not cost this
+    // scene half a frame on every step.
+    if (seen.timedOut && count == seen.step)
+      continue;
+    const bool fresh =
+        PhFrameStamp::now() - PhSceneBoard::lastStepTimeNs(source) < freshNs;
+    if (count > seen.step && fresh) {
+      seen.step = count; // a picture of this moment is already there
+      seen.timedOut = false;
+      continue;
+    }
+    // ⚠️ The next step, not merely one not yet seen: a step that finished just
+    // after the previous one of ours is new to us, but a whole frame old.
+    seen.timedOut = !PhSceneBoard::waitForStep(source, count, deadline);
+    seen.step = PhSceneBoard::stepCount(source);
+  }
 }
 
 void PhSceneRuntime::update() {
@@ -1564,6 +1714,12 @@ void PhSceneRuntime::publishObjectDirectory() {
     }
     PhCameraFeed::publishCameras(_impl->scene->getId(), std::move(cameras));
   }
+
+  // What every scene's dependencies are worked out from (PhSceneBoard).
+  PhSceneBoard::publishScene({_impl->scene->getId(), _impl->scene->getName(),
+                              _impl->scene->getSceneType(),
+                              _impl->scene->resolvedFps(),
+                              _impl->scene->waitForSources(), directory});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

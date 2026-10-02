@@ -22,6 +22,7 @@
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include "PhRfidServer.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
@@ -344,6 +345,10 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
     rs->processRuntimeSafePoint();
   if (auto *ss = getSubsystem<PhSceneServer>())
     ss->updateRuntimes();
+  // Which scene draws with which one's pictures, worked out again whenever a
+  // scene has published something new. Here because it looks inside
+  // materials, and those are edited on this thread.
+  PhSceneBoard::refreshDependencies();
   // Present canvas outputs on the main thread (SDL window requirement).
   if (auto *os = getSubsystem<PhOutputServer>())
     os->present();

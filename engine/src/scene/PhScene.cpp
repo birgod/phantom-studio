@@ -9,6 +9,7 @@ struct PhScene::Impl {
   SceneState sceneState = SceneState::Stopped;
   bool loaded = false;
   bool autoStart = true;
+  bool waitForSources = true;
   PhFrameRate frameRate = PhFrameRate::Fps_60;
   float customFrameRate = 60.0f;
   uint32_t renderWidth = 1920;
@@ -126,6 +127,15 @@ bool PhScene::autoStart() const { return _impl->autoStart; }
 
 void PhScene::setAutoStart(bool autoStart) { _impl->autoStart = autoStart; }
 
+bool PhScene::waitForSources() const { return _impl->waitForSources; }
+
+void PhScene::setWaitForSources(bool wait) {
+  if (_impl->waitForSources == wait)
+    return;
+  _impl->waitForSources = wait;
+  notifyPropertyChanged("waitForSources");
+}
+
 PhFrameRate PhScene::frameRate() const { return _impl->frameRate; }
 
 void PhScene::setFrameRate(PhFrameRate frameRate) {
@@ -225,6 +235,8 @@ PH_REGISTRATION {
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
       .property("customFrameRate", &PhScene::customFrameRate,
                 &PhScene::setCustomFrameRate)
+      .property("waitForSources", &PhScene::waitForSources,
+                &PhScene::setWaitForSources)
       .method("load", &PhScene::load)
       .method("unload", &PhScene::unload)
       .method("isLoaded", &PhScene::isLoaded)

@@ -72,6 +72,14 @@ public:
   virtual void present(PhLayerCompositor &compositor,
                        const std::vector<PhCompositeLayer> &layers) = 0;
 
+  // Whether the last present() put its frame on its way, asked right after it
+  // on the same thread. False when it had nowhere to put it -- a window with no
+  // swapchain image free this instant -- in which case the server offers the
+  // same frame again on its next poll instead of counting it as shown. A frame
+  // given up on there is one the audience never sees: the screen holds the one
+  // before for an extra refresh, which is a stutter.
+  virtual bool lastPresentDelivered() const { return true; }
+
   // The rate frames are arriving at (the source scene's target rate). A target
   // that declares a rate to whatever is downstream -- NDI writes one into every
   // frame, and receivers pace themselves by it -- uses this instead of assuming

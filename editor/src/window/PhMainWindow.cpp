@@ -5,6 +5,7 @@
 #include "PhAssetTreeModel.hpp"
 #include "PhCameraPreview.hpp"
 #include "PhCommandHistoryModel.hpp"
+#include "sceneflow/PhSceneFlowModel.hpp"
 #include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorSessionBackend.hpp"
@@ -375,6 +376,8 @@ QString dockIconName(const QString &title) {
     return "stack";
   if (title == "Agent")
     return "message";
+  if (title == "Scene Flow")
+    return "sitemap";
   return {};
 }
 
@@ -577,6 +580,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
+  _sceneFlowModel = new PhSceneFlowModel(this);
   _consoleModel = new PhConsoleModel(this);
   _editorState = new PhEditorState(this);
   connect(_editorState, &PhEditorState::newProjectRequested, this,
@@ -812,6 +816,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *sequencerDock =
       createPanelDock("Sequencer", "qrc:/src/timeline/SequencerPanel.qml",
                       {{"sequencerModel", _sequencerModel}});
+  auto *sceneFlowDock =
+      createPanelDock("Scene Flow", "qrc:/src/sceneflow/SceneFlowPanel.qml",
+                      {{"sceneFlowModel", _sceneFlowModel}});
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
@@ -846,6 +853,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, sequencerDock,
                               assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, sceneFlowDock,
+                              assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
@@ -854,7 +863,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // from, so a panel missing from it can be closed and never reopened.
   _panelDocks = {hierarchyDock, propertiesDock, assetDock,
                  logDock,       historyDock,    consoleDock,
-                 timelineDock,  sequencerDock,  agentDock};
+                 timelineDock,  sequencerDock,  sceneFlowDock,
+                 agentDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();

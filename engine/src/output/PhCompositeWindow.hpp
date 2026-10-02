@@ -33,6 +33,7 @@ public:
   bool closeRequested() const override;
   void present(PhLayerCompositor &compositor,
                const std::vector<PhCompositeLayer> &layers) override;
+  bool lastPresentDelivered() const override;
   std::string describe() const override;
 
 private:

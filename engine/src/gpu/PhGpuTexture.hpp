@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhFrameStamp.hpp"
 #include <cstdint>
 #include <memory>
 
@@ -210,6 +211,12 @@ public:
 
   // Native handle access (for debugging/interop)
   void *nativeTexture() const;
+
+  // When and where what this texture holds was drawn (see PhFrameStamp).
+  // Set by whoever draws a picture into it; read by whoever passes the picture
+  // on. Any thread.
+  void setContentStamp(const PhFrameStamp &stamp);
+  PhFrameStamp contentStamp() const;
 
 private:
   // Internal initialization (called by PhGpuDevice)

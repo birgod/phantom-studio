@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhEvent.hpp"
 #include "PhFrameRate.hpp"
+#include "PhFrameStamp.hpp"
 #include "PhRef.hpp"
 #include "PhScene.hpp"
 #include "PhShadingMode.hpp"
@@ -64,6 +65,10 @@ struct PH_API PhSceneRenderGpuFrame {
   int width = 0;
   int height = 0;
   std::shared_ptr<PhGpuTexture> texture;
+  // What the texture held when this frame was published, and where that began
+  // (PhFrameStamp). Taken then: the texture is drawn into again by the next
+  // step, and the output's statistics are about this frame.
+  PhFrameStamp stamp;
 
   bool isValid() const {
     return viewportId != 0 && width > 0 && height > 0 && texture != nullptr;
@@ -208,6 +213,15 @@ private:
   // advanceSimulation=false drains queued work and renders without
   // stepping the simulation (see flush()).
   void stepRuntime(double frameTime, bool advanceSimulation = true);
+  // Wait, within half a frame, for the scenes this one draws with to finish
+  // their step of this moment (PhSceneBoard). Runtime thread.
+  void waitForSources();
+  // The source this scene is stepped by: one it waits for at its own rate.
+  // Empty when it keeps its own clock.
+  std::string pacingSource(float fps) const;
+  // Wait for that source's next step: at most a frame and a quarter from when
+  // the last step began, or a frame while the source has stalled.
+  void followSource(const std::string &source, float fps);
   // async: run the physics solve off the runtime thread (the running loop, so a
   // heavy solve doesn't block rendering). false runs it inline and applies the
   // result immediately -- for a single manual step of a non-running scene.

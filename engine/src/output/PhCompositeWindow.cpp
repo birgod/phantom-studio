@@ -42,6 +42,10 @@ struct PhCompositeWindow::Impl {
   // window must not be released from under a frame being presented into it.
   // Never held while waiting on anything but the GPU lock.
   std::mutex presentMutex;
+  // Whether the last present() reached the swapchain (see
+  // PhOutputTarget::lastPresentDelivered). Written and read on the presenting
+  // thread.
+  bool delivered = true;
 };
 
 PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
@@ -146,6 +150,9 @@ bool PhCompositeWindow::closeRequested() const {
 void PhCompositeWindow::present(PhLayerCompositor &compositor,
                                 const std::vector<PhCompositeLayer> &layers) {
   std::lock_guard presentLock(_impl->presentMutex);
+  // Not delivered until it is: every way out below short of the submit leaves
+  // the frame for the server to offer again.
+  _impl->delivered = false;
   if (!_impl->claimed)
     return;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -160,7 +167,7 @@ void PhCompositeWindow::present(PhLayerCompositor &compositor,
   uint32_t sw = 0, sh = 0;
   if (!cb->acquireSwapchainTexture(_impl->window.nativeWindow(), swapchain, sw,
                                    sh, /*wait=*/false))
-    return; // nothing to present this frame (e.g. minimized)
+    return; // no image free this instant (or minimized): try again shortly
 
   // ⚠️ Record and submit under the GPU render lock. The layers are canvas
   // masters a runtime renders on its own thread with cycle=true, and SDL swaps
@@ -175,4 +182,9 @@ void PhCompositeWindow::present(PhLayerCompositor &compositor,
     return;
 
   cb->submit(/*waitForIdle=*/false); // presents without stalling the device
+  _impl->delivered = true;
+}
+
+bool PhCompositeWindow::lastPresentDelivered() const {
+  return _impl->delivered;
 }

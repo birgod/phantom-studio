@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhScene.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhSceneCapture.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSubsystem.hpp"
@@ -59,6 +60,9 @@ public:
   // The scene's objects as its runtime last published them: the whole tree,
   // properties and graph ports, read without touching the live scene.
   PhSceneObjectDirectory getObjectDirectory(const std::string &sceneId) const;
+  // Which open scene draws with which one's pictures, and whether it waits for
+  // them (PhSceneBoard). Inferred from the scenes' references.
+  std::vector<PhSceneDependency> getSceneDependencies() const;
   // A picture of a live scene, drawn on its own thread. Throws when there is
   // no such scene or nothing could be drawn.
   PhSceneCaptureResult capture(const PhSceneCaptureRequest &request) const;

@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 bool phIsBlockCompressed(PhGpuTextureFormat format) {
@@ -92,6 +93,11 @@ struct PhGpuTexture::Impl {
     void *mapped = nullptr;        // a consumer is reading it
   };
   ReadbackSlot readbackSlots[kReadbackSlots];
+
+  // What the texture holds (see PhFrameStamp). Written by the thread that drew
+  // into it, read by the one passing it on.
+  mutable std::mutex stampMutex;
+  PhFrameStamp stamp;
   // Slots with a fence, oldest first: read-backs complete in the order they
   // were encoded, so the oldest is always the next one ready.
   std::vector<uint32_t> readbackInFlight;
@@ -673,6 +679,16 @@ void PhGpuTexture::releaseBorrowed(uint32_t slot) {
 }
 
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }
+
+void PhGpuTexture::setContentStamp(const PhFrameStamp &stamp) {
+  std::lock_guard lock(_impl->stampMutex);
+  _impl->stamp = stamp;
+}
+
+PhFrameStamp PhGpuTexture::contentStamp() const {
+  std::lock_guard lock(_impl->stampMutex);
+  return _impl->stamp;
+}
 
 PH_REGISTRATION {
   PhEnum<PhGpuTextureType>("GpuTextureType")

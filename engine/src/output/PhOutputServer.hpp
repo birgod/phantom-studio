@@ -18,6 +18,41 @@ struct PhOutputInfo {
   std::string description; // target-provided description
 };
 
+// How an output has done since its statistics were last reset.
+//
+// ⚠️ "Shown" means handed to the device -- the submit of the present -- not
+// lit on the panel: the display adds its own wait for the refresh and its
+// scan-out on top, which nothing on this side can see. What is here is the
+// part of the delay the engine owns, and the regularity of what it delivers.
+struct PH_API PhOutputStats {
+  uint64_t outputId = 0;
+  std::string sceneId;
+  std::string canvasId;
+  // The scene the frames began in (PhFrameStamp origin): a 3D scene when the
+  // canvas shows one of its cameras, the canvas's own scene otherwise.
+  std::string originSceneId;
+  uint64_t framesShown = 0;
+  // From the origin frame being drawn to its output frame being handed over.
+  double latencyAvgMs = 0.0;
+  double latencyMaxMs = 0.0;
+  // From the canvas frame being drawn to it being handed over: the output's
+  // own share of the latency.
+  double handoverAvgMs = 0.0;
+  // Output frames whose origin picture had not changed since the previous one,
+  // and origin steps whose picture never made it to any. While the source is
+  // moving, both read as a stutter on screen. A source holding still draws
+  // nothing new, so then every frame is a repeat and that is as it should be.
+  uint64_t repeatedFrames = 0;
+  uint64_t skippedFrames = 0;
+  // Time between consecutive output frames handed over: its spread is the
+  // jitter the audience sees as uneven motion.
+  double intervalAvgMs = 0.0;
+  double intervalJitterMs = 0.0; // standard deviation
+  double intervalMaxMs = 0.0;
+  // Presents the device could not take at that instant, offered again.
+  uint64_t retriedPresents = 0;
+};
+
 // Routes canvas frames to output targets. Each output binds a canvas
 // {sceneId, canvasId} to the device its PhOutputResource describes; the runtime
 // renders that canvas's master texture and the server hands every target the
@@ -81,6 +116,11 @@ public:
   void clear();
   size_t outputCount() const;
   std::vector<PhOutputInfo> getOutputs() const;
+
+  // Delivery statistics per output (see PhOutputStats), and starting them
+  // over -- before a run whose numbers are wanted on their own.
+  std::vector<PhOutputStats> getOutputStats() const;
+  void resetOutputStats();
 
   // Reconcile the live outputs against the screens of every open output scene,
   // placed by PhOutputBindings. Cheap and idempotent: outputs that are already

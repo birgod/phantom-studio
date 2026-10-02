@@ -239,6 +239,10 @@ PhSceneServer::getObjectDirectory(const std::string &sceneId) const {
   return *directory;
 }
 
+std::vector<PhSceneDependency> PhSceneServer::getSceneDependencies() const {
+  return PhSceneBoard::dependencies();
+}
+
 PhSceneCaptureResult
 PhSceneServer::capture(const PhSceneCaptureRequest &request) const {
   const auto runtime = !request.sceneId.empty()
@@ -529,6 +533,14 @@ PH_REGISTRATION {
           "type, current properties, and for graph nodes their ports (the "
           "ids ConnectGraphCommand takes). Read from the snapshot the "
           "scene last published, not the live scene.")
+      .method("getSceneDependencies", &PhSceneServer::getSceneDependencies)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Which open scene draws with which one's pictures (a 3D camera on "
+            "a 2D layer, a render texture one scene draws and another shows), "
+            "and whether the downstream scene waits for the upstream one's "
+            "step (Wait) or takes its latest picture (Latest, with the "
+            "reason).")
       .method("getSceneInfos", &PhSceneServer::getSceneInfos)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

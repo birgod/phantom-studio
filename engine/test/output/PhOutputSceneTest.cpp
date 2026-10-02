@@ -32,6 +32,9 @@ struct StubState {
   int openCount = 0;
   int closeCount = 0;
   PhOutputBinding binding;
+  int presentCount = 0;
+  // Presents still to fail, the way a window with no swapchain image free does.
+  int undeliverable = 0;
 };
 
 StubState *gStub = nullptr;
@@ -52,11 +55,22 @@ public:
       gStub->closeCount++;
   }
   void present(PhLayerCompositor &,
-               const std::vector<PhCompositeLayer> &) override {}
+               const std::vector<PhCompositeLayer> &) override {
+    _delivered = true;
+    if (!gStub)
+      return;
+    gStub->presentCount++;
+    if (gStub->undeliverable > 0) {
+      gStub->undeliverable--;
+      _delivered = false;
+    }
+  }
+  bool lastPresentDelivered() const override { return _delivered; }
   std::string describe() const override { return "Stub"; }
 
 private:
   PhOutputBinding _binding;
+  bool _delivered = true;
 };
 
 class StubOutputResource : public PhOutputResource {
@@ -228,6 +242,32 @@ TEST_F(PhOutputSceneTest, ACanvasWithAnOutputBecomesATarget) {
   const PhOutputInfo info = _outputs->getOutputs().front();
   EXPECT_EQ(info.targetId, device->getId());
   EXPECT_EQ(info.canvasId, canvas->getId()) << "the canvas itself goes out";
+}
+
+// ⚠️ A frame the target could not take is offered again, not written off: the
+// next new frame is a whole scene frame away, and the screen would hold the
+// one before for an extra refresh -- a stutter. And once it is taken, the same
+// frame is not sent twice.
+TEST_F(PhOutputSceneTest, AnUndeliveredFrameIsOfferedAgain) {
+  auto scene = openScene(kShow);
+  addOutput(*scene, "Main", addDevice("Projector L"));
+  publish(kShow);
+  _outputs->present(); // builds the target
+  ASSERT_EQ(_outputs->outputCount(), 1u);
+
+  auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShow));
+  runtime->update(); // renders the canvas for its output
+  _stub.presentCount = 0;
+  _stub.undeliverable = 1;
+  _outputs->present();
+  if (_stub.presentCount == 0)
+    GTEST_SKIP() << "no frame was rendered (no GPU)";
+  ASSERT_EQ(_stub.presentCount, 1);
+
+  _outputs->present();
+  EXPECT_EQ(_stub.presentCount, 2) << "the undelivered frame was written off";
+  _outputs->present();
+  EXPECT_EQ(_stub.presentCount, 2) << "a delivered frame was sent again";
 }
 
 // One canvas, several devices: a stream for the audience and a window on the

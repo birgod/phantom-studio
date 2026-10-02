@@ -1,0 +1,525 @@
+#include <PhCamera3dSourceComponent2d.hpp>
+#include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhOutputComponent2d.hpp>
+#include <PhOutputResource.hpp>
+#include <PhOutputServer.hpp>
+#include <PhOutputTarget.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhRenderTextureResource.hpp>
+#include <PhRendererComponent2d.hpp>
+#include <PhResourceServer.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneBoard.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <algorithm>
+#include <chrono>
+#include <gtest/gtest.h>
+#include <iterator>
+#include <memory>
+#include <thread>
+
+// Scenes that draw with each other's pictures, and what the engine makes of
+// it: the dependencies it infers from their references, whether the
+// downstream scene waits for the upstream one, and what reaches an output.
+//
+// Two runtimes and an output, stepped by hand -- the order the steps run in is
+// the subject, so no thread is left to choose it.
+namespace {
+
+constexpr const char *kStudioPath = "scenes/studio.scene";
+constexpr const char *kShowPath = "scenes/show.scene";
+
+// An output device that takes every frame and keeps nothing: what reaches it
+// is what the statistics count.
+class SinkTarget : public PhOutputTarget {
+public:
+  bool open() override { return true; }
+  void close() override {}
+  void present(PhLayerCompositor &,
+               const std::vector<PhCompositeLayer> &) override {}
+};
+
+class SinkOutputResource : public PhOutputResource {
+public:
+  std::unique_ptr<PhOutputTarget>
+  createTarget(const PhOutputBinding &) override {
+    return std::make_unique<SinkTarget>();
+  }
+  PhVector2i defaultResolution() const override { return {64, 64}; }
+};
+
+// The same, presented by the output worker the way a window is: what a live
+// run measures.
+class WorkerSinkTarget : public SinkTarget {
+public:
+  PhOutputTargetCaps caps() const override {
+    PhOutputTargetCaps caps;
+    caps.requiresMainThread = false;
+    return caps;
+  }
+};
+
+class WorkerSinkOutputResource : public PhOutputResource {
+public:
+  std::unique_ptr<PhOutputTarget>
+  createTarget(const PhOutputBinding &) override {
+    return std::make_unique<WorkerSinkTarget>();
+  }
+  PhVector2i defaultResolution() const override { return {64, 64}; }
+};
+
+class PhSceneDependencyRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  PhSceneServer *_scenes = nullptr;
+  std::vector<std::shared_ptr<void>> _keepAlive;
+
+  std::shared_ptr<PhScene3d> _studio;
+  PhCameraComponent3d *_camera = nullptr;
+  PhMeshRendererComponent3d *_screen = nullptr;
+
+  std::shared_ptr<PhScene2d> _show;
+  PhNode2d *_canvasNode = nullptr;
+  PhCanvasComponent2d *_canvas = nullptr;
+  PhCamera3dSourceComponent2d *_layer = nullptr;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed";
+    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    ASSERT_NE(_scenes, nullptr);
+
+    _studio = std::make_shared<PhScene3d>();
+    _studio->setName("Studio");
+    auto *cameraNode = new PhNode3d("Stage Cam");
+    _studio->getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    _camera = camera.get();
+    cameraNode->addComponent(std::move(camera));
+    auto *screenNode = new PhNode3d("Screen");
+    _studio->getRootNode()->addChild(screenNode);
+    auto plane = PhPrimitiveMesh3d::createPlane(4.0f, 4.0f);
+    _keepAlive.push_back(plane);
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    screenNode->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    _screen = renderer.get();
+    screenNode->addComponent(std::move(renderer));
+    ASSERT_TRUE(_scenes->registerScene(kStudioPath, _studio));
+    ASSERT_TRUE(_scenes->loadScene(studioId()));
+
+    _show = std::make_shared<PhScene2d>();
+    _show->setName("Show");
+    _canvasNode = new PhNode2d("Program");
+    _show->getRootNode()->addChild(_canvasNode);
+    _canvasNode->setSize({32.0f, 32.0f});
+    auto canvas = std::make_shared<PhCanvasComponent2d>();
+    _canvas = canvas.get();
+    _canvasNode->addComponent(std::move(canvas));
+    auto *layerNode = new PhNode2d("Camera");
+    _canvasNode->addChild(layerNode);
+    layerNode->setSize({32.0f, 32.0f});
+    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    _layer = layer.get();
+    layerNode->addComponent(std::move(layer));
+    layerNode->addComponent(std::make_shared<PhRendererComponent2d>());
+    ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
+    ASSERT_TRUE(_scenes->loadScene(showId()));
+  }
+
+  void TearDown() override {
+    if (!_engineReady)
+      return;
+    if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+      outputs->clear();
+    _scenes->unregisterScene(kShowPath);
+    _scenes->unregisterScene(kStudioPath);
+    _show.reset();
+    _studio.reset();
+    if (auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+      for (const auto &id : _materials)
+        resources->destroy(id);
+    _materials.clear();
+  }
+
+  std::string studioId() const { return _scenes->getSceneId(kStudioPath); }
+  std::string showId() const { return _scenes->getSceneId(kShowPath); }
+  std::shared_ptr<PhSceneRuntime> studio() const {
+    return _scenes->getRuntimeForSceneId(studioId());
+  }
+  std::shared_ptr<PhSceneRuntime> show() const {
+    return _scenes->getRuntimeForSceneId(showId());
+  }
+
+  // An edit the way the editor makes one -- a task, after which the scene
+  // publishes what it now refers to -- and the dependencies worked out again,
+  // as the main thread does every frame.
+  void edit(PhSceneRuntime &runtime, const std::function<void()> &change) {
+    ASSERT_TRUE(runtime.runTaskSync([&](PhScene &) { change(); }));
+    PhSceneBoard::refreshDependencies();
+  }
+
+  // The show's layer showing the studio's camera.
+  void pointLayer() {
+    edit(*show(), [&] { _layer->setSourceCamera(_camera->getId()); });
+  }
+
+  // The studio's screen showing a render texture the show's canvas draws.
+  void showCanvasOnStudioScreen() {
+    auto texture = std::make_shared<PhRenderTextureResource>();
+    texture->setName("Program Feed");
+    _keepAlive.push_back(texture);
+    edit(*show(), [&] { _canvas->setTargetTexture(texture); });
+    // A material asset, as a project has it: the inference looks inside it
+    // through the resource server.
+    auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    ASSERT_NE(resources, nullptr);
+    auto material =
+        resources->create<PhUnlitMaterial3dResource>("materials/program");
+    ASSERT_NE(material, nullptr);
+    _materials.push_back("materials/program");
+    material->setBaseColorMap(PhSharedRef<PhTextureResource>(texture));
+    edit(*studio(), [&] { _screen->setMaterialAt(0, material); });
+  }
+
+  std::vector<std::string> _materials;
+
+  std::vector<PhSceneDependency> edges(const std::string &up,
+                                       const std::string &down) const {
+    std::vector<PhSceneDependency> out;
+    for (const auto &edge : PhSceneBoard::dependencies())
+      if (edge.upstreamSceneId == up && edge.downstreamSceneId == down)
+        out.push_back(edge);
+    return out;
+  }
+
+  static double millisecondsOf(const std::function<void()> &work) {
+    const auto start = std::chrono::steady_clock::now();
+    work();
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - start)
+        .count();
+  }
+};
+
+bool PhSceneDependencyRender::_engineReady = false;
+
+} // namespace
+
+// ── Inference ────────────────────────────────────────────────────────────────
+
+// A layer showing a camera makes the camera's scene a source of the layer's.
+// Nothing is typed in: choosing the camera is the whole of it.
+TEST_F(PhSceneDependencyRender, ALayerShowingACameraDependsOnItsScene) {
+  pointLayer();
+  const auto found = edges(studioId(), showId());
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found.front().kind, PhSceneDependencyKind::CameraFeed);
+  EXPECT_EQ(found.front().viaId, _camera->getId());
+  EXPECT_EQ(found.front().viaName, "Studio / Stage Cam");
+  EXPECT_EQ(found.front().policy, PhSceneSyncPolicy::Wait);
+}
+
+// A render texture one scene draws and another shows -- here through a
+// material on a mesh, a level deeper than the scene's own references.
+TEST_F(PhSceneDependencyRender, ARenderTextureShownThroughAMaterialIsADependency) {
+  showCanvasOnStudioScreen();
+  const auto found = edges(showId(), studioId());
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found.front().kind, PhSceneDependencyKind::RenderTexture);
+  EXPECT_EQ(found.front().viaName, "Program Feed");
+}
+
+// ⚠️ Two scenes each drawing with the other's picture cannot both wait: each
+// would wait for the other and both would only time out. The loop is taken as
+// it comes, and says why.
+TEST_F(PhSceneDependencyRender, ScenesUsingEachOthersPicturesDoNotWait) {
+  pointLayer();
+  showCanvasOnStudioScreen();
+  for (const auto &edge : PhSceneBoard::dependencies()) {
+    EXPECT_EQ(edge.policy, PhSceneSyncPolicy::Latest)
+        << edge.upstreamSceneId << " -> " << edge.downstreamSceneId;
+    EXPECT_FALSE(edge.latestReason.empty());
+  }
+}
+
+// Waiting for a slower source would hold the scene to its rate.
+TEST_F(PhSceneDependencyRender, ASlowerSourceIsNotWaitedFor) {
+  edit(*studio(), [&] { _studio->setFrameRate(PhFrameRate::Fps_30); });
+  pointLayer();
+  const auto found = edges(studioId(), showId());
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found.front().policy, PhSceneSyncPolicy::Latest);
+}
+
+// And a scene can be told never to wait.
+TEST_F(PhSceneDependencyRender, AScenesOwnSettingCanTurnWaitingOff) {
+  edit(*show(), [&] { _show->setWaitForSources(false); });
+  pointLayer();
+  const auto found = edges(studioId(), showId());
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found.front().policy, PhSceneSyncPolicy::Latest);
+}
+
+// ── Waiting ──────────────────────────────────────────────────────────────────
+
+// The point of waiting: a scene steps right after its source finishes the
+// same moment, rather than on whichever side of it its own clock fell.
+TEST_F(PhSceneDependencyRender, AStepWaitsForItsSourceAndGoesOnTheMomentItIsDone) {
+  pointLayer();
+  // The source's last picture, now older than half a frame: its next one is
+  // the one to wait for.
+  PhSceneBoard::stepped(studioId());
+  std::this_thread::sleep_for(std::chrono::milliseconds(12));
+
+  // The source finishes 3ms into the wait: the show goes on then.
+  std::thread source([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    PhSceneBoard::stepped(studioId());
+  });
+  const double waited = millisecondsOf([&] { show()->update(); });
+  source.join();
+  EXPECT_GE(waited, 2.5) << "the step did not wait for its source";
+  EXPECT_LT(waited, 8.0) << "the step did not go on once its source was done";
+}
+
+// ⚠️ And a source that finished just now is used as it is: waiting for its
+// next step would put this scene a whole frame behind it.
+TEST_F(PhSceneDependencyRender, AFreshSourceIsUsedWithoutWaiting) {
+  pointLayer();
+  PhSceneBoard::stepped(studioId());
+  const double waited = millisecondsOf([&] { show()->update(); });
+  EXPECT_LT(waited, 4.0) << "the step waited for a source it already had";
+}
+
+// ⚠️ Two things shown from one source scene are one source to wait for. Taken
+// one at a time, the second found the step the first had just taken already
+// seen, and waited for the one after it.
+TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
+  pointLayer();
+  PhCameraComponent3d *wide = nullptr;
+  edit(*studio(), [&] {
+    auto *node = new PhNode3d("Wide Cam");
+    _studio->getRootNode()->addChild(node);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    wide = camera.get();
+    node->addComponent(std::move(camera));
+  });
+  edit(*show(), [&] {
+    auto *node = new PhNode2d("Wide");
+    _canvasNode->addChild(node);
+    node->setSize({32.0f, 32.0f});
+    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    layer->setSourceCamera(wide->getId());
+    node->addComponent(std::move(layer));
+    node->addComponent(std::make_shared<PhRendererComponent2d>());
+  });
+  ASSERT_EQ(edges(studioId(), showId()).size(), 2u);
+
+  PhSceneBoard::stepped(studioId());
+  const double waited = millisecondsOf([&] { show()->update(); });
+  EXPECT_LT(waited, 4.0) << "the second picture waited for the next step";
+}
+
+// ⚠️ A source that does not step at all costs at most half a frame once -- not
+// half a frame on every step from then on.
+TEST_F(PhSceneDependencyRender, AStalledSourceIsNotWaitedForAgain) {
+  pointLayer();
+  std::this_thread::sleep_for(std::chrono::milliseconds(12));
+
+  const double first = millisecondsOf([&] { show()->update(); });
+  EXPECT_GE(first, 6.0) << "half a frame at 60fps was not waited";
+  const double second = millisecondsOf([&] { show()->update(); });
+  EXPECT_LT(second, 4.0) << "a stalled source held the scene up again";
+}
+
+// ⚠️ On its own thread, a scene with a source at its own rate is stepped by
+// that source: each step comes right after the source's, wherever the source's
+// steps fall. Left to its own clock it would decide each frame whether to wait,
+// and near the line between waiting and not its steps jumped by half a frame --
+// a repeat and a skip at the output each time.
+TEST_F(PhSceneDependencyRender, AThreadedSceneStepsRightAfterItsSource) {
+  pointLayer();
+  PhSceneBoard::stepped(studioId());
+  show()->setThreaded(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  // The source's steps, a frame apart give or take a few milliseconds: the
+  // spread a loaded machine has, and enough to cross that line both ways.
+  constexpr int kSteps = 30;
+  constexpr int kDrift[] = {0, 3, -4, 6, -2, 5, -6, 1};
+  double worst = 0.0;
+  for (int i = 0; i < kSteps; ++i) {
+    std::this_thread::sleep_for(std::chrono::microseconds(
+        16'667 + kDrift[i % std::size(kDrift)] * 1000));
+    const uint64_t seen = PhSceneBoard::stepCount(showId());
+    PhSceneBoard::stepped(studioId());
+    const double after = millisecondsOf([&] {
+      PhSceneBoard::waitForStep(showId(), seen,
+                                std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(40));
+    });
+    if (i >= 2) // the first steps catch up with the schedule
+      worst = std::max(worst, after);
+  }
+  show()->setThreaded(false);
+  EXPECT_LT(worst, 6.0)
+      << "the scene did not step right after its source";
+}
+
+// And one whose source stops stepping keeps going at its own rate -- not at
+// the rate of its wait for a late source.
+TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsRateWhenItsSourceStops) {
+  pointLayer();
+  PhSceneBoard::stepped(studioId());
+  show()->setThreaded(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  const uint64_t before = PhSceneBoard::stepCount(showId());
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const uint64_t steps = PhSceneBoard::stepCount(showId()) - before;
+  show()->setThreaded(false);
+  // 30 at 60fps; 24 would be a frame and a quarter each.
+  EXPECT_GE(steps, 27u);
+  EXPECT_LE(steps, 33u);
+}
+
+// ── What reaches the output ──────────────────────────────────────────────────
+
+// An output on a canvas showing a camera counts its frames back to the
+// camera's: stepped in order, every studio frame reaches it once.
+TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  ASSERT_NE(resources, nullptr);
+  ASSERT_NE(outputs, nullptr);
+  auto device = resources->create<SinkOutputResource>("devices/sink");
+  ASSERT_NE(device, nullptr);
+  pointLayer();
+  edit(*show(), [&] {
+    auto output = std::make_shared<PhOutputComponent2d>();
+    output->setTarget(PhSharedRef<PhOutputResource>(device));
+    output->setOutputEnabled(true);
+    _canvasNode->addComponent(std::move(output));
+  });
+  outputs->present(); // builds the output
+  // Playing, so the studio draws a new picture every step: a scene holding
+  // still draws nothing new, and every frame would rightly count as repeated.
+  ASSERT_TRUE(_scenes->startScene(studioId()));
+
+  // Long enough for the feed to come up, then counted from a clean start.
+  for (int i = 0; i < 4; ++i) {
+    studio()->update();
+    show()->update();
+    outputs->present();
+  }
+  outputs->resetOutputStats();
+  constexpr int kFrames = 10;
+  for (int i = 0; i < kFrames; ++i) {
+    studio()->update();
+    show()->update();
+    outputs->present();
+  }
+
+  const auto stats = outputs->getOutputStats();
+  ASSERT_EQ(stats.size(), 1u);
+  if (stats.front().framesShown == 0)
+    GTEST_SKIP() << "nothing was rendered (no GPU)";
+  EXPECT_EQ(stats.front().framesShown, static_cast<uint64_t>(kFrames));
+  EXPECT_EQ(stats.front().originSceneId, studioId())
+      << "the frames were not traced back to the camera's scene";
+  EXPECT_GT(stats.front().latencyAvgMs, 0.0);
+  EXPECT_GE(stats.front().latencyAvgMs, stats.front().handoverAvgMs)
+      << "the camera's frame cannot be younger than the canvas showing it";
+  EXPECT_EQ(stats.front().repeatedFrames, 0u);
+  EXPECT_EQ(stats.front().skippedFrames, 0u);
+
+  // The show stepping twice with nothing new from the studio shows the same
+  // camera frame twice -- the stutter the statistics are there to catch.
+  show()->update();
+  outputs->present();
+  EXPECT_EQ(outputs->getOutputStats().front().repeatedFrames, 1u);
+
+  resources->destroy("devices/sink");
+}
+
+// A measurement rather than a check: both scenes on their own threads at 60fps
+// and the output worker presenting, as in a show, once with the show waiting
+// for the studio and once without. Prints what the output saw. Run by hand:
+//   PhSceneDependencyRenderTest --gtest_also_run_disabled_tests
+//     --gtest_filter=*Measure*
+TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  auto device =
+      resources->create<WorkerSinkOutputResource>("devices/worker-sink");
+  ASSERT_NE(device, nullptr);
+  pointLayer();
+  edit(*show(), [&] {
+    auto output = std::make_shared<PhOutputComponent2d>();
+    output->setTarget(PhSharedRef<PhOutputResource>(device));
+    output->setOutputEnabled(true);
+    _canvasNode->addComponent(std::move(output));
+  });
+  outputs->present();
+  ASSERT_TRUE(_scenes->startScene(studioId()));
+
+  // The phase between the two clocks is whatever their threads started at.
+  // Studio first: the show steps just after it (the lucky case). Show first:
+  // the studio finishes just after the show has already drawn (the case where
+  // taking the latest picture means one a whole frame old).
+  const auto run = [&](bool wait, bool studioFirst, const char *label) {
+    edit(*show(), [&] { _show->setWaitForSources(wait); });
+    studio()->setThreaded(false);
+    show()->setThreaded(false);
+    auto &first = studioFirst ? *studio() : *show();
+    auto &second = studioFirst ? *show() : *studio();
+    first.setThreaded(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    second.setThreaded(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    outputs->resetOutputStats();
+    std::this_thread::sleep_for(std::chrono::seconds(4));
+    const auto stats = outputs->getOutputStats();
+    ASSERT_EQ(stats.size(), 1u);
+    const auto &s = stats.front();
+    std::printf("[%s] frames %llu | latency avg %.2f ms max %.2f ms | "
+                "handover avg %.2f ms | repeated %llu skipped %llu | "
+                "interval avg %.2f jitter %.2f max %.2f ms | retried %llu\n",
+                label, static_cast<unsigned long long>(s.framesShown),
+                s.latencyAvgMs, s.latencyMaxMs, s.handoverAvgMs,
+                static_cast<unsigned long long>(s.repeatedFrames),
+                static_cast<unsigned long long>(s.skippedFrames),
+                s.intervalAvgMs, s.intervalJitterMs, s.intervalMaxMs,
+                static_cast<unsigned long long>(s.retriedPresents));
+  };
+  run(false, true, "latest, studio first");
+  run(true, true, "wait,   studio first");
+  run(false, false, "latest, show first  ");
+  run(true, false, "wait,   show first  ");
+
+  studio()->setThreaded(false);
+  show()->setThreaded(false);
+  resources->destroy("devices/worker-sink");
+}

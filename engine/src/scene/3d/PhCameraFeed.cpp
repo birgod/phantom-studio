@@ -13,9 +13,12 @@ struct FeedRegistry {
   std::vector<std::weak_ptr<PhCameraFeed>> feeds;
 };
 
+// Both never destroyed, like PhSceneBoard's: a runtime forgets its cameras
+// from its destructor, and a feed releases itself from wherever its last
+// holder goes -- either can come after statics are torn down at exit.
 FeedRegistry &registry() {
-  static FeedRegistry instance;
-  return instance;
+  static FeedRegistry *instance = new FeedRegistry;
+  return *instance;
 }
 
 // Its own lock, taken for nothing but the copy in or out: whoever reads it may
@@ -26,8 +29,8 @@ struct CameraRegistry {
 };
 
 CameraRegistry &cameraRegistry() {
-  static CameraRegistry instance;
-  return instance;
+  static CameraRegistry *instance = new CameraRegistry;
+  return *instance;
 }
 
 } // namespace

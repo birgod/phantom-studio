@@ -1,6 +1,7 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
 #include "PhCubeFace.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhEnvironmentComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
@@ -927,6 +928,11 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       renderNode(getRootNode(), context);
       commandBuffer.endRenderPass();
     }
+
+    // This scene's picture of this step, for whoever passes it on to say where
+    // it came from (output statistics).
+    color->setContentStamp(
+        PhFrameStamp::drawn(getId(), PhSceneBoard::stepCount(getId())));
   }
   return true;
 }

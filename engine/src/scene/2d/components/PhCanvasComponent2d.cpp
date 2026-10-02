@@ -12,6 +12,9 @@
 #include "PhRenderTextureResource.hpp"
 #include "PhResourceRef.hpp"
 #include "PhScene2d.hpp"
+#include "PhSceneBoard.hpp"
+#include "PhTextureProvider2d.hpp"
+#include "PhTextureResource.hpp"
 
 struct PhCanvasComponent2d::Impl {
   PhColor backgroundColor{0.0f, 0.0f, 0.0f, 1.0f};
@@ -88,6 +91,8 @@ void PhCanvasComponent2d::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // blit also converts to the texture's format.
   cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
                  static_cast<int>(color->height()), PhColor::Transparent);
+  // A copy: the same picture, from the same place.
+  color->setContentStamp(frame->contentStamp());
   _impl->writtenTexture = texture;
   _impl->writtenVersion = texture->getVersion();
   _impl->frameChanged = false;
@@ -163,6 +168,23 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   phCollectDrawNodes2d(node, nodes);
   if (!_impl->target.render(cb, *node, nodes))
     return false;
+
+  // Where this frame began: the oldest picture it shows from elsewhere -- a
+  // camera, another canvas -- or itself when it shows none. What the output
+  // statistics follow from screen back to source.
+  PhFrameStamp oldest;
+  for (auto *drawn : nodes)
+    if (auto *provider = drawn->getComponent<PhTextureProvider2d>())
+      if (auto *resource = provider->texture())
+        if (auto *gpu = resource->getGpuTexture()) {
+          const PhFrameStamp stamp = gpu->contentStamp();
+          if (stamp.isValid() &&
+              (!oldest.isValid() || stamp.originTimeNs < oldest.originTimeNs))
+            oldest = stamp;
+        }
+  const std::string sceneId = scene ? scene->getId() : std::string{};
+  _impl->target.texture()->setContentStamp(PhFrameStamp::drawnFrom(
+      sceneId, PhSceneBoard::stepCount(sceneId), oldest));
 
   if (scene)
     _impl->renderedEpoch = scene->renderEpoch();

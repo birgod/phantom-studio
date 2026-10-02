@@ -336,6 +336,18 @@ set_target_properties(PhCamera3dSourceRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhCamera3dSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhSceneDependencyRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneDependencyRenderTest.cpp)
+
+target_link_libraries(PhSceneDependencyRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSceneDependencyRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSceneDependencyRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhGuideOverlayRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGuideOverlayRenderTest.cpp)
 
 target_link_libraries(PhGuideOverlayRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
