@@ -16,10 +16,12 @@ namespace {
 // The clear colour is picked in display space -- it is a background somebody
 // chose by eye -- but the scene target is linear. Decoding it here with the
 // same 2.2 the chain re-encodes with means the background arrives on screen as
-// picked, exactly as an unlit surface does.
+// picked, exactly as an unlit surface does. Premultiplied, as everything in the
+// scene target is: the scene blends over it premultiplied, and the chain
+// divides the alpha back out (tonemap.frag.hlsl).
 PhColor toLinear(const PhColor &c) {
-  return PhColor(std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f),
-                 c.a);
+  return PhColor(std::pow(c.r, 2.2f) * c.a, std::pow(c.g, 2.2f) * c.a,
+                 std::pow(c.b, 2.2f) * c.a, c.a);
 }
 
 // Linear HDR, what the scene draws into and clears to `clearColor`.

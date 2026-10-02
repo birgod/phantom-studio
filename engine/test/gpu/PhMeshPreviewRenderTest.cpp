@@ -72,7 +72,10 @@ TEST_F(PhMeshPreviewRender, TheShapeIsShadedRatherThanSaturated) {
   EXPECT_LT(p50, 0.80f) << "the shape sits at the top of the curve (p50=" << p50
                         << ")";
   // And the two sides of the sphere stay far enough apart to be seen as shape
-  // rather than silhouette.
-  EXPECT_GT(p90 - p10, 0.22f)
+  // rather than silhouette. ⚠️ Measured on the shading alone: the sphere's
+  // own spread is about 0.21. A figure above that came from the dark rim FXAA
+  // used to leave around a shape on a transparent background -- opaque, so
+  // counted here, and well below anything the light makes.
+  EXPECT_GT(p90 - p10, 0.18f)
       << "too little shading contrast (p10=" << p10 << " p90=" << p90 << ")";
 }

@@ -14,11 +14,11 @@
 
 namespace {
 
-// The clear colour is authored in display space and the scene target is
-// linear; see PhScene3dRenderer.
-PhColor toLinear(const PhColor &c) {
-  return PhColor(std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f),
-                 c.a);
+// The clear colour is authored in display space, straight, and the scene
+// target is linear and premultiplied; see PhScene3dRenderer.
+PhColor toSceneClear(const PhColor &c) {
+  return PhColor(std::pow(c.r, 2.2f) * c.a, std::pow(c.g, 2.2f) * c.a,
+                 std::pow(c.b, 2.2f) * c.a, c.a);
 }
 
 bool matchesSize(const PhGpuTexture *texture, int width, int height) {
@@ -184,7 +184,7 @@ PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
 }
 
 PhColor PhRenderTextureResource::getSceneClearColor() const {
-  return toLinear(_impl->applied.clearColor);
+  return toSceneClear(_impl->applied.clearColor);
 }
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {

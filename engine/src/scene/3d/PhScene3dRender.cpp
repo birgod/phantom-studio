@@ -633,8 +633,10 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
   if (!node || !target.isValid())
     return false;
   const PhColor authored = camera.getBackgroundColor();
-  const PhColor background(std::pow(authored.r, 2.2f), std::pow(authored.g, 2.2f),
-                           std::pow(authored.b, 2.2f), authored.a);
+  // Linear and premultiplied, as everything in a scene target is.
+  const PhColor background(std::pow(authored.r, 2.2f) * authored.a,
+                           std::pow(authored.g, 2.2f) * authored.a,
+                           std::pow(authored.b, 2.2f) * authored.a, authored.a);
   if (!_impl->panorama.ensureCreated(camera.getFaceSize(), background))
     return false;
 

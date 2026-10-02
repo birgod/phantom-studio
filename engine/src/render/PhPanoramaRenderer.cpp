@@ -189,10 +189,11 @@ bool PhPanoramaRenderer::composite(PhGpuCommandBuffer &commandBuffer,
   block.params[2] =
       _impl->faceSize > 0 ? 1.0f / static_cast<float>(_impl->faceSize) : 0.0f;
   // Display-space colour into a linear target, as everywhere else that a
-  // background is authored rather than lit.
-  block.clearColor[0] = std::pow(background.r, 2.2f);
-  block.clearColor[1] = std::pow(background.g, 2.2f);
-  block.clearColor[2] = std::pow(background.b, 2.2f);
+  // background is authored rather than lit -- and premultiplied, as the scene
+  // targets are.
+  block.clearColor[0] = std::pow(background.r, 2.2f) * background.a;
+  block.clearColor[1] = std::pow(background.g, 2.2f) * background.a;
+  block.clearColor[2] = std::pow(background.b, 2.2f) * background.a;
   block.clearColor[3] = background.a;
 
   commandBuffer.pushFragmentUniformData(

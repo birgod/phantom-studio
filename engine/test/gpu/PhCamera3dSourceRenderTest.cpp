@@ -243,6 +243,43 @@ TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
       << "the empty part of the picture is not transparent";
 }
 
+// ⚠️ The picture's edges are anti-aliased against nothing, and what they blend
+// with is how much of the pixel the ball covers, never its colour: a layer
+// is composited with straight alpha, so an edge darkened towards the
+// transparent black around it shows as a black rim over whatever is beneath.
+TEST_F(PhCamera3dSourceRender, TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
+  point(_layer);
+  _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  frames(4);
+
+  auto *texture = _layer->texture();
+  if (!texture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto picture = texture->acquireImage();
+  ASSERT_TRUE(picture && picture->isValid());
+  ASSERT_EQ(picture->width(), kLayerWidth * 4);
+
+  const float inside =
+      picture->getPixel(picture->width() / 2, picture->height() / 4).r;
+  ASSERT_GT(inside, 0.5f) << "the ball is not where it is expected";
+
+  int edges = 0;
+  for (int y = 0; y < picture->height(); ++y) {
+    for (int x = 0; x < picture->width(); ++x) {
+      const PhColor pixel = picture->getPixel(x, y);
+      if (pixel.a < 0.1f)
+        continue;
+      if (pixel.a < 0.99f)
+        ++edges;
+      EXPECT_GT(pixel.r, inside * 0.9f)
+          << "darkened at (" << x << ", " << y << "), alpha " << pixel.a;
+      if (::testing::Test::HasFailure())
+        return;
+    }
+  }
+  EXPECT_GT(edges, 0) << "the edge is not anti-aliased at all";
+}
+
 // ⚠️ The layer's aspect is the picture's, and it is not written back: the
 // camera may be shown somewhere else at another one, and changing it every
 // frame would be a property change every frame.

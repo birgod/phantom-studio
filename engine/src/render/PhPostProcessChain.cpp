@@ -12,7 +12,7 @@
 
 // Fragment uniform block — must match tonemap.frag.hlsl ToneMapBlock.
 struct ToneMapBlock {
-  float params[4]; // x=exposure, y=mode
+  float params[4]; // x=exposure, y=mode, z=premultiplied output
 };
 static_assert(sizeof(ToneMapBlock) == 16, "ToneMapBlock must be 16 bytes");
 
@@ -232,6 +232,9 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
   if (!isReady())
     return false;
 
+  // FXAA filters across edges, and an edge against a transparent hole only
+  // filters right premultiplied (see fxaa.frag.hlsl).
+  tone.params[2] = 1.0f;
   if (!_impl->runPass(cb, *_impl->toneMapPipeline, hdrSource,
                       *_impl->intermediate, &tone, sizeof(tone)))
     return false;
