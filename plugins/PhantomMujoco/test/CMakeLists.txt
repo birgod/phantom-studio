@@ -3,8 +3,9 @@
 set(PH_MUJOCO_MODEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/model")
 
 add_executable(PhantomMujocoTest
-    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoImportTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoWorldTest.cpp
 )
 
 target_compile_definitions(PhantomMujocoTest PRIVATE

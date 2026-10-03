@@ -11,6 +11,9 @@ struct PhMujocoSettingsResource::Impl {
   int iterations = 100;
   double tolerance = 1e-8;
   double timestep = 0.002;
+  int noslipIterations = 0;
+  int disableFlags = 0;
+  int enableFlags = 0;
   int memoryMegabytes = 0;
   int threadCount = 0;
 };
@@ -98,6 +101,40 @@ void PhMujocoSettingsResource::setTimestep(double timestep) {
   notifyPropertyChanged("timestep");
 }
 
+int PhMujocoSettingsResource::getNoslipIterations() const {
+  return _impl->noslipIterations;
+}
+
+void PhMujocoSettingsResource::setNoslipIterations(int iterations) {
+  iterations = std::max(0, iterations);
+  if (_impl->noslipIterations == iterations)
+    return;
+  _impl->noslipIterations = iterations;
+  notifyPropertyChanged("noslipIterations");
+}
+
+int PhMujocoSettingsResource::getDisableFlags() const {
+  return _impl->disableFlags;
+}
+
+void PhMujocoSettingsResource::setDisableFlags(int flags) {
+  if (_impl->disableFlags == flags)
+    return;
+  _impl->disableFlags = flags;
+  notifyPropertyChanged("disableFlags");
+}
+
+int PhMujocoSettingsResource::getEnableFlags() const {
+  return _impl->enableFlags;
+}
+
+void PhMujocoSettingsResource::setEnableFlags(int flags) {
+  if (_impl->enableFlags == flags)
+    return;
+  _impl->enableFlags = flags;
+  notifyPropertyChanged("enableFlags");
+}
+
 int PhMujocoSettingsResource::getMemoryMegabytes() const {
   return _impl->memoryMegabytes;
 }
@@ -142,6 +179,13 @@ PH_REGISTRATION {
                 &PhMujocoSettingsResource::setTolerance)
       .property("timestep", &PhMujocoSettingsResource::getTimestep,
                 &PhMujocoSettingsResource::setTimestep)
+      .property("noslipIterations",
+                &PhMujocoSettingsResource::getNoslipIterations,
+                &PhMujocoSettingsResource::setNoslipIterations)
+      .property("disableFlags", &PhMujocoSettingsResource::getDisableFlags,
+                &PhMujocoSettingsResource::setDisableFlags)
+      .property("enableFlags", &PhMujocoSettingsResource::getEnableFlags,
+                &PhMujocoSettingsResource::setEnableFlags)
       .property("memoryMegabytes",
                 &PhMujocoSettingsResource::getMemoryMegabytes,
                 &PhMujocoSettingsResource::setMemoryMegabytes)

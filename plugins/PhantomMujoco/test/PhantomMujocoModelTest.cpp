@@ -1,9 +1,23 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
 #include "PhMujocoTestModels.hpp"
+#if defined(PH_TEST_BULLET)
+#include <PhBulletProvider.hpp>
+#endif
+#if defined(PH_TEST_JOLT)
+#include <PhJoltProvider.hpp>
+#endif
+#include <PhMaterial3dResource.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPhysicsProvider.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <PhPhysicsWorldComponent3d.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -16,6 +30,8 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -36,95 +52,413 @@ std::vector<std::string> modelFiles() {
   return files;
 }
 
-std::string caseName(const testing::TestParamInfo<std::string> &info) {
-  std::string name =
-      std::filesystem::path(info.param).replace_extension().generic_string();
-  for (char &c : name)
-    if (!std::isalnum(static_cast<unsigned char>(c)))
-      c = '_';
-  return name;
+std::string readFile(const std::filesystem::path &path) {
+  std::ifstream file(path);
+  return {std::istreambuf_iterator<char>(file), {}};
 }
 
-// The first MuJoCo plugin `path` (or a file it includes) names that this build
-// has not registered. Empty when the model asks for nothing this build lacks.
-std::string missingPlugin(const std::filesystem::path &path,
-                          std::set<std::filesystem::path> &visited) {
+// Calls `visit` with the text of `path` and of every file it includes, until
+// one of them answers.
+template <class Visit>
+std::string searchModel(const std::filesystem::path &path, const Visit &visit,
+                        std::set<std::filesystem::path> &visited) {
   if (!visited.insert(std::filesystem::weakly_canonical(path)).second)
     return {};
-  std::ifstream file(path);
-  const std::string xml{std::istreambuf_iterator<char>(file), {}};
-
-  static const std::regex plugin(R"re(\bplugin="([^"]+)")re");
-  for (std::sregex_iterator it(xml.begin(), xml.end(), plugin), end; it != end;
-       ++it)
-    if (!mjp_getPlugin((*it)[1].str().c_str(), nullptr))
-      return (*it)[1].str();
-
+  const std::string xml = readFile(path);
+  if (std::string found = visit(xml); !found.empty())
+    return found;
   static const std::regex include(R"re(<include\s+file="([^"]+)")re");
   for (std::sregex_iterator it(xml.begin(), xml.end(), include), end; it != end;
        ++it)
-    if (auto missing =
-            missingPlugin(path.parent_path() / (*it)[1].str(), visited);
-        !missing.empty())
-      return missing;
+    if (std::string found =
+            searchModel(path.parent_path() / (*it)[1].str(), visit, visited);
+        !found.empty())
+      return found;
   return {};
+}
+
+// The first MuJoCo plugin the model names that this build has not registered.
+// Empty when the model asks for nothing this build lacks.
+std::string missingPlugin(const std::filesystem::path &path) {
+  std::set<std::filesystem::path> visited;
+  return searchModel(
+      path,
+      [](const std::string &xml) -> std::string {
+        static const std::regex plugin(R"re(\bplugin="([^"]+)")re");
+        for (std::sregex_iterator it(xml.begin(), xml.end(), plugin), end;
+             it != end; ++it)
+          if (!mjp_getPlugin((*it)[1].str().c_str(), nullptr))
+            return (*it)[1].str();
+        return {};
+      },
+      visited);
+}
+
+// Whether the model itself states a keyframe. One it merely inherits from a
+// model it attaches does not count: the importer starts from a model's own
+// first keyframe, and so does the reference it is compared against.
+bool authorsKeyframe(const std::filesystem::path &path) {
+  std::set<std::filesystem::path> visited;
+  return !searchModel(
+              path,
+              [](const std::string &xml) -> std::string {
+                static const std::regex key(R"re(<key[\s/>])re");
+                return std::regex_search(xml, key) ? "key" : "";
+              },
+              visited)
+              .empty();
 }
 
 bool isFinite(const PhVector3f &v) {
   return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
 }
 
-class PhantomMujocoModelTest : public testing::TestWithParam<std::string> {};
-
-} // namespace
-
-// The floor under every behavioural test: each official model loads, becomes a
-// scene, and survives being simulated. What a particular model should *do* is
-// asserted elsewhere; this is what none of them may fail to do.
-TEST_P(PhantomMujocoModelTest, ImportsAndSimulates) {
-  const std::string path = phMujocoModel(GetParam());
-
+// Imports a model of the tree into `scene`, or skips the running test when the
+// model names a MuJoCo plugin this build does not have.
+void importModel(const std::string &relative, PhScene3d &scene,
+                 PhMujocoContainer3dResource *visuals = nullptr) {
+  const std::string path = phMujocoModel(relative);
   // Importing first gives the bundled MuJoCo plugin libraries their chance to
   // register, so "missing" below means missing from this build.
-  PhNode3d *root = importMujocoScene(path);
+  PhNode3d *root = importMujocoScene(path, visuals);
   if (!root) {
-    std::set<std::filesystem::path> visited;
-    if (const std::string plugin = missingPlugin(path, visited);
-        !plugin.empty()) {
+    if (const std::string plugin = missingPlugin(path); !plugin.empty()) {
       GTEST_SKIP() << "MuJoCo plugin '" << plugin << "' is not in this build";
     }
   }
   ASSERT_NE(root, nullptr);
-  PhScene3d scene;
   scene.getRootNode()->addChild(root);
+}
+
+struct Backend {
+  const char *name;
+  std::unique_ptr<PhPhysicsProvider> (*create)();
+};
+
+std::vector<Backend> backends() {
+  std::vector<Backend> all;
+  all.push_back({"Mujoco", [] {
+                   return std::unique_ptr<PhPhysicsProvider>(
+                       std::make_unique<PhMujocoProvider>());
+                 }});
+#if defined(PH_TEST_JOLT)
+  all.push_back({"Jolt", [] {
+                   return std::unique_ptr<PhPhysicsProvider>(
+                       std::make_unique<PhJoltProvider>());
+                 }});
+#endif
+#if defined(PH_TEST_BULLET)
+  all.push_back({"Bullet", [] {
+                   return std::unique_ptr<PhPhysicsProvider>(
+                       std::make_unique<PhBulletProvider>());
+                 }});
+#endif
+  return all;
+}
+
+// What a backend is known to get wrong, and why. A listed case is asserted to
+// still fail, so an entry cannot outlive the bug it records.
+const char *knownFailure(const std::string &model, std::string_view backend) {
+  struct Known {
+    const char *model;
+    const char *backend;
+    const char *reason;
+  };
+  static constexpr Known known[] = {
+      {"replicate/leaves.xml", "Bullet",
+       "fluid drag is applied explicitly and diverges on 1e-4 kg leaves"},
+  };
+  for (const auto &entry : known)
+    if (model == entry.model && backend == entry.backend)
+      return entry.reason;
+  return nullptr;
+}
+
+// Models the MuJoCo backend does not yet reproduce, and what is missing. A
+// listed model is asserted to still deviate, so an entry cannot outlive its
+// cause.
+const char *knownDeviation(const std::string &model) {
+  struct Known {
+    const char *model;
+    const char *reason;
+  };
+  static constexpr Known known[] = {
+      {"sleep/100_humanoids.xml", "bodies authored sleep=\"init\" start awake"},
+      {"welcome/welcome.xml", "contact excludes are not carried"},
+      {"humanoid/humanoid.xml", "joint limit solimp is not carried"},
+      {"sleep/humanoid.xml", "joint limit solimp is not carried"},
+      {"replicate/newton_cradle.xml", "tendon limit solref is not carried"},
+      {"flex/bunny_shell.xml", "a shell flex is rebuilt as one trilinear cell"},
+      {"flex/bunny_multicell.xml",
+       "a multi-cell flex is rebuilt as one trilinear cell"},
+      {"flex/hollow_vs_solid.xml",
+       "a multi-cell flex is rebuilt as one trilinear cell"},
+      {"flex/gripper_2d.xml",
+       "a dof=\"2d\" flex is rebuilt with free vertices"},
+      {"adhesion/active_adhesion.xml", "not diagnosed"},
+      {"adhesion/sand_castle.xml", "not diagnosed"},
+      {"cards/cards.xml", "not diagnosed"},
+      {"cards/house_of_cards.xml", "not diagnosed"},
+      {"flex/bag.xml", "not diagnosed"},
+      {"flex/drape.xml", "not diagnosed"},
+      {"flex/flag.xml", "not diagnosed"},
+      {"flex/gripper.xml", "not diagnosed"},
+      {"flex/gripper_trilinear.xml", "not diagnosed"},
+      {"flex/pinch.xml", "not diagnosed"},
+      {"flex/strain.xml", "not diagnosed"},
+      {"surfacevel/carousel.xml", "not diagnosed"},
+  };
+  for (const auto &entry : known)
+    if (model == entry.model)
+      return entry.reason;
+  return nullptr;
+}
+
+// MuJoCo is Z-up, Phantom Y-up.
+PhVector3f toPhantom(const mjtNum *v) {
+  return {static_cast<float>(v[0]), static_cast<float>(v[2]),
+          static_cast<float>(-v[1])};
+}
+
+std::string caseName(const std::string &model) {
+  std::string name =
+      std::filesystem::path(model).replace_extension().generic_string();
+  for (char &c : name)
+    if (!std::isalnum(static_cast<unsigned char>(c)))
+      c = '_';
+  return name;
+}
+
+class PhantomMujocoModelTest : public testing::TestWithParam<std::string> {};
+
+class PhantomMujocoModelSimulationTest
+    : public testing::TestWithParam<std::tuple<std::string, Backend>> {};
+
+} // namespace
+
+// What "the importer supports MuJoCo's models" means, stated over all of them:
+// each official model becomes a scene that says what MuJoCo says, and that
+// scene is the same one after a save.
+TEST_P(PhantomMujocoModelTest, Imports) {
+  PhScene3d scene;
+  importModel(GetParam(), scene);
+  if (IsSkipped() || HasFatalFailure())
+    return;
+
+  char error[1024]{};
+  const std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(phMujocoModel(GetParam()).c_str(), nullptr, error,
+                 sizeof(error)),
+      &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+
+  const PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_FALSE(snapshot.bodies.empty());
+  EXPECT_EQ(snapshot.actuators.size(), static_cast<size_t>(native->nu));
+  EXPECT_EQ(snapshot.tendons.size(), static_cast<size_t>(native->ntendon));
+  ASSERT_EQ(snapshot.deformables.size(), static_cast<size_t>(native->nflex))
+      << "every flex is one deformable";
+  for (int flex = 0; flex < native->nflex; ++flex) {
+    EXPECT_EQ(snapshot.deformables[flex].dimension, native->flex_dim[flex]);
+    EXPECT_EQ(snapshot.deformables[flex].vertices.size(),
+              static_cast<size_t>(native->flex_vertnum[flex]));
+  }
+
+  // The model is authored against MuJoCo's semantics, so the import pins its
+  // world to this backend instead of leaving it to whichever is the default.
+  const auto worlds = scene.getPhysicsWorlds();
+  ASSERT_EQ(worlds.size(), 1u);
+  EXPECT_EQ(worlds[0]->getProviderName(), "mujoco");
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
+  const auto reloadedWorlds = reloaded.getPhysicsWorlds();
+  ASSERT_EQ(reloadedWorlds.size(), 1u);
+  EXPECT_EQ(reloadedWorlds[0]->getProviderName(), "mujoco");
+  const PhPhysicsSceneSnapshot restored = reloaded.buildPhysicsSnapshot();
+  EXPECT_EQ(restored.bodies.size(), snapshot.bodies.size());
+  EXPECT_EQ(restored.colliders.size(), snapshot.colliders.size());
+  EXPECT_EQ(restored.joints.size(), snapshot.joints.size());
+  EXPECT_EQ(restored.jointCouplings.size(), snapshot.jointCouplings.size());
+  EXPECT_EQ(restored.tendons.size(), snapshot.tendons.size());
+  EXPECT_EQ(restored.actuators.size(), snapshot.actuators.size());
+  EXPECT_EQ(restored.deformables.size(), snapshot.deformables.size());
+}
+
+// The criterion the importer and the MuJoCo backend answer to: the scene, run
+// by that backend, is where MuJoCo itself puts the model. Nothing here is a
+// number someone chose for one model.
+TEST_P(PhantomMujocoModelTest, TracksNative) {
+  const std::string path = phMujocoModel(GetParam());
+  PhScene3d scene;
+  importModel(GetParam(), scene);
+  if (IsSkipped() || HasFatalFailure())
+    return;
 
   char error[1024]{};
   const std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
       mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
   ASSERT_NE(native, nullptr) << error;
+  const std::unique_ptr<mjData, decltype(&mj_deleteData)> data(
+      mj_makeData(native.get()), &mj_deleteData);
+  ASSERT_NE(data, nullptr);
+  if (native->nkey > 0 && authorsKeyframe(path))
+    mj_resetDataKeyframe(native.get(), data.get(), 0);
 
   const PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
-  EXPECT_FALSE(snapshot.bodies.empty());
-  EXPECT_EQ(snapshot.deformables.size(), static_cast<size_t>(native->nflex))
-      << "every flex is one deformable";
-
   PhMujocoProvider provider;
   const auto world = provider.createWorld(snapshot.world);
   ASSERT_NE(world, nullptr);
   world->rebuild(snapshot);
-  for (int i = 0; i < 15; ++i)
-    world->step(1.0 / 60.0);
 
-  // A world MuJoCo refused to compile is empty, and an empty world is finite.
+  // The model's own timestep, the same number of times on both sides.
+  const int steps =
+      std::max(1, static_cast<int>(std::lround(0.25 / native->opt.timestep)));
+  for (int i = 0; i < steps; ++i) {
+    mj_step(native.get(), data.get());
+    world->step(native->opt.timestep);
+  }
   PhPhysicsWriteBack writeBack;
   world->writeBack(writeBack);
-  EXPECT_EQ(writeBack.deformables.size(), snapshot.deformables.size());
+
+  float worst = 0.0f;
+  std::string where;
+  const auto note = [&](float distance, const std::string &what) {
+    if (distance > worst || !std::isfinite(distance)) {
+      worst = distance;
+      where = what;
+    }
+  };
+  // The importer names what it makes after the index MuJoCo gave it.
+  for (const auto &body : writeBack.bodies) {
+    if (!body.nodeId.starts_with("mjbody_"))
+      continue;
+    const int index = std::stoi(body.nodeId.substr(7));
+    const char *name = mj_id2name(native.get(), mjOBJ_BODY, index);
+    note((body.worldTransform.position() - toPhantom(data->xpos + 3 * index))
+             .norm(),
+         "body " + std::to_string(index) +
+             (name ? " (" + std::string(name) + ")" : ""));
+  }
+  for (const auto &deformable : writeBack.deformables) {
+    if (!deformable.deformableId.starts_with("mjdef_"))
+      continue;
+    const int flex = std::stoi(deformable.deformableId.substr(6));
+    const int count = native->flex_vertnum[flex];
+    ASSERT_EQ(deformable.worldVertices.size(), static_cast<size_t>(count));
+    const mjtNum *vertices =
+        data->flexvert_xpos + 3 * native->flex_vertadr[flex];
+    for (int vertex = 0; vertex < count; ++vertex)
+      note((deformable.worldVertices[vertex] - toPhantom(vertices + 3 * vertex))
+               .norm(),
+           "flex " + std::to_string(flex));
+  }
+
+  const bool tracks = worst < 1.0e-3f;
+  if (const char *reason = knownDeviation(GetParam()))
+    EXPECT_FALSE(tracks) << "this tracks now; take it off knownDeviations ("
+                         << reason << ")";
+  else
+    EXPECT_TRUE(tracks) << where << " is " << worst << " m from where MuJoCo "
+                        << "puts it after " << steps << " steps";
+}
+
+template <class Component, class Visit>
+void forEachComponent(PhNode3d *node, const Visit &visit) {
+  for (auto *component : node->getComponents<Component>())
+    visit(*component);
+  for (auto *child : node->getChildren())
+    forEachComponent<Component>(child, visit);
+}
+
+// What the scene shows is built from the sub-resources the model's asset
+// publishes, and a saved scene has to find every one of them again.
+TEST_P(PhantomMujocoModelTest, VisualsSurviveReload) {
+  PhResourceServer resources;
+  ASSERT_TRUE(resources.initialize());
+  const auto visuals = std::make_shared<PhMujocoContainer3dResource>();
+  visuals->setId("model");
+  // A model MuJoCo cannot load here publishes nothing; importModel says why.
+  if (visuals->loadSource(phMujocoModel(GetParam())))
+    visuals->publishInto(resources);
+
+  PhScene3d scene;
+  importModel(GetParam(), scene, visuals.get());
+  if (IsSkipped() || HasFatalFailure())
+    return;
+
+  size_t meshes = 0;
+  forEachComponent<PhMeshComponent3d>(
+      scene.getRootNode(), [&](PhMeshComponent3d &mesh) {
+        ++meshes;
+        EXPECT_NE(mesh.getMesh().get(), nullptr);
+      });
+  EXPECT_GT(meshes, 0u);
+
+  PhScene3d reloaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      reloaded, PhScene3dArchive::saveScene(scene), &resources, nullptr));
+  size_t reloadedMeshes = 0;
+  forEachComponent<PhMeshComponent3d>(
+      reloaded.getRootNode(), [&](PhMeshComponent3d &mesh) {
+        ++reloadedMeshes;
+        EXPECT_NE(mesh.getMesh().get(), nullptr) << "mesh lost on reload";
+      });
+  EXPECT_EQ(reloadedMeshes, meshes);
+  forEachComponent<PhMeshRendererComponent3d>(
+      reloaded.getRootNode(), [&](PhMeshRendererComponent3d &renderer) {
+        for (const auto &material : renderer.getMaterials())
+          EXPECT_NE(material.get(), nullptr) << "material lost on reload";
+      });
+}
+
+// ...and every backend can run it: the world is built, and a quarter second
+// later everything in it is still somewhere.
+TEST_P(PhantomMujocoModelSimulationTest, Simulates) {
+  const auto &[model, backend] = GetParam();
+  PhScene3d scene;
+  importModel(model, scene);
+  if (IsSkipped() || HasFatalFailure())
+    return;
+  const PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+
+  const auto provider = backend.create();
+  const auto world = provider->createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 15; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+
+  std::string problem;
+  // A world the backend refused to build is empty, and an empty world is
+  // finite.
+  if (writeBack.deformables.size() != snapshot.deformables.size())
+    problem = "the world lost its deformables";
   for (const auto &body : writeBack.bodies)
-    EXPECT_TRUE(isFinite(body.worldTransform.position())) << body.bodyId;
+    if (!isFinite(body.worldTransform.position()))
+      problem = "body " + body.bodyId + " is not finite";
   for (const auto &deformable : writeBack.deformables)
-    EXPECT_TRUE(std::ranges::all_of(deformable.worldVertices, isFinite))
-        << deformable.deformableId;
+    if (!std::ranges::all_of(deformable.worldVertices, isFinite))
+      problem = "deformable " + deformable.deformableId + " is not finite";
+
+  if (const char *reason = knownFailure(model, backend.name))
+    EXPECT_FALSE(problem.empty())
+        << "this passes now; take it off knownFailures (" << reason << ")";
+  else
+    EXPECT_TRUE(problem.empty()) << problem;
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelTest,
-                         testing::ValuesIn(modelFiles()), caseName);
+                         testing::ValuesIn(modelFiles()),
+                         [](const auto &info) { return caseName(info.param); });
+
+INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelSimulationTest,
+                         testing::Combine(testing::ValuesIn(modelFiles()),
+                                          testing::ValuesIn(backends())),
+                         [](const auto &info) {
+                           return caseName(std::get<0>(info.param)) + "_" +
+                                  std::get<1>(info.param).name;
+                         });

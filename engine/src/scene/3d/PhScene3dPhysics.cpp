@@ -316,13 +316,20 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           if (!tendon || !tendon->isEnabled() ||
               tendon->hasFlag(PhComponentFlag::EditorOnly))
             continue;
+          const auto describe = [&](PhPhysicsTendonDesc &desc) {
+            desc.tendonId = tendon->getId();
+            desc.minLength = tendon->getMinLength();
+            desc.maxLength = tendon->getMaxLength();
+            desc.stiffness = tendon->getStiffness();
+            desc.damping = tendon->getDamping();
+            desc.springMinLength = tendon->getSpringMinLength();
+            desc.springMaxLength = tendon->getSpringMaxLength();
+          };
           // A fixed tendon couples joints instead of measuring a path.
           if (!tendon->getJointTerms().empty()) {
             PhPhysicsTendonDesc fixed;
-            fixed.tendonId = tendon->getId();
+            describe(fixed);
             fixed.jointTerms = tendon->getJointTerms();
-            fixed.minLength = tendon->getMinLength();
-            fixed.maxLength = tendon->getMaxLength();
             snapshot.tendons.push_back(std::move(fixed));
             continue;
           }
@@ -338,10 +345,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             continue;
 
           PhPhysicsTendonDesc desc;
-          desc.tendonId = tendon->getId();
+          describe(desc);
           desc.attachments = attachments;
-          desc.minLength = tendon->getMinLength();
-          desc.maxLength = tendon->getMaxLength();
           snapshot.tendons.push_back(std::move(desc));
         }
 

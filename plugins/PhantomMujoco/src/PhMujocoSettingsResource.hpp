@@ -45,6 +45,18 @@ public:
   double getTimestep() const;
   void setTimestep(double timestep);
 
+  // Post-solve passes that stop resting contacts from creeping. 0 is off.
+  int getNoslipIterations() const;
+  void setNoslipIterations(int iterations);
+
+  // The model's <flag>: mjtDisableBit / mjtEnableBit masks. Sleeping and the
+  // IPC contact mode are enable bits, so a model that asks for either is a
+  // different simulation without them.
+  int getDisableFlags() const;
+  void setDisableFlags(int flags);
+  int getEnableFlags() const;
+  void setEnableFlags(int flags);
+
   // mjData arena size. 0 leaves MuJoCo's automatic size in effect.
   int getMemoryMegabytes() const;
   void setMemoryMegabytes(int memoryMegabytes);

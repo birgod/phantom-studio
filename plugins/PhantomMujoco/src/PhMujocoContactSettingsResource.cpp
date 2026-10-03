@@ -12,6 +12,8 @@ struct PhMujocoContactSettingsResource::Impl {
   float impedancePower = 2.0f;
   int contactDimensions = 3;
   float contactGap = 0.0f;
+  int priority = 0;
+  float solverMix = 1.0f;
 };
 
 PhMujocoContactSettingsResource::PhMujocoContactSettingsResource()
@@ -32,7 +34,6 @@ float PhMujocoContactSettingsResource::getTimeConstant() const {
 }
 
 void PhMujocoContactSettingsResource::setTimeConstant(float seconds) {
-  seconds = std::max(0.0f, seconds);
   if (_impl->timeConstant == seconds)
     return;
   _impl->timeConstant = seconds;
@@ -44,7 +45,6 @@ float PhMujocoContactSettingsResource::getDampingRatio() const {
 }
 
 void PhMujocoContactSettingsResource::setDampingRatio(float ratio) {
-  ratio = std::max(0.0f, ratio);
   if (_impl->dampingRatio == ratio)
     return;
   _impl->dampingRatio = ratio;
@@ -139,8 +139,32 @@ void PhMujocoContactSettingsResource::setContactGap(float gap) {
   notifyPropertyChanged("contactGap");
 }
 
+int PhMujocoContactSettingsResource::getPriority() const {
+  return _impl->priority;
+}
+
+void PhMujocoContactSettingsResource::setPriority(int priority) {
+  if (_impl->priority == priority)
+    return;
+  _impl->priority = priority;
+  notifyPropertyChanged("priority");
+}
+
+float PhMujocoContactSettingsResource::getSolverMix() const {
+  return _impl->solverMix;
+}
+
+void PhMujocoContactSettingsResource::setSolverMix(float mix) {
+  mix = std::max(0.0f, mix);
+  if (_impl->solverMix == mix)
+    return;
+  _impl->solverMix = mix;
+  notifyPropertyChanged("solverMix");
+}
+
 PH_REGISTRATION {
-  PhType<PhMujocoContactSettingsResource>("MujocoContactSettingsResource").module("Mujoco")
+  PhType<PhMujocoContactSettingsResource>("MujocoContactSettingsResource")
+      .module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
@@ -169,5 +193,9 @@ PH_REGISTRATION {
                 &PhMujocoContactSettingsResource::getContactDimensions,
                 &PhMujocoContactSettingsResource::setContactDimensions)
       .property("contactGap", &PhMujocoContactSettingsResource::getContactGap,
-                &PhMujocoContactSettingsResource::setContactGap);
+                &PhMujocoContactSettingsResource::setContactGap)
+      .property("priority", &PhMujocoContactSettingsResource::getPriority,
+                &PhMujocoContactSettingsResource::setPriority)
+      .property("solverMix", &PhMujocoContactSettingsResource::getSolverMix,
+                &PhMujocoContactSettingsResource::setSolverMix);
 }

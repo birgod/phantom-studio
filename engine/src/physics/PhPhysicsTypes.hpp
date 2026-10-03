@@ -401,6 +401,12 @@ struct PH_API PhPhysicsTendonDesc {
   std::vector<PhPhysicsTendonJointTerm> jointTerms;
   float minLength = 0.0f;
   float maxLength = 0.0f; // minLength == maxLength => unconstrained
+  // A spring along the tendon. It pulls the length back into the rest band and
+  // is slack inside it; a single rest length is a band of zero width.
+  float stiffness = 0.0f;
+  float damping = 0.0f;
+  float springMinLength = 0.0f;
+  float springMaxLength = 0.0f;
 };
 
 // A bilateral equality tying one joint's coordinate to a polynomial of

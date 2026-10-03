@@ -598,6 +598,8 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   std::string key;
   appendKeyValue(key, model->geom_condim[geomIndex]);
   appendKeyValue(key, model->geom_gap[geomIndex]);
+  appendKeyValue(key, model->geom_priority[geomIndex]);
+  appendKeyValue(key, model->geom_solmix[geomIndex]);
   for (int value = 0; value < 3; ++value)
     appendKeyValue(key, model->geom_friction[3 * geomIndex + value]);
   for (int value = 0; value < mjNREF; ++value)
@@ -605,6 +607,19 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   for (int value = 0; value < mjNIMP; ++value)
     appendKeyValue(key, model->geom_solimp[mjNIMP * geomIndex + value]);
   return key;
+}
+
+// The spring MuJoCo runs along a tendon. The rest band is read compiled: a
+// model that leaves it out means "the length it has at rest", which only the
+// compiler knows.
+void importTendonSpring(const mjModel *model, int tendon,
+                        PhTendonComponent3d &component) {
+  component.setStiffness(static_cast<float>(model->tendon_stiffness[tendon]));
+  component.setDamping(static_cast<float>(model->tendon_damping[tendon]));
+  component.setSpringMinLength(
+      static_cast<float>(model->tendon_lengthspring[2 * tendon]));
+  component.setSpringMaxLength(
+      static_cast<float>(model->tendon_lengthspring[2 * tendon + 1]));
 }
 
 // Set a node's local pose in place. Never assign a whole PhTransform to a node
@@ -1718,6 +1733,9 @@ PhNode3d *importMujocoScene(const std::string &path,
   worldSettings->setIterations(model->opt.iterations);
   worldSettings->setTolerance(model->opt.tolerance);
   worldSettings->setTimestep(model->opt.timestep);
+  worldSettings->setNoslipIterations(model->opt.noslip_iterations);
+  worldSettings->setDisableFlags(model->opt.disableflags);
+  worldSettings->setEnableFlags(model->opt.enableflags);
   constexpr size_t bytesPerMegabyte = 1024 * 1024;
   worldSettings->setMemoryMegabytes(static_cast<int>(
       (static_cast<size_t>(model->narena) + bytesPerMegabyte - 1) /
@@ -2086,6 +2104,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         continue;
       auto fixed = std::make_shared<PhTendonComponent3d>();
       fixed->setJointTerms(std::move(terms));
+      importTendonSpring(model, t, *fixed);
       if (model->tendon_limited[t]) {
         fixed->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
         fixed->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -2191,6 +2210,7 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     auto tendon = std::make_shared<PhTendonComponent3d>();
     tendon->setAttachments(std::move(attachments));
+    importTendonSpring(model, t, *tendon);
     if (model->tendon_limited[t]) {
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -2401,6 +2421,8 @@ PhNode3d *importMujocoScene(const std::string &path,
             static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
         contact->setContactDimensions(contactDimensions);
         contact->setContactGap(static_cast<float>(model->geom_gap[g]));
+        contact->setPriority(model->geom_priority[g]);
+        contact->setSolverMix(static_cast<float>(model->geom_solmix[g]));
         material->setSettings(
             PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
         physicsMaterialBySignature.emplace(materialSignature, material);

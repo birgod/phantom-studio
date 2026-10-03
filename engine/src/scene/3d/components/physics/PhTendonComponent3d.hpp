@@ -40,6 +40,17 @@ public:
   float getMaxLength() const;
   void setMaxLength(float length);
 
+  // A spring along the tendon: it pulls the length back into the rest band
+  // [springMinLength, springMaxLength] and is slack inside it.
+  float getStiffness() const;
+  void setStiffness(float stiffness);
+  float getDamping() const;
+  void setDamping(float damping);
+  float getSpringMinLength() const;
+  void setSpringMinLength(float length);
+  float getSpringMaxLength() const;
+  void setSpringMaxLength(float length);
+
   // Draw the cable as a polyline through its world anchors, with a marker at
   // each attachment point.
   void renderGizmo(const PhEditorDrawContext &context) override;

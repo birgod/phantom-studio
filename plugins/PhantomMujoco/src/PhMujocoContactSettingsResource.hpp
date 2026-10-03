@@ -22,7 +22,9 @@ public:
   PhMujocoContactSettingsResource &
   operator=(const PhMujocoContactSettingsResource &) = delete;
 
-  // solref: contact time constant (seconds) and damping ratio.
+  // solref: contact time constant (seconds) and damping ratio. A negative
+  // pair states stiffness and damping directly, which is MuJoCo's own
+  // convention and how a model asks for a perfectly elastic contact.
   float getTimeConstant() const;
   void setTimeConstant(float seconds);
   float getDampingRatio() const;
@@ -51,4 +53,11 @@ public:
   // gap: how far inside the margin contact is generated but exerts no force.
   float getContactGap() const;
   void setContactGap(float gap);
+
+  // Whose parameters a contact between two geoms uses: the higher priority
+  // wins outright, equal priorities blend by solmix.
+  int getPriority() const;
+  void setPriority(int priority);
+  float getSolverMix() const;
+  void setSolverMix(float mix);
 };

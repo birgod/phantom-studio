@@ -11,6 +11,10 @@ struct PhTendonComponent3d::Impl {
   std::vector<PhPhysicsTendonJointTerm> jointTerms;
   float minLength = 0.0f;
   float maxLength = 0.0f;
+  float stiffness = 0.0f;
+  float damping = 0.0f;
+  float springMinLength = 0.0f;
+  float springMaxLength = 0.0f;
 };
 
 PhTendonComponent3d::PhTendonComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -52,6 +56,39 @@ void PhTendonComponent3d::setMaxLength(float length) {
     return;
   _impl->maxLength = length;
   notifyPropertyChanged("maxLength");
+}
+
+float PhTendonComponent3d::getStiffness() const { return _impl->stiffness; }
+void PhTendonComponent3d::setStiffness(float stiffness) {
+  if (_impl->stiffness == stiffness)
+    return;
+  _impl->stiffness = stiffness;
+  notifyPropertyChanged("stiffness");
+}
+float PhTendonComponent3d::getDamping() const { return _impl->damping; }
+void PhTendonComponent3d::setDamping(float damping) {
+  if (_impl->damping == damping)
+    return;
+  _impl->damping = damping;
+  notifyPropertyChanged("damping");
+}
+float PhTendonComponent3d::getSpringMinLength() const {
+  return _impl->springMinLength;
+}
+void PhTendonComponent3d::setSpringMinLength(float length) {
+  if (_impl->springMinLength == length)
+    return;
+  _impl->springMinLength = length;
+  notifyPropertyChanged("springMinLength");
+}
+float PhTendonComponent3d::getSpringMaxLength() const {
+  return _impl->springMaxLength;
+}
+void PhTendonComponent3d::setSpringMaxLength(float length) {
+  if (_impl->springMaxLength == length)
+    return;
+  _impl->springMaxLength = length;
+  notifyPropertyChanged("springMaxLength");
 }
 
 namespace {
@@ -115,5 +152,13 @@ PH_REGISTRATION {
       .property("minLength", &PhTendonComponent3d::getMinLength,
                 &PhTendonComponent3d::setMinLength)
       .property("maxLength", &PhTendonComponent3d::getMaxLength,
-                &PhTendonComponent3d::setMaxLength);
+                &PhTendonComponent3d::setMaxLength)
+      .property("stiffness", &PhTendonComponent3d::getStiffness,
+                &PhTendonComponent3d::setStiffness)
+      .property("damping", &PhTendonComponent3d::getDamping,
+                &PhTendonComponent3d::setDamping)
+      .property("springMinLength", &PhTendonComponent3d::getSpringMinLength,
+                &PhTendonComponent3d::setSpringMinLength)
+      .property("springMaxLength", &PhTendonComponent3d::getSpringMaxLength,
+                &PhTendonComponent3d::setSpringMaxLength);
 }

@@ -57,6 +57,20 @@ void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
   model.opt.iterations = settings->getIterations();
   model.opt.tolerance = settings->getTolerance();
   model.opt.timestep = settings->getTimestep();
+  model.opt.noslip_iterations = settings->getNoslipIterations();
+  model.opt.disableflags = settings->getDisableFlags();
+  model.opt.enableflags = settings->getEnableFlags();
+}
+
+std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
+  std::ostringstream xml;
+  xml << std::setprecision(9);
+  if (tendon.stiffness > 0.0f)
+    xml << " stiffness=\"" << tendon.stiffness << "\" springlength=\""
+        << tendon.springMinLength << ' ' << tendon.springMaxLength << "\"";
+  if (tendon.damping > 0.0f)
+    xml << " damping=\"" << tendon.damping << "\"";
+  return xml.str();
 }
 
 double maximumTimestep(const PhPhysicsWorldDesc &desc) {
@@ -190,6 +204,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyValue(out, settings->getImpedancePower());
       appendTopologyValue(out, settings->getContactDimensions());
       appendTopologyValue(out, settings->getContactGap());
+      appendTopologyValue(out, settings->getPriority());
+      appendTopologyValue(out, settings->getSolverMix());
     }
   }
   appendTopologyValue(out, snapshot.tendons.size());
@@ -197,6 +213,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyString(out, tendon.tendonId);
     appendTopologyValue(out, tendon.minLength);
     appendTopologyValue(out, tendon.maxLength);
+    appendTopologyValue(out, tendon.stiffness);
+    appendTopologyValue(out, tendon.damping);
+    appendTopologyValue(out, tendon.springMinLength);
+    appendTopologyValue(out, tendon.springMaxLength);
     appendTopologyValue(out, tendon.attachments.size());
     for (const auto &attachment : tendon.attachments) {
       appendTopologyValue(out, attachment.type);
@@ -344,6 +364,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, settings->getIterations());
     appendTopologyValue(out, settings->getTolerance());
     appendTopologyValue(out, settings->getTimestep());
+    appendTopologyValue(out, settings->getNoslipIterations());
+    appendTopologyValue(out, settings->getDisableFlags());
+    appendTopologyValue(out, settings->getEnableFlags());
     appendTopologyValue(out, settings->getMemoryMegabytes());
     appendTopologyValue(out, settings->getThreadCount());
   }
@@ -825,7 +848,8 @@ struct PhMujocoWorld::Impl {
             << ' ' << cs->getImpedanceMidpoint() << ' '
             << cs->getImpedancePower() << "\" condim=\""
             << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
-            << "\"";
+            << "\" priority=\"" << cs->getPriority() << "\" solmix=\""
+            << cs->getSolverMix() << "\"";
       } else
         xml << " condim=\"" << contact.contactDimensions << "\"";
       if (collider.contactMargin > 0.0f)
@@ -1485,7 +1509,7 @@ struct PhMujocoWorld::Impl {
         if (tn->minLength != tn->maxLength)
           xml << " range=\"" << std::setprecision(9) << tn->minLength << ' '
               << tn->maxLength << "\" limited=\"true\"";
-        xml << ">\n" << terms.str() << "    </fixed>\n";
+        xml << tendonSpring(*tn) << ">\n" << terms.str() << "    </fixed>\n";
       }
       for (const auto &te : tendonEntries) {
         // Named so an actuator can drive it.
@@ -1495,7 +1519,7 @@ struct PhMujocoWorld::Impl {
         if (te.desc->minLength != te.desc->maxLength)
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
-        xml << ">\n";
+        xml << tendonSpring(*te.desc) << ">\n";
         // A pulley divisor begins a new branch. Geometry wraps retain the
         // original collider and optional side site.
         for (size_t i = 0; i < te.path.size(); ++i) {
