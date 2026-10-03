@@ -99,6 +99,10 @@ if(${ENABLE_TESTING})
             DISCOVERY_MODE PRE_TEST
             ${ARGN}
         )
+        # Every test runs against user and cache directories of its own rather
+        # than the developer's.
+        target_sources(${target} PRIVATE
+            "${CMAKE_SOURCE_DIR}/engine/test/PhTestDirectories.cpp")
     endfunction()
 endif()
 
