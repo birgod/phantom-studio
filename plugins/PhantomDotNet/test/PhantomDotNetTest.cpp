@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 #include <map>
 #include <mutex>
+#include <random>
 #include <spdlog/sinks/base_sink.h>
 #include <thread>
 
@@ -36,11 +37,12 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// A project of its own, so a compile here cannot disturb the user's.
+// A project of its own, so a compile here cannot disturb the user's -- nor
+// another test's: they run as parallel processes, and gtest's seed is the
+// clock, which several of them read in the same millisecond.
 fs::path makeProject() {
-  const fs::path root =
-      fs::temp_directory_path() / "PhantomDotNetTest" /
-      std::to_string(::testing::UnitTest::GetInstance()->random_seed());
+  const fs::path root = fs::temp_directory_path() / "PhantomDotNetTest" /
+                        std::to_string(std::random_device{}());
   fs::remove_all(root);
   fs::create_directories(root / "assets");
 
