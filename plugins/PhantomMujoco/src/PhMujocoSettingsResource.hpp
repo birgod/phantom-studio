@@ -21,7 +21,7 @@ public:
   PhMujocoSettingsResource &
   operator=(const PhMujocoSettingsResource &) = delete;
 
-  // mjtIntegrator: 0 Euler, 1 RK4, 2 implicit, 3 implicitfast.
+  // mjtIntegrator: 0 Euler, 1 RK4, 2 implicit, 3 implicitfast, 4 discrete.
   int getIntegrator() const;
   void setIntegrator(int integrator);
 

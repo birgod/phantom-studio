@@ -1,6 +1,7 @@
 #include "PhMujocoWorld.hpp"
 #include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoSettingsResource.hpp"
+#include <PhLog.hpp>
 #include <PhMesh3d.hpp>
 
 #include <algorithm>
@@ -21,14 +22,35 @@
 
 namespace {
 
+// The integrator a world runs with: the one its MuJoCo settings name, else
+// Euler, or implicit when ambient fluid makes the model stiff at interactive
+// rates.
+//
+// MuJoCo no longer integrates flexes under implicit / implicitfast. It refuses
+// the model at compile time or raises a fatal error from mj_step, which takes
+// the whole process down; discrete is what those two became for flexes.
+int resolveIntegrator(const PhPhysicsWorldDesc &desc, bool hasFlex) {
+  const auto *settings =
+      dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
+  int integrator = mjINT_EULER;
+  if (settings)
+    integrator = settings->getIntegrator();
+  else if (desc.fluidDensity > 0.0f || desc.fluidViscosity > 0.0f)
+    integrator = mjINT_IMPLICIT;
+  if (hasFlex &&
+      (integrator == mjINT_IMPLICIT || integrator == mjINT_IMPLICITFAST))
+    integrator = mjINT_DISCRETE;
+  return integrator;
+}
+
 // Solver tuning the world was given, if it is ours. Settings from another
 // backend (or none) leave MuJoCo's own defaults in place.
 void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
+  model.opt.integrator = resolveIntegrator(desc, model.nflex > 0);
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
   if (!settings)
     return;
-  model.opt.integrator = settings->getIntegrator();
   model.opt.solver = settings->getSolver();
   model.opt.cone = settings->getCone();
   model.opt.impratio = settings->getImpedanceRatio();
@@ -972,14 +994,23 @@ struct PhMujocoWorld::Impl {
         snapshot.world.settings.get());
     if (settings && settings->getMemoryMegabytes() > 0)
       xml << "  <size memory=\"" << settings->getMemoryMegabytes() << "M\"/>\n";
-    // The timestep is overridden per-step (see step()). Ambient fluid needs the
-    // implicit integrator to stay stable at interactive rates.
+    // The timestep is overridden per-step (see step()). Integrator and solver
+    // are stated here, not only set on the compiled model: MuJoCo checks them
+    // against the flexes while compiling, and a model it refuses is a world
+    // with nothing in it.
+    static constexpr const char *integratorNames[] = {
+        "Euler", "RK4", "implicit", "implicitfast", "discrete"};
+    static constexpr const char *solverNames[] = {"PGS", "CG", "Newton"};
     xml << "  <option timestep=\"0.002\" gravity=\""
-        << vec3(toMujoco(snapshot.world.gravity)) << "\"";
+        << vec3(toMujoco(snapshot.world.gravity)) << "\" integrator=\""
+        << integratorNames[resolveIntegrator(snapshot.world,
+                                             !snapshot.deformables.empty())]
+        << "\"";
+    if (settings)
+      xml << " solver=\"" << solverNames[settings->getSolver()] << "\"";
     // Density and viscosity are independent: a model may set viscosity alone
     // (active_adhesion damps the hanging sphere with viscosity="1" and no
-    // density). Emit each when present, and use the implicit integrator when
-    // either is, since ambient fluid is stiff at interactive rates.
+    // density). Emit each when present.
     if (snapshot.world.fluidDensity > 0.0f)
       xml << " density=\"" << std::setprecision(9)
           << snapshot.world.fluidDensity << "\"";
@@ -988,9 +1019,6 @@ struct PhMujocoWorld::Impl {
           << snapshot.world.fluidViscosity << "\"";
     if (snapshot.world.fluidVelocity.squaredNorm() > 0.0f)
       xml << " wind=\"" << vec3(toMujoco(snapshot.world.fluidVelocity)) << "\"";
-    if (snapshot.world.fluidDensity > 0.0f ||
-        snapshot.world.fluidViscosity > 0.0f)
-      xml << " integrator=\"implicit\"";
     xml << "/>\n";
 
     // Mesh-backed shapes become <asset> meshes; MuJoCo builds the convex hull
@@ -1766,10 +1794,16 @@ struct PhMujocoWorld::Impl {
     char error[2048] = {};
     mjSpec *spec =
         mj_parseXMLString(xml.c_str(), nullptr, error, sizeof(error));
-    if (!spec)
+    if (!spec) {
+      PH_LOG_ERROR("MuJoCo rejected the physics world: {}", error);
       return;
+    }
 
+    // A world MuJoCo refuses simulates nothing, and nothing else says why.
     model = mj_compile(spec, nullptr);
+    if (!model)
+      PH_LOG_ERROR("MuJoCo could not compile the physics world: {}",
+                   mjs_getError(spec));
     mj_deleteSpec(spec);
     if (!model)
       return;

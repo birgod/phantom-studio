@@ -1,5 +1,14 @@
+# MuJoCo's own model tree, vendored unmodified from the release this plugin
+# links. Every test reads its models from here.
+set(PH_MUJOCO_MODEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/model")
+
 add_executable(PhantomMujocoTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
+)
+
+target_compile_definitions(PhantomMujocoTest PRIVATE
+    PH_MUJOCO_MODEL_DIR="${PH_MUJOCO_MODEL_DIR}"
 )
 
 target_include_directories(PhantomMujocoTest PRIVATE
@@ -40,6 +49,10 @@ ph_gtest_discover_tests(PhantomMujocoTest)
 
 add_executable(PhantomMujocoRenderTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoRenderTest.cpp
+)
+
+target_compile_definitions(PhantomMujocoRenderTest PRIVATE
+    PH_MUJOCO_MODEL_DIR="${PH_MUJOCO_MODEL_DIR}"
 )
 
 target_include_directories(PhantomMujocoRenderTest PRIVATE

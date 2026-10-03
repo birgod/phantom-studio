@@ -25,7 +25,7 @@ int PhMujocoSettingsResource::getIntegrator() const {
 }
 
 void PhMujocoSettingsResource::setIntegrator(int integrator) {
-  integrator = std::clamp(integrator, 0, static_cast<int>(mjINT_IMPLICITFAST));
+  integrator = std::clamp(integrator, 0, static_cast<int>(mjINT_DISCRETE));
   if (_impl->integrator == integrator)
     return;
   _impl->integrator = integrator;

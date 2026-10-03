@@ -17,6 +17,15 @@ ph_add_plugin(Mujoco
 # MuJoCo's SDF, elasticity, actuator and sensor plugins are runtime-loaded
 # modules rather than link dependencies. Ship them inside this plugin bundle so
 # an MJCF using <extension> does not depend on a separate MuJoCo installation.
+#
+# The bundled copy is rebuilt from the package every time, including when the
+# package ships none. Modules left over from the previous MuJoCo link against
+# its libmujoco, so loading one maps a second MuJoCo into the process and the
+# first import aborts ("resource decoder 'model/obj' is already registered").
+add_custom_command(TARGET PhantomMujoco POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf
+        "$<TARGET_FILE_DIR:PhantomMujoco>/mujoco_plugin"
+    VERBATIM)
 if(DEFINED mujoco_BIN_DIRS_RELEASE AND
    EXISTS "${mujoco_BIN_DIRS_RELEASE}/mujoco_plugin")
     add_custom_command(TARGET PhantomMujoco POST_BUILD

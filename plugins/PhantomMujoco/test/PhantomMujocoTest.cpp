@@ -2,6 +2,7 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
 #include "PhMujocoSettingsResource.hpp"
+#include "PhMujocoTestModels.hpp"
 #if defined(PH_TEST_BULLET)
 #include <PhBulletProvider.hpp>
 #endif
@@ -235,31 +236,6 @@ private:
   std::filesystem::path _path;
 };
 
-std::string officialMujocoModelPath(const std::filesystem::path &relative) {
-  std::vector<std::filesystem::path> roots;
-  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
-    roots.emplace_back(configured);
-  roots.emplace_back("/home/buresu/Desktop/mujoco-3.10.0/model");
-  roots.emplace_back("/home/buresu/Documents/mujoco/model");
-  for (const auto &root : roots) {
-    const auto candidate = root / relative;
-    if (std::filesystem::exists(candidate))
-      return candidate.string();
-  }
-  return (roots.front() / relative).string();
-}
-
-std::string officialMugModelPath() {
-  std::vector<std::filesystem::path> paths;
-  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
-    paths.emplace_back(std::filesystem::path(configured) / "mug" / "mug.xml");
-  paths.emplace_back("/home/buresu/Desktop/mujoco-3.12.0/model/mug/mug.xml");
-  paths.emplace_back("/home/buresu/Documents/mujoco/model/mug/mug.xml");
-  const auto available = std::ranges::find_if(
-      paths, [](const auto &path) { return std::filesystem::exists(path); });
-  return (available != paths.end() ? *available : paths.front()).string();
-}
-
 std::atomic<int> attachConflictWarningCount = 0;
 
 void countAttachConflictWarnings(const mjLogMessage *message) {
@@ -359,7 +335,7 @@ std::string writeTrilinearTestScene(const TempMjcfDirectory &source) {
   <include file="scene.xml"/>
   <compiler autolimits="true"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <worldbody>
     <body>
       <joint name="press" type="slide" axis="0 0 1" damping="500"/>
@@ -394,7 +370,7 @@ std::string writeQuadraticTestScene(const TempMjcfDirectory &source) {
   <include file="scene.xml"/>
   <compiler autolimits="true"/>
   <option solver="CG" tolerance="1e-6" timestep=".0005"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <worldbody>
     <body>
       <joint name="press" type="slide" axis="0 0 1" damping="500"/>
@@ -427,7 +403,7 @@ std::string writeQuadraticGridTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Quadratic">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <size memory="10M"/>
   <worldbody>
     <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
@@ -456,7 +432,7 @@ std::string writeTrilinearGridTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Trilinear">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <size memory="10M"/>
   <worldbody>
     <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
@@ -487,7 +463,7 @@ std::string writeTexturedTrilinearTestScene(const TempMjcfDirectory &source) {
   <include file="scene.xml"/>
   <compiler autolimits="true"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <asset>
     <texture name="texsponge" type="2d" builtin="checker"
              width="8" height="8" rgb1=".8 .7 .3" rgb2=".2 .1 .05"/>
@@ -566,7 +542,7 @@ std::string writeFullFlexSphereTestScene(const TempMjcfDirectory &source,
 <mujoco model="Full-flex sphere">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <size memory="10M"/>
   <visual>
     <map stiffness="500"/>
@@ -607,7 +583,7 @@ std::string writeRadialFlexSphereTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Radial flex sphere">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <size memory="10M"/>
   <visual>
     <map stiffness="500"/>
@@ -643,7 +619,7 @@ writeTrilinearFlexSpheresTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Trilinear flex spheres">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep="1e-3"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <size memory="10M"/>
   <visual>
     <map stiffness="100"/>
@@ -743,7 +719,7 @@ std::string writeJellyTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Jelly">
   <include file="scene.xml"/>
   <option solver="CG" tolerance="1e-6" timestep=".001"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <default>
     <default class="wall">
       <geom type="plane" size=".5 .5 .05"/>
@@ -788,7 +764,7 @@ std::string writePancakeTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Pancake">
   <include file="scene.xml"/>
   <option timestep=".001" solver="CG" tolerance="1e-6"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <default>
     <default class="wall">
       <geom type="plane" size=".5 .5 .05"/>
@@ -826,7 +802,7 @@ std::string writePlateTestScene(const TempMjcfDirectory &source) {
   return source.write("plate.xml", R"MJCF(
 <mujoco model="Plate">
   <include file="scene.xml"/>
-  <option solver="CG" tolerance="1e-6" integrator="implicitfast"/>
+  <option solver="CG" tolerance="1e-6" integrator="discrete"/>
   <worldbody>
     <body mocap="true" pos="-.1 .05 0" zaxis=".5 0 1">
       <geom type="capsule" size=".1 .1" group="1"/>
@@ -855,7 +831,7 @@ std::string writeTrampolineTestScene(const TempMjcfDirectory &source) {
 <mujoco model="Trampoline">
   <include file="scene.xml"/>
   <option timestep=".001" solver="CG" tolerance="1e-6"
-          integrator="implicitfast"/>
+          integrator="discrete"/>
   <worldbody>
     <body name="ball" pos=".2 0 1.5">
       <freejoint/>
@@ -3461,9 +3437,9 @@ TEST(PhantomMujocoImportTest, ImportsFlexSkinAsRenderableMesh) {
             0.25f);
   EXPECT_GT(published->getLocalBounds().min.y(), 0.5f);
   EXPECT_LT(published->getLocalBounds().max.y(), 1.5f);
-  EXPECT_NE(
-      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0))),
-      nullptr);
+  EXPECT_NE(pbr(container->getMaterial(
+                PhMujocoContainer3dResource::flexMaterialId(0))),
+            nullptr);
 
   PhScene3d scene;
   auto *root = importMujocoScene(path, container.get());
@@ -3625,8 +3601,8 @@ TEST(PhantomMujocoImportTest,
 
   auto container = std::make_shared<PhMujocoContainer3dResource>();
   ASSERT_TRUE(container->loadSource(path));
-  auto material =
-      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
+  auto material = pbr(
+      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
   ASSERT_NE(material, nullptr);
   ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   EXPECT_EQ(container->getTextureCount(), 1u);
@@ -3723,8 +3699,8 @@ TEST(PhantomMujocoImportTest,
 
   auto container = std::make_shared<PhMujocoContainer3dResource>();
   ASSERT_TRUE(container->loadSource(path));
-  auto material =
-      pbr(container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
+  auto material = pbr(
+      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)));
   ASSERT_NE(material, nullptr);
   ASSERT_NE(material->getBaseColorMap().get(), nullptr);
   auto texturedMesh =
@@ -4964,10 +4940,7 @@ TEST(PhantomMujocoImportTest, WeldedMannequinImportsAsOneCompoundBody) {
 }
 
 TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
-  const std::string path = officialMujocoModelPath("flex/mannequin.xml");
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "official mannequin.xml not present";
-
+  const std::string path = phMujocoModel("flex/mannequin.xml");
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
       mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
@@ -4996,18 +4969,13 @@ TEST(PhantomMujocoImportTest, LoadsOfficialMannequinAsOneCompoundBody) {
             20);
 }
 
-const std::string kOfficialPonchoPath =
-    officialMujocoModelPath("flex/poncho.xml");
-const std::string kOfficialHammockPath =
-    officialMujocoModelPath("hammock/hammock.xml");
+const std::string kOfficialPonchoPath = phMujocoModel("flex/poncho.xml");
+const std::string kOfficialHammockPath = phMujocoModel("hammock/hammock.xml");
 const std::string kOfficialHundredHumanoidsPath =
-    officialMujocoModelPath("humanoid/100_humanoids.xml");
+    phMujocoModel("humanoid/100_humanoids.xml");
 
 TEST(PhantomMujocoImportTest,
      ImportsOfficialHundredHumanoidsWithSharedResources) {
-  if (!std::filesystem::exists(kOfficialHundredHumanoidsPath))
-    GTEST_SKIP() << "official 100_humanoids.xml not present";
-
   PhMujocoContainer3dResource visuals;
   ASSERT_TRUE(visuals.loadSource(kOfficialHundredHumanoidsPath));
   std::unordered_set<const PhMesh3dResource *> uniqueMeshes;
@@ -5052,9 +5020,6 @@ TEST(PhantomMujocoImportTest,
 }
 
 TEST(PhantomMujocoImportTest, ImportsOfficialAttachedHumanoidHammock) {
-  if (!std::filesystem::exists(kOfficialHammockPath))
-    GTEST_SKIP() << "official hammock.xml not present";
-
   PhScene3d scene;
   auto *root = importMujocoScene(kOfficialHammockPath);
   ASSERT_NE(root, nullptr);
@@ -5221,16 +5186,12 @@ void expectOfficialHammockSupportsHumanoid(Provider &provider) {
 }
 
 TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoid) {
-  if (!std::filesystem::exists(kOfficialHammockPath))
-    GTEST_SKIP() << "official hammock.xml not present";
   PhMujocoProvider mujoco;
   expectOfficialHammockSupportsHumanoid(mujoco);
 }
 
 #if defined(PH_TEST_JOLT)
 TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithJolt) {
-  if (!std::filesystem::exists(kOfficialHammockPath))
-    GTEST_SKIP() << "official hammock.xml not present";
   PhJoltProvider jolt;
   expectOfficialHammockSupportsHumanoid(jolt);
 }
@@ -5238,17 +5199,12 @@ TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithJolt) {
 
 #if defined(PH_TEST_BULLET)
 TEST(PhantomMujocoImportTest, OfficialHammockSupportsHumanoidWithBullet) {
-  if (!std::filesystem::exists(kOfficialHammockPath))
-    GTEST_SKIP() << "official hammock.xml not present";
   PhBulletProvider bullet;
   expectOfficialHammockSupportsHumanoid(bullet);
 }
 #endif
 
 TEST(PhantomMujocoImportTest, ImportsOfficialPonchoVertexEquality) {
-  if (!std::filesystem::exists(kOfficialPonchoPath))
-    GTEST_SKIP() << "official poncho.xml not present";
-
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
       mj_loadXML(kOfficialPonchoPath.c_str(), nullptr, error, sizeof(error)),
@@ -5366,8 +5322,6 @@ void expectOfficialPonchoDrapesOverMannequin(Provider &provider) {
 }
 
 TEST(PhantomMujocoImportTest, OfficialPonchoSimulatesOnAllProviders) {
-  if (!std::filesystem::exists(kOfficialPonchoPath))
-    GTEST_SKIP() << "official poncho.xml not present";
   PhMujocoProvider mujoco;
   expectOfficialPonchoDrapesOverMannequin(mujoco);
 #if defined(PH_TEST_JOLT)
@@ -5451,9 +5405,7 @@ TEST(PhantomMujocoImportTest, BulletDropsWeldedMannequinAsOneBody) {
 #endif
 
 TEST(PhantomMujocoImportTest, OfficialMannequinSimulatesOnAllProviders) {
-  const std::string path = officialMujocoModelPath("flex/mannequin.xml");
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "official mannequin.xml not present";
+  const std::string path = phMujocoModel("flex/mannequin.xml");
   PhScene3d scene;
   scene.getRootNode()->addChild(importMujocoScene(path));
   const auto snapshot = scene.buildPhysicsSnapshot();
@@ -5575,13 +5527,9 @@ TEST(PhantomMujocoImportTest, BulletSimulatesImportedVolumetricFloppyGrid) {
 }
 #endif
 
-const std::string kOfficialPressPath =
-    officialMujocoModelPath("flex/press.xml");
+const std::string kOfficialPressPath = phMujocoModel("flex/press.xml");
 
 TEST(PhantomMujocoImportTest, ImportsOfficialVolumetricPressComparison) {
-  if (!std::filesystem::exists(kOfficialPressPath))
-    GTEST_SKIP() << "official press.xml not present";
-
   char error[1024]{};
   std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
       mj_loadXML(kOfficialPressPath.c_str(), nullptr, error, sizeof(error)),
@@ -5794,8 +5742,6 @@ void expectOfficialVolumetricPressComparison(Provider &provider,
 
 TEST(PhantomMujocoImportTest,
      OfficialVolumetricPressComparisonSimulatesOnAllProviders) {
-  if (!std::filesystem::exists(kOfficialPressPath))
-    GTEST_SKIP() << "official press.xml not present";
   PhMujocoProvider mujoco;
   expectOfficialVolumetricPressComparison(mujoco);
 #if defined(PH_TEST_JOLT)
@@ -7681,7 +7627,7 @@ TEST(PhantomMujocoImportTest, ImportsTendonActuationAndJointCoupling) {
 
 TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
   const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "arm26.xml";
+      std::filesystem::path(phMujocoModel("tendon_arm/arm26.xml"));
   PhScene3d scene;
   scene.getRootNode()->addChild(importMujocoScene(path.string()));
   auto snapshot = scene.buildPhysicsSnapshot();
@@ -7796,7 +7742,11 @@ TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
   mj_deleteData(nativeData);
   mj_deleteModel(nativeModel);
 
-  auto *upperNode = findDescendant(reloaded.getRootNode(), "upper");
+  // The official model leaves its bodies unnamed; the geom's node is a child
+  // of the body it belongs to.
+  auto *upperGeom = findDescendant(reloaded.getRootNode(), "upper arm");
+  ASSERT_NE(upperGeom, nullptr);
+  auto *upperNode = upperGeom->getParent();
   ASSERT_NE(upperNode, nullptr);
   auto *upperBody = upperNode->getComponent<PhRigidBodyComponent3d>();
   ASSERT_NE(upperBody, nullptr);
@@ -7821,8 +7771,8 @@ TEST(PhantomMujocoImportTest, ImportsArm26WrappedMusclesForEveryBackend) {
 
 TEST(PhantomMujocoImportTest,
      ImportsSliderCrankSitesTransmissionAndRoundTripsScene) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "slider_crank.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("slider_crank/slider_crank.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
   ASSERT_NE(importedRoot, nullptr);
@@ -7894,8 +7844,8 @@ TEST(PhantomMujocoImportTest,
 }
 
 TEST(PhantomMujocoImportTest, SliderCrankPositionServosDriveEveryBackend) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "slider_crank.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("slider_crank/slider_crank.xml"));
   PhScene3d scene;
   scene.getRootNode()->addChild(importMujocoScene(path.string()));
   const auto sourceSnapshot = scene.buildPhysicsSnapshot();
@@ -7975,10 +7925,7 @@ TEST(PhantomMujocoImportTest, SliderCrankPositionServosDriveEveryBackend) {
 }
 
 TEST(PhantomMujocoImportTest, ImportsTexturedMugAsOneCompoundRigidBody) {
-  const std::string path = officialMugModelPath();
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "MuJoCo mug sample is not available";
-
+  const std::string path = phMujocoModel("mug/mug.xml");
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path);
   ASSERT_NE(importedRoot, nullptr);
@@ -8041,10 +7988,7 @@ TEST(PhantomMujocoImportTest, ImportsTexturedMugAsOneCompoundRigidBody) {
 }
 
 TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
-  const std::filesystem::path source = officialMugModelPath();
-  if (!std::filesystem::exists(source))
-    GTEST_SKIP() << "MuJoCo mug sample is not available";
-
+  const std::filesystem::path source = phMujocoModel("mug/mug.xml");
   const auto previousProjectRoot = PhFilePath::projectRoot();
   const auto root =
       std::filesystem::temp_directory_path() /
@@ -8123,10 +8067,7 @@ TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
 }
 
 TEST(PhantomMujocoImportTest, MugCompoundColliderSettlesOnEveryBackend) {
-  const std::string path = officialMugModelPath();
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "MuJoCo mug sample is not available";
-
+  const std::string path = phMujocoModel("mug/mug.xml");
   PhScene3d scene;
   scene.getRootNode()->addChild(importMujocoScene(path));
   auto snapshot = scene.buildPhysicsSnapshot();
@@ -8173,7 +8114,7 @@ TEST(PhantomMujocoImportTest, MugCompoundColliderSettlesOnEveryBackend) {
 
 TEST(PhantomMujocoImportTest, ImportsCarouselSurfaceVelocityAndPhysicalLights) {
   const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+      std::filesystem::path(phMujocoModel("surfacevel/carousel.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
   ASSERT_NE(importedRoot, nullptr);
@@ -8245,7 +8186,7 @@ TEST(PhantomMujocoImportTest, ImportsCarouselSurfaceVelocityAndPhysicalLights) {
 
 TEST(PhantomMujocoImportTest, CarouselConveysBagsAcrossBackends) {
   const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+      std::filesystem::path(phMujocoModel("surfacevel/carousel.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
   ASSERT_NE(importedRoot, nullptr);
@@ -8311,8 +8252,8 @@ TEST(PhantomMujocoImportTest, CarouselConveysBagsAcrossBackends) {
 
 TEST(PhantomMujocoImportTest,
      ImportsTreadmillSurfaceVelocityAttachedHumanoidAndPhysicalLights) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "surfacevel" / "treadmill.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("surfacevel/treadmill.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
   ASSERT_NE(importedRoot, nullptr);
@@ -8388,8 +8329,8 @@ TEST(PhantomMujocoImportTest,
 }
 
 TEST(PhantomMujocoImportTest, TreadmillSweepsRiderAcrossBackends) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "surfacevel" / "treadmill.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("surfacevel/treadmill.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
   ASSERT_NE(importedRoot, nullptr);
@@ -8451,10 +8392,11 @@ TEST(PhantomMujocoImportTest, TreadmillSweepsRiderAcrossBackends) {
 }
 
 TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
-  const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "tactile.xml";
+  const auto path = std::filesystem::path(phMujocoModel("tactile/tactile.xml"));
   PhScene3d scene;
   auto *importedRoot = importMujocoScene(path.string());
+  if (!importedRoot && !mjp_getPlugin("mujoco.sdf.gear", nullptr))
+    GTEST_SKIP() << "MuJoCo plugin 'mujoco.sdf.gear' is not in this build";
   ASSERT_NE(importedRoot, nullptr);
   scene.getRootNode()->addChild(importedRoot);
   EXPECT_NE(scene.findObjectById("mjsensor_0"), nullptr);
@@ -8983,18 +8925,7 @@ TEST(PhantomMujocoImportTest, LoadsActiveAdhesionModel) {
 // confirming the full model (replicate-expanded 64 spheres, adhesion, joint
 // couplings, pulley tendon) imports and simulates end to end.
 TEST(PhantomMujocoImportTest, LoadsActiveAdhesionFileFromDisk) {
-  const char *candidates[] = {
-      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
-      "active_adhesion.xml",
-  };
-  std::string path;
-  for (const char *c : candidates)
-    if (std::filesystem::exists(c)) {
-      path = c;
-      break;
-    }
-  if (path.empty())
-    GTEST_SKIP() << "active_adhesion.xml not present on this machine";
+  const std::string path = phMujocoModel("adhesion/active_adhesion.xml");
 
   PhScene3d scene;
   scene.getRootNode()->addChild(importMujocoScene(path));
@@ -9185,17 +9116,14 @@ TEST(PhantomMujocoImportTest, ImportsPositionServoWithGain) {
 // drops too far and creeps sideways. Reproducing the servos makes the Phantom
 // pipeline match the original model loaded straight into MuJoCo.
 TEST(PhantomMujocoImportTest, ServoHeldSphereMatchesReference) {
-  const char *path = "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
-                     "active_adhesion.xml";
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "active_adhesion.xml not present";
+  const std::string path = phMujocoModel("adhesion/active_adhesion.xml");
 
   // Reference: original file straight into MuJoCo (Z-up; model X == Phantom X,
   // model Z == Phantom Y).
   double refX = 0.0, refZ = 0.0;
   {
     char err[512] = {};
-    mjModel *m = mj_loadXML(path, nullptr, err, sizeof(err));
+    mjModel *m = mj_loadXML(path.c_str(), nullptr, err, sizeof(err));
     ASSERT_NE(m, nullptr) << err;
     mjData *d = mj_makeData(m);
     const int sphere = mj_name2id(m, mjOBJ_BODY, "sphere");
@@ -9382,10 +9310,7 @@ TEST(PhantomMujocoImportTest, MultiJointBodyIsNotDuplicated) {
 // spread-out settled positions -- which reads as contacts "happening in empty
 // space" relative to where the first play showed them landing.
 TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
-  const char *path = "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
-                     "active_adhesion.xml";
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "active_adhesion.xml not present";
+  const std::string path = phMujocoModel("adhesion/active_adhesion.xml");
 
   auto &engine = PhEngine::getInstance();
   if (!engine.getSubsystem<PhPhysicsServer>()) {
@@ -9576,23 +9501,13 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
 // negative flex_interp is a shell whose interior nodes belong to no body. The
 // importer read them as one cell: a shell divided by zero (crashing the editor
 // on the asset's thumbnail) and its interior nodes looked pinned to the world.
-TEST(PhantomMujocoImportTest, ImportsMultiCellAndShellFlexesWithoutInventingPins) {
+TEST(PhantomMujocoImportTest,
+     ImportsMultiCellAndShellFlexesWithoutInventingPins) {
   for (const char *relative :
        {"flex/bunny_shell.xml", "flex/bunny_multicell.xml"}) {
-    std::vector<std::filesystem::path> paths;
-    if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
-      paths.emplace_back(std::filesystem::path(configured) / relative);
-    paths.emplace_back(
-        std::filesystem::path("/home/buresu/Desktop/mujoco-3.12.0/model") /
-        relative);
-    const auto path = std::ranges::find_if(
-        paths, [](const auto &p) { return std::filesystem::exists(p); });
-    if (path == paths.end())
-      GTEST_SKIP() << relative << " (MuJoCo 3.12 sample) not present";
-
     SCOPED_TRACE(relative);
     PhScene3d scene;
-    auto *imported = importMujocoScene(path->string());
+    auto *imported = importMujocoScene(phMujocoModel(relative));
     ASSERT_NE(imported, nullptr);
     scene.getRootNode()->addChild(imported);
 

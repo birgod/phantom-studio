@@ -1,4 +1,5 @@
 #include "PhMujocoImporter.hpp"
+#include "PhMujocoTestModels.hpp"
 #include <PhCameraComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
@@ -86,40 +87,31 @@ void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
 
 TEST_F(PhantomMujocoRenderTest, CarouselLightsDoNotWashOutTheFrame) {
   const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+      std::filesystem::path(phMujocoModel("surfacevel/carousel.xml"));
   expectSceneIsVisibleWithoutWashout(path, {6.0f, 4.5f, 9.0f},
                                      {0.0f, 0.4f, 2.8f},
                                      "PHANTOM_TEST_RENDER_OUTPUT");
 }
 
 TEST_F(PhantomMujocoRenderTest, TreadmillLightsDoNotWashOutTheFrame) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "surfacevel" / "treadmill.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("surfacevel/treadmill.xml"));
   expectSceneIsVisibleWithoutWashout(path, {2.2f, 1.7f, 2.4f},
                                      {-0.1f, 0.7f, 0.0f},
                                      "PHANTOM_TEST_TREADMILL_RENDER_OUTPUT");
 }
 
 TEST_F(PhantomMujocoRenderTest, SliderCrankSitesAreVisible) {
-  const auto path = std::filesystem::path(__FILE__).parent_path() / "data" /
-                    "slider_crank.xml";
+  const auto path =
+      std::filesystem::path(phMujocoModel("slider_crank/slider_crank.xml"));
   expectSceneIsVisibleWithoutWashout(path, {0.45f, 0.35f, 0.75f},
                                      {0.0f, 0.0f, 0.0f},
                                      "PHANTOM_TEST_SLIDER_CRANK_RENDER_OUTPUT");
 }
 
 TEST_F(PhantomMujocoRenderTest, MugTextureAndLightingAreVisible) {
-  std::filesystem::path path;
-  if (const char *configured = std::getenv("MUJOCO_MODEL_DIR"))
-    path = std::filesystem::path(configured) / "mug" / "mug.xml";
-  if (path.empty() || !std::filesystem::exists(path))
-    path = "/home/buresu/Desktop/mujoco-3.12.0/model/mug/mug.xml";
-  if (!std::filesystem::exists(path))
-    path = "/home/buresu/Documents/mujoco/model/mug/mug.xml";
-  if (!std::filesystem::exists(path))
-    GTEST_SKIP() << "MuJoCo mug sample is not available";
-  expectSceneIsVisibleWithoutWashout(path, {0.25f, 0.18f, 0.25f},
-                                     {0.0f, 0.04f, 0.0f},
+  expectSceneIsVisibleWithoutWashout(phMujocoModel("mug/mug.xml"),
+                                     {0.25f, 0.18f, 0.25f}, {0.0f, 0.04f, 0.0f},
                                      "PHANTOM_TEST_MUG_RENDER_OUTPUT");
 }
 
@@ -127,7 +119,7 @@ TEST_F(PhantomMujocoRenderTest, MugTextureAndLightingAreVisible) {
 // preview has to build the tree the way a drop does -- through the importer.
 TEST_F(PhantomMujocoRenderTest, ThePreviewBuildsAnMjcfThroughItsImporter) {
   const auto path =
-      std::filesystem::path(__FILE__).parent_path() / "data" / "carousel.xml";
+      std::filesystem::path(phMujocoModel("surfacevel/carousel.xml"));
 
   PhScene3dPreview preview;
   ASSERT_TRUE(preview.open(path.string()));
