@@ -3,6 +3,7 @@
 #include <PhPhysicsMuscle.hpp>
 
 #include <BulletCollision/CollisionDispatch/btManifoldResult.h>
+#include <BulletCollision/CollisionShapes/btShapeHull.h>
 #include <BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.h>
 #include <BulletSoftBody/btDefaultSoftBodySolver.h>
 #include <BulletSoftBody/btSoftBodyHelpers.h>
@@ -207,12 +208,44 @@ triangulationShearEdges(const std::vector<PhVector3f> &vertices,
   return result;
 }
 
+// Whether a body collides as triangle meshes and nothing else.
+bool isMeshOnly(const btCollisionShape *shape) {
+  if (!shape)
+    return false;
+  if (shape->getShapeType() == TRIANGLE_MESH_SHAPE_PROXYTYPE)
+    return true;
+  if (!shape->isCompound())
+    return false;
+  const auto *compound = static_cast<const btCompoundShape *>(shape);
+  for (int child = 0; child < compound->getNumChildShapes(); ++child)
+    if (compound->getChildShape(child)->getShapeType() !=
+        TRIANGLE_MESH_SHAPE_PROXYTYPE)
+      return false;
+  return compound->getNumChildShapes() > 0;
+}
+
 class CollisionFilter final : public btOverlapFilterCallback {
 public:
   void setMode(PhPhysicsCollisionFilterMode mode) { _mode = mode; }
 
   bool needBroadphaseCollision(btBroadphaseProxy *a,
                                btBroadphaseProxy *b) const override {
+    // Bullet meets a deformable with a triangle mesh by visiting every
+    // triangle under the deformable's bounds, each step. The world answers
+    // that pair itself, from the triangles around each node.
+    const auto *objectA =
+        static_cast<const btCollisionObject *>(a->m_clientObject);
+    const auto *objectB =
+        static_cast<const btCollisionObject *>(b->m_clientObject);
+    if (objectA && objectB) {
+      const bool softA =
+          objectA->getInternalType() == btCollisionObject::CO_SOFT_BODY;
+      const bool softB =
+          objectB->getInternalType() == btCollisionObject::CO_SOFT_BODY;
+      if ((softA && isMeshOnly(objectB->getCollisionShape())) ||
+          (softB && isMeshOnly(objectA->getCollisionShape())))
+        return false;
+    }
     const bool aAcceptsB =
         (a->m_collisionFilterGroup & b->m_collisionFilterMask) != 0;
     const bool bAcceptsA =
@@ -403,6 +436,11 @@ struct PhBulletWorld::Impl {
     btScalar margin = 0;
   };
 
+  struct MeshColliderRecord {
+    btTransform localTransform = btTransform::getIdentity();
+    const btBvhTriangleMeshShape *shape = nullptr;
+  };
+
   struct BodyRecord {
     std::string bodyId;
     std::string nodeId;
@@ -418,6 +456,7 @@ struct PhBulletWorld::Impl {
     std::vector<CapsuleColliderRecord> capsuleColliders;
     std::vector<BoxColliderRecord> boxColliders;
     std::vector<PlaneColliderRecord> planeColliders;
+    std::vector<MeshColliderRecord> meshColliders;
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
     bool deformableGripActive = false;
@@ -615,13 +654,30 @@ struct PhBulletWorld::Impl {
   btCollisionShape *createConvexHull(const PhCollisionShapeDesc &desc) {
     if (!desc.mesh || !desc.mesh->isValid())
       return nullptr;
-    auto *hull = makeShape<btConvexHullShape>();
+    btConvexHullShape exact;
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
         desc.mesh->getVertexData().data());
     for (uint32_t i = 0; i < desc.mesh->getVertexCount(); ++i)
-      hull->addPoint(toBullet(vertices[i].position), false);
+      exact.addPoint(toBullet(vertices[i].position), false);
+    exact.recalcLocalAabb();
+    exact.optimizeConvexHull();
+
+    auto *hull = makeShape<btConvexHullShape>();
+    // Every support query walks all of a hull's points, and a dense rounded
+    // mesh leaves tens of thousands on its hull. Past what Jolt keeps too, the
+    // hull is taken from its extremes along evenly spread directions.
+    constexpr int maximumPoints = 256;
+    if (exact.getNumPoints() > maximumPoints) {
+      exact.setMargin(0);
+      btShapeHull spread(&exact);
+      spread.buildHull(0, 1);
+      for (int i = 0; i < spread.numVertices(); ++i)
+        hull->addPoint(spread.getVertexPointer()[i], false);
+    } else {
+      for (int i = 0; i < exact.getNumPoints(); ++i)
+        hull->addPoint(exact.getUnscaledPoints()[i], false);
+    }
     hull->recalcLocalAabb();
-    hull->optimizeConvexHull();
     return hull;
   }
 
@@ -660,15 +716,21 @@ struct PhBulletWorld::Impl {
         desc.mesh->getVertexData().data());
     const auto *indices =
         reinterpret_cast<const uint32_t *>(desc.mesh->getIndexData().data());
+    // The mesh is indexed already. Having Bullet weld the vertices searches
+    // every one it holds for each one added, which is seconds for a dense mesh.
+    mesh->preallocateVertices(static_cast<int>(desc.mesh->getVertexCount()));
+    mesh->preallocateIndices(static_cast<int>(desc.mesh->getIndexCount()));
+    for (uint32_t i = 0; i < desc.mesh->getVertexCount(); ++i)
+      mesh->findOrAddVertex(toBullet(vertices[i].position), false);
     int triangleCount = 0;
     for (uint32_t i = 0; i + 2 < desc.mesh->getIndexCount(); i += 3) {
       if (indices[i] >= desc.mesh->getVertexCount() ||
           indices[i + 1] >= desc.mesh->getVertexCount() ||
           indices[i + 2] >= desc.mesh->getVertexCount())
         continue;
-      mesh->addTriangle(toBullet(vertices[indices[i]].position),
-                        toBullet(vertices[indices[i + 1]].position),
-                        toBullet(vertices[indices[i + 2]].position), true);
+      mesh->addTriangleIndices(static_cast<int>(indices[i]),
+                               static_cast<int>(indices[i + 1]),
+                               static_cast<int>(indices[i + 2]));
       ++triangleCount;
     }
     if (triangleCount == 0)
@@ -1424,6 +1486,125 @@ struct PhBulletWorld::Impl {
                          (node.m_v - centerVelocity) * retainedRelativeVelocity;
             }
           }
+          softBody.updateNormals();
+          softBody.updateBounds();
+          world->updateSingleAabb(&softBody);
+        }
+      }
+    }
+  }
+
+  // The triangle of a mesh a node touches, if it touches one: the nearest
+  // within reach, or one it passed through since the step began.
+  struct NodeMeshContact final : btTriangleCallback {
+    NodeMeshContact(const btVector3 &position, const btVector3 &previous,
+                    btScalar reach)
+        : position(position), previous(previous), reach(reach) {}
+
+    void processTriangle(btVector3 *triangle, int, int) override {
+      const std::array<btVector3, 3> vertices{triangle[0], triangle[1],
+                                              triangle[2]};
+      btVector3 weights;
+      if (!closestTriangleBarycentric(position, vertices, weights))
+        return;
+      const btVector3 closest = vertices[0] * weights.x() +
+                                vertices[1] * weights.y() +
+                                vertices[2] * weights.z();
+      const btVector3 faceNormal = (vertices[1] - vertices[0])
+                                       .cross(vertices[2] - vertices[0])
+                                       .normalized();
+      const btVector3 offset = position - closest;
+      const btScalar distance = offset.length();
+      const bool behind = offset.dot(faceNormal) < btScalar(0);
+      const bool crossed =
+          behind && (previous - vertices[0]).dot(faceNormal) >= btScalar(0) &&
+          weights.x() > 0 && weights.y() > 0 && weights.z() > 0;
+      if ((distance >= reach && !crossed) || (found && distance >= nearest))
+        return;
+      found = true;
+      nearest = distance;
+      point = closest;
+      // From behind, the way out is through the face.
+      normal =
+          behind || distance <= SIMD_EPSILON ? faceNormal : offset / distance;
+    }
+
+    btVector3 position;
+    btVector3 previous;
+    btScalar reach;
+    bool found = false;
+    btScalar nearest = 0;
+    btVector3 point{0, 0, 0};
+    btVector3 normal{0, 1, 0};
+  };
+
+  // A deformable against static triangle meshes: each node is kept its radius
+  // off the surface, loses the velocity carrying it in, and is slowed along
+  // the surface by friction against how hard it was pressed.
+  void resolveMeshDeformableContacts(btScalar timestep) {
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.meshColliders.empty())
+        continue;
+      for (auto &[__, deformable] : deformablesById) {
+        if (!filtersCollide(rigid.collisionGroup, rigid.collisionMask,
+                            deformable.collisionGroup,
+                            deformable.collisionMask))
+          continue;
+        auto &softBody = *deformable.body;
+        const bool hasPrevious = deformable.previousPositions.size() ==
+                                 static_cast<size_t>(softBody.m_nodes.size());
+        bool positionChanged = false;
+        for (const auto &mesh : rigid.meshColliders) {
+          const btTransform meshWorld =
+              rigid.body->getWorldTransform() * mesh.localTransform;
+          const btTransform worldToMesh = meshWorld.inverse();
+          const btScalar reach =
+              deformable.collisionRadius + mesh.shape->getMargin();
+          const btVector3 pad(reach, reach, reach);
+          for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+            auto &node = softBody.m_nodes[i];
+            if (node.m_im <= btScalar(0))
+              continue;
+            const btVector3 position = worldToMesh * node.m_x;
+            const btVector3 previous =
+                hasPrevious
+                    ? worldToMesh *
+                          deformable.previousPositions[static_cast<size_t>(i)]
+                    : position;
+            btVector3 minimum = position;
+            btVector3 maximum = position;
+            minimum.setMin(previous);
+            maximum.setMax(previous);
+            NodeMeshContact contact(position, previous, reach);
+            mesh.shape->processAllTriangles(&contact, minimum - pad,
+                                            maximum + pad);
+            if (!contact.found)
+              continue;
+            const btVector3 normal = meshWorld.getBasis() * contact.normal;
+            const btVector3 target =
+                meshWorld * (contact.point + contact.normal * reach);
+            const btScalar depth = (target - node.m_x).dot(normal);
+            if (depth <= btScalar(0))
+              continue;
+            node.m_x += normal * depth;
+            btScalar pressed = depth / timestep;
+            const btScalar normalVelocity = node.m_v.dot(normal);
+            if (normalVelocity < btScalar(0)) {
+              node.m_v -= normal * normalVelocity;
+              pressed -= normalVelocity;
+            }
+            const btVector3 tangentVelocity =
+                node.m_v - normal * node.m_v.dot(normal);
+            const btScalar tangentSpeed = tangentVelocity.length();
+            if (tangentSpeed > SIMD_EPSILON)
+              node.m_v -= tangentVelocity *
+                          std::min(btScalar(1), deformable.contactFriction *
+                                                    pressed / tangentSpeed);
+            positionChanged = true;
+          }
+        }
+        if (positionChanged) {
+          softBody.activate(true);
           softBody.updateNormals();
           softBody.updateBounds();
           world->updateSingleAabb(&softBody);
@@ -2851,6 +3032,20 @@ struct PhBulletWorld::Impl {
           }
         }
       }
+      if (isMeshOnly(shape)) {
+        if (shape->isCompound()) {
+          const auto *compound = static_cast<const btCompoundShape *>(shape);
+          for (int child = 0; child < compound->getNumChildShapes(); ++child)
+            record.meshColliders.push_back(
+                {compound->getChildTransform(child),
+                 static_cast<const btBvhTriangleMeshShape *>(
+                     compound->getChildShape(child))});
+        } else {
+          record.meshColliders.push_back(
+              {btTransform::getIdentity(),
+               static_cast<const btBvhTriangleMeshShape *>(shape)});
+        }
+      }
       record.bodyToPhysics = bodyToPhysics;
       record.motionState = std::make_unique<btDefaultMotionState>(
           toBullet(bodyDesc.worldTransform) * bodyToPhysics);
@@ -4170,6 +4365,7 @@ void PhBulletWorld::step(double fixedDt) {
     // surface back into a box. A final position-only pass restores separation
     // without applying the collision impulse twice.
     _impl->resolveBoxDeformableContacts(true, false);
+    _impl->resolveMeshDeformableContacts(timestep);
     _impl->resolvePlaneDeformableContacts(timestep);
     // Plane projection can move an angled capsule back into the deformable.
     // Restore capsule separation after the plane pass.
