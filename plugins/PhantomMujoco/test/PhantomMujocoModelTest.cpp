@@ -183,29 +183,16 @@ const char *knownDeviation(const std::string &model) {
     const char *reason;
   };
   static constexpr Known known[] = {
-      // The flex is rebuilt with a different structure than the model's.
-      {"flex/bunny_shell.xml", "a shell flex is rebuilt as one trilinear cell"},
-      {"flex/bunny_multicell.xml",
-       "a multi-cell flex is rebuilt as one trilinear cell"},
-      {"flex/hollow_vs_solid.xml",
-       "a multi-cell flex is rebuilt as one trilinear cell"},
-      {"flex/gripper_2d.xml",
-       "a dof=\"2d\" flex is rebuilt with free vertices"},
-      {"flex/gripper.xml",
-       "vertices pinned to a moving body are rebuilt as connect equalities"},
-      {"flex/flag.xml",
-       "a vertex held by a connect equality is rebuilt as a hard pin"},
-      // The model is the same and MuJoCo's own bookkeeping differs.
-      {"flex/pinch.xml",
-       "MuJoCo keeps 50 flex-floor contacts, and which 50 follows body order"},
+      // The scene cannot say it yet.
+      {"flex/bag.xml",
+       "vertices welded to two different bodies are rebuilt as equalities"},
+      {"cards/cards.xml",
+       "fluid drag acts on the collision box, not on the mesh the model names"},
+      // What MuJoCo compiles from single-precision geometry differs.
       {"surfacevel/carousel.xml",
        "a mesh hull rebuilt from its vertices yields other contact points"},
-      // Where it starts is known, why is not.
-      {"flex/drape.xml", "diverges once the cloths touch the ball"},
-      {"cards/cards.xml", "diverges in free fall, before any contact"},
-      {"adhesion/sand_castle.xml", "contact counts differ once grains settle"},
-      {"flex/bag.xml", "not diagnosed"},
-      {"flex/strain.xml", "not diagnosed"},
+      {"flex/strain.xml",
+       "the strain eigenmodes MuJoCo derives from rounded vertices differ"},
   };
 
   for (const auto &entry : known)
@@ -303,8 +290,21 @@ TEST_P(PhantomMujocoModelTest, TracksNative) {
   const std::unique_ptr<mjData, decltype(&mj_deleteData)> data(
       mj_makeData(native.get()), &mj_deleteData);
   ASSERT_NE(data, nullptr);
-  if (native->nkey > 0 && authorsKeyframe(path))
+  // The scene keeps single precision, so the model it rebuilds starts a
+  // rounding error away from MuJoCo's. Some models turn that much into
+  // centimetres on their own -- a contact cap that flips which contacts it
+  // keeps, a pile of grains -- and nothing rebuilt from the scene can track
+  // those more closely than MuJoCo tracks itself. A second native run, nudged
+  // by about one such rounding error, measures how closely that is.
+  const std::unique_ptr<mjData, decltype(&mj_deleteData)> nudged(
+      mj_makeData(native.get()), &mj_deleteData);
+  ASSERT_NE(nudged, nullptr);
+  if (native->nkey > 0 && authorsKeyframe(path)) {
     mj_resetDataKeyframe(native.get(), data.get(), 0);
+    mj_resetDataKeyframe(native.get(), nudged.get(), 0);
+  }
+  for (int i = 0; i < native->nq; ++i)
+    nudged->qpos[i] += i % 2 ? 1.0e-7 : -1.0e-7;
 
   const PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
   PhMujocoProvider provider;
@@ -317,6 +317,7 @@ TEST_P(PhantomMujocoModelTest, TracksNative) {
       std::max(1, static_cast<int>(std::lround(0.25 / native->opt.timestep)));
   for (int i = 0; i < steps; ++i) {
     mj_step(native.get(), data.get());
+    mj_step(native.get(), nudged.get());
     world->step(native->opt.timestep);
   }
   PhPhysicsWriteBack writeBack;
@@ -355,13 +356,22 @@ TEST_P(PhantomMujocoModelTest, TracksNative) {
            "flex " + std::to_string(flex));
   }
 
-  const bool tracks = worst < 1.0e-3f;
+  double drift = 0.0;
+  for (int i = 0; i < 3 * native->nbody; ++i)
+    drift = std::max(drift, std::abs(data->xpos[i] - nudged->xpos[i]));
+  for (int i = 0; i < 3 * native->nflexvert; ++i)
+    drift = std::max(
+        drift, std::abs(data->flexvert_xpos[i] - nudged->flexvert_xpos[i]));
+  const float tolerance = std::max(1.0e-3f, 2.0f * static_cast<float>(drift));
+
+  const bool tracks = worst < tolerance;
   if (const char *reason = knownDeviation(GetParam()))
     EXPECT_FALSE(tracks) << "this tracks now; take it off knownDeviations ("
                          << reason << ")";
   else
     EXPECT_TRUE(tracks) << where << " is " << worst << " m from where MuJoCo "
-                        << "puts it after " << steps << " steps";
+                        << "puts it after " << steps << " steps (MuJoCo drifts "
+                        << drift << " m from itself)";
 }
 
 template <class Component, class Visit>

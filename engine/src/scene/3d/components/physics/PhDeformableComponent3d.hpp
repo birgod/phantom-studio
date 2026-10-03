@@ -25,6 +25,12 @@ public:
   void setDimension(int dimension);
   PhPhysicsDeformableDof getDof() const;
   void setDof(PhPhysicsDeformableDof dof);
+  // Interpolation cells along each axis of the bounding box.
+  PhVector3i getCellCount() const;
+  void setCellCount(const PhVector3i &count);
+  // The vertices keep to the plane the deformable is authored in.
+  bool getPlanar() const;
+  void setPlanar(bool planar);
   const std::vector<PhVector3f> &getVertices() const;
   void setVertices(std::vector<PhVector3f> vertices);
   const std::vector<uint32_t> &getElements() const;
@@ -33,6 +39,10 @@ public:
   void setFixedVertices(std::vector<uint32_t> vertices);
   const std::vector<PhPhysicsDeformablePin> &getPins() const;
   void setPins(std::vector<PhPhysicsDeformablePin> pins);
+  // Of the fixed and pinned vertices, the ones held by a constraint that can
+  // give rather than welded in place.
+  const std::vector<uint32_t> &getSoftPins() const;
+  void setSoftPins(std::vector<uint32_t> vertices);
   const std::vector<PhPhysicsDeformableControlPin> &getControlPins() const;
   void setControlPins(std::vector<PhPhysicsDeformableControlPin> pins);
   const std::vector<PhVector2f> &getTextureCoordinates() const;

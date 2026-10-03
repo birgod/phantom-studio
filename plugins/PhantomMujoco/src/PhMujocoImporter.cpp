@@ -214,6 +214,7 @@ mjModel *loadMujocoXml(const std::string &path, char *error, int errorSize) {
 struct AuthoredFlexSettings {
   PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
   bool hasDof = false;
+  bool planar = false;
   float young = 0.0f;
   float poisson = 0.0f;
   float thickness = 0.0f;
@@ -451,6 +452,7 @@ void collectAuthoredFlexSettings(
     if (const auto dof = node.attribute("dof")) {
       settings.dof = deformableDofFromName(dof.as_string());
       settings.hasDof = true;
+      settings.planar = std::string_view(dof.as_string()) == "2d";
     }
     const pugi::xml_node elasticity = node.child("elasticity");
     if (!elasticity)
@@ -1739,7 +1741,8 @@ PhNode3d *importMujocoScene(const std::string &path,
         continue;
       const int jointAddress = model->body_jntadr[bodyId];
       const int jointCount = model->body_jntnum[bodyId];
-      bool sliders = jointCount == 1 || jointCount == 3;
+      // One slider is a radial vertex, two a planar one, three a free one.
+      bool sliders = jointCount >= 1 && jointCount <= 3;
       for (int j = 0; j < jointCount; ++j)
         sliders = sliders && model->jnt_type[jointAddress + j] == mjJNT_SLIDE;
       generatedFlexBody[static_cast<size_t>(bodyId)] = sliders;
@@ -2580,10 +2583,17 @@ PhNode3d *importMujocoScene(const std::string &path,
     auto dof = deformableDofFromMujoco(model->flex_interp[f]);
     if (flexName) {
       const auto authored = sourceFlexSettings.find(flexName);
-      if (authored != sourceFlexSettings.end() && authored->second.hasDof)
+      if (authored != sourceFlexSettings.end() && authored->second.hasDof) {
         dof = authored->second.dof;
+        deformable->setPlanar(authored->second.planar);
+      }
     }
     deformable->setDof(dof);
+    // Cells are counted along MuJoCo's axes; Phantom's Y is MuJoCo's Z.
+    if (model->flex_interp[f] != 0)
+      deformable->setCellCount({model->flex_cellnum[3 * f],
+                                model->flex_cellnum[3 * f + 2],
+                                model->flex_cellnum[3 * f + 1]});
     const int vertexAddress = model->flex_vertadr[f];
     const int vertexCount = model->flex_vertnum[f];
     std::vector<PhVector3f> vertices;
@@ -2605,6 +2615,7 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     std::vector<uint32_t> fixedVertices;
     std::vector<PhPhysicsDeformablePin> pins;
+    std::vector<uint32_t> softPins;
     std::vector<PhPhysicsDeformableControlPin> controlPins;
     const auto appendPin = [&](uint32_t vertex, int targetBodyId) {
       if (vertex >= static_cast<uint32_t>(vertexCount) || targetBodyId <= 0 ||
@@ -2755,6 +2766,9 @@ PhNode3d *importMujocoScene(const std::string &path,
           return;
         const uint32_t vertex = static_cast<uint32_t>(
             generatedFlexVertex[static_cast<size_t>(generatedBody)]);
+        // The vertex keeps its own freedom and an equality pulls it back,
+        // unlike a <pin>, which leaves it none.
+        softPins.push_back(vertex);
         appendPin(vertex, otherBody);
       };
       appendEqualityPin(bodyA, bodyB);
@@ -2773,6 +2787,7 @@ PhNode3d *importMujocoScene(const std::string &path,
                            }),
                pins.end());
     deformable->setPins(std::move(pins));
+    deformable->setSoftPins(std::move(softPins));
     std::sort(controlPins.begin(), controlPins.end(),
               [](const auto &a, const auto &b) {
                 return a.controlPoint < b.controlPoint;
@@ -2819,6 +2834,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     }
 
     float generatedMass = 0.0f;
+    int generatedCount = 0;
     float attachedMass = 0.0f;
     std::unordered_set<int> massBodies;
     const bool interpolated = model->flex_interp[f] != 0;
@@ -2832,9 +2848,18 @@ PhNode3d *importMujocoScene(const std::string &path,
         continue;
       const float bodyMass = static_cast<float>(model->body_mass[bodyId]);
       attachedMass += bodyMass;
-      if (generatedFlexOwner[static_cast<size_t>(bodyId)] == f)
+      if (generatedFlexOwner[static_cast<size_t>(bodyId)] == f) {
         generatedMass += bodyMass;
+        ++generatedCount;
+      }
     }
+    // MuJoCo spreads a vertex flex's mass over every vertex, and the share of a
+    // pinned one is carried by nothing. What the free vertices weigh is
+    // therefore less than what the model states; the model's figure is the one
+    // that reproduces it. An interpolated flex gives it all to its free nodes.
+    if (!interpolated && generatedCount > 0 && generatedCount < vertexCount)
+      generatedMass *=
+          static_cast<float>(vertexCount) / static_cast<float>(generatedCount);
     deformable->setMass(std::max(
         generatedMass > 0.0f ? generatedMass : attachedMass, 0.000001f));
     deformable->setRadius(static_cast<float>(model->flex_radius[f]));

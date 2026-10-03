@@ -488,6 +488,12 @@ struct PH_API PhPhysicsDeformableDesc {
   PhTransformf worldTransform;
   int dimension = 2;
   PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
+  // How many interpolation cells an interpolated deformable is cut into along
+  // each axis of its bounding box. One cell bends as a whole; more follow the
+  // shape.
+  PhVector3i cellCount{1, 1, 1};
+  // The vertices keep to the plane the deformable is authored in.
+  bool planar = false;
   std::vector<PhVector3f> vertices;
   std::vector<uint32_t> elements;
   // Vertices constrained to their authored world positions. Importers use
@@ -496,6 +502,10 @@ struct PH_API PhPhysicsDeformableDesc {
   // Vertices constrained to moving rigid bodies. This is distinct from
   // fixedVertices because a gripper pad must follow its articulated finger.
   std::vector<PhPhysicsDeformablePin> pins;
+  // Of the fixed and pinned vertices, the ones held by a constraint that can
+  // give rather than welded in place. A backend without the distinction holds
+  // them all rigidly. Sorted.
+  std::vector<uint32_t> softPins;
   std::vector<PhPhysicsDeformableControlPin> controlPins;
   float mass = 1.0f;
   float radius = 0.0f;

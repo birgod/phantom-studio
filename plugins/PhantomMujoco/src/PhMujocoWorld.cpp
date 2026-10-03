@@ -22,14 +22,29 @@
 
 namespace {
 
+// Whether MuJoCo refuses this scene under implicit / implicitfast. It
+// integrates an elastic flex, and one that contacts passively, through the
+// effective metric, which only the discrete integrator has. A flex held
+// together by edge or strain equalities alone carries no such stiffness.
+bool flexesNeedDiscrete(const PhPhysicsSceneSnapshot &snapshot) {
+  return std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
+    return deformable.dimension >= 2 &&
+           (deformable.passiveContact ||
+            (deformable.young > 0.0f &&
+             deformable.equality != PhPhysicsDeformableEquality::Strain));
+  });
+}
+
 // The integrator a world runs with: the one its MuJoCo settings name, else
 // Euler, or implicit when ambient fluid makes the model stiff at interactive
 // rates.
 //
-// MuJoCo no longer integrates flexes under implicit / implicitfast. It refuses
-// the model at compile time or raises a fatal error from mj_step, which takes
-// the whole process down; discrete is what those two became for flexes.
-int resolveIntegrator(const PhPhysicsWorldDesc &desc, bool hasFlex) {
+// Where the flexes need discrete, implicit and implicitfast give way to it:
+// MuJoCo refuses the model at compile time or raises a fatal error from
+// mj_step, which takes the whole process down, and discrete is what those two
+// became for flexes.
+int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
+  const auto &desc = snapshot.world;
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
   int integrator = mjINT_EULER;
@@ -37,16 +52,17 @@ int resolveIntegrator(const PhPhysicsWorldDesc &desc, bool hasFlex) {
     integrator = settings->getIntegrator();
   else if (desc.fluidDensity > 0.0f || desc.fluidViscosity > 0.0f)
     integrator = mjINT_IMPLICIT;
-  if (hasFlex &&
-      (integrator == mjINT_IMPLICIT || integrator == mjINT_IMPLICITFAST))
+  if ((integrator == mjINT_IMPLICIT || integrator == mjINT_IMPLICITFAST) &&
+      flexesNeedDiscrete(snapshot))
     integrator = mjINT_DISCRETE;
   return integrator;
 }
 
 // Solver tuning the world was given, if it is ours. Settings from another
 // backend (or none) leave MuJoCo's own defaults in place.
-void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
-  model.opt.integrator = resolveIntegrator(desc, model.nflex > 0);
+void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
+  const auto &desc = snapshot.world;
+  model.opt.integrator = resolveIntegrator(snapshot);
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
   if (!settings)
@@ -77,6 +93,10 @@ std::string limitSolver(const PhPhysicsSettingsResource *resource) {
       << ' ' << settings->getImpedanceMidpoint() << ' '
       << settings->getImpedancePower() << "\"";
   return xml.str();
+}
+
+bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
+  return std::ranges::binary_search(deformable.softPins, vertex);
 }
 
 std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
@@ -346,6 +366,13 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.fixedVertices.size());
     for (uint32_t vertex : deformable.fixedVertices)
       appendTopologyValue(out, vertex);
+    appendTopologyValue(out, deformable.cellCount.x());
+    appendTopologyValue(out, deformable.cellCount.y());
+    appendTopologyValue(out, deformable.cellCount.z());
+    appendTopologyValue(out, deformable.planar);
+    appendTopologyValue(out, deformable.softPins.size());
+    for (uint32_t vertex : deformable.softPins)
+      appendTopologyValue(out, vertex);
     appendTopologyValue(out, deformable.pins.size());
     for (const auto &pin : deformable.pins) {
       appendTopologyValue(out, pin.vertex);
@@ -499,8 +526,8 @@ const char *elastic2dName(PhPhysicsDeformableElastic2d mode) {
   }
 }
 
-const char *deformableDofName(PhPhysicsDeformableDof dof) {
-  switch (dof) {
+const char *deformableDofName(const PhPhysicsDeformableDesc &deformable) {
+  switch (deformable.dof) {
   case PhPhysicsDeformableDof::Radial:
     return "radial";
   case PhPhysicsDeformableDof::Trilinear:
@@ -508,7 +535,7 @@ const char *deformableDofName(PhPhysicsDeformableDof dof) {
   case PhPhysicsDeformableDof::Quadratic:
     return "quadratic";
   default:
-    return "full";
+    return deformable.planar ? "2d" : "full";
   }
 }
 
@@ -525,21 +552,28 @@ const char *deformableEqualityName(PhPhysicsDeformableEquality equality) {
   }
 }
 
+// The body MuJoCo generates for one interpolation node. Nodes are laid out as
+// a grid over the cells, x outermost, in MuJoCo's axes.
 std::string controlBodyName(const std::string &deformableName,
-                            PhPhysicsDeformableDof dof, uint32_t controlPoint) {
+                            const PhPhysicsDeformableDesc &deformable,
+                            uint32_t controlPoint) {
   int order = 0;
-  if (dof == PhPhysicsDeformableDof::Trilinear)
+  if (deformable.dof == PhPhysicsDeformableDof::Trilinear)
     order = 1;
-  else if (dof == PhPhysicsDeformableDof::Quadratic)
+  else if (deformable.dof == PhPhysicsDeformableDof::Quadratic)
     order = 2;
   else
     return {};
-  const uint32_t side = static_cast<uint32_t>(order + 1);
-  if (controlPoint >= side * side * side)
+  const auto nodes = [&](int cells) {
+    return static_cast<uint32_t>(std::max(cells, 1) * order + 1);
+  };
+  const uint32_t nodesY = nodes(deformable.cellCount.z());
+  const uint32_t nodesZ = nodes(deformable.cellCount.y());
+  if (controlPoint >= nodes(deformable.cellCount.x()) * nodesY * nodesZ)
     return {};
-  const uint32_t x = controlPoint / (side * side);
-  const uint32_t y = (controlPoint / side) % side;
-  const uint32_t z = controlPoint % side;
+  const uint32_t x = controlPoint / (nodesY * nodesZ);
+  const uint32_t y = (controlPoint / nodesZ) % nodesY;
+  const uint32_t z = controlPoint % nodesZ;
   return deformableName + '_' + std::to_string(x) + '_' + std::to_string(y) +
          '_' + std::to_string(z);
 }
@@ -1058,9 +1092,7 @@ struct PhMujocoWorld::Impl {
     static constexpr const char *solverNames[] = {"PGS", "CG", "Newton"};
     xml << "  <option timestep=\"0.002\" gravity=\""
         << vec3(toMujoco(snapshot.world.gravity)) << "\" integrator=\""
-        << integratorNames[resolveIntegrator(snapshot.world,
-                                             !snapshot.deformables.empty())]
-        << "\"";
+        << integratorNames[resolveIntegrator(snapshot)] << "\"";
     if (settings)
       xml << " solver=\"" << solverNames[settings->getSolver()] << "\"";
     // Density and viscosity are independent: a model may set viscosity alone
@@ -1155,8 +1187,8 @@ struct PhMujocoWorld::Impl {
     std::unordered_map<std::string, uint32_t> radialHostVertexByDeformable;
     std::unordered_map<std::string,
                        std::vector<const PhPhysicsDeformableDesc *>>
-        controlPinnedDeformablesByBody;
-    std::unordered_map<std::string, std::string> controlPinHostByDeformable;
+        pinnedDeformablesByBody;
+    std::unordered_map<std::string, std::string> pinHostByDeformable;
     for (const auto &deformable : snapshot.deformables) {
       const int elementSize = std::clamp(deformable.dimension, 1, 3) + 1;
       if (deformable.vertices.empty() ||
@@ -1183,8 +1215,24 @@ struct PhMujocoWorld::Impl {
               return pin.bodyId == hostId;
             });
         if (commonHost) {
-          controlPinnedDeformablesByBody[hostId].push_back(&deformable);
-          controlPinHostByDeformable[deformable.deformableId] = hostId;
+          pinnedDeformablesByBody[hostId].push_back(&deformable);
+          pinHostByDeformable[deformable.deformableId] = hostId;
+        }
+      } else if (deformable.dof != PhPhysicsDeformableDof::Radial) {
+        // A vertex welded to a body rides it with no freedom of its own, and
+        // MJCF can only say that from inside the body.
+        const std::string *hostId = nullptr;
+        bool commonHost = true;
+        for (const auto &pin : deformable.pins) {
+          if (isSoftPin(deformable, pin.vertex))
+            continue;
+          if (!hostId)
+            hostId = &pin.bodyId;
+          commonHost = commonHost && pin.bodyId == *hostId;
+        }
+        if (hostId && commonHost && bodyById.count(*hostId) > 0) {
+          pinnedDeformablesByBody[*hostId].push_back(&deformable);
+          pinHostByDeformable[deformable.deformableId] = *hostId;
         }
       }
     }
@@ -1211,9 +1259,13 @@ struct PhMujocoWorld::Impl {
       // none of it to a pinned node, so it is stated as it was read.
       xml << indent << "<flexcomp name=\"" << xmlEscape(nameIt->second)
           << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
-          << deformableDofName(deformable.dof) << "\" radius=\""
+          << deformableDofName(deformable) << "\" radius=\""
           << std::setprecision(9) << std::max(0.0f, deformable.radius)
           << "\" mass=\"" << std::max(0.000001f, deformable.mass) << "\"";
+      if (deformable.cellCount != PhVector3i(1, 1, 1))
+        xml << " cellcount=\"" << deformable.cellCount.x() << ' '
+            << deformable.cellCount.z() << ' ' << deformable.cellCount.y()
+            << "\"";
       xml << " point=\"";
       for (size_t i = 0; i < points.size(); ++i) {
         if (i)
@@ -1253,12 +1305,19 @@ struct PhMujocoWorld::Impl {
             << deformable.elasticDamping << "\" elastic2d=\""
             << elastic2dName(deformable.elastic2d) << "\"/>\n";
       }
-      if (host)
+      if (host) {
         for (const auto &pin : deformable.controlPins)
           if (pin.bodyId == host->bodyId)
             xml << indent << "  <pin id=\"" << pin.controlPoint << "\"/>\n";
+        if (deformable.controlPins.empty())
+          for (const auto &pin : deformable.pins)
+            if (pin.bodyId == host->bodyId &&
+                !isSoftPin(deformable, pin.vertex))
+              xml << indent << "  <pin id=\"" << pin.vertex << "\"/>\n";
+      }
       for (uint32_t vertex : deformable.fixedVertices)
-        if (vertex < deformable.vertices.size())
+        if (vertex < deformable.vertices.size() &&
+            !isSoftPin(deformable, vertex))
           xml << indent << "  <pin id=\"" << vertex << "\"/>\n";
       xml << indent << "</flexcomp>\n";
     };
@@ -1266,7 +1325,7 @@ struct PhMujocoWorld::Impl {
     for (const auto &deformable : snapshot.deformables) {
       if (!deformableNamesById.count(deformable.deformableId) ||
           radialHostVertexByDeformable.count(deformable.deformableId) ||
-          controlPinHostByDeformable.count(deformable.deformableId))
+          pinHostByDeformable.count(deformable.deformableId))
         continue;
       emitDeformable(deformable, nullptr, "    ");
     }
@@ -1388,9 +1447,8 @@ struct PhMujocoWorld::Impl {
               flexes != radialDeformablesByBody.end())
             for (const auto *deformable : flexes->second)
               emitDeformable(*deformable, &body, indent + "  ");
-          if (const auto flexes =
-                  controlPinnedDeformablesByBody.find(body.bodyId);
-              flexes != controlPinnedDeformablesByBody.end())
+          if (const auto flexes = pinnedDeformablesByBody.find(body.bodyId);
+              flexes != pinnedDeformablesByBody.end())
             for (const auto *deformable : flexes->second)
               emitDeformable(*deformable, &body, indent + "  ");
 
@@ -1456,11 +1514,27 @@ struct PhMujocoWorld::Impl {
       const auto name = deformableNamesById.find(deformable.deformableId);
       if (name == deformableNamesById.end())
         continue;
-      if (controlPinHostByDeformable.count(deformable.deformableId))
+      const auto host = pinHostByDeformable.find(deformable.deformableId);
+      const auto writeEqualityHeader = [&] {
+        if (!wroteEqualityHeader)
+          xml << "  <equality>\n";
+        wroteEqualityHeader = true;
+      };
+      // A vertex an equality holds to the world keeps its freedom; the
+      // constraint is what brings it back.
+      for (uint32_t vertex : deformable.fixedVertices) {
+        if (vertex >= deformable.vertices.size() ||
+            !isSoftPin(deformable, vertex))
+          continue;
+        writeEqualityHeader();
+        xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
+            << vertex << "\" anchor=\"0 0 0\"/>\n";
+      }
+      if (host != pinHostByDeformable.end() && !deformable.controlPins.empty())
         continue;
       for (const auto &pin : deformable.controlPins) {
         const std::string control =
-            controlBodyName(name->second, deformable.dof, pin.controlPoint);
+            controlBodyName(name->second, deformable, pin.controlPoint);
         if (control.empty())
           continue;
         std::string target;
@@ -1488,13 +1562,14 @@ struct PhMujocoWorld::Impl {
           if (radialHost != radialHostVertexByDeformable.end() &&
               radialHost->second == pin.vertex)
             continue;
+          // Welded onto the body the flex was emitted inside: already a <pin>.
+          if (host != pinHostByDeformable.end() && pin.bodyId == host->second &&
+              !isSoftPin(deformable, pin.vertex))
+            continue;
           auto body = bodyNamesById.find(pin.bodyId);
           if (body == bodyNamesById.end())
             continue;
-          if (!wroteEqualityHeader) {
-            xml << "  <equality>\n";
-            wroteEqualityHeader = true;
-          }
+          writeEqualityHeader();
           xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
               << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
               << "\" anchor=\"0 0 0\"/>\n";
@@ -1874,7 +1949,7 @@ struct PhMujocoWorld::Impl {
     model->opt.gravity[0] = gravity.x();
     model->opt.gravity[1] = gravity.y();
     model->opt.gravity[2] = gravity.z();
-    applySettings(*model, desc);
+    applySettings(*model, snapshot);
     authoredDofDamping.assign(model->dof_damping,
                               model->dof_damping + model->nv);
     data = mj_makeData(model);
@@ -2046,7 +2121,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->model->opt.gravity[0] = gravity.x();
   _impl->model->opt.gravity[1] = gravity.y();
   _impl->model->opt.gravity[2] = gravity.z();
-  applySettings(*_impl->model, snapshot.world);
+  applySettings(*_impl->model, snapshot);
   _impl->applyBodyDamping(snapshot);
 
   bool movedKinematicBody = false;

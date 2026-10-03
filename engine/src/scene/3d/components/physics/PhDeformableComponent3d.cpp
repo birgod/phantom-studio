@@ -119,8 +119,21 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, ElasticDamping, elasticDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableElastic2d, Elastic2d,
                               elastic2d)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
+PH_DEFORMABLE_VALUE_ACCESSORS(bool, Planar, planar)
 
 #undef PH_DEFORMABLE_VALUE_ACCESSORS
+
+PhVector3i PhDeformableComponent3d::getCellCount() const {
+  return _impl->desc.cellCount;
+}
+void PhDeformableComponent3d::setCellCount(const PhVector3i &count) {
+  const PhVector3i clamped(std::max(count.x(), 1), std::max(count.y(), 1),
+                           std::max(count.z(), 1));
+  if (_impl->desc.cellCount == clamped)
+    return;
+  _impl->desc.cellCount = clamped;
+  notifyPropertyChanged("cellCount");
+}
 
 int PhDeformableComponent3d::getDimension() const {
   return _impl->desc.dimension;
@@ -172,6 +185,17 @@ const std::vector<uint32_t> &PhDeformableComponent3d::getFixedVertices() const {
 void PhDeformableComponent3d::setFixedVertices(std::vector<uint32_t> vertices) {
   _impl->desc.fixedVertices = std::move(vertices);
   notifyPropertyChanged("fixedVertices");
+}
+
+const std::vector<uint32_t> &PhDeformableComponent3d::getSoftPins() const {
+  return _impl->desc.softPins;
+}
+
+void PhDeformableComponent3d::setSoftPins(std::vector<uint32_t> vertices) {
+  std::ranges::sort(vertices);
+  vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
+  _impl->desc.softPins = std::move(vertices);
+  notifyPropertyChanged("softPins");
 }
 
 const std::vector<PhPhysicsDeformablePin> &
@@ -558,6 +582,10 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setDimension)
       .property("dof", &PhDeformableComponent3d::getDof,
                 &PhDeformableComponent3d::setDof)
+      .property("cellCount", &PhDeformableComponent3d::getCellCount,
+                &PhDeformableComponent3d::setCellCount)
+      .property("planar", &PhDeformableComponent3d::getPlanar,
+                &PhDeformableComponent3d::setPlanar)
       .property("vertices", &PhDeformableComponent3d::getVertices,
                 &PhDeformableComponent3d::setVertices)
       .property("elements", &PhDeformableComponent3d::getElements,
@@ -566,6 +594,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setFixedVertices)
       .property("pins", &PhDeformableComponent3d::getPins,
                 &PhDeformableComponent3d::setPins)
+      .property("softPins", &PhDeformableComponent3d::getSoftPins,
+                &PhDeformableComponent3d::setSoftPins)
       .property("controlPins", &PhDeformableComponent3d::getControlPins,
                 &PhDeformableComponent3d::setControlPins)
       .property("textureCoordinates",
