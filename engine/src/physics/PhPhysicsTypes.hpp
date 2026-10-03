@@ -225,6 +225,12 @@ struct PH_API PhPhysicsBodyDesc {
   uint32_t lockFlags = 0;
   bool continuousCollision = false;
   bool sleepEnabled = true;
+  // Starts at rest and stays there until something wakes it. A stack authored
+  // settled should not spend its first second settling again.
+  bool startAsleep = false;
+  // Bodies this one never collides with, whatever their layers say. Stated on
+  // either body of a pair.
+  std::vector<std::string> collisionExclusions;
   // Drag uses the portable isotropic approximation. Aerodynamic additionally
   // uses the five ellipsoid coefficients below for orientation-dependent drag,
   // lift and torque. Their meanings match MJCF fluidcoef, but the contract is
@@ -280,6 +286,9 @@ struct PH_API PhPhysicsJointDesc {
   // as a keyframe; without carrying it, an articulated model is built in
   // whatever configuration zero happens to be, often a self-intersecting one.
   float initialPosition = 0.0f;
+  // Backend-specific tuning of how the limits are enforced, opaque to the
+  // engine exactly as PhPhysicsMaterialDesc::settings is.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 enum class PhPhysicsActuatorType {
@@ -407,6 +416,8 @@ struct PH_API PhPhysicsTendonDesc {
   float damping = 0.0f;
   float springMinLength = 0.0f;
   float springMaxLength = 0.0f;
+  // Backend-specific tuning of how the length limits are enforced.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 // A bilateral equality tying one joint's coordinate to a polynomial of

@@ -756,11 +756,12 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   EXPECT_EQ(tendonEntry->unsupportedFeature, "tendons");
   // Rigid bodies are supported, so nothing is flagged.
   EXPECT_TRUE(bodyEntry->unsupportedFeature.empty());
-  ASSERT_EQ(bodyEntry->unsupportedProperties.size(), 3u);
+  ASSERT_EQ(bodyEntry->unsupportedProperties.size(), 4u);
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("lockFlags"), "axis locks");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("continuousCollision"),
             "continuous collision");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("sleepEnabled"), "sleeping");
+  EXPECT_EQ(bodyEntry->unsupportedProperties.at("startAsleep"), "sleeping");
 
   PhEngine::getInstance().finalize();
 }

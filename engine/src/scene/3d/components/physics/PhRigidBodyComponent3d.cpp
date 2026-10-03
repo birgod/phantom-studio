@@ -13,6 +13,8 @@ struct PhRigidBodyComponent3d::Impl {
   uint32_t lockFlags = 0;
   bool continuousCollision = false;
   bool sleepEnabled = true;
+  bool startAsleep = false;
+  std::vector<std::string> collisionExclusions;
   PhPhysicsFluidModel fluidModel = PhPhysicsFluidModel::Disabled;
   float buoyancyScale = 1.0f;
   float bluntDrag = 0.5f;
@@ -138,6 +140,28 @@ void PhRigidBodyComponent3d::setContinuousCollision(bool enabled) {
     return;
   _impl->continuousCollision = enabled;
   notifyPropertyChanged("continuousCollision");
+}
+
+bool PhRigidBodyComponent3d::getStartAsleep() const {
+  return _impl->startAsleep;
+}
+
+void PhRigidBodyComponent3d::setStartAsleep(bool asleep) {
+  if (_impl->startAsleep == asleep)
+    return;
+  _impl->startAsleep = asleep;
+  notifyPropertyChanged("startAsleep");
+}
+
+const std::vector<std::string> &
+PhRigidBodyComponent3d::getCollisionExclusions() const {
+  return _impl->collisionExclusions;
+}
+
+void PhRigidBodyComponent3d::setCollisionExclusions(
+    std::vector<std::string> bodies) {
+  _impl->collisionExclusions = std::move(bodies);
+  notifyPropertyChanged("collisionExclusions");
 }
 
 bool PhRigidBodyComponent3d::getSleepEnabled() const {
@@ -345,6 +369,12 @@ PH_REGISTRATION {
       .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
                 &PhRigidBodyComponent3d::setSleepEnabled)
       .meta(PhMeta::RequiresFeature, "Sleeping")
+      .property("startAsleep", &PhRigidBodyComponent3d::getStartAsleep,
+                &PhRigidBodyComponent3d::setStartAsleep)
+      .meta(PhMeta::RequiresFeature, "Sleeping")
+      .property("collisionExclusions",
+                &PhRigidBodyComponent3d::getCollisionExclusions,
+                &PhRigidBodyComponent3d::setCollisionExclusions)
       .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
                 &PhRigidBodyComponent3d::setFluidModel)
       .property("buoyancyScale", &PhRigidBodyComponent3d::getBuoyancyScale,

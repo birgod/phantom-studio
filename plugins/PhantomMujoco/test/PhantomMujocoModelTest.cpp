@@ -183,11 +183,7 @@ const char *knownDeviation(const std::string &model) {
     const char *reason;
   };
   static constexpr Known known[] = {
-      {"sleep/100_humanoids.xml", "bodies authored sleep=\"init\" start awake"},
-      {"welcome/welcome.xml", "contact excludes are not carried"},
-      {"humanoid/humanoid.xml", "joint limit solimp is not carried"},
-      {"sleep/humanoid.xml", "joint limit solimp is not carried"},
-      {"replicate/newton_cradle.xml", "tendon limit solref is not carried"},
+      // The flex is rebuilt with a different structure than the model's.
       {"flex/bunny_shell.xml", "a shell flex is rebuilt as one trilinear cell"},
       {"flex/bunny_multicell.xml",
        "a multi-cell flex is rebuilt as one trilinear cell"},
@@ -195,19 +191,23 @@ const char *knownDeviation(const std::string &model) {
        "a multi-cell flex is rebuilt as one trilinear cell"},
       {"flex/gripper_2d.xml",
        "a dof=\"2d\" flex is rebuilt with free vertices"},
-      {"adhesion/active_adhesion.xml", "not diagnosed"},
-      {"adhesion/sand_castle.xml", "not diagnosed"},
-      {"cards/cards.xml", "not diagnosed"},
-      {"cards/house_of_cards.xml", "not diagnosed"},
+      {"flex/gripper.xml",
+       "vertices pinned to a moving body are rebuilt as connect equalities"},
+      {"flex/flag.xml",
+       "a vertex held by a connect equality is rebuilt as a hard pin"},
+      // The model is the same and MuJoCo's own bookkeeping differs.
+      {"flex/pinch.xml",
+       "MuJoCo keeps 50 flex-floor contacts, and which 50 follows body order"},
+      {"surfacevel/carousel.xml",
+       "a mesh hull rebuilt from its vertices yields other contact points"},
+      // Where it starts is known, why is not.
+      {"flex/drape.xml", "diverges once the cloths touch the ball"},
+      {"cards/cards.xml", "diverges in free fall, before any contact"},
+      {"adhesion/sand_castle.xml", "contact counts differ once grains settle"},
       {"flex/bag.xml", "not diagnosed"},
-      {"flex/drape.xml", "not diagnosed"},
-      {"flex/flag.xml", "not diagnosed"},
-      {"flex/gripper.xml", "not diagnosed"},
-      {"flex/gripper_trilinear.xml", "not diagnosed"},
-      {"flex/pinch.xml", "not diagnosed"},
       {"flex/strain.xml", "not diagnosed"},
-      {"surfacevel/carousel.xml", "not diagnosed"},
   };
+
   for (const auto &entry : known)
     if (model == entry.model)
       return entry.reason;

@@ -129,6 +129,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.lockFlags = body->getLockFlags();
           desc.continuousCollision = body->getContinuousCollision();
           desc.sleepEnabled = body->getSleepEnabled();
+          desc.startAsleep = body->getStartAsleep();
+          desc.collisionExclusions = body->getCollisionExclusions();
           desc.fluidModel = body->getFluidModel();
           desc.buoyancyScale = body->getBuoyancyScale();
           desc.bluntDrag = body->getBluntDrag();
@@ -273,6 +275,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.armature = joint->getArmature();
           desc.frictionLoss = joint->getFrictionLoss();
           desc.initialPosition = joint->getInitialPosition();
+          desc.settings = joint->getSettings().shared();
           snapshot.joints.push_back(std::move(desc));
         }
 
@@ -324,6 +327,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             desc.damping = tendon->getDamping();
             desc.springMinLength = tendon->getSpringMinLength();
             desc.springMaxLength = tendon->getSpringMaxLength();
+            desc.settings = tendon->getSettings().shared();
           };
           // A fixed tendon couples joints instead of measuring a path.
           if (!tendon->getJointTerms().empty()) {

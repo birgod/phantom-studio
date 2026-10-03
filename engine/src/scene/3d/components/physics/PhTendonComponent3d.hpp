@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -50,6 +51,10 @@ public:
   void setSpringMinLength(float length);
   float getSpringMaxLength() const;
   void setSpringMaxLength(float length);
+
+  // Backend-specific tuning of how the length limits are enforced.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 
   // Draw the cable as a polyline through its world anchors, with a marker at
   // each attachment point.

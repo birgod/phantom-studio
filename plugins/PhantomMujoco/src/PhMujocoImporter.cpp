@@ -600,6 +600,7 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   appendKeyValue(key, model->geom_gap[geomIndex]);
   appendKeyValue(key, model->geom_priority[geomIndex]);
   appendKeyValue(key, model->geom_solmix[geomIndex]);
+  appendKeyValue(key, model->geom_adhesion[geomIndex]);
   for (int value = 0; value < 3; ++value)
     appendKeyValue(key, model->geom_friction[3 * geomIndex + value]);
   for (int value = 0; value < mjNREF; ++value)
@@ -609,11 +610,52 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   return key;
 }
 
+// How MuJoCo enforces a joint or tendon limit, when the model says anything
+// other than the default. Limits that say the same thing share one resource: a
+// model with a thousand joints states a handful of distinct limits.
+class LimitSettings {
+public:
+  PhSharedRef<PhPhysicsSettingsResource> get(const mjtNum *solref,
+                                             const mjtNum *solimp) {
+    mjtNum defaultSolref[mjNREF];
+    mjtNum defaultSolimp[mjNIMP];
+    mj_defaultSolRefImp(defaultSolref, defaultSolimp);
+    if (std::equal(solref, solref + mjNREF, defaultSolref) &&
+        std::equal(solimp, solimp + mjNIMP, defaultSolimp))
+      return {};
+    std::string key;
+    for (int i = 0; i < mjNREF; ++i)
+      appendKeyValue(key, solref[i]);
+    for (int i = 0; i < mjNIMP; ++i)
+      appendKeyValue(key, solimp[i]);
+    auto &settings = _bySignature[key];
+    if (!settings) {
+      settings = std::make_shared<PhMujocoConstraintSettingsResource>();
+      settings->setId("mjlimit_shared_" + std::to_string(_bySignature.size()));
+      settings->setTimeConstant(static_cast<float>(solref[0]));
+      settings->setDampingRatio(static_cast<float>(solref[1]));
+      settings->setMinImpedance(static_cast<float>(solimp[0]));
+      settings->setMaxImpedance(static_cast<float>(solimp[1]));
+      settings->setImpedanceWidth(static_cast<float>(solimp[2]));
+      settings->setImpedanceMidpoint(static_cast<float>(solimp[3]));
+      settings->setImpedancePower(static_cast<float>(solimp[4]));
+    }
+    return PhSharedRef<PhPhysicsSettingsResource>(settings);
+  }
+
+private:
+  std::unordered_map<std::string,
+                     std::shared_ptr<PhMujocoConstraintSettingsResource>>
+      _bySignature;
+};
+
 // The spring MuJoCo runs along a tendon. The rest band is read compiled: a
 // model that leaves it out means "the length it has at rest", which only the
 // compiler knows.
 void importTendonSpring(const mjModel *model, int tendon,
-                        PhTendonComponent3d &component) {
+                        PhTendonComponent3d &component, LimitSettings &limits) {
+  component.setSettings(limits.get(model->tendon_solref_lim + mjNREF * tendon,
+                                   model->tendon_solimp_lim + mjNIMP * tendon));
   component.setStiffness(static_cast<float>(model->tendon_stiffness[tendon]));
   component.setDamping(static_cast<float>(model->tendon_damping[tendon]));
   component.setSpringMinLength(
@@ -1556,10 +1598,14 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
   std::unordered_map<std::string, SharedMesh> meshBySignature;
   std::unordered_map<std::string, SharedMaterial> materialBySignature;
   for (int g = 0; g < model->ngeom; ++g) {
-    if (!isRenderableGeom(model, g))
-      continue; // collision-only geom: no visual resources
     const int geomType = model->geom_type[g];
     const bool isMesh = geomType == mjGEOM_MESH || geomType == mjGEOM_SDF;
+    // A collision-only geom draws nothing. A mesh one still collides against
+    // its mesh, so that is published all the same: without it the collider has
+    // only the mesh's bounding box to offer.
+    const bool renderable = isRenderableGeom(model, g);
+    if (!renderable && !isMesh)
+      continue;
     const int textureId = geomAlbedoTexId(model, g);
     const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
     const std::string name =
@@ -1580,7 +1626,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     } else {
       addMeshAlias(meshId(g), meshIt->second.id);
     }
-    if (!mesh)
+    if (!mesh || !renderable)
       continue;
 
     const std::string materialSignature = geomVisualMaterialKey(model, g);
@@ -1744,6 +1790,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       PhSharedRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
   root->addComponent(std::move(world));
 
+  LimitSettings limitSettings;
   std::vector<PhNode3d *> bodyNodes(static_cast<size_t>(model->nbody), nullptr);
   std::vector<PhRigidBodyComponent3d *> bodyRigid(
       static_cast<size_t>(model->nbody), nullptr);
@@ -1988,6 +2035,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     if (model->jnt_limited[j]) {
       joint->setLowerLimit(static_cast<float>(model->jnt_range[2 * j]));
       joint->setUpperLimit(static_cast<float>(model->jnt_range[2 * j + 1]));
+      joint->setSettings(limitSettings.get(model->jnt_solref + mjNREF * j,
+                                           model->jnt_solimp + mjNIMP * j));
     }
     // Damping, armature and dry friction are per-degree-of-freedom in MuJoCo;
     // a hinge or slide has exactly one, so read the joint's first.
@@ -2005,6 +2054,31 @@ PhNode3d *importMujocoScene(const std::string &path,
     }
     jointComponents[static_cast<size_t>(j)] = joint.get();
     bodyNodes[static_cast<size_t>(childBody)]->addComponent(std::move(joint));
+  }
+
+  // <exclude> names two bodies whose geoms never meet. Bodies welded into one
+  // rigid body cannot collide with each other anyway.
+  for (int e = 0; e < model->nexclude; ++e) {
+    const int signature = model->exclude_signature[e];
+    auto *first = bodyRigid[static_cast<size_t>(
+        physicalOwner[static_cast<size_t>(signature >> 16)])];
+    auto *second = bodyRigid[static_cast<size_t>(
+        physicalOwner[static_cast<size_t>(signature & 0xFFFF)])];
+    if (!first || !second || first == second)
+      continue;
+    auto exclusions = first->getCollisionExclusions();
+    exclusions.push_back(second->getId());
+    first->setCollisionExclusions(std::move(exclusions));
+  }
+
+  // sleep="init" is a property of a whole kinematic tree: it starts at rest.
+  for (int i = 1; i < model->nbody; ++i) {
+    const int tree = model->body_treeid[i];
+    if (tree < 0 || model->tree_sleep_policy[tree] != mjSLEEP_INIT)
+      continue;
+    if (auto *rigid = bodyRigid[static_cast<size_t>(
+            physicalOwner[static_cast<size_t>(i)])])
+      rigid->setStartAsleep(true);
   }
 
   // Equality constraints tie two bodies that are not parent and child, which
@@ -2104,7 +2178,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         continue;
       auto fixed = std::make_shared<PhTendonComponent3d>();
       fixed->setJointTerms(std::move(terms));
-      importTendonSpring(model, t, *fixed);
+      importTendonSpring(model, t, *fixed, limitSettings);
       if (model->tendon_limited[t]) {
         fixed->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
         fixed->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -2210,7 +2284,7 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     auto tendon = std::make_shared<PhTendonComponent3d>();
     tendon->setAttachments(std::move(attachments));
-    importTendonSpring(model, t, *tendon);
+    importTendonSpring(model, t, *tendon, limitSettings);
     if (model->tendon_limited[t]) {
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -2423,6 +2497,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         contact->setContactGap(static_cast<float>(model->geom_gap[g]));
         contact->setPriority(model->geom_priority[g]);
         contact->setSolverMix(static_cast<float>(model->geom_solmix[g]));
+        contact->setAdhesion(static_cast<float>(model->geom_adhesion[g]));
         material->setSettings(
             PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
         physicsMaterialBySignature.emplace(materialSignature, material);

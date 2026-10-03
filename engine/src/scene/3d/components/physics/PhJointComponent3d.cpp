@@ -19,6 +19,7 @@ struct PhJointComponent3d::Impl {
   float armature = 0.0f;
   float frictionLoss = 0.0f;
   float initialPosition = 0.0f;
+  PhSharedRef<PhPhysicsSettingsResource> settings;
 };
 
 PhJointComponent3d::PhJointComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -152,6 +153,18 @@ void PhJointComponent3d::setArmature(float value) {
   notifyPropertyChanged("armature");
 }
 
+PhSharedRef<PhPhysicsSettingsResource> PhJointComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhJointComponent3d::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 float PhJointComponent3d::getFrictionLoss() const {
   return _impl->frictionLoss;
 }
@@ -203,6 +216,8 @@ PH_REGISTRATION {
                 &PhJointComponent3d::setArmature)
       .property("frictionLoss", &PhJointComponent3d::getFrictionLoss,
                 &PhJointComponent3d::setFrictionLoss)
+      .property("settings", &PhJointComponent3d::getSettings,
+                &PhJointComponent3d::setSettings)
       .property("initialPosition", &PhJointComponent3d::getInitialPosition,
                 &PhJointComponent3d::setInitialPosition)
       .property("jointType", &PhJointComponent3d::getJointType,

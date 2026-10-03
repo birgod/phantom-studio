@@ -3,113 +3,17 @@
 #include <algorithm>
 
 struct PhMujocoContactSettingsResource::Impl {
-  float timeConstant = 0.02f;
-  float dampingRatio = 1.0f;
-  float minImpedance = 0.9f;
-  float maxImpedance = 0.95f;
-  float impedanceWidth = 0.001f;
-  float impedanceMidpoint = 0.5f;
-  float impedancePower = 2.0f;
   int contactDimensions = 3;
   float contactGap = 0.0f;
   int priority = 0;
   float solverMix = 1.0f;
+  float adhesion = 0.0f;
 };
 
 PhMujocoContactSettingsResource::PhMujocoContactSettingsResource()
     : _impl(std::make_unique<Impl>()) {}
 
 PhMujocoContactSettingsResource::~PhMujocoContactSettingsResource() = default;
-
-namespace {
-// Impedance is a fraction; anything outside (0,1) makes MuJoCo reject the
-// model.
-float clampImpedance(float value) {
-  return std::clamp(value, 0.0001f, 0.9999f);
-}
-} // namespace
-
-float PhMujocoContactSettingsResource::getTimeConstant() const {
-  return _impl->timeConstant;
-}
-
-void PhMujocoContactSettingsResource::setTimeConstant(float seconds) {
-  if (_impl->timeConstant == seconds)
-    return;
-  _impl->timeConstant = seconds;
-  notifyPropertyChanged("timeConstant");
-}
-
-float PhMujocoContactSettingsResource::getDampingRatio() const {
-  return _impl->dampingRatio;
-}
-
-void PhMujocoContactSettingsResource::setDampingRatio(float ratio) {
-  if (_impl->dampingRatio == ratio)
-    return;
-  _impl->dampingRatio = ratio;
-  notifyPropertyChanged("dampingRatio");
-}
-
-float PhMujocoContactSettingsResource::getMinImpedance() const {
-  return _impl->minImpedance;
-}
-
-void PhMujocoContactSettingsResource::setMinImpedance(float impedance) {
-  impedance = clampImpedance(impedance);
-  if (_impl->minImpedance == impedance)
-    return;
-  _impl->minImpedance = impedance;
-  notifyPropertyChanged("minImpedance");
-}
-
-float PhMujocoContactSettingsResource::getMaxImpedance() const {
-  return _impl->maxImpedance;
-}
-
-void PhMujocoContactSettingsResource::setMaxImpedance(float impedance) {
-  impedance = clampImpedance(impedance);
-  if (_impl->maxImpedance == impedance)
-    return;
-  _impl->maxImpedance = impedance;
-  notifyPropertyChanged("maxImpedance");
-}
-
-float PhMujocoContactSettingsResource::getImpedanceWidth() const {
-  return _impl->impedanceWidth;
-}
-
-void PhMujocoContactSettingsResource::setImpedanceWidth(float width) {
-  width = std::max(0.0f, width);
-  if (_impl->impedanceWidth == width)
-    return;
-  _impl->impedanceWidth = width;
-  notifyPropertyChanged("impedanceWidth");
-}
-
-float PhMujocoContactSettingsResource::getImpedanceMidpoint() const {
-  return _impl->impedanceMidpoint;
-}
-
-void PhMujocoContactSettingsResource::setImpedanceMidpoint(float midpoint) {
-  midpoint = std::max(0.0f, midpoint);
-  if (_impl->impedanceMidpoint == midpoint)
-    return;
-  _impl->impedanceMidpoint = midpoint;
-  notifyPropertyChanged("impedanceMidpoint");
-}
-
-float PhMujocoContactSettingsResource::getImpedancePower() const {
-  return _impl->impedancePower;
-}
-
-void PhMujocoContactSettingsResource::setImpedancePower(float power) {
-  power = std::max(1.0f, power);
-  if (_impl->impedancePower == power)
-    return;
-  _impl->impedancePower = power;
-  notifyPropertyChanged("impedancePower");
-}
 
 int PhMujocoContactSettingsResource::getContactDimensions() const {
   return _impl->contactDimensions;
@@ -162,33 +66,24 @@ void PhMujocoContactSettingsResource::setSolverMix(float mix) {
   notifyPropertyChanged("solverMix");
 }
 
+float PhMujocoContactSettingsResource::getAdhesion() const {
+  return _impl->adhesion;
+}
+
+void PhMujocoContactSettingsResource::setAdhesion(float force) {
+  force = std::max(0.0f, force);
+  if (_impl->adhesion == force)
+    return;
+  _impl->adhesion = force;
+  notifyPropertyChanged("adhesion");
+}
+
 PH_REGISTRATION {
   PhType<PhMujocoContactSettingsResource>("MujocoContactSettingsResource")
       .module("Mujoco")
       .type_meta("category", "Physics")
       .constructor<>()
-      .base_class<PhPhysicsSettingsResource>()
-      .property("timeConstant",
-                &PhMujocoContactSettingsResource::getTimeConstant,
-                &PhMujocoContactSettingsResource::setTimeConstant)
-      .property("dampingRatio",
-                &PhMujocoContactSettingsResource::getDampingRatio,
-                &PhMujocoContactSettingsResource::setDampingRatio)
-      .property("minImpedance",
-                &PhMujocoContactSettingsResource::getMinImpedance,
-                &PhMujocoContactSettingsResource::setMinImpedance)
-      .property("maxImpedance",
-                &PhMujocoContactSettingsResource::getMaxImpedance,
-                &PhMujocoContactSettingsResource::setMaxImpedance)
-      .property("impedanceWidth",
-                &PhMujocoContactSettingsResource::getImpedanceWidth,
-                &PhMujocoContactSettingsResource::setImpedanceWidth)
-      .property("impedanceMidpoint",
-                &PhMujocoContactSettingsResource::getImpedanceMidpoint,
-                &PhMujocoContactSettingsResource::setImpedanceMidpoint)
-      .property("impedancePower",
-                &PhMujocoContactSettingsResource::getImpedancePower,
-                &PhMujocoContactSettingsResource::setImpedancePower)
+      .base_class<PhMujocoConstraintSettingsResource>()
       .property("contactDimensions",
                 &PhMujocoContactSettingsResource::getContactDimensions,
                 &PhMujocoContactSettingsResource::setContactDimensions)
@@ -197,5 +92,7 @@ PH_REGISTRATION {
       .property("priority", &PhMujocoContactSettingsResource::getPriority,
                 &PhMujocoContactSettingsResource::setPriority)
       .property("solverMix", &PhMujocoContactSettingsResource::getSolverMix,
-                &PhMujocoContactSettingsResource::setSolverMix);
+                &PhMujocoContactSettingsResource::setSolverMix)
+      .property("adhesion", &PhMujocoContactSettingsResource::getAdhesion,
+                &PhMujocoContactSettingsResource::setAdhesion);
 }

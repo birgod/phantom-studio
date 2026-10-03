@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
@@ -60,6 +61,11 @@ public:
   void setArmature(float armature);
   float getFrictionLoss() const;
   void setFrictionLoss(float friction);
+
+  // Backend-specific tuning of how the limits are enforced. Ignored by a
+  // backend it was not written for.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 
   // Coordinate the joint starts at (the model's home pose).
   float getInitialPosition() const;

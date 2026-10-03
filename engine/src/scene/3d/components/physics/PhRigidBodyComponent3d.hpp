@@ -6,6 +6,8 @@
 #include "PhQuaternion.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <string>
+#include <vector>
 
 class PH_API PhRigidBodyComponent3d : public PhComponent3d {
 private:
@@ -57,6 +59,15 @@ public:
 
   bool getSleepEnabled() const;
   void setSleepEnabled(bool enabled);
+
+  // Starts at rest and stays there until something wakes it.
+  bool getStartAsleep() const;
+  void setStartAsleep(bool asleep);
+
+  // Ids of the rigid bodies this one never collides with, whatever their
+  // layers say. Stated on either body of a pair.
+  const std::vector<std::string> &getCollisionExclusions() const;
+  void setCollisionExclusions(std::vector<std::string> bodies);
 
   PhPhysicsFluidModel getFluidModel() const;
   void setFluidModel(PhPhysicsFluidModel model);

@@ -62,6 +62,23 @@ void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
   model.opt.enableflags = settings->getEnableFlags();
 }
 
+// solreflimit / solimplimit of a joint or tendon whose limits carry our own
+// settings. Without them MuJoCo's defaults stay in place.
+std::string limitSolver(const PhPhysicsSettingsResource *resource) {
+  const auto *settings =
+      dynamic_cast<const PhMujocoConstraintSettingsResource *>(resource);
+  if (!settings)
+    return {};
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " solreflimit=\""
+      << settings->getTimeConstant() << ' ' << settings->getDampingRatio()
+      << "\" solimplimit=\"" << settings->getMinImpedance() << ' '
+      << settings->getMaxImpedance() << ' ' << settings->getImpedanceWidth()
+      << ' ' << settings->getImpedanceMidpoint() << ' '
+      << settings->getImpedancePower() << "\"";
+  return xml.str();
+}
+
 std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
   std::ostringstream xml;
   xml << std::setprecision(9);
@@ -70,6 +87,7 @@ std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
         << tendon.springMinLength << ' ' << tendon.springMaxLength << "\"";
   if (tendon.damping > 0.0f)
     xml << " damping=\"" << tendon.damping << "\"";
+  xml << limitSolver(tendon.settings.get());
   return xml.str();
 }
 
@@ -165,6 +183,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, body.angularDrag);
     appendTopologyValue(out, body.kuttaLift);
     appendTopologyValue(out, body.magnusLift);
+    appendTopologyValue(out, body.startAsleep);
+    appendTopologyValue(out, body.collisionExclusions.size());
+    for (const auto &excluded : body.collisionExclusions)
+      appendTopologyString(out, excluded);
   }
   appendTopologyValue(out, snapshot.joints.size());
   for (const auto &joint : snapshot.joints) {
@@ -176,6 +198,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyVector(out, joint.axis);
     appendTopologyValue(out, joint.lowerLimit);
     appendTopologyValue(out, joint.upperLimit);
+    appendTopologyString(out, limitSolver(joint.settings.get()));
     appendTopologyValue(out, joint.stiffness);
     appendTopologyValue(out, joint.damping);
     appendTopologyValue(out, joint.armature);
@@ -206,6 +229,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyValue(out, settings->getContactGap());
       appendTopologyValue(out, settings->getPriority());
       appendTopologyValue(out, settings->getSolverMix());
+      appendTopologyValue(out, settings->getAdhesion());
     }
   }
   appendTopologyValue(out, snapshot.tendons.size());
@@ -217,6 +241,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, tendon.damping);
     appendTopologyValue(out, tendon.springMinLength);
     appendTopologyValue(out, tendon.springMaxLength);
+    appendTopologyString(out, limitSolver(tendon.settings.get()));
     appendTopologyValue(out, tendon.attachments.size());
     for (const auto &attachment : tendon.attachments) {
       appendTopologyValue(out, attachment.type);
@@ -519,30 +544,34 @@ std::string controlBodyName(const std::string &deformableName,
          '_' + std::to_string(z);
 }
 
+// MuJoCo rejects a size of zero. Anything a scene actually states is kept,
+// however thin: a playing card is a third of a millimetre.
+constexpr float minimumShapeSize = 1.0e-6f;
+
 std::string sizeForShape(const PhCollisionShapeDesc &shape) {
   std::ostringstream out;
   out << std::setprecision(9);
   switch (shape.type) {
   case PhCollisionShapeType::Box:
-    out << std::max(shape.halfExtents.x(), 0.001f) << ' '
-        << std::max(shape.halfExtents.z(), 0.001f) << ' '
-        << std::max(shape.halfExtents.y(), 0.001f);
+    out << std::max(shape.halfExtents.x(), minimumShapeSize) << ' '
+        << std::max(shape.halfExtents.z(), minimumShapeSize) << ' '
+        << std::max(shape.halfExtents.y(), minimumShapeSize);
     break;
   case PhCollisionShapeType::Sphere:
-    out << std::max(shape.radius, 0.001f);
+    out << std::max(shape.radius, minimumShapeSize);
     break;
   case PhCollisionShapeType::Capsule:
-    out << std::max(shape.radius, 0.001f) << ' '
-        << std::max(shape.height * 0.5f - shape.radius, 0.001f);
+    out << std::max(shape.radius, minimumShapeSize) << ' '
+        << std::max(shape.height * 0.5f - shape.radius, minimumShapeSize);
     break;
   case PhCollisionShapeType::Cylinder:
-    out << std::max(shape.radius, 0.001f) << ' '
-        << std::max(shape.height * 0.5f, 0.001f);
+    out << std::max(shape.radius, minimumShapeSize) << ' '
+        << std::max(shape.height * 0.5f, minimumShapeSize);
     break;
   case PhCollisionShapeType::Ellipsoid:
-    out << std::max(shape.halfExtents.x(), 0.001f) << ' '
-        << std::max(shape.halfExtents.z(), 0.001f) << ' '
-        << std::max(shape.halfExtents.y(), 0.001f);
+    out << std::max(shape.halfExtents.x(), minimumShapeSize) << ' '
+        << std::max(shape.halfExtents.z(), minimumShapeSize) << ' '
+        << std::max(shape.halfExtents.y(), minimumShapeSize);
     break;
   case PhCollisionShapeType::Plane:
     // MuJoCo plane size = X/Y render half-extents + grid spacing. Phantom
@@ -850,6 +879,8 @@ struct PhMujocoWorld::Impl {
             << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
             << "\" priority=\"" << cs->getPriority() << "\" solmix=\""
             << cs->getSolverMix() << "\"";
+        if (cs->getAdhesion() > 0.0f)
+          xml << " adhesion=\"" << cs->getAdhesion() << "\"";
       } else
         xml << " condim=\"" << contact.contactDimensions << "\"";
       if (collider.contactMargin > 0.0f)
@@ -880,7 +911,7 @@ struct PhMujocoWorld::Impl {
         xml << " contype=\"" << (collider.layer & 0x7fffu)
             << "\" conaffinity=\"" << (collider.mask & 0x7fffu) << "\"";
       if (body.motion == PhPhysicsBodyMotion::Dynamic) {
-        const float total = std::max(body.mass, 0.001f);
+        const float total = std::max(body.mass, 1.0e-9f);
         const float frac =
             totalVolume > 0.0f
                 ? shapeVolume(shape) / totalVolume
@@ -1176,26 +1207,13 @@ struct PhMujocoWorld::Impl {
         const PhVector4f point(toHost * world);
         points.push_back(toMujoco({point.x(), point.y(), point.z()}));
       }
-      float emittedMass = deformable.mass;
-      const size_t controlPointCount =
-          deformable.dof == PhPhysicsDeformableDof::Trilinear   ? 8
-          : deformable.dof == PhPhysicsDeformableDof::Quadratic ? 27
-                                                                : 0;
-      if (controlPointCount > 0 && !deformable.controlPins.empty()) {
-        std::unordered_set<uint32_t> pinnedControlPoints;
-        for (const auto &pin : deformable.controlPins)
-          if (pin.controlPoint < controlPointCount)
-            pinnedControlPoints.insert(pin.controlPoint);
-        if (pinnedControlPoints.size() < controlPointCount)
-          emittedMass *= static_cast<float>(controlPointCount) /
-                         static_cast<float>(controlPointCount -
-                                            pinnedControlPoints.size());
-      }
+      // The authored mass is what the free nodes weigh together: MuJoCo gives
+      // none of it to a pinned node, so it is stated as it was read.
       xml << indent << "<flexcomp name=\"" << xmlEscape(nameIt->second)
           << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
           << deformableDofName(deformable.dof) << "\" radius=\""
           << std::setprecision(9) << std::max(0.0f, deformable.radius)
-          << "\" mass=\"" << std::max(0.000001f, emittedMass) << "\"";
+          << "\" mass=\"" << std::max(0.000001f, deformable.mass) << "\"";
       xml << " point=\"";
       for (size_t i = 0; i < points.size(); ++i) {
         if (i)
@@ -1287,6 +1305,9 @@ struct PhMujocoWorld::Impl {
           }
           if (gravcomp != 0.0f)
             xml << " gravcomp=\"" << std::setprecision(9) << gravcomp << "\"";
+          // The policy belongs to a kinematic tree, so its root states it.
+          if (body.startAsleep && !parent)
+            xml << " sleep=\"init\"";
           xml << ">\n";
 
           // Articulation joints if any, else a freejoint for a free-floating
@@ -1320,7 +1341,7 @@ struct PhMujocoWorld::Impl {
               if (j->frictionLoss != 0.0f)
                 xml << " frictionloss=\"" << std::setprecision(9)
                     << j->frictionLoss << "\"";
-              xml << "/>\n";
+              xml << limitSolver(j->settings.get()) << "/>\n";
             }
           } else if (body.motion == PhPhysicsBodyMotion::Dynamic) {
             xml << indent << "  <freejoint/>\n";
@@ -1409,6 +1430,23 @@ struct PhMujocoWorld::Impl {
     }
 
     xml << "  </worldbody>\n";
+
+    bool wroteContactHeader = false;
+    for (const auto &body : snapshot.bodies) {
+      const auto first = bodyNamesById.find(body.bodyId);
+      for (const auto &excluded : body.collisionExclusions) {
+        const auto second = bodyNamesById.find(excluded);
+        if (first == bodyNamesById.end() || second == bodyNamesById.end())
+          continue;
+        if (!wroteContactHeader)
+          xml << "  <contact>\n";
+        wroteContactHeader = true;
+        xml << "    <exclude body1=\"" << xmlEscape(first->second)
+            << "\" body2=\"" << xmlEscape(second->second) << "\"/>\n";
+      }
+    }
+    if (wroteContactHeader)
+      xml << "  </contact>\n";
 
     // Joint couplings become <equality><joint> (after worldbody so the joints
     // are already named; before <tendon> per MJCF section order). A coupling
@@ -1878,7 +1916,11 @@ struct PhMujocoWorld::Impl {
       if (body.motion == PhPhysicsBodyMotion::Kinematic) {
         setMocapState(model, data, recordIt->second.mocapId,
                       body.worldTransform);
-      } else {
+      } else if (!body.startAsleep) {
+        // A body that starts asleep is left exactly as compiled. It is already
+        // where the scene put it, and MuJoCo takes any write to a sleeping
+        // tree's position -- one float's rounding is enough -- for something
+        // having moved it, and wakes it.
         setFreeJointState(model, data, recordIt->second.qposAdr,
                           recordIt->second.qvelAdr, recordIt->second.bodyIndex,
                           body.worldTransform, body.linearVelocity,
