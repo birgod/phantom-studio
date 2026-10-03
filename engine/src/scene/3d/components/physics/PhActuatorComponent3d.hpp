@@ -63,6 +63,13 @@ public:
   float getControlMax() const;
   void setControlMax(float value);
 
+  // What the actuator can exert, whatever it is asked for. Equal bounds leave
+  // it unlimited.
+  float getForceMin() const;
+  void setForceMin(float value);
+  float getForceMax() const;
+  void setForceMax(float value);
+
   float getControl() const;
   void setControl(float value);
 };

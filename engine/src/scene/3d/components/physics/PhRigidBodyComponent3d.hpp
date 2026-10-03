@@ -83,6 +83,15 @@ public:
   void setFluidAngularDrag(float value);
   float getKuttaLift() const;
   void setKuttaLift(float value);
+
+  // The ellipsoid the medium acts on, in the body's frame, when that is not
+  // the colliders themselves. Zero semi-axes leave it to the colliders.
+  PhVector3f getFluidSemiAxes() const;
+  void setFluidSemiAxes(const PhVector3f &semiAxes);
+  PhVector3f getFluidCenter() const;
+  void setFluidCenter(const PhVector3f &center);
+  PhQuaternionf getFluidRotation() const;
+  void setFluidRotation(const PhQuaternionf &rotation);
   float getMagnusLift() const;
   void setMagnusLift(float value);
 

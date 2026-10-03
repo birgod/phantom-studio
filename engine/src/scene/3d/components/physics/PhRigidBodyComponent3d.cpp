@@ -21,6 +21,9 @@ struct PhRigidBodyComponent3d::Impl {
   float slenderDrag = 0.25f;
   float fluidAngularDrag = 1.5f;
   float kuttaLift = 1.0f;
+  PhVector3f fluidSemiAxes{0.0f, 0.0f, 0.0f};
+  PhVector3f fluidCenter{0.0f, 0.0f, 0.0f};
+  PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
   float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
@@ -232,6 +235,37 @@ void PhRigidBodyComponent3d::setFluidAngularDrag(float value) {
   notifyPropertyChanged("fluidAngularDrag");
 }
 
+PhVector3f PhRigidBodyComponent3d::getFluidSemiAxes() const {
+  return _impl->fluidSemiAxes;
+}
+
+void PhRigidBodyComponent3d::setFluidSemiAxes(const PhVector3f &semiAxes) {
+  if (_impl->fluidSemiAxes == semiAxes)
+    return;
+  _impl->fluidSemiAxes = semiAxes;
+  notifyPropertyChanged("fluidSemiAxes");
+}
+
+PhVector3f PhRigidBodyComponent3d::getFluidCenter() const {
+  return _impl->fluidCenter;
+}
+
+void PhRigidBodyComponent3d::setFluidCenter(const PhVector3f &center) {
+  if (_impl->fluidCenter == center)
+    return;
+  _impl->fluidCenter = center;
+  notifyPropertyChanged("fluidCenter");
+}
+
+PhQuaternionf PhRigidBodyComponent3d::getFluidRotation() const {
+  return _impl->fluidRotation;
+}
+
+void PhRigidBodyComponent3d::setFluidRotation(const PhQuaternionf &rotation) {
+  _impl->fluidRotation = rotation;
+  notifyPropertyChanged("fluidRotation");
+}
+
 float PhRigidBodyComponent3d::getKuttaLift() const { return _impl->kuttaLift; }
 
 void PhRigidBodyComponent3d::setKuttaLift(float value) {
@@ -388,6 +422,12 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setFluidAngularDrag)
       .property("kuttaLift", &PhRigidBodyComponent3d::getKuttaLift,
                 &PhRigidBodyComponent3d::setKuttaLift)
+      .property("fluidSemiAxes", &PhRigidBodyComponent3d::getFluidSemiAxes,
+                &PhRigidBodyComponent3d::setFluidSemiAxes)
+      .property("fluidCenter", &PhRigidBodyComponent3d::getFluidCenter,
+                &PhRigidBodyComponent3d::setFluidCenter)
+      .property("fluidRotation", &PhRigidBodyComponent3d::getFluidRotation,
+                &PhRigidBodyComponent3d::setFluidRotation)
       .property("magnusLift", &PhRigidBodyComponent3d::getMagnusLift,
                 &PhRigidBodyComponent3d::setMagnusLift)
       .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,

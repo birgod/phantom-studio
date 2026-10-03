@@ -116,6 +116,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, Young, young)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, Poisson, poisson)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, Thickness, thickness)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ElasticDamping, elasticDamping)
+PH_DEFORMABLE_VALUE_ACCESSORS(float, VertexDamping, vertexDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableElastic2d, Elastic2d,
                               elastic2d)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
@@ -690,6 +691,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setThickness)
       .property("elasticDamping", &PhDeformableComponent3d::getElasticDamping,
                 &PhDeformableComponent3d::setElasticDamping)
+      .property("vertexDamping", &PhDeformableComponent3d::getVertexDamping,
+                &PhDeformableComponent3d::setVertexDamping)
       .property("elastic2d", &PhDeformableComponent3d::getElastic2d,
                 &PhDeformableComponent3d::setElastic2d);
 }

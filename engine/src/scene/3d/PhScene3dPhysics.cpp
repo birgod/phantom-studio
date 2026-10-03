@@ -138,6 +138,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.angularDrag = body->getFluidAngularDrag();
           desc.kuttaLift = body->getKuttaLift();
           desc.magnusLift = body->getMagnusLift();
+          desc.fluidSemiAxes = body->getFluidSemiAxes();
+          desc.fluidCenter = body->getFluidCenter();
+          desc.fluidRotation = body->getFluidRotation();
           desc.fluidDensity = body->getFluidDensity();
           desc.fluidViscosity = body->getFluidViscosity();
           // The ambient fluid is a world property. When the world does not name
@@ -311,6 +314,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.muscle = actuator->getMuscle();
           desc.ctrlMin = actuator->getControlMin();
           desc.ctrlMax = actuator->getControlMax();
+          desc.forceMin = actuator->getForceMin();
+          desc.forceMax = actuator->getForceMax();
           desc.control = actuator->getControl();
           snapshot.actuators.push_back(std::move(desc));
         }

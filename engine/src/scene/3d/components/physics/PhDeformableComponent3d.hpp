@@ -95,6 +95,9 @@ public:
   void setThickness(float thickness);
   float getElasticDamping() const;
   void setElasticDamping(float damping);
+  // Damping on each free vertex's own motion.
+  float getVertexDamping() const;
+  void setVertexDamping(float damping);
   PhPhysicsDeformableElastic2d getElastic2d() const;
   void setElastic2d(PhPhysicsDeformableElastic2d mode);
 

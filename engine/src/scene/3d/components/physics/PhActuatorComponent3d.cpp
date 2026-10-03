@@ -12,6 +12,8 @@ struct PhActuatorComponent3d::Impl {
   PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
   float gear = 1.0f;
   float controlMin = 0.0f;
+  float forceMin = 0.0f;
+  float forceMax = 0.0f;
   float controlMax = 0.0f;
   float control = 0.0f;
   float gain = 0.0f;
@@ -104,6 +106,24 @@ void PhActuatorComponent3d::setTargetBody(PhRef<PhRigidBodyComponent3d> body) {
     _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetBody");
+}
+
+float PhActuatorComponent3d::getForceMin() const { return _impl->forceMin; }
+
+void PhActuatorComponent3d::setForceMin(float value) {
+  if (_impl->forceMin == value)
+    return;
+  _impl->forceMin = value;
+  notifyPropertyChanged("forceMin");
+}
+
+float PhActuatorComponent3d::getForceMax() const { return _impl->forceMax; }
+
+void PhActuatorComponent3d::setForceMax(float value) {
+  if (_impl->forceMax == value)
+    return;
+  _impl->forceMax = value;
+  notifyPropertyChanged("forceMax");
 }
 
 float PhActuatorComponent3d::getControlMin() const { return _impl->controlMin; }
@@ -243,6 +263,10 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setControlMin)
       .property("controlMax", &PhActuatorComponent3d::getControlMax,
                 &PhActuatorComponent3d::setControlMax)
+      .property("forceMin", &PhActuatorComponent3d::getForceMin,
+                &PhActuatorComponent3d::setForceMin)
+      .property("forceMax", &PhActuatorComponent3d::getForceMax,
+                &PhActuatorComponent3d::setForceMax)
       .property("control", &PhActuatorComponent3d::getControl,
                 &PhActuatorComponent3d::setControl);
 }

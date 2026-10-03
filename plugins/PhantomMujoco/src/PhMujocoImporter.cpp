@@ -666,6 +666,24 @@ void importTendonSpring(const mjModel *model, int tendon,
       static_cast<float>(model->tendon_lengthspring[2 * tendon + 1]));
 }
 
+// The ellipsoid MuJoCo's fluid model reads a geom as: a sphere, capsule or
+// cylinder by its radius and half length, anything else by its size.
+PhVector3f fluidSemiAxes(const mjModel *model, int geom) {
+  const auto s0 = static_cast<float>(model->geom_size[3 * geom]);
+  const auto s1 = static_cast<float>(model->geom_size[3 * geom + 1]);
+  const auto s2 = static_cast<float>(model->geom_size[3 * geom + 2]);
+  switch (model->geom_type[geom]) {
+  case mjGEOM_SPHERE:
+    return toPhantomExtents(s0, s0, s0);
+  case mjGEOM_CAPSULE:
+    return toPhantomExtents(s0, s0, s1 + s0);
+  case mjGEOM_CYLINDER:
+    return toPhantomExtents(s0, s0, s1);
+  default:
+    return toPhantomExtents(s0, s1, s2);
+  }
+}
+
 // Set a node's local pose in place. Never assign a whole PhTransform to a node
 // (that would copy a null parent and sever the hierarchy linkage).
 void setLocalPose(PhNode3d &node, const mjtNum *pos, const mjtNum *quat) {
@@ -1424,6 +1442,12 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
     actuator.setControlMax(
         static_cast<float>(m->actuator_ctrlrange[2 * actuatorIndex + 1]));
   }
+  if (m->actuator_forcelimited[actuatorIndex]) {
+    actuator.setForceMin(
+        static_cast<float>(m->actuator_forcerange[2 * actuatorIndex]));
+    actuator.setForceMax(
+        static_cast<float>(m->actuator_forcerange[2 * actuatorIndex + 1]));
+  }
   if (m->actuator_biastype[actuatorIndex] == mjBIAS_AFFINE) {
     const double kp = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 1];
     const double kv = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 2];
@@ -1885,13 +1909,26 @@ PhNode3d *importMujocoScene(const std::string &path,
     // Preserve the first authored geom's fluid coefficients on the owning body
     // together with the model's ambient medium.
     const mjtNum *fluid = nullptr;
+    int fluidGeom = -1;
     for (int g = model->body_geomadr[i];
          !fluid && g < model->body_geomadr[i] + model->body_geomnum[i]; ++g) {
       const auto *candidate = model->geom_fluid + g * mjNFLUID;
-      if (candidate[0] != 0.0)
+      if (candidate[0] != 0.0) {
         fluid = candidate;
+        fluidGeom = g;
+      }
     }
     if (fluid) {
+      // A geom that collides carries its fluid shape onto its collider. One
+      // that does not leaves no collider behind, so the body states the
+      // ellipsoid itself: the geom's semi-axes, where the geom is.
+      if (model->geom_contype[fluidGeom] == 0 &&
+          model->geom_conaffinity[fluidGeom] == 0) {
+        body->setFluidSemiAxes(fluidSemiAxes(model, fluidGeom));
+        body->setFluidCenter(toPhantom(model->geom_pos + 3 * fluidGeom));
+        body->setFluidRotation(
+            toPhantomRotation(model->geom_quat + 4 * fluidGeom));
+      }
       body->setFluidModel(PhPhysicsFluidModel::Aerodynamic);
       body->setBuoyancyScale(0.0f);
       body->setBluntDrag(static_cast<float>(fluid[1]));
@@ -2851,6 +2888,11 @@ PhNode3d *importMujocoScene(const std::string &path,
       if (generatedFlexOwner[static_cast<size_t>(bodyId)] == f) {
         generatedMass += bodyMass;
         ++generatedCount;
+        // A model that builds its vertex bodies by hand can damp their
+        // sliders, which a generated one never does.
+        if (const int dof = model->body_dofadr[bodyId]; dof >= 0)
+          deformable->setVertexDamping(
+              static_cast<float>(model->dof_damping[dof]));
       }
     }
     // MuJoCo spreads a vertex flex's mass over every vertex, and the share of a

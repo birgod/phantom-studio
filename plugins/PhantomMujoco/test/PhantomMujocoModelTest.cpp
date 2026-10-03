@@ -183,12 +183,8 @@ const char *knownDeviation(const std::string &model) {
     const char *reason;
   };
   static constexpr Known known[] = {
-      // The scene cannot say it yet.
-      {"flex/bag.xml",
-       "vertices welded to two different bodies are rebuilt as equalities"},
-      {"cards/cards.xml",
-       "fluid drag acts on the collision box, not on the mesh the model names"},
-      // What MuJoCo compiles from single-precision geometry differs.
+      // What MuJoCo compiles from the scene's single-precision geometry is not
+      // what it compiles from the model's own.
       {"surfacevel/carousel.xml",
        "a mesh hull rebuilt from its vertices yields other contact points"},
       {"flex/strain.xml",
@@ -322,6 +318,13 @@ TEST_P(PhantomMujocoModelTest, TracksNative) {
   }
   PhPhysicsWriteBack writeBack;
   world->writeBack(writeBack);
+  // A world MuJoCo refused has nothing in it, and nothing is never far from
+  // anything.
+  ASSERT_EQ(writeBack.deformables.size(), snapshot.deformables.size());
+  ASSERT_EQ(writeBack.bodies.empty(),
+            std::ranges::none_of(snapshot.bodies, [](const auto &body) {
+              return body.motion != PhPhysicsBodyMotion::Static;
+            }));
 
   float worst = 0.0f;
   std::string where;

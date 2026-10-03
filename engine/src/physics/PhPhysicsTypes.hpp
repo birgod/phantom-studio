@@ -247,6 +247,12 @@ struct PH_API PhPhysicsBodyDesc {
   float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
+  // The ellipsoid the medium acts on, in the body's frame, when that is not
+  // the colliders themselves: a playing card collides as a thin box and flies
+  // as its outline. Zero semi-axes leave it to the colliders.
+  PhVector3f fluidSemiAxes{0.0f, 0.0f, 0.0f};
+  PhVector3f fluidCenter{0.0f, 0.0f, 0.0f};
+  PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct PH_API PhPhysicsFluidForces {
@@ -361,7 +367,10 @@ struct PH_API PhPhysicsActuatorDesc {
   float gear = 1.0f;
   float ctrlMin = 0.0f;
   float ctrlMax = 0.0f; // ctrlMin == ctrlMax => unlimited
-  float control = 0.0f; // current command value
+  // What the actuator can exert, whatever it is asked for.
+  float forceMin = 0.0f;
+  float forceMax = 0.0f; // forceMin == forceMax => unlimited
+  float control = 0.0f;  // current command value
   // Servo feedback gain, or adhesion strength for a Body target.
   float gain = 0.0f;
   // Derivative gain for Position actuators. MuJoCo's dampratio is compiled to
@@ -532,6 +541,9 @@ struct PH_API PhPhysicsDeformableDesc {
   float poisson = 0.0f;
   float thickness = 0.0f;
   float elasticDamping = 0.0f;
+  // Damping on each free vertex's own motion, where the others act along
+  // edges or within elements.
+  float vertexDamping = 0.0f;
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
 };
 

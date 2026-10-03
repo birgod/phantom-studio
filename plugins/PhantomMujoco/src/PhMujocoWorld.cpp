@@ -99,6 +99,76 @@ bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
   return std::ranges::binary_search(deformable.softPins, vertex);
 }
 
+std::string forceRange(const PhPhysicsActuatorDesc &actuator) {
+  if (actuator.forceMin == actuator.forceMax)
+    return {};
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " forcerange=\"" << actuator.forceMin << ' '
+      << actuator.forceMax << "\" forcelimited=\"true\"";
+  return xml.str();
+}
+
+// Whether a vertex is held where it is with no freedom of its own: welded to
+// a body or to the world, rather than pulled back by an equality.
+const PhPhysicsDeformablePin *
+weldedPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
+  if (isSoftPin(deformable, vertex))
+    return nullptr;
+  for (const auto &pin : deformable.pins)
+    if (pin.vertex == vertex)
+      return &pin;
+  return nullptr;
+}
+
+bool weldedToWorld(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
+  return !isSoftPin(deformable, vertex) &&
+         std::ranges::find(deformable.fixedVertices, vertex) !=
+             deformable.fixedVertices.end();
+}
+
+// <flexcomp> generates the vertex bodies and can weld vertices only to the
+// body it sits in. A flex whose vertices are welded to several bodies, or are
+// damped on their own, is beyond it: that one is written the long way, a body
+// per free vertex and a <flex> naming a body for every vertex.
+bool needsVertexBodies(const PhPhysicsDeformableDesc &deformable) {
+  if (deformable.dof != PhPhysicsDeformableDof::Vertex || deformable.planar ||
+      !deformable.controlPins.empty() ||
+      (deformable.equality != PhPhysicsDeformableEquality::None &&
+       deformable.equality != PhPhysicsDeformableEquality::Edge))
+    return false;
+  if (deformable.vertexDamping > 0.0f)
+    return true;
+  const std::string *host = nullptr;
+  for (const auto &pin : deformable.pins) {
+    if (isSoftPin(deformable, pin.vertex))
+      continue;
+    if (host && pin.bodyId != *host)
+      return true;
+    host = &pin.bodyId;
+  }
+  return false;
+}
+
+bool hasFluidEllipsoid(const PhPhysicsBodyDesc &body) {
+  return body.fluidModel != PhPhysicsFluidModel::Disabled &&
+         body.fluidSemiAxes.squaredNorm() > 0.0f;
+}
+
+// fluidshape and fluidcoef of a geom the medium acts on.
+std::string fluidShape(const PhPhysicsBodyDesc &body) {
+  if (body.fluidModel == PhPhysicsFluidModel::Disabled)
+    return {};
+  const bool aerodynamic = body.fluidModel == PhPhysicsFluidModel::Aerodynamic;
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " fluidshape=\"ellipsoid\" fluidcoef=\""
+      << std::max(0.0f, body.bluntDrag) << ' '
+      << std::max(0.0f, body.slenderDrag) << ' '
+      << std::max(0.0f, body.angularDrag) << ' '
+      << std::max(0.0f, aerodynamic ? body.kuttaLift : 0.0f) << ' '
+      << std::max(0.0f, aerodynamic ? body.magnusLift : 0.0f) << "\"";
+  return xml.str();
+}
+
 std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
   std::ostringstream xml;
   xml << std::setprecision(9);
@@ -203,6 +273,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, body.angularDrag);
     appendTopologyValue(out, body.kuttaLift);
     appendTopologyValue(out, body.magnusLift);
+    appendTopologyVector(out, body.fluidSemiAxes);
+    appendTopologyVector(out, body.fluidCenter);
+    appendTopologyRotation(out, body.fluidRotation);
     appendTopologyValue(out, body.startAsleep);
     appendTopologyValue(out, body.collisionExclusions.size());
     for (const auto &excluded : body.collisionExclusions)
@@ -289,6 +362,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.gear);
     appendTopologyValue(out, actuator.gain);
     appendTopologyValue(out, actuator.damping);
+    appendTopologyValue(out, actuator.forceMin);
+    appendTopologyValue(out, actuator.forceMax);
     appendTopologyValue(out, actuator.ctrlMin);
     appendTopologyValue(out, actuator.ctrlMax);
     appendTopologyValue(out, actuator.muscle.lengthRangeMin);
@@ -370,6 +445,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.cellCount.y());
     appendTopologyValue(out, deformable.cellCount.z());
     appendTopologyValue(out, deformable.planar);
+    appendTopologyValue(out, deformable.vertexDamping);
     appendTopologyValue(out, deformable.softPins.size());
     for (uint32_t vertex : deformable.softPins)
       appendTopologyValue(out, vertex);
@@ -926,19 +1002,10 @@ struct PhMujocoWorld::Impl {
             << vec3(toMujoco(collider.surfaceLinearVelocity)) << ' '
             << vec3(toMujoco(collider.surfaceAngularVelocity)) << "\"";
       }
-      if (body.fluidModel != PhPhysicsFluidModel::Disabled) {
-        const float kutta = body.fluidModel == PhPhysicsFluidModel::Aerodynamic
-                                ? body.kuttaLift
-                                : 0.0f;
-        const float magnus = body.fluidModel == PhPhysicsFluidModel::Aerodynamic
-                                 ? body.magnusLift
-                                 : 0.0f;
-        xml << " fluidshape=\"ellipsoid\" fluidcoef=\""
-            << std::max(0.0f, body.bluntDrag) << ' '
-            << std::max(0.0f, body.slenderDrag) << ' '
-            << std::max(0.0f, body.angularDrag) << ' ' << std::max(0.0f, kutta)
-            << ' ' << std::max(0.0f, magnus) << "\"";
-      }
+      // The colliders are what the medium acts on unless the body names an
+      // ellipsoid of its own.
+      if (!hasFluidEllipsoid(body))
+        xml << fluidShape(body);
       if (collider.trigger)
         xml << " contype=\"0\" conaffinity=\"0\"";
       else
@@ -1218,7 +1285,8 @@ struct PhMujocoWorld::Impl {
           pinnedDeformablesByBody[hostId].push_back(&deformable);
           pinHostByDeformable[deformable.deformableId] = hostId;
         }
-      } else if (deformable.dof != PhPhysicsDeformableDof::Radial) {
+      } else if (deformable.dof != PhPhysicsDeformableDof::Radial &&
+                 !needsVertexBodies(deformable)) {
         // A vertex welded to a body rides it with no freedom of its own, and
         // MJCF can only say that from inside the body.
         const std::string *hostId = nullptr;
@@ -1236,6 +1304,35 @@ struct PhMujocoWorld::Impl {
         }
       }
     }
+
+    const auto emitFlexContact = [&](const PhPhysicsDeformableDesc &deformable,
+                                     const std::string &indent) {
+      xml << indent << "  <contact contype=\"" << (deformable.layer & 0x7fffu)
+          << "\" conaffinity=\"" << (deformable.mask & 0x7fffu)
+          << "\" condim=\"" << deformable.contactDimensions << "\" friction=\""
+          << vec3(deformable.friction) << "\" solref=\""
+          << deformable.contactSolref[0] << ' ' << deformable.contactSolref[1]
+          << "\" solimp=\"";
+      for (size_t i = 0; i < deformable.contactSolimp.size(); ++i)
+        xml << (i ? " " : "") << deformable.contactSolimp[i];
+      xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
+          << deformable.contactGap << "\" internal=\""
+          << (deformable.internalCollision ? "true" : "false")
+          << "\" passive=\"" << (deformable.passiveContact ? "true" : "false")
+          << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
+          << "\"/>\n";
+    };
+    const auto emitFlexElasticity =
+        [&](const PhPhysicsDeformableDesc &deformable,
+            const std::string &indent) {
+          if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
+            xml << indent << "  <elasticity young=\"" << deformable.young
+                << "\" poisson=\"" << deformable.poisson << "\" thickness=\""
+                << deformable.thickness << "\" damping=\""
+                << deformable.elasticDamping << "\" elastic2d=\""
+                << elastic2dName(deformable.elastic2d) << "\"/>\n";
+          }
+        };
 
     const auto emitDeformable = [&](const PhPhysicsDeformableDesc &deformable,
                                     const PhPhysicsBodyDesc *host,
@@ -1275,22 +1372,9 @@ struct PhMujocoWorld::Impl {
       xml << "\" element=\"";
       for (size_t i = 0; i < deformable.elements.size(); ++i)
         xml << (i ? " " : "") << deformable.elements[i];
-      xml << "\">\n"
-          << indent << "  <contact contype=\"" << (deformable.layer & 0x7fffu)
-          << "\" conaffinity=\"" << (deformable.mask & 0x7fffu)
-          << "\" condim=\"" << deformable.contactDimensions << "\" friction=\""
-          << vec3(deformable.friction) << "\" solref=\""
-          << deformable.contactSolref[0] << ' ' << deformable.contactSolref[1]
-          << "\" solimp=\"";
-      for (size_t i = 0; i < deformable.contactSolimp.size(); ++i)
-        xml << (i ? " " : "") << deformable.contactSolimp[i];
-      xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
-          << deformable.contactGap << "\" internal=\""
-          << (deformable.internalCollision ? "true" : "false")
-          << "\" passive=\"" << (deformable.passiveContact ? "true" : "false")
-          << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
-          << "\"/>\n"
-          << indent << "  <edge equality=\""
+      xml << "\">\n";
+      emitFlexContact(deformable, indent);
+      xml << indent << "  <edge equality=\""
           << deformableEqualityName(deformable.equality) << "\" solref=\""
           << deformable.edgeSolref[0] << ' ' << deformable.edgeSolref[1]
           << "\" solimp=\"";
@@ -1298,13 +1382,7 @@ struct PhMujocoWorld::Impl {
         xml << (i ? " " : "") << deformable.edgeSolimp[i];
       xml << "\" stiffness=\"" << deformable.edgeStiffness << "\" damping=\""
           << deformable.edgeDamping << "\"/>\n";
-      if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
-        xml << indent << "  <elasticity young=\"" << deformable.young
-            << "\" poisson=\"" << deformable.poisson << "\" thickness=\""
-            << deformable.thickness << "\" damping=\""
-            << deformable.elasticDamping << "\" elastic2d=\""
-            << elastic2dName(deformable.elastic2d) << "\"/>\n";
-      }
+      emitFlexElasticity(deformable, indent);
       if (host) {
         for (const auto &pin : deformable.controlPins)
           if (pin.bodyId == host->bodyId)
@@ -1322,12 +1400,49 @@ struct PhMujocoWorld::Impl {
       xml << indent << "</flexcomp>\n";
     };
 
+    // The long way (see needsVertexBodies): the bodies of the free vertices
+    // here, the <flex> that ties every vertex to a body after the worldbody.
+    const auto worldPoint = [](const PhPhysicsDeformableDesc &deformable,
+                               uint32_t vertex) {
+      const auto &local = deformable.vertices[vertex];
+      const PhVector4f world(deformable.worldTransform.toMatrix() *
+                             PhVector4f(local.x(), local.y(), local.z(), 1.0f));
+      return toMujoco(PhVector3f(world.x(), world.y(), world.z()));
+    };
+    const auto emitVertexBodies = [&](const PhPhysicsDeformableDesc &deformable,
+                                      const std::string &name) {
+      const float mass = std::max(deformable.mass, 0.000001f) /
+                         static_cast<float>(deformable.vertices.size());
+      for (uint32_t vertex = 0; vertex < deformable.vertices.size(); ++vertex) {
+        if (weldedPin(deformable, vertex) || weldedToWorld(deformable, vertex))
+          continue;
+        xml << "    <body name=\"" << xmlEscape(name) << '_' << vertex
+            << "\" pos=\"" << vec3(worldPoint(deformable, vertex)) << "\">\n"
+            << "      <inertial pos=\"0 0 0\" mass=\"" << std::setprecision(9)
+            << mass << "\" diaginertia=\"1e-10 1e-10 1e-10\"/>\n";
+        for (const char *axis : {"1 0 0", "0 1 0", "0 0 1"}) {
+          xml << "      <joint type=\"slide\" axis=\"" << axis << "\"";
+          if (deformable.vertexDamping > 0.0f)
+            xml << " damping=\"" << deformable.vertexDamping << "\"";
+          xml << "/>\n";
+        }
+        xml << "    </body>\n";
+      }
+    };
+
+    std::vector<const PhPhysicsDeformableDesc *> vertexBodyDeformables;
     for (const auto &deformable : snapshot.deformables) {
-      if (!deformableNamesById.count(deformable.deformableId) ||
+      const auto name = deformableNamesById.find(deformable.deformableId);
+      if (name == deformableNamesById.end() ||
           radialHostVertexByDeformable.count(deformable.deformableId) ||
           pinHostByDeformable.count(deformable.deformableId))
         continue;
-      emitDeformable(deformable, nullptr, "    ");
+      if (needsVertexBodies(deformable)) {
+        emitVertexBodies(deformable, name->second);
+        vertexBodyDeformables.push_back(&deformable);
+      } else {
+        emitDeformable(deformable, nullptr, "    ");
+      }
     }
 
     std::function<void(const PhPhysicsBodyDesc &, const PhPhysicsBodyDesc *,
@@ -1421,6 +1536,16 @@ struct PhMujocoWorld::Impl {
                 << vec3(toMujocoExtents(body.inertiaDiagonal)) << "\"/>\n";
 
           const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
+          // The ellipsoid a body flies as, when that is not what it collides
+          // as. It touches nothing and weighs nothing.
+          if (hasFluidEllipsoid(body))
+            xml << indent << "  <geom type=\"ellipsoid\" size=\""
+                << std::setprecision(9) << body.fluidSemiAxes.x() << ' '
+                << body.fluidSemiAxes.z() << ' ' << body.fluidSemiAxes.y()
+                << "\" pos=\"" << vec3(toMujoco(body.fluidCenter))
+                << "\" quat=\"" << quat(toMujoco(body.fluidRotation))
+                << "\" contype=\"0\" conaffinity=\"0\" mass=\"0\""
+                << fluidShape(body) << "/>\n";
           if (auto sensors = tactileSensorsByBodyId.find(body.bodyId);
               sensors != tactileSensorsByBodyId.end()) {
             for (const auto &sensor : sensors->second) {
@@ -1489,6 +1614,51 @@ struct PhMujocoWorld::Impl {
 
     xml << "  </worldbody>\n";
 
+    if (!vertexBodyDeformables.empty()) {
+      xml << "  <deformable>\n";
+      for (const auto *deformable : vertexBodyDeformables) {
+        const std::string &name =
+            deformableNamesById.at(deformable->deformableId);
+        std::ostringstream bodies;
+        std::ostringstream offsets;
+        offsets << std::setprecision(9);
+        for (uint32_t vertex = 0; vertex < deformable->vertices.size();
+             ++vertex) {
+          // A welded vertex sits on the body it is welded to, at its anchor
+          // there; a free one is the origin of its own body.
+          PhVector3f offset = PhVector3f::Zero();
+          if (const auto *pin = weldedPin(*deformable, vertex)) {
+            const auto host = bodyNamesById.find(pin->bodyId);
+            bodies << ' '
+                   << (host == bodyNamesById.end() ? "world" : host->second);
+            offset = host == bodyNamesById.end()
+                         ? worldPoint(*deformable, vertex)
+                         : toMujoco(pin->localAnchor);
+          } else if (weldedToWorld(*deformable, vertex)) {
+            bodies << " world";
+            offset = worldPoint(*deformable, vertex);
+          } else {
+            bodies << ' ' << name << '_' << vertex;
+          }
+          offsets << ' ' << vec3(offset);
+        }
+        xml << "    <flex name=\"" << xmlEscape(name) << "\" dim=\""
+            << deformable->dimension << "\" radius=\"" << std::setprecision(9)
+            << std::max(0.0f, deformable->radius) << "\" body=\""
+            << xmlEscape(bodies.str().substr(1)) << "\" vertex=\""
+            << offsets.str().substr(1) << "\" element=\"";
+        for (size_t i = 0; i < deformable->elements.size(); ++i)
+          xml << (i ? " " : "") << deformable->elements[i];
+        xml << "\">\n";
+        emitFlexContact(*deformable, "    ");
+        xml << "      <edge stiffness=\"" << deformable->edgeStiffness
+            << "\" damping=\"" << deformable->edgeDamping << "\"/>\n";
+        emitFlexElasticity(*deformable, "    ");
+        xml << "    </flex>\n";
+      }
+      xml << "  </deformable>\n";
+    }
+
     bool wroteContactHeader = false;
     for (const auto &body : snapshot.bodies) {
       const auto first = bodyNamesById.find(body.bodyId);
@@ -1520,6 +1690,17 @@ struct PhMujocoWorld::Impl {
           xml << "  <equality>\n";
         wroteEqualityHeader = true;
       };
+      // <flexcomp> states its edge equality itself; a <flex> has it here.
+      if (needsVertexBodies(deformable) &&
+          deformable.equality == PhPhysicsDeformableEquality::Edge) {
+        writeEqualityHeader();
+        xml << "    <flex flex=\"" << xmlEscape(name->second) << "\" solref=\""
+            << deformable.edgeSolref[0] << ' ' << deformable.edgeSolref[1]
+            << "\" solimp=\"";
+        for (size_t i = 0; i < deformable.edgeSolimp.size(); ++i)
+          xml << (i ? " " : "") << deformable.edgeSolimp[i];
+        xml << "\"/>\n";
+      }
       // A vertex an equality holds to the world keeps its freedom; the
       // constraint is what brings it back.
       for (uint32_t vertex : deformable.fixedVertices) {
@@ -1562,9 +1743,12 @@ struct PhMujocoWorld::Impl {
           if (radialHost != radialHostVertexByDeformable.end() &&
               radialHost->second == pin.vertex)
             continue;
-          // Welded onto the body the flex was emitted inside: already a <pin>.
-          if (host != pinHostByDeformable.end() && pin.bodyId == host->second &&
-              !isSoftPin(deformable, pin.vertex))
+          // Welded onto the body the flex was emitted inside, or onto a body
+          // its <flex> names: already said.
+          if (!isSoftPin(deformable, pin.vertex) &&
+              (needsVertexBodies(deformable) ||
+               (host != pinHostByDeformable.end() &&
+                pin.bodyId == host->second)))
             continue;
           auto body = bodyNamesById.find(pin.bodyId);
           if (body == bodyNamesById.end())
@@ -1688,7 +1872,7 @@ struct PhMujocoWorld::Impl {
         if (act.ctrlMin != act.ctrlMax)
           xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
               << "\" ctrllimited=\"true\"";
-        xml << "/>\n";
+        xml << forceRange(act) << "/>\n";
         continue;
       }
       // Adhesion drives a body, not a coordinate: a distinct <adhesion> element
@@ -1754,7 +1938,7 @@ struct PhMujocoWorld::Impl {
       if (act.ctrlMin != act.ctrlMax)
         xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
             << "\" ctrllimited=\"true\"";
-      xml << "/>\n";
+      xml << forceRange(act) << "/>\n";
     }
     if (wroteActuatorHeader)
       xml << "  </actuator>\n";
