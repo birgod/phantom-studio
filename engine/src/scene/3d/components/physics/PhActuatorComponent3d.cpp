@@ -14,6 +14,9 @@ struct PhActuatorComponent3d::Impl {
   float controlMin = 0.0f;
   float forceMin = 0.0f;
   float forceMax = 0.0f;
+  PhVector3f forceGear{0.0f, 0.0f, 0.0f};
+  PhVector3f torqueGear{0.0f, 0.0f, 0.0f};
+  PhSharedRef<PhPhysicsSettingsResource> settings;
   float controlMax = 0.0f;
   float control = 0.0f;
   float gain = 0.0f;
@@ -124,6 +127,41 @@ void PhActuatorComponent3d::setForceMax(float value) {
     return;
   _impl->forceMax = value;
   notifyPropertyChanged("forceMax");
+}
+
+PhVector3f PhActuatorComponent3d::getForceGear() const {
+  return _impl->forceGear;
+}
+
+void PhActuatorComponent3d::setForceGear(const PhVector3f &gear) {
+  if (_impl->forceGear == gear)
+    return;
+  _impl->forceGear = gear;
+  notifyPropertyChanged("forceGear");
+}
+
+PhVector3f PhActuatorComponent3d::getTorqueGear() const {
+  return _impl->torqueGear;
+}
+
+void PhActuatorComponent3d::setTorqueGear(const PhVector3f &gear) {
+  if (_impl->torqueGear == gear)
+    return;
+  _impl->torqueGear = gear;
+  notifyPropertyChanged("torqueGear");
+}
+
+PhSharedRef<PhPhysicsSettingsResource>
+PhActuatorComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhActuatorComponent3d::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
 }
 
 float PhActuatorComponent3d::getControlMin() const { return _impl->controlMin; }
@@ -267,6 +305,12 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setForceMin)
       .property("forceMax", &PhActuatorComponent3d::getForceMax,
                 &PhActuatorComponent3d::setForceMax)
+      .property("forceGear", &PhActuatorComponent3d::getForceGear,
+                &PhActuatorComponent3d::setForceGear)
+      .property("torqueGear", &PhActuatorComponent3d::getTorqueGear,
+                &PhActuatorComponent3d::setTorqueGear)
+      .property("settings", &PhActuatorComponent3d::getSettings,
+                &PhActuatorComponent3d::setSettings)
       .property("control", &PhActuatorComponent3d::getControl,
                 &PhActuatorComponent3d::setControl);
 }

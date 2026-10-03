@@ -4,6 +4,7 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhDropServer.hpp"
 #include "PhEngine.hpp"
+#include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
@@ -134,9 +135,16 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   // A plugin's whole-file importer wins over the container, as it does on a
   // drop: an MJCF container publishes only visuals, and the node tree comes
   // from the importer.
-  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>())
+  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>()) {
     if (PhNode3d *root = drops->importFile3d(sourcePath))
       return _impl->setupScene(root);
+    // The importer owns the format and has said why it failed. No codec reads
+    // it, so the container would only blame a plugin that is in fact loaded.
+    const std::string extension =
+        PhFilePath::toUtf8(PhFilePath::fromUtf8(sourcePath).extension());
+    if (drops->hasFileImporter3d(extension.substr(extension.starts_with('.'))))
+      return false;
+  }
 
   // Private container: nothing is published into the shared resource server.
   auto container = std::make_shared<PhSceneContainer3dResource>();

@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhQuaternion.hpp"
 #include "PhVector.hpp"
@@ -92,6 +93,11 @@ public:
   void setFluidCenter(const PhVector3f &center);
   PhQuaternionf getFluidRotation() const;
   void setFluidRotation(const PhQuaternionf &rotation);
+
+  // Backend-specific behaviour of the body, such as a passive force model
+  // only one engine has. Ignored by a backend it was not written for.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
   float getMagnusLift() const;
   void setMagnusLift(float value);
 

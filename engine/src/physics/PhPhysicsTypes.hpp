@@ -197,6 +197,9 @@ struct PH_API PhPhysicsColliderDesc {
   PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
+  // Backend-specific description, opaque to the engine exactly as
+  // PhPhysicsWorldDesc::settings is.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 struct PH_API PhPhysicsBodyDesc {
@@ -253,6 +256,8 @@ struct PH_API PhPhysicsBodyDesc {
   PhVector3f fluidSemiAxes{0.0f, 0.0f, 0.0f};
   PhVector3f fluidCenter{0.0f, 0.0f, 0.0f};
   PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
+  // Backend-specific behaviour, opaque to the engine.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 struct PH_API PhPhysicsFluidForces {
@@ -333,6 +338,8 @@ enum class PhPhysicsActuatorTarget {
   Tendon,
   Body,
   SliderCrank,
+  // A force and a torque applied to a body at a frame fixed in it.
+  Wrench,
 };
 
 // A slider-crank transmission between a point on the crank body and an axis
@@ -378,6 +385,13 @@ struct PH_API PhPhysicsActuatorDesc {
   float damping = 0.0f;
   PhPhysicsMuscleDesc muscle;
   PhPhysicsSliderCrankDesc sliderCrank;
+  // A Wrench target: what one unit of control exerts on the body, stated in
+  // wrenchFrame, which is itself in the body's frame.
+  PhTransformf wrenchFrame;
+  PhVector3f forceGear{0.0f, 0.0f, 0.0f};
+  PhVector3f torqueGear{0.0f, 0.0f, 0.0f};
+  // Backend-specific control law, opaque to the engine.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 enum class PhPhysicsTendonAttachmentType {

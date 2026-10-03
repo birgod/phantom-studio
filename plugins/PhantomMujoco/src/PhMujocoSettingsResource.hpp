@@ -49,6 +49,13 @@ public:
   int getNoslipIterations() const;
   void setNoslipIterations(int iterations);
 
+  // How hard a signed distance field is searched for its contacts: the
+  // descent steps per starting point, and how many starting points.
+  int getSdfIterations() const;
+  void setSdfIterations(int iterations);
+  int getSdfInitialPoints() const;
+  void setSdfInitialPoints(int points);
+
   // The model's <flag>: mjtDisableBit / mjtEnableBit masks. Sleeping and the
   // IPC contact mode are enable bits, so a model that asks for either is a
   // different simulation without them.

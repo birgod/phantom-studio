@@ -1,5 +1,6 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoContactSettingsResource.hpp"
+#include "PhMujocoPluginSettingsResource.hpp"
 #include "PhMujocoSettingsResource.hpp"
 
 #include <PhActuatorComponent3d.hpp>
@@ -14,6 +15,7 @@
 #include <PhJointComponent3d.hpp>
 #include <PhJointCouplingComponent3d.hpp>
 #include <PhLightComponent3d.hpp>
+#include <PhLog.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -41,6 +43,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <mutex>
@@ -149,10 +152,14 @@ void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
   }
 }
 
-void loadMujocoPluginsFor(const std::string &modelPath) {
+void loadBundledMujocoPlugins() {
   if (const char *directory = std::getenv("MUJOCO_PLUGIN_DIR"))
     loadMujocoPluginsFrom(directory);
   loadMujocoPluginsFrom(mujocoModuleDirectory() / "mujoco_plugin");
+}
+
+void loadMujocoPluginsFor(const std::string &modelPath) {
+  loadBundledMujocoPlugins();
 
   // An official MuJoCo tree keeps models under <root>/model and plugins under
   // <root>/bin/mujoco_plugin. Walking ancestors also covers nested samples.
@@ -200,14 +207,19 @@ void importMujocoLogHandler(const mjLogMessage *message) {
     handler(message);
 }
 
-mjModel *loadMujocoXml(const std::string &path, char *error, int errorSize) {
+mjModel *loadMujocoXml(const std::string &path) {
   std::lock_guard lock(mujocoXmlLoadMutex);
   loadMujocoPluginsFor(path);
   const mjfLogHandler previous = mju_setLogHandler(importMujocoLogHandler);
   previousMujocoLogHandler.store(previous, std::memory_order_release);
-  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, errorSize);
+  char error[1024] = {};
+  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
   mju_setLogHandler(previous);
   previousMujocoLogHandler.store(nullptr, std::memory_order_release);
+  // Every caller only sees a model that did not arrive. What MuJoCo objected to
+  // -- a plugin that is not installed, a mesh that is missing -- is said here.
+  if (!model)
+    PH_LOG_ERROR("MuJoCo could not load '{}': {}", path, error);
   return model;
 }
 
@@ -649,6 +661,45 @@ private:
   std::unordered_map<std::string,
                      std::shared_ptr<PhMujocoConstraintSettingsResource>>
       _bySignature;
+};
+
+// The plugin instances a model declares, one resource each. Whatever names an
+// instance takes the same resource, so the instance stays one.
+class PluginSettings {
+public:
+  PhSharedRef<PhPhysicsSettingsResource> get(const mjModel *model,
+                                             int instance) {
+    if (instance < 0 || instance >= model->nplugin)
+      return {};
+    auto &settings = _byInstance[instance];
+    if (!settings) {
+      const mjpPlugin *plugin = mjp_getPluginAtSlot(model->plugin[instance]);
+      if (!plugin)
+        return {};
+      settings = std::make_shared<PhMujocoPluginSettingsResource>();
+      settings->setId("mjplugin_" + std::to_string(instance));
+      settings->setPlugin(plugin->name);
+      std::map<std::string, std::string> config;
+      for (int i = 0; i < plugin->nattribute; ++i) {
+        const char *value =
+            mj_getPluginConfig(model, instance, plugin->attributes[i]);
+        if (value && *value)
+          config[plugin->attributes[i]] = value;
+      }
+      settings->setConfig(config);
+    }
+    return PhSharedRef<PhPhysicsSettingsResource>(settings);
+  }
+
+  // An actuator plugin integrates state of its own for each actuator.
+  void setActivations(int instance, int count) {
+    if (const auto it = _byInstance.find(instance); it != _byInstance.end())
+      it->second->setActivations(count);
+  }
+
+private:
+  std::unordered_map<int, std::shared_ptr<PhMujocoPluginSettingsResource>>
+      _byInstance;
 };
 
 // The spring MuJoCo runs along a tendon. The rest band is read compiled: a
@@ -1513,8 +1564,7 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
   if (!looksLikeMjcf(path))
     return false;
 
-  char error[1024] = {};
-  mjModel *model = loadMujocoXml(path, error, sizeof(error));
+  mjModel *model = loadMujocoXml(path);
   if (!model)
     return false;
 
@@ -1712,6 +1762,11 @@ PH_REGISTRATION {
       .type_meta("preload", false);
 }
 
+void loadMujocoPlugins() {
+  std::lock_guard lock(mujocoXmlLoadMutex);
+  loadBundledMujocoPlugins();
+}
+
 PhNode3d *importMujocoScene(const std::string &path,
                             PhMujocoContainer3dResource *visuals) {
   if (!looksLikeMjcf(path))
@@ -1723,12 +1778,13 @@ PhNode3d *importMujocoScene(const std::string &path,
   std::shared_ptr<PhMujocoContainer3dResource> inlineVisuals;
   if (!visuals) {
     inlineVisuals = std::make_shared<PhMujocoContainer3dResource>();
-    if (inlineVisuals->loadSource(path))
-      visuals = inlineVisuals.get();
+    // A model the container cannot load is one the importer cannot either.
+    if (!inlineVisuals->loadSource(path))
+      return nullptr;
+    visuals = inlineVisuals.get();
   }
 
-  char error[1024] = {};
-  mjModel *model = loadMujocoXml(path, error, sizeof(error));
+  mjModel *model = loadMujocoXml(path);
   if (!model)
     return nullptr;
   mjData *data = mj_makeData(model);
@@ -1807,6 +1863,8 @@ PhNode3d *importMujocoScene(const std::string &path,
   worldSettings->setTolerance(model->opt.tolerance);
   worldSettings->setTimestep(model->opt.timestep);
   worldSettings->setNoslipIterations(model->opt.noslip_iterations);
+  worldSettings->setSdfIterations(model->opt.sdf_iterations);
+  worldSettings->setSdfInitialPoints(model->opt.sdf_initpoints);
   worldSettings->setDisableFlags(model->opt.disableflags);
   worldSettings->setEnableFlags(model->opt.enableflags);
   constexpr size_t bytesPerMegabyte = 1024 * 1024;
@@ -1818,6 +1876,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   root->addComponent(std::move(world));
 
   LimitSettings limitSettings;
+  PluginSettings pluginSettings;
   std::vector<PhNode3d *> bodyNodes(static_cast<size_t>(model->nbody), nullptr);
   std::vector<PhRigidBodyComponent3d *> bodyRigid(
       static_cast<size_t>(model->nbody), nullptr);
@@ -1939,6 +1998,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       body->setFluidDensity(static_cast<float>(model->opt.density));
       body->setFluidViscosity(static_cast<float>(model->opt.viscosity));
     }
+    body->setSettings(pluginSettings.get(model, model->body_plugin[i]));
     bodyRigid[static_cast<size_t>(i)] = body.get();
     node->addComponent(std::move(body));
   }
@@ -2005,6 +2065,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     lightNode->addComponent(std::move(light));
   }
 
+  std::vector<PhNode3d *> siteNodes(static_cast<size_t>(model->nsite), nullptr);
   // Sites are visible authoring markers and also define actuator/tendon
   // attachment frames. Keep their primitive and color in the imported scene;
   // they do not participate in collision.
@@ -2019,6 +2080,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     const char *name = mj_id2name(model, mjOBJ_SITE, i);
     auto *siteNode = bodyNodes[static_cast<size_t>(bodyId)]->createChild(
         name ? name : ("site_" + std::to_string(i)));
+    siteNodes[static_cast<size_t>(i)] = siteNode;
     siteNode->setId("mjsite_" + std::to_string(i));
     setLocalPose(*siteNode, model->site_pos + 3 * i, model->site_quat + 4 * i);
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
@@ -2186,6 +2248,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     // eq_data holds the anchor in body A's frame for both kinds.
     const mjtNum *anchor = model->eq_data + mjNEQDATA * e;
     constraint->setAnchor(toPhantom(anchor));
+    constraint->setSettings(limitSettings.get(model->eq_solref + mjNREF * e,
+                                              model->eq_solimp + mjNIMP * e));
     bodyNodes[static_cast<size_t>(bodyA)]->addComponent(std::move(constraint));
   }
 
@@ -2414,6 +2478,27 @@ PhNode3d *importMujocoScene(const std::string &path,
       bodyNodes[static_cast<size_t>(bodyId)]->addComponent(std::move(actuator));
       continue;
     }
+    // A site transmission pushes the site's body with the gear as a wrench in
+    // the site's frame. The actuator sits on the site's node, which is that
+    // frame. One measured against a reference site is not carried.
+    if (model->actuator_trntype[a] == mjTRN_SITE) {
+      const int site = model->actuator_trnid[2 * a];
+      if (site < 0 || site >= model->nsite ||
+          model->actuator_trnid[2 * a + 1] >= 0 ||
+          !siteNodes[static_cast<size_t>(site)])
+        continue;
+      auto *body = bodyRigid[static_cast<size_t>(model->site_bodyid[site])];
+      if (!body)
+        continue;
+      auto actuator = std::make_shared<PhActuatorComponent3d>();
+      applyActuatorSettings(*actuator, model, data, a);
+      actuator->setTargetBody(PhRef<PhRigidBodyComponent3d>(body));
+      const mjtNum *gear = model->actuator_gear + 6 * a;
+      actuator->setForceGear(toPhantom(gear));
+      actuator->setTorqueGear(toPhantom(gear + 3));
+      siteNodes[static_cast<size_t>(site)]->addComponent(std::move(actuator));
+      continue;
+    }
     if (model->actuator_trntype[a] != mjTRN_JOINT)
       continue;
     const int jointId = model->actuator_trnid[2 * a];
@@ -2426,6 +2511,9 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     auto actuator = std::make_shared<PhActuatorComponent3d>();
     applyActuatorSettings(*actuator, model, data, a);
+    actuator->setSettings(pluginSettings.get(model, model->actuator_plugin[a]));
+    pluginSettings.setActivations(model->actuator_plugin[a],
+                                  model->actuator_actnum[a]);
     actuator->setTargetJoint(PhRef<PhJointComponent3d>(jointComp));
     const int childBody = model->jnt_bodyid[jointId];
     bodyNodes[static_cast<size_t>(childBody)]->addComponent(
@@ -2492,6 +2580,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setId("mjcol_" + std::to_string(g));
       collider->setShape(PhSharedRef<PhCollisionShapeResource>(shape));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
+      collider->setSettings(pluginSettings.get(model, model->geom_plugin[g]));
       const mjtNum *surfaceVelocity = model->geom_surfacevel + 6 * g;
       collider->setSurfaceLinearVelocity(toPhantom(surfaceVelocity));
       collider->setSurfaceAngularVelocity(toPhantom(surfaceVelocity + 3));

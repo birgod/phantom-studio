@@ -41,6 +41,10 @@ public:
 PhNode3d *importMujocoScene(const std::string &path,
                             PhMujocoContainer3dResource *visuals = nullptr);
 
+// Register the MuJoCo engine plugins shipped with this module. A scene that
+// names one may reach the physics world without any MJCF having been imported.
+void loadMujocoPlugins();
+
 // Drop handler registered for MJCF extensions. Resolves the dropped file's
 // asset first so the subtree references published visuals (see above), then
 // builds the subtree. Exposed so the drop path itself is testable.

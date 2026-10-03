@@ -3700,6 +3700,8 @@ struct PhBulletWorld::Impl {
       if (compound && siblings.front() != &joint)
         continue;
       auto &child = *childIt->second.body;
+      // Jointed bodies pass through each other, except where the parent does
+      // not move: a pendulum still hits the ground its pivot stands on.
       auto &parent = *parentIt->second.body;
       const btTransform childPhysicsWorld = child.getWorldTransform();
       const btTransform parentPhysicsWorld = parent.getWorldTransform();
@@ -3789,7 +3791,7 @@ struct PhBulletWorld::Impl {
         }
 
         auto *sixPointer = six.get();
-        world->addConstraint(sixPointer, true);
+        world->addConstraint(sixPointer, !parent.isStaticObject());
         constraints.push_back(std::move(six));
         for (const auto &binding : bindings) {
           const btVector3 candidateAxis = axisFor(*binding.joint);
@@ -3870,7 +3872,7 @@ struct PhBulletWorld::Impl {
       }
       if (constraint) {
         auto *constraintPointer = constraint.get();
-        world->addConstraint(constraint.get(), true);
+        world->addConstraint(constraint.get(), !parent.isStaticObject());
         constraints.push_back(std::move(constraint));
         if ((joint.type == PhPhysicsJointType::Hinge ||
              joint.type == PhPhysicsJointType::Slider ||

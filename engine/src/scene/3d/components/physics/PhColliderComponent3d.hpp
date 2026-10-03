@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhRef.hpp"
 #include "PhTransform.hpp"
 #include <memory>
@@ -36,6 +37,11 @@ public:
   // Distance at which contact is generated before surfaces actually touch.
   float getContactMargin() const;
   void setContactMargin(float margin);
+
+  // Backend-specific description of the collider, such as an analytic shape
+  // only one engine knows. Ignored by a backend it was not written for.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 
   PhVector3f getSurfaceLinearVelocity() const;
   void setSurfaceLinearVelocity(const PhVector3f &velocity);

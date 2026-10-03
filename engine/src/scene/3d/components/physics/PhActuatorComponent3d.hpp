@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhRef.hpp"
 #include <memory>
@@ -69,6 +70,19 @@ public:
   void setForceMin(float value);
   float getForceMax() const;
   void setForceMax(float value);
+
+  // The force and torque one unit of control exerts on the target body, in
+  // this node's frame and applied where this node is. Stating either makes a
+  // body target a wrench instead of adhesion.
+  PhVector3f getForceGear() const;
+  void setForceGear(const PhVector3f &gear);
+  PhVector3f getTorqueGear() const;
+  void setTorqueGear(const PhVector3f &gear);
+
+  // Backend-specific control law standing in for the built-in one. Ignored
+  // by a backend it was not written for.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 
   float getControl() const;
   void setControl(float value);

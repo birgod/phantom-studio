@@ -14,6 +14,7 @@ struct PhColliderComponent3d::Impl {
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
   float contactMargin = 0.0f;
+  PhSharedRef<PhPhysicsSettingsResource> settings;
   PhVector3f surfaceLinearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
 };
@@ -110,6 +111,19 @@ void PhColliderComponent3d::setContactMargin(float margin) {
   notifyPropertyChanged("contactMargin");
 }
 
+PhSharedRef<PhPhysicsSettingsResource>
+PhColliderComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhColliderComponent3d::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 PhVector3f PhColliderComponent3d::getSurfaceLinearVelocity() const {
   return _impl->surfaceLinearVelocity;
 }
@@ -149,6 +163,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Owned, PhVariant(true))
       .property("contactMargin", &PhColliderComponent3d::getContactMargin,
                 &PhColliderComponent3d::setContactMargin)
+      .property("settings", &PhColliderComponent3d::getSettings,
+                &PhColliderComponent3d::setSettings)
       .property("surfaceLinearVelocity",
                 &PhColliderComponent3d::getSurfaceLinearVelocity,
                 &PhColliderComponent3d::setSurfaceLinearVelocity)

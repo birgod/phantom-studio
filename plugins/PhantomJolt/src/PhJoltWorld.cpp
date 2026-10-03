@@ -3286,6 +3286,12 @@ struct PhJoltWorld::Impl {
     // bucket-hashed body mutex pool if they happen to share a bucket -- the
     // locking interface only pays for a guarantee this call site doesn't need.
     auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
+    // Jointed bodies pass through each other, except where the parent does not
+    // move: a pendulum still hits the ground its pivot stands on.
+    std::unordered_set<std::string> staticBodies;
+    for (const auto &body : snapshot.bodies)
+      if (body.motion == PhPhysicsBodyMotion::Static)
+        staticBodies.insert(body.bodyId);
     for (const auto &joint : snapshot.joints) {
       auto childIt = bodiesById.find(joint.bodyId);
       auto parentIt = bodiesById.find(joint.connectedBodyId);
@@ -3301,8 +3307,9 @@ struct PhJoltWorld::Impl {
       const bool compound = siblings.size() > 1;
       if (compound && siblings.front() != &joint)
         continue;
-      jointConnectedBodyPairs.insert(
-          bodyPairKey(childIt->second.joltId, parentIt->second.joltId));
+      if (!staticBodies.contains(joint.connectedBodyId))
+        jointConnectedBodyPairs.insert(
+            bodyPairKey(childIt->second.joltId, parentIt->second.joltId));
 
       JPH::BodyLockWrite childLock(bodyLock, childIt->second.joltId);
       JPH::BodyLockWrite parentLock(bodyLock, parentIt->second.joltId);

@@ -1,4 +1,5 @@
 #include "PhMujocoImporter.hpp"
+#include "PhMujocoPluginSettingsResource.hpp"
 #include "PhMujocoProvider.hpp"
 #include "PhMujocoTestModels.hpp"
 #if defined(PH_TEST_BULLET)
@@ -189,12 +190,31 @@ const char *knownDeviation(const std::string &model) {
        "a mesh hull rebuilt from its vertices yields other contact points"},
       {"flex/strain.xml",
        "the strain eigenmodes MuJoCo derives from rounded vertices differ"},
+      {"flex/cloth_sdf.xml",
+       "a cloth settling on a distance field amplifies its rounded vertices"},
   };
 
   for (const auto &entry : known)
     if (model == entry.model)
       return entry.reason;
   return nullptr;
+}
+
+// The MuJoCo plugin instances a snapshot rides: one per settings resource,
+// however many bodies, colliders and actuators share it.
+size_t pluginInstances(const PhPhysicsSceneSnapshot &snapshot) {
+  std::set<const PhPhysicsSettingsResource *> instances;
+  const auto note = [&](const auto &settings) {
+    if (dynamic_cast<const PhMujocoPluginSettingsResource *>(settings.get()))
+      instances.insert(settings.get());
+  };
+  for (const auto &body : snapshot.bodies)
+    note(body.settings);
+  for (const auto &collider : snapshot.colliders)
+    note(collider.settings);
+  for (const auto &actuator : snapshot.actuators)
+    note(actuator.settings);
+  return instances.size();
 }
 
 // MuJoCo is Z-up, Phantom Y-up.
@@ -247,6 +267,19 @@ TEST_P(PhantomMujocoModelTest, Imports) {
               static_cast<size_t>(native->flex_vertnum[flex]));
   }
 
+  // A plugin instance is one thing however many bodies, geoms and actuators
+  // name it: a cable's segments find each other through the one they share.
+  std::set<int> nativeInstances;
+  for (int body = 0; body < native->nbody; ++body)
+    nativeInstances.insert(native->body_plugin[body]);
+  for (int geom = 0; geom < native->ngeom; ++geom)
+    if (native->geom_contype[geom] || native->geom_conaffinity[geom])
+      nativeInstances.insert(native->geom_plugin[geom]);
+  for (int actuator = 0; actuator < native->nu; ++actuator)
+    nativeInstances.insert(native->actuator_plugin[actuator]);
+  nativeInstances.erase(-1);
+  EXPECT_EQ(pluginInstances(snapshot), nativeInstances.size());
+
   // The model is authored against MuJoCo's semantics, so the import pins its
   // world to this backend instead of leaving it to whichever is the default.
   const auto worlds = scene.getPhysicsWorlds();
@@ -267,6 +300,7 @@ TEST_P(PhantomMujocoModelTest, Imports) {
   EXPECT_EQ(restored.tendons.size(), snapshot.tendons.size());
   EXPECT_EQ(restored.actuators.size(), snapshot.actuators.size());
   EXPECT_EQ(restored.deformables.size(), snapshot.deformables.size());
+  EXPECT_EQ(pluginInstances(restored), pluginInstances(snapshot));
 }
 
 // The criterion the importer and the MuJoCo backend answer to: the scene, run

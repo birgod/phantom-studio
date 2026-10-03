@@ -299,7 +299,7 @@ TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
     }
     for (const auto &[sensorId, _] : taxelCounts)
       EXPECT_TRUE(activeSensors.contains(sensorId))
-          << sensorId << " did not observe its floor contact";
+          << sensorId << " did not observe landing on the gear";
 
     reloaded.applyPhysicsWriteBack(latest);
     for (const auto &sensor : snapshot.tactileSensors) {

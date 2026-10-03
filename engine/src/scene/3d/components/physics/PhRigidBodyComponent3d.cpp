@@ -24,6 +24,7 @@ struct PhRigidBodyComponent3d::Impl {
   PhVector3f fluidSemiAxes{0.0f, 0.0f, 0.0f};
   PhVector3f fluidCenter{0.0f, 0.0f, 0.0f};
   PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
+  PhSharedRef<PhPhysicsSettingsResource> settings;
   float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
@@ -266,6 +267,19 @@ void PhRigidBodyComponent3d::setFluidRotation(const PhQuaternionf &rotation) {
   notifyPropertyChanged("fluidRotation");
 }
 
+PhSharedRef<PhPhysicsSettingsResource>
+PhRigidBodyComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhRigidBodyComponent3d::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 float PhRigidBodyComponent3d::getKuttaLift() const { return _impl->kuttaLift; }
 
 void PhRigidBodyComponent3d::setKuttaLift(float value) {
@@ -428,6 +442,8 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setFluidCenter)
       .property("fluidRotation", &PhRigidBodyComponent3d::getFluidRotation,
                 &PhRigidBodyComponent3d::setFluidRotation)
+      .property("settings", &PhRigidBodyComponent3d::getSettings,
+                &PhRigidBodyComponent3d::setSettings)
       .property("magnusLift", &PhRigidBodyComponent3d::getMagnusLift,
                 &PhRigidBodyComponent3d::setMagnusLift)
       .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,

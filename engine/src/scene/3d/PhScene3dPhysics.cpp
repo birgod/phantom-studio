@@ -141,6 +141,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.fluidSemiAxes = body->getFluidSemiAxes();
           desc.fluidCenter = body->getFluidCenter();
           desc.fluidRotation = body->getFluidRotation();
+          desc.settings = body->getSettings().shared();
           desc.fluidDensity = body->getFluidDensity();
           desc.fluidViscosity = body->getFluidViscosity();
           // The ambient fluid is a world property. When the world does not name
@@ -187,6 +188,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           }
           desc.trigger = collider->isTrigger();
           desc.contactMargin = collider->getContactMargin();
+          desc.settings = collider->getSettings().shared();
           desc.surfaceLinearVelocity = collider->getSurfaceLinearVelocity();
           desc.surfaceAngularVelocity = collider->getSurfaceAngularVelocity();
           desc.layer = collider->getLayer();
@@ -300,6 +302,16 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           } else if (auto *targetBody = actuator->getTargetBody().get()) {
             desc.target = PhPhysicsActuatorTarget::Body;
             desc.targetId = targetBody->getId();
+            desc.forceGear = actuator->getForceGear();
+            desc.torqueGear = actuator->getTorqueGear();
+            if (targetBody->getNode() &&
+                (desc.forceGear.squaredNorm() > 0.0f ||
+                 desc.torqueGear.squaredNorm() > 0.0f)) {
+              desc.target = PhPhysicsActuatorTarget::Wrench;
+              desc.wrenchFrame = PhTransformf(
+                  targetBody->getNode()->getWorldMatrix().inverse() *
+                  node->getWorldMatrix());
+            }
           } else if (auto *joint = actuator->getTargetJoint().get()) {
             desc.target = PhPhysicsActuatorTarget::Joint;
             desc.targetId = joint->getId();
@@ -316,6 +328,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.ctrlMax = actuator->getControlMax();
           desc.forceMin = actuator->getForceMin();
           desc.forceMax = actuator->getForceMax();
+          desc.settings = actuator->getSettings().shared();
           desc.control = actuator->getControl();
           snapshot.actuators.push_back(std::move(desc));
         }

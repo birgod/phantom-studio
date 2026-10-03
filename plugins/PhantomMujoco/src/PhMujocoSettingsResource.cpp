@@ -12,6 +12,8 @@ struct PhMujocoSettingsResource::Impl {
   double tolerance = 1e-8;
   double timestep = 0.002;
   int noslipIterations = 0;
+  int sdfIterations = 10;
+  int sdfInitialPoints = 40;
   int disableFlags = 0;
   int enableFlags = 0;
   int memoryMegabytes = 0;
@@ -113,6 +115,30 @@ void PhMujocoSettingsResource::setNoslipIterations(int iterations) {
   notifyPropertyChanged("noslipIterations");
 }
 
+int PhMujocoSettingsResource::getSdfIterations() const {
+  return _impl->sdfIterations;
+}
+
+void PhMujocoSettingsResource::setSdfIterations(int iterations) {
+  iterations = std::max(1, iterations);
+  if (_impl->sdfIterations == iterations)
+    return;
+  _impl->sdfIterations = iterations;
+  notifyPropertyChanged("sdfIterations");
+}
+
+int PhMujocoSettingsResource::getSdfInitialPoints() const {
+  return _impl->sdfInitialPoints;
+}
+
+void PhMujocoSettingsResource::setSdfInitialPoints(int points) {
+  points = std::max(1, points);
+  if (_impl->sdfInitialPoints == points)
+    return;
+  _impl->sdfInitialPoints = points;
+  notifyPropertyChanged("sdfInitialPoints");
+}
+
 int PhMujocoSettingsResource::getDisableFlags() const {
   return _impl->disableFlags;
 }
@@ -182,6 +208,11 @@ PH_REGISTRATION {
       .property("noslipIterations",
                 &PhMujocoSettingsResource::getNoslipIterations,
                 &PhMujocoSettingsResource::setNoslipIterations)
+      .property("sdfIterations", &PhMujocoSettingsResource::getSdfIterations,
+                &PhMujocoSettingsResource::setSdfIterations)
+      .property("sdfInitialPoints",
+                &PhMujocoSettingsResource::getSdfInitialPoints,
+                &PhMujocoSettingsResource::setSdfInitialPoints)
       .property("disableFlags", &PhMujocoSettingsResource::getDisableFlags,
                 &PhMujocoSettingsResource::setDisableFlags)
       .property("enableFlags", &PhMujocoSettingsResource::getEnableFlags,

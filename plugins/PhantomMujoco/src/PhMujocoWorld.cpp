@@ -1,5 +1,7 @@
 #include "PhMujocoWorld.hpp"
 #include "PhMujocoContactSettingsResource.hpp"
+#include "PhMujocoImporter.hpp"
+#include "PhMujocoPluginSettingsResource.hpp"
 #include "PhMujocoSettingsResource.hpp"
 #include <PhLog.hpp>
 #include <PhMesh3d.hpp>
@@ -74,29 +76,45 @@ void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
   model.opt.tolerance = settings->getTolerance();
   model.opt.timestep = settings->getTimestep();
   model.opt.noslip_iterations = settings->getNoslipIterations();
+  model.opt.sdf_iterations = settings->getSdfIterations();
+  model.opt.sdf_initpoints = settings->getSdfInitialPoints();
   model.opt.disableflags = settings->getDisableFlags();
   model.opt.enableflags = settings->getEnableFlags();
 }
 
-// solreflimit / solimplimit of a joint or tendon whose limits carry our own
-// settings. Without them MuJoCo's defaults stay in place.
-std::string limitSolver(const PhPhysicsSettingsResource *resource) {
+// solref / solimp of a constraint that carries our own settings, under the
+// names its element gives them. Without them MuJoCo's defaults stay in place.
+std::string constraintSolver(const PhPhysicsSettingsResource *resource,
+                             const char *suffix = "") {
   const auto *settings =
       dynamic_cast<const PhMujocoConstraintSettingsResource *>(resource);
   if (!settings)
     return {};
   std::ostringstream xml;
-  xml << std::setprecision(9) << " solreflimit=\""
+  xml << std::setprecision(9) << " solref" << suffix << "=\""
       << settings->getTimeConstant() << ' ' << settings->getDampingRatio()
-      << "\" solimplimit=\"" << settings->getMinImpedance() << ' '
+      << "\" solimp" << suffix << "=\"" << settings->getMinImpedance() << ' '
       << settings->getMaxImpedance() << ' ' << settings->getImpedanceWidth()
       << ' ' << settings->getImpedanceMidpoint() << ' '
       << settings->getImpedancePower() << "\"";
   return xml.str();
 }
 
+// A joint or a tendon states the solver of its limits.
+std::string limitSolver(const PhPhysicsSettingsResource *resource) {
+  return constraintSolver(resource, "limit");
+}
+
 bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
   return std::ranges::binary_search(deformable.softPins, vertex);
+}
+
+// The MuJoCo plugin instance a description rides, if it rides one.
+const PhMujocoPluginSettingsResource *
+pluginOf(const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
+  const auto *plugin =
+      dynamic_cast<const PhMujocoPluginSettingsResource *>(settings.get());
+  return plugin && !plugin->getPlugin().empty() ? plugin : nullptr;
 }
 
 std::string forceRange(const PhPhysicsActuatorDesc &actuator) {
@@ -226,6 +244,21 @@ void appendTopologyRotation(std::string &out, const PhQuaternionf &value) {
   appendTopologyValue(out, value.z());
 }
 
+void appendTopologyPlugin(
+    std::string &out,
+    const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
+  const auto *plugin = pluginOf(settings);
+  appendTopologyValue(out, reinterpret_cast<uintptr_t>(plugin));
+  if (!plugin)
+    return;
+  appendTopologyString(out, plugin->getPlugin());
+  for (const auto &[key, value] : plugin->getConfig()) {
+    appendTopologyString(out, key);
+    appendTopologyString(out, value);
+  }
+  appendTopologyValue(out, plugin->getActivations());
+}
+
 std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   std::string out;
   out.reserve(snapshot.shapes.size() * 64 + snapshot.colliders.size() * 128 +
@@ -249,6 +282,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, collider.layer);
     appendTopologyValue(out, collider.mask);
     appendTopologyValue(out, collider.contactMargin);
+    appendTopologyPlugin(out, collider.settings);
     appendTopologyVector(out, collider.surfaceLinearVelocity);
     appendTopologyVector(out, collider.surfaceAngularVelocity);
     appendTopologyVector(out, collider.localTransform.position());
@@ -260,6 +294,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyString(out, body.nodeId);
     appendTopologyValue(out, body.motion);
     appendTopologyValue(out, body.mass);
+    appendTopologyPlugin(out, body.settings);
     appendTopologyVector(out, body.centerOfMass);
     appendTopologyVector(out, body.inertiaDiagonal);
     appendTopologyRotation(out, body.inertiaRotation);
@@ -364,6 +399,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.damping);
     appendTopologyValue(out, actuator.forceMin);
     appendTopologyValue(out, actuator.forceMax);
+    appendTopologyPlugin(out, actuator.settings);
     appendTopologyValue(out, actuator.ctrlMin);
     appendTopologyValue(out, actuator.ctrlMax);
     appendTopologyValue(out, actuator.muscle.lengthRangeMin);
@@ -379,6 +415,12 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.muscle.activationTimeConstant);
     appendTopologyValue(out, actuator.muscle.deactivationTimeConstant);
     appendTopologyValue(out, actuator.muscle.smoothingWidth);
+    if (actuator.target == PhPhysicsActuatorTarget::Wrench) {
+      appendTopologyVector(out, actuator.wrenchFrame.position());
+      appendTopologyRotation(out, actuator.wrenchFrame.rotation());
+      appendTopologyVector(out, actuator.forceGear);
+      appendTopologyVector(out, actuator.torqueGear);
+    }
     if (actuator.target == PhPhysicsActuatorTarget::SliderCrank) {
       appendTopologyString(out, actuator.sliderCrank.crankBodyId);
       appendTopologyString(out, actuator.sliderCrank.sliderBodyId);
@@ -493,6 +535,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, settings->getTolerance());
     appendTopologyValue(out, settings->getTimestep());
     appendTopologyValue(out, settings->getNoslipIterations());
+    appendTopologyValue(out, settings->getSdfIterations());
+    appendTopologyValue(out, settings->getSdfInitialPoints());
     appendTopologyValue(out, settings->getDisableFlags());
     appendTopologyValue(out, settings->getEnableFlags());
     appendTopologyValue(out, settings->getMemoryMegabytes());
@@ -964,9 +1008,25 @@ struct PhMujocoWorld::Impl {
       // reference where the others carry a size.
       const auto meshNameIt = meshNamesByShapeId.find(shape.shapeId);
       const bool asMesh = meshNameIt != meshNamesByShapeId.end();
+      // A plugin's signed distance field is the shape; the mesh it generates
+      // only bounds and shows it.
+      const auto *plugin = pluginOf(collider.settings);
+      // A triangle mesh collides as the surface it is, which MuJoCo does
+      // through the mesh's distance field; a hull would fill its hollows.
+      // MuJoCo's tactile sensor cannot sample such a field, so a world with
+      // one keeps the hull.
+      const bool asField =
+          plugin ||
+          (asMesh && shape.type == PhCollisionShapeType::TriangleMesh &&
+           tactileSensorsByBodyId.empty());
       xml << indent << "  <geom name=\"" << xmlEscape(geomName) << "\" type=\""
-          << (asMesh ? "mesh" : geomTypeForShape(shape.type)) << "\" ";
-      if (asMesh)
+          << (asField  ? "sdf"
+              : asMesh ? "mesh"
+                       : geomTypeForShape(shape.type))
+          << "\" ";
+      if (plugin)
+        xml << "mesh=\"" << sdfMeshNamesByPlugin[plugin] << "\"";
+      else if (asMesh)
         xml << "mesh=\"" << xmlEscape(meshNameIt->second) << "\"";
       else
         xml << "size=\"" << sizeForShape(shape) << "\"";
@@ -1019,7 +1079,15 @@ struct PhMujocoWorld::Impl {
                 : 1.0f / static_cast<float>(geomColliders.size());
         xml << " mass=\"" << std::setprecision(9) << total * frac << "\"";
       }
-      xml << "/>\n";
+      if (plugin) {
+        xml << ">\n"
+            << indent << "    <plugin instance=\"" << pluginNames[plugin]
+            << "\"/>\n"
+            << indent << "  </geom>\n";
+        sdfGeoms.emplace_back(geomName, collider.localTransform);
+      } else {
+        xml << "/>\n";
+      }
     }
     return true;
   }
@@ -1041,10 +1109,19 @@ struct PhMujocoWorld::Impl {
     // or emitBody below walks it once per joint and mints that many exactly
     // coincident duplicate bodies -- which then explode apart on contact.
     std::unordered_set<std::string> childListed;
+    // A body hangs off one other: the one its first joint names. A joint to
+    // anything else closes a loop, which MuJoCo states as an equality.
+    std::vector<const PhPhysicsJointDesc *> loopJoints;
     for (const auto &j : snapshot.joints) {
       if (!bodyById.count(j.bodyId))
         continue;
-      jointsByChild[j.bodyId].push_back(&j);
+      auto &treeJoints = jointsByChild[j.bodyId];
+      if (!treeJoints.empty() &&
+          treeJoints.front()->connectedBodyId != j.connectedBodyId) {
+        loopJoints.push_back(&j);
+        continue;
+      }
+      treeJoints.push_back(&j);
       if (bodyById.count(j.connectedBodyId)) {
         parentOf[j.bodyId] = j.connectedBodyId;
         if (childListed.insert(j.bodyId).second)
@@ -1059,6 +1136,8 @@ struct PhMujocoWorld::Impl {
       PhVector3f position{0.0f, 0.0f, 0.0f};
       PhVector3f zAxis{0.0f, 1.0f, 0.0f};
       bool oriented = false;
+      PhQuaternionf rotation{1.0f, 0.0f, 0.0f, 0.0f};
+      bool framed = false;
     };
     std::unordered_map<std::string, std::vector<SiteEntry>> sitesByBody;
     struct TendonPathEntry {
@@ -1122,6 +1201,18 @@ struct PhMujocoWorld::Impl {
       std::string crank;
       std::string slider;
     };
+    std::unordered_map<std::string, std::string> wrenchSitesByActuatorId;
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::Wrench ||
+          !bodyById.count(actuator.targetId))
+        continue;
+      const std::string site = safeName("wrenchsite", siteIndex++);
+      SiteEntry entry{site, actuator.wrenchFrame.position()};
+      entry.rotation = actuator.wrenchFrame.rotation();
+      entry.framed = true;
+      sitesByBody[actuator.targetId].push_back(std::move(entry));
+      wrenchSitesByActuatorId.emplace(actuator.actuatorId, site);
+    }
     std::unordered_map<std::string, SliderCrankSites>
         sliderCrankSitesByActuatorId;
     for (const auto &actuator : snapshot.actuators) {
@@ -1175,6 +1266,44 @@ struct PhMujocoWorld::Impl {
       xml << " wind=\"" << vec3(toMujoco(snapshot.world.fluidVelocity)) << "\"";
     xml << "/>\n";
 
+    // Every plugin instance the scene rides, declared before anything names
+    // it. Descriptions sharing a settings resource share the instance.
+    pluginNames.clear();
+    sdfMeshNamesByPlugin.clear();
+    sdfGeoms.clear();
+    std::map<std::string, std::vector<const PhMujocoPluginSettingsResource *>>
+        instancesByPlugin;
+    const auto declarePlugin =
+        [&](const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
+          const auto *plugin = pluginOf(settings);
+          if (!plugin || pluginNames.count(plugin))
+            return;
+          pluginNames[plugin] =
+              safeName("plugin", static_cast<int>(pluginNames.size()));
+          instancesByPlugin[plugin->getPlugin()].push_back(plugin);
+        };
+    for (const auto &body : snapshot.bodies)
+      declarePlugin(body.settings);
+    for (const auto &collider : snapshot.colliders)
+      declarePlugin(collider.settings);
+    for (const auto &actuator : snapshot.actuators)
+      declarePlugin(actuator.settings);
+    if (!instancesByPlugin.empty()) {
+      xml << "  <extension>\n";
+      for (const auto &[pluginName, instances] : instancesByPlugin) {
+        xml << "    <plugin plugin=\"" << xmlEscape(pluginName) << "\">\n";
+        for (const auto *plugin : instances) {
+          xml << "      <instance name=\"" << pluginNames[plugin] << "\">\n";
+          for (const auto &[key, value] : plugin->getConfig())
+            xml << "        <config key=\"" << xmlEscape(key) << "\" value=\""
+                << xmlEscape(value) << "\"/>\n";
+          xml << "      </instance>\n";
+        }
+        xml << "    </plugin>\n";
+      }
+      xml << "  </extension>\n";
+    }
+
     // Mesh-backed shapes become <asset> meshes; MuJoCo builds the convex hull
     // from the vertices, which is what makes a mesh collider follow the actual
     // geometry instead of a bounding box.
@@ -1183,9 +1312,25 @@ struct PhMujocoWorld::Impl {
     tactileGeomNamesBySensorId.clear();
     tactileSensorNamesById.clear();
     std::ostringstream assets;
+    // A collider whose shape is a plugin's field has the plugin generate its
+    // mesh, so the vertices it carries are not compiled a second time.
+    std::unordered_set<std::string> hullShapeIds;
+    for (const auto &collider : snapshot.colliders) {
+      const auto *plugin = pluginOf(collider.settings);
+      if (!plugin) {
+        hullShapeIds.insert(collider.shapeId);
+        continue;
+      }
+      auto &meshName = sdfMeshNamesByPlugin[plugin];
+      if (!meshName.empty())
+        continue;
+      meshName = safeName("sdf", static_cast<int>(sdfMeshNamesByPlugin.size()));
+      assets << "    <mesh name=\"" << meshName << "\"><plugin instance=\""
+             << pluginNames[plugin] << "\"/></mesh>\n";
+    }
     for (const auto &[shapeId, shape] : shapesById) {
       if (!usesMeshGeometry(shape.type) || !shape.mesh ||
-          !shape.mesh->isValid())
+          !shape.mesh->isValid() || !hullShapeIds.count(shapeId))
         continue;
       const std::string meshName =
           safeName("mesh", static_cast<int>(meshNamesByShapeId.size()));
@@ -1199,7 +1344,19 @@ struct PhMujocoWorld::Impl {
           assets << ' ';
         assets << vec3(toMujoco(vertices[i].position));
       }
-      assets << "\"/>\n";
+      assets << '"';
+      // A hull needs only the points. A surface is its faces, without which
+      // MuJoCo would take the distance to the hull instead.
+      if (shape.type == PhCollisionShapeType::TriangleMesh &&
+          shape.mesh->getIndexCount() >= 3) {
+        const auto *indices = reinterpret_cast<const uint32_t *>(
+            shape.mesh->getIndexData().data());
+        assets << " face=\"";
+        for (uint32_t i = 0; i < shape.mesh->getIndexCount(); ++i)
+          assets << (i ? " " : "") << indices[i];
+        assets << '"';
+      }
+      assets << "/>\n";
       meshNamesByShapeId[shapeId] = meshName;
     }
     for (const auto &sensor : snapshot.tactileSensors) {
@@ -1237,7 +1394,8 @@ struct PhMujocoWorld::Impl {
       tactileSensorNamesById[sensor.sensorId] =
           safeName("tactile", static_cast<int>(tactileSensorNamesById.size()));
     }
-    if (!meshNamesByShapeId.empty() || !tactileMeshNamesBySensorId.empty())
+    if (!meshNamesByShapeId.empty() || !tactileMeshNamesBySensorId.empty() ||
+        !sdfMeshNamesByPlugin.empty())
       xml << "  <asset>\n" << assets.str() << "  </asset>\n";
 
     xml << "  <worldbody>\n";
@@ -1483,6 +1641,9 @@ struct PhMujocoWorld::Impl {
           if (body.startAsleep && !parent)
             xml << " sleep=\"init\"";
           xml << ">\n";
+          if (const auto *plugin = pluginOf(body.settings))
+            xml << indent << "  <plugin instance=\"" << pluginNames[plugin]
+                << "\"/>\n";
 
           // Articulation joints if any, else a freejoint for a free-floating
           // dynamic body.
@@ -1584,6 +1745,8 @@ struct PhMujocoWorld::Impl {
                   << "\" pos=\"" << vec3(toMujoco(site.position)) << "\"";
               if (site.oriented)
                 xml << " zaxis=\"" << vec3(toMujoco(site.zAxis)) << "\"";
+              if (site.framed)
+                xml << " quat=\"" << quat(toMujoco(site.rotation)) << "\"";
               xml << " size=\"0.005\"/>\n";
             }
 
@@ -1760,6 +1923,24 @@ struct PhMujocoWorld::Impl {
         }
       }
     }
+    // Only a shared point and a rigid attachment have an equality form.
+    for (const auto *joint : loopJoints) {
+      const auto body = bodyNamesById.find(joint->bodyId);
+      const bool point = joint->type == PhPhysicsJointType::Ball;
+      if (body == bodyNamesById.end() || (!point && !isWeld(joint->type)))
+        continue;
+      if (!wroteEqualityHeader) {
+        xml << "  <equality>\n";
+        wroteEqualityHeader = true;
+      }
+      xml << "    <" << (point ? "connect" : "weld") << " body1=\""
+          << xmlEscape(body->second) << "\"";
+      if (const auto other = bodyNamesById.find(joint->connectedBodyId);
+          other != bodyNamesById.end())
+        xml << " body2=\"" << xmlEscape(other->second) << "\"";
+      xml << " anchor=\"" << vec3(toMujoco(joint->anchor)) << '"'
+          << constraintSolver(joint->settings.get()) << "/>\n";
+    }
     for (const auto &coupling : snapshot.jointCouplings) {
       auto j1 = jointNamesById.find(coupling.jointId1);
       if (j1 == jointNamesById.end())
@@ -1846,6 +2027,28 @@ struct PhMujocoWorld::Impl {
     int actIndex = 0;
     bool wroteActuatorHeader = false;
     for (const auto &act : snapshot.actuators) {
+      // A wrench acts through a site at its frame, the gear its six
+      // components there.
+      if (act.target == PhPhysicsActuatorTarget::Wrench) {
+        auto site = wrenchSitesByActuatorId.find(act.actuatorId);
+        if (site == wrenchSitesByActuatorId.end())
+          continue;
+        if (!wroteActuatorHeader) {
+          xml << "  <actuator>\n";
+          wroteActuatorHeader = true;
+        }
+        const auto actName = safeName("act", actIndex++);
+        actuatorNamesById[act.actuatorId] = actName;
+        xml << "    <" << actuatorTypeName(act.type) << " name=\""
+            << xmlEscape(actName) << "\" site=\"" << xmlEscape(site->second)
+            << "\" gear=\"" << vec3(toMujoco(act.forceGear)) << ' '
+            << vec3(toMujoco(act.torqueGear)) << "\"";
+        if (act.ctrlMin != act.ctrlMax)
+          xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
+              << "\" ctrllimited=\"true\"";
+        xml << forceRange(act) << "/>\n";
+        continue;
+      }
       if (act.target == PhPhysicsActuatorTarget::SliderCrank) {
         auto sites = sliderCrankSitesByActuatorId.find(act.actuatorId);
         if (sites == sliderCrankSitesByActuatorId.end())
@@ -1906,10 +2109,17 @@ struct PhMujocoWorld::Impl {
       }
       const auto actName = safeName("act", actIndex++);
       actuatorNamesById[act.actuatorId] = actName;
-      xml << "    <" << actuatorTypeName(act.type) << " name=\""
-          << xmlEscape(actName) << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
+      // A plugin's control law stands in for the built-in one.
+      const auto *plugin = pluginOf(act.settings);
+      xml << "    <" << (plugin ? "plugin" : actuatorTypeName(act.type))
+          << " name=\"" << xmlEscape(actName)
+          << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
           << xmlEscape(target->second) << "\" gear=\"" << std::setprecision(9)
           << act.gear << "\"";
+      if (plugin)
+        xml << " plugin=\"" << xmlEscape(plugin->getPlugin())
+            << "\" instance=\"" << pluginNames[plugin] << "\" actdim=\""
+            << plugin->getActivations() << "\"";
       // A servo needs its feedback gain: <position> holds a target with kp,
       // <velocity> with kv (carried on the actuator's gain field). Without it
       // MuJoCo's default kp=1 barely holds, and a heavy arm/winch sags.
@@ -2112,6 +2322,8 @@ struct PhMujocoWorld::Impl {
         std::fclose(f);
       }
     }
+    if (!pluginNames.empty())
+      loadMujocoPlugins();
     char error[2048] = {};
     mjSpec *spec =
         mj_parseXMLString(xml.c_str(), nullptr, error, sizeof(error));
@@ -2122,6 +2334,31 @@ struct PhMujocoWorld::Impl {
 
     // A world MuJoCo refuses simulates nothing, and nothing else says why.
     model = mj_compile(spec, nullptr);
+    // A plugin generates its mesh in its own frame and the compiler re-centres
+    // it, taking the geom along. Compile again with each geom stated so that
+    // it lands where its collider is.
+    if (model && !sdfGeoms.empty()) {
+      for (const auto &[name, local] : sdfGeoms) {
+        const int geom = mj_name2id(model, mjOBJ_GEOM, name.c_str());
+        mjsGeom *authored =
+            mjs_asGeom(mjs_findElement(spec, mjOBJ_GEOM, name.c_str()));
+        if (geom < 0 || !authored || model->geom_dataid[geom] < 0)
+          continue;
+        const int mesh = model->geom_dataid[geom];
+        const PhVector3f position = toMujoco(local.position());
+        const PhQuaternionf rotation = toMujoco(local.rotation());
+        const mjtNum compiled[4] = {rotation.w(), rotation.x(), rotation.y(),
+                                    rotation.z()};
+        mjtNum inverse[4], offset[3];
+        mju_negQuat(inverse, model->mesh_quat + 4 * mesh);
+        mju_mulQuat(authored->quat, compiled, inverse);
+        mju_rotVecQuat(offset, model->mesh_pos + 3 * mesh, authored->quat);
+        for (int axis = 0; axis < 3; ++axis)
+          authored->pos[axis] = position[axis] - offset[axis];
+      }
+      mj_deleteModel(model);
+      model = mj_compile(spec, nullptr);
+    }
     if (!model)
       PH_LOG_ERROR("MuJoCo could not compile the physics world: {}",
                    mjs_getError(spec));
@@ -2227,6 +2464,11 @@ struct PhMujocoWorld::Impl {
   mjData *data = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
+  std::unordered_map<const PhMujocoPluginSettingsResource *, std::string>
+      pluginNames;
+  std::unordered_map<const PhMujocoPluginSettingsResource *, std::string>
+      sdfMeshNamesByPlugin;
+  std::vector<std::pair<std::string, PhTransformf>> sdfGeoms;
   std::unordered_map<std::string, std::string> tactileMeshNamesBySensorId;
   std::unordered_map<std::string, std::string> tactileGeomNamesBySensorId;
   std::unordered_map<std::string, std::string> tactileSensorNamesById;
