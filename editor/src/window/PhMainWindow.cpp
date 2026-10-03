@@ -991,6 +991,12 @@ void PhMainWindow::closeEvent(QCloseEvent *event) {
   // Now, not coalesced: the event loop is about to stop.
   phFlushUiState();
   QMainWindow::closeEvent(event);
+  // Closing this window is quitting, said outright: Qt's quit-on-last-window
+  // does not fire while the tray icon is up on KDE, whose KStatusNotifierItem
+  // holds a QEventLoopLocker. Queued, so this close finishes first.
+  if (event->isAccepted())
+    QMetaObject::invokeMethod(qApp, &QCoreApplication::quit,
+                              Qt::QueuedConnection);
 }
 
 PhTheme *PhMainWindow::theme() const { return PhEditor::getInstance().theme(); }
