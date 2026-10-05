@@ -16,11 +16,18 @@ class QSGTexture;
 // this is the Qt half of it -- making the textures, and wrapping them for the
 // scene graph.
 //
-// ⚠️ Direct3D 12 only. Under any other renderer deviceOf() is null and the
-// view is sent pixels, as it is when the engine cannot open the textures
-// (PhGpuSharedSwapchain::rejected) -- and when PH_SHARED_VIEW_TEXTURES=0 is in
-// the environment, which is there to tell a fault in the sharing from one in
-// what is drawn.
+// ⚠️ Direct3D 12 on Windows, Vulkan on Linux. Under any other renderer
+// (OpenGL, Metal) deviceOf() is null and the view is sent pixels, as it is
+// when the engine cannot open the textures (PhGpuSharedSwapchain::rejected)
+// -- and when PH_SHARED_VIEW_TEXTURES=0 is in the environment, which is there
+// to tell a fault in the sharing from one in what is drawn.
+//
+// ⚠️ The two do not last alike. Direct3D 12 has one device per adapter, kept
+// alive by whoever holds it; a VkDevice is one per window, and goes when Qt
+// lets go of it. So under Vulkan a surface is only any use in the window its
+// device was taken from, and its textures go with that window's scene graph
+// at the latest -- whoever still holds the surface then holds nothing that
+// can be shown (createTexture gives null).
 class PhSharedFrameSurface {
 public:
   // The device a window's scene graph draws with, held on to.
@@ -43,7 +50,8 @@ public:
   // Wraps texture `index` for the scene graph. Render thread. The caller owns
   // the result, and has to let go of it before it lets go of this. With
   // `hasAlpha` the picture is blended over what is behind it, and has to
-  // have been drawn premultiplied (PhPremultipliedBlit).
+  // have been drawn premultiplied (PhPremultipliedBlit). Null when `window`
+  // does not draw with the device the surface was made on.
   QSGTexture *createTexture(int index, QQuickWindow *window,
                             bool hasAlpha = false) const;
 
@@ -53,11 +61,13 @@ public:
   static void noteEngineRefused();
   static bool engineRefuses();
 
-  // Has Qt Quick draw on the GPU the engine draws on. A shared texture can
-  // only be opened by the adapter it was made on, so with the two on
-  // different ones -- a laptop's integrated and discrete pair, a desktop with
-  // a display on each -- there would be nothing to share. Before the first
-  // window; a renderer chosen by hand (QT_D3D_ADAPTER_INDEX) is left alone.
+  // Has Qt Quick draw on the GPU the engine draws on, with a device that can
+  // share. A shared texture can only be opened by the adapter it was made on,
+  // so with the two on different ones -- a laptop's integrated and discrete
+  // pair, a desktop with a display on each -- there would be nothing to
+  // share. After the engine has its device and before the first window; a
+  // renderer chosen by hand (QT_D3D_ADAPTER_INDEX, QT_VK_PHYSICAL_DEVICE_INDEX)
+  // is left alone.
   static void useEngineAdapter();
 
 private:

@@ -294,7 +294,8 @@ QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     if (_surfaceDevice)
       refreshRenderRequest();
     else
-      _sharingUnavailable = true; // not a renderer that shares: do not ask again
+      _sharingUnavailable =
+          true; // not a renderer that shares: do not ask again
   }
   return doUpdatePaintNode(oldNode);
 }
@@ -491,4 +492,6 @@ void PhSceneView::invalidateSceneGraph() {
   _surface.reset();
   _sharingUnavailable = false;
 }
-void PhSceneView::releaseResources() { doInvalidateSceneGraph(); }
+// Leaving a window is leaving its device as well: under Vulkan each window
+// draws with one of its own.
+void PhSceneView::releaseResources() { invalidateSceneGraph(); }

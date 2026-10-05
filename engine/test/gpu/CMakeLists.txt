@@ -226,9 +226,17 @@ ph_gtest_discover_tests(PhGpuTextureUploadTest PROPERTIES RUN_SERIAL TRUE)
 add_executable(PhGpuSharedTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTextureTest.cpp)
 
 target_link_libraries(PhGpuSharedTextureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+# The other side of a shared texture is played by the graphics API itself:
+# Direct3D 12 on Windows, Vulkan elsewhere when its headers and loader are
+# around. Without either, only the protocol is tested.
 if(WIN32)
-    # The other side of a shared texture is played by Direct3D 12 itself.
     target_link_libraries(PhGpuSharedTextureTest PRIVATE d3d12 dxgi)
+elseif(NOT APPLE)
+    find_package(Vulkan QUIET)
+    if(Vulkan_FOUND)
+        target_link_libraries(PhGpuSharedTextureTest PRIVATE Vulkan::Vulkan)
+        target_compile_definitions(PhGpuSharedTextureTest PRIVATE PH_TEST_VULKAN)
+    endif()
 endif()
 
 set_target_properties(PhGpuSharedTextureTest PROPERTIES

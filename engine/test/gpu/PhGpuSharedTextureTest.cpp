@@ -23,6 +23,16 @@
 #include <dxgi1_6.h>
 #include <windows.h>
 #include <wrl/client.h>
+#elif defined(PH_TEST_VULKAN)
+#include <unistd.h>
+#include <vulkan/vulkan.h>
+#endif
+
+// The second user of the engine's GPU these tests need is made with the
+// graphics API itself, so there is one per API the engine's device can be
+// shared through: Direct3D 12 on Windows, Vulkan where its headers are.
+#if defined(_WIN32) || defined(PH_TEST_VULKAN)
+#define PH_TEST_NATIVE_DEVICE 1
 #endif
 
 // Textures two GPU devices share: who may touch which when, and that what one
@@ -35,8 +45,8 @@ PhGpuSharedSwapchain::Desc descOf(uint32_t count) {
   desc.height = 8;
   // The protocol never opens them: any handle will do.
   for (uint32_t i = 0; i < count; ++i)
-    desc.textures.push_back(
-        {PhGpuExternalTexture::Kind::D3D12Handle, static_cast<uintptr_t>(i + 1)});
+    desc.textures.push_back({PhGpuExternalTexture::Kind::D3D12Handle,
+                             static_cast<uintptr_t>(i + 1)});
   return desc;
 }
 
@@ -83,7 +93,8 @@ TEST(PhGpuSharedSwapchain, ShownTextureIsNotDrawnUntilAFrameAfterItLeft) {
        index = chain.acquireForWrite())
     taken.push_back(index);
   for (int index : taken) {
-    EXPECT_NE(index, a) << "drawn while the frame that sampled it was in flight";
+    EXPECT_NE(index, a)
+        << "drawn while the frame that sampled it was in flight";
     EXPECT_NE(index, b) << "the texture on screen was handed out to be drawn";
     chain.cancelWrite(index);
   }
@@ -145,13 +156,14 @@ TEST(PhGpuSharedSwapchain, OnlyATextureBeingDrawnCanBePublishedOrCancelled) {
 
   const int index = chain.acquireForWrite();
   chain.cancelWrite(index);
-  EXPECT_EQ(chain.acquireForWrite(), index) << "a cancelled write is free again";
+  EXPECT_EQ(chain.acquireForWrite(), index)
+      << "a cancelled write is free again";
 }
 
 TEST(PhGpuSharedSwapchain, ReleaseRunsWhenTheLastReferenceGoes) {
   int released = 0;
-  auto chain = std::make_shared<PhGpuSharedSwapchain>(descOf(4),
-                                                      [&] { ++released; });
+  auto chain =
+      std::make_shared<PhGpuSharedSwapchain>(descOf(4), [&] { ++released; });
   auto other = chain;
   chain.reset();
   EXPECT_EQ(released, 0) << "the producer still holds it";
@@ -176,7 +188,31 @@ using Microsoft::WRL::ComPtr;
 // it makes the textures to share, and reads them back to see what was drawn.
 class NativeDevice {
 public:
-  bool init() {
+  // The driver of the engine whose device this is a second user of.
+  static constexpr const char *kDriver = "direct3d12";
+
+  // A texture both devices can use, and the handle the engine opens it by.
+  struct Texture {
+    ComPtr<ID3D12Resource> resource;
+    HANDLE handle = nullptr;
+    PhGpuExternalTexture external;
+
+    ~Texture() { closeHandle(); }
+    // The engine does not keep the handle: once it has opened the texture, or
+    // will not any more, it can go.
+    void closeHandle() {
+      if (handle)
+        CloseHandle(handle);
+      handle = nullptr;
+    }
+  };
+
+  // A handle nothing is behind.
+  PhGpuExternalTexture unopenable(uintptr_t number) const {
+    return {PhGpuExternalTexture::Kind::D3D12Handle, number};
+  }
+
+  bool init(PhGpuDevice &) {
     ComPtr<IDXGIFactory6> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
       return false;
@@ -190,7 +226,8 @@ public:
       return false;
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    if (FAILED(_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&_queue))) ||
+    if (FAILED(
+            _device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&_queue))) ||
         FAILED(_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
                                                IID_PPV_ARGS(&_allocator))) ||
         FAILED(_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -209,10 +246,8 @@ public:
       CloseHandle(_event);
   }
 
-  // A texture both devices can use, resting in the COMMON state, and the
-  // handle the engine opens it by.
-  ComPtr<ID3D12Resource> createShared(uint32_t width, uint32_t height,
-                                      HANDLE *handle) {
+  // Resting in the COMMON state.
+  std::unique_ptr<Texture> createShared(uint32_t width, uint32_t height) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{};
@@ -224,19 +259,23 @@ public:
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    ComPtr<ID3D12Resource> resource;
+    auto shared = std::make_unique<Texture>();
     if (FAILED(_device->CreateCommittedResource(
             &heap, D3D12_HEAP_FLAG_SHARED, &desc, D3D12_RESOURCE_STATE_COMMON,
-            nullptr, IID_PPV_ARGS(&resource))))
+            nullptr, IID_PPV_ARGS(&shared->resource))))
       return nullptr;
-    if (FAILED(_device->CreateSharedHandle(resource.Get(), nullptr, GENERIC_ALL,
-                                           nullptr, handle)))
+    if (FAILED(_device->CreateSharedHandle(shared->resource.Get(), nullptr,
+                                           GENERIC_ALL, nullptr,
+                                           &shared->handle)))
       return nullptr;
-    return resource;
+    shared->external = {PhGpuExternalTexture::Kind::D3D12Handle,
+                        reinterpret_cast<uintptr_t>(shared->handle)};
+    return shared;
   }
 
-  // RGBA8 pixels of `texture`, row after row.
-  std::vector<uint8_t> read(ID3D12Resource *texture) {
+  // RGBA8 pixels of `shared`, row after row.
+  std::vector<uint8_t> read(const Texture &shared) {
+    ID3D12Resource *texture = shared.resource.Get();
     const D3D12_RESOURCE_DESC desc = texture->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     UINT64 total = 0;
@@ -311,33 +350,355 @@ private:
   HANDLE _event = nullptr;
 };
 
+} // namespace
+
+#elif defined(PH_TEST_VULKAN)
+
+namespace {
+
+// A second user of the engine's GPU, the way an editor's own renderer is one:
+// it makes the textures to share, and reads them back to see what was drawn.
+class NativeDevice {
+public:
+  // The driver of the engine whose device this is a second user of.
+  static constexpr const char *kDriver = "vulkan";
+
+  // A texture both devices can use, and the descriptor of its memory the
+  // engine opens it by.
+  struct Texture {
+    NativeDevice *owner = nullptr;
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    int fd = -1;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    PhGpuExternalTexture external;
+
+    ~Texture() {
+      closeHandle();
+      if (image)
+        vkDestroyImage(owner->_device, image, nullptr);
+      if (memory)
+        vkFreeMemory(owner->_device, memory, nullptr);
+    }
+    // The engine does not keep the descriptor: once it has opened the texture,
+    // or will not any more, it can go.
+    void closeHandle() {
+      if (fd >= 0)
+        close(fd);
+      fd = -1;
+    }
+  };
+
+  // A descriptor nothing is behind, said to be of this device's memory.
+  PhGpuExternalTexture unopenable(uintptr_t number) const {
+    PhGpuExternalTexture external;
+    external.kind = PhGpuExternalTexture::Kind::VulkanFd;
+    external.handle = number;
+    external.adapter = _adapter;
+    return external;
+  }
+
+  // Another device on the GPU `engine` is on: memory is only shared within
+  // one physical device.
+  bool init(PhGpuDevice &engine) {
+    _adapter = engine.adapterId();
+    if (!_adapter.isValid())
+      return false;
+
+    VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    // What sharing memory needs is all core from here on, the descriptor
+    // extension apart.
+    application.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    instanceInfo.pApplicationInfo = &application;
+    if (vkCreateInstance(&instanceInfo, nullptr, &_instance) != VK_SUCCESS)
+      return false;
+
+    uint32_t count = 0;
+    vkEnumeratePhysicalDevices(_instance, &count, nullptr);
+    std::vector<VkPhysicalDevice> physicalDevices(count);
+    vkEnumeratePhysicalDevices(_instance, &count, physicalDevices.data());
+    for (VkPhysicalDevice candidate : physicalDevices) {
+      VkPhysicalDeviceProperties properties{};
+      vkGetPhysicalDeviceProperties(candidate, &properties);
+      if (properties.apiVersion < VK_API_VERSION_1_1)
+        continue;
+      VkPhysicalDeviceIDProperties id{
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+      VkPhysicalDeviceProperties2 properties2{
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id};
+      vkGetPhysicalDeviceProperties2(candidate, &properties2);
+      if (std::memcmp(id.deviceUUID, _adapter.device.data(), VK_UUID_SIZE) ==
+              0 &&
+          std::memcmp(id.driverUUID, _adapter.driver.data(), VK_UUID_SIZE) == 0)
+        _physicalDevice = candidate;
+    }
+    if (!_physicalDevice)
+      return false;
+
+    uint32_t familyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(_physicalDevice, &familyCount,
+                                             nullptr);
+    std::vector<VkQueueFamilyProperties> families(familyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(_physicalDevice, &familyCount,
+                                             families.data());
+    uint32_t family = familyCount;
+    for (uint32_t i = 0; i < familyCount && family == familyCount; ++i)
+      if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)
+        family = i;
+    if (family == familyCount)
+      return false;
+
+    const float priority = 1.0f;
+    VkDeviceQueueCreateInfo queueInfo{
+        VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    queueInfo.queueFamilyIndex = family;
+    queueInfo.queueCount = 1;
+    queueInfo.pQueuePriorities = &priority;
+    const char *extensions[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME};
+    VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    deviceInfo.queueCreateInfoCount = 1;
+    deviceInfo.pQueueCreateInfos = &queueInfo;
+    deviceInfo.enabledExtensionCount = 1;
+    deviceInfo.ppEnabledExtensionNames = extensions;
+    if (vkCreateDevice(_physicalDevice, &deviceInfo, nullptr, &_device) !=
+        VK_SUCCESS)
+      return false;
+    vkGetDeviceQueue(_device, family, 0, &_queue);
+    _getMemoryFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(
+        vkGetDeviceProcAddr(_device, "vkGetMemoryFdKHR"));
+
+    VkCommandPoolCreateInfo poolInfo{
+        VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    poolInfo.queueFamilyIndex = family;
+    VkCommandBufferAllocateInfo commandInfo{
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandInfo.commandBufferCount = 1;
+    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (!_getMemoryFd ||
+        vkCreateCommandPool(_device, &poolInfo, nullptr, &_pool) != VK_SUCCESS)
+      return false;
+    commandInfo.commandPool = _pool;
+    return vkAllocateCommandBuffers(_device, &commandInfo, &_commands) ==
+               VK_SUCCESS &&
+           vkCreateFence(_device, &fenceInfo, nullptr, &_fence) == VK_SUCCESS;
+  }
+
+  ~NativeDevice() {
+    if (_device) {
+      vkDeviceWaitIdle(_device);
+      if (_fence)
+        vkDestroyFence(_device, _fence, nullptr);
+      if (_pool)
+        vkDestroyCommandPool(_device, _pool, nullptr);
+      vkDestroyDevice(_device, nullptr);
+    }
+    if (_instance)
+      vkDestroyInstance(_instance, nullptr);
+  }
+
+  // Made the way SDL makes the image of a texture that is sampled and drawn
+  // into: the engine opens the memory with an image of its own, and the two
+  // have to be the same image. Never given a layout on this device: it rests
+  // in the one the engine leaves it in, where a shader reads it.
+  std::unique_ptr<Texture> createShared(uint32_t width, uint32_t height) {
+    auto shared = std::make_unique<Texture>();
+    shared->owner = this;
+    shared->width = width;
+    shared->height = height;
+
+    VkExternalMemoryImageCreateInfo externalInfo{
+        VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO};
+    externalInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                                &externalInfo};
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imageInfo.extent = {width, height, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage =
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(_device, &imageInfo, nullptr, &shared->image) !=
+        VK_SUCCESS)
+      return nullptr;
+
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(_device, shared->image, &requirements);
+    const uint32_t memoryType = memoryTypeFor(
+        requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (memoryType == VK_MAX_MEMORY_TYPES)
+      return nullptr;
+    VkMemoryDedicatedAllocateInfo dedicatedInfo{
+        VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+    dedicatedInfo.image = shared->image;
+    VkExportMemoryAllocateInfo exportInfo{
+        VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, &dedicatedInfo};
+    exportInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    VkMemoryAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                      &exportInfo};
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = memoryType;
+    if (vkAllocateMemory(_device, &allocateInfo, nullptr, &shared->memory) !=
+            VK_SUCCESS ||
+        vkBindImageMemory(_device, shared->image, shared->memory, 0) !=
+            VK_SUCCESS)
+      return nullptr;
+
+    VkMemoryGetFdInfoKHR fdInfo{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR};
+    fdInfo.memory = shared->memory;
+    fdInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    if (_getMemoryFd(_device, &fdInfo, &shared->fd) != VK_SUCCESS)
+      return nullptr;
+
+    shared->external.kind = PhGpuExternalTexture::Kind::VulkanFd;
+    shared->external.handle = static_cast<uintptr_t>(shared->fd);
+    shared->external.adapter = _adapter;
+    shared->external.memorySize = requirements.size;
+    shared->external.memoryType = memoryType;
+    return shared;
+  }
+
+  // RGBA8 pixels of `shared`, row after row.
+  std::vector<uint8_t> read(const Texture &shared) {
+    const VkDeviceSize bytes = VkDeviceSize(shared.width) * shared.height * 4;
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = bytes;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    vkCreateBuffer(_device, &bufferInfo, nullptr, &buffer);
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(_device, buffer, &requirements);
+    VkMemoryAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = memoryTypeFor(
+        requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    vkAllocateMemory(_device, &allocateInfo, nullptr, &memory);
+    vkBindBufferMemory(_device, buffer, memory, 0);
+
+    VkCommandBufferBeginInfo beginInfo{
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(_commands, &beginInfo);
+    // Out of the layout it rests in and back, as whoever shows it would.
+    transition(shared.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {shared.width, shared.height, 1};
+    vkCmdCopyImageToBuffer(_commands, shared.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1,
+                           &region);
+    transition(shared.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vkEndCommandBuffer(_commands);
+
+    VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &_commands;
+    vkResetFences(_device, 1, &_fence);
+    vkQueueSubmit(_queue, 1, &submitInfo, _fence);
+    vkWaitForFences(_device, 1, &_fence, VK_TRUE, UINT64_MAX);
+
+    std::vector<uint8_t> pixels(bytes);
+    void *mapped = nullptr;
+    vkMapMemory(_device, memory, 0, bytes, 0, &mapped);
+    std::memcpy(pixels.data(), mapped, bytes);
+    vkUnmapMemory(_device, memory);
+    vkDestroyBuffer(_device, buffer, nullptr);
+    vkFreeMemory(_device, memory, nullptr);
+    return pixels;
+  }
+
+private:
+  // The first memory type among `bits` with all of `flags`: for the image,
+  // the rule SDL opens the memory by when it is not told the type.
+  uint32_t memoryTypeFor(uint32_t bits, VkMemoryPropertyFlags flags) const {
+    VkPhysicalDeviceMemoryProperties properties{};
+    vkGetPhysicalDeviceMemoryProperties(_physicalDevice, &properties);
+    for (uint32_t i = 0; i < properties.memoryTypeCount; ++i)
+      if ((bits & (1u << i)) &&
+          (properties.memoryTypes[i].propertyFlags & flags) == flags)
+        return i;
+    return VK_MAX_MEMORY_TYPES;
+  }
+
+  void transition(VkImage image, VkImageLayout from, VkImageLayout to) {
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.oldLayout = from;
+    barrier.newLayout = to;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(_commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
+                         nullptr, 1, &barrier);
+  }
+
+  PhGpuAdapterId _adapter;
+  VkInstance _instance = VK_NULL_HANDLE;
+  VkPhysicalDevice _physicalDevice = VK_NULL_HANDLE;
+  VkDevice _device = VK_NULL_HANDLE;
+  VkQueue _queue = VK_NULL_HANDLE;
+  VkCommandPool _pool = VK_NULL_HANDLE;
+  VkCommandBuffer _commands = VK_NULL_HANDLE;
+  VkFence _fence = VK_NULL_HANDLE;
+  PFN_vkGetMemoryFdKHR _getMemoryFd = nullptr;
+};
+
+} // namespace
+
+#endif
+
+#if defined(PH_TEST_NATIVE_DEVICE)
+
+namespace {
+
 // What a view brings to be drawn into: the textures, as the view's own device
 // has them, and the swapchain that names them to the engine.
 struct ViewTextures {
-  std::vector<ComPtr<ID3D12Resource>> resources;
+  std::shared_ptr<std::vector<std::unique_ptr<NativeDevice::Texture>>> textures;
   std::shared_ptr<PhGpuSharedSwapchain> swapchain;
+
+  const NativeDevice::Texture &at(int index) const {
+    return *(*textures)[index];
+  }
 
   static ViewTextures create(NativeDevice &native, uint32_t width,
                              uint32_t height) {
     ViewTextures view;
+    view.textures =
+        std::make_shared<std::vector<std::unique_ptr<NativeDevice::Texture>>>();
     PhGpuSharedSwapchain::Desc desc;
     desc.width = width;
     desc.height = height;
-    std::vector<HANDLE> handles;
     for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i) {
-      HANDLE handle = nullptr;
-      auto resource = native.createShared(width, height, &handle);
-      if (!resource)
+      auto texture = native.createShared(width, height);
+      if (!texture)
         return {};
-      view.resources.push_back(std::move(resource));
-      handles.push_back(handle);
-      desc.textures.push_back({PhGpuExternalTexture::Kind::D3D12Handle,
-                               reinterpret_cast<uintptr_t>(handle)});
+      desc.textures.push_back(texture->external);
+      view.textures->push_back(std::move(texture));
     }
+    // The handles stay open as long as anyone holds the swapchain: the engine
+    // opens them whenever it gets to it.
     view.swapchain = std::make_shared<PhGpuSharedSwapchain>(
-        std::move(desc), [handles = std::move(handles)] {
-          for (HANDLE handle : handles)
-            CloseHandle(handle);
+        std::move(desc), [textures = view.textures] {
+          for (auto &texture : *textures)
+            texture->closeHandle();
         });
     return view;
   }
@@ -360,12 +721,11 @@ protected:
       GTEST_SKIP() << "built against an SDL without external textures";
     auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
     _device = gs ? gs->getDevice() : nullptr;
-    if (!_device || _device->getDriverName() != "direct3d12")
-      GTEST_SKIP() << "not on the Direct3D 12 driver";
-    // After the engine's: a Direct3D 12 device is one per adapter, and this
-    // is that same device seen from outside.
-    if (!_native.init())
-      GTEST_SKIP() << "no Direct3D 12 device of our own";
+    if (!_device || _device->getDriverName() != NativeDevice::kDriver)
+      GTEST_SKIP() << "not on the " << NativeDevice::kDriver << " driver";
+    // After the engine's, and on its GPU: a texture is shared within one.
+    if (!_native.init(*_device))
+      GTEST_SKIP() << "no device of our own on the engine's GPU";
   }
 
   PhGpuDevice *_device = nullptr;
@@ -437,20 +797,19 @@ nextFrame(PhSceneRuntime &runtime,
 } // namespace
 
 TEST_F(PhGpuSharedTexture, ExternalTextureIsTheMemoryItsMakerHas) {
-  HANDLE handle = nullptr;
-  auto resource = _native.createShared(64, 48, &handle);
-  ASSERT_NE(resource, nullptr);
+  auto made = _native.createShared(64, 48);
+  ASSERT_NE(made, nullptr);
 
   auto texture = _device->newTexture();
   texture->setFormat(PhGpuTextureFormat::RGBA8);
-  texture->setUsage(PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget);
+  texture->setUsage(PhGpuTextureUsage::Sampler |
+                    PhGpuTextureUsage::ColorTarget);
   texture->setSize(64, 48);
-  texture->setExternal({PhGpuExternalTexture::Kind::D3D12Handle,
-                        reinterpret_cast<uintptr_t>(handle)});
+  texture->setExternal(made->external);
   ASSERT_TRUE(texture->create());
   EXPECT_TRUE(texture->isExternal());
   // Not kept: the texture has its own hold on the memory.
-  CloseHandle(handle);
+  made->closeHandle();
 
   const PhImage image = patternImage(64, 48, 3);
   {
@@ -458,10 +817,11 @@ TEST_F(PhGpuSharedTexture, ExternalTextureIsTheMemoryItsMakerHas) {
     auto commandBuffer = _device->acquireCommandBuffer();
     // Asking to cycle must not send the pixels to a texture of the engine's
     // own: the maker would never see them.
-    ASSERT_TRUE(texture->uploadFromImage(*commandBuffer, image, /*cycle=*/true));
+    ASSERT_TRUE(
+        texture->uploadFromImage(*commandBuffer, image, /*cycle=*/true));
     ASSERT_TRUE(commandBuffer->submit());
   }
-  EXPECT_EQ(_native.read(resource.Get()), bytesOf(image));
+  EXPECT_EQ(_native.read(*made), bytesOf(image));
 
   std::vector<uint8_t> downloaded(image.totalBytes());
   {
@@ -473,33 +833,59 @@ TEST_F(PhGpuSharedTexture, ExternalTextureIsTheMemoryItsMakerHas) {
 }
 
 TEST_F(PhGpuSharedTexture, WrongSizeIsRefusedNotOpened) {
-  HANDLE handle = nullptr;
-  auto resource = _native.createShared(64, 48, &handle);
-  ASSERT_NE(resource, nullptr);
+  auto made = _native.createShared(64, 48);
+  ASSERT_NE(made, nullptr);
 
   auto texture = _device->newTexture();
   texture->setFormat(PhGpuTextureFormat::RGBA8);
-  texture->setUsage(PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget);
+  texture->setUsage(PhGpuTextureUsage::Sampler |
+                    PhGpuTextureUsage::ColorTarget);
   texture->setSize(128, 48);
-  texture->setExternal({PhGpuExternalTexture::Kind::D3D12Handle,
-                        reinterpret_cast<uintptr_t>(handle)});
+  texture->setExternal(made->external);
   EXPECT_FALSE(texture->create());
-  CloseHandle(handle);
+  made->closeHandle();
 }
 
+#if defined(PH_TEST_VULKAN)
+// Vulkan does not refuse the memory of another device: opening it is
+// undefined. So it is refused before it gets that far, by what its maker says
+// of it -- and not opened at all when the maker does not say.
+TEST_F(PhGpuSharedTexture, MemoryOfAnotherDeviceIsRefusedNotOpened) {
+  auto made = _native.createShared(64, 48);
+  ASSERT_NE(made, nullptr);
+  const auto refused = [&](const PhGpuExternalTexture &external) {
+    auto texture = _device->newTexture();
+    texture->setFormat(PhGpuTextureFormat::RGBA8);
+    texture->setUsage(PhGpuTextureUsage::Sampler |
+                      PhGpuTextureUsage::ColorTarget);
+    texture->setSize(64, 48);
+    texture->setExternal(external);
+    return !texture->create();
+  };
+
+  PhGpuExternalTexture elsewhere = made->external;
+  elsewhere.adapter.device[0] ^= 0xff;
+  EXPECT_TRUE(refused(elsewhere));
+
+  PhGpuExternalTexture unsaid = made->external;
+  unsaid.adapter = {};
+  EXPECT_TRUE(refused(unsaid));
+
+  EXPECT_FALSE(refused(made->external)) << "it is this device's, after all";
+}
+#endif
+
 TEST_F(PhGpuSharedTexture, CopyFromIsWholeOnceTheWriteHasFinished) {
-  HANDLE handle = nullptr;
-  auto resource = _native.createShared(64, 48, &handle);
-  ASSERT_NE(resource, nullptr);
+  auto made = _native.createShared(64, 48);
+  ASSERT_NE(made, nullptr);
 
   auto shared = _device->newTexture();
   shared->setFormat(PhGpuTextureFormat::RGBA8);
   shared->setUsage(PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget);
   shared->setSize(64, 48);
-  shared->setExternal({PhGpuExternalTexture::Kind::D3D12Handle,
-                       reinterpret_cast<uintptr_t>(handle)});
+  shared->setExternal(made->external);
   ASSERT_TRUE(shared->create());
-  CloseHandle(handle);
+  made->closeHandle();
   EXPECT_TRUE(shared->writeFinished()) << "nothing was written yet";
 
   auto source = _device->newTexture();
@@ -519,7 +905,7 @@ TEST_F(PhGpuSharedTexture, CopyFromIsWholeOnceTheWriteHasFinished) {
     }
     shared->waitForWrite();
     EXPECT_TRUE(shared->writeFinished());
-    EXPECT_EQ(_native.read(resource.Get()), bytesOf(image));
+    EXPECT_EQ(_native.read(*made), bytesOf(image));
   }
 
   // Another size is not a copy: the command buffer still goes out.
@@ -537,7 +923,8 @@ TEST_F(PhGpuSharedTexture, CopyFromIsWholeOnceTheWriteHasFinished) {
 // The producer's half on its own, drawing the way a panel's texture preview
 // is drawn: scaled to the size it is shown at, premultiplied for a compositor
 // that blends what it is given.
-TEST_F(PhGpuSharedTexture, WriterDrawsAPremultipliedPictureAndPublishesItWhole) {
+TEST_F(PhGpuSharedTexture,
+       WriterDrawsAPremultipliedPictureAndPublishesItWhole) {
   // Half-transparent orange, the same in every pixel, so scaling it changes
   // nothing and what premultiplying did can be read off any of them.
   PhImage image;
@@ -595,7 +982,7 @@ TEST_F(PhGpuSharedTexture, WriterDrawsAPremultipliedPictureAndPublishesItWhole) 
   ASSERT_GE(shown.index, 0);
   EXPECT_EQ(shown.frameIndex, 7u);
 
-  const auto pixels = _native.read(view.resources[shown.index].Get());
+  const auto pixels = _native.read(view.at(shown.index));
   ASSERT_EQ(pixels.size(), 32u * 24u * 4u);
   for (size_t i = 0; i < pixels.size(); i += 4) {
     // 200, 100, 50 at alpha 128/255.
@@ -644,13 +1031,12 @@ TEST_F(PhGpuSharedTexture, WriterStartsOverWhenBoundToOtherTextures) {
 // What one consumer's textures were refused, its next ones are too, without
 // the device being asked again.
 TEST_F(PhGpuSharedTexture, WriterRefusesTheNextTexturesOfAConsumerItRefused) {
-  const auto unopenable = [](uintptr_t base) {
+  const auto unopenable = [this](uintptr_t base) {
     PhGpuSharedSwapchain::Desc desc;
     desc.width = 64;
     desc.height = 48;
     for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i)
-      desc.textures.push_back(
-          {PhGpuExternalTexture::Kind::D3D12Handle, base + i});
+      desc.textures.push_back(_native.unopenable(base + i));
     return std::make_shared<PhGpuSharedSwapchain>(std::move(desc));
   };
   auto first = unopenable(0xdead0);
@@ -698,7 +1084,7 @@ TEST_F(PhGpuSharedTexture, RuntimeDrawsAViewIntoItsSharedTextures) {
   const auto shown = view.swapchain->acquireForRead();
   ASSERT_GE(shown.index, 0);
   EXPECT_EQ(shown.frameIndex, shared->frameIndex);
-  EXPECT_EQ(_native.read(view.resources[shown.index].Get()), readBack->rgba);
+  EXPECT_EQ(_native.read(view.at(shown.index)), readBack->rgba);
 }
 
 // A change under the same request is drawn without waiting for the GPU, so
@@ -718,7 +1104,7 @@ TEST_F(PhGpuSharedTexture, SharedViewShowsAChangeWithoutAnotherChange) {
   ASSERT_NE(first, nullptr);
   const auto shownFirst = view.swapchain->acquireForRead();
   ASSERT_GE(shownFirst.index, 0);
-  const auto blue = _native.read(view.resources[shownFirst.index].Get());
+  const auto blue = _native.read(view.at(shownFirst.index));
 
   request.clearColor = PhColor(1.0f, 0.0f, 0.0f, 1.0f);
   runtime.setRenderRequest(request);
@@ -730,12 +1116,12 @@ TEST_F(PhGpuSharedTexture, SharedViewShowsAChangeWithoutAnotherChange) {
   EXPECT_TRUE(shownSecond.changed);
   EXPECT_NE(shownSecond.index, shownFirst.index)
       << "drawn over the texture that was on screen";
-  const auto red = _native.read(view.resources[shownSecond.index].Get());
+  const auto red = _native.read(view.at(shownSecond.index));
   ASSERT_GE(red.size(), 4u);
   EXPECT_GT(red[0], 200);
   EXPECT_LT(red[2], 15);
   // The one that was on screen is untouched: it may still be being shown.
-  EXPECT_EQ(_native.read(view.resources[shownFirst.index].Get()), blue);
+  EXPECT_EQ(_native.read(view.at(shownFirst.index)), blue);
 }
 
 // A view that is being resized brings new textures while the picture for the
@@ -789,7 +1175,7 @@ TEST_F(PhGpuSharedTexture, ReplacingTexturesMidPictureLeavesTheDeviceStanding) {
   ASSERT_EQ(frame->sharedTargets, view.swapchain);
   const auto shown = view.swapchain->acquireForRead();
   ASSERT_GE(shown.index, 0);
-  const auto red = _native.read(view.resources[shown.index].Get());
+  const auto red = _native.read(view.at(shown.index));
   ASSERT_GE(red.size(), 4u);
   EXPECT_GT(red[0], 200);
   EXPECT_LT(red[2], 15);
@@ -806,8 +1192,7 @@ TEST_F(PhGpuSharedTexture, TexturesThatCannotBeOpenedFallBackToPixels) {
   desc.width = 96;
   desc.height = 64;
   for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i)
-    desc.textures.push_back(
-        {PhGpuExternalTexture::Kind::D3D12Handle, static_cast<uintptr_t>(0xdead0 + i)});
+    desc.textures.push_back(_native.unopenable(0xdead0 + i));
   auto swapchain = std::make_shared<PhGpuSharedSwapchain>(std::move(desc));
 
   auto request = viewRequest(cameraId, 96, 64);
@@ -840,4 +1225,4 @@ TEST_F(PhGpuSharedTexture, TexturesOfAnotherSizeAreNotUsed) {
   EXPECT_FALSE(view.swapchain->rejected()) << "they open fine; they do not fit";
 }
 
-#endif // _WIN32
+#endif // PH_TEST_NATIVE_DEVICE

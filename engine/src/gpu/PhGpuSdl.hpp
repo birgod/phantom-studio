@@ -7,6 +7,28 @@
 
 #include "PhGpuTexture.hpp"
 #include <SDL3/SDL_gpu.h>
+#include <cstring>
+
+// Which GPU `device` is on (PhGpuDevice::adapterId). Invalid on a driver that
+// has no need to say, and with an SDL that lacks the engine's patch.
+inline PhGpuAdapterId phGpuAdapterIdOf(SDL_GPUDevice *device) {
+  PhGpuAdapterId id;
+#if defined(SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER)
+  const SDL_PropertiesID props =
+      device ? SDL_GetGPUDeviceProperties(device) : 0;
+  const void *deviceUuid = SDL_GetPointerProperty(
+      props, SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER, nullptr);
+  const void *driverUuid = SDL_GetPointerProperty(
+      props, SDL_PROP_GPU_DEVICE_VULKAN_DRIVER_UUID_POINTER, nullptr);
+  if (deviceUuid && driverUuid) {
+    std::memcpy(id.device.data(), deviceUuid, id.device.size());
+    std::memcpy(id.driver.data(), driverUuid, id.driver.size());
+  }
+#else
+  (void)device;
+#endif
+  return id;
+}
 
 inline SDL_GPUTextureFormat phToSdlTextureFormat(PhGpuTextureFormat format) {
   switch (format) {

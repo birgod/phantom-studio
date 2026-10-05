@@ -10,9 +10,6 @@
 #include <mutex>
 #include <string_view>
 #include <vector>
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
 
 // The properties an external texture is described to SDL with come from the
 // engine's patch to it (conan/recipes/sdl); an SDL without the patch has none
@@ -25,12 +22,34 @@
 
 namespace {
 
+#if PH_GPU_EXTERNAL_TEXTURES
+// Vulkan memory, as its maker says it was allocated. False when it was
+// allocated on another device than `device`: opening it would not fail, it
+// would be undefined.
+bool setVulkanMemoryProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
+                               const PhGpuExternalTexture &external) {
+  if (!external.adapter.isValid() ||
+      external.adapter != phGpuAdapterIdOf(device)) {
+    SDL_SetError("the texture's memory was allocated on another GPU device");
+    return false;
+  }
+  if (external.memorySize > 0) {
+    SDL_SetNumberProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_SIZE_NUMBER,
+        static_cast<Sint64>(external.memorySize));
+    SDL_SetNumberProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_TYPE_NUMBER,
+        external.memoryType);
+  }
+  return true;
+}
+#endif
+
 // Describes `external` to the driver `device` runs on. False when that driver
-// cannot open this kind of texture. `ownedFd` receives a descriptor that
-// becomes SDL's if the texture is created, and is ours to close if it is not.
+// cannot open this kind of texture, with SDL's error saying why.
 bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
-                           const PhGpuExternalTexture &external,
-                           int &ownedFd) {
+                           const PhGpuExternalTexture &external) {
+  SDL_SetError("the GPU driver does not open this kind of shared texture");
 #if PH_GPU_EXTERNAL_TEXTURES
   using Kind = PhGpuExternalTexture::Kind;
   const char *driverName = SDL_GetGPUDeviceDriver(device);
@@ -68,7 +87,8 @@ bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
         props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_KEYED_MUTEX_BOOLEAN, true);
     return true;
   case Kind::VulkanWin32Handle:
-    if (driver != "vulkan")
+    if (driver != "vulkan" ||
+        !setVulkanMemoryProperties(device, props, external))
       return false;
     SDL_SetPointerProperty(
         props,
@@ -76,20 +96,13 @@ bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
         pointer);
     return true;
   case Kind::VulkanFd:
-#if !defined(_WIN32)
-    if (driver != "vulkan")
-      return false;
-    // Importing gives the descriptor to Vulkan, and the caller keeps theirs.
-    ownedFd = dup(static_cast<int>(external.handle));
-    if (ownedFd < 0)
+    if (driver != "vulkan" ||
+        !setVulkanMemoryProperties(device, props, external))
       return false;
     SDL_SetNumberProperty(
         props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER,
-        ownedFd);
+        static_cast<Sint64>(external.handle));
     return true;
-#else
-    return false;
-#endif
   case Kind::MetalPixelBuffer:
     if (driver != "metal")
       return false;
@@ -104,7 +117,6 @@ bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
   (void)props;
   (void)external;
 #endif
-  (void)ownedFd;
   return false;
 }
 
@@ -352,21 +364,24 @@ bool PhGpuTexture::create() {
   createInfo.props = SDL_CreateProperties();
   const PhColor &color = _impl->desc.clearColor;
   SDL_SetFloatProperty(createInfo.props,
-                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_R_FLOAT, color.r);
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_R_FLOAT,
+                       color.r);
   SDL_SetFloatProperty(createInfo.props,
-                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_G_FLOAT, color.g);
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_G_FLOAT,
+                       color.g);
   SDL_SetFloatProperty(createInfo.props,
-                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_B_FLOAT, color.b);
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_B_FLOAT,
+                       color.b);
   SDL_SetFloatProperty(createInfo.props,
-                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_A_FLOAT, color.a);
+                       SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_A_FLOAT,
+                       color.a);
   SDL_SetFloatProperty(createInfo.props,
                        SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT,
                        _impl->desc.clearDepth);
 
-  int ownedFd = -1;
   if (_impl->external.isValid() &&
-      !setExternalProperties(_impl->device, createInfo.props, _impl->external,
-                             ownedFd)) {
+      !setExternalProperties(_impl->device, createInfo.props,
+                             _impl->external)) {
     SDL_DestroyProperties(createInfo.props);
     return false;
   }
@@ -374,15 +389,7 @@ bool PhGpuTexture::create() {
   _impl->texture = SDL_CreateGPUTexture(_impl->device, &createInfo);
   SDL_DestroyProperties(createInfo.props);
 
-  if (!_impl->texture) {
-#if !defined(_WIN32)
-    if (ownedFd >= 0)
-      close(ownedFd);
-#endif
-    return false;
-  }
-
-  return true;
+  return _impl->texture != nullptr;
 }
 
 void PhGpuTexture::initInternal(void *device, void *texture,
@@ -419,7 +426,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   const PhPixelFormat planeFormat = phImagePlaneFormat(image.format(), plane);
   // The plane's own size: a subsampled one (NV12's chroma) is smaller than
   // the image, and the texture it goes into is sized for the plane.
-  const int planeWidth = phImagePlaneWidth(image.width(), image.format(), plane);
+  const int planeWidth =
+      phImagePlaneWidth(image.width(), image.format(), plane);
   const int planeHeight =
       phImagePlaneHeight(image.height(), image.format(), plane);
 
@@ -568,8 +576,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   bool previousReadbackReady = false;
   _impl->downloadSkipped = false;
   if (_impl->pendingFence) {
-    if (pipelined &&
-        !SDL_QueryGPUFence(_impl->device, _impl->pendingFence)) {
+    if (pipelined && !SDL_QueryGPUFence(_impl->device, _impl->pendingFence)) {
       SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
       commandBuffer.invalidate();
       _impl->downloadSkipped = true;
@@ -687,7 +694,9 @@ bool PhGpuTexture::hasPendingDownload() const {
   return _impl->pendingFence != nullptr;
 }
 
-bool PhGpuTexture::lastDownloadSkipped() const { return _impl->downloadSkipped; }
+bool PhGpuTexture::lastDownloadSkipped() const {
+  return _impl->downloadSkipped;
+}
 
 PhGpuTexture::Borrowed
 PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
@@ -710,8 +719,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
         SDL_ReleaseGPUFence(_impl->device, slot.fence);
       slot.fence = nullptr;
       _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
-      slot.mapped =
-          SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
+      slot.mapped = SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
       if (slot.mapped) {
         borrowed.pixels = static_cast<const uint8_t *>(slot.mapped);
         borrowed.bytes = slot.size;

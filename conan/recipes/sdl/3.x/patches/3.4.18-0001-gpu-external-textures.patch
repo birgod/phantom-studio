@@ -1,8 +1,36 @@
 diff --git a/include/SDL3/SDL_gpu.h b/include/SDL3/SDL_gpu.h
-index b3e9a89..e02981f 100644
+index b3e9a89..384236a 100644
 --- a/include/SDL3/SDL_gpu.h
 +++ b/include/SDL3/SDL_gpu.h
-@@ -2819,6 +2819,76 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
+@@ -2579,6 +2579,18 @@ extern SDL_DECLSPEC SDL_GPUShaderFormat SDLCALL SDL_GetGPUShaderFormats(SDL_GPUD
+  * Driver Branch: promo490_3_Google
+  * ```
+  *
++ * With the vulkan driver, when the instance has
++ * VK_KHR_external_memory_capabilities:
++ *
++ * `SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER`: the VK_UUID_SIZE (16)
++ * bytes of the physical device's deviceUUID, valid as long as the device is.
++ * It is the same in every Vulkan instance that sees the device, which makes
++ * it how to tell whether memory another instance allocated can be opened as
++ * an external texture here: only if it was allocated on this device.
++ *
++ * `SDL_PROP_GPU_DEVICE_VULKAN_DRIVER_UUID_POINTER`: the same for driverUUID,
++ * which has to match as well.
++ *
+  * \param device a GPU context to query.
+  * \returns a valid property ID on success or 0 on failure; call
+  *          SDL_GetError() for more information.
+@@ -2593,6 +2605,8 @@ extern SDL_DECLSPEC SDL_PropertiesID SDLCALL SDL_GetGPUDeviceProperties(SDL_GPUD
+ #define SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING        "SDL.gpu.device.driver_name"
+ #define SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING     "SDL.gpu.device.driver_version"
+ #define SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING        "SDL.gpu.device.driver_info"
++#define SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER "SDL.gpu.device.vulkan.device_uuid"
++#define SDL_PROP_GPU_DEVICE_VULKAN_DRIVER_UUID_POINTER "SDL.gpu.device.vulkan.driver_uuid"
+ 
+ 
+ /* State Creation */
+@@ -2819,6 +2833,80 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
   * - `SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING`: a name that can be displayed
   *   in debugging tools.
   *
@@ -35,11 +63,14 @@ index b3e9a89..e02981f 100644
 + *   against whoever holds the mutex before and after. Defaults to false.
 + *
 + * With the vulkan driver, which needs VK_KHR_external_memory and what it
-+ * depends on from the device:
++ * depends on from the device. A handle of Vulkan memory can only be opened by
++ * the physical device it was allocated on, and opening it on another is
++ * undefined rather than refused: compare
++ * SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER with the exporter's first.
 + *
 + * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER`: a file
 + *   descriptor of the memory the image is bound to, from vkGetMemoryFdKHR.
-+ *   It belongs to SDL once the texture exists.
++ *   It is not kept: it can be closed once the texture exists.
 + * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER`:
 + *   on Windows, a handle of that memory instead, from
 + *   vkGetMemoryWin32HandleKHR, or of a Direct3D texture. It is not kept.
@@ -48,7 +79,8 @@ index b3e9a89..e02981f 100644
 + *   VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT, or to
 + *   VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT for a Windows handle.
 + * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_SIZE_NUMBER`: the
-+ *   size the memory was allocated with. Defaults to what the image requires.
++ *   size the memory was allocated with. Defaults to what the image requires;
++ *   given, a size smaller than that is refused.
 + * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_TYPE_NUMBER`: the
 + *   index of the memory type it was allocated from. Defaults to the first
 + *   device-local type the image can use, which is the one to allocate from
@@ -79,7 +111,7 @@ index b3e9a89..e02981f 100644
   * \param device a GPU Context.
   * \param createinfo a struct describing the state of the texture to create.
   * \returns a texture object on success, or NULL on failure; call
-@@ -2850,6 +2920,15 @@ extern SDL_DECLSPEC SDL_GPUTexture * SDLCALL SDL_CreateGPUTexture(
+@@ -2850,6 +2938,15 @@ extern SDL_DECLSPEC SDL_GPUTexture * SDLCALL SDL_CreateGPUTexture(
  #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT     "SDL.gpu.texture.create.d3d12.clear.depth"
  #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_STENCIL_NUMBER  "SDL.gpu.texture.create.d3d12.clear.stencil"
  #define SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING                 "SDL.gpu.texture.create.name"
@@ -729,10 +761,21 @@ index b29cad6..a345412 100644
          // Copy properties so we don't lose information when the client destroys them
          container->header.info = *createinfo;
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 2782f41..66b9a0f 100644
+index 2782f41..5ffddd4 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
-@@ -61,8 +61,50 @@ typedef struct VulkanExtensions
+@@ -34,6 +34,10 @@
+ #include "../SDL_sysgpu.h"
+ #include "../../events/SDL_windowevents_c.h"
+ 
++#ifndef SDL_PLATFORM_WINDOWS
++#include <unistd.h> // dup and close, for the descriptor of an external texture
++#endif
++
+ // Global Vulkan Loader Entry Points
+ 
+ static PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = NULL;
+@@ -61,8 +65,50 @@ typedef struct VulkanExtensions
      Uint8 MSFT_layered_driver;
      // Only required for decoding HDR ASTC textures
      Uint8 EXT_texture_compression_astc_hdr;
@@ -783,7 +826,7 @@ index 2782f41..66b9a0f 100644
  // Defines
  
  #define SMALL_ALLOCATION_THRESHOLD    2097152  // 2   MiB
-@@ -597,6 +639,13 @@ struct VulkanTexture
+@@ -597,6 +643,13 @@ struct VulkanTexture
  
      VulkanMemoryUsedRegion *usedRegion;
  
@@ -797,7 +840,21 @@ index 2782f41..66b9a0f 100644
      VkImage image;
      VkImageView fullView; // used for samplers and storage reads
      VkComponentMapping swizzle;
-@@ -1137,6 +1186,7 @@ struct VulkanRenderer
+@@ -1120,6 +1173,13 @@ struct VulkanRenderer
+     VkPhysicalDevice physicalDevice;
+     VkPhysicalDeviceProperties2KHR physicalDeviceProperties;
+     VkPhysicalDeviceDriverPropertiesKHR physicalDeviceDriverProperties;
++    /* Which device this is, the same in every instance that sees it: what the
++     * memory of an external texture has to have been allocated on. Zero when
++     * the instance cannot say (no VK_KHR_external_memory_capabilities).
++     */
++    Uint8 deviceUUID[VK_UUID_SIZE];
++    Uint8 driverUUID[VK_UUID_SIZE];
++    bool hasDeviceUUID;
+     VkDevice logicalDevice;
+     Uint8 integratedMemoryNotification;
+     Uint8 outOfDeviceLocalMemoryWarning;
+@@ -1137,6 +1197,7 @@ struct VulkanRenderer
      bool supportsColorspace;
      bool supportsPhysicalDeviceProperties2;
      bool supportsPortabilityEnumeration;
@@ -805,7 +862,7 @@ index 2782f41..66b9a0f 100644
      bool supportsFillModeNonSolid;
      bool supportsMultiDrawIndirect;
  
-@@ -1233,6 +1283,10 @@ struct VulkanRenderer
+@@ -1233,6 +1294,10 @@ struct VulkanRenderer
  #define VULKAN_DEVICE_FUNCTION(func) \
      PFN_##func func;
  #include "SDL_gpu_vulkan_vkfuncs.h"
@@ -816,7 +873,7 @@ index 2782f41..66b9a0f 100644
  };
  
  // Forward declarations
-@@ -3167,6 +3221,13 @@ static void VULKAN_INTERNAL_DestroyTexture(
+@@ -3167,6 +3232,13 @@ static void VULKAN_INTERNAL_DestroyTexture(
              texture->usedRegion);
      }
  
@@ -830,7 +887,7 @@ index 2782f41..66b9a0f 100644
      SDL_free(texture);
  }
  
-@@ -5736,12 +5797,172 @@ static void VULKAN_PopDebugGroup(
+@@ -5736,12 +5808,196 @@ static void VULKAN_PopDebugGroup(
      }
  }
  
@@ -886,6 +943,7 @@ index 2782f41..66b9a0f 100644
 +    SDL_VkImportMemoryWin32HandleInfoKHR importWin32Info;
 +    Uint32 memoryTypeBits;
 +    Uint32 memoryTypeIndex = VK_MAX_MEMORY_TYPES;
++    int importedFd = -1;
 +    VkResult vulkanResult;
 +
 +    renderer->vkGetImageMemoryRequirements(
@@ -948,6 +1006,13 @@ index 2782f41..66b9a0f 100644
 +        }
 +    }
 +
++    /* The one thing about the memory that can be checked: an image that needs
++     * more than was allocated is not the image the memory was made for.
++     */
++    if (external->allocationSize >= 0 && (VkDeviceSize)external->allocationSize < memoryRequirements.size) {
++        SET_STRING_ERROR_AND_RETURN("External memory is smaller than the texture requires", false);
++    }
++
 +    dedicatedInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
 +    dedicatedInfo.pNext = NULL;
 +    dedicatedInfo.image = texture->image;
@@ -961,11 +1026,22 @@ index 2782f41..66b9a0f 100644
 +        importWin32Info.name = NULL;
 +        allocInfo.pNext = &importWin32Info;
 +    } else {
++#ifdef SDL_PLATFORM_WINDOWS
++        SET_STRING_ERROR_AND_RETURN("External memory is not shared by file descriptor on Windows", false);
++#else
++        /* Importing takes the descriptor over, and the caller keeps theirs:
++         * so it is a copy that goes in, ours to close if the import fails.
++         */
++        importedFd = dup(external->fd);
++        if (importedFd < 0) {
++            SET_STRING_ERROR_AND_RETURN("External memory file descriptor is not an open one", false);
++        }
 +        importFdInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
 +        importFdInfo.pNext = &dedicatedInfo;
 +        importFdInfo.handleType = external->handleType;
-+        importFdInfo.fd = external->fd;
++        importFdInfo.fd = importedFd;
 +        allocInfo.pNext = &importFdInfo;
++#endif
 +    }
 +
 +    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -979,6 +1055,11 @@ index 2782f41..66b9a0f 100644
 +        &texture->externalMemory);
 +    if (vulkanResult != VK_SUCCESS) {
 +        texture->externalMemory = VK_NULL_HANDLE;
++#ifndef SDL_PLATFORM_WINDOWS
++        if (importedFd >= 0) {
++            close(importedFd);
++        }
++#endif
 +        CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkAllocateMemory, false);
 +    }
 +
@@ -1003,7 +1084,7 @@ index 2782f41..66b9a0f 100644
      VkImageCreateFlags imageCreateFlags = 0;
      VkImageViewCreateInfo imageViewCreateInfo;
      Uint8 bindResult;
-@@ -5808,6 +6029,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+@@ -5808,6 +6064,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
      imageCreateInfo.pQueueFamilyIndices = NULL;
      imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
  
@@ -1028,7 +1109,7 @@ index 2782f41..66b9a0f 100644
      vulkanResult = renderer->vkCreateImage(
          renderer->logicalDevice,
          &imageCreateInfo,
-@@ -5819,22 +6058,29 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+@@ -5819,22 +6093,29 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
          CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateImage, NULL);
      }
  
@@ -1060,18 +1141,18 @@ index 2782f41..66b9a0f 100644
 +                renderer->logicalDevice,
 +                texture->image,
 +                NULL);
-+
+ 
+-    texture->usedRegion->vulkanTexture = texture; // lol
 +            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
 +            SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
 +        }
- 
--    texture->usedRegion->vulkanTexture = texture; // lol
++
 +        texture->usedRegion->vulkanTexture = texture; // lol
 +    }
  
      if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)) {
  
-@@ -6968,10 +7214,21 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
+@@ -6968,10 +7249,21 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
      texture->container = container;
      texture->containerIndex = 0;
  
@@ -1094,7 +1175,7 @@ index 2782f41..66b9a0f 100644
          VulkanCommandBuffer *barrierCommandBuffer = (VulkanCommandBuffer *)VULKAN_AcquireCommandBuffer((SDL_GPURenderer *)renderer);
          VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
              renderer,
-@@ -11280,6 +11537,7 @@ static inline Uint8 CheckDeviceExtensions(
+@@ -11280,6 +11572,7 @@ static inline Uint8 CheckDeviceExtensions(
      }
          CHECK(KHR_swapchain)
          else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(KHR_portability_subset) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
@@ -1102,7 +1183,7 @@ index 2782f41..66b9a0f 100644
  #undef CHECK
      }
  
-@@ -11287,6 +11545,35 @@ static inline Uint8 CheckDeviceExtensions(
+@@ -11287,6 +11580,35 @@ static inline Uint8 CheckDeviceExtensions(
              supports->KHR_maintenance1);
  }
  
@@ -1138,7 +1219,7 @@ index 2782f41..66b9a0f 100644
  static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
  {
      return (
-@@ -11295,7 +11582,12 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
+@@ -11295,7 +11617,12 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
          supports->KHR_driver_properties +
          supports->KHR_portability_subset +
          supports->MSFT_layered_driver +
@@ -1152,7 +1233,7 @@ index 2782f41..66b9a0f 100644
  }
  
  static inline void CreateDeviceExtensionArray(
-@@ -11313,6 +11605,11 @@ static inline void CreateDeviceExtensionArray(
+@@ -11313,6 +11640,11 @@ static inline void CreateDeviceExtensionArray(
      CHECK(KHR_portability_subset)
      CHECK(MSFT_layered_driver)
      CHECK(EXT_texture_compression_astc_hdr)
@@ -1164,7 +1245,7 @@ index 2782f41..66b9a0f 100644
  #undef CHECK
  }
  
-@@ -11337,6 +11634,7 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+@@ -11337,6 +11669,7 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
      bool *supportsColorspace,
      bool *supportsPhysicalDeviceProperties2,
      bool *supportsPortabilityEnumeration,
@@ -1172,7 +1253,7 @@ index 2782f41..66b9a0f 100644
      int *firstUnsupportedExtensionIndex)
  {
      Uint32 extensionCount, i;
-@@ -11389,6 +11687,14 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+@@ -11389,6 +11722,14 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
          availableExtensions,
          extensionCount);
  
@@ -1187,7 +1268,7 @@ index 2782f41..66b9a0f 100644
      SDL_free(availableExtensions);
      return allExtensionsSupported;
  }
-@@ -11444,6 +11750,10 @@ static Uint8 VULKAN_INTERNAL_CheckDeviceExtensions(
+@@ -11444,6 +11785,10 @@ static Uint8 VULKAN_INTERNAL_CheckDeviceExtensions(
          extensionCount,
          physicalDeviceExtensions);
  
@@ -1198,7 +1279,7 @@ index 2782f41..66b9a0f 100644
      if (features->usesCustomVulkanOptions) {
          const char *missingExtensionName;
          if (!CheckOptInDeviceExtensions(features, extensionCount, availableExtensions, &missingExtensionName)) {
-@@ -11999,12 +12309,13 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -11999,12 +12344,13 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
       * VK_EXT_swapchain_colorspace
       * VK_EXT_debug_utils
       * VK_KHR_portability_enumeration
@@ -1213,7 +1294,7 @@ index 2782f41..66b9a0f 100644
      const char** nextInstanceExtensionNamePtr = instanceExtensionNames;
      SDL_memcpy((void *)nextInstanceExtensionNamePtr, originalInstanceExtensionNames, instanceExtensionCount * sizeof(const char *));
      nextInstanceExtensionNamePtr += instanceExtensionCount;
-@@ -12022,6 +12333,7 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -12022,6 +12368,7 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
              &renderer->supportsColorspace,
              &renderer->supportsPhysicalDeviceProperties2,
              &renderer->supportsPortabilityEnumeration,
@@ -1221,7 +1302,7 @@ index 2782f41..66b9a0f 100644
              &firstUnsupportedExtensionIndex)) {
          if (renderer->debugMode) {
              SDL_LogError(SDL_LOG_CATEGORY_GPU,
-@@ -12063,6 +12375,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -12063,6 +12410,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
          createFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
      }
  
@@ -1234,7 +1315,33 @@ index 2782f41..66b9a0f 100644
      createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
      createInfo.pNext = NULL;
      createInfo.flags = createFlags;
-@@ -12652,6 +12970,19 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+@@ -12478,6 +12831,25 @@ static Uint8 VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer, V
+             &renderer->physicalDeviceProperties.properties);
+     }
+ 
++    renderer->hasDeviceUUID = false;
++    if (renderer->supportsExternalMemoryCapabilities) {
++        VkPhysicalDeviceProperties2KHR properties;
++        VkPhysicalDeviceIDProperties idProperties;
++
++        SDL_zero(idProperties);
++        idProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
++        properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++        properties.pNext = &idProperties;
++
++        renderer->vkGetPhysicalDeviceProperties2KHR(
++            renderer->physicalDevice,
++            &properties);
++
++        SDL_memcpy(renderer->deviceUUID, idProperties.deviceUUID, VK_UUID_SIZE);
++        SDL_memcpy(renderer->driverUUID, idProperties.driverUUID, VK_UUID_SIZE);
++        renderer->hasDeviceUUID = true;
++    }
++
+     renderer->vkGetPhysicalDeviceMemoryProperties(
+         renderer->physicalDevice,
+         &renderer->memoryProperties);
+@@ -12652,6 +13024,19 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
                               #func);
  #include "SDL_gpu_vulkan_vkfuncs.h"
  
@@ -1254,3 +1361,22 @@ index 2782f41..66b9a0f 100644
      renderer->vkGetDeviceQueue(
          renderer->logicalDevice,
          renderer->queueFamilyIndex,
+@@ -12826,6 +13211,18 @@ static SDL_GPUDevice *VULKAN_CreateDevice(bool debugMode, bool preferLowPower, S
+         SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Vulkan Device: %s", deviceName);
+     }
+ 
++    // Record which device it is, for whoever shares textures with it
++    if (renderer->hasDeviceUUID) {
++        SDL_SetPointerProperty(
++            renderer->props,
++            SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_UUID_POINTER,
++            renderer->deviceUUID);
++        SDL_SetPointerProperty(
++            renderer->props,
++            SDL_PROP_GPU_DEVICE_VULKAN_DRIVER_UUID_POINTER,
++            renderer->driverUUID);
++    }
++
+     // Record driver version. This is provided as a backup if
+     // VK_KHR_driver_properties is not available but as most drivers support it
+     // this property should be rarely used.

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhFrameStamp.hpp"
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -112,6 +113,23 @@ struct PhGpuTextureDesc {
   float clearDepth = 1.0f;
 };
 
+// Which GPU a device is on, the same however it is reached: by another device,
+// by another instance of the graphics API (see PhGpuDevice::adapterId).
+//
+// It is what says whether memory one device allocated can be opened by
+// another. Direct3D refuses a handle from another adapter by itself. Vulkan
+// does not -- opening the memory of another physical device is undefined, not
+// an error -- so there whoever shares memory says where it is from
+// (PhGpuExternalTexture::adapter), and it is refused here instead.
+struct PhGpuAdapterId {
+  // Vulkan's deviceUUID and driverUUID. All zero when the device cannot say.
+  std::array<uint8_t, 16> device{};
+  std::array<uint8_t, 16> driver{};
+
+  bool isValid() const { return *this != PhGpuAdapterId{}; }
+  bool operator==(const PhGpuAdapterId &) const = default;
+};
+
 // A texture that already exists outside this device -- made by another
 // graphics API, or by another device of the same one -- named the way whoever
 // made it hands it over (see PhGpuTexture::setExternal).
@@ -129,7 +147,8 @@ struct PhGpuExternalTexture {
     // A file descriptor of the memory a Vulkan image is bound to
     // (vkGetMemoryFdKHR), or the same as a Windows handle
     // (vkGetMemoryWin32HandleKHR). The image has to be made the way SDL makes
-    // one for the texture's usage -- see SDL_CreateGPUTexture.
+    // one for the texture's usage -- see SDL_CreateGPUTexture -- and `adapter`
+    // has to say which device allocated the memory.
     VulkanFd,
     VulkanWin32Handle,
     // A CVPixelBufferRef backed by an IOSurface.
@@ -139,6 +158,20 @@ struct PhGpuExternalTexture {
   // The handle, descriptor or pointer. Never taken over: it stays the caller's
   // to close, and can be closed as soon as the texture exists.
   uintptr_t handle = 0;
+
+  // Vulkan memory only, which names none of this itself: a handle of it is
+  // opened by repeating how the memory was allocated, and repeating it wrong
+  // is undefined rather than refused. So its maker says.
+  //
+  // The device it was allocated on. Required: a texture whose adapter is not
+  // the opening device's is not opened.
+  PhGpuAdapterId adapter;
+  // The size it was allocated with and the index of the memory type it came
+  // from, given together. With a size of zero both are taken to be what SDL
+  // would have chosen for the image, which holds when the maker chose the same
+  // way: what the image requires, from the first device-local type it allows.
+  uint64_t memorySize = 0;
+  uint32_t memoryType = 0;
 
   bool isValid() const { return kind != Kind::None; }
   bool operator==(const PhGpuExternalTexture &) const = default;

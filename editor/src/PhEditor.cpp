@@ -168,9 +168,6 @@ void PhEditor::configureQtQuickGraphicsApi() {
   QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
 #elif defined(Q_OS_WIN)
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
-  // On the engine's GPU, so that a scene view can be handed its pictures as
-  // textures instead of pixels.
-  PhSharedFrameSurface::useEngineAdapter();
 #elif defined(Q_OS_LINUX)
   const QString sessionType = qEnvironmentVariable("XDG_SESSION_TYPE");
   const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
@@ -252,6 +249,11 @@ bool PhEditor::initialize() {
         QJSEngine::setObjectOwnership(theme, QJSEngine::CppOwnership);
         return theme;
       });
+
+  // On the engine's GPU, so that a scene view can be handed its pictures as
+  // textures instead of pixels. The engine has its device by now, and Qt
+  // Quick makes its own with the first window.
+  PhSharedFrameSurface::useEngineAdapter();
 
   _mainWindow = std::make_unique<PhMainWindow>();
   setHost(_mainWindow.get());
@@ -449,7 +451,8 @@ bool PhEditor::revealSceneObject(const QString &objectId) {
     const bool component =
         entry->objectKind == PhSceneObjectKind::Component3d ||
         entry->objectKind == PhSceneObjectKind::Component2d;
-    const auto *node = component ? directory->findObject(entry->parentId) : entry;
+    const auto *node =
+        component ? directory->findObject(entry->parentId) : entry;
     if (!node)
       return false;
     if (node->objectKind != PhSceneObjectKind::Node3d &&

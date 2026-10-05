@@ -44,7 +44,8 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   }
 
   _impl->initialized = true;
-  PH_LOG_INFO("GPU backend initialized: {}", getDriverName());
+  PH_LOG_INFO("GPU backend initialized: {} on {}", getDriverName(),
+              getDeviceName());
   return true;
 }
 
@@ -65,8 +66,12 @@ bool PhGpuDevice::isInitialized() const { return _impl->initialized; }
 std::string PhGpuDevice::getDeviceName() const {
   if (!_impl->device)
     return "";
-  const char *name = SDL_GetGPUDeviceDriver(_impl->device);
-  return name ? name : "";
+  return SDL_GetStringProperty(SDL_GetGPUDeviceProperties(_impl->device),
+                               SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+}
+
+PhGpuAdapterId PhGpuDevice::adapterId() const {
+  return phGpuAdapterIdOf(_impl->device);
 }
 
 std::string PhGpuDevice::getDriverName() const {

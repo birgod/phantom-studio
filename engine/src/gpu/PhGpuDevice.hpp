@@ -23,8 +23,13 @@ public:
   bool isInitialized() const;
 
   // Device info
+  // The GPU itself, as its driver names it ("Intel(R) Iris(R) Xe Graphics").
   std::string getDeviceName() const;
+  // The SDL_GPU driver in use ("vulkan", "direct3d12", "metal").
   std::string getDriverName() const;
+  // Which GPU this is, to compare with the one another device is on. Invalid
+  // where no comparison is needed for sharing a texture (Direct3D, Metal).
+  PhGpuAdapterId adapterId() const;
 
   // Resource creation - Textures
   // Create an uninitialized texture object (call create() on it later)
