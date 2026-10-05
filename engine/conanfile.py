@@ -25,7 +25,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("mbedtls/3.6.7")
         self.requires("cpp-httplib/0.56.0")
         if not self.options.use_system_sdl:
-            self.requires("sdl/3.4.14")
+            self.requires("sdl/3.4.18")
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
