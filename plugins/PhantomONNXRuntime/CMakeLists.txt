@@ -4,8 +4,8 @@ project(PhantomONNXRuntime)
 
 ph_plugin_begin(ONNXRuntime)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(onnxruntime CONFIG REQUIRED)

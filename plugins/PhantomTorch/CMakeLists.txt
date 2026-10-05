@@ -4,8 +4,8 @@ project(PhantomTorch)
 
 ph_plugin_begin(Torch)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(Torch CONFIG REQUIRED)

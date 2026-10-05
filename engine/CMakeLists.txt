@@ -1,17 +1,17 @@
-if(USE_CONAN)
-    conan_bool(CONAN_USE_SYSTEM_SDL ${USE_SYSTEM_SDL})
+if(PH_USE_CONAN)
+    ph_conan_bool(PH_CONAN_USE_SYSTEM_SDL ${PH_USE_SYSTEM_SDL})
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-        conan_install(
+        ph_conan_install(
             CONFIGS
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
             OPTIONS
-                &:use_system_sdl=${CONAN_USE_SYSTEM_SDL}
+                &:use_system_sdl=${PH_CONAN_USE_SYSTEM_SDL}
         )
     else()
-        conan_install(
+        ph_conan_install(
             OPTIONS
-                &:use_system_sdl=${CONAN_USE_SYSTEM_SDL}
+                &:use_system_sdl=${PH_CONAN_USE_SYSTEM_SDL}
         )
     endif()
 endif()
@@ -88,9 +88,9 @@ else()
         # The CLI links the static SDL3; on Linux/Wayland that also needs libdecor
         # (same as PhEngine below), otherwise the link fails on libdecor_* symbols.
         if(UNIX AND NOT APPLE)
-            find_library(LIBDECOR_LIBRARY NAMES decor-0)
-            if(LIBDECOR_LIBRARY)
-                target_link_libraries(shadercross PRIVATE ${LIBDECOR_LIBRARY})
+            find_library(PH_LIBDECOR_LIBRARY NAMES decor-0)
+            if(PH_LIBDECOR_LIBRARY)
+                target_link_libraries(shadercross PRIVATE ${PH_LIBDECOR_LIBRARY})
             endif()
         endif()
     endif()
@@ -341,7 +341,7 @@ endif()
 
 # On Linux/Wayland, SDL3 requires libdecor for window decorations
 if(UNIX AND NOT APPLE)
-    find_library(LIBDECOR_LIBRARY NAMES decor-0)
+    find_library(PH_LIBDECOR_LIBRARY NAMES decor-0)
 endif()
 
 # Link external dependencies
@@ -368,7 +368,7 @@ target_link_libraries(PhEngine
         MbedTLS::mbedtls
         MbedTLS::mbedx509
         MbedTLS::mbedcrypto
-        $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
+        $<$<BOOL:${PH_LIBDECOR_LIBRARY}>:${PH_LIBDECOR_LIBRARY}>
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:dxgi>
 )
@@ -404,6 +404,6 @@ set_target_properties(PhEngine PROPERTIES
 # Export compile commands for IDE support
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if(ENABLE_TESTING)
+if(PH_ENABLE_TESTING)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)
 endif()

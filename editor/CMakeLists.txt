@@ -1,19 +1,19 @@
-if(USE_CONAN)
-    conan_bool(CONAN_USE_SYSTEM_QT ${USE_SYSTEM_QT})
+if(PH_USE_CONAN)
+    ph_conan_bool(PH_CONAN_USE_SYSTEM_QT ${PH_USE_SYSTEM_QT})
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-        conan_install(
+        ph_conan_install(
             SETTINGS
                 qt/*:compiler.cppstd=gnu${CMAKE_CXX_STANDARD}
             CONFIGS
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
             OPTIONS
-                &:use_system_qt=${CONAN_USE_SYSTEM_QT}
+                &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
         )
     else()
-        conan_install(
+        ph_conan_install(
             OPTIONS
-                &:use_system_qt=${CONAN_USE_SYSTEM_QT}
+                &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
         )
     endif()
 endif()
@@ -156,6 +156,6 @@ if(WIN32)
     endif()
 endif()
 
-if(ENABLE_TESTING)
+if(PH_ENABLE_TESTING)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)
 endif()

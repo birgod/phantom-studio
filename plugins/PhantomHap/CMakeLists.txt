@@ -4,8 +4,8 @@ project(PhantomHap C CXX)
 
 ph_plugin_begin(Hap)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(Snappy CONFIG REQUIRED)

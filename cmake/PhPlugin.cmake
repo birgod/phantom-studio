@@ -165,8 +165,8 @@ function(ph_add_plugin_directory PLUGINS_DIR)
 endfunction()
 
 # Opens a plugin's CMakeLists: reads its manifest, declares its option, and
-# leaves the directory immediately when it is disabled -- before conan_install()
-# or find_package() go looking for anything.
+# leaves the directory immediately when it is disabled -- before
+# ph_conan_install() or find_package() go looking for anything.
 #
 # A macro, not a function, so that return() ends the caller's CMakeLists.
 macro(ph_plugin_begin)
@@ -301,7 +301,7 @@ function(ph_add_plugin PLUGIN_ID)
     # are shipped, so only those are credited.
     set_property(GLOBAL APPEND PROPERTY PH_ENABLED_PLUGINS "${PLUGIN_ID}")
 
-    if(ENABLE_TESTING AND NOT ARG_NO_TESTS
+    if(PH_ENABLE_TESTING AND NOT ARG_NO_TESTS
        AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/CMakeLists.txt)
         add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)
     endif()

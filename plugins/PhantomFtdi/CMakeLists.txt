@@ -4,8 +4,8 @@ project(PhantomFtdi CXX)
 
 ph_plugin_begin(Ftdi)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(LibFTDI1 CONFIG REQUIRED)

@@ -12,10 +12,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(USE_CONAN "Enable this to run 'conan install' automatically." ON)
-option(USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" ON)
-option(USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
-option(ENABLE_TESTING "Build and enable tests" ON)
+option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
+option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" ON)
+option(PH_USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
+option(PH_ENABLE_TESTING "Build and enable tests" ON)
 
 list(APPEND CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR})
 list(APPEND CMAKE_MODULE_PATH
@@ -66,23 +66,23 @@ set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")
 set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")
 
-include(ConanInstall)
-include(WindowsQt)
+include(PhConanInstall)
+include(PhWindowsQt)
 include(PhPlugin)
 
-if(USE_SYSTEM_QT)
+if(PH_USE_SYSTEM_QT)
     ph_detect_windows_qt(MIN_VERSION 6.8)
 endif()
 
-if(USE_CONAN)
-    conan_bool(CONAN_ENABLE_TESTING ${ENABLE_TESTING})
-    conan_install(
+if(PH_USE_CONAN)
+    ph_conan_bool(PH_CONAN_ENABLE_TESTING ${PH_ENABLE_TESTING})
+    ph_conan_install(
         OPTIONS
-            &:build_tests=${CONAN_ENABLE_TESTING}
+            &:build_tests=${PH_CONAN_ENABLE_TESTING}
     )
 endif()
 
-if(${ENABLE_TESTING})
+if(${PH_ENABLE_TESTING})
     find_package(GTest REQUIRED CONFIG)
     include(GoogleTest)
     enable_testing()

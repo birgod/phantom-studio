@@ -4,8 +4,8 @@ project(PhantomLogicalAccess CXX)
 
 ph_plugin_begin(LogicalAccess)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(Boost REQUIRED CONFIG)

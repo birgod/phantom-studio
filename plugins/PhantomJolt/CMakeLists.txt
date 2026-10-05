@@ -4,8 +4,8 @@ project(PhantomJolt)
 
 ph_plugin_begin(Jolt)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(Jolt CONFIG REQUIRED)

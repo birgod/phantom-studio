@@ -4,8 +4,8 @@ project(PhantomPython)
 
 ph_plugin_begin(Python)
 
-if(USE_CONAN)
-    conan_install()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
 find_package(Python REQUIRED COMPONENTS Interpreter Development)

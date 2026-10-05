@@ -4,8 +4,8 @@ project(PhantomPCL)
 
 ph_plugin_begin(PCL)
 
-if(USE_CONAN)
-    conan_install(
+if(PH_USE_CONAN)
+    ph_conan_install(
         CONFIGS
             "tools.cmake.cmaketoolchain:extra_variables={\"WITH_RSSDK\":\"OFF\",\"WITH_RSSDK2\":\"OFF\"}"
     )
