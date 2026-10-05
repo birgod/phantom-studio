@@ -41,8 +41,17 @@ public:
   const std::shared_ptr<PhGpuSharedSwapchain> &swapchain() const;
 
   // Wraps texture `index` for the scene graph. Render thread. The caller owns
-  // the result, and has to let go of it before it lets go of this.
-  QSGTexture *createTexture(int index, QQuickWindow *window) const;
+  // the result, and has to let go of it before it lets go of this. With
+  // `hasAlpha` the picture is blended over what is behind it, and has to
+  // have been drawn premultiplied (PhPremultipliedBlit).
+  QSGTexture *createTexture(int index, QQuickWindow *window,
+                            bool hasAlpha = false) const;
+
+  // The engine's GPU device could not open a surface's textures. Which
+  // adapter each side draws on is settled when it starts, so what one was
+  // refused every one would be: create() gives none from then on.
+  static void noteEngineRefused();
+  static bool engineRefuses();
 
   // Has Qt Quick draw on the GPU the engine draws on. A shared texture can
   // only be opened by the adapter it was made on, so with the two on

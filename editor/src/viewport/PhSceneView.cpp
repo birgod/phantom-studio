@@ -14,11 +14,6 @@
 namespace {
 std::atomic<uint64_t> nextViewportId{1};
 
-// The engine's GPU device could not open a view's textures. Which adapter each
-// side draws on is settled when it starts, so what one view was refused, every
-// view would be: none offers its textures again.
-std::atomic<bool> engineRefusesSharedTextures{false};
-
 std::function<void(PhScene &)>
 sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
   return [sceneId = std::move(sceneId),
@@ -161,12 +156,12 @@ void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
 
 std::shared_ptr<PhGpuSharedSwapchain>
 PhSceneView::sharedTargetsFor(const QSize &pixelSize) {
-  if (!_surfaceDevice || engineRefusesSharedTextures || pixelSize.isEmpty())
+  if (!_surfaceDevice || pixelSize.isEmpty())
     return nullptr;
   if (_surface && _surface->swapchain()->rejected()) {
     // The engine's device could not open them, and will not be able to open
-    // the next ones either. The view is sent pixels from here on.
-    engineRefusesSharedTextures = true;
+    // the next ones either. Every view is sent pixels from here on.
+    PhSharedFrameSurface::noteEngineRefused();
     _surface.reset();
     return nullptr;
   }
@@ -293,7 +288,8 @@ QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
   }
   // The first time the view is drawn is the first time there is a device to
   // make its textures on. The request went out without them; send it again.
-  if (!_surfaceDevice && !_sharingUnavailable && !engineRefusesSharedTextures) {
+  if (!_surfaceDevice && !_sharingUnavailable &&
+      !PhSharedFrameSurface::engineRefuses()) {
     _surfaceDevice = PhSharedFrameSurface::deviceOf(window());
     if (_surfaceDevice)
       refreshRenderRequest();

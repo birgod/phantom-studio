@@ -25,7 +25,10 @@ class PhSceneFrameNode : public QSGTextureProvider,
   Q_OBJECT
 
 public:
-  explicit PhSceneFrameNode(QQuickItem *item);
+  // `hasAlpha`: shared textures are blended over what is behind the node,
+  // for a picture with transparency (a texture preview). A scene view's is
+  // opaque, and drawn without blending.
+  explicit PhSceneFrameNode(QQuickItem *item, bool hasAlpha = false);
   ~PhSceneFrameNode() override;
 
   QSGTexture *texture() const override;
@@ -56,6 +59,7 @@ private:
 
   QQuickItem *_item = nullptr;
   QQuickWindow *_window = nullptr;
+  bool _hasAlpha = false;
 
   // Reused across frames: the same GPU texture is kept and only its pixels are
   // re-uploaded, avoiding a per-frame texture alloc/free that jitters present.

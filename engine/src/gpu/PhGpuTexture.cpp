@@ -831,10 +831,6 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
       source.format() != _impl->desc.format)
     return submitWithoutCopy();
 
-  // One write at a time: the fence says when this texture's picture is whole,
-  // and there is one of it.
-  waitForWrite();
-
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass)
     return submitWithoutCopy();
@@ -849,6 +845,18 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
                               _impl->desc.height, 1, false);
   SDL_EndGPUCopyPass(copyPass);
 
+  return submitWrite(commandBuffer);
+}
+
+bool PhGpuTexture::submitWrite(PhGpuCommandBuffer &commandBuffer) {
+  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+    return false;
+  // One write at a time: the fence says when this texture's picture is whole,
+  // and there is one of it.
+  waitForWrite();
+
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
   _impl->writeFence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
   commandBuffer.invalidate();
   return _impl->writeFence != nullptr;

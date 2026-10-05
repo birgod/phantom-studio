@@ -90,3 +90,66 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };
+
+class PhGpuDevice;
+
+// The producer's half of a shared swapchain, as the engine's device has it:
+// the textures opened, and the one picture that may be on its way to being
+// drawn. Whoever draws for a consumer on another device holds one of these --
+// a scene's runtime for a view, a preview for the panel that shows it.
+//
+//   writer.bind(swapchain, device);        // opens the textures, once
+//   writer.publish();                      // the last picture, if it is done
+//   if (PhGpuTexture *target = writer.begin()) {
+//     ... draw into *target, ending in copyFrom() or submitWrite() ...
+//     writer.commit(frameIndex);           // or cancel()
+//   }
+//
+// One thread at a time, and bind() and whatever draws under the GPU lock.
+class PH_API PhGpuSharedSwapchainWriter {
+public:
+  PhGpuSharedSwapchainWriter();
+  ~PhGpuSharedSwapchainWriter();
+
+  PhGpuSharedSwapchainWriter(const PhGpuSharedSwapchainWriter &) = delete;
+  PhGpuSharedSwapchainWriter &
+  operator=(const PhGpuSharedSwapchainWriter &) = delete;
+
+  // Draw for `swapchain` from now on: opens its textures on `device`, and
+  // lets go of the ones opened before -- along with any picture still being
+  // drawn into them, which is nobody's to show. Nothing happens when it is
+  // the swapchain already bound; null unbinds.
+  //
+  // False when the device cannot open them (another adapter than the
+  // consumer's, a driver without the support). The swapchain is then marked
+  // rejected, and so is every later one bound here: they come from the same
+  // consumer on the same device, and would fare no better.
+  bool bind(std::shared_ptr<PhGpuSharedSwapchain> swapchain,
+            PhGpuDevice &device);
+  // Draw for nobody: lets go of the textures, and of the swapchain.
+  void release();
+  const std::shared_ptr<PhGpuSharedSwapchain> &swapchain() const;
+  // The bound swapchain's textures are open and can be drawn into.
+  bool isOpen() const;
+
+  // A texture to draw the next picture into. Null while the last one is still
+  // being drawn, or when the consumer holds every other: draw nothing then.
+  PhGpuTexture *begin();
+  // The texture begin() gave was drawn (its commands are submitted): it is
+  // published, as picture `frameIndex`, once the GPU has finished it.
+  void commit(uint64_t frameIndex);
+  // It was not drawn after all.
+  void cancel();
+
+  // A committed picture has not been published yet.
+  bool isPending() const;
+  // Publish the committed picture if the GPU has finished drawing it, waiting
+  // for that when `wait` is set. True when it was published by this call.
+  bool publish(bool wait = false);
+  // The frame index of the picture last published.
+  uint64_t publishedFrameIndex() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

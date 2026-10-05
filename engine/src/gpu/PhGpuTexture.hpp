@@ -265,8 +265,11 @@ public:
   // it is the target; a copy at the end leaves the renderer as it is, and
   // costs less than a millisecond where a read-back cost several.
   bool copyFrom(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &source);
-  // Whether the last copyFrom() has run on the GPU; true when there was none.
-  // Never waits.
+  // The same for a picture drawn some other way: submit `commandBuffer`, whose
+  // commands drew this texture, and keep track of when they have run.
+  bool submitWrite(PhGpuCommandBuffer &commandBuffer);
+  // Whether the last copyFrom() or submitWrite() has run on the GPU; true when
+  // there was none. Never waits.
   bool writeFinished();
   // The same, waiting for it.
   void waitForWrite();

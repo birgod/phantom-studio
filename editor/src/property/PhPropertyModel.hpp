@@ -33,6 +33,7 @@ class PhMaterial3dPreview;
 class PhMediaDecoder;
 class PhAudioPlayer;
 class PhTextureResource;
+class PhLiveTextureFeed;
 class PhMediaResource;
 class PhMediaSource;
 class QTimer;
@@ -176,6 +177,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QString previewKind READ previewKind NOTIFY previewChanged)
   Q_PROPERTY(QString previewSource READ previewSource NOTIFY previewChanged)
   Q_PROPERTY(QString previewInfo READ previewInfo NOTIFY previewChanged)
+  // A "texture" preview drawn by the engine straight into textures of the
+  // panel's own (PhLiveTextureFeed), for a PhLiveTexture to show. While its
+  // `sharing` is false, previewSource carries the pixels instead.
+  Q_PROPERTY(QObject *previewTextureFeed READ previewTextureFeed CONSTANT)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
   // Media transport (video / audio). Position and duration are in seconds;
@@ -436,6 +441,7 @@ public:
   QString previewKind() const { return _previewKind; }
   QString previewSource() const { return _previewSource; }
   QString previewInfo() const { return _previewInfo; }
+  QObject *previewTextureFeed() const;
   bool previewExpanded() const { return _previewExpanded; }
   void setPreviewExpanded(bool expanded);
   bool videoPreviewPlaying() const { return _videoPlaying; }
@@ -641,6 +647,9 @@ private:
   // Live texture preview: holds an enable claim while selected; frames are
   // polled and published only when the shared image identity changes.
   std::shared_ptr<PhTextureResource> _previewTexture;
+  // The same texture, shown without reading it back wherever that can be
+  // done; the frames below are what is shown where it cannot.
+  PhLiveTextureFeed *_textureFeed = nullptr;
   const void *_lastTextureFrame = nullptr;
   QTimer *_textureTimer = nullptr;
   // Live media preview: any media input (camera / stream / card), read through

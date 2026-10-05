@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
 #include "PhLiveImageProvider.hpp"
+#include "PhLiveTexture.hpp"
 #include "PhPropertyEdits.hpp"
 #include "PhReflectedProperties.hpp"
 #include "PhScriptCreate.hpp"
@@ -337,7 +338,8 @@ void queueResourceRuntimeUpdate(PhResource *resource,
 
 } // namespace
 
-PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
+PhPropertyModel::PhPropertyModel(QObject *parent)
+    : QObject(parent), _textureFeed(new PhLiveTextureFeed(this)) {
   // The unified header binds to whatever is selected, so fan every per-kind
   // change signal into a single headerChanged.
   for (auto sig :
@@ -1333,6 +1335,7 @@ void PhPropertyModel::updatePreview() {
           _previewTexture = texture;
           _lastTextureFrame = nullptr;
           texture->enable();
+          _textureFeed->setTexture(texture);
           if (!_textureTimer) {
             _textureTimer = new QTimer(this);
             _textureTimer->setInterval(33);
@@ -1421,6 +1424,8 @@ void PhPropertyModel::updatePreview() {
   emit previewChanged();
 }
 
+QObject *PhPropertyModel::previewTextureFeed() const { return _textureFeed; }
+
 void PhPropertyModel::resetInteractivePreview() {
   _orbitPreview.reset();
   _videoDecoder.reset();
@@ -1435,6 +1440,7 @@ void PhPropertyModel::resetInteractivePreview() {
   _audioPosition = 0.0;
   _previewDuration = 0.0;
   if (_previewTexture) {
+    _textureFeed->setTexture(nullptr);
     _previewTexture->disable();
     _previewTexture.reset();
   }
@@ -1461,6 +1467,12 @@ void PhPropertyModel::stepTexturePreview() {
   // displaying this texture the preview is the owner (idempotent when a scene
   // also updates it).
   _previewTexture->update();
+  // Drawn by the engine straight into the panel's textures where it can be.
+  // The read-back below is then needed once, for the thumbnail and for
+  // something to show until the first of those pictures arrives -- not thirty
+  // times a second with the render lock held, as it was.
+  if (_textureFeed->step() && _lastTextureFrame)
+    return;
   auto frame = _previewTexture->acquireImage();
   if (!frame || !frame->isValid() || frame.get() == _lastTextureFrame)
     return;

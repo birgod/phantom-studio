@@ -1,4 +1,7 @@
 #include "PhGpuSharedSwapchain.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhLog.hpp"
+#include <SDL3/SDL_error.h>
 #include <atomic>
 #include <mutex>
 
@@ -109,4 +112,136 @@ PhGpuSharedSwapchain::Shown PhGpuSharedSwapchain::acquireForRead() {
   result.index = _impl->shown;
   result.frameIndex = _impl->shownFrameIndex;
   return result;
+}
+
+struct PhGpuSharedSwapchainWriter::Impl {
+  std::shared_ptr<PhGpuSharedSwapchain> swapchain;
+  std::vector<std::unique_ptr<PhGpuTexture>> textures;
+  // The texture begin() handed out, until commit() or cancel().
+  int drawing = -1;
+  // The one committed, until the GPU has finished it and it is published.
+  int pending = -1;
+  uint64_t pendingFrameIndex = 0;
+  uint64_t publishedFrameIndex = 0;
+  bool rejected = false;
+
+  void abandon() {
+    if (swapchain) {
+      if (drawing >= 0)
+        swapchain->cancelWrite(drawing);
+      if (pending >= 0)
+        swapchain->cancelWrite(pending);
+    }
+    drawing = -1;
+    pending = -1;
+    // Each waits for a write still on the GPU before it goes (see
+    // PhGpuTexture::destroy).
+    textures.clear();
+  }
+};
+
+PhGpuSharedSwapchainWriter::PhGpuSharedSwapchainWriter()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhGpuSharedSwapchainWriter::~PhGpuSharedSwapchainWriter() { _impl->abandon(); }
+
+bool PhGpuSharedSwapchainWriter::bind(
+    std::shared_ptr<PhGpuSharedSwapchain> swapchain, PhGpuDevice &device) {
+  if (_impl->swapchain == swapchain)
+    return isOpen();
+
+  _impl->abandon();
+  _impl->swapchain = std::move(swapchain);
+  if (!_impl->swapchain)
+    return false;
+  if (_impl->rejected) {
+    _impl->swapchain->reject();
+    return false;
+  }
+  if (_impl->swapchain->rejected())
+    return false;
+
+  const auto &desc = _impl->swapchain->desc();
+  for (const auto &external : desc.textures) {
+    auto texture = device.newTexture();
+    if (texture) {
+      texture->setType(PhGpuTextureType::Texture2D);
+      texture->setFormat(desc.format);
+      texture->setUsage(desc.usage);
+      texture->setSize(desc.width, desc.height);
+      texture->setMipLevels(1);
+      texture->setExternal(external);
+    }
+    if (!texture || !texture->create()) {
+      // Another adapter than the consumer's, most likely: a shared texture
+      // can only be opened by the GPU it was made on.
+      PH_LOG_WARN("The GPU device cannot open the textures shared with it "
+                  "({}); the pictures are sent as pixels instead",
+                  SDL_GetError());
+      _impl->textures.clear();
+      _impl->swapchain->reject();
+      _impl->rejected = true;
+      return false;
+    }
+    _impl->textures.push_back(std::move(texture));
+  }
+  return isOpen();
+}
+
+void PhGpuSharedSwapchainWriter::release() {
+  _impl->abandon();
+  _impl->swapchain.reset();
+}
+
+const std::shared_ptr<PhGpuSharedSwapchain> &
+PhGpuSharedSwapchainWriter::swapchain() const {
+  return _impl->swapchain;
+}
+
+bool PhGpuSharedSwapchainWriter::isOpen() const {
+  return _impl->swapchain && !_impl->textures.empty();
+}
+
+PhGpuTexture *PhGpuSharedSwapchainWriter::begin() {
+  if (!isOpen() || _impl->drawing >= 0 || _impl->pending >= 0)
+    return nullptr;
+  _impl->drawing = _impl->swapchain->acquireForWrite();
+  return _impl->drawing >= 0 ? _impl->textures[_impl->drawing].get() : nullptr;
+}
+
+void PhGpuSharedSwapchainWriter::commit(uint64_t frameIndex) {
+  if (_impl->drawing < 0)
+    return;
+  _impl->pending = _impl->drawing;
+  _impl->pendingFrameIndex = frameIndex;
+  _impl->drawing = -1;
+}
+
+void PhGpuSharedSwapchainWriter::cancel() {
+  if (_impl->drawing < 0)
+    return;
+  _impl->swapchain->cancelWrite(_impl->drawing);
+  _impl->drawing = -1;
+}
+
+bool PhGpuSharedSwapchainWriter::isPending() const {
+  return _impl->pending >= 0;
+}
+
+bool PhGpuSharedSwapchainWriter::publish(bool wait) {
+  if (_impl->pending < 0)
+    return false;
+  auto &texture = *_impl->textures[_impl->pending];
+  if (wait)
+    texture.waitForWrite();
+  else if (!texture.writeFinished())
+    return false;
+  _impl->swapchain->publish(_impl->pending, _impl->pendingFrameIndex);
+  _impl->publishedFrameIndex = _impl->pendingFrameIndex;
+  _impl->pending = -1;
+  return true;
+}
+
+uint64_t PhGpuSharedSwapchainWriter::publishedFrameIndex() const {
+  return _impl->publishedFrameIndex;
 }

@@ -6,7 +6,8 @@
 #include <QQuickWindow>
 #include <QtQuick/private/qsgplaintexture_p.h>
 
-PhSceneFrameNode::PhSceneFrameNode(QQuickItem *item) : _item(item) {
+PhSceneFrameNode::PhSceneFrameNode(QQuickItem *item, bool hasAlpha)
+    : _item(item), _hasAlpha(hasAlpha) {
   _window = item ? item->window() : nullptr;
   setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
   setFiltering(QSGTexture::Linear);
@@ -84,7 +85,7 @@ void PhSceneFrameNode::showShared(
   if (shown.index >= 0) {
     QSGTexture *&slot = textures->textures[shown.index];
     if (!slot)
-      slot = textures->surface->createTexture(shown.index, _window);
+      slot = textures->surface->createTexture(shown.index, _window, _hasAlpha);
     wrapped = slot;
   }
   if (!wrapped) {
@@ -103,8 +104,9 @@ void PhSceneFrameNode::showShared(
     // the log which way this view gets its pictures.
     if (!_sharedBefore) {
       _sharedBefore = true;
-      PH_LOG_INFO("Scene view frames arrive as GPU textures shared with the "
-                  "engine ({}x{})",
+      PH_LOG_INFO("{} frames arrive as GPU textures shared with the engine "
+                  "({}x{})",
+                  _hasAlpha ? "Texture preview" : "Scene view",
                   incoming.surface->size().width(),
                   incoming.surface->size().height());
     }

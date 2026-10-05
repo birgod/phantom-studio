@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Phantom 1.0
 import "../common/controls"
 
 // Unity-style preview footer for PropertiesPanel: collapsible, shown only for
@@ -99,13 +100,23 @@ Rectangle {
     Component {
         id: liveViewer
         Item {
+            // A texture is drawn by the engine straight into textures of this
+            // panel's own where that can be done, and nothing is read back;
+            // until its first picture arrives, and wherever it cannot, the
+            // pixels below are what is shown.
+            PhLiveTexture {
+                id: liveTexture
+                anchors.fill: parent
+                feed: propertyModel.previewKind === "texture" ? propertyModel.previewTextureFeed : null
+            }
             PhLiveImage {
                 anchors.fill: parent
+                visible: !liveTexture.sharing
                 source: propertyModel.previewSource
             }
             Text {
                 anchors.centerIn: parent
-                visible: propertyModel.previewSource === ""
+                visible: propertyModel.previewSource === "" && !liveTexture.sharing
                 text: (propertyModel.previewKind === "texture" || propertyModel.previewKind === "media")
                       ? "No frames yet"
                       : "Generating…"

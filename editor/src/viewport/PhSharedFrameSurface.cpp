@@ -4,7 +4,16 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QSGTexture>
+#include <atomic>
 #include <vector>
+
+namespace {
+std::atomic<bool> engineRefused{false};
+}
+
+void PhSharedFrameSurface::noteEngineRefused() { engineRefused = true; }
+
+bool PhSharedFrameSurface::engineRefuses() { return engineRefused; }
 
 #if defined(Q_OS_WIN)
 #include <QtQuick/qsgtexture_platform.h>
@@ -51,7 +60,7 @@ PhSharedFrameSurface::deviceOf(QQuickWindow *window) {
 std::shared_ptr<PhSharedFrameSurface>
 PhSharedFrameSurface::create(const std::shared_ptr<Device> &device,
                              const QSize &pixelSize) {
-  if (!device || !device->d3d12 || pixelSize.isEmpty())
+  if (!device || !device->d3d12 || pixelSize.isEmpty() || engineRefused)
     return nullptr;
 
   PhGpuSharedSwapchain::Desc desc;
@@ -113,8 +122,8 @@ PhSharedFrameSurface::create(const std::shared_ptr<Device> &device,
   return surface;
 }
 
-QSGTexture *PhSharedFrameSurface::createTexture(int index,
-                                                QQuickWindow *window) const {
+QSGTexture *PhSharedFrameSurface::createTexture(int index, QQuickWindow *window,
+                                                bool hasAlpha) const {
   if (!window || index < 0 ||
       static_cast<size_t>(index) >= _impl->textures.size())
     return nullptr;
@@ -123,7 +132,9 @@ QSGTexture *PhSharedFrameSurface::createTexture(int index,
   // state by being read, and decays back when the frame has run.
   return QNativeInterface::QSGD3D12Texture::fromNative(
       _impl->textures[index].Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-      window, _impl->size);
+      window, _impl->size,
+      hasAlpha ? QQuickWindow::TextureHasAlphaChannel
+               : QQuickWindow::CreateTextureOptions{});
 }
 
 void PhSharedFrameSurface::useEngineAdapter() {
@@ -182,7 +193,8 @@ PhSharedFrameSurface::create(const std::shared_ptr<Device> &, const QSize &) {
   return nullptr;
 }
 
-QSGTexture *PhSharedFrameSurface::createTexture(int, QQuickWindow *) const {
+QSGTexture *PhSharedFrameSurface::createTexture(int, QQuickWindow *,
+                                                bool) const {
   return nullptr;
 }
 

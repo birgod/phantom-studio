@@ -79,18 +79,10 @@ struct RuntimeViewportRenderState {
   // actual erase at the top of its render section.
   bool removePending = false;
 
-  // The request's shared textures as the engine's device sees them, opened
-  // when the request first names them (PhGpuSharedSwapchain). Empty when the
-  // device could not open them, and the view is read back instead.
-  std::shared_ptr<PhGpuSharedSwapchain> sharedTargets;
-  std::vector<std::unique_ptr<PhGpuTexture>> sharedTextures;
-  // The one a picture was drawn into, until the GPU has finished drawing it:
-  // only then is it published. -1 when none is in flight.
-  int sharedPendingIndex = -1;
-  uint64_t sharedPendingFrameIndex = 0;
-  // The device could not open this view's textures. It will not be able to
-  // open the next ones either, and is not asked to (nor heard to complain).
-  bool sharedRejected = false;
+  // The request's shared textures as the engine's device has them, and the
+  // picture that may be on its way into one of them (PhGpuSharedSwapchain).
+  // Not open when the device could not open them: the view is read back then.
+  PhGpuSharedSwapchainWriter sharedWriter;
 };
 
 // Whether two requests would produce the same image, so an unchanged static
@@ -127,63 +119,22 @@ enum class SharedTarget {
 };
 
 // Brings the textures `state` has open in line with the ones `request` names,
-// and takes one to draw into. Holds the GPU lock: textures are made and
+// and takes one to draw into. Holds the GPU lock: textures are opened and
 // released here.
 SharedTarget acquireSharedTarget(RuntimeViewportRenderState &state,
                                  const PhSceneRenderRequest &request,
-                                 PhGpuDevice &device, int &index) {
-  index = -1;
-  if (state.sharedTargets != request.sharedTargets) {
-    // A picture still being drawn into the old ones is not anybody's to show.
-    if (state.sharedTargets && state.sharedPendingIndex >= 0)
-      state.sharedTargets->cancelWrite(state.sharedPendingIndex);
-    state.sharedPendingIndex = -1;
-    state.sharedTextures.clear();
-    state.sharedTargets = request.sharedTargets;
-
-    if (state.sharedTargets && state.sharedRejected) {
-      // The view's next ones, offered before it had heard about the last:
-      // they are of the same device, and no more openable.
-      state.sharedTargets->reject();
-    } else if (state.sharedTargets && !state.sharedTargets->rejected()) {
-      const auto &desc = state.sharedTargets->desc();
-      for (const auto &external : desc.textures) {
-        auto texture = device.newTexture();
-        if (texture) {
-          texture->setType(PhGpuTextureType::Texture2D);
-          texture->setFormat(desc.format);
-          texture->setUsage(desc.usage);
-          texture->setSize(desc.width, desc.height);
-          texture->setMipLevels(1);
-          texture->setExternal(external);
-        }
-        if (!texture || !texture->create()) {
-          // Another adapter than the view's, most likely: a shared texture
-          // can only be opened by the GPU it was made on.
-          PH_LOG_WARN("Scene view {}: the GPU device cannot open the view's "
-                      "shared textures ({}); reading frames back instead",
-                      request.viewportId, SDL_GetError());
-          state.sharedTextures.clear();
-          state.sharedTargets->reject();
-          state.sharedRejected = true;
-          break;
-        }
-        state.sharedTextures.push_back(std::move(texture));
-      }
-    }
-  }
-
-  if (!state.sharedTargets || state.sharedTextures.empty())
+                                 PhGpuDevice &device, PhGpuTexture *&target) {
+  target = nullptr;
+  if (!state.sharedWriter.bind(request.sharedTargets, device))
     return SharedTarget::None;
-  const auto &desc = state.sharedTargets->desc();
+  const auto &desc = state.sharedWriter.swapchain()->desc();
   if (static_cast<int>(desc.width) != request.width ||
       static_cast<int>(desc.height) != request.height)
     return SharedTarget::None;
 
-  index = state.sharedTargets->acquireForWrite();
-  return index >= 0 ? SharedTarget::Ready : SharedTarget::Busy;
+  target = state.sharedWriter.begin();
+  return target ? SharedTarget::Ready : SharedTarget::Busy;
 }
-
 // The frames a view has published, kept to be written again once nobody else
 // holds them.
 //
@@ -1262,22 +1213,17 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // while it has not.
   const auto publishSharedPicture = [&](RuntimeViewportRenderState &state,
                                         bool wait) {
-    auto &texture = *state.sharedTextures[state.sharedPendingIndex];
-    if (wait)
-      texture.waitForWrite();
-    else if (!texture.writeFinished())
+    auto &writer = state.sharedWriter;
+    if (!writer.publish(wait))
       return false;
 
-    state.sharedTargets->publish(state.sharedPendingIndex,
-                                 state.sharedPendingFrameIndex);
-    state.sharedPendingIndex = -1;
-
+    const auto &desc = writer.swapchain()->desc();
     auto frame = std::make_shared<PhSceneRenderFrame>();
     frame->viewportId = state.renderingRequest.viewportId;
-    frame->frameIndex = state.sharedPendingFrameIndex;
-    frame->width = static_cast<int>(state.sharedTargets->desc().width);
-    frame->height = static_cast<int>(state.sharedTargets->desc().height);
-    frame->sharedTargets = state.sharedTargets;
+    frame->frameIndex = writer.publishedFrameIndex();
+    frame->width = static_cast<int>(desc.width);
+    frame->height = static_cast<int>(desc.height);
+    frame->sharedTargets = writer.swapchain();
     {
       std::lock_guard lock(_impl->renderMutex);
       state.latestFrame = std::move(frame);
@@ -1286,7 +1232,6 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     state.hasRenderedFrame = true;
     return true;
   };
-
   for (const auto &request : requests) {
     // Canvas-output requests size from the canvas itself, so they ignore the
     // request's width/height (which a viewport request requires to be > 0).
@@ -1341,8 +1286,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // view's to show until the GPU has finished drawing it. While it has not,
     // nothing else is drawn for the view: the next picture would only queue
     // behind this one. What changed meanwhile is owed.
-    if (state.sharedPendingIndex >= 0 &&
-        state.sharedTargets == request.sharedTargets &&
+    if (state.sharedWriter.isPending() &&
+        state.sharedWriter.swapchain() == request.sharedTargets &&
         !publishSharedPicture(state, /*wait=*/false)) {
       if (sceneMaybeDirty || !sameRenderOutput(state.renderingRequest, request))
         state.previewOwed = true;
@@ -1435,9 +1380,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     const PhImage *image = nullptr;
     std::shared_ptr<PhGpuTexture> canvasGpuTexture;
     int canvasGpuWidth = 0, canvasGpuHeight = 0;
-    // Which of the view's shared textures the picture is drawn into (-1: it
+    // Which of the view's shared textures the picture is drawn into (null: it
     // is read back instead), and whether it was drawn at all.
-    int sharedIndex = -1;
+    PhGpuTexture *sharedTarget = nullptr;
     bool rendered = false;
 
     if (!canvasOutput)
@@ -1466,18 +1411,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         SharedTarget shared = SharedTarget::None;
         if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
           if (auto *device = gs->getDevice())
-            shared = acquireSharedTarget(state, request, *device, sharedIndex);
+            shared = acquireSharedTarget(state, request, *device, sharedTarget);
         if (shared == SharedTarget::Busy) {
           // The view has not taken what it was given yet. Not an attempt.
           state.lastRenderAttemptTick = previousAttemptTick;
           state.previewOwed = true;
           continue;
         }
-        PhGpuTexture *sharedTexture = shared == SharedTarget::Ready
-                                          ? state.sharedTextures[sharedIndex].get()
-                                          : nullptr;
-        state.renderer2d.setSharedTarget(sharedTexture);
-        state.renderer3d.setSharedTarget(sharedTexture);
+        state.renderer2d.setSharedTarget(sharedTarget);
+        state.renderer3d.setSharedTarget(sharedTarget);
       }
 
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
@@ -1560,19 +1502,17 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         }
       }
 
-      if (sharedIndex >= 0) {
+      if (sharedTarget) {
         // image() is whatever was last read back, not this picture.
         image = nullptr;
-        if (rendered) {
-          state.sharedPendingIndex = sharedIndex;
-          state.sharedPendingFrameIndex = frameIndex;
-        } else {
-          state.sharedTargets->cancelWrite(sharedIndex);
-        }
+        if (rendered)
+          state.sharedWriter.commit(frameIndex);
+        else
+          state.sharedWriter.cancel();
       }
     }
 
-    if (sharedIndex >= 0) {
+    if (sharedTarget) {
       // Shown on this very step when what the view has is the wrong picture
       // (see wrongPicture above), and a step later otherwise -- the GPU
       // finishes it while the scene gets on with the next.

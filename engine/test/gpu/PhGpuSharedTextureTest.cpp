@@ -2,11 +2,13 @@
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
+#include <PhGpuSampler.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuSharedSwapchain.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
+#include <PhPremultipliedBlit.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <chrono>
@@ -530,6 +532,140 @@ TEST_F(PhGpuSharedTexture, CopyFromIsWholeOnceTheWriteHasFinished) {
   auto commandBuffer = _device->acquireCommandBuffer();
   EXPECT_FALSE(shared->copyFrom(*commandBuffer, *otherSize));
   EXPECT_FALSE(commandBuffer->isValid());
+}
+
+// The producer's half on its own, drawing the way a panel's texture preview
+// is drawn: scaled to the size it is shown at, premultiplied for a compositor
+// that blends what it is given.
+TEST_F(PhGpuSharedTexture, WriterDrawsAPremultipliedPictureAndPublishesItWhole) {
+  // Half-transparent orange, the same in every pixel, so scaling it changes
+  // nothing and what premultiplying did can be read off any of them.
+  PhImage image;
+  image.resize(64, 48, PhImage::Format::RGBA8);
+  for (size_t i = 0; i < image.totalBytes(); i += 4) {
+    image.data()[i + 0] = 200;
+    image.data()[i + 1] = 100;
+    image.data()[i + 2] = 50;
+    image.data()[i + 3] = 128;
+  }
+  auto source = _device->newTexture();
+  source->setFormat(PhGpuTextureFormat::RGBA8);
+  source->setUsage(PhGpuTextureUsage::Sampler);
+  source->setSize(64, 48);
+  ASSERT_TRUE(source->create());
+  auto sampler = _device->newSampler();
+  sampler->setMinFilter(PhGpuSamplerFilter::Linear);
+  sampler->setMagFilter(PhGpuSamplerFilter::Linear);
+  sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+  ASSERT_TRUE(sampler->create());
+
+  // Shown smaller than it is.
+  auto view = ViewTextures::create(_native, 32, 24);
+  ASSERT_NE(view.swapchain, nullptr);
+  PhGpuSharedSwapchainWriter writer;
+  {
+    std::lock_guard gpuLock(PhGpuServer::renderMutex());
+    ASSERT_TRUE(writer.bind(view.swapchain, *_device));
+    EXPECT_TRUE(writer.isOpen());
+    EXPECT_FALSE(writer.publish()) << "nothing was drawn yet";
+
+    auto upload = _device->acquireCommandBuffer();
+    ASSERT_TRUE(source->uploadFromImage(*upload, image));
+    ASSERT_TRUE(upload->submit());
+
+    PhGpuTexture *target = writer.begin();
+    ASSERT_NE(target, nullptr);
+    auto commandBuffer = _device->acquireCommandBuffer();
+    ASSERT_TRUE(
+        PhPremultipliedBlit::draw(*commandBuffer, *source, *sampler, *target));
+    ASSERT_TRUE(target->submitWrite(*commandBuffer));
+    writer.commit(7);
+
+    EXPECT_TRUE(writer.isPending());
+    EXPECT_EQ(writer.begin(), nullptr) << "one picture at a time";
+  }
+  // Not the consumer's until it is published.
+  EXPECT_EQ(view.swapchain->acquireForRead().index, -1);
+
+  ASSERT_TRUE(writer.publish(/*wait=*/true));
+  EXPECT_FALSE(writer.isPending());
+  EXPECT_EQ(writer.publishedFrameIndex(), 7u);
+  const auto shown = view.swapchain->acquireForRead();
+  ASSERT_GE(shown.index, 0);
+  EXPECT_EQ(shown.frameIndex, 7u);
+
+  const auto pixels = _native.read(view.resources[shown.index].Get());
+  ASSERT_EQ(pixels.size(), 32u * 24u * 4u);
+  for (size_t i = 0; i < pixels.size(); i += 4) {
+    // 200, 100, 50 at alpha 128/255.
+    ASSERT_NEAR(pixels[i + 0], 100, 2) << "pixel " << i / 4;
+    ASSERT_NEAR(pixels[i + 1], 50, 2);
+    ASSERT_NEAR(pixels[i + 2], 25, 2);
+    ASSERT_NEAR(pixels[i + 3], 128, 1);
+  }
+}
+
+// Bound to other textures while a picture is on its way into the old ones:
+// that picture is nobody's any more, and the writer starts over.
+TEST_F(PhGpuSharedTexture, WriterStartsOverWhenBoundToOtherTextures) {
+  auto first = ViewTextures::create(_native, 64, 48);
+  auto second = ViewTextures::create(_native, 96, 48);
+  ASSERT_NE(first.swapchain, nullptr);
+  ASSERT_NE(second.swapchain, nullptr);
+  auto source = _device->newTexture();
+  source->setFormat(PhGpuTextureFormat::RGBA8);
+  source->setUsage(PhGpuTextureUsage::Sampler);
+  source->setSize(64, 48);
+  ASSERT_TRUE(source->create());
+
+  PhGpuSharedSwapchainWriter writer;
+  std::lock_guard gpuLock(PhGpuServer::renderMutex());
+  ASSERT_TRUE(writer.bind(first.swapchain, *_device));
+  PhGpuTexture *target = writer.begin();
+  ASSERT_NE(target, nullptr);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(target->copyFrom(*commandBuffer, *source));
+  writer.commit(1);
+
+  ASSERT_TRUE(writer.bind(second.swapchain, *_device));
+  EXPECT_FALSE(writer.isPending());
+  EXPECT_FALSE(writer.publish(/*wait=*/true));
+  EXPECT_EQ(first.swapchain->acquireForRead().index, -1)
+      << "a picture for textures no longer drawn for was published";
+  EXPECT_NE(writer.begin(), nullptr);
+  writer.cancel();
+
+  writer.release();
+  EXPECT_FALSE(writer.isOpen());
+  EXPECT_EQ(writer.begin(), nullptr);
+}
+
+// What one consumer's textures were refused, its next ones are too, without
+// the device being asked again.
+TEST_F(PhGpuSharedTexture, WriterRefusesTheNextTexturesOfAConsumerItRefused) {
+  const auto unopenable = [](uintptr_t base) {
+    PhGpuSharedSwapchain::Desc desc;
+    desc.width = 64;
+    desc.height = 48;
+    for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i)
+      desc.textures.push_back(
+          {PhGpuExternalTexture::Kind::D3D12Handle, base + i});
+    return std::make_shared<PhGpuSharedSwapchain>(std::move(desc));
+  };
+  auto first = unopenable(0xdead0);
+  PhGpuSharedSwapchainWriter writer;
+  std::lock_guard gpuLock(PhGpuServer::renderMutex());
+  EXPECT_FALSE(writer.bind(first, *_device));
+  EXPECT_TRUE(first->rejected());
+  EXPECT_FALSE(writer.isOpen());
+  EXPECT_EQ(writer.begin(), nullptr);
+
+  // Openable, as it happens -- but from the consumer that was just refused.
+  auto next = ViewTextures::create(_native, 64, 48);
+  ASSERT_NE(next.swapchain, nullptr);
+  EXPECT_FALSE(writer.bind(next.swapchain, *_device));
+  EXPECT_TRUE(next.swapchain->rejected());
 }
 
 // The picture a view gets in its own textures is the one it would have been
