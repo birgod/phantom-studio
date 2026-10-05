@@ -1,0 +1,1256 @@
+diff --git a/include/SDL3/SDL_gpu.h b/include/SDL3/SDL_gpu.h
+index b3e9a89..e02981f 100644
+--- a/include/SDL3/SDL_gpu.h
++++ b/include/SDL3/SDL_gpu.h
+@@ -2819,6 +2819,76 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
+  * - `SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING`: a name that can be displayed
+  *   in debugging tools.
+  *
++ * A texture can also stand for one that already exists outside this device,
++ * created by another graphics API or another device, so both can use the same
++ * memory. The create info then describes the existing texture -- its size,
++ * its format, and the usage it was created to allow -- rather than asking for
++ * a new one. Three things differ for such an external texture:
++ *
++ * - It is never cycled: the `cycle` parameter of the calls that take one is
++ *   ignored, since a write has to land in the memory the other side sees.
++ * - SDL does not order its work against the other side's. Unless the texture
++ *   has a keyed mutex (see below), hand a texture over only once the work
++ *   that used it has finished: on this side, that is what the fence from
++ *   SDL_SubmitGPUCommandBufferAndAcquireFence says.
++ * - Between uses it rests in a state both sides can count on, given per
++ *   driver below. Whoever shares it has to leave it there too.
++ *
++ * With the direct3d12 driver:
++ *
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER`: an NT handle of
++ *   a shared texture, from ID3D12Device::CreateSharedHandle or
++ *   IDXGIResource1::CreateSharedHandle, created on the adapter this device
++ *   uses. The handle is not kept: it can be closed once the texture exists.
++ *   The texture rests in D3D12_RESOURCE_STATE_COMMON.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_DXGI_KEYED_MUTEX_BOOLEAN`: true if the
++ *   shared texture was created with D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.
++ *   The mutex is then taken with key 0 while a command buffer that uses the
++ *   texture is submitted, and given back with key 0, which orders that work
++ *   against whoever holds the mutex before and after. Defaults to false.
++ *
++ * With the vulkan driver, which needs VK_KHR_external_memory and what it
++ * depends on from the device:
++ *
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER`: a file
++ *   descriptor of the memory the image is bound to, from vkGetMemoryFdKHR.
++ *   It belongs to SDL once the texture exists.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER`:
++ *   on Windows, a handle of that memory instead, from
++ *   vkGetMemoryWin32HandleKHR, or of a Direct3D texture. It is not kept.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_HANDLE_TYPE_NUMBER`:
++ *   the VkExternalMemoryHandleTypeFlagBits of the handle. Defaults to
++ *   VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT, or to
++ *   VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT for a Windows handle.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_SIZE_NUMBER`: the
++ *   size the memory was allocated with. Defaults to what the image requires.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_TYPE_NUMBER`: the
++ *   index of the memory type it was allocated from. Defaults to the first
++ *   device-local type the image can use, which is the one to allocate from
++ *   when the exporting device is the same physical device.
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_INITIALIZED_BOOLEAN`: true
++ *   if the image holds a picture to keep and is in its resting layout.
++ *   Defaults to false: the contents are taken to be undefined, as with any
++ *   new texture.
++ *
++ *   The memory has to be a dedicated allocation for an image created with
++ *   VK_IMAGE_TILING_OPTIMAL, VK_SHARING_MODE_EXCLUSIVE, and the usage
++ *   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, plus
++ *   VK_IMAGE_USAGE_SAMPLED_BIT for SAMPLER and storage read usage,
++ *   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT for COLOR_TARGET,
++ *   VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT for DEPTH_STENCIL_TARGET and
++ *   VK_IMAGE_USAGE_STORAGE_BIT for storage write usage. The image rests in
++ *   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL if it has SAMPLER usage, and
++ *   otherwise in the layout of the first usage it has, in the order
++ *   GRAPHICS_STORAGE_READ, COLOR_TARGET, DEPTH_STENCIL_TARGET, and the
++ *   compute storage usages (VK_IMAGE_LAYOUT_GENERAL).
++ *
++ * With the metal driver:
++ *
++ * - `SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER`: the CVPixelBufferRef
++ *   associated with the texture, if you want to create a texture from an
++ *   existing pixel buffer. It has to be backed by an IOSurface.
++ *
+  * \param device a GPU Context.
+  * \param createinfo a struct describing the state of the texture to create.
+  * \returns a texture object on success, or NULL on failure; call
+@@ -2850,6 +2920,15 @@ extern SDL_DECLSPEC SDL_GPUTexture * SDLCALL SDL_CreateGPUTexture(
+ #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT     "SDL.gpu.texture.create.d3d12.clear.depth"
+ #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_STENCIL_NUMBER  "SDL.gpu.texture.create.d3d12.clear.stencil"
+ #define SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING                 "SDL.gpu.texture.create.name"
++#define SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER  "SDL.gpu.texture.create.dxgi_handle"
++#define SDL_PROP_GPU_TEXTURE_CREATE_DXGI_KEYED_MUTEX_BOOLEAN    "SDL.gpu.texture.create.dxgi_keyed_mutex"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER             "SDL.gpu.texture.create.vulkan.external_memory.fd"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER  "SDL.gpu.texture.create.vulkan.external_memory.win32_handle"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_HANDLE_TYPE_NUMBER    "SDL.gpu.texture.create.vulkan.external_memory.handle_type"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_SIZE_NUMBER           "SDL.gpu.texture.create.vulkan.external_memory.size"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_TYPE_NUMBER           "SDL.gpu.texture.create.vulkan.external_memory.type"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_INITIALIZED_BOOLEAN          "SDL.gpu.texture.create.vulkan.external_initialized"
++#define SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER         "SDL.gpu.texture.create.pixelbuffer"
+ 
+ /**
+  * Creates a buffer object to be used in graphics or compute workflows.
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+index 221a6f3..dd0c407 100644
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -28,6 +28,13 @@
+ #include "../../video/directx/SDL_d3d12.h"
+ #include "../SDL_sysgpu.h"
+ 
++#if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
++// A texture shared by Direct3D 11 carries a keyed mutex, which Direct3D 12 can only reach through D3D11on12
++#include <d3d11_2.h>
++#include <d3d11on12.h>
++#define HAVE_D3D11ON12
++#endif
++
+ #ifdef __IDXGIInfoQueue_INTERFACE_DEFINED__
+ #define HAVE_IDXGIINFOQUEUE
+ #endif
+@@ -177,6 +184,19 @@ static const IID D3D_IID_ID3D12Debug = { 0x344488b7, 0x6846, 0x474b, { 0xb9, 0x8
+ static const IID D3D_IID_ID3D12InfoQueue = { 0x0742a90b, 0xc387, 0x483f, { 0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58 } };
+ static const IID D3D_IID_ID3D12InfoQueue1 = { 0x2852dd88, 0xb484, 0x4c0c, { 0xb6, 0xb1, 0x67, 0x16, 0x85, 0x00, 0xe6, 0x00 } };
+ 
++#ifdef HAVE_D3D11ON12
++static const IID D3D_IID_ID3D11On12Device = { 0x85611e73, 0x70a9, 0x490e, { 0x96, 0x14, 0xa9, 0xe3, 0x02, 0x77, 0x79, 0x04 } };
++static const IID D3D_IID_ID3D11DeviceContext2 = { 0x420d5b32, 0xb90c, 0x4da4, { 0xbe, 0xf0, 0x35, 0x9f, 0x6a, 0x24, 0xa8, 0x3a } };
++static const IID D3D_IID_ID3D11Resource = { 0xdc8e63f3, 0xd12b, 0x4952, { 0xb4, 0x7b, 0x5e, 0x45, 0x02, 0x6a, 0x86, 0x2d } };
++static const IID D3D_IID_ID3D11Texture2D = { 0x6f15aaf2, 0xd208, 0x4e89, { 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c } };
++static const IID D3D_IID_IDXGIKeyedMutex = { 0x9d8e1289, 0xd7b3, 0x465f, { 0x81, 0x26, 0x25, 0x0e, 0x34, 0x9a, 0xf8, 0x5d } };
++
++// The key a keyed mutex is taken and given back with. Both sides of a shared texture have to use the same one.
++#define D3D12_KEYED_MUTEX_KEY 0
++// How long a submission waits for the other side to give a shared texture back
++#define D3D12_KEYED_MUTEX_TIMEOUT_MS 1000
++#endif
++
+ static const GUID D3D_CLSID_ID3D12SDKConfiguration = { 0x7cda6aca, 0xa03e, 0x49c8, { 0x94, 0x58, 0x03, 0x34, 0xd2, 0x0e, 0x07, 0xce } };
+ static const GUID D3D_CLSID_ID3D12Debug = { 0xf2352aeb, 0xdd84, 0x49fe, { 0xb9, 0x7b, 0xa9, 0xdc, 0xfd, 0xcc, 0x1b, 0x4f } };
+ static const IID D3D_IID_ID3D12SDKConfiguration = { 0xe9eb5314, 0x33aa, 0x42b2, { 0xa7, 0x18, 0xd7, 0x7f, 0x58, 0xb1, 0xf1, 0xc7 } };
+@@ -825,6 +845,16 @@ struct D3D12Texture
+     ID3D12Resource *resource;
+     D3D12StagingDescriptor srvHandle;
+ 
++    // Opened from a shared handle: another device uses this resource too.
++    // It rests in the COMMON state between our uses, the one state both
++    // sides can count on without asking the other.
++    bool isExternal;
++#ifdef HAVE_D3D11ON12
++    // Held while a submission that uses the texture is handed to the queue
++    IDXGIKeyedMutex *keyedMutex;
++    bool keyedMutexHeld;
++#endif
++
+     SDL_AtomicInt referenceCount;
+ };
+ 
+@@ -989,6 +1019,13 @@ struct D3D12Renderer
+     SDL_Mutex *windowLock;
+     SDL_Mutex *fenceLock;
+     SDL_Mutex *disposeLock;
++
++#ifdef HAVE_D3D11ON12
++    // Created on demand, for textures shared with a keyed mutex
++    SDL_SharedObject *d3d11_dll;
++    ID3D11On12Device *d3d11on12Device;
++    ID3D11DeviceContext2 *d3d11DeviceContext2;
++#endif
+ };
+ 
+ struct D3D12CommandBuffer
+@@ -1395,7 +1432,30 @@ static void D3D12_INTERNAL_ReleaseBufferContainer(
+     SDL_UnlockMutex(renderer->disposeLock);
+ }
+ 
++#ifdef HAVE_D3D11ON12
++static void D3D12_INTERNAL_DestroySharedKeyedMutex(
++    D3D12Renderer *renderer,
++    IDXGIKeyedMutex *keyedMutex)
++{
++    ID3D11Resource *resource;
++    HRESULT res = IDXGIKeyedMutex_QueryInterface(keyedMutex, D3D_GUID(D3D_IID_ID3D11Resource), (void **)&resource);
++    if (SUCCEEDED(res)) {
++        // Should always succeed
++        ID3D11On12Device_ReleaseWrappedResources(renderer->d3d11on12Device, &resource, 1);
++        ID3D11Resource_Release(resource);
++
++        // 11on12 has (had?) a bug where D3D12 resources used only for keyed shared mutexes
++        // are not released until work is submitted to the device context and flushed.
++        // The most minimal work we can get away with is issuing a TiledResourceBarrier.
++        ID3D11DeviceContext2_TiledResourceBarrier(renderer->d3d11DeviceContext2, NULL, NULL);
++        ID3D11DeviceContext2_Flush(renderer->d3d11DeviceContext2);
++    }
++    IDXGIKeyedMutex_Release(keyedMutex);
++}
++#endif
++
+ static void D3D12_INTERNAL_DestroyTexture(
++    D3D12Renderer *renderer,
+     D3D12Texture *texture)
+ {
+     if (!texture) {
+@@ -1422,6 +1482,14 @@ static void D3D12_INTERNAL_DestroyTexture(
+     D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
+         &texture->srvHandle);
+ 
++#ifdef HAVE_D3D11ON12
++    if (texture->keyedMutex) {
++        D3D12_INTERNAL_DestroySharedKeyedMutex(renderer, texture->keyedMutex);
++    }
++#else
++    (void)renderer;
++#endif
++
+     if (texture->resource) {
+         ID3D12Resource_Release(texture->resource);
+     }
+@@ -1687,6 +1755,18 @@ static void D3D12_INTERNAL_DestroyRenderer(D3D12Renderer *renderer)
+ 
+     SDL_DestroyProperties(renderer->props);
+ 
++#ifdef HAVE_D3D11ON12
++    // Release D3D11on12, which holds on to the command queue
++    if (renderer->d3d11DeviceContext2) {
++        ID3D11DeviceContext2_Release(renderer->d3d11DeviceContext2);
++        renderer->d3d11DeviceContext2 = NULL;
++    }
++    if (renderer->d3d11on12Device) {
++        ID3D11On12Device_Release(renderer->d3d11on12Device);
++        renderer->d3d11on12Device = NULL;
++    }
++#endif
++
+     // Tear down D3D12 objects
+     if (renderer->indirectDrawCommandSignature) {
+         ID3D12CommandSignature_Release(renderer->indirectDrawCommandSignature);
+@@ -1734,6 +1814,12 @@ static void D3D12_INTERNAL_DestroyRenderer(D3D12Renderer *renderer)
+         SDL_UnloadObject(renderer->d3d12_dll);
+         renderer->d3d12_dll = NULL;
+     }
++#ifdef HAVE_D3D11ON12
++    if (renderer->d3d11_dll) {
++        SDL_UnloadObject(renderer->d3d11_dll);
++        renderer->d3d11_dll = NULL;
++    }
++#endif
+ #if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
+     if (renderer->dxgi_dll) {
+         SDL_UnloadObject(renderer->dxgi_dll);
+@@ -1915,6 +2001,22 @@ static D3D12_RESOURCE_STATES D3D12_INTERNAL_DefaultTextureResourceState(
+     }
+ }
+ 
++// The state a texture is in whenever no command of ours is using it
++static D3D12_RESOURCE_STATES D3D12_INTERNAL_TextureRestingState(
++    D3D12Texture *texture)
++{
++    if (texture->isExternal) {
++        /* Whoever shares the texture cannot see the state we leave it in, and
++         * we cannot see theirs. COMMON is what a resource is created in, and
++         * what it can be read from without a transition (it is promoted, and
++         * decays again once the command list has run), so it is the one state
++         * that needs no agreement.
++         */
++        return D3D12_RESOURCE_STATE_COMMON;
++    }
++    return D3D12_INTERNAL_DefaultTextureResourceState(texture->container->header.info.usage);
++}
++
+ static void D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
+     D3D12CommandBuffer *commandBuffer,
+     D3D12_RESOURCE_STATES destinationUsageMode,
+@@ -1922,7 +2024,7 @@ static void D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
+ {
+     D3D12_INTERNAL_TextureSubresourceBarrier(
+         commandBuffer,
+-        D3D12_INTERNAL_DefaultTextureResourceState(textureSubresource->parent->container->header.info.usage),
++        D3D12_INTERNAL_TextureRestingState(textureSubresource->parent),
+         destinationUsageMode,
+         textureSubresource);
+ }
+@@ -1948,7 +2050,7 @@ static void D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+     D3D12_INTERNAL_TextureSubresourceBarrier(
+         commandBuffer,
+         sourceUsageMode,
+-        D3D12_INTERNAL_DefaultTextureResourceState(textureSubresource->parent->container->header.info.usage),
++        D3D12_INTERNAL_TextureRestingState(textureSubresource->parent),
+         textureSubresource);
+ }
+ 
+@@ -3413,6 +3515,198 @@ static SDL_GPUShader *D3D12_CreateShader(
+     return (SDL_GPUShader *)shader;
+ }
+ 
++#ifdef HAVE_D3D11ON12
++static bool D3D12_INTERNAL_EnsureD3D11on12(D3D12Renderer *renderer)
++{
++    if (renderer->d3d11on12Device) {
++        return true;
++    }
++
++    if (!renderer->d3d11_dll) {
++        renderer->d3d11_dll = SDL_LoadObject("d3d11.dll");
++        if (!renderer->d3d11_dll) {
++            return false;
++        }
++    }
++
++    PFN_D3D11ON12_CREATE_DEVICE D3D11On12CreateDeviceFunc = (PFN_D3D11ON12_CREATE_DEVICE)SDL_LoadFunction(renderer->d3d11_dll, "D3D11On12CreateDevice");
++    if (!D3D11On12CreateDeviceFunc) {
++        return false;
++    }
++
++    IUnknown *iUnknownDevice = (IUnknown *)renderer->device;
++    IUnknown *iUnknownQueue = (IUnknown *)renderer->commandQueue;
++    ID3D11Device *d3d11Device;
++    ID3D11DeviceContext *d3d11DeviceContext;
++    D3D_FEATURE_LEVEL d3dFeatureLevel;
++    HRESULT res = D3D11On12CreateDeviceFunc(iUnknownDevice, 0, NULL, 0, &iUnknownQueue, 1, 1,
++                                            &d3d11Device, &d3d11DeviceContext, &d3dFeatureLevel);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't create D3D11on12 device", res);
++        return false;
++    }
++
++    res = ID3D11Device_QueryInterface(d3d11Device, D3D_GUID(D3D_IID_ID3D11On12Device), (void **)&renderer->d3d11on12Device);
++    ID3D11Device_Release(d3d11Device);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't query ID3D11On12Device interface", res);
++        ID3D11DeviceContext_Release(d3d11DeviceContext);
++        renderer->d3d11on12Device = NULL;
++        return false;
++    }
++
++    res = ID3D11DeviceContext_QueryInterface(d3d11DeviceContext, D3D_GUID(D3D_IID_ID3D11DeviceContext2), (void **)&renderer->d3d11DeviceContext2);
++    ID3D11DeviceContext_Release(d3d11DeviceContext);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't query ID3D11DeviceContext2 interface", res);
++        ID3D11On12Device_Release(renderer->d3d11on12Device);
++        renderer->d3d11on12Device = NULL;
++        renderer->d3d11DeviceContext2 = NULL;
++        return false;
++    }
++    return true;
++}
++
++static IDXGIKeyedMutex *D3D12_INTERNAL_CreateSharedKeyedMutex(
++    D3D12Renderer *renderer,
++    ID3D12Resource *handle)
++{
++    ID3D11Texture2D *d3d11Texture;
++    D3D11_RESOURCE_FLAGS resourceFlags;
++    IDXGIKeyedMutex *keyedMutex = NULL;
++    HRESULT res;
++
++    // D3D11on12 submits to our command queue, so it is set up and used with submissions held off
++    SDL_LockMutex(renderer->submitLock);
++
++    // We can't directly query the shared keyed mutex from the resource, instead we need to bounce through D3D11on12
++    if (!D3D12_INTERNAL_EnsureD3D11on12(renderer)) {
++        SDL_UnlockMutex(renderer->submitLock);
++        return NULL;
++    }
++
++    resourceFlags.BindFlags = 0;
++    resourceFlags.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
++    resourceFlags.CPUAccessFlags = 0;
++    resourceFlags.StructureByteStride = 0;
++    res = ID3D11On12Device_CreateWrappedResource(renderer->d3d11on12Device,
++                                                 (IUnknown *)handle, &resourceFlags, D3D12_RESOURCE_STATE_COMMON,
++                                                 D3D12_RESOURCE_STATE_COMMON, D3D_GUID(D3D_IID_ID3D11Texture2D), (void **)&d3d11Texture);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't wrap the shared texture for its keyed mutex", res);
++        SDL_UnlockMutex(renderer->submitLock);
++        return NULL;
++    }
++
++    res = ID3D11Texture2D_QueryInterface(d3d11Texture, D3D_GUID(D3D_IID_IDXGIKeyedMutex), (void **)&keyedMutex);
++    ID3D11Texture2D_Release(d3d11Texture);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't query IDXGIKeyedMutex interface", res);
++        keyedMutex = NULL;
++    }
++
++    SDL_UnlockMutex(renderer->submitLock);
++    return keyedMutex;
++}
++#endif // HAVE_D3D11ON12
++
++/* Opens a texture another device created. What it was created with is not ours
++ * to choose, so everything the create info asks of it is checked against what
++ * it actually is: a view the resource does not allow is an error the driver
++ * reports by removing the device.
++ */
++static ID3D12Resource *D3D12_INTERNAL_OpenSharedTexture(
++    D3D12Renderer *renderer,
++    const SDL_GPUTextureCreateInfo *createinfo,
++    HANDLE sharedHandle,
++    D3D12Texture *texture,
++    Uint32 *planeSlice)
++{
++    ID3D12Resource *handle = NULL;
++    D3D12_RESOURCE_DESC desc;
++    bool isPlanar = false;
++    bool needsSRV =
++        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_SAMPLER) ||
++        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ) ||
++        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ);
++    bool needsUAV =
++        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
++        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
++    HRESULT res;
++
++    *planeSlice = 0;
++
++    res = ID3D12Device_OpenSharedHandle(
++        renderer->device,
++        sharedHandle,
++        D3D_GUID(D3D_IID_ID3D12Resource),
++        (void **)&handle);
++    if (FAILED(res)) {
++        D3D12_INTERNAL_SetError(renderer, "Couldn't open shared texture handle", res);
++        return NULL;
++    }
++
++    ID3D12Resource_GetDesc(handle, &desc);
++
++    // A plane of a video frame is its own texture to us
++    switch (desc.Format) {
++    case DXGI_FORMAT_NV12:
++        isPlanar = true;
++        if (createinfo->format == SDL_GPU_TEXTUREFORMAT_R8G8_UNORM) {
++            *planeSlice = 1;
++        }
++        break;
++    case DXGI_FORMAT_P010:
++        isPlanar = true;
++        if (createinfo->format == SDL_GPU_TEXTUREFORMAT_R16G16_UNORM) {
++            *planeSlice = 1;
++        }
++        break;
++    default:
++        break;
++    }
++
++    if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
++        createinfo->type != SDL_GPU_TEXTURETYPE_2D ||
++        createinfo->sample_count != SDL_GPU_SAMPLECOUNT_1 ||
++        desc.SampleDesc.Count != 1) {
++        ID3D12Resource_Release(handle);
++        SET_STRING_ERROR_AND_RETURN("Only single-sampled 2D textures can be shared", NULL);
++    }
++    if (!isPlanar &&
++        (desc.Width != createinfo->width || desc.Height != createinfo->height)) {
++        ID3D12Resource_Release(handle);
++        SET_STRING_ERROR_AND_RETURN("Shared texture is not the size the create info gives", NULL);
++    }
++    if (createinfo->num_levels > desc.MipLevels || createinfo->layer_count_or_depth > desc.DepthOrArraySize) {
++        ID3D12Resource_Release(handle);
++        SET_STRING_ERROR_AND_RETURN("Shared texture has fewer levels or layers than the create info gives", NULL);
++    }
++    if (((createinfo->usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET) && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) ||
++        ((createinfo->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) ||
++        (needsUAV && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)) ||
++        (needsSRV && (desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE))) {
++        ID3D12Resource_Release(handle);
++        SET_STRING_ERROR_AND_RETURN("Shared texture was not created for the usage the create info gives", NULL);
++    }
++
++    if (SDL_GetBooleanProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_KEYED_MUTEX_BOOLEAN, false)) {
++#ifdef HAVE_D3D11ON12
++        texture->keyedMutex = D3D12_INTERNAL_CreateSharedKeyedMutex(renderer, handle);
++        if (!texture->keyedMutex) {
++            ID3D12Resource_Release(handle);
++            SET_STRING_ERROR_AND_RETURN("Shared texture has no keyed mutex: it should be created with D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX", NULL);
++        }
++#else
++        ID3D12Resource_Release(handle);
++        SET_STRING_ERROR_AND_RETURN("Keyed mutexes are not available on this platform", NULL);
++#endif
++    }
++
++    texture->isExternal = true;
++    return handle;
++}
++
+ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
+     D3D12Renderer *renderer,
+     const SDL_GPUTextureCreateInfo *createinfo,
+@@ -3421,6 +3715,8 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
+ {
+     D3D12Texture *texture;
+     ID3D12Resource *handle;
++    HANDLE sharedHandle;
++    Uint32 planeSlice = 0;
+     D3D12_HEAP_PROPERTIES heapProperties;
+     D3D12_HEAP_FLAGS heapFlags = (D3D12_HEAP_FLAGS)0;
+     D3D12_RESOURCE_DESC desc;
+@@ -3508,19 +3804,33 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
+ 
+     initialState = isSwapchainTexture ? D3D12_RESOURCE_STATE_PRESENT : D3D12_INTERNAL_DefaultTextureResourceState(createinfo->usage);
+ 
+-    res = ID3D12Device_CreateCommittedResource(
+-        renderer->device,
+-        &heapProperties,
+-        heapFlags,
+-        &desc,
+-        initialState,
+-        useClearValue ? &clearValue : NULL,
+-        D3D_GUID(D3D_IID_ID3D12Resource),
+-        (void **)&handle);
+-    if (FAILED(res)) {
+-        D3D12_INTERNAL_SetError(renderer, "Failed to create texture!", res);
+-        D3D12_INTERNAL_DestroyTexture(texture);
+-        return NULL;
++    sharedHandle = isSwapchainTexture ? NULL : (HANDLE)SDL_GetPointerProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER, NULL);
++    if (sharedHandle) {
++        handle = D3D12_INTERNAL_OpenSharedTexture(
++            renderer,
++            createinfo,
++            sharedHandle,
++            texture,
++            &planeSlice);
++        if (!handle) {
++            D3D12_INTERNAL_DestroyTexture(renderer, texture);
++            return NULL;
++        }
++    } else {
++        res = ID3D12Device_CreateCommittedResource(
++            renderer->device,
++            &heapProperties,
++            heapFlags,
++            &desc,
++            initialState,
++            useClearValue ? &clearValue : NULL,
++            D3D_GUID(D3D_IID_ID3D12Resource),
++            (void **)&handle);
++        if (FAILED(res)) {
++            D3D12_INTERNAL_SetError(renderer, "Failed to create texture!", res);
++            D3D12_INTERNAL_DestroyTexture(renderer, texture);
++            return NULL;
++        }
+     }
+ 
+     texture->resource = handle;
+@@ -3569,7 +3879,7 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
+             srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+             srvDesc.Texture2D.MipLevels = createinfo->num_levels;
+             srvDesc.Texture2D.MostDetailedMip = 0;
+-            srvDesc.Texture2D.PlaneSlice = 0;
++            srvDesc.Texture2D.PlaneSlice = planeSlice;
+             srvDesc.Texture2D.ResourceMinLODClamp = 0; // default behavior
+         }
+ 
+@@ -3586,7 +3896,7 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
+     texture->subresources = (D3D12TextureSubresource *)SDL_calloc(
+         texture->subresourceCount, sizeof(D3D12TextureSubresource));
+     if (!texture->subresources) {
+-        D3D12_INTERNAL_DestroyTexture(texture);
++        D3D12_INTERNAL_DestroyTexture(renderer, texture);
+         return NULL;
+     }
+     for (Uint32 layerIndex = 0; layerIndex < layerCount; layerIndex += 1) {
+@@ -3775,6 +4085,13 @@ static SDL_GPUTexture *D3D12_CreateTexture(
+     texture->container = container;
+     texture->containerIndex = 0;
+ 
++    /* Cycling swaps in a texture of our own making. The one this stands for is
++     * the one someone else is looking at, so a write has to land in it.
++     */
++    if (texture->isExternal) {
++        container->canBeCycled = false;
++    }
++
+     return (SDL_GPUTexture *)container;
+ }
+ 
+@@ -6776,7 +7093,7 @@ static void D3D12_INTERNAL_DestroySwapchain(
+ {
+     renderer->commandQueue->PresentX(0, NULL, NULL);
+     for (Uint32 i = 0; i < windowData->swapchainTextureCount; i += 1) {
+-        D3D12_INTERNAL_DestroyTexture(windowData->textureContainers[i].activeTexture);
++        D3D12_INTERNAL_DestroyTexture(renderer, windowData->textureContainers[i].activeTexture);
+     }
+ }
+ 
+@@ -6792,7 +7109,7 @@ static bool D3D12_INTERNAL_ResizeSwapchain(
+ 
+     // Clean up the previous swapchain textures
+     for (Uint32 i = 0; i < windowData->swapchainTextureCount; i += 1) {
+-        D3D12_INTERNAL_DestroyTexture(windowData->textureContainers[i].activeTexture);
++        D3D12_INTERNAL_DestroyTexture(renderer, windowData->textureContainers[i].activeTexture);
+     }
+ 
+     // Create a new swapchain
+@@ -7763,6 +8080,7 @@ static void D3D12_INTERNAL_PerformPendingDestroys(D3D12Renderer *renderer)
+     for (Sint32 i = renderer->texturesToDestroyCount - 1; i >= 0; i -= 1) {
+         if (SDL_GetAtomicInt(&renderer->texturesToDestroy[i]->referenceCount) == 0) {
+             D3D12_INTERNAL_DestroyTexture(
++                renderer,
+                 renderer->texturesToDestroy[i]);
+ 
+             renderer->texturesToDestroy[i] = renderer->texturesToDestroy[renderer->texturesToDestroyCount - 1];
+@@ -8041,12 +8359,43 @@ static bool D3D12_INTERNAL_Submit(
+         CHECK_D3D12_ERROR_AND_RETURN("Failed to convert command list!", false);
+     }
+ 
++#ifdef HAVE_D3D11ON12
++    /* A texture shared with a keyed mutex is ours only between taking the
++     * mutex and giving it back, so the work that uses it is handed to the
++     * queue inside that span: whoever takes the mutex next is ordered after
++     * this work, and this work after whatever they did before giving it up.
++     */
++    for (Uint32 i = 0; i < d3d12CommandBuffer->usedTextureCount; i += 1) {
++        D3D12Texture *texture = d3d12CommandBuffer->usedTextures[i];
++        if (texture->keyedMutex) {
++            // Anything but S_OK is a wait that ended some other way (WAIT_TIMEOUT and WAIT_ABANDONED are not failures to FAILED())
++            texture->keyedMutexHeld = IDXGIKeyedMutex_AcquireSync(
++                texture->keyedMutex,
++                D3D12_KEYED_MUTEX_KEY,
++                D3D12_KEYED_MUTEX_TIMEOUT_MS) == S_OK;
++            if (!texture->keyedMutexHeld) {
++                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Shared texture was not given back in time, using it regardless");
++            }
++        }
++    }
++#endif
++
+     // Submit the command list to the queue
+     ID3D12CommandQueue_ExecuteCommandLists(
+         renderer->commandQueue,
+         1,
+         commandLists);
+ 
++#ifdef HAVE_D3D11ON12
++    for (Uint32 i = 0; i < d3d12CommandBuffer->usedTextureCount; i += 1) {
++        D3D12Texture *texture = d3d12CommandBuffer->usedTextures[i];
++        if (texture->keyedMutex && texture->keyedMutexHeld) {
++            IDXGIKeyedMutex_ReleaseSync(texture->keyedMutex, D3D12_KEYED_MUTEX_KEY);
++            texture->keyedMutexHeld = false;
++        }
++    }
++#endif
++
+     ID3D12CommandList_Release(commandLists[0]);
+ 
+     // Acquire a fence and set it to the in-flight fence
+diff --git a/src/gpu/metal/SDL_gpu_metal.m b/src/gpu/metal/SDL_gpu_metal.m
+index b29cad6..a345412 100644
+--- a/src/gpu/metal/SDL_gpu_metal.m
++++ b/src/gpu/metal/SDL_gpu_metal.m
+@@ -25,6 +25,7 @@
+ 
+ #include <Metal/Metal.h>
+ #include <QuartzCore/CoreAnimation.h>
++#include <CoreVideo/CoreVideo.h>
+ 
+ #include "../SDL_sysgpu.h"
+ 
+@@ -1430,6 +1431,50 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+     MTLTextureDescriptor *textureDescriptor = [MTLTextureDescriptor new];
+     id<MTLTexture> texture;
+     MetalTexture *metalTexture;
++    CVPixelBufferRef pixelbuffer = nil;
++    IOSurfaceRef surface = nil;
++    NSUInteger plane = 0;
++
++    pixelbuffer = SDL_GetPointerProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER, nil);
++    if (pixelbuffer) {
++        surface = CVPixelBufferGetIOSurface(pixelbuffer);
++        if (!surface) {
++            SET_STRING_ERROR_AND_RETURN("CVPixelBufferGetIOSurface() failed", NULL);
++        }
++
++        // A plane of a video frame is its own texture to us
++        OSType format = CVPixelBufferGetPixelFormatType(pixelbuffer);
++        switch (format) {
++        case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
++        case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
++            switch (createinfo->format) {
++            case SDL_GPU_TEXTUREFORMAT_R8_UNORM:
++                plane = 0;
++                break;
++            case SDL_GPU_TEXTUREFORMAT_R8G8_UNORM:
++                plane = 1;
++                break;
++            default:
++                break;
++            }
++            break;
++        case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange:
++        case kCVPixelFormatType_420YpCbCr10BiPlanarFullRange:
++            switch (createinfo->format) {
++            case SDL_GPU_TEXTUREFORMAT_R16_UNORM:
++                plane = 0;
++                break;
++            case SDL_GPU_TEXTUREFORMAT_R16G16_UNORM:
++                plane = 1;
++                break;
++            default:
++                break;
++            }
++            break;
++        default:
++            break;
++        }
++    }
+ 
+     textureDescriptor.textureType = SDLToMetal_TextureType(createinfo->type, createinfo->sample_count > SDL_GPU_SAMPLECOUNT_1);
+     textureDescriptor.pixelFormat = SDLToMetal_TextureFormat(createinfo->format);
+@@ -1471,7 +1516,11 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+         textureDescriptor.usage |= MTLTextureUsageShaderWrite;
+     }
+ 
+-    texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
++    if (surface) {
++        texture = [renderer->device newTextureWithDescriptor:textureDescriptor iosurface:surface plane:plane];
++    } else {
++        texture = [renderer->device newTextureWithDescriptor:textureDescriptor];
++    }
+     if (texture == NULL) {
+         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create MTLTexture!");
+         return NULL;
+@@ -1518,7 +1567,10 @@ static SDL_GPUTexture *METAL_CreateTexture(
+         }
+ 
+         container = SDL_calloc(1, sizeof(MetalTextureContainer));
+-        container->canBeCycled = 1;
++        /* Cycling swaps in a texture of our own making. A pixel buffer's is
++         * the one someone else is looking at, so a write has to land in it.
++         */
++        container->canBeCycled = SDL_GetPointerProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER, NULL) == NULL;
+ 
+         // Copy properties so we don't lose information when the client destroys them
+         container->header.info = *createinfo;
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index 2782f41..66b9a0f 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -61,8 +61,50 @@ typedef struct VulkanExtensions
+     Uint8 MSFT_layered_driver;
+     // Only required for decoding HDR ASTC textures
+     Uint8 EXT_texture_compression_astc_hdr;
++
++    /* Only required for textures shared with another device or API. All core
++     * since 1.1, and all or nothing: enabled together, when the instance has
++     * VK_KHR_external_memory_capabilities and the device has every one of
++     * them (the handle extension being the one of this platform).
++     */
++    Uint8 KHR_get_memory_requirements2;
++    Uint8 KHR_dedicated_allocation;
++    Uint8 KHR_external_memory;
++    Uint8 KHR_external_memory_fd;
++    Uint8 KHR_external_memory_win32;
+ } VulkanExtensions;
+ 
++/* VK_KHR_external_memory_win32, as much of it as is used here. Declared rather
++ * than included: vulkan_win32.h wants <windows.h>, for a HANDLE and a name
++ * that are a pointer each.
++ */
++typedef struct SDL_VkImportMemoryWin32HandleInfoKHR
++{
++    VkStructureType sType;
++    const void *pNext;
++    VkExternalMemoryHandleTypeFlagBits handleType;
++    void *handle;
++    const void *name;
++} SDL_VkImportMemoryWin32HandleInfoKHR;
++
++typedef struct SDL_VkMemoryWin32HandlePropertiesKHR
++{
++    VkStructureType sType;
++    void *pNext;
++    uint32_t memoryTypeBits;
++} SDL_VkMemoryWin32HandlePropertiesKHR;
++
++typedef VkResult (VKAPI_PTR *SDL_PFN_vkGetMemoryWin32HandlePropertiesKHR)(
++    VkDevice device,
++    VkExternalMemoryHandleTypeFlagBits handleType,
++    void *handle,
++    SDL_VkMemoryWin32HandlePropertiesKHR *pMemoryWin32HandleProperties);
++
++#define VULKAN_OPAQUE_EXTERNAL_MEMORY_HANDLE_TYPES      \
++    (VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |     \
++     VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT |  \
++     VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT)
++
+ // Defines
+ 
+ #define SMALL_ALLOCATION_THRESHOLD    2097152  // 2   MiB
+@@ -597,6 +639,13 @@ struct VulkanTexture
+ 
+     VulkanMemoryUsedRegion *usedRegion;
+ 
++    /* Memory imported from another device or API, which the image is bound to
++     * instead of a region of ours. Nothing of ours shares the allocation, so
++     * it is never defragmented, and it is freed with the texture.
++     */
++    VkDeviceMemory externalMemory;
++    bool isExternal;
++
+     VkImage image;
+     VkImageView fullView; // used for samplers and storage reads
+     VkComponentMapping swizzle;
+@@ -1137,6 +1186,7 @@ struct VulkanRenderer
+     bool supportsColorspace;
+     bool supportsPhysicalDeviceProperties2;
+     bool supportsPortabilityEnumeration;
++    bool supportsExternalMemoryCapabilities;
+     bool supportsFillModeNonSolid;
+     bool supportsMultiDrawIndirect;
+ 
+@@ -1233,6 +1283,10 @@ struct VulkanRenderer
+ #define VULKAN_DEVICE_FUNCTION(func) \
+     PFN_##func func;
+ #include "SDL_gpu_vulkan_vkfuncs.h"
++
++    // VK_KHR_external_memory_fd / VK_KHR_external_memory_win32, NULL without them
++    PFN_vkGetMemoryFdPropertiesKHR vkGetMemoryFdPropertiesKHR;
++    SDL_PFN_vkGetMemoryWin32HandlePropertiesKHR vkGetMemoryWin32HandlePropertiesKHR;
+ };
+ 
+ // Forward declarations
+@@ -3167,6 +3221,13 @@ static void VULKAN_INTERNAL_DestroyTexture(
+             texture->usedRegion);
+     }
+ 
++    if (texture->externalMemory != VK_NULL_HANDLE) {
++        renderer->vkFreeMemory(
++            renderer->logicalDevice,
++            texture->externalMemory,
++            NULL);
++    }
++
+     SDL_free(texture);
+ }
+ 
+@@ -5736,12 +5797,172 @@ static void VULKAN_PopDebugGroup(
+     }
+ }
+ 
++// Memory another device or API allocated, as the create info's properties give it
++typedef struct VulkanExternalMemory
++{
++    VkExternalMemoryHandleTypeFlagBits handleType; // 0 if the texture is not external
++    int fd;
++    void *win32Handle;
++    Sint64 allocationSize;  // < 0 for what the image requires
++    Sint64 memoryTypeIndex; // < 0 for the first device-local type the image allows
++} VulkanExternalMemory;
++
++static void VULKAN_INTERNAL_GetExternalMemory(
++    SDL_PropertiesID props,
++    VulkanExternalMemory *external)
++{
++    SDL_zerop(external);
++    external->fd = (int)SDL_GetNumberProperty(props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER, -1);
++    external->win32Handle = SDL_GetPointerProperty(props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER, NULL);
++    external->allocationSize = SDL_GetNumberProperty(props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_SIZE_NUMBER, -1);
++    external->memoryTypeIndex = SDL_GetNumberProperty(props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_TYPE_NUMBER, -1);
++
++    if (external->win32Handle != NULL) {
++        external->handleType = (VkExternalMemoryHandleTypeFlagBits)SDL_GetNumberProperty(
++            props,
++            SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_HANDLE_TYPE_NUMBER,
++            VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT);
++    } else if (external->fd >= 0) {
++        external->handleType = (VkExternalMemoryHandleTypeFlagBits)SDL_GetNumberProperty(
++            props,
++            SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_HANDLE_TYPE_NUMBER,
++            VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT);
++    }
++}
++
++/* Binds an image to memory that already exists, in place of a region of ours.
++ *
++ * The allocation has to repeat what the memory was made with: an opaque handle
++ * does not carry its size or its memory type, and importing it with another
++ * is undefined rather than refused. So both are taken from the image, which is
++ * created the same on both sides, unless the properties say otherwise.
++ */
++static bool VULKAN_INTERNAL_BindExternalMemoryForImage(
++    VulkanRenderer *renderer,
++    VulkanTexture *texture,
++    const VulkanExternalMemory *external)
++{
++    VkMemoryRequirements memoryRequirements;
++    VkMemoryAllocateInfo allocInfo;
++    VkMemoryDedicatedAllocateInfo dedicatedInfo;
++    VkImportMemoryFdInfoKHR importFdInfo;
++    SDL_VkImportMemoryWin32HandleInfoKHR importWin32Info;
++    Uint32 memoryTypeBits;
++    Uint32 memoryTypeIndex = VK_MAX_MEMORY_TYPES;
++    VkResult vulkanResult;
++
++    renderer->vkGetImageMemoryRequirements(
++        renderer->logicalDevice,
++        texture->image,
++        &memoryRequirements);
++    memoryTypeBits = memoryRequirements.memoryTypeBits;
++
++    // A handle that is not opaque can be asked which memory types it may be imported as
++    if (!(external->handleType & VULKAN_OPAQUE_EXTERNAL_MEMORY_HANDLE_TYPES)) {
++        if (external->win32Handle != NULL && renderer->vkGetMemoryWin32HandlePropertiesKHR != NULL) {
++            SDL_VkMemoryWin32HandlePropertiesKHR handleProperties;
++            handleProperties.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR;
++            handleProperties.pNext = NULL;
++            handleProperties.memoryTypeBits = 0;
++            vulkanResult = renderer->vkGetMemoryWin32HandlePropertiesKHR(
++                renderer->logicalDevice,
++                external->handleType,
++                external->win32Handle,
++                &handleProperties);
++            if (vulkanResult == VK_SUCCESS && (memoryTypeBits & handleProperties.memoryTypeBits) != 0) {
++                memoryTypeBits &= handleProperties.memoryTypeBits;
++            }
++        } else if (external->win32Handle == NULL && renderer->vkGetMemoryFdPropertiesKHR != NULL) {
++            VkMemoryFdPropertiesKHR handleProperties;
++            handleProperties.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR;
++            handleProperties.pNext = NULL;
++            handleProperties.memoryTypeBits = 0;
++            vulkanResult = renderer->vkGetMemoryFdPropertiesKHR(
++                renderer->logicalDevice,
++                external->handleType,
++                external->fd,
++                &handleProperties);
++            if (vulkanResult == VK_SUCCESS && (memoryTypeBits & handleProperties.memoryTypeBits) != 0) {
++                memoryTypeBits &= handleProperties.memoryTypeBits;
++            }
++        }
++    }
++
++    if (external->memoryTypeIndex >= 0) {
++        if ((Uint64)external->memoryTypeIndex >= renderer->memoryProperties.memoryTypeCount) {
++            SET_STRING_ERROR_AND_RETURN("External memory type index is not one the device has", false);
++        }
++        memoryTypeIndex = (Uint32)external->memoryTypeIndex;
++    } else {
++        for (Uint32 i = 0; i < renderer->memoryProperties.memoryTypeCount; i += 1) {
++            if ((memoryTypeBits & (1u << i)) &&
++                (renderer->memoryProperties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
++                memoryTypeIndex = i;
++                break;
++            }
++        }
++        for (Uint32 i = 0; memoryTypeIndex == VK_MAX_MEMORY_TYPES && i < renderer->memoryProperties.memoryTypeCount; i += 1) {
++            if (memoryTypeBits & (1u << i)) {
++                memoryTypeIndex = i;
++            }
++        }
++        if (memoryTypeIndex == VK_MAX_MEMORY_TYPES) {
++            SET_STRING_ERROR_AND_RETURN("No memory type fits the external texture", false);
++        }
++    }
++
++    dedicatedInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
++    dedicatedInfo.pNext = NULL;
++    dedicatedInfo.image = texture->image;
++    dedicatedInfo.buffer = VK_NULL_HANDLE;
++
++    if (external->win32Handle != NULL) {
++        importWin32Info.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR;
++        importWin32Info.pNext = &dedicatedInfo;
++        importWin32Info.handleType = external->handleType;
++        importWin32Info.handle = external->win32Handle;
++        importWin32Info.name = NULL;
++        allocInfo.pNext = &importWin32Info;
++    } else {
++        importFdInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
++        importFdInfo.pNext = &dedicatedInfo;
++        importFdInfo.handleType = external->handleType;
++        importFdInfo.fd = external->fd;
++        allocInfo.pNext = &importFdInfo;
++    }
++
++    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
++    allocInfo.allocationSize = external->allocationSize >= 0 ? (VkDeviceSize)external->allocationSize : memoryRequirements.size;
++    allocInfo.memoryTypeIndex = memoryTypeIndex;
++
++    vulkanResult = renderer->vkAllocateMemory(
++        renderer->logicalDevice,
++        &allocInfo,
++        NULL,
++        &texture->externalMemory);
++    if (vulkanResult != VK_SUCCESS) {
++        texture->externalMemory = VK_NULL_HANDLE;
++        CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkAllocateMemory, false);
++    }
++
++    vulkanResult = renderer->vkBindImageMemory(
++        renderer->logicalDevice,
++        texture->image,
++        texture->externalMemory,
++        0);
++    CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkBindImageMemory, false);
++
++    return true;
++}
++
+ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+     VulkanRenderer *renderer,
+     const SDL_GPUTextureCreateInfo *createinfo)
+ {
+     VkResult vulkanResult;
+     VkImageCreateInfo imageCreateInfo;
++    VkExternalMemoryImageCreateInfo externalImageCreateInfo;
++    VulkanExternalMemory external;
+     VkImageCreateFlags imageCreateFlags = 0;
+     VkImageViewCreateInfo imageViewCreateInfo;
+     Uint8 bindResult;
+@@ -5808,6 +6029,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+     imageCreateInfo.pQueueFamilyIndices = NULL;
+     imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+ 
++    VULKAN_INTERNAL_GetExternalMemory(createinfo->props, &external);
++    if (external.handleType != 0) {
++        if (!renderer->supports.KHR_external_memory) {
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            SET_STRING_ERROR_AND_RETURN("The Vulkan device cannot import external memory", NULL);
++        }
++        if (createinfo->type != SDL_GPU_TEXTURETYPE_2D || createinfo->sample_count != SDL_GPU_SAMPLECOUNT_1) {
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            SET_STRING_ERROR_AND_RETURN("Only single-sampled 2D textures can be shared", NULL);
++        }
++
++        externalImageCreateInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
++        externalImageCreateInfo.pNext = NULL;
++        externalImageCreateInfo.handleTypes = external.handleType;
++        imageCreateInfo.pNext = &externalImageCreateInfo;
++        texture->isExternal = true;
++    }
++
+     vulkanResult = renderer->vkCreateImage(
+         renderer->logicalDevice,
+         &imageCreateInfo,
+@@ -5819,22 +6058,29 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+         CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateImage, NULL);
+     }
+ 
+-    bindResult = VULKAN_INTERNAL_BindMemoryForImage(
+-        renderer,
+-        texture->image,
+-        &texture->usedRegion);
+-
+-    if (bindResult != 1) {
+-        renderer->vkDestroyImage(
+-            renderer->logicalDevice,
++    if (texture->isExternal) {
++        if (!VULKAN_INTERNAL_BindExternalMemoryForImage(renderer, texture, &external)) {
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            return NULL;
++        }
++    } else {
++        bindResult = VULKAN_INTERNAL_BindMemoryForImage(
++            renderer,
+             texture->image,
+-            NULL);
++            &texture->usedRegion);
+ 
+-        VULKAN_INTERNAL_DestroyTexture(renderer, texture);
+-        SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
+-    }
++        if (bindResult != 1) {
++            renderer->vkDestroyImage(
++                renderer->logicalDevice,
++                texture->image,
++                NULL);
++
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
++        }
+ 
+-    texture->usedRegion->vulkanTexture = texture; // lol
++        texture->usedRegion->vulkanTexture = texture; // lol
++    }
+ 
+     if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)) {
+ 
+@@ -6968,10 +7214,21 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
+     texture->container = container;
+     texture->containerIndex = 0;
+ 
++    /* Cycling swaps in a texture of our own making. The one this stands for is
++     * the one someone else is looking at, so a write has to land in it.
++     */
++    if (texture->isExternal) {
++        container->canBeCycled = false;
++    }
++
+     // Let's transition to the default barrier state, because for some reason Vulkan doesn't let us do that with initialLayout.
+     // Only do this after "container" is set, so the texture
+     // is fully initialized before any Submit that could trigger defrag.
+-    {
++    //
++    // An external texture that already holds a picture is in that state, and
++    // leaving the undefined layout would allow the picture to be discarded.
++    if (!(texture->isExternal &&
++          SDL_GetBooleanProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_INITIALIZED_BOOLEAN, false))) {
+         VulkanCommandBuffer *barrierCommandBuffer = (VulkanCommandBuffer *)VULKAN_AcquireCommandBuffer((SDL_GPURenderer *)renderer);
+         VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+             renderer,
+@@ -11280,6 +11537,7 @@ static inline Uint8 CheckDeviceExtensions(
+     }
+         CHECK(KHR_swapchain)
+         else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(KHR_portability_subset) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
++        else CHECK(KHR_get_memory_requirements2) else CHECK(KHR_dedicated_allocation) else CHECK(KHR_external_memory) else CHECK(KHR_external_memory_fd) else CHECK(KHR_external_memory_win32)
+ #undef CHECK
+     }
+ 
+@@ -11287,6 +11545,35 @@ static inline Uint8 CheckDeviceExtensions(
+             supports->KHR_maintenance1);
+ }
+ 
++/* Importing memory takes all of these at once, so a device that lacks one of
++ * them -- or an instance without VK_KHR_external_memory_capabilities, which
++ * they depend on -- enables none.
++ */
++static inline void CheckExternalMemoryExtensions(
++    VulkanExtensions *supports,
++    bool supportsExternalMemoryCapabilities)
++{
++#ifdef SDL_PLATFORM_WINDOWS
++    Uint8 handleExtension = supports->KHR_external_memory_win32;
++    supports->KHR_external_memory_fd = 0;
++#else
++    Uint8 handleExtension = supports->KHR_external_memory_fd;
++    supports->KHR_external_memory_win32 = 0;
++#endif
++
++    if (!(supportsExternalMemoryCapabilities &&
++          supports->KHR_get_memory_requirements2 &&
++          supports->KHR_dedicated_allocation &&
++          supports->KHR_external_memory &&
++          handleExtension)) {
++        supports->KHR_get_memory_requirements2 = 0;
++        supports->KHR_dedicated_allocation = 0;
++        supports->KHR_external_memory = 0;
++        supports->KHR_external_memory_fd = 0;
++        supports->KHR_external_memory_win32 = 0;
++    }
++}
++
+ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
+ {
+     return (
+@@ -11295,7 +11582,12 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
+         supports->KHR_driver_properties +
+         supports->KHR_portability_subset +
+         supports->MSFT_layered_driver +
+-        supports->EXT_texture_compression_astc_hdr);
++        supports->EXT_texture_compression_astc_hdr +
++        supports->KHR_get_memory_requirements2 +
++        supports->KHR_dedicated_allocation +
++        supports->KHR_external_memory +
++        supports->KHR_external_memory_fd +
++        supports->KHR_external_memory_win32);
+ }
+ 
+ static inline void CreateDeviceExtensionArray(
+@@ -11313,6 +11605,11 @@ static inline void CreateDeviceExtensionArray(
+     CHECK(KHR_portability_subset)
+     CHECK(MSFT_layered_driver)
+     CHECK(EXT_texture_compression_astc_hdr)
++    CHECK(KHR_get_memory_requirements2)
++    CHECK(KHR_dedicated_allocation)
++    CHECK(KHR_external_memory)
++    CHECK(KHR_external_memory_fd)
++    CHECK(KHR_external_memory_win32)
+ #undef CHECK
+ }
+ 
+@@ -11337,6 +11634,7 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+     bool *supportsColorspace,
+     bool *supportsPhysicalDeviceProperties2,
+     bool *supportsPortabilityEnumeration,
++    bool *supportsExternalMemoryCapabilities,
+     int *firstUnsupportedExtensionIndex)
+ {
+     Uint32 extensionCount, i;
+@@ -11389,6 +11687,14 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+         availableExtensions,
+         extensionCount);
+ 
++    // Only needed for KHR_external_memory, which itself needs physical_device_properties2!
++    *supportsExternalMemoryCapabilities =
++        *supportsPhysicalDeviceProperties2 &&
++        SupportsInstanceExtension(
++            VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME,
++            availableExtensions,
++            extensionCount);
++
+     SDL_free(availableExtensions);
+     return allExtensionsSupported;
+ }
+@@ -11444,6 +11750,10 @@ static Uint8 VULKAN_INTERNAL_CheckDeviceExtensions(
+         extensionCount,
+         physicalDeviceExtensions);
+ 
++    CheckExternalMemoryExtensions(
++        physicalDeviceExtensions,
++        renderer->supportsExternalMemoryCapabilities);
++
+     if (features->usesCustomVulkanOptions) {
+         const char *missingExtensionName;
+         if (!CheckOptInDeviceExtensions(features, extensionCount, availableExtensions, &missingExtensionName)) {
+@@ -11999,12 +12309,13 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+      * VK_EXT_swapchain_colorspace
+      * VK_EXT_debug_utils
+      * VK_KHR_portability_enumeration
++     * VK_KHR_external_memory_capabilities
+      *
+      * Plus additional opt-in extensions.
+      */
+     instanceExtensionNames = SDL_stack_alloc(
+         const char *,
+-        instanceExtensionCount + 4 + extraInstanceExtensionCount);
++        instanceExtensionCount + 5 + extraInstanceExtensionCount);
+     const char** nextInstanceExtensionNamePtr = instanceExtensionNames;
+     SDL_memcpy((void *)nextInstanceExtensionNamePtr, originalInstanceExtensionNames, instanceExtensionCount * sizeof(const char *));
+     nextInstanceExtensionNamePtr += instanceExtensionCount;
+@@ -12022,6 +12333,7 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+             &renderer->supportsColorspace,
+             &renderer->supportsPhysicalDeviceProperties2,
+             &renderer->supportsPortabilityEnumeration,
++            &renderer->supportsExternalMemoryCapabilities,
+             &firstUnsupportedExtensionIndex)) {
+         if (renderer->debugMode) {
+             SDL_LogError(SDL_LOG_CATEGORY_GPU,
+@@ -12063,6 +12375,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+         createFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+     }
+ 
++    if (renderer->supportsExternalMemoryCapabilities) {
++        // Append KHR_external_memory_capabilities extension
++        *nextInstanceExtensionNamePtr++ = VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME;
++        instanceExtensionCount++;
++    }
++
+     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+     createInfo.pNext = NULL;
+     createInfo.flags = createFlags;
+@@ -12652,6 +12970,19 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+                              #func);
+ #include "SDL_gpu_vulkan_vkfuncs.h"
+ 
++    renderer->vkGetMemoryFdPropertiesKHR = NULL;
++    renderer->vkGetMemoryWin32HandlePropertiesKHR = NULL;
++    if (renderer->supports.KHR_external_memory_fd) {
++        renderer->vkGetMemoryFdPropertiesKHR = (PFN_vkGetMemoryFdPropertiesKHR)renderer->vkGetDeviceProcAddr(
++            renderer->logicalDevice,
++            "vkGetMemoryFdPropertiesKHR");
++    }
++    if (renderer->supports.KHR_external_memory_win32) {
++        renderer->vkGetMemoryWin32HandlePropertiesKHR = (SDL_PFN_vkGetMemoryWin32HandlePropertiesKHR)renderer->vkGetDeviceProcAddr(
++            renderer->logicalDevice,
++            "vkGetMemoryWin32HandlePropertiesKHR");
++    }
++
+     renderer->vkGetDeviceQueue(
+         renderer->logicalDevice,
+         renderer->queueFamilyIndex,

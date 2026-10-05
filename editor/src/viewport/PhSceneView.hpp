@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
@@ -81,6 +82,12 @@ protected:
   void setSceneId(std::string sceneId);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
+  // The textures this view currently offers the runtime to draw into, null
+  // when it offers none. What PhSceneFrameNode::sync is handed alongside the
+  // frame.
+  const std::shared_ptr<PhSharedFrameSurface> &sharedSurface() const {
+    return _surface;
+  }
   virtual void onRuntimeChanged() {}
   // Re-send the current render request; called when rendering resumes so a
   // viewport that was paused (hidden) starts producing frames again.
@@ -119,10 +126,25 @@ private:
   void requestRender();
   // Gate the runtime render request on whether the view is actually displayed.
   void setRenderingActive(bool active);
+  // The textures to offer the runtime for a picture of `pixelSize`, made anew
+  // when the size has changed. Null when there are none to offer.
+  std::shared_ptr<PhGpuSharedSwapchain> sharedTargetsFor(const QSize &pixelSize);
 
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
   uint64_t _viewportId = 0;
+
+  // What the view's textures are made on: the scene graph's device, taken the
+  // first time the view is drawn and dropped when the scene graph goes. Set
+  // on the render thread while the GUI thread is held, read on the GUI thread.
+  std::shared_ptr<PhSharedFrameSurface::Device> _surfaceDevice;
+  // The textures the runtime draws this view into, at the size last
+  // requested. Null until the device is known, and for good once the engine
+  // has said it cannot open them.
+  std::shared_ptr<PhSharedFrameSurface> _surface;
+  // The scene graph's renderer is not one that shares textures. Asked once
+  // per scene graph.
+  bool _sharingUnavailable = false;
 
   // Whether the view is currently displayed; when false its runtime render
   // request is disabled so the scene thread skips rendering + readback for it.

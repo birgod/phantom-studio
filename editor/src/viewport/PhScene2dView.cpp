@@ -503,7 +503,8 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
     _sceneNode = sceneNode;
   }
 
-  _sceneNode->sync(latestRuntimeFrame(), QRectF(0, 0, width(), height()));
+  _sceneNode->sync(latestRuntimeFrame(), QRectF(0, 0, width(), height()),
+                   sharedSurface());
   return root;
 }
 

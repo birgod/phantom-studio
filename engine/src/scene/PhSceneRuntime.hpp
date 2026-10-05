@@ -24,6 +24,7 @@ struct PhPhysicsCapabilities;
 struct PhPhysicsSceneSnapshot;
 class PhObject;
 class PhGpuTexture;
+class PhGpuSharedSwapchain;
 struct PhSceneObjectDirectory;
 
 struct PH_API PhSceneRenderRequest {
@@ -43,6 +44,13 @@ struct PH_API PhSceneRenderRequest {
   // published as a GPU texture (zero-copy). Used by outputs; width/height are
   // ignored for sizing.
   std::string canvasId;
+  // Textures of the view's own, on its own GPU device, to draw the picture
+  // into instead of reading it back: the view then shows what the runtime
+  // drew without it ever passing through CPU memory (PhGpuSharedSwapchain).
+  // They have to be width x height. When the engine's device cannot open them
+  // the swapchain is marked rejected and the frames arrive as pixels after
+  // all, so a view that offers these still has to take both.
+  std::shared_ptr<PhGpuSharedSwapchain> sharedTargets;
 };
 
 struct PH_API PhSceneRenderFrame {
@@ -51,9 +59,13 @@ struct PH_API PhSceneRenderFrame {
   int width = 0;
   int height = 0;
   std::vector<uint8_t> rgba;
+  // Set instead of `rgba` when the picture was drawn into the request's
+  // shared textures: it is whichever of them acquireForRead() gives next.
+  std::shared_ptr<PhGpuSharedSwapchain> sharedTargets;
 
   bool isValid() const {
-    return viewportId != 0 && width > 0 && height > 0 && !rgba.empty();
+    return viewportId != 0 && width > 0 && height > 0 &&
+           (!rgba.empty() || sharedTargets != nullptr);
   }
 };
 

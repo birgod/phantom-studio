@@ -8,6 +8,7 @@
 #include <optional>
 
 class PhScene2d;
+class PhGpuTexture;
 
 class PH_API PhScene2dRenderer {
 public:
@@ -30,6 +31,9 @@ public:
   bool collectReadback();
   bool readbackSkipped() const;
   bool hasPendingReadback() const;
+  // Hand the picture over on the GPU instead of reading it back (see
+  // PhScene3dRenderer::setSharedTarget).
+  void setSharedTarget(PhGpuTexture *target);
   // The world -> NDC mapping to draw with. Unset (default) uses the scene's
   // own view, the one the editor pans and zooms; a render that looks somewhere
   // else must not move that view under the person using it.

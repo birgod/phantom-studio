@@ -12,6 +12,7 @@ class PhCameraComponent3d;
 class PhPanoramicCameraComponent3d;
 class PhNode3d;
 class PhPostProcessChain;
+class PhGpuTexture;
 
 class PH_API PhScene3dRenderer {
 public:
@@ -56,6 +57,12 @@ public:
   bool readbackSkipped() const;
   // A pipelined read-back is still in flight.
   bool hasPendingReadback() const;
+
+  // Hand the picture over on the GPU instead of reading it back: the next
+  // render ends by copying it into `target` (PhGpuTexture::copyFrom), and
+  // image() is left as it was. Null, the default, reads back. Not owned; a
+  // texture of this renderer's size, in RGBA8.
+  void setSharedTarget(PhGpuTexture *target);
 
   // Render scene and download pixels to CPU image
   // Returns true on success

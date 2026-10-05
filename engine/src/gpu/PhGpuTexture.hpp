@@ -112,6 +112,38 @@ struct PhGpuTextureDesc {
   float clearDepth = 1.0f;
 };
 
+// A texture that already exists outside this device -- made by another
+// graphics API, or by another device of the same one -- named the way whoever
+// made it hands it over (see PhGpuTexture::setExternal).
+struct PhGpuExternalTexture {
+  enum class Kind : uint8_t {
+    None,
+    // An NT handle of a texture Direct3D 12 shares
+    // (ID3D12Device::CreateSharedHandle). Opened by the Direct3D 12 driver,
+    // and by the Vulkan one on Windows.
+    D3D12Handle,
+    // An NT handle of a texture Direct3D 11 made with
+    // D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX. The mutex is taken around every
+    // submission that uses the texture, which is all the ordering it needs.
+    D3D11KeyedMutexHandle,
+    // A file descriptor of the memory a Vulkan image is bound to
+    // (vkGetMemoryFdKHR), or the same as a Windows handle
+    // (vkGetMemoryWin32HandleKHR). The image has to be made the way SDL makes
+    // one for the texture's usage -- see SDL_CreateGPUTexture.
+    VulkanFd,
+    VulkanWin32Handle,
+    // A CVPixelBufferRef backed by an IOSurface.
+    MetalPixelBuffer,
+  };
+  Kind kind = Kind::None;
+  // The handle, descriptor or pointer. Never taken over: it stays the caller's
+  // to close, and can be closed as soon as the texture exists.
+  uintptr_t handle = 0;
+
+  bool isValid() const { return kind != Kind::None; }
+  bool operator==(const PhGpuExternalTexture &) const = default;
+};
+
 class PH_API PhGpuTexture {
   friend class PhGpuDevice;
   friend class PhGpuCommandBuffer;
@@ -131,6 +163,21 @@ public:
   void setMipLevels(uint32_t levels);
   void setSampleCount(PhGpuSampleCount count);
   void setClearColor(const PhColor &color);
+  // Stand for a texture that exists elsewhere instead of making one: create()
+  // then opens `external`, and the rest of the configuration describes what
+  // it is -- its size, its format, the usage it was made to allow -- rather
+  // than what to make. Both sides then use the same memory, with no copy
+  // between them.
+  //
+  // ⚠️ Nothing orders this device's work against the other side's (a keyed
+  // mutex apart). Hand the texture over only once the work that drew it has
+  // run: copyFrom() and writeFinished() are for exactly that, and
+  // PhGpuSharedSwapchain is the protocol built on them.
+  void setExternal(const PhGpuExternalTexture &external);
+  bool isExternal() const;
+  // Whether this build can open external textures at all. It takes an SDL
+  // carrying the engine's patch: a system SDL does not.
+  static bool supportsExternal();
 
   // Create texture using the current configuration
   bool create();
@@ -208,6 +255,21 @@ public:
   // Whether a read-back could be started at all, so a caller that is behind can
   // skip compositing a frame it would not be able to take.
   bool canDownloadBorrowed() const;
+
+  // Copy `source` -- the same size and format -- into this texture on the GPU,
+  // and submit the command buffer. Returns at once: the copy has run when
+  // writeFinished() says so.
+  //
+  // What a texture someone else looks at is drawn with. Rendering into it
+  // directly would do, but then every pass of the frame would have to be told
+  // it is the target; a copy at the end leaves the renderer as it is, and
+  // costs less than a millisecond where a read-back cost several.
+  bool copyFrom(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &source);
+  // Whether the last copyFrom() has run on the GPU; true when there was none.
+  // Never waits.
+  bool writeFinished();
+  // The same, waiting for it.
+  void waitForWrite();
 
   // Native handle access (for debugging/interop)
   void *nativeTexture() const;

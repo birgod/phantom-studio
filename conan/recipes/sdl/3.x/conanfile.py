@@ -1,7 +1,9 @@
 from conan import ConanFile
 from conan.errors import ConanInvalidConfiguration
 from conan.tools.apple import is_apple_os
-from conan.tools.files import get, copy, replace_in_file, rmdir
+from conan.tools.files import (
+    apply_conandata_patches, export_conandata_patches, get, copy, replace_in_file, rmdir
+)
 from conan.tools.gnu import PkgConfigDeps
 from conan.tools.microsoft import is_msvc
 from conan.tools.cmake import CMake, CMakeToolchain, cmake_layout, CMakeDeps
@@ -183,11 +185,15 @@ class SDLConan(ConanFile):
             raise ConanInvalidConfiguration("SDL builds on android require extra configuration on the user's side. "
                                             "Set -c user.sdl:android=True if you understand it and want to build it")
 
+    def export_sources(self):
+        export_conandata_patches(self)
+
     def layout(self):
         cmake_layout(self, src_folder="src")
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        apply_conandata_patches(self)
 
         # Prevent inspecting target properties for libusb to derive the name of the .so/.dll
         # instead, just link the library normally, see

@@ -4,6 +4,7 @@
 #include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
 #include "theme/PhTheme.hpp"
+#include "viewport/PhSharedFrameSurface.hpp"
 
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -167,6 +168,9 @@ void PhEditor::configureQtQuickGraphicsApi() {
   QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
 #elif defined(Q_OS_WIN)
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
+  // On the engine's GPU, so that a scene view can be handed its pictures as
+  // textures instead of pixels.
+  PhSharedFrameSurface::useEngineAdapter();
 #elif defined(Q_OS_LINUX)
   const QString sessionType = qEnvironmentVariable("XDG_SESSION_TYPE");
   const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");

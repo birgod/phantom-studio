@@ -8,7 +8,107 @@
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 #include <vector>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
+// The properties an external texture is described to SDL with come from the
+// engine's patch to it (conan/recipes/sdl); an SDL without the patch has none
+// of them, and would make an ordinary texture of a request for a shared one.
+#if defined(SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER)
+#define PH_GPU_EXTERNAL_TEXTURES 1
+#else
+#define PH_GPU_EXTERNAL_TEXTURES 0
+#endif
+
+namespace {
+
+// Describes `external` to the driver `device` runs on. False when that driver
+// cannot open this kind of texture. `ownedFd` receives a descriptor that
+// becomes SDL's if the texture is created, and is ours to close if it is not.
+bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
+                           const PhGpuExternalTexture &external,
+                           int &ownedFd) {
+#if PH_GPU_EXTERNAL_TEXTURES
+  using Kind = PhGpuExternalTexture::Kind;
+  const char *driverName = SDL_GetGPUDeviceDriver(device);
+  const std::string_view driver = driverName ? driverName : "";
+  void *pointer = reinterpret_cast<void *>(external.handle);
+
+  switch (external.kind) {
+  case Kind::D3D12Handle:
+    if (driver == "direct3d12") {
+      SDL_SetPointerProperty(
+          props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER,
+          pointer);
+      return true;
+    }
+    if (driver == "vulkan") {
+      // VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT
+      constexpr Sint64 d3d12Resource = 0x40;
+      SDL_SetPointerProperty(
+          props,
+          SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER,
+          pointer);
+      SDL_SetNumberProperty(
+          props,
+          SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_HANDLE_TYPE_NUMBER,
+          d3d12Resource);
+      return true;
+    }
+    return false;
+  case Kind::D3D11KeyedMutexHandle:
+    if (driver != "direct3d12")
+      return false;
+    SDL_SetPointerProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_SHARED_HANDLE_POINTER, pointer);
+    SDL_SetBooleanProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_DXGI_KEYED_MUTEX_BOOLEAN, true);
+    return true;
+  case Kind::VulkanWin32Handle:
+    if (driver != "vulkan")
+      return false;
+    SDL_SetPointerProperty(
+        props,
+        SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_WIN32_HANDLE_POINTER,
+        pointer);
+    return true;
+  case Kind::VulkanFd:
+#if !defined(_WIN32)
+    if (driver != "vulkan")
+      return false;
+    // Importing gives the descriptor to Vulkan, and the caller keeps theirs.
+    ownedFd = dup(static_cast<int>(external.handle));
+    if (ownedFd < 0)
+      return false;
+    SDL_SetNumberProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_EXTERNAL_MEMORY_FD_NUMBER,
+        ownedFd);
+    return true;
+#else
+    return false;
+#endif
+  case Kind::MetalPixelBuffer:
+    if (driver != "metal")
+      return false;
+    SDL_SetPointerProperty(
+        props, SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER, pointer);
+    return true;
+  case Kind::None:
+    break;
+  }
+#else
+  (void)device;
+  (void)props;
+  (void)external;
+#endif
+  (void)ownedFd;
+  return false;
+}
+
+} // namespace
 
 bool phIsBlockCompressed(PhGpuTextureFormat format) {
   switch (format) {
@@ -52,6 +152,10 @@ struct PhGpuTexture::Impl {
   // When true the texture is owned elsewhere (e.g. a swapchain image) and must
   // not be released by destroy().
   bool borrowed = false;
+  // What create() opens instead of making a texture (setExternal).
+  PhGpuExternalTexture external;
+  // The copy that last wrote this texture (copyFrom), until it has run.
+  SDL_GPUFence *writeFence = nullptr;
 
   // Cached readback transfer buffer, reused across download() calls and only
   // recreated when the required size changes.
@@ -138,6 +242,14 @@ void PhGpuTexture::destroy() {
     _impl->pendingFence = nullptr;
   }
   _impl->releaseReadbackSlots();
+  // ⚠️ Waited for, like the read-back's above, and not merely let go of. A
+  // fence handed out by a submission is the only thing the command buffer has
+  // to tell that it has run: released before it has signalled, it goes back to
+  // SDL's pool, is given to the next submission, and from then on answers for
+  // the wrong one -- a command buffer is taken to have finished while the GPU
+  // is still on it, and its allocator is reset under it. Direct3D 12 removes
+  // the device for that.
+  waitForWrite();
   if (_impl->downloadBuffer && _impl->device) {
     SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
     _impl->downloadBuffer = nullptr;
@@ -210,6 +322,14 @@ void PhGpuTexture::setClearColor(const PhColor &color) {
   _impl->desc.clearColor = color;
 }
 
+void PhGpuTexture::setExternal(const PhGpuExternalTexture &external) {
+  _impl->external = external;
+}
+
+bool PhGpuTexture::isExternal() const { return _impl->external.isValid(); }
+
+bool PhGpuTexture::supportsExternal() { return PH_GPU_EXTERNAL_TEXTURES != 0; }
+
 bool PhGpuTexture::create() {
   if (!_impl->device)
     return false;
@@ -243,11 +363,24 @@ bool PhGpuTexture::create() {
                        SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT,
                        _impl->desc.clearDepth);
 
+  int ownedFd = -1;
+  if (_impl->external.isValid() &&
+      !setExternalProperties(_impl->device, createInfo.props, _impl->external,
+                             ownedFd)) {
+    SDL_DestroyProperties(createInfo.props);
+    return false;
+  }
+
   _impl->texture = SDL_CreateGPUTexture(_impl->device, &createInfo);
   SDL_DestroyProperties(createInfo.props);
 
-  if (!_impl->texture)
+  if (!_impl->texture) {
+#if !defined(_WIN32)
+    if (ownedFd >= 0)
+      close(ownedFd);
+#endif
     return false;
+  }
 
   return true;
 }
@@ -676,6 +809,67 @@ void PhGpuTexture::releaseBorrowed(uint32_t slot) {
   // this thread.
   SDL_UnmapGPUTransferBuffer(_impl->device, entry.buffer);
   entry.mapped = nullptr;
+}
+
+bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
+                            PhGpuTexture &source) {
+  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+    return false;
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
+
+  // The command buffer carries the caller's rendering, so it is submitted
+  // whatever becomes of the copy.
+  const auto submitWithoutCopy = [&] {
+    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    commandBuffer.invalidate();
+    return false;
+  };
+
+  if (!source.isValid() || source.width() != _impl->desc.width ||
+      source.height() != _impl->desc.height ||
+      source.format() != _impl->desc.format)
+    return submitWithoutCopy();
+
+  // One write at a time: the fence says when this texture's picture is whole,
+  // and there is one of it.
+  waitForWrite();
+
+  SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
+  if (!copyPass)
+    return submitWithoutCopy();
+
+  SDL_GPUTextureLocation from{};
+  from.texture = static_cast<SDL_GPUTexture *>(source.nativeTexture());
+  SDL_GPUTextureLocation to{};
+  to.texture = _impl->texture;
+  // Never cycled: an external texture cannot be, and for one of ours the
+  // fence is what says the write is done, not a fresh backing.
+  SDL_CopyGPUTextureToTexture(copyPass, &from, &to, _impl->desc.width,
+                              _impl->desc.height, 1, false);
+  SDL_EndGPUCopyPass(copyPass);
+
+  _impl->writeFence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  commandBuffer.invalidate();
+  return _impl->writeFence != nullptr;
+}
+
+bool PhGpuTexture::writeFinished() {
+  if (!_impl->writeFence)
+    return true;
+  if (!_impl->device || !SDL_QueryGPUFence(_impl->device, _impl->writeFence))
+    return false;
+  SDL_ReleaseGPUFence(_impl->device, _impl->writeFence);
+  _impl->writeFence = nullptr;
+  return true;
+}
+
+void PhGpuTexture::waitForWrite() {
+  if (!_impl->writeFence || !_impl->device)
+    return;
+  SDL_WaitForGPUFences(_impl->device, true, &_impl->writeFence, 1);
+  SDL_ReleaseGPUFence(_impl->device, _impl->writeFence);
+  _impl->writeFence = nullptr;
 }
 
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }

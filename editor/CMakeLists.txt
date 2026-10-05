@@ -130,6 +130,11 @@ target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickControls
 target_link_libraries(PhEditor PRIVATE Qt6::QuickPrivate)
 target_link_libraries(PhEditor PUBLIC PhEngine)
 target_link_libraries(PhEditor PRIVATE qtadvanceddocking-qt6)
+if(WIN32)
+    # The textures a scene view shares with the engine are made with Direct3D
+    # 12 directly, on the device Qt Quick draws with (PhSharedFrameSurface).
+    target_link_libraries(PhEditor PRIVATE d3d12 dxgi)
+endif()
 
 set_target_properties(PhEditor PROPERTIES
     AUTOMOC ON

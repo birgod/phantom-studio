@@ -546,7 +546,7 @@ QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhSceneFrameNode(this);
     _node = node;
   }
-  node->sync(latestRuntimeFrame(), boundingRect());
+  node->sync(latestRuntimeFrame(), boundingRect(), sharedSurface());
   return node;
 }
 

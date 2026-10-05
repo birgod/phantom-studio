@@ -250,6 +250,8 @@ struct PhScene2dRenderer::Impl {
   CanvasCompositor compositor;
   PhPrimitiveBatch hoverBatch;
   bool pipelinedReadback = false;
+  // Where the picture goes instead of being read back (setSharedTarget).
+  PhGpuTexture *sharedTarget = nullptr;
   std::optional<PhMatrix4f> view;
   bool editorOverlays = true;
 };
@@ -379,6 +381,10 @@ bool PhScene2dRenderer::readbackSkipped() const {
   return _impl->renderTarget && _impl->renderTarget->lastDownloadSkipped();
 }
 
+void PhScene2dRenderer::setSharedTarget(PhGpuTexture *target) {
+  _impl->sharedTarget = target;
+}
+
 bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!isReady())
     return false;
@@ -445,6 +451,9 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   }
 
   commandBuffer->endRenderPass();
+
+  if (_impl->sharedTarget)
+    return _impl->sharedTarget->copyFrom(*commandBuffer, *_impl->renderTarget);
 
   if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data(),
                                      _impl->pipelinedReadback))

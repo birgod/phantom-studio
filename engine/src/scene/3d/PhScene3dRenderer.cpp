@@ -60,6 +60,16 @@ struct PhScene3dRenderer::Impl {
   PhPostProcessChain postProcess;
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
+  // Where the picture goes instead of being read back (setSharedTarget).
+  PhGpuTexture *sharedTarget = nullptr;
+
+  // The frame is drawn: hand it to whoever shares it, or read it back.
+  bool finish(PhGpuCommandBuffer &commandBuffer) {
+    if (sharedTarget)
+      return sharedTarget->copyFrom(commandBuffer, *displayTarget);
+    return displayTarget->download(commandBuffer, cpuImage.data(),
+                                   pipelinedReadback);
+  }
 };
 
 PhScene3dRenderer::PhScene3dRenderer() : _impl(std::make_unique<Impl>()) {}
@@ -68,6 +78,10 @@ PhScene3dRenderer::~PhScene3dRenderer() = default;
 
 void PhScene3dRenderer::setPipelinedReadback(bool on) {
   _impl->pipelinedReadback = on;
+}
+
+void PhScene3dRenderer::setSharedTarget(PhGpuTexture *target) {
+  _impl->sharedTarget = target;
 }
 
 void PhScene3dRenderer::setSize(int width, int height) {
@@ -219,8 +233,7 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
                                  *_impl->displayTarget))
     return false;
 
-  return _impl->displayTarget->download(*commandBuffer, _impl->cpuImage.data(),
-                                        _impl->pipelinedReadback);
+  return _impl->finish(*commandBuffer);
 }
 
 bool PhScene3dRenderer::renderEditor(
@@ -345,12 +358,7 @@ bool PhScene3dRenderer::renderImpl(
   if (outline)
     _impl->outline.composite(*commandBuffer, *_impl->displayTarget);
 
-  if (!_impl->displayTarget->download(*commandBuffer, _impl->cpuImage.data(),
-                                      _impl->pipelinedReadback)) {
-    return false;
-  }
-
-  return true;
+  return _impl->finish(*commandBuffer);
 }
 
 bool PhScene3dRenderer::collectReadback() {

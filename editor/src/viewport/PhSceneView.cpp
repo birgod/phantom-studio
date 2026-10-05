@@ -14,6 +14,11 @@
 namespace {
 std::atomic<uint64_t> nextViewportId{1};
 
+// The engine's GPU device could not open a view's textures. Which adapter each
+// side draws on is settled when it starts, so what one view was refused, every
+// view would be: none offers its textures again.
+std::atomic<bool> engineRefusesSharedTextures{false};
+
 std::function<void(PhScene &)>
 sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
   return [sceneId = std::move(sceneId),
@@ -146,7 +151,33 @@ void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
   // derived viewport requests.
   if (!_renderingActive)
     request.enabled = false;
+  // Every view is drawn into textures of its own when it can be, whatever it
+  // is a view of: the request says what to draw, this says where.
+  if (request.enabled && request.canvasId.empty())
+    request.sharedTargets =
+        sharedTargetsFor(QSize(request.width, request.height));
   _runtime->setRenderRequest(std::move(request));
+}
+
+std::shared_ptr<PhGpuSharedSwapchain>
+PhSceneView::sharedTargetsFor(const QSize &pixelSize) {
+  if (!_surfaceDevice || engineRefusesSharedTextures || pixelSize.isEmpty())
+    return nullptr;
+  if (_surface && _surface->swapchain()->rejected()) {
+    // The engine's device could not open them, and will not be able to open
+    // the next ones either. The view is sent pixels from here on.
+    engineRefusesSharedTextures = true;
+    _surface.reset();
+    return nullptr;
+  }
+  if (!_surface || _surface->size() != pixelSize) {
+    // The old ones are let go of here; the node keeps them until it has a
+    // picture in the new ones to show instead.
+    _surface = PhSharedFrameSurface::create(_surfaceDevice, pixelSize);
+    if (!_surface)
+      return nullptr;
+  }
+  return _surface->swapchain();
 }
 
 void PhSceneView::setRenderingActive(bool active) {
@@ -259,6 +290,15 @@ QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     doInvalidateSceneGraph();
     delete oldNode;
     return nullptr;
+  }
+  // The first time the view is drawn is the first time there is a device to
+  // make its textures on. The request went out without them; send it again.
+  if (!_surfaceDevice && !_sharingUnavailable && !engineRefusesSharedTextures) {
+    _surfaceDevice = PhSharedFrameSurface::deviceOf(window());
+    if (_surfaceDevice)
+      refreshRenderRequest();
+    else
+      _sharingUnavailable = true; // not a renderer that shares: do not ask again
   }
   return doUpdatePaintNode(oldNode);
 }
@@ -446,5 +486,13 @@ bool PhSceneView::event(QEvent *e) {
   return QQuickItem::event(e);
 }
 
-void PhSceneView::invalidateSceneGraph() { doInvalidateSceneGraph(); }
+void PhSceneView::invalidateSceneGraph() {
+  doInvalidateSceneGraph();
+  // The device goes with the scene graph (the view moved to another window, a
+  // dock was floated). The next one is asked for when the view is next drawn,
+  // and may well be one that shares where this one did not.
+  _surfaceDevice.reset();
+  _surface.reset();
+  _sharingUnavailable = false;
+}
 void PhSceneView::releaseResources() { doInvalidateSceneGraph(); }
