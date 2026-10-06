@@ -669,16 +669,6 @@ id<MTLDevice> metalDeviceOf(QQuickWindow *window) {
       window, QSGRendererInterface::DeviceResource);
 }
 
-// A texture in a surface is the device's as much as the CPU's. Which of the
-// two modes says so depends on whether the two have one memory between them:
-// they do on Apple's own GPUs, and not on the ones an Intel Mac has.
-MTLStorageMode surfaceStorageMode(id<MTLDevice> device) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-  return device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
-#pragma clang diagnostic pop
-}
-
 } // namespace
 
 // Like a Direct3D device, kept alive by being held.
@@ -744,8 +734,10 @@ PhSharedFrameSurface::create(const std::shared_ptr<Device> &device,
                                                            width:desc.width
                                                           height:desc.height
                                                        mipmapped:NO];
+    // The storage mode is left as the descriptor has it: a texture in a
+    // surface cannot be private to the GPU, and what a descriptor starts
+    // with is a mode every device takes for one.
     textureDesc.usage = MTLTextureUsageShaderRead;
-    textureDesc.storageMode = surfaceStorageMode(device->metal);
 
     for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i) {
       CVPixelBufferRef buffer = nullptr;

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 
 #if defined(_WIN32)
@@ -17,11 +18,12 @@
 #elif defined(__linux__)
 #include "PhDrmVBlank.hpp"
 #include <string>
-#elif defined(__APPLE__)
-#include <CoreGraphics/CoreGraphics.h>
-#include <CoreVideo/CoreVideo.h>
-#include <mach/mach_time.h>
-#include <vector>
+#elif defined(__APPLE__) && defined(__OBJC__)
+// Display links are AppKit's, which is spoken in Objective-C: on macOS this
+// file is compiled as Objective-C++, with reference counting left to the
+// compiler (see the engine's CMakeLists).
+#import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #endif
 
 namespace {
@@ -66,11 +68,8 @@ struct PhDisplayClock::Impl {
   // Where steps paced by this clock begin, past a blank.
   double stepPhaseNs = 0.0;
 
-  // Last: destroyed first, so whatever reports the blanks stops before what it
-  // writes goes. A thread of ours; on macOS a display link, whose thread is
-  // Core Video's.
+  // Last: destroyed first, so the watcher stops before what it writes goes.
   std::jthread watcher;
-  std::shared_ptr<void> link;
 
   void restart(int64_t timeNs) {
     runStartNs = timeNs;
@@ -98,7 +97,15 @@ struct PhDisplayClock::Impl {
 };
 
 PhDisplayClock::PhDisplayClock() : _impl(std::make_unique<Impl>()) {}
-PhDisplayClock::~PhDisplayClock() = default;
+PhDisplayClock::~PhDisplayClock() {
+  // ⚠️ Here, not left to the members going: the watcher calls blanked() until
+  // it has stopped, and a unique_ptr may be emptied before what it held is
+  // destroyed (libc++'s is). A blank arriving in between found no Impl.
+  if (_impl->watcher.joinable()) {
+    _impl->watcher.request_stop();
+    _impl->watcher.join();
+  }
+}
 
 std::shared_ptr<PhDisplayClock> PhDisplayClock::manual() {
   return std::shared_ptr<PhDisplayClock>(new PhDisplayClock);
@@ -314,108 +321,78 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
   known = clock;
   return clock;
 }
-#elif defined(__APPLE__)
-namespace {
+#elif defined(__APPLE__) && defined(__OBJC__)
+// macOS has no call that waits for a blank. A screen gives a display link
+// instead, which calls this once a refresh on the run loop it is put on.
+@interface PhDisplayLinkTarget : NSObject
+- (instancetype)initWithClock:(PhDisplayClock *)clock;
+- (void)refreshed:(CADisplayLink *)link;
+@end
 
-// The display a window is on, as Quartz numbers it. SDL keeps the number to
-// itself, but says where the display is on the desktop, which it has from
-// Quartz unchanged: the display is the one exactly there. None when nothing
-// is, or more than one -- which mirrored displays are not, since only the one
-// the others repeat is active, and it is the one SDL knows too.
-CGDirectDisplayID quartzDisplayOf(SDL_Window *window) {
-  SDL_Rect bounds{};
-  const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
-  if (!display || !SDL_GetDisplayBounds(display, &bounds))
-    return kCGNullDirectDisplay;
-
-  uint32_t count = 0;
-  if (CGGetActiveDisplayList(0, nullptr, &count) != kCGErrorSuccess)
-    return kCGNullDirectDisplay;
-  std::vector<CGDirectDisplayID> displays(count);
-  if (CGGetActiveDisplayList(count, displays.data(), &count) != kCGErrorSuccess)
-    return kCGNullDirectDisplay;
-  displays.resize(std::min<size_t>(count, displays.size()));
-
-  CGDirectDisplayID found = kCGNullDirectDisplay;
-  for (CGDirectDisplayID candidate : displays) {
-    const CGRect place = CGDisplayBounds(candidate);
-    if (static_cast<int>(place.origin.x) != bounds.x ||
-        static_cast<int>(place.origin.y) != bounds.y ||
-        static_cast<int>(place.size.width) != bounds.w ||
-        static_cast<int>(place.size.height) != bounds.h)
-      continue;
-    if (found != kCGNullDirectDisplay)
-      return kCGNullDirectDisplay;
-    found = candidate;
-  }
-  return found;
+@implementation PhDisplayLinkTarget {
+  // Not kept alive from here: the clock owns the thread the link runs on, and
+  // stops it before it goes.
+  PhDisplayClock *_clock;
 }
 
-// macOS has no call that waits for a blank. It has display links, which call
-// back once a refresh on a thread of their own and say when the picture being
-// asked for goes up -- and that is a blank: measured against what a Metal
-// layer reports of its presents, to the microsecond.
-//
-// ⚠️ Deprecated since macOS 15 for the links a view, a window or a screen
-// makes. Those are AppKit's and want a run loop to call back on; this one is
-// plain C, takes a display by its number, and is still what they are made of.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-class DisplayLink {
-public:
-  // Null when the display has none to give.
-  static std::shared_ptr<DisplayLink> start(CGDirectDisplayID display,
-                                            PhDisplayClock &clock) {
-    CVDisplayLinkRef link = nullptr;
-    if (CVDisplayLinkCreateWithCGDisplay(display, &link) != kCVReturnSuccess ||
-        !link)
-      return nullptr;
-    std::shared_ptr<DisplayLink> started(new DisplayLink(link, clock));
-    if (CVDisplayLinkSetOutputCallback(link, &DisplayLink::refreshed,
-                                       started.get()) != kCVReturnSuccess ||
-        CVDisplayLinkStart(link) != kCVReturnSuccess)
-      return nullptr;
-    return started;
-  }
+- (instancetype)initWithClock:(PhDisplayClock *)clock {
+  if ((self = [super init]))
+    _clock = clock;
+  return self;
+}
 
-  ~DisplayLink() {
-    // Returns once a call in flight has: nothing reaches the clock after.
-    CVDisplayLinkStop(_link);
-    CVDisplayLinkRelease(_link);
-  }
+- (void)refreshed:(CADisplayLink *)link {
+  // When the picture being asked for goes up, which is a blank: measured
+  // against what a Metal layer reports of its presents, to the microsecond.
+  // It is on the display's own count, so how late this call comes does not
+  // enter into it. Given in the host's time, which stops while the computer
+  // sleeps where the steady clock goes on -- so it is carried over as how far
+  // ahead of now it is.
+  const double ahead = link.targetTimestamp - CACurrentMediaTime();
+  _clock->blanked(PhFrameStamp::now() + static_cast<int64_t>(ahead * 1e9));
+}
+@end
 
-  DisplayLink(const DisplayLink &) = delete;
-  DisplayLink &operator=(const DisplayLink &) = delete;
+namespace {
 
-private:
-  DisplayLink(CVDisplayLinkRef link, PhDisplayClock &clock)
-      : _link(link), _clock(clock) {
-    mach_timebase_info(&_timebase);
-  }
-
-  static CVReturn refreshed(CVDisplayLinkRef, const CVTimeStamp *,
-                            const CVTimeStamp *outputTime, CVOptionFlags,
-                            CVOptionFlags *, void *context) {
-    if (!(outputTime->flags & kCVTimeStampHostTimeValid))
-      return kCVReturnSuccess;
-    auto *self = static_cast<DisplayLink *>(context);
-    // The blank is a refresh or two ahead, on the display's own count: how
-    // late this call is does not enter into it, and the call itself comes up
-    // to a millisecond either side of where it should. It is given in the
-    // host's ticks, which stop while the computer sleeps where the steady
-    // clock goes on -- so it is carried over as how far ahead of now it is.
-    const auto ahead =
-        static_cast<int64_t>(outputTime->hostTime - mach_absolute_time());
-    self->_clock.blanked(PhFrameStamp::now() +
-                         ahead * self->_timebase.numer / self->_timebase.denom);
-    return kCVReturnSuccess;
-  }
-
-  CVDisplayLinkRef _link;
-  PhDisplayClock &_clock;
-  mach_timebase_info_data_t _timebase{};
-};
-#pragma clang diagnostic pop
+// The thread `screen`'s display link calls `clock` on, running until it is
+// asked to stop. Not running at all when the screen has no link to give.
+std::jthread watchScreen(NSScreen *screen, PhDisplayClock &clock) {
+  PhDisplayLinkTarget *target =
+      [[PhDisplayLinkTarget alloc] initWithClock:&clock];
+  CADisplayLink *link =
+      [screen displayLinkWithTarget:target selector:@selector(refreshed:)];
+  if (!link)
+    return {};
+  return std::jthread([link](std::stop_token stop) {
+    PhThread::setCurrentThreadName("Display clock");
+    // The link says when the blank is, so being called late for it costs
+    // nothing in itself -- but a refresh this thread is not there for is one
+    // the clock never sees.
+    PhThread::setCurrentThreadPriority(PhThread::Priority::High);
+    @autoreleasepool {
+      // A link calls on the run loop of the thread it is added from: this
+      // one's, which nothing else holds up.
+      [link addToRunLoop:NSRunLoop.currentRunLoop
+                 forMode:NSDefaultRunLoopMode];
+      // Asked to stop, the run loop is told to return rather than left to
+      // find out: whoever closes an output waits for this thread.
+      const CFRunLoopRef runLoop = CFRunLoopGetCurrent();
+      const std::stop_callback wake(stop, [runLoop] { CFRunLoopStop(runLoop); });
+      while (!stop.stop_requested()) {
+        @autoreleasepool {
+          // Gives up every so often all the same, should it have been told
+          // before it was running. Comes back at once when the link has gone
+          // from the run loop, which is not to be spun on.
+          if (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false) ==
+              kCFRunLoopRunFinished)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+      }
+      [link invalidate];
+    }
+  });
+}
 
 } // namespace
 
@@ -423,24 +400,30 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
   auto *window = static_cast<SDL_Window *>(sdlWindow);
   if (!window)
     return nullptr;
-  // None when the display cannot be told from another: the clock of another
-  // one would be worse than none.
-  const CGDirectDisplayID display = quartzDisplayOf(window);
-  if (display == kCGNullDirectDisplay)
-    return nullptr;
+  @autoreleasepool {
+    // The screen the window is on, as AppKit has it, and the number Quartz
+    // knows that display by. No screen for a window that is on none.
+    auto *cocoaWindow = (__bridge NSWindow *)SDL_GetPointerProperty(
+        SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+        nullptr);
+    NSScreen *screen = cocoaWindow.screen;
+    NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+    if (!number)
+      return nullptr;
 
-  auto &registry = clockRegistry<CGDirectDisplayID>();
-  std::lock_guard lock(registry.mutex);
-  auto &known = registry.clocks[display];
-  if (auto existing = known.lock())
-    return existing;
+    auto &registry = clockRegistry<CGDirectDisplayID>();
+    std::lock_guard lock(registry.mutex);
+    auto &known = registry.clocks[number.unsignedIntValue];
+    if (auto existing = known.lock())
+      return existing;
 
-  std::shared_ptr<PhDisplayClock> clock(new PhDisplayClock);
-  clock->_impl->link = DisplayLink::start(display, *clock);
-  if (!clock->_impl->link)
-    return nullptr;
-  known = clock;
-  return clock;
+    std::shared_ptr<PhDisplayClock> clock(new PhDisplayClock);
+    clock->_impl->watcher = watchScreen(screen, *clock);
+    if (!clock->_impl->watcher.joinable())
+      return nullptr;
+    known = clock;
+    return clock;
+  }
 }
 #else
 std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *) {

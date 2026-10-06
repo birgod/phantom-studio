@@ -373,11 +373,16 @@ target_link_libraries(PhEngine
         $<$<PLATFORM_ID:Windows>:dxgi>
 )
 
-# The display link a display's refresh is taken from (PhDisplayClock).
+# The display link a display's refresh is taken from (PhDisplayClock) is
+# AppKit's, which is spoken in Objective-C: that one file is compiled as
+# Objective-C++, the rest stays C++.
 if(APPLE)
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/output/PhDisplayClock.cpp
+        PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
     target_link_libraries(PhEngine PRIVATE
-        "-framework CoreVideo"
-        "-framework CoreGraphics"
+        "-framework AppKit"
+        "-framework QuartzCore"
     )
 endif()
 

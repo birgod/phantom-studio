@@ -684,7 +684,7 @@ index 221a6f3..dd0c407 100644
  
      // Acquire a fence and set it to the in-flight fence
 diff --git a/src/gpu/metal/SDL_gpu_metal.m b/src/gpu/metal/SDL_gpu_metal.m
-index b29cad6..2a714bf 100644
+index b29cad6..bdc98be 100644
 --- a/src/gpu/metal/SDL_gpu_metal.m
 +++ b/src/gpu/metal/SDL_gpu_metal.m
 @@ -25,6 +25,7 @@
@@ -769,30 +769,22 @@ index b29cad6..2a714bf 100644
  
      textureDescriptor.textureType = SDLToMetal_TextureType(createinfo->type, createinfo->sample_count > SDL_GPU_SAMPLECOUNT_1);
      textureDescriptor.pixelFormat = SDLToMetal_TextureFormat(createinfo->format);
-@@ -1455,6 +1523,22 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+@@ -1454,7 +1522,13 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+         (createinfo->type == SDL_GPU_TEXTURETYPE_2D_ARRAY || createinfo->type == SDL_GPU_TEXTURETYPE_CUBE_ARRAY)
              ? createinfo->layer_count_or_depth
              : 1;
-     textureDescriptor.storageMode = MTLStorageModePrivate;
-+    if (surface) {
-+        /* A surface is memory the CPU reaches too, and Metal does not put a
-+         * private texture in it: one of the two modes that say so, whichever
-+         * the device has.
-+         */
-+        textureDescriptor.storageMode = MTLStorageModeShared;
-+#ifdef SDL_PLATFORM_MACOS
-+        if (@available(macOS 10.15, *)) {
-+            if (!renderer->device.hasUnifiedMemory) {
-+                textureDescriptor.storageMode = MTLStorageModeManaged;
-+            }
-+        } else {
-+            textureDescriptor.storageMode = MTLStorageModeManaged;
-+        }
-+#endif
+-    textureDescriptor.storageMode = MTLStorageModePrivate;
++    /* A surface is memory the CPU reaches too, and Metal does not put a
++     * private texture in it. The mode a descriptor starts with is one it
++     * takes, on every device: left as it is.
++     */
++    if (!surface) {
++        textureDescriptor.storageMode = MTLStorageModePrivate;
 +    }
  
      textureDescriptor.usage = 0;
      if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
-@@ -1471,7 +1555,11 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+@@ -1471,7 +1545,11 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
          textureDescriptor.usage |= MTLTextureUsageShaderWrite;
      }
  
@@ -805,7 +797,7 @@ index b29cad6..2a714bf 100644
      if (texture == NULL) {
          SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create MTLTexture!");
          return NULL;
-@@ -1518,7 +1606,10 @@ static SDL_GPUTexture *METAL_CreateTexture(
+@@ -1518,7 +1596,10 @@ static SDL_GPUTexture *METAL_CreateTexture(
          }
  
          container = SDL_calloc(1, sizeof(MetalTextureContainer));

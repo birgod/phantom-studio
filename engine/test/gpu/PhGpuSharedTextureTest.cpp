@@ -434,12 +434,9 @@ public:
                                        width:width
                                       height:height
                                    mipmapped:NO];
+      // The storage mode is left as the descriptor has it, which is one a
+      // texture in a surface can have on every device.
       descriptor.usage = MTLTextureUsageShaderRead;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-      descriptor.storageMode = _device.hasUnifiedMemory ? MTLStorageModeShared
-                                                        : MTLStorageModeManaged;
-#pragma clang diagnostic pop
       shared->texture =
           [_device newTextureWithDescriptor:descriptor
                                   iosurface:CVPixelBufferGetIOSurface(

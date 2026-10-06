@@ -11,6 +11,16 @@ if(CMAKE_HOST_WIN32 AND CMAKE_GENERATOR MATCHES "Makefiles" AND
     set(CMAKE_DEPENDS_USE_COMPILER OFF)
 endif()
 
+# The oldest macOS the application runs on, for everything built here and for
+# the dependencies Conan builds (ph_conan_install). 14 is where a screen first
+# gives a display link, which is what an output is timed by (PhDisplayClock).
+# Before project(), which is when the compilers are told; a value given on the
+# command line or by a toolchain stands.
+if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING
+        "Minimum macOS version to build for" FORCE)
+endif()
+
 project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)

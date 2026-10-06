@@ -6,7 +6,7 @@
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
-#include <charconv>
+#include "PhString.hpp"
 #include <cstdint>
 #include <optional>
 #include <typeinfo>
@@ -51,9 +51,7 @@ std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
   if (!isNumberType(t))
     return std::nullopt;
   double number = 0.0;
-  const char *end = text.data() + text.size();
-  const auto [last, error] = std::from_chars(text.data(), end, number);
-  if (error != std::errc() || last != end)
+  if (text.empty() || PhString::parseDouble(text, number) != text.size())
     return PhVariant();
   return PhVariant(number);
 }

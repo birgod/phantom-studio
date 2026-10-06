@@ -43,6 +43,12 @@ function(ph_conan_install)
     elseif(CMAKE_CXX_STANDARD)
         list(APPEND cmd -s compiler.cppstd=${CMAKE_CXX_STANDARD})
     endif()
+    # Dependencies are built for the macOS the application is, not for the one
+    # this machine happens to run: left unsaid, Conan builds for the newest
+    # the SDK knows, and what links them runs nowhere older.
+    if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
+        list(APPEND cmd -s os.version=${CMAKE_OSX_DEPLOYMENT_TARGET})
+    endif()
     if(PH_CONAN_PROFILE)
         list(APPEND cmd -pr ${PH_CONAN_PROFILE})
     endif()

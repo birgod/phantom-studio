@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhString.hpp"
 #include <charconv>
 #include <compare>
 #include <cstdint>
@@ -711,9 +712,8 @@ inline double PhVariant::toReal() const {
           return static_cast<double>(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
           double result = 0.0;
-          const auto last = arg.data() + arg.size();
-          auto res = std::from_chars(arg.data(), last, result);
-          return res.ec == std::errc() ? result : 0.0;
+          PhString::parseDouble(arg, result);
+          return result;
         }
         return 0.0;
       },
