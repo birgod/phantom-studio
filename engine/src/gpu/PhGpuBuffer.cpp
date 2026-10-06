@@ -1,11 +1,12 @@
 #include "PhGpuBuffer.hpp"
 #include "PhByteArray.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
 
 struct PhGpuBuffer::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUBuffer *buffer = nullptr;
   PhGpuBufferDesc desc;
 
@@ -94,9 +95,9 @@ bool PhGpuBuffer::create() {
   return true;
 }
 
-void PhGpuBuffer::initInternal(void *device, void *buffer,
+void PhGpuBuffer::initInternal(const PhGpuDeviceRef &device, void *buffer,
                                const PhGpuBufferDesc &desc) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+  _impl->device = device;
   _impl->buffer = static_cast<SDL_GPUBuffer *>(buffer);
   _impl->desc = desc;
 }

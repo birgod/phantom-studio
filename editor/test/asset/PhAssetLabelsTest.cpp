@@ -5,7 +5,9 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
@@ -101,15 +103,29 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   auto &engine = PhEngine::getInstance();
   auto *assets = engine.getSubsystem<PhAssetServer>();
   auto *resources = engine.getSubsystem<PhResourceServer>();
+  auto *drops = engine.getSubsystem<PhDropServer>();
   ASSERT_NE(assets, nullptr);
   ASSERT_NE(resources, nullptr);
+  ASSERT_NE(drops, nullptr);
   ASSERT_TRUE(assets->loadAsset(assetPath.string()));
+
+  // A file is importable when something imports its kind, and what imports
+  // .xml is a plugin that is not in every build. So the test brings an
+  // importer of its own, unless the plugin is here with the real one.
+  const bool ownImporter = !drops->hasFileImporter3d("xml");
+  if (ownImporter)
+    drops->registerFileImporter3d(
+        "xml", [](const PhDropPayload &, PhDropServer &) -> PhNode3d * {
+          return nullptr;
+        });
 
   model.setAssetServer(assets);
   model.setResourceServer(resources);
   model.setRootPath(dir.path());
   EXPECT_TRUE(model.hasPath(QString::fromStdString(xml.string())));
 
+  if (ownImporter)
+    drops->unregisterFileImporter3d("xml");
   assets->unloadAsset(assetPath.string());
 }
 

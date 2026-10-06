@@ -170,6 +170,8 @@ set_target_properties(PhCodexMcpTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhCodexMcpTest)
+# Its stand-in for Codex is a Python script.
+ph_test_use_python(PhCodexMcpTest)
 
 add_executable(PhAntigravityTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAntigravityTest.cpp)
 target_link_libraries(PhAntigravityTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -31,7 +32,12 @@ protected:
   std::shared_ptr<PhWindowOutputResource> _device;
 
   static void SetUpTestSuite() {
-    _root = fs::temp_directory_path() / "ph_window_output_resource_test";
+    // A directory of this process's own. Tests run as parallel processes and
+    // each sets the suite up for itself: under one name they shared, one
+    // emptied the directory another was in the middle of using.
+    _root =
+        fs::temp_directory_path() / ("ph_window_output_resource_test_" +
+                                     std::to_string(std::random_device{}()));
     fs::remove_all(_root);
     fs::create_directories(_root / "assets");
     PhFilePath::setProjectRoot(_root);

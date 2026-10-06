@@ -49,7 +49,10 @@ TEST(PhObjectSignalReflectionTest, SignalRegistered) {
 
   auto *sig = typeInfo->getSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
-  EXPECT_EQ(sig->getEventTypeId(), &typeid(PhPropertyChangeEvent));
+  // The same type, which is not to say the same object: a type the engine and
+  // this binary both name has a type_info in each.
+  ASSERT_NE(sig->getEventTypeId(), nullptr);
+  EXPECT_TRUE(*sig->getEventTypeId() == typeid(PhPropertyChangeEvent));
 }
 
 TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {

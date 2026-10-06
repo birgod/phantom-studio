@@ -6,6 +6,7 @@
 #include <string>
 
 class PhGpuDevice;
+class PhGpuDeviceRef;
 class PhByteArray;
 
 // Shader stage
@@ -52,7 +53,8 @@ private:
                             const std::string &entryPoint);
 
   // Internal initialization (called by PhGpuDevice)
-  void initInternal(void *device, void *vertexShader, void *fragmentShader);
+  void initInternal(const PhGpuDeviceRef &device, void *vertexShader,
+                    void *fragmentShader);
 
   // Native shader access (for internal use)
   void *nativeVertexShader() const;

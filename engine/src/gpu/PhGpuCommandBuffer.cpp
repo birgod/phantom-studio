@@ -1,5 +1,6 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuBuffer.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuTexture.hpp"
@@ -7,7 +8,7 @@
 #include <SDL3/SDL_gpu.h>
 
 struct PhGpuCommandBuffer::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUCommandBuffer *commandBuffer = nullptr;
   SDL_GPURenderPass *renderPass = nullptr;
   // SDL forbids cancelling a command buffer once it holds a swapchain texture;
@@ -25,7 +26,9 @@ PhGpuCommandBuffer::PhGpuCommandBuffer() : _impl(std::make_unique<Impl>()) {}
 // waited, an output window skipping frames leaked one per skip -- ~24MB/s,
 // until the process ran out of commit and the device was lost.
 PhGpuCommandBuffer::~PhGpuCommandBuffer() {
-  if (!_impl || !_impl->commandBuffer)
+  // Nothing to end or to cancel once the device is gone: its command buffers
+  // went with it.
+  if (!_impl || !_impl->commandBuffer || !_impl->device)
     return;
   if (_impl->renderPass)
     SDL_EndGPURenderPass(_impl->renderPass);
@@ -344,8 +347,9 @@ bool PhGpuCommandBuffer::submit(bool waitForIdle) {
   return result;
 }
 
-void PhGpuCommandBuffer::initInternal(void *device, void *commandBuffer) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+void PhGpuCommandBuffer::initInternal(const PhGpuDeviceRef &device,
+                                      void *commandBuffer) {
+  _impl->device = device;
   _impl->commandBuffer = static_cast<SDL_GPUCommandBuffer *>(commandBuffer);
 }
 

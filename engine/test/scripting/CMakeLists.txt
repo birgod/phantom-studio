@@ -44,6 +44,8 @@ set_target_properties(PhScriptStubTest PROPERTIES
 
 ph_gtest_discover_tests(PhScriptClassTest)
 ph_gtest_discover_tests(PhScriptStubTest)
+# The stubs are compiled with Python to see that they are Python.
+ph_test_use_python(PhScriptStubTest)
 
 set_target_properties(PhScriptOutputTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

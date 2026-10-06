@@ -97,8 +97,11 @@ void PhEventServer::stamp(PhEventEnvelope &event) {
     event.sequence =
         _impl->nextSequence.fetch_add(1, std::memory_order_relaxed);
   }
+  // Never zero, which is how an event says it has not been stamped: SDL's
+  // clock starts at its first reading, and where the clock ticks coarsely
+  // enough (Apple's, every 42ns) that reading is zero itself.
   if (event.timestampNs == 0)
-    event.timestampNs = SDL_GetTicksNS();
+    event.timestampNs = std::max<uint64_t>(SDL_GetTicksNS(), 1);
 }
 
 void PhEventServer::postEvent(PhEventEnvelope event) {

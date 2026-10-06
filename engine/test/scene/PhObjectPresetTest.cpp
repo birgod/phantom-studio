@@ -118,9 +118,11 @@ TEST(PhObjectPresetTest, RegisteredPresetOverridesTheDerivedOne) {
   EXPECT_EQ(preset->displayName, "Overridden");
 
   PhObjectPresetRegistry::remove("PresetTestComponent3d");
+  // Kept: what is found points into it.
+  const auto afterRemoval =
+      PhObjectPresetRegistry::presets(PhSceneKind::Scene3d);
   const PhObjectPreset *restored =
-      findPreset(PhObjectPresetRegistry::presets(PhSceneKind::Scene3d),
-                 "PresetTestComponent3d");
+      findPreset(afterRemoval, "PresetTestComponent3d");
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->displayName, "Preset Test");
 }

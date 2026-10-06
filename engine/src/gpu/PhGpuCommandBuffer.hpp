@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhGpuDevice;
+class PhGpuDeviceRef;
 class PhGpuTexture;
 class PhGpuPipeline;
 class PhGpuBuffer;
@@ -142,7 +143,7 @@ public:
   void *nativeCommandBuffer() const;
 
 private:
-  void initInternal(void *device, void *commandBuffer);
+  void initInternal(const PhGpuDeviceRef &device, void *commandBuffer);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

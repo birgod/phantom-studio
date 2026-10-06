@@ -1,6 +1,7 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
 #include "PhFile.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
@@ -8,7 +9,7 @@
 #include <string_view>
 
 struct PhGpuShader::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUShader *vertexShader = nullptr;
   SDL_GPUShader *fragmentShader = nullptr;
 
@@ -204,9 +205,9 @@ bool PhGpuShader::create() {
   return true;
 }
 
-void PhGpuShader::initInternal(void *device, void *vertexShader,
+void PhGpuShader::initInternal(const PhGpuDeviceRef &device, void *vertexShader,
                                void *fragmentShader) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+  _impl->device = device;
   _impl->vertexShader = static_cast<SDL_GPUShader *>(vertexShader);
   _impl->fragmentShader = static_cast<SDL_GPUShader *>(fragmentShader);
 }

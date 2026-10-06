@@ -858,6 +858,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     std::lock_guard lock(_impl->threadIdentityMutex);
     _impl->runtimeThreadId = std::this_thread::get_id();
   }
+  // It paces the scene by sleeping to each step (sleepUntil, followSource).
+  PhThread::setCurrentThreadTimersPrecise();
 
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();
@@ -1662,9 +1664,19 @@ void PhSceneRuntime::followSource(const std::string &source, float fps) {
               : std::chrono::steady_clock::time_point(std::chrono::nanoseconds(
                     PhSceneBoard::lastStepTimeNs(source))) +
                     frame * 3 / 2;
-  if (!PhSceneBoard::waitForStep(source, seen.step, deadline))
+  const bool stepped = PhSceneBoard::waitForStep(source, seen.step, deadline);
+  if (!stepped)
     seen.timedOut = true;
-  _impl->followedAt = std::chrono::steady_clock::now();
+  // ⚠️ Keeping its own rate, the scene counts from when this step was due and
+  // not from when the wait let go of it, as the loop's own schedule does. A
+  // wait ends late, by an amount that is the system's to choose, and counted
+  // from where it ended every frame was that much longer than a frame: a
+  // millisecond on Windows, three on macOS -- 51 frames a second for 60.
+  // Unless it is a whole frame late, which is a hitch to start over from
+  // rather than catch up after.
+  const auto now = std::chrono::steady_clock::now();
+  const bool onSchedule = stalled && !stepped && now - deadline < frame;
+  _impl->followedAt = onSchedule ? deadline : now;
 }
 
 void PhSceneRuntime::waitForSources() {

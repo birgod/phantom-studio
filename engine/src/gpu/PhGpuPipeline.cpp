@@ -1,4 +1,5 @@
 #include "PhGpuPipeline.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include "PhGpuSdl.hpp"
 #include "PhGpuShader.hpp"
 #include "PhReflection.hpp"
@@ -148,7 +149,7 @@ SDL_GPUColorComponentFlags convertColorWriteMask(PhGpuColorComponent mask) {
 } // namespace
 
 struct PhGpuPipeline::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUGraphicsPipeline *pipeline = nullptr;
   PhGpuGraphicsPipelineDesc desc;
 };
@@ -297,8 +298,8 @@ bool PhGpuPipeline::create() {
   return true;
 }
 
-void PhGpuPipeline::initInternal(void *device, void *pipeline) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+void PhGpuPipeline::initInternal(const PhGpuDeviceRef &device, void *pipeline) {
+  _impl->device = device;
   _impl->pipeline = static_cast<SDL_GPUGraphicsPipeline *>(pipeline);
 }
 

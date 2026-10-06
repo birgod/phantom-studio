@@ -10,6 +10,7 @@
 #include <QVariantMap>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <random>
 #include <string>
 
 // The Output settings page shows **every output device the project defines**,
@@ -35,7 +36,12 @@ protected:
   PhOutputBindings *_bindings = nullptr;
 
   static void SetUpTestSuite() {
-    _root = fs::temp_directory_path() / "ph_output_binding_model_test";
+    // A directory of this process's own. Tests run as parallel processes and
+    // each sets the suite up for itself: under one name they shared, one
+    // emptied the directory another was in the middle of using.
+    _root =
+        fs::temp_directory_path() / ("ph_output_binding_model_test_" +
+                                     std::to_string(std::random_device{}()));
     fs::remove_all(_root);
     fs::create_directories(_root / "assets");
     // Before initialize(): the settings server reads the User scope as it comes

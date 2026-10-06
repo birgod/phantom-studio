@@ -166,6 +166,9 @@ bool PhEngine::initialize() {
   // the editor in the tray, an output that is not a window (see the function).
   if (PhThread::exemptProcessFromBackgroundThrottling())
     PH_LOG_INFO("Background throttling: opted out");
+  // The thread that starts the engine is the one that steps it: scenes with
+  // no thread of their own are paced from here.
+  PhThread::setCurrentThreadTimersPrecise();
 
   // Never minimize a fullscreen output when it loses focus. Outputs are put
   // fullscreen with an explicit display mode (see PhWindow::placeOnDisplay),

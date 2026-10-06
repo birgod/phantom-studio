@@ -17,8 +17,16 @@ namespace {
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
 
+// The interpreter the build found, where it found one (ph_test_use_python):
+// the client below reads TOML with a module Python has had since 3.11, and
+// the first python3 on the path may be older -- macOS ships 3.9.
+#ifndef PH_TEST_PYTHON
+#define PH_TEST_PYTHON "python3"
+#endif
+
 // A real HTTP client with Codex's argument and JSONL shapes, without a model.
-constexpr const char *kClient = R"PY(#!/usr/bin/env python3
+constexpr const char *kClient = "#!/usr/bin/env " PH_TEST_PYTHON "\n"
+                                R"PY(
 import json, os, sys, tomllib, urllib.request
 args = sys.argv[1:]
 config = {}

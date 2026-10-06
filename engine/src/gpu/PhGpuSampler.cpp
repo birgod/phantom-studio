@@ -1,5 +1,6 @@
 #include "PhGpuSampler.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
@@ -30,7 +31,7 @@ SDL_GPUSamplerAddressMode convertAddressMode(PhGpuSamplerAddressMode mode) {
 } // namespace
 
 struct PhGpuSampler::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUSampler *sampler = nullptr;
 
   PhGpuSamplerFilter minFilter = PhGpuSamplerFilter::Linear;
@@ -95,17 +96,16 @@ bool PhGpuSampler::create() {
 }
 
 void PhGpuSampler::destroy() {
-  if (_impl->sampler) {
+  if (_impl->sampler && _impl->device)
     SDL_ReleaseGPUSampler(_impl->device, _impl->sampler);
-    _impl->sampler = nullptr;
-  }
+  _impl->sampler = nullptr;
 }
 
 bool PhGpuSampler::isValid() const { return _impl->sampler != nullptr; }
 
 void *PhGpuSampler::nativeSampler() const { return _impl->sampler; }
 
-void PhGpuSampler::initInternal(void *device, void *sampler) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+void PhGpuSampler::initInternal(const PhGpuDeviceRef &device, void *sampler) {
+  _impl->device = device;
   _impl->sampler = static_cast<SDL_GPUSampler *>(sampler);
 }

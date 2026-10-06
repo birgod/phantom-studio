@@ -442,7 +442,17 @@ TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
   renderer.setPipelinedReadback(true);
 
   EXPECT_FALSE(renderer.render(fixture.scene));
-  ASSERT_TRUE(renderer.render(fixture.scene));
+  // The first picture comes when the GPU has finished it, which need not be
+  // by the next render: one that finds it still on its way gives up its own
+  // read-back rather than wait for it (PhGpuTexture::download), and Metal says
+  // a frame is done from a thread of its own, a moment after it is.
+  bool arrived = false;
+  for (int attempt = 0; attempt < 500 && !arrived; ++attempt) {
+    arrived = renderer.render(fixture.scene);
+    if (!arrived)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(arrived);
   ASSERT_NE(renderer.image(), nullptr);
   const PhColor pixel = renderer.image()->getPixel(0, 0);
   EXPECT_NEAR(pixel.r, kClearColor.r, 0.05f);

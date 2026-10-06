@@ -103,6 +103,14 @@ TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
   EXPECT_GT(checked, 50u);
 }
 
+// The interpreter the build found, where it found one (ph_test_use_python).
+// The first python3 on the path may be too old to read what the stubs are
+// written in: they use the type parameter syntax of Python 3.12, and macOS
+// ships 3.9.
+#ifndef PH_TEST_PYTHON
+#define PH_TEST_PYTHON "python3"
+#endif
+
 TEST(PhScriptStubTest, IsValidPython) {
   const auto root =
       std::filesystem::temp_directory_path() / "phantom-stub-test";
@@ -119,7 +127,7 @@ TEST(PhScriptStubTest, IsValidPython) {
     if (entry.path().extension() != ".pyi")
       continue;
     std::ostringstream command;
-    command << "python3 -c \"import py_compile,sys; "
+    command << PH_TEST_PYTHON << " -c \"import py_compile,sys; "
             << "py_compile.compile(sys.argv[1], doraise=True)\" \""
             << entry.path().string() << "\" 2>&1";
     if (std::system(command.str().c_str()) != 0) {

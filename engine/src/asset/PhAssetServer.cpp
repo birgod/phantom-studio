@@ -740,10 +740,13 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
   PhResourceServer *rs = resourceServer();
   if (!rs)
     return false;
-  auto it = _byPath.find(assetPath);
-  if (it == _byPath.end())
+  // By the path the asset is known by, as every other lookup is: the one it
+  // is asked for by may reach the same file another way -- through a symbolic
+  // link, as everything under macOS's temporary directory does.
+  const PhAsset *known = getByPath(assetPath);
+  if (!known)
     return false;
-  const PhAsset &asset = it->second;
+  const PhAsset &asset = *known;
   if (asset.mode != PhAssetMode::Internal)
     return false;
   // A plugin's own instance assets are part of its bundle, not of the project

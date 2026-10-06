@@ -8,6 +8,7 @@
 #include <memory>
 
 class PhGpuDevice;
+class PhGpuDeviceRef;
 class PhGpuCommandBuffer;
 class PhImage;
 
@@ -323,10 +324,12 @@ public:
 
 private:
   // Internal initialization (called by PhGpuDevice)
-  void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
+  void initInternal(const PhGpuDeviceRef &device, void *texture,
+                    const PhGpuTextureDesc &desc);
   // Wrap a texture owned elsewhere (e.g. a swapchain texture). destroy() will
   // not release it.
-  void initBorrowed(void *device, void *texture, const PhGpuTextureDesc &desc);
+  void initBorrowed(const PhGpuDeviceRef &device, void *texture,
+                    const PhGpuTextureDesc &desc);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

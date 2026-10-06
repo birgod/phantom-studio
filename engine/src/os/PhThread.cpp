@@ -6,6 +6,8 @@
 #if defined(_WIN32)
 #include <windows.h>
 #elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/thread_policy.h>
 #include <pthread.h>
 #elif defined(__linux__)
 #include <pthread.h>
@@ -80,6 +82,31 @@ void setCurrentThreadPriority(Priority priority) {
   (void)setpriority(PRIO_PROCESS, tid, niceness);
 #else
   (void)priority;
+#endif
+}
+
+// ⚠️ How far macOS lets a timer slip is set per thread, as its latency tier,
+// and a thread starts in the second of them. Measured on an M4, a 14ms sleep
+// -- by sleep_until, by a condition variable, by nanosleep, all alike -- ended
+// 3.0ms late on average and 3.6ms at worst there, and 1.0ms and 1.1ms in the
+// first. Everything that paces by sleeping leaves itself 1.5 to 2ms to cover
+// the rest by spinning (PhSceneRuntime), so in the second tier every frame
+// came late, and a scene keeping its own rate kept 51 frames a second for 60.
+//
+// Neither the thread's quality of service nor asking for the whole process
+// (a task's own tiers, or an activity that says latency is critical) moves a
+// thread out of its tier; only real-time scheduling goes below a millisecond,
+// and that is for threads that do little, which a scene's is not.
+//
+// Nothing to ask elsewhere. Windows' timer resolution is the process's, which
+// the engine sets at start, and Linux's slack is 50 microseconds.
+void setCurrentThreadTimersPrecise() {
+#if defined(__APPLE__)
+  thread_latency_qos_policy_data_t policy{LATENCY_QOS_TIER_0};
+  thread_policy_set(pthread_mach_thread_np(pthread_self()),
+                    THREAD_LATENCY_QOS_POLICY,
+                    reinterpret_cast<thread_policy_t>(&policy),
+                    THREAD_LATENCY_QOS_POLICY_COUNT);
 #endif
 }
 

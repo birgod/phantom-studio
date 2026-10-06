@@ -401,10 +401,28 @@ if(WIN32)
 elseif(UNIX)
     set_target_properties(PhEngine PROPERTIES
         C_VISIBILITY_PRESET hidden
-        CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
         POSITION_INDEPENDENT_CODE ON
     )
+    # Functions and variables stay inside the library unless marked PH_API.
+    # Types are another matter: a type is not something a library can keep to
+    # itself. The editor, a plugin and a test all name the engine's vectors,
+    # enums and structs in code of their own, and hand them over in a
+    # PhVariant -- and what the engine does with one starts from its typeid.
+    #
+    # Apple's C++ library takes a hidden type to live in one binary, and tells
+    # two such apart by address rather than by name. So hidden along with
+    # everything else, the engine's PhVector3f and the editor's were two
+    # types: the registry knew nothing of the one that came from outside, and
+    # a property holding one could be neither read nor set. libstdc++ and
+    # MSVC compare names, which is why only macOS has to be told: types are
+    # visible, as on Windows they always are.
+    if(APPLE)
+        target_compile_options(PhEngine PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-ms-compat>)
+    else()
+        set_target_properties(PhEngine PROPERTIES CXX_VISIBILITY_PRESET hidden)
+    endif()
 endif()
 
 # Output directories

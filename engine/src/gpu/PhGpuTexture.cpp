@@ -1,6 +1,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuDeviceRef.hpp"
 #include "PhGpuSdl.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -158,7 +159,7 @@ uint32_t phTexelBytes(PhGpuTextureFormat format) {
 }
 
 struct PhGpuTexture::Impl {
-  SDL_GPUDevice *device = nullptr;
+  PhGpuDeviceRef device;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
   // When true the texture is owned elsewhere (e.g. a swapchain image) and must
@@ -392,18 +393,18 @@ bool PhGpuTexture::create() {
   return _impl->texture != nullptr;
 }
 
-void PhGpuTexture::initInternal(void *device, void *texture,
+void PhGpuTexture::initInternal(const PhGpuDeviceRef &device, void *texture,
                                 const PhGpuTextureDesc &desc) {
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+  _impl->device = device;
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
   _impl->borrowed = false;
 }
 
-void PhGpuTexture::initBorrowed(void *device, void *texture,
+void PhGpuTexture::initBorrowed(const PhGpuDeviceRef &device, void *texture,
                                 const PhGpuTextureDesc &desc) {
   destroy();
-  _impl->device = static_cast<SDL_GPUDevice *>(device);
+  _impl->device = device;
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
   _impl->borrowed = true;

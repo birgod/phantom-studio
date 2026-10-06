@@ -112,8 +112,14 @@ PhGpuSampleCount PhGpuServer::getMsaaSampleCount() const {
 }
 
 std::timed_mutex &PhGpuServer::renderMutex() {
-  static std::timed_mutex mutex;
-  return mutex;
+  // Immortal, like the object registry's (PhObjectRegistry.cpp). A static is
+  // destroyed at exit in the reverse of the order it was first reached in,
+  // which puts this one ahead of the engine -- and the engine, going after
+  // it, still unloads its scenes under it. What is left of a destroyed mutex
+  // can be locked with some C libraries; macOS's refuses, and the process
+  // aborted on its way out.
+  static auto *mutex = new std::timed_mutex();
+  return *mutex;
 }
 
 PH_REGISTRATION {

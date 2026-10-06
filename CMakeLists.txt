@@ -120,6 +120,20 @@ if(${PH_ENABLE_TESTING})
         target_sources(${target} PRIVATE
             "${CMAKE_SOURCE_DIR}/engine/test/PhTestDirectories.cpp")
     endfunction()
+
+    # A test that runs Python runs the one the build found (cmake/PhPlugin.cmake)
+    # and not whichever python3 comes first on the path, which may be too old
+    # for what it is fed: macOS ships 3.9, and the scripting stubs are written
+    # in the syntax of 3.12. Given to the test as PH_TEST_PYTHON. It goes into
+    # command lines without quotes, so only when its path needs none; without
+    # it a test falls back on "python3".
+    function(ph_test_use_python target)
+        if(Python3_Interpreter_FOUND AND NOT Python3_EXECUTABLE MATCHES "[ \t]")
+            file(TO_CMAKE_PATH "${Python3_EXECUTABLE}" python)
+            target_compile_definitions(${target} PRIVATE
+                PH_TEST_PYTHON="${python}")
+        endif()
+    endfunction()
 endif()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)

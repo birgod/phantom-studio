@@ -3,8 +3,8 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhColor.hpp>
 #include <PhDisplayClock.hpp>
-#include <PhFrameStamp.hpp>
 #include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -23,6 +23,7 @@
 #include <PhSceneBoard.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhThread.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <atomic>
@@ -456,6 +457,10 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
   const int64_t start = PhFrameStamp::now();
   std::atomic<bool> stop{false};
   std::thread display([&] {
+    // A display's blanks do not wander: the thread standing in for one asks
+    // for its sleeps to end on time. Left to macOS they end anywhere within
+    // 4ms, and the clock was being handed a display no display is like.
+    PhThread::setCurrentThreadTimersPrecise();
     const auto origin = std::chrono::steady_clock::time_point(
         std::chrono::nanoseconds(start));
     for (int64_t k = 1; !stop; ++k) {

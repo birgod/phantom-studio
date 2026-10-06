@@ -3,6 +3,8 @@
 #include "PhApi.hpp"
 #include <memory>
 
+class PhGpuDeviceRef;
+
 enum class PhGpuSamplerFilter { Nearest, Linear };
 
 enum class PhGpuSamplerAddressMode { Repeat, ClampToEdge, MirrorRepeat };
@@ -28,7 +30,7 @@ public:
   void *nativeSampler() const;
 
 private:
-  void initInternal(void *device, void *sampler);
+  void initInternal(const PhGpuDeviceRef &device, void *sampler);
   friend class PhGpuDevice;
 
   struct Impl;

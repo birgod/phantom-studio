@@ -14,6 +14,13 @@ enum class Priority { Low, Normal, High };
 
 PH_API void setCurrentThreadName(std::string_view name);
 PH_API void setCurrentThreadPriority(Priority priority);
+// Ask that the calling thread's timers go off when they were set for. A
+// thread that paces something by sleeping -- a scene its steps, an output its
+// frames -- counts on a sleep ending on time, give or take what it then makes
+// up by spinning. An OS that lets timers slip so as to wake the processor
+// less often has to be told that this is not a thread to do it to: macOS,
+// which otherwise wakes one some 3ms late, and within about 1ms when asked.
+PH_API void setCurrentThreadTimersPrecise();
 PH_API uint32_t hardwareConcurrency();
 
 // Ask the OS not to throttle this process for looking idle: no visible window,
