@@ -142,6 +142,7 @@ if(Python3_Interpreter_FOUND)
                 -s "${CMAKE_CURRENT_SOURCE_DIR}"
                 -o "${CMAKE_BINARY_DIR}/bin"
                 --plugins "${PH_ENABLED_PLUGIN_LIST}"
+                --qt "${Qt6_DIR}"
         COMMENT "Collecting third-party licences"
         VERBATIM
     )

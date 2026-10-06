@@ -20,6 +20,10 @@ Vendored submodules under 3rdparty/ are not conan packages; they are mapped
 explicitly below, because who links them is a fact about our CMake, not
 something conan can answer.
 
+Neither is a Qt that comes from the system rather than from conan, and that is
+the one a Windows package copies its Qt libraries out of. It is found through
+the Qt6_DIR the build configured with -- see qt_licence().
+
     tools/licenses/collect.py build -s . -o build/bin
 """
 
@@ -114,6 +118,66 @@ def components(source: Path) -> list[tuple[str, Path]]:
     return found
 
 
+QT_VERSION = re.compile(r'set\(PACKAGE_VERSION "(?P<version>[0-9.]+)"\)')
+
+# What goes above Qt's own licence file. The LGPL asks for more than the text:
+# a notice that the library is used and under which licence, its copyright
+# notice wherever ours is shown, and where its source can be had. Each line
+# here has to stay true of the build: Qt is linked as shared libraries, and
+# they are the ones Qt publishes, unmodified.
+QT_NOTICE = """\
+Qt {version}
+
+This application uses the Qt Toolkit under the terms of the GNU Lesser General
+Public License version 3 (LGPL-3.0-only).
+
+The Qt Toolkit is Copyright (C) The Qt Company Ltd. and other contributors.
+
+Qt is linked dynamically. Its libraries are separate files beside the
+application, unmodified from the ones The Qt Company publishes, and may be
+replaced with a modified build of Qt.
+
+The source code of Qt is available from https://download.qt.io/ and
+https://code.qt.io/.
+
+Qt itself contains third-party components under licences of their own. They
+are listed in the Qt documentation: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+The text below is the licence file distributed with Qt, which holds the
+GNU General Public License version 3 and the GNU Lesser General Public License
+version 3 in full.
+
+--------------------------------------------------------------------------------
+
+"""
+
+
+def qt_licence(qt_dir: Path) -> tuple[str, str] | None:
+    """(version, text of Qt's licence file) for the Qt at `qt_dir`, which is
+    Qt6_DIR: <prefix>/lib/cmake/Qt6.
+
+    The texts are read from the installation rather than kept here. Qt's own
+    installer lays them out as <root>/Licenses beside <root>/<version>/<kit>;
+    a Qt from anywhere else (a distribution's, aqtinstall's) does not carry
+    them at a place this knows, and is reported instead of guessed at.
+    """
+    version_file = qt_dir / "Qt6ConfigVersionImpl.cmake"
+    if not version_file.is_file():
+        return None
+    match = QT_VERSION.search(
+        version_file.read_text(encoding="utf-8", errors="replace")
+    )
+    if not match:
+        return None
+
+    prefix = qt_dir.parents[2]
+    licence = prefix.parents[1] / "Licenses" / "LICENSE"
+    if not licence.is_file():
+        return None
+    text = licence.read_text(encoding="utf-8", errors="replace")
+    return match.group("version"), text
+
+
 def toml_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -136,6 +200,11 @@ def main() -> int:
         "--plugins",
         default="",
         help="comma-separated ids of the plugins this build enabled",
+    )
+    parser.add_argument(
+        "--qt",
+        type=Path,
+        help="the Qt6_DIR this build configured with",
     )
     args = parser.parse_args()
 
@@ -173,6 +242,28 @@ def main() -> int:
             folder = folders.get(name)
             if name and folder and folder.is_dir():
                 add(component, name, spdx_of(node), folder)
+
+    # After the graph, so a Qt that conan built is credited from its package
+    # like everything else and this only speaks for one conan knows nothing of.
+    if args.qt and "qt" not in claimed:
+        found = qt_licence(args.qt)
+        if found:
+            version, text = found
+            destination = third_party / "qt"
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / "LICENSE").write_text(
+                QT_NOTICE.format(version=version) + text, encoding="utf-8"
+            )
+            claimed.add("qt")
+            entries.append(
+                ("Editor", "qt", "LGPL-3.0-only", "licenses/third_party/qt/LICENSE")
+            )
+        else:
+            print(
+                f"{args.qt}: no licence file found for this Qt -- it is not "
+                "credited, and a package that ships its libraries needs it to be",
+                file=sys.stderr,
+            )
 
     for directory in sorted((args.source / "3rdparty").glob("*")):
         if not directory.is_dir():
