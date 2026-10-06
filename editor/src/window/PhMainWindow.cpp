@@ -1940,6 +1940,11 @@ void PhMainWindow::setupMenuBar() {
 
   // The editor out of the way for a show; the tray brings it back.
   _trayMode = new PhTrayMode(this, [this] { presentWindow(); });
+  // Quitting from the tray closes the window without showing it again, and the
+  // layout is only captured from a window on screen (persistOpenScenes) -- so
+  // it is captured on the way in, or the panel sizes of this sitting are lost.
+  connect(_trayMode, &PhTrayMode::aboutToEnter, this,
+          &PhMainWindow::persistOpenScenes);
   auto *actTray = new QAction(tr("Hide to &Tray"), this);
   actTray->setEnabled(_trayMode->isAvailable());
   connect(actTray, &QAction::triggered, this, &PhMainWindow::hideToTray);

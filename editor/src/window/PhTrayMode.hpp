@@ -45,11 +45,14 @@ public:
   void enter();
   // Show them again, the main window in front.
   void leave();
-  // Leave, then close the main window: quitting as the File menu does, with
-  // the window's own goodbye (it saves the layout) seen through.
+  // Close the main window as it stands, hidden or showing: quitting as the
+  // File menu does, without bringing the editor back to do it.
   void quit();
 
 signals:
+  // The windows are about to be hidden and are still as the person left them:
+  // the last chance to save what can only be read off a window on screen.
+  void aboutToEnter();
   void activeChanged(bool active);
 
 private:

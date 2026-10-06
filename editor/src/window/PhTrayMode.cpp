@@ -63,6 +63,7 @@ bool PhTrayMode::isAvailable() const { return _icon != nullptr; }
 void PhTrayMode::enter() {
   if (_active || !isAvailable())
     return;
+  emit aboutToEnter();
   _hidden.clear();
   // Every editor window showing, whatever it is -- the main window, a panel
   // floated off it, a dialog left open. Popups and tooltips close on their own.
@@ -108,7 +109,10 @@ void PhTrayMode::leave() {
 }
 
 void PhTrayMode::quit() {
-  leave();
+  // Where it is, shown or not. Bringing the editor back first put a window on
+  // screen only to close it before it had drawn anything: a white flash on the
+  // way out.
+  //
   // After the menu's own handler has returned: closing the main window tears
   // down the tray icon, and with it the menu this was triggered from.
   QTimer::singleShot(0, _mainWindow, [window = QPointer(_mainWindow)] {
