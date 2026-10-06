@@ -11,6 +11,13 @@ set_target_properties(qtadvanceddocking-qt6 PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
+# Just the library, beside the editor that loads it. The project's own install
+# rules lay out an SDK (headers, import library, CMake package) for someone
+# building against it, which is not what a package of the application wants.
+install(TARGETS qtadvanceddocking-qt6
+    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
+    LIBRARY DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
+)
 
 # Add ufbx library
 add_library(ufbx STATIC

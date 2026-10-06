@@ -297,6 +297,16 @@ function(ph_add_plugin PLUGIN_ID)
         VERBATIM
     )
 
+    # The bundle installs as the directory that step assembled: the layout that
+    # runs from <plugins>/<Id>/ is the layout that ships. Debugger files are
+    # the one thing in it that belongs to the build rather than to the bundle.
+    install(DIRECTORY "${BUNDLE_DIR}"
+        DESTINATION plugins
+        COMPONENT ${PH_INSTALL_COMPONENT}
+        PATTERN "*.pdb" EXCLUDE
+        PATTERN "*.ilk" EXCLUDE
+    )
+
     # Recorded for the licence collector: only an enabled plugin's dependencies
     # are shipped, so only those are credited.
     set_property(GLOBAL APPEND PROPERTY PH_ENABLED_PLUGINS "${PLUGIN_ID}")

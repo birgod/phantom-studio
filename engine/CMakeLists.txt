@@ -401,6 +401,18 @@ set_target_properties(PhEngine PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+# The engine and the shaders it loads from exe://shader. The shaders are named
+# one by one rather than taken as a directory: bin/shader keeps whatever an
+# earlier build compiled, and only this build's set should ship.
+install(TARGETS PhEngine
+    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
+    LIBRARY DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
+)
+install(FILES ${SHADER_BINARIES}
+    DESTINATION shader
+    COMPONENT ${PH_INSTALL_COMPONENT}
+)
+
 # Export compile commands for IDE support
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

@@ -1,9 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 
-# conan_install() writes CMakePresets.json into the binary dir. In-source, that
-# lands in the source root, and IDEs then pick it and keep configuring there.
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
-    message(FATAL_ERROR "In-source builds are not allowed. Use the conan-release preset (build/).")
+# Header dependencies from CMake's own scanner, not from cl's /showIncludes.
+# Parsing that output breaks with a localized MSVC (the Japanese one, at least):
+# the dependency files come out empty, so editing a header rebuilds nothing that
+# includes it, and objects built against an old layout get linked with new ones.
+# Decided before project() because the Makefile generator reads it that early,
+# which is also why it cannot wait to see what language the compiler speaks.
+if(CMAKE_HOST_WIN32 AND CMAKE_GENERATOR MATCHES "Makefiles" AND
+   NOT DEFINED CMAKE_DEPENDS_USE_COMPILER)
+    set(CMAKE_DEPENDS_USE_COMPILER OFF)
 endif()
 
 project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
@@ -65,6 +70,16 @@ message(STATUS "Build stamp: ${PROJECT_NAME} ${PROJECT_VERSION} (${PH_GIT_COMMIT
 set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")
 set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")
+
+# An installed build is laid out as bin/ is in a build tree, the install prefix
+# standing in for bin/: exe:// is the executable's own directory, and shaders,
+# plugins and licences are all looked up through it.
+#
+# Everything of ours installs as the Runtime component. The vendored projects
+# bring install rules of their own (headers, import libraries, CMake packages),
+# and naming the component is what keeps those out of a package -- see
+# cmake/PhPackage.cmake.
+set(PH_INSTALL_COMPONENT Runtime)
 
 include(PhConanInstall)
 include(PhWindowsQt)
@@ -130,4 +145,16 @@ if(Python3_Interpreter_FOUND)
         COMMENT "Collecting third-party licences"
         VERBATIM
     )
+    # What the About dialog reads back through exe://licenses/index.toml.
+    install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/licenses"
+        DESTINATION .
+        COMPONENT ${PH_INSTALL_COMPONENT}
+    )
 endif()
+
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+    DESTINATION .
+    COMPONENT ${PH_INSTALL_COMPONENT}
+)
+
+include(PhPackage)

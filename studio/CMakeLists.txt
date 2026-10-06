@@ -35,17 +35,64 @@ if(WIN32)
         COMMENT "Copying PhantomStudio runtime DLLs"
     )
 
+    # One set of options for the build tree and for an installed copy, so what
+    # ships is deployed the way the build a developer ran was.
+    set(PH_WINDEPLOYQT_OPTIONS
+        --no-translations
+        --no-opengl-sw
+        --no-system-d3d-compiler
+        --no-system-dxc-compiler
+        --no-compiler-runtime
+        --qmldir "${CMAKE_SOURCE_DIR}/editor/src"
+    )
+
     if(TARGET Qt6::windeployqt)
         add_custom_command(TARGET PhantomStudio POST_BUILD
             COMMAND $<TARGET_FILE:Qt6::windeployqt>
-                --no-translations
-                --no-opengl-sw
-                --no-system-d3d-compiler
-                --no-system-dxc-compiler
-                --no-compiler-runtime
-                --qmldir "${CMAKE_SOURCE_DIR}/editor/src"
+                ${PH_WINDEPLOYQT_OPTIONS}
                 "$<TARGET_FILE:PhantomStudio>"
             COMMENT "Deploying Qt runtime for PhantomStudio"
         )
     endif()
+endif()
+
+install(TARGETS PhantomStudio
+    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
+)
+
+if(WIN32)
+    if(TARGET Qt6::windeployqt)
+        # Qt, deployed onto the installed copy. The editor is named as well as
+        # the executable: windeployqt follows a binary's imports only through
+        # Qt's own libraries, and it is PhEditor that uses most of Qt. The
+        # build tree gets away without it because the step above has already
+        # copied every Qt library the editor links.
+        install(CODE "
+            set(ph_install_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
+            set(ph_deploy_options \"${PH_WINDEPLOYQT_OPTIONS}\")
+            execute_process(
+                COMMAND \"$<TARGET_FILE:Qt6::windeployqt>\"
+                    \${ph_deploy_options}
+                    \"\${ph_install_dir}/$<TARGET_FILE_NAME:PhantomStudio>\"
+                    \"\${ph_install_dir}/$<TARGET_FILE_NAME:PhEditor>\"
+                RESULT_VARIABLE ph_deploy_result
+            )
+            if(NOT ph_deploy_result EQUAL 0)
+                message(FATAL_ERROR \"windeployqt failed: \${ph_deploy_result}\")
+            endif()
+            "
+            COMPONENT ${PH_INSTALL_COMPONENT}
+        )
+    else()
+        message(WARNING
+            "windeployqt was not found: an installed PhantomStudio will be "
+            "missing the Qt runtime")
+    endif()
+
+    # The C++ runtime, beside the executable. windeployqt is told to leave it
+    # alone above; it would bring the redistributable's installer, which only
+    # an installer could then run, where these work in an unpacked archive too.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT ${PH_INSTALL_COMPONENT})
+    include(InstallRequiredSystemLibraries)
 endif()
