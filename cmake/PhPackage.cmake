@@ -3,37 +3,31 @@
 #   cmake --build <build dir> --target package
 #
 # builds what is out of date, installs the Runtime component into a staging
-# directory and wraps that up: on Windows as an .msi and as a .zip of the same
-# tree, which runs from wherever it is unpacked. Both land in dist/.
+# directory and wraps that up: on Windows as an installer (NSIS, which has to be
+# installed: `scoop install nsis`) and as a .zip of the same tree, which runs
+# from wherever it is unpacked. Both land in dist/.
 #
-# The .msi is built with the WiX .NET tool, which has to be installed:
-#
-#   dotnet tool install --global wix --version 5.0.2
-#   wix extension add --global WixToolset.UI.wixext/5.0.2
-#
-# v5 on purpose: from v6 on, using WiX carries a maintenance fee.
+# NSIS because it asks nothing of whoever ships with it: WiX carries a
+# maintenance fee from v6 on, and Inno Setup asks commercial users to buy a
+# licence from 6.5 on.
 #
 # Included last, after every directory has declared its install rules.
 
 ph_platform_tag(PH_PACKAGE_PLATFORM)
 
-# Named as the application names itself (PH_APP_NAME), with the space: this is
-# what Windows lists the program as, and its folder under Program Files.
-set(CPACK_PACKAGE_NAME "Phantom Studio")
-set(CPACK_PACKAGE_INSTALL_DIRECTORY "Phantom Studio")
+set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
 set(CPACK_PACKAGE_VENDOR "Naoto Kondo")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
     "Plugin-extensible platform integrating 3D / 2D / node-graph scenes")
 set(CPACK_PACKAGE_FILE_NAME
     "${PROJECT_NAME}-${PROJECT_VERSION}-${PH_PACKAGE_PLATFORM}")
-set(CPACK_PACKAGE_EXECUTABLES "PhantomStudio;Phantom Studio")
-
 # Beside the sources rather than in the build directory, to keep the path
-# short. CPack stages the tree under here before wrapping it, and the Qt Quick
-# Controls style images are 110 characters deep on their own: under a build
-# directory named the way Qt Creator names them the staged copy runs past 260,
-# which not every packaging tool gets through (makensis, for one, does not).
+# short. CPack stages the tree under here before wrapping it, makensis cannot
+# open a path past 260 characters, and the Qt Quick Controls style images are
+# 110 deep on their own: under a build directory named the way Qt Creator names
+# them, the staged copy does not fit.
 set(CPACK_PACKAGE_DIRECTORY "${CMAKE_SOURCE_DIR}/dist")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 
 # Only what this project installs for itself. Without this the vendored
 # projects' own install rules run too, and their headers, import libraries and
@@ -41,28 +35,30 @@ set(CPACK_PACKAGE_DIRECTORY "${CMAKE_SOURCE_DIR}/dist")
 set(CPACK_INSTALL_CMAKE_PROJECTS
     "${CMAKE_BINARY_DIR};${PROJECT_NAME};${PH_INSTALL_COMPONENT};/")
 
+# Named as the application names itself (PH_APP_NAME), with the space: this is
+# the folder under Program Files and in the Start menu.
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Phantom Studio")
+
+# No version in the key. It is how an installer finds the copy already on the
+# machine, and with the version in it every release would install beside the
+# last one instead of replacing it.
+set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "${PROJECT_NAME}")
+
 if(WIN32)
-    set(CPACK_GENERATOR "WIX;ZIP")
-    set(CPACK_WIX_VERSION 4)
+    set(CPACK_GENERATOR "NSIS;ZIP")
 
-    # What makes one release replace the last instead of installing beside it.
-    # It identifies Phantom Studio to Windows Installer for good: never change
-    # it, and never reuse it for anything else.
-    set(CPACK_WIX_UPGRADE_GUID "41FB470B-7466-4DF0-9D45-7DA7851C2848")
-
-    set(CPACK_WIX_PRODUCT_ICON
-        "${CMAKE_SOURCE_DIR}/branding/dist/windows/icon.ico")
-    # One shortcut, straight in the Start menu rather than in a folder of its
-    # own holding nothing else.
-    set(CPACK_WIX_PROGRAM_MENU_FOLDER ".")
-
-    # The licence page takes .txt or .rtf, going by the extension, and ours has
-    # none.
-    configure_file("${CMAKE_SOURCE_DIR}/LICENSE"
-        "${CMAKE_BINARY_DIR}/LICENSE.txt" COPYONLY)
-    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_BINARY_DIR}/LICENSE.txt")
-else()
-    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+    set(CPACK_NSIS_PACKAGE_NAME "Phantom Studio")
+    set(CPACK_NSIS_DISPLAY_NAME "Phantom Studio")
+    set(CPACK_NSIS_MUI_ICON "${CMAKE_SOURCE_DIR}/branding/dist/windows/icon.ico")
+    set(CPACK_NSIS_MUI_UNIICON "${CPACK_NSIS_MUI_ICON}")
+    # The Start menu shortcut, as a menu link rather than through
+    # CPACK_PACKAGE_EXECUTABLES: that one looks for the executable in bin/, and
+    # ours sits at the top of the tree.
+    set(CPACK_NSIS_MENU_LINKS "PhantomStudio.exe" "Phantom Studio")
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "PhantomStudio.exe")
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_MANIFEST_DPI_AWARE ON)
+    set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
 endif()
 
 include(CPack)
