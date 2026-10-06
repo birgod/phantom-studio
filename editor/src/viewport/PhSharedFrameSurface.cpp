@@ -639,6 +639,175 @@ void PhSharedFrameSurface::useEngineAdapter() {
   }
 }
 
+#elif defined(Q_OS_MACOS) && defined(__OBJC__)
+// Metal is spoken in Objective-C: on macOS this file is compiled as
+// Objective-C++, with reference counting left to the compiler (see the
+// editor's CMakeLists).
+#include <QtQuick/qsgtexture_platform.h>
+#import <CoreVideo/CoreVideo.h>
+#import <Metal/Metal.h>
+
+namespace {
+
+// What Metal shares is not a texture but the memory under one: a surface,
+// which each device makes a texture of its own in. Core Video makes the
+// surface, as a pixel buffer, since that is what SDL opens.
+//
+// ⚠️ It makes no surface of red-first 32-bit pixels: blue-first is the one
+// there is. But Metal takes what a texture's channels are from whoever makes
+// the texture, not from the surface, so both sides say RGBA8 -- as every
+// picture the engine draws is -- and red comes first to both.
+constexpr OSType kSurfaceFormat = kCVPixelFormatType_32BGRA;
+constexpr MTLPixelFormat kFormat = MTLPixelFormatRGBA8Unorm;
+
+id<MTLDevice> metalDeviceOf(QQuickWindow *window) {
+  QSGRendererInterface *renderer =
+      window ? window->rendererInterface() : nullptr;
+  if (!renderer || renderer->graphicsApi() != QSGRendererInterface::Metal)
+    return nil;
+  return (__bridge id<MTLDevice>)renderer->getResource(
+      window, QSGRendererInterface::DeviceResource);
+}
+
+// A texture in a surface is the device's as much as the CPU's. Which of the
+// two modes says so depends on whether the two have one memory between them:
+// they do on Apple's own GPUs, and not on the ones an Intel Mac has.
+MTLStorageMode surfaceStorageMode(id<MTLDevice> device) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  return device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+#pragma clang diagnostic pop
+}
+
+} // namespace
+
+// Like a Direct3D device, kept alive by being held.
+class PhSharedFrameSurface::Device {
+public:
+  id<MTLDevice> metal = nil;
+};
+
+struct PhSharedFrameSurface::Impl {
+  QSize size;
+  // Ours as Qt's device sees them. The engine makes textures of its own in
+  // the same surfaces, by the pixel buffers the swapchain carries.
+  std::vector<id<MTLTexture>> textures;
+  std::shared_ptr<PhGpuSharedSwapchain> swapchain;
+};
+
+std::shared_ptr<PhSharedFrameSurface::Device>
+PhSharedFrameSurface::deviceOf(QQuickWindow *window) {
+  if (!window || !PhGpuTexture::supportsExternal())
+    return nullptr;
+  // The way back to pixels, for telling a fault in the sharing from one in
+  // what is drawn.
+  if (qEnvironmentVariable("PH_SHARED_VIEW_TEXTURES") == QLatin1String("0"))
+    return nullptr;
+  id<MTLDevice> metal = metalDeviceOf(window);
+  if (!metal)
+    return nullptr;
+  auto device = std::make_shared<Device>();
+  device->metal = metal;
+  return device;
+}
+
+std::shared_ptr<PhSharedFrameSurface>
+PhSharedFrameSurface::create(const std::shared_ptr<Device> &device,
+                             const QSize &pixelSize) {
+  if (!device || !device->metal || pixelSize.isEmpty() || engineRefused)
+    return nullptr;
+
+  PhGpuSharedSwapchain::Desc desc;
+  desc.width = static_cast<uint32_t>(pixelSize.width());
+  desc.height = static_cast<uint32_t>(pixelSize.height());
+  desc.format = PhGpuTextureFormat::RGBA8;
+  desc.usage = PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget;
+
+  std::vector<id<MTLTexture>> textures;
+  std::vector<CVPixelBufferRef> buffers;
+  const auto releaseBuffers = [](const std::vector<CVPixelBufferRef> &made) {
+    for (CVPixelBufferRef buffer : made)
+      CVPixelBufferRelease(buffer);
+  };
+
+  // Any thread, so possibly one with nowhere for Objective-C's temporaries
+  // to go.
+  @autoreleasepool {
+    NSDictionary *attributes = @{
+      (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey : @{},
+      (__bridge NSString *)kCVPixelBufferMetalCompatibilityKey : @YES,
+    };
+    // What Qt does with them: the scene graph only ever reads one. Drawing
+    // into them is the engine's, and its own textures say so.
+    MTLTextureDescriptor *textureDesc =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kFormat
+                                                           width:desc.width
+                                                          height:desc.height
+                                                       mipmapped:NO];
+    textureDesc.usage = MTLTextureUsageShaderRead;
+    textureDesc.storageMode = surfaceStorageMode(device->metal);
+
+    for (uint32_t i = 0; i < PhGpuSharedSwapchain::kTextureCount; ++i) {
+      CVPixelBufferRef buffer = nullptr;
+      if (CVPixelBufferCreate(kCFAllocatorDefault, desc.width, desc.height,
+                              kSurfaceFormat,
+                              (__bridge CFDictionaryRef)attributes,
+                              &buffer) != kCVReturnSuccess ||
+          !buffer) {
+        releaseBuffers(buffers);
+        return nullptr;
+      }
+      buffers.push_back(buffer);
+      id<MTLTexture> texture =
+          [device->metal newTextureWithDescriptor:textureDesc
+                                        iosurface:CVPixelBufferGetIOSurface(
+                                                      buffer)
+                                            plane:0];
+      if (!texture) {
+        releaseBuffers(buffers);
+        return nullptr;
+      }
+      textures.push_back(texture);
+      desc.textures.push_back({PhGpuExternalTexture::Kind::MetalPixelBuffer,
+                               reinterpret_cast<uintptr_t>(buffer)});
+    }
+  }
+
+  std::shared_ptr<PhSharedFrameSurface> surface(new PhSharedFrameSurface);
+  surface->_impl->size = pixelSize;
+  surface->_impl->textures = std::move(textures);
+  // The pixel buffers are kept as long as anyone holds the swapchain: the
+  // runtime opens them when it gets to the request, which may be after this
+  // surface has been replaced by one of another size.
+  surface->_impl->swapchain = std::make_shared<PhGpuSharedSwapchain>(
+      std::move(desc), [buffers = std::move(buffers), releaseBuffers] {
+        releaseBuffers(buffers);
+      });
+  return surface;
+}
+
+QSGTexture *PhSharedFrameSurface::createTexture(int index, QQuickWindow *window,
+                                                bool hasAlpha) const {
+  if (!window || index < 0 ||
+      static_cast<size_t>(index) >= _impl->textures.size())
+    return nullptr;
+  // A texture is only any use to the device it is on. Every window draws with
+  // the system's default one, as things are: this is for the day one does not.
+  id<MTLTexture> texture = _impl->textures[index];
+  if (metalDeviceOf(window) != texture.device)
+    return nullptr;
+  // Metal has no state for a texture to be in: there is nothing to tell Qt
+  // but which texture it is.
+  return QNativeInterface::QSGMetalTexture::fromNative(
+      texture, window, _impl->size,
+      hasAlpha ? QQuickWindow::TextureHasAlphaChannel
+               : QQuickWindow::CreateTextureOptions{});
+}
+
+// Nothing to arrange. A surface is opened by whichever device is handed it,
+// another GPU's included, and both sides take the system's default one.
+void PhSharedFrameSurface::useEngineAdapter() {}
+
 #else
 
 class PhSharedFrameSurface::Device {};

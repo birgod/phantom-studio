@@ -373,6 +373,14 @@ target_link_libraries(PhEngine
         $<$<PLATFORM_ID:Windows>:dxgi>
 )
 
+# The display link a display's refresh is taken from (PhDisplayClock).
+if(APPLE)
+    target_link_libraries(PhEngine PRIVATE
+        "-framework CoreVideo"
+        "-framework CoreGraphics"
+    )
+endif()
+
 # Platform-specific DLL settings
 if(WIN32)
     set_target_properties(PhEngine PROPERTIES

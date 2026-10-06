@@ -23,6 +23,11 @@
 #include <dxgi1_6.h>
 #include <windows.h>
 #include <wrl/client.h>
+#elif defined(PH_TEST_METAL)
+// Metal is spoken in Objective-C: on macOS this file is compiled as
+// Objective-C++, with reference counting left to the compiler.
+#import <CoreVideo/CoreVideo.h>
+#import <Metal/Metal.h>
 #elif defined(PH_TEST_VULKAN)
 #include <unistd.h>
 #include <vulkan/vulkan.h>
@@ -30,8 +35,9 @@
 
 // The second user of the engine's GPU these tests need is made with the
 // graphics API itself, so there is one per API the engine's device can be
-// shared through: Direct3D 12 on Windows, Vulkan where its headers are.
-#if defined(_WIN32) || defined(PH_TEST_VULKAN)
+// shared through: Direct3D 12 on Windows, Metal on macOS, Vulkan where its
+// headers are.
+#if defined(_WIN32) || defined(PH_TEST_METAL) || defined(PH_TEST_VULKAN)
 #define PH_TEST_NATIVE_DEVICE 1
 #endif
 
@@ -348,6 +354,139 @@ private:
   ComPtr<ID3D12Fence> _fence;
   UINT64 _fenceValue = 0;
   HANDLE _event = nullptr;
+};
+
+} // namespace
+
+#elif defined(PH_TEST_METAL)
+
+namespace {
+
+// A second user of the engine's GPU, the way an editor's own renderer is one:
+// it makes the textures to share, and reads them back to see what was drawn.
+class NativeDevice {
+public:
+  // The driver of the engine whose device this is a second user of.
+  static constexpr const char *kDriver = "metal";
+
+  // A texture both devices can use. What they share is the surface it is in:
+  // the pixel buffer is that surface as the engine is handed it, and the
+  // texture is the same surface as this device sees it.
+  struct Texture {
+    CVPixelBufferRef buffer = nullptr;
+    id<MTLTexture> texture = nil;
+    PhGpuExternalTexture external;
+
+    ~Texture() { closeHandle(); }
+    // The engine does not keep the pixel buffer: once it has opened the
+    // texture, or will not any more, it can go. The surface stays, held by
+    // the textures in it.
+    void closeHandle() {
+      CVPixelBufferRelease(buffer);
+      buffer = nullptr;
+    }
+  };
+
+  // A pixel buffer with no surface behind it: its pixels are ordinary memory,
+  // which no texture can be in. Kept until the device goes, as a handle
+  // nothing is behind needs no keeping.
+  PhGpuExternalTexture unopenable(uintptr_t) {
+    CVPixelBufferRef buffer = nullptr;
+    CVPixelBufferCreate(kCFAllocatorDefault, 64, 48, kCVPixelFormatType_32BGRA,
+                        nullptr, &buffer);
+    _surfaceless.push_back(buffer);
+    return {PhGpuExternalTexture::Kind::MetalPixelBuffer,
+            reinterpret_cast<uintptr_t>(buffer)};
+  }
+
+  // The system's default device, which is the one the engine's driver takes
+  // too, with a queue of its own: nothing orders its work against the
+  // engine's.
+  bool init(PhGpuDevice &) {
+    _device = MTLCreateSystemDefaultDevice();
+    _queue = [_device newCommandQueue];
+    return _device != nil && _queue != nil;
+  }
+
+  ~NativeDevice() {
+    for (CVPixelBufferRef buffer : _surfaceless)
+      CVPixelBufferRelease(buffer);
+  }
+
+  // Blue-first to Core Video, which makes no surface of red-first pixels, and
+  // RGBA8 to both devices: what a texture's channels are is said by whoever
+  // makes the texture, not by the surface.
+  std::unique_ptr<Texture> createShared(uint32_t width, uint32_t height) {
+    @autoreleasepool {
+      auto shared = std::make_unique<Texture>();
+      NSDictionary *attributes = @{
+        (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey : @{},
+        (__bridge NSString *)kCVPixelBufferMetalCompatibilityKey : @YES,
+      };
+      if (CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+                              kCVPixelFormatType_32BGRA,
+                              (__bridge CFDictionaryRef)attributes,
+                              &shared->buffer) != kCVReturnSuccess)
+        return nullptr;
+
+      MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+          texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                       width:width
+                                      height:height
+                                   mipmapped:NO];
+      descriptor.usage = MTLTextureUsageShaderRead;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      descriptor.storageMode = _device.hasUnifiedMemory ? MTLStorageModeShared
+                                                        : MTLStorageModeManaged;
+#pragma clang diagnostic pop
+      shared->texture =
+          [_device newTextureWithDescriptor:descriptor
+                                  iosurface:CVPixelBufferGetIOSurface(
+                                                shared->buffer)
+                                      plane:0];
+      if (!shared->texture)
+        return nullptr;
+      shared->external = {PhGpuExternalTexture::Kind::MetalPixelBuffer,
+                          reinterpret_cast<uintptr_t>(shared->buffer)};
+      return shared;
+    }
+  }
+
+  // RGBA8 pixels of `shared`, row after row: read on the GPU through this
+  // device's own texture, as whoever shows it would.
+  std::vector<uint8_t> read(const Texture &shared) {
+    @autoreleasepool {
+      const NSUInteger width = shared.texture.width;
+      const NSUInteger height = shared.texture.height;
+      const NSUInteger bytes = width * height * 4;
+      id<MTLBuffer> buffer =
+          [_device newBufferWithLength:bytes
+                               options:MTLResourceStorageModeShared];
+      id<MTLCommandBuffer> commands = [_queue commandBuffer];
+      id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+      [blit copyFromTexture:shared.texture
+                       sourceSlice:0
+                       sourceLevel:0
+                      sourceOrigin:MTLOriginMake(0, 0, 0)
+                        sourceSize:MTLSizeMake(width, height, 1)
+                          toBuffer:buffer
+                 destinationOffset:0
+            destinationBytesPerRow:width * 4
+          destinationBytesPerImage:bytes];
+      [blit endEncoding];
+      [commands commit];
+      [commands waitUntilCompleted];
+
+      const auto *pixels = static_cast<const uint8_t *>(buffer.contents);
+      return {pixels, pixels + bytes};
+    }
+  }
+
+private:
+  id<MTLDevice> _device = nil;
+  id<MTLCommandQueue> _queue = nil;
+  std::vector<CVPixelBufferRef> _surfaceless;
 };
 
 } // namespace
@@ -872,6 +1011,65 @@ TEST_F(PhGpuSharedTexture, MemoryOfAnotherDeviceIsRefusedNotOpened) {
   EXPECT_TRUE(refused(unsaid));
 
   EXPECT_FALSE(refused(made->external)) << "it is this device's, after all";
+}
+#endif
+
+#if defined(PH_TEST_METAL)
+// Metal opens a surface as whatever it is told the texture is, and reads the
+// memory accordingly: texels its rows have no room for would reach past
+// their end. So that is refused before Metal is asked.
+TEST_F(PhGpuSharedTexture, TexelsTheSurfaceHasNoRoomForAreRefusedNotOpened) {
+  auto made = _native.createShared(64, 48);
+  ASSERT_NE(made, nullptr);
+  const auto opens = [&](PhGpuTextureFormat format) {
+    auto texture = _device->newTexture();
+    texture->setFormat(format);
+    texture->setUsage(PhGpuTextureUsage::Sampler |
+                      PhGpuTextureUsage::ColorTarget);
+    texture->setSize(64, 48);
+    texture->setExternal(made->external);
+    return texture->create();
+  };
+  EXPECT_FALSE(opens(PhGpuTextureFormat::RGBA16F));
+  EXPECT_FALSE(opens(PhGpuTextureFormat::RGBA32F));
+  // Four bytes a texel either way round: the surface is blue-first to
+  // whoever made it, and red-first to those who open it so.
+  EXPECT_TRUE(opens(PhGpuTextureFormat::RGBA8));
+  EXPECT_TRUE(opens(PhGpuTextureFormat::BGRA8));
+}
+
+// A surface's rows are longer than its pixels need unless the width happens
+// to fill them, and a view is whatever size its panel is.
+TEST_F(PhGpuSharedTexture, ASurfaceWhoseRowsArePaddedIsReadRowByRow) {
+  auto made = _native.createShared(65, 47);
+  ASSERT_NE(made, nullptr);
+  ASSERT_GT(CVPixelBufferGetBytesPerRow(made->buffer), 65u * 4u)
+      << "this size was meant to leave padding";
+
+  auto texture = _device->newTexture();
+  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  texture->setUsage(PhGpuTextureUsage::Sampler |
+                    PhGpuTextureUsage::ColorTarget);
+  texture->setSize(65, 47);
+  texture->setExternal(made->external);
+  ASSERT_TRUE(texture->create());
+
+  const PhImage image = patternImage(65, 47, 11);
+  {
+    std::lock_guard gpuLock(PhGpuServer::renderMutex());
+    auto commandBuffer = _device->acquireCommandBuffer();
+    ASSERT_TRUE(texture->uploadFromImage(*commandBuffer, image));
+    ASSERT_TRUE(commandBuffer->submit());
+  }
+  EXPECT_EQ(_native.read(*made), bytesOf(image));
+
+  std::vector<uint8_t> downloaded(image.totalBytes());
+  {
+    std::lock_guard gpuLock(PhGpuServer::renderMutex());
+    auto commandBuffer = _device->acquireCommandBuffer();
+    ASSERT_TRUE(texture->download(*commandBuffer, downloaded.data()));
+  }
+  EXPECT_EQ(downloaded, bytesOf(image));
 }
 #endif
 

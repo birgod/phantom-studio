@@ -5,7 +5,7 @@ sources:
 patches:
   "3.4.18":
     - patch_file: "patches/3.4.18-0001-gpu-external-textures.patch"
-      patch_description: "GPU textures that stand for one another device or API created. Direct3D 12 and Metal after the pull request below; Vulkan (with the device's UUID as a property, to tell whose memory can be opened), keyed mutex handling and the rules for shared textures added here."
+      patch_description: "GPU textures that stand for one another device or API created. Direct3D 12 and Metal after the pull request below; Vulkan (with the device's UUID as a property, to tell whose memory can be opened), keyed mutex handling and the rules for shared textures added here, and for Metal a storage mode a surface takes and a pixel buffer checked against what the texture is said to be."
       patch_source: "https://github.com/libsdl-org/SDL/pull/14157"
     - patch_file: "patches/3.4.18-0002-wayland-output-name.patch"
       patch_description: "The name a Wayland compositor gives an output (its connector's) as a display property. The display's name is the output's description, which does not say which output it is."

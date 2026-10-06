@@ -19,7 +19,9 @@
  *
  * So this watches the display's blanks themselves -- one thread per display,
  * shared by everything on it -- and gives the refresh period and a blank to
- * count from, filtered against the thread's wake-up jitter. A scene drawing for
+ * count from, filtered against the thread's wake-up jitter. (Where the system
+ * says when a blank was or will be, as Linux and macOS do, there is no jitter
+ * to filter; on macOS the thread is the display link's.) A scene drawing for
  * the display times its steps from it (PhSceneRuntime), and the output
  * presenting there reports where its frames landed (presented), which sets
  * where in the refresh those steps begin: far enough ahead of a blank that the
@@ -31,9 +33,9 @@
 class PH_API PhDisplayClock {
 public:
   // The clock of the display a window is on (an SDL_Window *). Null where a
-  // display's blank cannot be waited for: on macOS, and on Linux when the
-  // display is not one the kernel drives or cannot be told from another that
-  // it does (PhDrmVBlank).
+  // display's blanks cannot be had: on Linux when the display is not one the
+  // kernel drives or cannot be told from another that it does (PhDrmVBlank),
+  // on macOS when it has no display link or is one of two at the same place.
   static std::shared_ptr<PhDisplayClock> forWindow(void *sdlWindow);
   // A clock nothing drives but blanked(): for tests.
   static std::shared_ptr<PhDisplayClock> manual();

@@ -134,6 +134,17 @@ if(WIN32)
     # The textures a scene view shares with the engine are made with Direct3D
     # 12 directly, on the device Qt Quick draws with (PhSharedFrameSurface).
     target_link_libraries(PhEditor PRIVATE d3d12 dxgi)
+elseif(APPLE)
+    # On macOS they are made with Metal, which is spoken in Objective-C: that
+    # one file is compiled as Objective-C++, the rest stays C++.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/viewport/PhSharedFrameSurface.cpp
+        PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    target_link_libraries(PhEditor PRIVATE
+        "-framework Metal"
+        "-framework CoreVideo"
+        "-framework Foundation"
+    )
 endif()
 
 set_target_properties(PhEditor PROPERTIES

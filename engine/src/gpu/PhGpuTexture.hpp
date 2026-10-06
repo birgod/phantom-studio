@@ -151,7 +151,12 @@ struct PhGpuExternalTexture {
     // has to say which device allocated the memory.
     VulkanFd,
     VulkanWin32Handle,
-    // A CVPixelBufferRef backed by an IOSurface.
+    // A CVPixelBufferRef backed by an IOSurface, which is what Metal shares:
+    // the memory under a texture, in which each device makes one of its own.
+    // Opened by the Metal driver, with the channels this texture's format
+    // says -- not the pixel buffer's, which Metal does not look at. Core
+    // Video makes no surface of red-first pixels, so an RGBA8 texture is
+    // shared in a 32BGRA one, by everyone calling it RGBA8.
     MetalPixelBuffer,
   };
   Kind kind = Kind::None;

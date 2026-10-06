@@ -16,18 +16,18 @@ class QSGTexture;
 // this is the Qt half of it -- making the textures, and wrapping them for the
 // scene graph.
 //
-// ⚠️ Direct3D 12 on Windows, Vulkan on Linux. Under any other renderer
-// (OpenGL, Metal) deviceOf() is null and the view is sent pixels, as it is
+// ⚠️ Direct3D 12 on Windows, Vulkan on Linux, Metal on macOS. Under any other
+// renderer (OpenGL) deviceOf() is null and the view is sent pixels, as it is
 // when the engine cannot open the textures (PhGpuSharedSwapchain::rejected)
 // -- and when PH_SHARED_VIEW_TEXTURES=0 is in the environment, which is there
 // to tell a fault in the sharing from one in what is drawn.
 //
-// ⚠️ The two do not last alike. Direct3D 12 has one device per adapter, kept
-// alive by whoever holds it; a VkDevice is one per window, and goes when Qt
-// lets go of it. So under Vulkan a surface is only any use in the window its
-// device was taken from, and its textures go with that window's scene graph
-// at the latest -- whoever still holds the surface then holds nothing that
-// can be shown (createTexture gives null).
+// ⚠️ They do not last alike. Direct3D 12 has one device per adapter and Metal
+// one per GPU, kept alive by whoever holds it; a VkDevice is one per window,
+// and goes when Qt lets go of it. So under Vulkan a surface is only any use
+// in the window its device was taken from, and its textures go with that
+// window's scene graph at the latest -- whoever still holds the surface then
+// holds nothing that can be shown (createTexture gives null).
 class PhSharedFrameSurface {
 public:
   // The device a window's scene graph draws with, held on to.
@@ -67,7 +67,8 @@ public:
   // pair, a desktop with a display on each -- there would be nothing to
   // share. After the engine has its device and before the first window; a
   // renderer chosen by hand (QT_D3D_ADAPTER_INDEX, QT_VK_PHYSICAL_DEVICE_INDEX)
-  // is left alone.
+  // is left alone. Nothing to do under Metal, where what is shared is a
+  // surface any device opens.
   static void useEngineAdapter();
 
 private:

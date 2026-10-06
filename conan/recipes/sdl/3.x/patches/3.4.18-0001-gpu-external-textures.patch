@@ -1,5 +1,5 @@
 diff --git a/include/SDL3/SDL_gpu.h b/include/SDL3/SDL_gpu.h
-index b3e9a89..384236a 100644
+index b3e9a89..d0076df 100644
 --- a/include/SDL3/SDL_gpu.h
 +++ b/include/SDL3/SDL_gpu.h
 @@ -2579,6 +2579,18 @@ extern SDL_DECLSPEC SDL_GPUShaderFormat SDLCALL SDL_GetGPUShaderFormats(SDL_GPUD
@@ -30,7 +30,7 @@ index b3e9a89..384236a 100644
  
  
  /* State Creation */
-@@ -2819,6 +2833,80 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
+@@ -2819,6 +2833,91 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
   * - `SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING`: a name that can be displayed
   *   in debugging tools.
   *
@@ -106,12 +106,23 @@ index b3e9a89..384236a 100644
 + *
 + * - `SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER`: the CVPixelBufferRef
 + *   associated with the texture, if you want to create a texture from an
-+ *   existing pixel buffer. It has to be backed by an IOSurface.
++ *   existing pixel buffer. It has to be backed by an IOSurface. The pixel
++ *   buffer is not kept: the texture holds the surface, and the buffer can be
++ *   released once the texture exists.
++ *
++ *   The texture is the plane of the surface the format stands for -- the
++ *   second of a biplanar video frame for a two-channel format, the first
++ *   otherwise -- and has to be a 2D texture of that plane's size, with one
++ *   level, one sample, and texels the plane's rows have room for. What the
++ *   channels are is the create info's to say, not the pixel buffer's: Metal
++ *   reads the memory as the format it is given, so a 32BGRA pixel buffer
++ *   opened as R8G8B8A8_UNORM holds red first to everyone who opens it that
++ *   way. Metal has no state for a texture to rest in.
 + *
   * \param device a GPU Context.
   * \param createinfo a struct describing the state of the texture to create.
   * \returns a texture object on success, or NULL on failure; call
-@@ -2850,6 +2938,15 @@ extern SDL_DECLSPEC SDL_GPUTexture * SDLCALL SDL_CreateGPUTexture(
+@@ -2850,6 +2949,15 @@ extern SDL_DECLSPEC SDL_GPUTexture * SDLCALL SDL_CreateGPUTexture(
  #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT     "SDL.gpu.texture.create.d3d12.clear.depth"
  #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_STENCIL_NUMBER  "SDL.gpu.texture.create.d3d12.clear.stencil"
  #define SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING                 "SDL.gpu.texture.create.name"
@@ -673,7 +684,7 @@ index 221a6f3..dd0c407 100644
  
      // Acquire a fence and set it to the in-flight fence
 diff --git a/src/gpu/metal/SDL_gpu_metal.m b/src/gpu/metal/SDL_gpu_metal.m
-index b29cad6..a345412 100644
+index b29cad6..2a714bf 100644
 --- a/src/gpu/metal/SDL_gpu_metal.m
 +++ b/src/gpu/metal/SDL_gpu_metal.m
 @@ -25,6 +25,7 @@
@@ -684,13 +695,14 @@ index b29cad6..a345412 100644
  
  #include "../SDL_sysgpu.h"
  
-@@ -1430,6 +1431,50 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+@@ -1430,6 +1431,73 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
      MTLTextureDescriptor *textureDescriptor = [MTLTextureDescriptor new];
      id<MTLTexture> texture;
      MetalTexture *metalTexture;
 +    CVPixelBufferRef pixelbuffer = nil;
 +    IOSurfaceRef surface = nil;
 +    NSUInteger plane = 0;
++    size_t planeWidth, planeHeight, planeBytesPerRow;
 +
 +    pixelbuffer = SDL_GetPointerProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_PIXELBUFFER_POINTER, nil);
 +    if (pixelbuffer) {
@@ -731,11 +743,56 @@ index b29cad6..a345412 100644
 +        default:
 +            break;
 +        }
++
++        /* Metal takes what the texture is said to be on trust, and reads the
++         * surface's memory as that: a texture larger than the plane, or one
++         * of texels its rows have no room for, would reach past it.
++         */
++        if (CVPixelBufferIsPlanar(pixelbuffer)) {
++            planeWidth = CVPixelBufferGetWidthOfPlane(pixelbuffer, plane);
++            planeHeight = CVPixelBufferGetHeightOfPlane(pixelbuffer, plane);
++            planeBytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelbuffer, plane);
++        } else {
++            planeWidth = CVPixelBufferGetWidth(pixelbuffer);
++            planeHeight = CVPixelBufferGetHeight(pixelbuffer);
++            planeBytesPerRow = CVPixelBufferGetBytesPerRow(pixelbuffer);
++        }
++        if (createinfo->type != SDL_GPU_TEXTURETYPE_2D ||
++            createinfo->num_levels != 1 ||
++            createinfo->sample_count != SDL_GPU_SAMPLECOUNT_1 ||
++            createinfo->width != planeWidth ||
++            createinfo->height != planeHeight ||
++            (size_t)SDL_GPUTextureFormatTexelBlockSize(createinfo->format) * planeWidth > planeBytesPerRow) {
++            SET_STRING_ERROR_AND_RETURN("The pixel buffer is not the texture the create info describes", NULL);
++        }
 +    }
  
      textureDescriptor.textureType = SDLToMetal_TextureType(createinfo->type, createinfo->sample_count > SDL_GPU_SAMPLECOUNT_1);
      textureDescriptor.pixelFormat = SDLToMetal_TextureFormat(createinfo->format);
-@@ -1471,7 +1516,11 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+@@ -1455,6 +1523,22 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
+             ? createinfo->layer_count_or_depth
+             : 1;
+     textureDescriptor.storageMode = MTLStorageModePrivate;
++    if (surface) {
++        /* A surface is memory the CPU reaches too, and Metal does not put a
++         * private texture in it: one of the two modes that say so, whichever
++         * the device has.
++         */
++        textureDescriptor.storageMode = MTLStorageModeShared;
++#ifdef SDL_PLATFORM_MACOS
++        if (@available(macOS 10.15, *)) {
++            if (!renderer->device.hasUnifiedMemory) {
++                textureDescriptor.storageMode = MTLStorageModeManaged;
++            }
++        } else {
++            textureDescriptor.storageMode = MTLStorageModeManaged;
++        }
++#endif
++    }
+ 
+     textureDescriptor.usage = 0;
+     if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+@@ -1471,7 +1555,11 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
          textureDescriptor.usage |= MTLTextureUsageShaderWrite;
      }
  
@@ -748,7 +805,7 @@ index b29cad6..a345412 100644
      if (texture == NULL) {
          SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create MTLTexture!");
          return NULL;
-@@ -1518,7 +1567,10 @@ static SDL_GPUTexture *METAL_CreateTexture(
+@@ -1518,7 +1606,10 @@ static SDL_GPUTexture *METAL_CreateTexture(
          }
  
          container = SDL_calloc(1, sizeof(MetalTextureContainer));

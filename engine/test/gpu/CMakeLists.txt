@@ -227,11 +227,22 @@ add_executable(PhGpuSharedTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTex
 
 target_link_libraries(PhGpuSharedTextureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 # The other side of a shared texture is played by the graphics API itself:
-# Direct3D 12 on Windows, Vulkan elsewhere when its headers and loader are
-# around. Without either, only the protocol is tested.
+# Direct3D 12 on Windows, Metal on macOS, Vulkan elsewhere when its headers
+# and loader are around. Without any, only the protocol is tested.
 if(WIN32)
     target_link_libraries(PhGpuSharedTextureTest PRIVATE d3d12 dxgi)
-elseif(NOT APPLE)
+elseif(APPLE)
+    # Metal is spoken in Objective-C: the test is compiled as Objective-C++.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTextureTest.cpp
+        PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    target_link_libraries(PhGpuSharedTextureTest PRIVATE
+        "-framework Metal"
+        "-framework CoreVideo"
+        "-framework Foundation"
+    )
+    target_compile_definitions(PhGpuSharedTextureTest PRIVATE PH_TEST_METAL)
+else()
     find_package(Vulkan QUIET)
     if(Vulkan_FOUND)
         target_link_libraries(PhGpuSharedTextureTest PRIVATE Vulkan::Vulkan)
