@@ -9,9 +9,14 @@
 #include <thread>
 
 #if defined(_WIN32)
+// clang-format off: windows.h goes first
 #include <windows.h>
 #include <dxgi.h>
 #include <wrl/client.h>
+// clang-format on
+#elif defined(__linux__)
+#include "PhDrmVBlank.hpp"
+#include <string>
 #endif
 
 namespace {
@@ -25,6 +30,17 @@ constexpr int kBlanksToLock = 30;
 constexpr double kPhaseGain = 0.1;
 // How far one present moves the step phase toward mid-refresh.
 constexpr double kStepPhaseGain = 0.05;
+
+// One clock per display, for as long as anything holds it. Immortal, like the
+// other registries reached from threads that can outlive static destruction.
+template <typename Display> struct ClockRegistry {
+  std::mutex mutex;
+  std::map<Display, std::weak_ptr<PhDisplayClock>> clocks;
+};
+template <typename Display> ClockRegistry<Display> &clockRegistry() {
+  static auto *registry = new ClockRegistry<Display>;
+  return *registry;
+}
 } // namespace
 
 struct PhDisplayClock::Impl {
@@ -132,7 +148,8 @@ void PhDisplayClock::blanked(int64_t timeNs) {
   d.periodNs = static_cast<double>(timeNs - d.runStartNs) /
                static_cast<double>(d.runBlanks);
   const double predicted = d.anchorNs + refreshes * d.periodNs;
-  d.anchorNs = predicted + (static_cast<double>(timeNs) - predicted) * kPhaseGain;
+  d.anchorNs =
+      predicted + (static_cast<double>(timeNs) - predicted) * kPhaseGain;
 }
 
 bool PhDisplayClock::locked() const {
@@ -214,17 +231,6 @@ ComPtr<IDXGIOutput> outputFor(HMONITOR monitor) {
   }
   return nullptr;
 }
-
-// One clock per display, for as long as anything holds it. Immortal, like the
-// other registries reached from threads that can outlive static destruction.
-struct ClockRegistry {
-  std::mutex mutex;
-  std::map<HMONITOR, std::weak_ptr<PhDisplayClock>> clocks;
-};
-ClockRegistry &clockRegistry() {
-  static auto *registry = new ClockRegistry;
-  return *registry;
-}
 } // namespace
 
 std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
@@ -238,7 +244,7 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
     return nullptr;
   HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
 
-  auto &registry = clockRegistry();
+  auto &registry = clockRegistry<HMONITOR>();
   std::lock_guard lock(registry.mutex);
   if (auto existing = registry.clocks[monitor].lock())
     return existing;
@@ -263,6 +269,41 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
         }
       });
   registry.clocks[monitor] = clock;
+  return clock;
+}
+#elif defined(__linux__)
+std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
+  // Null when the display cannot be told from the others the kernel drives:
+  // the clock of another one would be worse than none (see PhDrmVBlank).
+  const auto output = PhDrmVBlank::outputForWindow(sdlWindow);
+  if (!output)
+    return nullptr;
+
+  auto &registry = clockRegistry<std::string>();
+  std::lock_guard lock(registry.mutex);
+  auto &known = registry.clocks[output->card + "/" + output->connector];
+  if (auto existing = known.lock())
+    return existing;
+  std::shared_ptr<PhDrmVBlank> blanks = PhDrmVBlank::open(*output);
+  if (!blanks)
+    return nullptr;
+
+  std::shared_ptr<PhDisplayClock> clock(new PhDisplayClock);
+  clock->_impl->watcher =
+      std::jthread([raw = clock.get(), blanks](std::stop_token stop) {
+        PhThread::setCurrentThreadName("Display clock");
+        // The kernel says when the blank was, so waking late for it costs
+        // nothing in itself -- but a blank not read before the next is one
+        // the clock never sees.
+        PhThread::setCurrentThreadPriority(PhThread::Priority::High);
+        while (!stop.stop_requested()) {
+          // Gives up every so often to see whether it should stop; comes
+          // back with nothing while the display is off or gone.
+          if (const int64_t blankNs = blanks->wait(100))
+            raw->blanked(blankNs);
+        }
+      });
+  known = clock;
   return clock;
 }
 #else

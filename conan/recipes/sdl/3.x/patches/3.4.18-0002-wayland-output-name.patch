@@ -1,0 +1,37 @@
+diff --git a/include/SDL3/SDL_video.h b/include/SDL3/SDL_video.h
+index 2f06295..ac1314f 100644
+--- a/include/SDL3/SDL_video.h
++++ b/include/SDL3/SDL_video.h
+@@ -665,6 +665,10 @@ extern SDL_DECLSPEC SDL_DisplayID SDLCALL SDL_GetPrimaryDisplay(void);
+  *
+  * - `SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_POINTER`: the wl_output associated
+  *   with the display
++ * - `SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_NAME_STRING`: the name the compositor
++ *   gives the wl_output, if it gives one (wl_output version 4). Unlike the
++ *   display's name, which is the output's description, it says which output
++ *   it is: compositors use the name of the connector ("HDMI-A-1", "eDP-1").
+  *
+  * On Windows:
+  *
+@@ -684,6 +688,7 @@ extern SDL_DECLSPEC SDL_PropertiesID SDLCALL SDL_GetDisplayProperties(SDL_Displa
+ #define SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN             "SDL.display.HDR_enabled"
+ #define SDL_PROP_DISPLAY_KMSDRM_PANEL_ORIENTATION_NUMBER "SDL.display.KMSDRM.panel_orientation"
+ #define SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_POINTER       "SDL.display.wayland.wl_output"
++#define SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_NAME_STRING   "SDL.display.wayland.wl_output_name"
+ #define SDL_PROP_DISPLAY_WINDOWS_HMONITOR_POINTER        "SDL.display.windows.hmonitor"
+ 
+ /**
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+index 2f31581..ddd83eb 100644
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -1097,6 +1097,9 @@ static void handle_wl_output_done(void *data, struct wl_output *output)
+ 
+         internal->placeholder.props = SDL_CreateProperties();
+         SDL_SetPointerProperty(internal->placeholder.props, SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_POINTER, internal->output);
++        if (internal->wl_output_name) {
++            SDL_SetStringProperty(internal->placeholder.props, SDL_PROP_DISPLAY_WAYLAND_WL_OUTPUT_NAME_STRING, internal->wl_output_name);
++        }
+ 
+         // During initialization, the displays will be added after enumeration is complete.
+         if (!video->initializing) {

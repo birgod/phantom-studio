@@ -1,7 +1,10 @@
 #include <PhDisplayClock.hpp>
+#include <PhDrmVBlank.hpp>
+#include <PhFrameStamp.hpp>
 #include <cmath>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <vector>
 
 // The display clock fed blanks by hand: a display that refreshes at its own
 // rate, seen by a watcher that wakes a little late by a varying amount.
@@ -172,4 +175,137 @@ TEST(PhDisplayClock, PresentsAreSteeredToTheMiddleOfTheRefresh) {
     EXPECT_NEAR(margin, period / 2.0, 1'500'000.0)
         << "a chain of " << chain / 1'000'000 << "ms";
   }
+}
+
+// Which of the kernel's outputs a display is (PhDrmVBlank::match). Known or
+// not known, and never guessed: the clock of another display has the right
+// rate at the wrong phase.
+namespace {
+
+PhDrmOutput drmOutput(const char *card, const char *connector, int x, int y,
+                      int width = 1920, int height = 1080) {
+  PhDrmOutput output;
+  output.card = card;
+  output.connector = connector;
+  output.x = x;
+  output.y = y;
+  output.width = width;
+  output.height = height;
+  return output;
+}
+
+} // namespace
+
+// Two projectors of one model, as a Wayland compositor drives them: alike in
+// everything the kernel says of them but the name.
+TEST(PhDrmVBlank, TwoDisplaysAlikeAreToldApartByName) {
+  const std::vector<PhDrmOutput> outputs = {
+      drmOutput("/dev/dri/card1", "HDMI-A-1", 0, 0),
+      drmOutput("/dev/dri/card1", "HDMI-A-2", 0, 0)};
+  PhDrmDisplayHint hint;
+  hint.connector = "HDMI-A-2";
+  EXPECT_EQ(PhDrmVBlank::match(outputs, hint), 1);
+
+  hint.connector = "DP-1";
+  EXPECT_EQ(PhDrmVBlank::match(outputs, hint), -1);
+  // A name nothing has is not the only output there is, either.
+  EXPECT_EQ(PhDrmVBlank::match(std::span(outputs).first(1), hint), -1);
+}
+
+TEST(PhDrmVBlank, ANameTwoCardsHaveIsNotAnAnswer) {
+  const std::vector<PhDrmOutput> outputs = {
+      drmOutput("/dev/dri/card0", "HDMI-A-1", 0, 0),
+      drmOutput("/dev/dri/card1", "HDMI-A-1", 0, 0)};
+  PhDrmDisplayHint hint;
+  hint.connector = "HDMI-A-1";
+  EXPECT_EQ(PhDrmVBlank::match(outputs, hint), -1);
+}
+
+// Under X11 the desktop is one framebuffer, and a display is where it is.
+TEST(PhDrmVBlank, DisplaysOfOneDesktopAreToldApartByPlace) {
+  const std::vector<PhDrmOutput> outputs = {
+      drmOutput("/dev/dri/card0", "eDP-1", 0, 0, 2560, 1600),
+      drmOutput("/dev/dri/card0", "HDMI-A-1", 2560, 0),
+      drmOutput("/dev/dri/card0", "HDMI-A-2", 4480, 0)};
+  PhDrmDisplayHint hint;
+  hint.x = 4480;
+  hint.width = 1920;
+  hint.height = 1080;
+  EXPECT_EQ(PhDrmVBlank::match(outputs, hint), 2);
+
+  // Mirrored: two outputs at one place.
+  const std::vector<PhDrmOutput> mirrored = {
+      drmOutput("/dev/dri/card0", "HDMI-A-1", 0, 0),
+      drmOutput("/dev/dri/card0", "HDMI-A-2", 0, 0)};
+  hint.x = 0;
+  EXPECT_EQ(PhDrmVBlank::match(mirrored, hint), -1);
+}
+
+TEST(PhDrmVBlank, ADisplayNothingIsSaidOfIsTheOnlyOneOrNotKnown) {
+  const std::vector<PhDrmOutput> one = {
+      drmOutput("/dev/dri/card0", "HDMI-A-1", 0, 0)};
+  const std::vector<PhDrmOutput> two = {
+      drmOutput("/dev/dri/card0", "HDMI-A-1", 0, 0),
+      drmOutput("/dev/dri/card0", "HDMI-A-2", 0, 0)};
+  EXPECT_EQ(PhDrmVBlank::match(one, {}), 0);
+  EXPECT_EQ(PhDrmVBlank::match(two, {}), -1);
+  EXPECT_EQ(PhDrmVBlank::match({}, {}), -1);
+
+  // A place no output is at -- a rotated display, a nested server -- says as
+  // little as none.
+  PhDrmDisplayHint elsewhere;
+  elsewhere.x = 100;
+  elsewhere.width = 1080;
+  elsewhere.height = 1920;
+  EXPECT_EQ(PhDrmVBlank::match(one, elsewhere), 0);
+  EXPECT_EQ(PhDrmVBlank::match(two, elsewhere), -1);
+}
+
+// The real thing, where there is one: a display this machine drives, its
+// blanks as the kernel reports them, and the clock locking onto them.
+TEST(PhDrmVBlank, ADisplaysBlanksLockTheClock) {
+  const auto outputs = PhDrmVBlank::outputs();
+  if (outputs.empty())
+    GTEST_SKIP() << "no display driven through the kernel can be reached";
+  auto blanks = PhDrmVBlank::open(outputs.front());
+  ASSERT_NE(blanks, nullptr);
+
+  auto clock = PhDisplayClock::manual();
+  std::vector<int64_t> times;
+  const int64_t begun = PhFrameStamp::now();
+  while (times.size() < 60 && PhFrameStamp::now() - begun < 3'000'000'000) {
+    if (const int64_t blankNs = blanks->wait(100)) {
+      // In the time everything else is counted in, and a blank of just
+      // now: not a number from another clock. Just ahead of now at times --
+      // the kernel gives the moment the next picture starts being scanned
+      // out, and may say so a little before it does.
+      // Read late when the machine is busy; another clock would be off by
+      // hours.
+      const int64_t age = PhFrameStamp::now() - blankNs;
+      ASSERT_GT(age, -5'000'000);
+      ASSERT_LT(age, 1'000'000'000);
+      if (!times.empty())
+        ASSERT_GT(blankNs, times.back());
+      times.push_back(blankNs);
+      clock->blanked(blankNs);
+    }
+  }
+  if (times.size() < 60)
+    GTEST_SKIP() << "the display is asleep: " << times.size() << " blanks";
+
+  EXPECT_TRUE(clock->locked());
+  EXPECT_GT(clock->refreshHz(), 20.0);
+  EXPECT_LT(clock->refreshHz(), 500.0);
+  // The clock says when the blanks to come are, and the next one seen is one
+  // of them. Not necessarily the first: a blank that passes while this
+  // thread is kept from running is never asked for.
+  const int64_t predicted = clock->nextBlank(times.back());
+  int64_t next = 0;
+  while (!next && PhFrameStamp::now() - begun < 4'000'000'000)
+    next = blanks->wait(100);
+  ASSERT_NE(next, 0);
+  const double period = static_cast<double>(clock->periodNs());
+  EXPECT_LT(
+      std::abs(std::remainder(static_cast<double>(next - predicted), period)),
+      period / 10.0);
 }

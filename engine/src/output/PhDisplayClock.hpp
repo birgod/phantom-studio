@@ -31,7 +31,9 @@
 class PH_API PhDisplayClock {
 public:
   // The clock of the display a window is on (an SDL_Window *). Null where a
-  // display's blank cannot be waited for -- only Windows can, for now.
+  // display's blank cannot be waited for: on macOS, and on Linux when the
+  // display is not one the kernel drives or cannot be told from another that
+  // it does (PhDrmVBlank).
   static std::shared_ptr<PhDisplayClock> forWindow(void *sdlWindow);
   // A clock nothing drives but blanked(): for tests.
   static std::shared_ptr<PhDisplayClock> manual();
