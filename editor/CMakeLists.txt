@@ -171,10 +171,7 @@ if(WIN32)
     endif()
 endif()
 
-install(TARGETS PhEditor
-    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
-    LIBRARY DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
-)
+ph_install_target(PhEditor)
 
 if(PH_ENABLE_TESTING)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)

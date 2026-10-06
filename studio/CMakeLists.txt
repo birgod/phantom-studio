@@ -55,9 +55,39 @@ if(WIN32)
     endif()
 endif()
 
-install(TARGETS PhantomStudio
-    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
-)
+ph_install_target(PhantomStudio)
+
+if(UNIX AND NOT APPLE)
+    # The command, and what a desktop needs to list the application: its entry
+    # and the icons the entry names. The names are tied together -- see
+    # tools/branding/README.md.
+    install(CODE "
+        set(ph_bin_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin\")
+        file(MAKE_DIRECTORY \"\${ph_bin_dir}\")
+        file(CREATE_LINK
+            \"../${PH_INSTALL_DIR}/$<TARGET_FILE_NAME:PhantomStudio>\"
+            \"\${ph_bin_dir}/$<TARGET_FILE_NAME:PhantomStudio>\"
+            SYMBOLIC)
+        "
+        COMPONENT ${PH_INSTALL_COMPONENT}
+    )
+    install(FILES "${CMAKE_SOURCE_DIR}/branding/dist/linux/phantomstudio.desktop"
+        DESTINATION share/applications
+        COMPONENT ${PH_INSTALL_COMPONENT}
+    )
+    install(FILES "${CMAKE_SOURCE_DIR}/branding/icon.svg"
+        DESTINATION share/icons/hicolor/scalable/apps
+        RENAME phantomstudio.svg
+        COMPONENT ${PH_INSTALL_COMPONENT}
+    )
+    foreach(PH_ICON_SIZE 16 24 32 48 64 128 256 512)
+        install(FILES "${CMAKE_SOURCE_DIR}/branding/icons/icon-${PH_ICON_SIZE}.png"
+            DESTINATION share/icons/hicolor/${PH_ICON_SIZE}x${PH_ICON_SIZE}/apps
+            RENAME phantomstudio.png
+            COMPONENT ${PH_INSTALL_COMPONENT}
+        )
+    endforeach()
+endif()
 
 if(WIN32)
     if(TARGET Qt6::windeployqt)

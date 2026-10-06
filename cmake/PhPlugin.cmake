@@ -301,11 +301,15 @@ function(ph_add_plugin PLUGIN_ID)
     # runs from <plugins>/<Id>/ is the layout that ships. Debugger files are
     # the one thing in it that belongs to the build rather than to the bundle.
     install(DIRECTORY "${BUNDLE_DIR}"
-        DESTINATION plugins
+        DESTINATION "${PH_INSTALL_DIR}/plugins"
         COMPONENT ${PH_INSTALL_COMPONENT}
         PATTERN "*.pdb" EXCLUDE
         PATTERN "*.ilk" EXCLUDE
     )
+    # Where the libraries it carries end up, for a packager that has to be
+    # told: see cmake/PhPackage.cmake.
+    set_property(GLOBAL APPEND PROPERTY PH_PLUGIN_LIBRARY_DIRS
+        "${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}/bin/${PLATFORM_TAG}")
 
     # Recorded for the licence collector: only an enabled plugin's dependencies
     # are shipped, so only those are credited.

@@ -81,16 +81,7 @@ set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")
 set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")
 
-# An installed build is laid out as bin/ is in a build tree, the install prefix
-# standing in for bin/: exe:// is the executable's own directory, and shaders,
-# plugins and licences are all looked up through it.
-#
-# Everything of ours installs as the Runtime component. The vendored projects
-# bring install rules of their own (headers, import libraries, CMake packages),
-# and naming the component is what keeps those out of a package -- see
-# cmake/PhPackage.cmake.
-set(PH_INSTALL_COMPONENT Runtime)
-
+include(PhInstall)
 include(PhConanInstall)
 include(PhWindowsQt)
 include(PhPlugin)
@@ -158,13 +149,13 @@ if(Python3_Interpreter_FOUND)
     )
     # What the About dialog reads back through exe://licenses/index.toml.
     install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/licenses"
-        DESTINATION .
+        DESTINATION "${PH_INSTALL_DIR}"
         COMPONENT ${PH_INSTALL_COMPONENT}
     )
 endif()
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
-    DESTINATION .
+    DESTINATION "${PH_INSTALL_DIR}"
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
 

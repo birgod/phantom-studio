@@ -417,12 +417,9 @@ set_target_properties(PhEngine PROPERTIES
 # The engine and the shaders it loads from exe://shader. The shaders are named
 # one by one rather than taken as a directory: bin/shader keeps whatever an
 # earlier build compiled, and only this build's set should ship.
-install(TARGETS PhEngine
-    RUNTIME DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
-    LIBRARY DESTINATION . COMPONENT ${PH_INSTALL_COMPONENT}
-)
+ph_install_target(PhEngine)
 install(FILES ${SHADER_BINARIES}
-    DESTINATION shader
+    DESTINATION "${PH_INSTALL_DIR}/shader"
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
 

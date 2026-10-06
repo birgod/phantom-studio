@@ -3,13 +3,22 @@
 #   cmake --build <build dir> --target package
 #
 # builds what is out of date, installs the Runtime component into a staging
-# directory and wraps that up: on Windows as an installer (NSIS, which has to be
-# installed: `scoop install nsis`) and as a .zip of the same tree, which runs
-# from wherever it is unpacked. Both land in dist/.
+# directory and wraps that up. Everything lands in dist/.
+#
+#   Windows  an installer (NSIS, which has to be installed: `scoop install
+#            nsis`) and a .zip of the same tree, which runs from wherever it is
+#            unpacked.
+#   Linux    a .tar.gz of the tree, and a .deb where there is a dpkg to build
+#            one for.
 #
 # NSIS because it asks nothing of whoever ships with it: WiX carries a
 # maintenance fee from v6 on, and Inno Setup asks commercial users to buy a
 # licence from 6.5 on.
+#
+# A Linux package is for the distribution it was built on, and for nothing
+# older: the binaries ask for the C library they were linked against, and Qt
+# is the distribution's own rather than a copy carried along. So a .deb for
+# Raspberry Pi OS is built on Raspberry Pi OS.
 #
 # Included last, after every directory has declared its install rules.
 
@@ -59,6 +68,44 @@ if(WIN32)
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
     set(CPACK_NSIS_MANIFEST_DPI_AWARE ON)
     set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
+elseif(UNIX AND NOT APPLE)
+    set(CPACK_GENERATOR "TGZ")
+    find_program(PH_DPKG dpkg)
+    if(PH_DPKG)
+        list(APPEND CPACK_GENERATOR "DEB")
+    endif()
+
+    # phantomstudio_<version>_<architecture>.deb, as every other .deb is named.
+    set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
+    set(CPACK_PACKAGE_CONTACT "${CPACK_PACKAGE_VENDOR}")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+    # What the binaries link, read out of them by dpkg-shlibdeps. It finds our
+    # own libraries through $ORIGIN. The ones a plugin carries have none: they
+    # find one another because the engine loads them in order (the manifest's
+    # preload), which nothing reading the files can know, so it is told where
+    # they are. Relative to the package's root, and /usr is where CPack roots a
+    # .deb.
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    get_property(PH_PLUGIN_LIBRARY_DIRS GLOBAL PROPERTY PH_PLUGIN_LIBRARY_DIRS)
+    foreach(PH_LIBRARY_DIR ${PH_PLUGIN_LIBRARY_DIRS})
+        list(APPEND CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS
+            "usr/${PH_LIBRARY_DIR}")
+    endforeach()
+
+    # What Qt loads by name instead, which no binary records: handed to
+    # PhPackageDeb.cmake, which turns it into package names when the .deb is
+    # made.
+    find_package(Qt6 QUIET COMPONENTS Qml)
+    if(TARGET Qt6::qmlimportscanner)
+        get_target_property(CPACK_PH_QML_IMPORT_SCANNER
+            Qt6::qmlimportscanner LOCATION)
+    endif()
+    set(CPACK_PH_QML_SOURCES
+        "${CMAKE_SOURCE_DIR}/editor/src"
+        "${CMAKE_SOURCE_DIR}/editor/styles")
+    set(CPACK_PH_QT_QML_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_QML}")
+    set(CPACK_PH_QT_PLUGINS_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
+    set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_LIST_DIR}/PhPackageDeb.cmake")
 endif()
 
 include(CPack)

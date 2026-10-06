@@ -171,6 +171,9 @@ def qt_licence(qt_dir: Path) -> tuple[str, str] | None:
         return None
 
     prefix = qt_dir.parents[2]
+    # A distribution's Qt sits at /usr, which has no <root> two levels up.
+    if len(prefix.parents) < 2:
+        return None
     licence = prefix.parents[1] / "Licenses" / "LICENSE"
     if not licence.is_file():
         return None
