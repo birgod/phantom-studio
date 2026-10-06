@@ -260,6 +260,13 @@ void PhEngine::finalize() {
   if (wasInitialized)
     PH_LOG_INFO("PhEngine finalizing");
 
+  // Outputs go first, while what they show is still whole. Unloading a scene
+  // draws it once more on the way out -- with its textures already released,
+  // so every picture is the renderer's white stand-in -- and an output still
+  // up would put that frame on the projector as the last thing it shows.
+  if (auto *os = getSubsystem<PhOutputServer>())
+    os->clear();
+
   if (auto *ss = getSubsystem<PhSceneServer>()) {
     ss->shutdownAllRuntimes();
     ss->unloadAllScenes();
