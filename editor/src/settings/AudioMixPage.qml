@@ -427,8 +427,12 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 font.pixelSize: theme.font.size.small
                 color: device.modelData.open ? theme.color.textFaint : theme.color.warning
+                // "8 out, 4 in" is a device open both ways: an input patched
+                // to it arrives on this output's own stream.
                 text: device.modelData.open
-                      ? qsTr("%1 — %2 channels").arg(device.modelData.device).arg(device.modelData.channels)
+                      ? device.modelData.inputChannels > 0
+                        ? qsTr("%1 — %2 out, %3 in").arg(device.modelData.device).arg(device.modelData.channels).arg(device.modelData.inputChannels)
+                        : qsTr("%1 — %2 channels").arg(device.modelData.device).arg(device.modelData.channels)
                       : device.modelData.wanted === "" && !device.isMain
                         ? qsTr("No device chosen on this machine, so nothing is sent to it here.")
                         : qsTr("Not open: the device is not attached.")
@@ -624,6 +628,9 @@ ColumnLayout {
                     if (!fits)
                         return qsTr("%1 of %2, which has %3")
                             .arg(which).arg(now.device).arg(now.deviceChannels)
+                    if (now.duplex)
+                        return qsTr("%1 of %2, on that output's own clock")
+                            .arg(which).arg(now.device)
                     return qsTr("%1 of %2").arg(which).arg(now.device)
                 }
             }

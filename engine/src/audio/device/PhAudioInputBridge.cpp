@@ -26,6 +26,11 @@ struct PhAudioInputBridge::Impl {
   double targetLatency = 0.02; // seconds, kept across an open
   std::vector<float> picked;   // capture thread only
   std::vector<float> staged;   // mix thread only
+
+  // A block that came on the mix's own clock, waiting in `staged` for the
+  // read that follows it on the same thread. Mix thread only.
+  int directFrames = 0;
+  std::atomic<bool> direct{false};
 };
 
 PhAudioInputBridge::PhAudioInputBridge() : _impl(std::make_unique<Impl>()) {}
@@ -89,14 +94,31 @@ uint64_t PhAudioInputBridge::overrunFrames() const {
   return _impl->ring.overrunFrames();
 }
 
-void PhAudioInputBridge::processAudio(const float *input, float * /*output*/,
-                                      int frames, int channels) {
-  if (!input || channels <= 0)
+bool PhAudioInputBridge::isDirect() const { return _impl->direct.load(); }
+
+void PhAudioInputBridge::processAudio(const PhAudioBlock &block) {
+  const int channels = block.inputChannels;
+  if (!block.input || channels <= 0)
     return;
-  for (int done = 0; done < frames;) {
-    const int n = std::min(frames - done, kPickFrames);
-    phPickAudioChannels(input + static_cast<size_t>(done) * channels, channels,
-                        _impl->firstChannel, _impl->picked.data(),
+
+  // On the mix's clock: this is the mix's thread, and the block it is about
+  // to render is this one. Nothing to bridge.
+  if (block.withMix) {
+    const int capacity = static_cast<int>(_impl->staged.size() /
+                                          static_cast<size_t>(_impl->channels));
+    _impl->directFrames = std::min(block.frames, capacity);
+    phPickAudioChannels(block.input, channels, _impl->firstChannel,
+                        _impl->staged.data(), _impl->channels,
+                        _impl->directFrames);
+    _impl->direct.store(true, std::memory_order_relaxed);
+    return;
+  }
+
+  _impl->direct.store(false, std::memory_order_relaxed);
+  for (int done = 0; done < block.frames;) {
+    const int n = std::min(block.frames - done, kPickFrames);
+    phPickAudioChannels(block.input + static_cast<size_t>(done) * channels,
+                        channels, _impl->firstChannel, _impl->picked.data(),
                         _impl->channels, n);
     _impl->ring.write(_impl->picked.data(), n);
     done += n;
@@ -107,6 +129,16 @@ int PhAudioInputBridge::read(float *out, int frames, int channels) {
   if (!out || frames <= 0)
     return 0;
   const int width = _impl->channels;
+
+  if (_impl->directFrames > 0) {
+    const int produced = std::min(frames, _impl->directFrames);
+    _impl->directFrames = 0;
+    // What the ring held is from before the clocks became one.
+    _impl->ring.drain();
+    phMapAudioChannels(_impl->staged.data(), width, out, channels, produced);
+    return produced;
+  }
+
   frames = std::min<int>(frames, static_cast<int>(_impl->staged.size() /
                                                   static_cast<size_t>(width)));
   const int produced = _impl->ring.read(_impl->staged.data(), frames);

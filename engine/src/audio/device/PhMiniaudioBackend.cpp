@@ -78,18 +78,37 @@ std::string stableId(ma_backend host, const ma_device_info &info) {
     return info.id.audio4;
   case ma_backend_oss:
     return info.id.oss;
+  // One server, reached as one client: the same device whichever way it is
+  // asked for, where the names the library gives the two directions differ.
+  case ma_backend_jack:
+    return "jack";
+  case ma_backend_null:
+    return "null";
   default:
     return info.name;
   }
 }
 
 ma_device_type deviceTypeOf(PhAudioDirection direction) {
-  return direction == PhAudioDirection::Playback ? ma_device_type_playback
-                                                 : ma_device_type_capture;
+  switch (direction) {
+  case PhAudioDirection::Capture:
+    return ma_device_type_capture;
+  case PhAudioDirection::Duplex:
+    return ma_device_type_duplex;
+  default:
+    return ma_device_type_playback;
+  }
 }
 
 const char *directionName(PhAudioDirection direction) {
-  return direction == PhAudioDirection::Playback ? "playback" : "recording";
+  switch (direction) {
+  case PhAudioDirection::Capture:
+    return "recording";
+  case PhAudioDirection::Duplex:
+    return "duplex";
+  default:
+    return "playback";
+  }
 }
 
 // The library matches its own spelling exactly ("PulseAudio"); a name typed
@@ -162,6 +181,7 @@ private:
   ma_result _result = MA_ERROR;
   bool _open = false;
   PhAudioFormat _format;
+  int _inputChannels = 0;
   std::string _name;
   PhAudioDirection _direction = PhAudioDirection::Playback;
   // Null once silenced, and `_calling` counts the callbacks under way, so
@@ -198,33 +218,47 @@ private:
     auto *self = static_cast<PhMiniaudioDevice *>(device->pUserData);
     self->_lastBlock.store(now(), std::memory_order_relaxed);
     self->_calling.fetch_add(1);
-    if (PhAudioCallback *callback = self->_callback.load())
-      callback->processAudio(static_cast<const float *>(input),
-                             static_cast<float *>(output),
-                             static_cast<int>(frames), self->_format.channels);
+    if (PhAudioCallback *callback = self->_callback.load()) {
+      PhAudioBlock block;
+      block.frames = static_cast<int>(frames);
+      if (input) {
+        block.input = static_cast<const float *>(input);
+        block.inputChannels = self->_inputChannels;
+      }
+      if (output) {
+        block.output = static_cast<float *>(output);
+        block.outputChannels = self->_format.channels;
+      }
+      callback->processAudio(block);
+    }
     self->_calling.fetch_sub(1);
   }
 
 public:
+  // `playbackId` and `captureId` are the library's ids for the two directions
+  // of the one device being opened; null is that direction's default.
   PhMiniaudioDevice(std::shared_ptr<void> backend, ma_context *context,
-                    const PhAudioDeviceDesc &desc, const ma_device_id *id)
+                    const PhAudioDeviceDesc &desc,
+                    const ma_device_id *playbackId,
+                    const ma_device_id *captureId)
       : _backend(std::move(backend)), _direction(desc.direction),
         _callback(desc.callback) {
-    const bool playback = _direction == PhAudioDirection::Playback;
+    const bool plays = _direction != PhAudioDirection::Capture;
+    const bool records = _direction != PhAudioDirection::Playback;
 
     ma_device_config config = ma_device_config_init(deviceTypeOf(_direction));
     // The two halves of the config are separate unnamed types, so the same
     // three fields are set through a generic lambda rather than a reference.
-    const auto describe = [id](auto &side) {
+    const auto describe = [](auto &side, const ma_device_id *id) {
       side.pDeviceID = id;
       side.format = ma_format_f32;
       // The hardware's own count, always. See the class comment in the header.
       side.channels = 0;
     };
-    if (playback)
-      describe(config.playback);
-    else
-      describe(config.capture);
+    if (plays)
+      describe(config.playback, playbackId);
+    if (records)
+      describe(config.capture, captureId);
     config.sampleRate =
         static_cast<ma_uint32>(std::max(0, desc.format.sampleRate));
     config.periodSizeInFrames =
@@ -240,15 +274,19 @@ public:
       return;
     _open = true;
 
+    // What it plays describes a device that does both: that side is the one
+    // the mix is laid out on.
     const auto read = [this](const auto &opened) {
       _format.channels = static_cast<int>(opened.channels);
       _format.blockSize = static_cast<int>(opened.internalPeriodSizeInFrames);
       _name = opened.name;
     };
-    if (playback)
+    if (plays)
       read(_device.playback);
     else
       read(_device.capture);
+    if (records)
+      _inputChannels = static_cast<int>(_device.capture.channels);
     _format.sampleRate = static_cast<int>(_device.sampleRate);
   }
 
@@ -265,6 +303,7 @@ public:
 
   bool isOpen() const override { return _open; }
   const PhAudioFormat &format() const override { return _format; }
+  int inputChannels() const override { return _inputChannels; }
   std::string name() const override { return _name; }
   // Why it did not open, in the library's words.
   const char *failure() const { return ma_result_description(_result); }
@@ -325,9 +364,20 @@ PhMiniaudioBackend::enumerateDevices(PhAudioDirection direction) const {
     return {};
   std::lock_guard lock(_impl->mutex);
 
-  const ma_device_type type = deviceTypeOf(direction);
+  // Both ways: the devices that play, less the ones that do not also record
+  // under the same id.
+  const bool both = direction == PhAudioDirection::Duplex;
+  const ma_device_type type =
+      both ? ma_device_type_playback : deviceTypeOf(direction);
+  const std::vector<Impl::Found> recording =
+      both ? _impl->list(ma_device_type_capture) : std::vector<Impl::Found>();
   std::vector<PhAudioDeviceInfo> devices;
   for (const Impl::Found &found : _impl->list(type)) {
+    if (both && std::none_of(recording.begin(), recording.end(),
+                             [&](const Impl::Found &other) {
+                               return other.id == found.id;
+                             }))
+      continue;
     PhAudioDeviceInfo device;
     device.id = found.id;
     device.name = found.info.name;
@@ -357,33 +407,52 @@ PhMiniaudioBackend::openDevice(const PhAudioDeviceDesc &desc) {
     return nullptr;
   std::lock_guard lock(_impl->mutex);
 
+  const bool plays = desc.direction != PhAudioDirection::Capture;
+  const bool records = desc.direction != PhAudioDirection::Playback;
+  std::string wanted = desc.deviceId;
+
+  // The default device, both ways, is whichever one plays by default -- and
+  // only if that same device records as well, which is checked below like any
+  // named one.
+  if (wanted.empty() && plays && records) {
+    for (const Impl::Found &candidate : _impl->list(ma_device_type_playback))
+      if (candidate.info.isDefault != MA_FALSE)
+        wanted = candidate.id;
+    if (wanted.empty())
+      return nullptr;
+  }
+
   // A named device is found by enumerating and comparing ids, never by
-  // turning the string back into the library's id.
-  ma_device_id id{};
-  const bool named = !desc.deviceId.empty();
+  // turning the string back into the library's id. Open both ways, it has to
+  // be listed both ways under the one id: that is what makes it one device.
+  ma_device_id playbackId{};
+  ma_device_id captureId{};
+  const bool named = !wanted.empty();
   if (named) {
-    bool found = false;
-    for (const Impl::Found &candidate :
-         _impl->list(deviceTypeOf(desc.direction)))
-      if (candidate.id == desc.deviceId) {
-        id = candidate.info.id;
-        found = true;
-        break;
-      }
+    const auto find = [&](ma_device_type type, ma_device_id *id) {
+      for (const Impl::Found &candidate : _impl->list(type))
+        if (candidate.id == wanted) {
+          *id = candidate.info.id;
+          return true;
+        }
+      return false;
+    };
+    const bool found = (!plays || find(ma_device_type_playback, &playbackId)) &&
+                       (!records || find(ma_device_type_capture, &captureId));
     if (!found) {
       PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" is not attached",
-                  directionName(desc.direction), desc.deviceId);
+                  directionName(desc.direction), wanted);
       return nullptr;
     }
   }
 
   auto device = std::make_unique<PhMiniaudioDevice>(
-      _impl, &_impl->context, desc, named ? &id : nullptr);
+      _impl, &_impl->context, desc, named ? &playbackId : nullptr,
+      named ? &captureId : nullptr);
   if (!device->isOpen()) {
     PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" did not open ({})",
                 directionName(desc.direction),
-                named ? desc.deviceId : std::string("default"),
-                device->failure());
+                named ? wanted : std::string("default"), device->failure());
     return nullptr;
   }
   if (!device->start()) {
@@ -392,11 +461,14 @@ PhMiniaudioBackend::openDevice(const PhAudioDeviceDesc &desc) {
     return nullptr;
   }
 
-  PH_LOG_INFO("PhMiniaudioBackend: {} on \"{}\" ({}) {}Hz, {} channels, {} "
+  PH_LOG_INFO("PhMiniaudioBackend: {} on \"{}\" ({}) {}Hz, {} channels{}, {} "
               "frames",
               directionName(desc.direction), device->name(),
               ma_get_backend_name(_impl->context.backend),
               device->format().sampleRate, device->format().channels,
+              plays && records
+                  ? " out, " + std::to_string(device->inputChannels()) + " in"
+                  : std::string(),
               device->format().blockSize);
   return device;
 }

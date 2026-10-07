@@ -2,9 +2,15 @@
 
 // Which way audio flows through a device. A device opened for one direction
 // leaves the other pointer null in its callback.
+//
+// Duplex is one device open both ways: what it records and what it plays
+// arrive in the same callback, on the same clock, the same number of frames
+// long. It is not a way to open two devices at once -- two devices are two
+// clocks whatever box they share, and meet across a PhAudioClockBridge.
 enum class PhAudioDirection {
   Playback,
   Capture,
+  Duplex,
 };
 
 // What a device runs at.

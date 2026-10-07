@@ -22,16 +22,24 @@ struct Probe : public PhAudioCallback {
   std::atomic<bool> sawInput{false};
   std::atomic<bool> sawOutput{false};
 
-  void processAudio(const float *input, float *output, int frames,
-                    int width) override {
-    channels = width;
-    sawInput = sawInput || input != nullptr;
-    sawOutput = sawOutput || output != nullptr;
+  std::atomic<int> inputChannels{0};
+  std::atomic<bool> together{false};
+
+  void processAudio(const PhAudioBlock &block) override {
+    channels = block.output ? block.outputChannels : block.inputChannels;
+    inputChannels = block.inputChannels;
+    sawInput = sawInput || block.input != nullptr;
+    sawOutput = sawOutput || block.output != nullptr;
+    together = together || (block.input && block.output);
     // Touch every sample the block claims to have. A width that overstated the
     // buffer is what this would trip over under a sanitizer.
-    if (output)
-      for (int i = 0; i < frames * width; ++i)
-        output[i] = 0.0f;
+    float heard = 0.0f;
+    if (block.input)
+      for (int i = 0; i < block.frames * block.inputChannels; ++i)
+        heard += block.input[i];
+    if (block.output)
+      for (int i = 0; i < block.frames * block.outputChannels; ++i)
+        block.output[i] = heard * 0.0f;
     ++calls;
   }
 
@@ -163,6 +171,45 @@ TEST(PhMiniaudioBackendTest, ACaptureStreamHandsInputToTheCallback) {
   ASSERT_TRUE(probe.waitForCalls(2));
   EXPECT_TRUE(probe.sawInput);
   EXPECT_FALSE(probe.sawOutput) << "a capture device has no output";
+}
+
+TEST(PhMiniaudioBackendTest, OneDeviceOpenBothWaysIsOneCallback) {
+  PhMiniaudioBackend backend("null");
+  const auto devices = backend.enumerateDevices(PhAudioDirection::Duplex);
+  ASSERT_FALSE(devices.empty())
+      << "the hardware-free device plays and records under one id";
+
+  Probe probe;
+  PhAudioDeviceDesc desc = describe(probe, 2, PhAudioDirection::Duplex);
+  desc.deviceId = devices.front().id;
+  auto device = backend.openDevice(desc);
+  ASSERT_NE(device, nullptr);
+  EXPECT_GT(device->inputChannels(), 0);
+  ASSERT_TRUE(probe.waitForCalls(2));
+  EXPECT_TRUE(probe.together) << "what it records and what it plays, at once";
+  EXPECT_EQ(probe.channels, device->format().channels);
+  EXPECT_EQ(probe.inputChannels, device->inputChannels());
+}
+
+// PulseAudio and WASAPI name a card's two halves apart, and stream them
+// apart: nothing there is one device both ways, so nothing opens as one.
+TEST(PhMiniaudioBackendTest, TwoIdsAreTwoDevices) {
+  PhMiniaudioBackend backend;
+  if (backend.displayName() != "PulseAudio" &&
+      backend.displayName() != "WASAPI")
+    GTEST_SKIP() << "host is \"" << backend.displayName() << "\"";
+  EXPECT_TRUE(backend.enumerateDevices(PhAudioDirection::Duplex).empty());
+
+  const auto playing = backend.enumerateDevices(PhAudioDirection::Playback);
+  if (playing.empty())
+    GTEST_SKIP() << "no playback device";
+  Probe probe;
+  PhAudioDeviceDesc desc = describe(probe, 2, PhAudioDirection::Duplex);
+  desc.deviceId = playing.front().id;
+  EXPECT_EQ(backend.openDevice(desc), nullptr)
+      << "refused before anything is opened, so the server can open the two "
+         "directions apart";
+  EXPECT_EQ(probe.calls, 0);
 }
 
 TEST(PhMiniaudioBackendTest, ADeviceOutlivesTheBackendThatOpenedIt) {

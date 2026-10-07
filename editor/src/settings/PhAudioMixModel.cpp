@@ -275,11 +275,13 @@ QVariantMap PhAudioMixModel::inputState(const QString &inputId) const {
   state["open"] = false;
   state["device"] = QString();
   state["deviceChannels"] = 0;
+  state["duplex"] = false;
   if (auto *audio = audioServer()) {
     const PhAudioInputInfo info = audio->getInput(inputId.toStdString());
     state["open"] = info.open && info.listening;
     state["device"] = QString::fromStdString(info.device);
     state["deviceChannels"] = info.channels;
+    state["duplex"] = info.duplex;
   }
   return state;
 }
@@ -424,6 +426,7 @@ QVariantList PhAudioMixModel::outputs() const {
     row["device"] = QString::fromStdString(info.device);
     row["open"] = info.open;
     row["channels"] = info.channels;
+    row["inputChannels"] = info.inputChannels;
     row["strips"] = strips;
     out.append(row);
   }

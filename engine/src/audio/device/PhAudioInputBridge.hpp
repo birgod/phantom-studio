@@ -12,11 +12,10 @@ class PhAudioServer;
 /**
  * @brief Live audio input routed into the output mix
  *
- * Native duplex hands you input and output in one callback on one clock. The
- * device layer does not open one yet, and two separate devices never can share
- * a clock, so the engine bridges them: the capture callback fills a ring, the
- * output mix drains it. That is what `adc~ -> dac~` costs without duplex, and
- * it costs exactly two things.
+ * An input and the mix are usually two devices, and two devices never share a
+ * clock, so the engine bridges them: the capture callback fills a ring, the
+ * output mix drains it. That is what `adc~ -> dac~` costs across two devices,
+ * and it costs exactly two things.
  *
  * **A buffer.** The two callbacks fire at unrelated times, so something has to
  * sit between them. That is the latency, and it is a setting rather than a
@@ -28,9 +27,12 @@ class PhAudioServer;
  * the fill level: a fraction of a percent, applied continuously and
  * inaudibly, instead of a discontinuity when the buffer finally runs out.
  *
- * A backend with native duplex replaces all of this with nothing, which is the
- * point of measuring it here -- readRatio() says what the two clocks are
- * actually doing.
+ * When the input is the main output's own device, open both ways, there is
+ * one clock and neither cost: the block arrives on the thread that renders the
+ * mix, just before it does (PhAudioBlock::withMix), and is read back in that
+ * same block with nothing in between. Which of the two is happening is the
+ * server's to say, block by block -- an interface that is unplugged puts the
+ * input back across a ring without anybody here being told.
  */
 class PH_API PhAudioInputBridge : public PhAudioSource, public PhAudioCallback {
 private:
@@ -58,8 +60,11 @@ public:
   void setBus(const std::string &bus);
   const std::string &bus() const;
 
-  // Seconds currently buffered. Settles near the target.
+  // Seconds currently buffered. Settles near the target, and is 0 while the
+  // input shares the mix's clock.
   double latency() const;
+  // Whether the last block came on the mix's own clock, with no ring between.
+  bool isDirect() const;
   void setTargetLatency(double seconds);
   double targetLatency() const;
 
@@ -71,9 +76,8 @@ public:
   // draining. Non-zero means the ring is too small or something stalled.
   uint64_t overrunFrames() const;
 
-  // ── PhAudioCallback (capture thread) ──────────────────────────────────────
-  void processAudio(const float *input, float *output, int frames,
-                    int channels) override;
+  // ── PhAudioCallback (capture thread, or the mix's when they are one) ─────
+  void processAudio(const PhAudioBlock &block) override;
 
   // ── PhAudioSource (output thread) ─────────────────────────────────────────
   int read(float *out, int frames, int channels) override;

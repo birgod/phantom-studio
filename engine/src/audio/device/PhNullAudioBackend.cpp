@@ -3,8 +3,13 @@
 
 PhNullAudioDevice::PhNullAudioDevice(const PhAudioFormat &format,
                                      PhAudioDirection direction,
-                                     PhAudioCallback *callback)
-    : _format(format), _direction(direction), _callback(callback) {}
+                                     PhAudioCallback *callback,
+                                     int inputChannels)
+    : _format(format),
+      _inputChannels(direction == PhAudioDirection::Duplex && inputChannels > 0
+                         ? inputChannels
+                         : format.channels),
+      _direction(direction), _callback(callback) {}
 
 void PhNullAudioDevice::pump(int frames) {
   if (frames <= 0 || !_callback)
@@ -13,12 +18,22 @@ void PhNullAudioDevice::pump(int frames) {
   const size_t samples = static_cast<size_t>(frames) * _format.channels;
   _buffer.resize(samples);
 
-  if (_direction == PhAudioDirection::Playback) {
+  PhAudioBlock block;
+  block.frames = frames;
+  if (_direction != PhAudioDirection::Capture) {
     std::fill(_buffer.begin(), _buffer.end(), 0.0f);
-    _callback->processAudio(nullptr, _buffer.data(), frames, _format.channels);
-  } else {
-    _callback->processAudio(_buffer.data(), nullptr, frames, _format.channels);
+    block.output = _buffer.data();
+    block.outputChannels = _format.channels;
   }
+  if (_direction == PhAudioDirection::Capture) {
+    block.input = _buffer.data();
+    block.inputChannels = _format.channels;
+  } else if (_direction == PhAudioDirection::Duplex) {
+    _input.resize(static_cast<size_t>(frames) * _inputChannels);
+    block.input = _input.data();
+    block.inputChannels = _inputChannels;
+  }
+  _callback->processAudio(block);
 }
 
 std::unique_ptr<PhAudioDevice>

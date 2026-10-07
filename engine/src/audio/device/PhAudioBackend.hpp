@@ -7,6 +7,24 @@
 #include <string>
 #include <vector>
 
+// One block of a device's audio, as its callback is handed it.
+struct PhAudioBlock {
+  // What was recorded, interleaved float, `inputChannels` wide. Null on a
+  // playback device.
+  const float *input = nullptr;
+  int inputChannels = 0;
+  // Where what is played goes, `outputChannels` wide, silent on arrival. Null
+  // on a capture device.
+  float *output = nullptr;
+  int outputChannels = 0;
+  int frames = 0;
+  // Set by PhAudioServer on a block it hands an input's listener from the
+  // thread that renders the mix, just before that thread renders this many
+  // frames: the input is on the mix's own clock, so nothing has to sit
+  // between the two. A device never sets it.
+  bool withMix = false;
+};
+
 // Realtime audio callback. Implemented by whoever opened the device and called
 // from the audio thread.
 //
@@ -17,17 +35,15 @@ class PH_API PhAudioCallback {
 public:
   virtual ~PhAudioCallback() = default;
 
-  // Audio thread. Interleaved float, `channels` wide. Must be realtime-safe:
-  // no blocking, no allocation, no locks that a non-realtime thread can hold.
-  // Must not touch scene objects.
+  // Audio thread. Must be realtime-safe: no blocking, no allocation, no locks
+  // that a non-realtime thread can hold. Must not touch scene objects.
   //
-  // The width arrives with every block rather than being read from
-  // PhAudioDevice::format(), because the first block arrives before
-  // openDevice() has returned -- before the caller holds a device to ask. A
-  // device that settled on fewer channels than were requested would otherwise
-  // be written past the end of its buffer for those first blocks.
-  virtual void processAudio(const float *input, float *output, int frames,
-                            int channels) = 0;
+  // The widths arrive with every block rather than being read from the device,
+  // because the first block arrives before openDevice() has returned -- before
+  // the caller holds a device to ask. A device that settled on fewer channels
+  // than were requested would otherwise be written past the end of its buffer
+  // for those first blocks.
+  virtual void processAudio(const PhAudioBlock &block) = 0;
 };
 
 // One device a backend can open. `id` is backend-local and opaque; empty means
@@ -69,7 +85,12 @@ public:
   virtual bool isOpen() const = 0;
 
   // What the device actually runs at, which may differ from what was asked for.
+  // The channel count is that of the direction it was opened for, and of what
+  // it plays when that is both.
   virtual const PhAudioFormat &format() const = 0;
+
+  // How wide what it records is. 0 on a device that only plays.
+  virtual int inputChannels() const { return 0; }
 
   // Whether the device has stopped by itself -- unplugged, or taken away by
   // the system -- and has to be opened again to be heard. A device somebody
@@ -120,6 +141,8 @@ public:
   virtual std::string name() const = 0;
   virtual std::string displayName() const { return name(); }
 
+  // What can be opened in `direction`. For Duplex, the devices that are one
+  // device both ways -- the ids openDevice() takes for it.
   virtual std::vector<PhAudioDeviceInfo>
   enumerateDevices(PhAudioDirection direction) const {
     (void)direction;
@@ -130,6 +153,18 @@ public:
   // Exactly the device desc.deviceId names, or null: a backend does not pick
   // another one. What to do instead is the server's decision, made in one
   // place for every backend.
+  //
+  // Duplex opens that one device both ways, and is null when the id is not
+  // one device in both directions here -- the server then opens the two
+  // directions apart.
   virtual std::unique_ptr<PhAudioDevice>
   openDevice(const PhAudioDeviceDesc &desc) = 0;
+
+  // Show the driver's own settings window for a device, where the driver
+  // model has one (ASIO: buffer size and clock source are set there and
+  // nowhere else). False when there is none to show.
+  virtual bool showControlPanel(const std::string &deviceId) {
+    (void)deviceId;
+    return false;
+  }
 };

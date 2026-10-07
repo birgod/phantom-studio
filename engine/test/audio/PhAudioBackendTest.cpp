@@ -50,7 +50,7 @@ public:
 };
 
 struct Silence : public PhAudioCallback {
-  void processAudio(const float *, float *, int, int) override {}
+  void processAudio(const PhAudioBlock &) override {}
 };
 
 // A server whose output runs on a null device the caller drives by hand.
@@ -67,11 +67,11 @@ TEST(PhAudioBackendTest, NullDevicePumpsTheCallbackByHand) {
   struct Counter : public PhAudioCallback {
     int calls = 0;
     int frames = 0;
-    void processAudio(const float *, float *output, int f, int) override {
+    void processAudio(const PhAudioBlock &block) override {
       ++calls;
-      frames += f;
-      if (output)
-        output[0] = 0.5f;
+      frames += block.frames;
+      if (block.output)
+        block.output[0] = 0.5f;
     }
   } counter;
 
@@ -100,11 +100,10 @@ TEST(PhAudioBackendTest, NullDevicePumpsTheCallbackByHand) {
 TEST(PhAudioBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
   struct Recorder : public PhAudioCallback {
     std::vector<float> got;
-    void processAudio(const float *input, float *output, int frames,
-                      int) override {
-      EXPECT_EQ(output, nullptr) << "a capture device has no output";
-      if (input)
-        got.assign(input, input + frames * 2);
+    void processAudio(const PhAudioBlock &block) override {
+      EXPECT_EQ(block.output, nullptr) << "a capture device has no output";
+      if (block.input)
+        got.assign(block.input, block.input + block.frames * 2);
     }
   } recorder;
 
@@ -753,6 +752,62 @@ TEST_F(PhAudioOutputsTest, AnUnpluggedOutputClosesAndReopensWhenItReturns) {
   server.checkDevices();
   ASSERT_TRUE(server.getOutputs()[1].open);
   EXPECT_FLOAT_EQ(monitors()[0], 0.5f) << "and its routes are in force again";
+}
+
+// A device another application holds is listed and will not open. Asking for
+// it every second would close and reopen the device standing in for it every
+// second -- a dropout a second, on the output that is still working.
+TEST_F(PhAudioOutputsTest, ADeviceThatRefusesIsAskedOncePerAppearance) {
+  rack->busy = {"iface"};
+  server.setOutputDeviceId("rack:iface");
+  EXPECT_EQ(server.getOutputDeviceName(), "main");
+
+  // The watcher's first look tries it, since it is attached.
+  server.checkDevices();
+  const int deskOpens = desk->opens;
+  const size_t asked = rack->asked.size();
+  // And then leaves the stand-in alone.
+  server.checkDevices();
+  server.checkDevices();
+  EXPECT_EQ(desk->opens, deskOpens);
+  EXPECT_EQ(rack->asked.size(), asked);
+
+  // Gone and back is a new appearance, and by then it is free.
+  rack->detach("iface");
+  server.checkDevices();
+  rack->busy.clear();
+  rack->attach("iface");
+  server.checkDevices();
+  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+}
+
+TEST_F(PhAudioOutputsTest, ChangingTheSettingsAsksARefusedDeviceAgain) {
+  rack->busy = {"iface"};
+  patchMonitors();
+  server.checkDevices();
+  server.checkDevices();
+  EXPECT_FALSE(server.getOutputs()[1].open);
+
+  rack->busy.clear();
+  server.checkDevices();
+  EXPECT_FALSE(server.getOutputs()[1].open) << "nothing said it changed";
+  server.setOutputDevices({});
+  patchMonitors();
+  EXPECT_TRUE(server.getOutputs()[1].open);
+}
+
+TEST_F(PhAudioOutputsTest, ADriversSettingsWindowIsReachedThroughItsOutput) {
+  EXPECT_TRUE(server.showControlPanel());
+  EXPECT_EQ(desk->panels, 1);
+  EXPECT_FALSE(server.showControlPanel("Monitors")) << "not open here";
+  patchMonitors();
+  EXPECT_TRUE(server.showControlPanel("Monitors"));
+  EXPECT_EQ(rack->panels, 1);
+
+  // An output that fell back is on some other device than the one it names.
+  rack->detach("iface");
+  server.setOutputDeviceId("rack:iface");
+  EXPECT_FALSE(server.showControlPanel());
 }
 
 // ── The ring between two clocks ─────────────────────────────────────────────

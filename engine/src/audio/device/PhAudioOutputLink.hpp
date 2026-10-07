@@ -33,6 +33,9 @@ struct PH_API PhAudioOutputInfo {
   // How many channels the open device has, which is what a route counts into.
   // 0 when it is not open.
   int channels = 0;
+  // How many it records, when it is open both ways: an input is patched to
+  // this same device, and arrives on this output's stream. 0 otherwise.
+  int inputChannels = 0;
   bool open = false;
 };
 
@@ -59,6 +62,10 @@ struct PH_API PhAudioInputInfo {
   std::string device;
   int channels = 0;
   bool open = false;
+  // The device is also an output and is open both ways: the input arrives on
+  // that output's stream rather than one of its own. On the main output that
+  // is the mix's clock, with nothing buffered in between.
+  bool duplex = false;
   bool listening = false;
 };
 
@@ -101,6 +108,14 @@ public:
   int channels() const;
   bool isLost() const;
 
+  // Control thread. Who is handed what the device records, when it was opened
+  // both ways: the inputs of an interface that is also an output are that one
+  // stream's, since a driver that gives itself to one client cannot be opened
+  // again to record. Null stops it, and returns once nothing is being handed.
+  void setInput(PhAudioCallback *input);
+  // How wide what it records is. 0 for a device that only plays.
+  int inputChannels() const;
+
   // What is being sent, measured as it is written.
   PhAudioMeter &meter();
 
@@ -113,6 +128,5 @@ public:
   void write(const float *frames, int frameCount);
 
   // ── PhAudioCallback (the device's thread) ─────────────────────────────────
-  void processAudio(const float *input, float *output, int frames,
-                    int channels) override;
+  void processAudio(const PhAudioBlock &block) override;
 };

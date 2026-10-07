@@ -271,3 +271,233 @@ TEST(PhAudioInputBridgeTest, ADevicesInputLevelsAreItsOwnChannels) {
   EXPECT_TRUE(h.server.getInputLevels("no such input").empty() ||
               !h.server.getInput("no such input").open);
 }
+
+// ── One device, both ways ───────────────────────────────────────────────────
+//
+// An interface that is the output and carries the inputs is one device with
+// one clock. Opened once, both ways, what it records is in the block being
+// rendered -- and a driver that gives itself to one client could not be
+// opened a second time to record anyway.
+
+namespace {
+
+// An eight-output, four-input interface on a driver that opens once. "spare"
+// is the machine's default device, which is where the mix goes without it.
+struct Interface {
+  static constexpr int kOutputs = 8;
+  static constexpr int kInputs = 4;
+
+  PhAudioServer server;
+  std::shared_ptr<FakeBackend> rack =
+      std::make_shared<FakeBackend>("rack", "spare", "iface");
+  PhAudioInputBridge bridge;
+
+  explicit Interface(bool opensBothWays = true, bool exclusive = true) {
+    rack->hardwareChannels = kOutputs;
+    rack->hardwareInputs = kInputs;
+    rack->duplex = opensBothWays;
+    rack->exclusive = exclusive;
+    server.registerBackend(rack);
+    server.setInputDevices({{"mic", "rack:iface"}});
+    server.setOutputDeviceId("rack:iface");
+  }
+
+  ~Interface() { bridge.close(); }
+
+  PhNullAudioDevice *device() const {
+    return static_cast<PhNullAudioDevice *>(server.getOutputDevice());
+  }
+
+  // One block of the interface: it records `value * (c + 1)` on input c, and
+  // plays what the mix made of that.
+  void block(PhNullAudioDevice *device, int frames, float value) {
+    auto &input = device->input();
+    input.resize(static_cast<size_t>(frames) * kInputs);
+    for (size_t i = 0; i < input.size(); ++i)
+      input[i] = value * static_cast<float>(i % kInputs + 1);
+    device->pump(frames);
+  }
+};
+
+} // namespace
+
+TEST(PhAudioDuplexTest, AnInputOnTheOutputsDeviceOpensItOnceBothWays) {
+  Interface i;
+  i.bridge.open(i.server, "mic");
+
+  EXPECT_EQ(i.rack->openCount(), 1) << "one stream, not one each way";
+  EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Duplex);
+
+  const PhAudioOutputInfo main = i.server.getOutputs().front();
+  EXPECT_EQ(main.channels, Interface::kOutputs);
+  EXPECT_EQ(main.inputChannels, Interface::kInputs);
+
+  const PhAudioInputInfo mic = i.server.getInput("mic");
+  EXPECT_TRUE(mic.open);
+  EXPECT_TRUE(mic.duplex);
+  EXPECT_EQ(mic.device, "iface");
+  EXPECT_EQ(mic.channels, Interface::kInputs)
+      << "as wide as what the device records, not what it plays";
+}
+
+TEST(PhAudioDuplexTest, WhatIsRecordedIsInTheBlockBeingPlayed) {
+  Interface i;
+  i.bridge.open(i.server, "mic", /*firstChannel*/ 2);
+
+  // The first block, with nothing buffered beforehand: across two clocks this
+  // would be silence until a ring had filled.
+  i.block(i.device(), 64, 0.1f);
+  EXPECT_NEAR(i.device()->buffer()[0], 0.3f, 1e-5f);
+  EXPECT_NEAR(i.device()->buffer()[1], 0.3f, 1e-5f);
+  EXPECT_TRUE(i.bridge.isDirect());
+  EXPECT_DOUBLE_EQ(i.bridge.latency(), 0.0);
+
+  // And each block is its own: nothing of the last one is left over.
+  i.block(i.device(), 64, 0.0f);
+  EXPECT_FLOAT_EQ(i.device()->buffer()[0], 0.0f);
+  i.block(i.device(), 256, 0.2f);
+  EXPECT_NEAR(i.device()->buffer()[255 * Interface::kOutputs], 0.6f, 1e-5f);
+
+  const std::vector<float> levels = i.server.getInputLevels("mic");
+  ASSERT_EQ(levels.size(), static_cast<size_t>(Interface::kInputs));
+  EXPECT_NEAR(levels[3], 0.8f, 1e-4f);
+}
+
+// A scene that starts or stops listening is not a reason to close a running
+// output: which way a device is opened follows what is patched.
+TEST(PhAudioDuplexTest, ListenersComingAndGoingDoNotReopenTheOutput) {
+  Interface i;
+  const int opens = i.rack->opens;
+  i.bridge.open(i.server, "mic");
+  i.bridge.close();
+  EXPECT_FALSE(i.server.getInput("mic").listening);
+  i.bridge.open(i.server, "mic");
+  EXPECT_EQ(i.rack->opens, opens);
+  EXPECT_EQ(i.rack->openCount(), 1);
+
+  i.block(i.device(), 64, 0.5f);
+  EXPECT_NEAR(i.device()->buffer()[0], 0.5f, 1e-5f);
+}
+
+TEST(PhAudioDuplexTest, PatchingAnInputToTheOutputsDeviceTurnsItRound) {
+  Interface i;
+  i.server.setInputDevices({});
+  EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Playback)
+      << "nothing patched to it: it only plays";
+  EXPECT_EQ(i.server.getOutputs().front().inputChannels, 0);
+
+  i.bridge.open(i.server, "mic"); // the default input meanwhile
+  i.server.setInputDevices({{"mic", "rack:iface"}});
+  EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Duplex);
+  EXPECT_EQ(i.rack->openCount(), 1)
+      << "the stream it had on the default input is gone";
+  EXPECT_TRUE(i.server.getInput("mic").duplex);
+
+  i.block(i.device(), 64, 0.5f);
+  EXPECT_NEAR(i.device()->buffer()[0], 0.5f, 1e-5f);
+}
+
+// PulseAudio, WASAPI: a card's two halves are two devices. The output opens
+// one way and the input apart from it, across a ring as before.
+TEST(PhAudioDuplexTest, AHostThatWillNotOpenBothWaysOpensTheTwoApart) {
+  Interface i(/*opensBothWays*/ false, /*exclusive*/ false);
+  ASSERT_GE(i.rack->asked.size(), 2u);
+  EXPECT_EQ(i.rack->asked[i.rack->asked.size() - 2], PhAudioDirection::Duplex);
+  EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Playback);
+  PhNullAudioDevice *output = i.device();
+  ASSERT_NE(output, nullptr);
+  EXPECT_EQ(output->name(), "iface") << "the device asked for, not the default";
+
+  i.bridge.open(i.server, "mic");
+  EXPECT_EQ(i.rack->openCount(), 2);
+  EXPECT_FALSE(i.server.getInput("mic").duplex);
+  PhNullAudioDevice *input = i.rack->last;
+  ASSERT_NE(input, output);
+
+  // Asked once. A settings edit that changes nothing here must not close the
+  // output to ask again.
+  const int opens = i.rack->opens;
+  i.server.setInputDevices({{"mic", "rack:iface"}, {"other", "rack:spare"}});
+  EXPECT_EQ(i.rack->opens, opens);
+
+  input->buffer().assign(static_cast<size_t>(4096) * Interface::kOutputs, 0.5f);
+  input->pump(4096);
+  output->pump(64);
+  EXPECT_NEAR(output->buffer()[0], 0.5f, 1e-4f);
+  EXPECT_FALSE(i.bridge.isDirect());
+}
+
+TEST(PhAudioDuplexTest,
+     AnInterfaceThatIsUnpluggedTakesItsInputsAndBringsThemBack) {
+  Interface i;
+  i.bridge.open(i.server, "mic");
+
+  i.rack->detach("iface");
+  i.server.checkDevices();
+  ASSERT_NE(i.device(), nullptr);
+  EXPECT_EQ(i.device()->name(), "spare") << "the mix carries on";
+  EXPECT_FALSE(i.server.getInput("mic").open)
+      << "and the default device does not stand in for the interface's input";
+  i.device()->pump(64);
+  EXPECT_FLOAT_EQ(i.device()->buffer()[0], 0.0f);
+
+  i.rack->attach("iface");
+  i.server.checkDevices();
+  ASSERT_EQ(i.device()->name(), "iface");
+  EXPECT_EQ(i.rack->openCount(), 1);
+  EXPECT_TRUE(i.server.getInput("mic").duplex);
+  i.block(i.device(), 64, 0.5f);
+  EXPECT_NEAR(i.device()->buffer()[0], 0.5f, 1e-5f);
+}
+
+// The interface as a second output, the desk's own as the main one. Its
+// inputs still arrive on its one stream -- but that is not the mix's clock,
+// so they cross a ring.
+TEST(PhAudioDuplexTest, AnInputRidesASecondOutputsDeviceAcrossARing) {
+  PhAudioServer server;
+  auto desk = std::make_shared<FakeBackend>("desk", "out");
+  auto rack = std::make_shared<FakeBackend>("rack", "iface");
+  rack->hardwareChannels = 8;
+  rack->hardwareInputs = 4;
+  rack->duplex = true;
+  rack->exclusive = true;
+  server.registerBackend(desk);
+  server.registerBackend(rack);
+  server.setOutputDeviceId("desk:out");
+  PhNullAudioDevice *main = desk->last;
+  server.setInputDevices({{"mic", "rack:iface"}});
+  server.setOutputNames({"Stage"});
+  server.setOutputDevices({{"Stage", "rack:iface"}});
+  ASSERT_EQ(rack->asked.back(), PhAudioDirection::Duplex);
+  PhNullAudioDevice *stage = rack->last;
+
+  PhAudioInputBridge bridge;
+  bridge.open(server, "mic", /*firstChannel*/ 1);
+  EXPECT_EQ(rack->openCount(), 1);
+  const PhAudioInputInfo mic = server.getInput("mic");
+  EXPECT_TRUE(mic.open);
+  EXPECT_TRUE(mic.duplex);
+  EXPECT_EQ(mic.channels, 4);
+  EXPECT_EQ(server.getOutputs().back().inputChannels, 4);
+
+  for (int block = 0; block < 8; ++block) {
+    auto &input = stage->input();
+    input.assign(static_cast<size_t>(512) * 4, 0.0f);
+    for (size_t f = 0; f < 512; ++f)
+      input[f * 4 + 1] = 0.5f;
+    stage->pump(512);
+  }
+  main->pump(64);
+  EXPECT_NEAR(main->buffer()[0], 0.5f, 1e-4f);
+  EXPECT_FALSE(bridge.isDirect());
+
+  // The output going away takes the input with it, without leaving the
+  // capture pointing at a link that is gone.
+  server.setOutputDevices({});
+  EXPECT_EQ(rack->asked.back(), PhAudioDirection::Capture)
+      << "nothing plays on it now, so it is opened to record";
+  EXPECT_FALSE(server.getInput("mic").duplex);
+  EXPECT_TRUE(server.getInput("mic").open);
+  bridge.close();
+  EXPECT_EQ(rack->openCount(), 0);
+}

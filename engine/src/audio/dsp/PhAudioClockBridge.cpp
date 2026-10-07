@@ -108,3 +108,11 @@ int PhAudioClockBridge::read(float *out, int frameCount) {
   }
   return produced;
 }
+
+void PhAudioClockBridge::drain() {
+  _read.store(_write.load(std::memory_order_acquire),
+              std::memory_order_release);
+  _primed = false;
+  _phase = 0.0;
+  _ratio.store(1.0);
+}

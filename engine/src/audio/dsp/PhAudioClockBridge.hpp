@@ -43,6 +43,11 @@ public:
   // how many were produced -- none while the ring is still filling.
   int read(float *out, int frameCount);
 
+  // Reader thread. Throw away what is buffered, and fill again before the
+  // next read: for a reader that is being fed some other way meanwhile, so
+  // that what was in the ring is not heard late when it comes back to it.
+  void drain();
+
   // Seconds buffered right now. Settles near the target.
   double latency() const;
   void setTargetLatency(double seconds);

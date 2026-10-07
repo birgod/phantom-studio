@@ -153,8 +153,8 @@ public:
   std::vector<PhAudioOutputInfo> getOutputs() const;
 
   // Listen to an input. Each block the input's device captures is handed to
-  // the listener on that device's thread: processAudio(input, nullptr, frames,
-  // channels), as wide as the device and at the mix's sample rate.
+  // the listener on that device's thread: a PhAudioBlock with only its input
+  // side set, as wide as the device and at the mix's sample rate.
   //
   // An input is named, like a bus, and which device it is here comes from what
   // this machine said (setInputDevices) -- looked up again whenever that
@@ -162,7 +162,12 @@ public:
   // input this machine said nothing about is the default recording device. One
   // whose device is not attached hears nothing until it is.
   //
-  // A device is opened once however many listen. removeInputListener() returns
+  // A device is opened once however many listen -- and not at all when it is
+  // already open as an output: that stream is then open both ways (duplex),
+  // and the input is what it records. On the main output that is the mix's
+  // own clock, and the block is handed over with PhAudioBlock::withMix, from
+  // the thread rendering the mix, ahead of the block it is in.
+  // removeInputListener() returns
   // once the listener is not being called and will not be again.
   void addInputListener(PhAudioCallback *listener, const std::string &input);
   void removeInputListener(PhAudioCallback *listener);
@@ -177,6 +182,11 @@ public:
   // server does this by itself every second once the engine has started it;
   // this is the same look, for whoever cannot wait or has no engine running.
   void checkDevices();
+
+  // The settings window of the driver an output is on (empty = the main
+  // one), for a driver model that has one. False when it has none, or the
+  // output is not on the device it was told to use.
+  bool showControlPanel(const std::string &output = {});
 
   // How many channels the main output's device has, which is what a route's
   // channel counts into. 0 with no device. Not channels(): that is how wide

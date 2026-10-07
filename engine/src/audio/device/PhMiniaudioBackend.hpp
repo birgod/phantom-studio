@@ -18,6 +18,11 @@
 // spread channels by speaker position, which is the one thing an interface
 // with eight discrete outputs must never have done to it. What goes on which
 // of those channels is PhAudioServer's to say (its routes), not this layer's.
+//
+// A device opens both ways (PhAudioDirection::Duplex) when the host lists it
+// under one id in both directions: Core Audio, ALSA, JACK. PulseAudio and
+// WASAPI name a card's two halves apart and stream them apart, so there the
+// two directions are two devices and meet where two devices always do.
 class PH_API PhMiniaudioBackend : public PhAudioBackend {
 private:
   struct Impl;

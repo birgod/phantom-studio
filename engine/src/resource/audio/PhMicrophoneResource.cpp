@@ -25,13 +25,14 @@ struct PhMicrophoneResource::Impl : public PhAudioCallback {
   std::vector<float> picked; // capture thread only
 
   // Capture thread.
-  void processAudio(const float *input, float * /*output*/, int frames,
-                    int deviceChannels) override {
-    if (!input || !tap || deviceChannels <= 0)
+  void processAudio(const PhAudioBlock &block) override {
+    const int deviceChannels = block.inputChannels;
+    if (!block.input || !tap || deviceChannels <= 0)
       return;
-    for (int done = 0; done < frames;) {
-      const int n = std::min(frames - done, kPickFrames);
-      phPickAudioChannels(input + static_cast<size_t>(done) * deviceChannels,
+    for (int done = 0; done < block.frames;) {
+      const int n = std::min(block.frames - done, kPickFrames);
+      phPickAudioChannels(block.input +
+                              static_cast<size_t>(done) * deviceChannels,
                           deviceChannels, channel, picked.data(), channels, n);
       tap->write(picked.data(), n, channels);
       done += n;
