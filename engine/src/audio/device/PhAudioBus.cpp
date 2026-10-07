@@ -70,6 +70,41 @@ int PhAudioTap::available() const {
   return static_cast<int>(write - read);
 }
 
+// ── PhAudioMeter ────────────────────────────────────────────────────────────
+
+void PhAudioMeter::measure(const float *frames, int frameCount, int channels,
+                           int sampleRate) {
+  if (!frames || frameCount <= 0 || channels <= 0)
+    return;
+  // Down to a tenth in a third of a second: slow enough to read, fast enough
+  // that a channel that has gone quiet looks quiet.
+  const float fall = std::pow(
+      0.1f,
+      static_cast<float>(frameCount) /
+          (0.3f * static_cast<float>(sampleRate > 0 ? sampleRate : 48000)));
+  const int metered = std::min(channels, kMaxChannels);
+  for (int c = 0; c < metered; ++c) {
+    float peak = 0.0f;
+    for (int f = 0; f < frameCount; ++f)
+      peak = std::max(peak, std::abs(frames[f * channels + c]));
+    const float held = _peak[c].load(std::memory_order_relaxed) * fall;
+    _peak[c].store(std::max(peak, held), std::memory_order_relaxed);
+  }
+}
+
+std::vector<float> PhAudioMeter::levels(int channels) const {
+  std::vector<float> out(
+      static_cast<size_t>(std::clamp(channels, 0, kMaxChannels)), 0.0f);
+  for (size_t c = 0; c < out.size(); ++c)
+    out[c] = _peak[c].load(std::memory_order_relaxed);
+  return out;
+}
+
+void PhAudioMeter::clear() {
+  for (auto &peak : _peak)
+    peak.store(0.0f, std::memory_order_relaxed);
+}
+
 // ── PhAudioBus ──────────────────────────────────────────────────────────────
 
 PhAudioBus::PhAudioBus(std::string name) : _name(std::move(name)) {}

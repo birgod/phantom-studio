@@ -23,5 +23,9 @@ public:
 
   std::vector<PhAudioBusConfig> buses;
 
+  // Which bus goes to which channels of the output device. The patch is the
+  // show's, like the buses; which device it lands on is the machine's.
+  std::vector<PhAudioRoute> routes;
+
   void applied() override;
 };

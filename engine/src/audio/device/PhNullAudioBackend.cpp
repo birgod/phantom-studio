@@ -25,6 +25,10 @@ std::unique_ptr<PhAudioDevice>
 PhNullAudioBackend::openDevice(const PhAudioDeviceDesc &desc) {
   if (!desc.callback)
     return nullptr;
-  return std::make_unique<PhNullAudioDevice>(desc.format, desc.direction,
+  // No hardware to say how wide it is, so it is as wide as it was asked to be.
+  PhAudioFormat format = desc.format;
+  if (format.channels <= 0)
+    format.channels = PhAudioFormat{}.channels;
+  return std::make_unique<PhNullAudioDevice>(format, desc.direction,
                                              desc.callback);
 }

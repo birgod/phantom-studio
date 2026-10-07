@@ -77,25 +77,6 @@ public:
   virtual std::string name() const { return {}; }
 };
 
-// Channel i to channel i, for as many as both sides have. What `dst` has
-// beyond that is left as it was -- silence, on a device -- and what `src` has
-// beyond that is dropped.
-//
-// The device edge maps this way and no other: a mix narrower than the hardware
-// lands on its first outputs, and nothing is folded or spread to make the
-// counts agree. Downmixing is a decision about the content, and the device
-// layer does not know the content.
-inline void phCopyAudioChannels(const float *src, int srcChannels, float *dst,
-                                int dstChannels, int frames) {
-  if (!src || !dst || srcChannels <= 0 || dstChannels <= 0)
-    return;
-  const int shared = srcChannels < dstChannels ? srcChannels : dstChannels;
-  for (int f = 0; f < frames; ++f)
-    for (int c = 0; c < shared; ++c)
-      dst[static_cast<size_t>(f) * dstChannels + c] =
-          src[static_cast<size_t>(f) * srcChannels + c];
-}
-
 // Abstract device layer. Implemented by PhMiniaudioBackend (builtin) and by
 // plugins, and registered with PhAudioServer -- the same shape as
 // PhMlBackend/PhMlServer and PhAiProvider/PhAiServer.

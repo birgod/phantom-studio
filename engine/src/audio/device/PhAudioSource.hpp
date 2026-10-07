@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <cstddef>
 
 /**
  * @brief Pull-based audio source mixed by PhAudioServer

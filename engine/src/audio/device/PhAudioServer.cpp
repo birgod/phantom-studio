@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -37,9 +39,16 @@ struct PhAudioMixGraph {
     // What `channels` came to for the block being rendered. Audio thread.
     int width = 0;
     std::shared_ptr<PhAudioChain> chain;
+    std::shared_ptr<PhAudioMeter> meter;
     std::vector<PhAudioSource *> sources;
     std::vector<PhAudioTap *> taps;
     std::vector<float> mix; // this bus's own sum, interleaved
+  };
+  // One bus placed on the output device, by index into `buses`.
+  struct Route {
+    size_t bus = 0;
+    int channel = 0;
+    float gain = 1.0f;
   };
   // Master last: everything that reaches it has been rendered by then.
   std::vector<BusNode> buses;
@@ -48,6 +57,12 @@ struct PhAudioMixGraph {
   // that resizing it for a new format is a handover like any other edit and
   // never a reallocation under the audio thread.
   std::vector<float> scratch;
+  // What reaches the device, and where on it.
+  std::vector<Route> routes;
+  // How wide the master mix is when the device asks for a block. A device asks
+  // at its own width, which says nothing about the mix's.
+  int masterChannels = 2;
+  int sampleRate = 48000;
   // Frames every buffer above has room for, at the widths they were sized for.
   int blockFrames = 0;
   // One-shots this mix reads. Held here so that a voice dropped from the next
@@ -94,6 +109,23 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   std::string outputDeviceId; // "backend:local"; empty = system default
   std::unique_ptr<PhAudioDevice> device;
   std::string outputBackend; // the one that opened `device`
+  // How many channels the open device has. Not the mix's width: the master
+  // mix is `format.channels` wide and a route says which of these carry it.
+  int deviceChannels = 0;
+  PhAudioMeter outputMeter;
+
+  // The project's patch: which bus goes to which of the device's channels.
+  std::vector<PhAudioRoute> routes;
+
+  // A burst of tone on one device channel, to find out which speaker it is.
+  // Written by the control side, counted down by whatever renders the device.
+  std::atomic<int> toneChannel{-1};
+  std::atomic<int64_t> toneFramesLeft{0};
+  std::atomic<uint32_t> toneGeneration{0};
+  // Audio thread only.
+  uint32_t toneSeen = 0;
+  int64_t toneElapsed = 0;
+  double tonePhase = 0.0;
 
   // Control thread owns these; the audio thread sees only what is published.
   //
@@ -244,6 +276,8 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
     auto next = std::make_unique<PhAudioMixGraph>();
     next->blockFrames = blockFrames;
+    next->masterChannels = masterWidth;
+    next->sampleRate = std::max(1, format.sampleRate);
     next->buses.reserve(buses.size());
     // Master last: by the time it is reached every bus feeding it is rendered.
     std::vector<const PhAudioBus *> order;
@@ -261,6 +295,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       // The master mix is as wide as whatever renders it.
       node.channels = isMaster ? 0 : bus->channels();
       node.chain = bus->chain();
+      node.meter = bus->meter();
       const int width = node.channels > 0 ? node.channels : masterWidth;
       widest = std::max(widest, width);
       node.mix.assign(static_cast<size_t>(blockFrames) * width, 0.0f);
@@ -276,6 +311,26 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       next->buses.push_back(std::move(node));
     }
     next->scratch.assign(static_cast<size_t>(blockFrames) * widest, 0.0f);
+
+    // A route names its bus, like everything else, but a name no bus has
+    // routes nothing: sending the master mix to wherever a mistyped bus was
+    // patched would be worse than the silence there.
+    bool masterRouted = false;
+    for (const PhAudioRoute &route : routes) {
+      const PhAudioBus *bus = route.bus.empty() ? master() : findBus(route.bus);
+      const auto at = std::find(order.begin(), order.end(), bus);
+      if (!bus || at == order.end())
+        continue;
+      masterRouted = masterRouted || bus == master();
+      next->routes.push_back(
+          {static_cast<size_t>(at - order.begin()), route.channel, route.gain});
+    }
+    // The master mix goes to the device's first channels unless the project
+    // says where it goes. Adding a route for another bus must not be what
+    // takes the master away.
+    if (!masterRouted && !order.empty())
+      next->routes.push_back({order.size() - 1, 0, 1.0f});
+
     graph.publish(std::move(next));
   }
 
@@ -335,6 +390,13 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     // With no device the request stands, so sources still get a coherent
     // answer to "what should I produce" while running silent.
     format = device ? device->format() : requested;
+    deviceChannels = device ? std::max(0, device->format().channels) : 0;
+    outputMeter.clear();
+    // The device reports the hardware's width. The mix is as wide as was asked
+    // for and never wider than that: a channel with nowhere to go would be
+    // mixed and thrown away.
+    if (device && requested.channels > 0)
+      format.channels = std::min(requested.channels, deviceChannels);
     if (format.channels <= 0)
       format.channels = PhAudioFormat{}.channels;
     if (format.sampleRate <= 0)
@@ -405,7 +467,23 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       out[i] += scratch[i] * gain;
   }
 
-  // Render one block of every bus and leave the master mix in `output`.
+  // Marked before the mix is taken, so that a caller who saw no block in
+  // progress knows the next one starts from what it just published.
+  struct Rendering {
+    const Impl *self;
+    const void *outer;
+    explicit Rendering(const Impl *impl) : self(impl), outer(tlsRenderingMix) {
+      self->renderEpoch.fetch_add(1);
+      tlsRenderingMix = self;
+    }
+    ~Rendering() {
+      tlsRenderingMix = outer;
+      self->renderEpoch.fetch_add(1);
+    }
+  };
+
+  // Render one block of every bus, the master mix `masterWidth` wide, and
+  // return how many frames were rendered.
   //
   // This is the mixer, and it deliberately does not belong to the device
   // callback: a card-clocked output (SDI) asks for audio on its own clock, and
@@ -414,53 +492,30 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   //
   // Each bus is mixed at its own width -- its sources are read at it, its chain
   // runs at it, its taps are written from it -- and only on the way into the
-  // master is it fitted to the master's, which is the width asked for here.
+  // master is it fitted to the master's.
   //
   // Audio thread (or whichever single thread drives the mix). Realtime-safe:
   // no allocation, no locks.
-  int renderMix(float *output, int frames, int channels) {
-    if (!output || frames <= 0 || channels <= 0)
-      return 0;
-    // Marked before the mix is taken, so that a caller who saw no block in
-    // progress knows the next one starts from what it just published.
-    struct Rendering {
-      const Impl *self;
-      const void *outer;
-      explicit Rendering(const Impl *impl)
-          : self(impl), outer(tlsRenderingMix) {
-        self->renderEpoch.fetch_add(1);
-        tlsRenderingMix = self;
-      }
-      ~Rendering() {
-        tlsRenderingMix = outer;
-        self->renderEpoch.fetch_add(1);
-      }
-    } rendering(this);
-
-    PhAudioMixGraph *mix = graph.acquire();
-    if (!mix || mix->buses.empty())
-      return 0;
-
+  static int renderBuses(PhAudioMixGraph &mix, int frames, int masterWidth) {
     // The buffers are fixed, so an absurd block gets what fits and the rest
-    // stays the silence the device already put there. They were sized for the
-    // format at publish; a block wider than that fits fewer frames.
-    int widest = channels;
-    for (auto &node : mix->buses) {
-      node.width = node.channels > 0 ? node.channels : channels;
+    // stays silent. They were sized for the format at publish; a block wider
+    // than that fits fewer frames.
+    int widest = masterWidth;
+    for (auto &node : mix.buses) {
+      node.width = node.channels > 0 ? node.channels : masterWidth;
       widest = std::max(widest, node.width);
       frames = std::min<int>(
           frames,
           static_cast<int>(node.mix.size() / static_cast<size_t>(node.width)));
     }
     frames =
-        std::min<int>(frames, static_cast<int>(mix->scratch.size() /
+        std::min<int>(frames, static_cast<int>(mix.scratch.size() /
                                                static_cast<size_t>(widest)));
     if (frames <= 0)
       return 0;
 
-    float *scratch = mix->scratch.data();
-    float *master = nullptr;
-    for (auto &node : mix->buses) {
+    float *scratch = mix.scratch.data();
+    for (auto &node : mix.buses) {
       const int width = node.width;
       const size_t samples = static_cast<size_t>(frames) * width;
       float *busMix = node.mix.data();
@@ -468,8 +523,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       // A submix that has already been rendered goes in before this bus's own
       // sources, so a master effect sees the whole mix.
       if (node.isMaster) {
-        master = busMix;
-        for (auto &other : mix->buses) {
+        for (auto &other : mix.buses) {
           if (other.isMaster || !other.toMaster)
             continue;
           // The same fitting a source does when its material is not the width
@@ -499,25 +553,119 @@ struct PhAudioServer::Impl : public PhAudioCallback {
         for (size_t i = 0; i < samples; ++i)
           busMix[i] *= node.gain;
 
-      // Taps see what the bus actually produced, after its chain and gain --
-      // what a listener of this bus would hear.
+      // Taps and the meter see what the bus actually produced, after its
+      // chain and gain -- what a listener of this bus would hear.
       for (PhAudioTap *tap : node.taps)
         tap->write(busMix, frames, width);
+      if (node.meter)
+        node.meter->measure(busMix, frames, width, mix.sampleRate);
     }
+    return frames;
+  }
 
-    if (!master)
+  // The master mix, `channels` wide, added to `output`. For whoever wants the
+  // mix itself rather than what a device is sent: the idle clock, an offline
+  // render, a test.
+  int renderMix(float *output, int frames, int channels) {
+    if (!output || frames <= 0 || channels <= 0)
       return 0;
-    // The clamp is last: an effect wants the headroom the mix has, not a signal
-    // already squared off at the edges.
+    Rendering rendering(this);
+    PhAudioMixGraph *mix = graph.acquire();
+    if (!mix || mix->buses.empty())
+      return 0;
+    frames = renderBuses(*mix, frames, channels);
+    if (frames <= 0)
+      return 0;
+
+    // Master is last. The clamp is last too: an effect wants the headroom the
+    // mix has, not a signal already squared off at the edges.
+    const float *master = mix->buses.back().mix.data();
     const size_t samples = static_cast<size_t>(frames) * channels;
     for (size_t i = 0; i < samples; ++i)
       output[i] += std::clamp(master[i], -1.0f, 1.0f);
     return frames;
   }
 
+  // What the device is sent: every route's bus on the channels it is patched
+  // to, `deviceChannels` wide. `output` arrives silent, and stays silent
+  // wherever no route reaches.
+  int renderDevice(float *output, int frames, int deviceChannels) {
+    if (!output || frames <= 0 || deviceChannels <= 0)
+      return 0;
+    Rendering rendering(this);
+    PhAudioMixGraph *mix = graph.acquire();
+    if (!mix || mix->buses.empty())
+      return 0;
+    const int rendered = renderBuses(*mix, frames, mix->masterChannels);
+
+    for (const PhAudioMixGraph::Route &route : mix->routes) {
+      const PhAudioMixGraph::BusNode &node = mix->buses[route.bus];
+      const float *busMix = node.mix.data();
+      for (int c = 0; c < node.width; ++c) {
+        // Past either end of the device: patched for hardware that is not
+        // this machine's, so there is nowhere for it to go.
+        const int target = route.channel + c;
+        if (target < 0 || target >= deviceChannels)
+          continue;
+        for (int f = 0; f < rendered; ++f)
+          output[static_cast<size_t>(f) * deviceChannels + target] +=
+              busMix[static_cast<size_t>(f) * node.width + c] * route.gain;
+      }
+    }
+
+    addTestTone(output, frames, deviceChannels, mix->sampleRate);
+
+    const size_t samples = static_cast<size_t>(frames) * deviceChannels;
+    for (size_t i = 0; i < samples; ++i)
+      output[i] = std::clamp(output[i], -1.0f, 1.0f);
+    outputMeter.measure(output, frames, deviceChannels, mix->sampleRate);
+    return frames;
+  }
+
+  // Which speaker is channel 5? A second of tone on that channel alone, past
+  // the mix and the routes, answers it. Bounded: it stops by itself, so a tone
+  // cannot be left on a channel by a page that was closed.
+  void addTestTone(float *output, int frames, int deviceChannels,
+                   int sampleRate) {
+    const int64_t left = toneFramesLeft.load(std::memory_order_relaxed);
+    if (left <= 0)
+      return;
+    const int channel = toneChannel.load(std::memory_order_relaxed);
+    if (channel < 0 || channel >= deviceChannels) {
+      toneFramesLeft.store(0, std::memory_order_relaxed);
+      return;
+    }
+    const uint32_t generation = toneGeneration.load(std::memory_order_relaxed);
+    if (generation != toneSeen) {
+      toneSeen = generation;
+      toneElapsed = 0;
+      tonePhase = 0.0;
+    }
+
+    // Quiet, and eased in and out: this is played over a venue's speakers by
+    // someone standing next to them.
+    constexpr double kLevel = 0.1; // -20 dBFS
+    constexpr double kHertz = 440.0;
+    const double ramp = 0.02 * sampleRate;
+    const double step = 2.0 * 3.14159265358979323846 * kHertz / sampleRate;
+    const int count = static_cast<int>(std::min<int64_t>(frames, left));
+    for (int f = 0; f < count; ++f) {
+      const double in = static_cast<double>(toneElapsed + f) / ramp;
+      const double out = static_cast<double>(left - f) / ramp;
+      const double envelope = std::min({1.0, in, out});
+      output[static_cast<size_t>(f) * deviceChannels + channel] +=
+          static_cast<float>(std::sin(tonePhase) * kLevel * envelope);
+      tonePhase += step;
+    }
+    toneElapsed += count;
+    // Subtracted rather than stored: a burst started again meanwhile keeps the
+    // length it was given.
+    toneFramesLeft.fetch_sub(count, std::memory_order_relaxed);
+  }
+
   void processAudio(const float * /*input*/, float *output, int frames,
                     int channels) override {
-    renderMix(output, frames, channels);
+    renderDevice(output, frames, channels);
   }
 };
 
@@ -552,6 +700,7 @@ bool PhAudioServer::initialize() {
   }
   if (const auto *mix = PhSettingsServer::section<PhAudioMixSettings>()) {
     _impl->buses[0]->setGain(mix->masterGain);
+    _impl->routes = mix->routes;
     setBusLayout(mix->buses);
   }
 
@@ -579,6 +728,9 @@ void PhAudioServer::finalize() {
   _impl->device.reset();
   _impl->voices.clear();
   _impl->listeners.clear();
+  _impl->routes.clear();
+  _impl->deviceChannels = 0;
+  _impl->toneFramesLeft.store(0);
   // Buses hold the chains the published mix points at, so the mix goes back
   // before they do.
   _impl->graph.collect();
@@ -812,6 +964,50 @@ int PhAudioServer::busChannels(const std::string &name) const {
   return followsMaster ? _impl->format.channels : bus->channels();
 }
 
+void PhAudioServer::setRoutes(const std::vector<PhAudioRoute> &routes) {
+  std::lock_guard lock(_impl->control);
+  _impl->routes = routes;
+  _impl->reapAndRepublish();
+}
+
+std::vector<PhAudioRoute> PhAudioServer::getRoutes() const {
+  std::lock_guard lock(_impl->control);
+  return _impl->routes;
+}
+
+int PhAudioServer::outputChannels() const {
+  std::lock_guard lock(_impl->control);
+  return _impl->deviceChannels;
+}
+
+std::vector<float> PhAudioServer::getOutputLevels() const {
+  std::lock_guard lock(_impl->control);
+  return _impl->outputMeter.levels(_impl->deviceChannels);
+}
+
+std::vector<float> PhAudioServer::getBusLevels(const std::string &name) const {
+  std::lock_guard lock(_impl->control);
+  const PhAudioBus *bus = name.empty() ? _impl->master() : _impl->findBus(name);
+  if (!bus)
+    return {};
+  const bool followsMaster = bus == _impl->master() || bus->channels() <= 0;
+  return bus->meter()->levels(followsMaster ? _impl->format.channels
+                                            : bus->channels());
+}
+
+void PhAudioServer::playTestTone(int channel, double seconds) {
+  std::lock_guard lock(_impl->control);
+  if (channel < 0 || channel >= _impl->deviceChannels || seconds <= 0.0)
+    return;
+  // A few seconds at most, whatever was asked: this is for telling speakers
+  // apart, and it plays into a room.
+  const double bounded = std::min(seconds, 5.0);
+  _impl->toneChannel.store(channel);
+  _impl->toneGeneration.fetch_add(1);
+  _impl->toneFramesLeft.store(
+      static_cast<int64_t>(bounded * _impl->format.sampleRate));
+}
+
 uint64_t PhAudioServer::mixLayoutVersion() const {
   std::lock_guard lock(_impl->control);
   return _impl->layoutVersion;
@@ -950,6 +1146,28 @@ PH_REGISTRATION {
             "The device the mix is going to right now. Not necessarily the "
             "one the settings name: a device that is not attached falls back "
             "to the default. Empty when running silent.")
+      .readonly_property("outputChannels", &PhAudioServer::outputChannels)
+      .meta(PhMeta::Description,
+            "How many channels the open output device has -- what a route's "
+            "channel counts into. Not the master mix's width, which is "
+            "`channels`.")
+      .method("getOutputLevels", &PhAudioServer::getOutputLevels)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Peak level of each output device channel right now, linear (1 = "
+            "full scale). What is actually leaving the machine, after routing.")
+      .method("getBusLevels", &PhAudioServer::getBusLevels)
+      .params({"bus"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Peak level of each channel of a bus right now, linear. An empty "
+            "name is the master mix.")
+      .method("playTestTone", &PhAudioServer::playTestTone)
+      .params({"channel", "seconds"})
+      .meta(PhMeta::Description,
+            "A short quiet tone on one output device channel (counted from 0), "
+            "bypassing the mix, to find out which speaker that channel is. "
+            "Stops by itself.")
       .readonly_property("sampleRate", &PhAudioServer::sampleRate)
       .readonly_property("channels", &PhAudioServer::channels);
 }

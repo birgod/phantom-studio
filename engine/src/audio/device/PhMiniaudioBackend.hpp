@@ -12,11 +12,12 @@
 // are left out, because the engine has its own and two of each would have to
 // be kept agreeing.
 //
-// A device is always opened at the channel count the hardware has, and the
-// mix is placed on its first channels here. Asking the library for a different
-// count would have it fold or spread channels by speaker position, which is
-// the one thing an interface with eight discrete outputs must never have done
-// to it.
+// A device is always opened at the channel count the hardware has, and its
+// callback is that wide: format().channels is the hardware's, whatever was
+// asked for. Asking the library for a different count would have it fold or
+// spread channels by speaker position, which is the one thing an interface
+// with eight discrete outputs must never have done to it. What goes on which
+// of those channels is PhAudioServer's to say (its routes), not this layer's.
 class PH_API PhMiniaudioBackend : public PhAudioBackend {
 private:
   struct Impl;

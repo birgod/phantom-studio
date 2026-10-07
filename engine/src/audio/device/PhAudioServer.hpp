@@ -14,6 +14,7 @@ class PhAudioChain;
 class PhAudioSource;
 class PhAudioTap;
 struct PhAudioBusConfig;
+struct PhAudioRoute;
 
 /**
  * @brief Audio output, mixer, and device-backend registry (subsystem)
@@ -130,6 +131,27 @@ public:
   // How wide the bus a name resolves to is right now.
   int busChannels(const std::string &name) const;
 
+  // The project's patch: which bus goes to which channels of the output
+  // device. The master mix goes to the device's first channels unless a route
+  // says where it goes; nothing else reaches the device without one.
+  void setRoutes(const std::vector<PhAudioRoute> &routes);
+  std::vector<PhAudioRoute> getRoutes() const;
+
+  // How many channels the open output device has, which is what a route's
+  // channel counts into. 0 with no device. Not channels(): that is how wide
+  // the master mix is.
+  int outputChannels() const;
+
+  // Peak levels right now, linear. Of what the device is being sent, channel
+  // by channel, and of one bus (empty = master). For a page that shows them
+  // and for asking whether sound is actually leaving the machine.
+  std::vector<float> getOutputLevels() const;
+  std::vector<float> getBusLevels(const std::string &name) const;
+
+  // A short quiet tone on one device channel, past the mix and the routes: the
+  // way to find out which speaker a channel is. Stops by itself.
+  void playTestTone(int channel, double seconds = 1.5);
+
   // Changes when a bus appears, goes away or changes width -- the things a
   // consumer that sized a tap from a bus has to notice. Not when a gain moves.
   uint64_t mixLayoutVersion() const;
@@ -157,9 +179,10 @@ public:
   // null device a caller drives by hand.
   PhAudioDevice *getOutputDevice() const;
 
-  // What the mixer runs at. Sources produce samples at these values; it is
-  // whatever the open device settled on, not a constant, so nothing downstream
-  // may bake in a channel count.
+  // What the mixer runs at. Sources produce samples at these values; the rate
+  // is whatever the open device settled on and the channel count is how wide
+  // the master mix is, so nothing downstream may bake either in. The device
+  // may have more channels than this: see outputChannels().
   const PhAudioFormat &format() const;
 
   // Ask for a different one. Reopens the output device, which may settle on

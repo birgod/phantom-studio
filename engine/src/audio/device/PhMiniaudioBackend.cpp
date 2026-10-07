@@ -162,52 +162,15 @@ private:
   std::string _name;
   PhAudioDirection _direction = PhAudioDirection::Playback;
   PhAudioCallback *_callback = nullptr;
-  int _deviceChannels = 0;
-  // Audio thread only, sized at open. Used when the mix is narrower than the
-  // hardware, which is the ordinary case of stereo on a larger interface.
-  std::vector<float> _scratch;
-  int _scratchFrames = 0;
 
+  // Straight through: the buffer is the hardware's, as wide as the hardware
+  // is, and what goes on which channel is decided above this layer.
   static void trampoline(ma_device *device, void *output, const void *input,
                          ma_uint32 frames) {
-    static_cast<PhMiniaudioDevice *>(device->pUserData)
-        ->run(static_cast<float *>(output), static_cast<const float *>(input),
-              static_cast<int>(frames));
-  }
-
-  void run(float *output, const float *input, int frames) {
-    const int channels = _format.channels;
-    if (_direction == PhAudioDirection::Playback) {
-      // The library hands over silence, which is what the mixer adds to and
-      // what the channels past the mix keep.
-      if (channels == _deviceChannels) {
-        _callback->processAudio(nullptr, output, frames, channels);
-        return;
-      }
-      for (int done = 0; done < frames;) {
-        const int n = std::min(frames - done, _scratchFrames);
-        std::fill_n(_scratch.begin(), static_cast<size_t>(n) * channels, 0.0f);
-        _callback->processAudio(nullptr, _scratch.data(), n, channels);
-        phCopyAudioChannels(_scratch.data(), channels,
-                            output +
-                                static_cast<size_t>(done) * _deviceChannels,
-                            _deviceChannels, n);
-        done += n;
-      }
-      return;
-    }
-
-    if (channels == _deviceChannels) {
-      _callback->processAudio(input, nullptr, frames, channels);
-      return;
-    }
-    for (int done = 0; done < frames;) {
-      const int n = std::min(frames - done, _scratchFrames);
-      phCopyAudioChannels(input + static_cast<size_t>(done) * _deviceChannels,
-                          _deviceChannels, _scratch.data(), channels, n);
-      _callback->processAudio(_scratch.data(), nullptr, n, channels);
-      done += n;
-    }
+    auto *self = static_cast<PhMiniaudioDevice *>(device->pUserData);
+    self->_callback->processAudio(
+        static_cast<const float *>(input), static_cast<float *>(output),
+        static_cast<int>(frames), self->_format.channels);
   }
 
 public:
@@ -244,29 +207,16 @@ public:
       return;
     _open = true;
 
-    int period = 0;
-    const auto read = [this, &period](const auto &opened) {
-      _deviceChannels = static_cast<int>(opened.channels);
+    const auto read = [this](const auto &opened) {
+      _format.channels = static_cast<int>(opened.channels);
+      _format.blockSize = static_cast<int>(opened.internalPeriodSizeInFrames);
       _name = opened.name;
-      period = static_cast<int>(opened.internalPeriodSizeInFrames);
     };
     if (playback)
       read(_device.playback);
     else
       read(_device.capture);
     _format.sampleRate = static_cast<int>(_device.sampleRate);
-    // Never wider than the hardware: a channel with nowhere to go would be
-    // mixed and then thrown away, and format() would be reporting outputs the
-    // device does not have.
-    _format.channels = desc.format.channels > 0
-                           ? std::min(desc.format.channels, _deviceChannels)
-                           : _deviceChannels;
-    _format.blockSize = period;
-
-    _scratchFrames = std::max(_format.sampleRate / 4, 1);
-    _scratch.assign(static_cast<size_t>(_scratchFrames) *
-                        static_cast<size_t>(std::max(1, _format.channels)),
-                    0.0f);
   }
 
   ~PhMiniaudioDevice() override {
@@ -282,7 +232,6 @@ public:
   bool isOpen() const override { return _open; }
   const PhAudioFormat &format() const override { return _format; }
   std::string name() const override { return _name; }
-  int deviceChannels() const { return _deviceChannels; }
   // Why it did not open, in the library's words.
   const char *failure() const { return ma_result_description(_result); }
 
@@ -394,11 +343,11 @@ PhMiniaudioBackend::openDevice(const PhAudioDeviceDesc &desc) {
     return nullptr;
   }
 
-  PH_LOG_INFO("PhMiniaudioBackend: {} on \"{}\" ({}) {}Hz, {} of {} channels, "
-              "{} frames",
+  PH_LOG_INFO("PhMiniaudioBackend: {} on \"{}\" ({}) {}Hz, {} channels, {} "
+              "frames",
               directionName(desc.direction), device->name(),
               ma_get_backend_name(_impl->context.backend),
               device->format().sampleRate, device->format().channels,
-              device->deviceChannels(), device->format().blockSize);
+              device->format().blockSize);
   return device;
 }

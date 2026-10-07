@@ -56,24 +56,6 @@ describe(PhAudioCallback &callback, int channels,
 
 } // namespace
 
-TEST(PhAudioChannelsTest, ANarrowMixLandsOnTheFirstChannelsAndLeavesTheRest) {
-  const std::vector<float> stereo = {1.0f, 2.0f, 3.0f, 4.0f}; // 2 frames
-  std::vector<float> quad(8, 9.0f);
-  phCopyAudioChannels(stereo.data(), 2, quad.data(), 4, 2);
-  EXPECT_EQ(quad, (std::vector<float>{1.0f, 2.0f, 9.0f, 9.0f, //
-                                      3.0f, 4.0f, 9.0f, 9.0f}))
-      << "channel i goes to channel i; nothing is spread to fill the others";
-}
-
-TEST(PhAudioChannelsTest, AWideSourceLosesWhatTheDestinationHasNoRoomFor) {
-  const std::vector<float> quad = {1.0f, 2.0f, 3.0f, 4.0f, //
-                                   5.0f, 6.0f, 7.0f, 8.0f};
-  std::vector<float> stereo(4, 0.0f);
-  phCopyAudioChannels(quad.data(), 4, stereo.data(), 2, 2);
-  EXPECT_EQ(stereo, (std::vector<float>{1.0f, 2.0f, 5.0f, 6.0f}))
-      << "dropped, not folded down";
-}
-
 TEST(PhMiniaudioBackendTest, TheHardwareFreeHostIsNeverPickedOnItsOwn) {
   PhMiniaudioBackend backend;
   EXPECT_NE(backend.displayName(), "Null")
@@ -127,30 +109,26 @@ TEST(PhMiniaudioBackendTest, AStreamCallsBackOnItsOwnThreadUntilItIsDestroyed) {
   EXPECT_EQ(probe.calls, after) << "destroying the device stops the callback";
 }
 
-TEST(PhMiniaudioBackendTest, TheMixIsNeverWiderThanTheHardware) {
+// Hardware has the channels it has. The device opens all of them and says how
+// many; what was asked for is a width for devices that have none of their own.
+TEST(PhMiniaudioBackendTest, ADeviceIsAsWideAsItsHardwareWhateverWasAsked) {
   PhMiniaudioBackend backend("null");
-  const auto devices = backend.enumerateDevices(PhAudioDirection::Playback);
-  Probe probe;
-  auto device = backend.openDevice(describe(probe, 64));
-  ASSERT_NE(device, nullptr);
-  EXPECT_LT(device->format().channels, 64)
-      << "format() reports what the device has, not what was asked for";
+  const auto listed = backend.enumerateDevices(PhAudioDirection::Playback);
+  ASSERT_FALSE(listed.empty());
 
-  // The block says so too, from the first one -- which arrives before the
-  // caller has a device to ask.
-  ASSERT_TRUE(probe.waitForCalls(1));
-  EXPECT_EQ(probe.channels, device->format().channels);
-}
+  for (int asked : {1, 64}) {
+    Probe probe;
+    auto device = backend.openDevice(describe(probe, asked));
+    ASSERT_NE(device, nullptr);
+    EXPECT_NE(device->format().channels, asked);
+    EXPECT_GT(device->format().channels, 0);
 
-TEST(PhMiniaudioBackendTest, AMixNarrowerThanTheHardwareKeepsItsOwnWidth) {
-  PhMiniaudioBackend backend("null");
-  Probe probe;
-  auto device = backend.openDevice(describe(probe, 1));
-  ASSERT_NE(device, nullptr);
-  EXPECT_EQ(device->format().channels, 1);
-  ASSERT_TRUE(probe.waitForCalls(2));
-  EXPECT_EQ(probe.channels, 1)
-      << "the callback mixes one channel; the device edge places it";
+    // The block says so too, from the first one -- which arrives before the
+    // caller has a device to ask.
+    ASSERT_TRUE(probe.waitForCalls(1));
+    EXPECT_EQ(probe.channels, device->format().channels)
+        << "asked for " << asked;
+  }
 }
 
 TEST(PhMiniaudioBackendTest, ADeviceThatIsNotAttachedIsNotOpened) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <memory>
@@ -52,6 +53,31 @@ private:
   std::atomic<size_t> _readPos{0};
 };
 
+// How loud each channel of a mix is right now.
+//
+// Written a block at a time by whatever renders the mix and read by anything
+// that wants to show it -- a settings page, a tool asked whether sound is
+// coming out. The peak falls back on its own between blocks, so a reader does
+// not have to reset it and two readers do not take each other's readings.
+class PH_API PhAudioMeter {
+public:
+  // More than this many channels are mixed but not metered.
+  static constexpr int kMaxChannels = 64;
+
+  // Audio thread. Interleaved frames, `channels` wide.
+  void measure(const float *frames, int frameCount, int channels,
+               int sampleRate);
+
+  // Any thread. The linear peak of the first `channels` channels.
+  std::vector<float> levels(int channels) const;
+
+  // Nothing is being rendered any more, so nothing would bring the peaks down.
+  void clear();
+
+private:
+  std::array<std::atomic<float>, kMaxChannels> _peak{};
+};
+
 // What a project says about one bus. The mixer has the master mix and exactly
 // the buses declared this way (PhAudioServer::setBusLayout); a source or an
 // output names one of them, and a name nobody declared is the master mix.
@@ -64,6 +90,24 @@ struct PH_API PhAudioBusConfig {
   bool toMaster = true;
 
   bool operator==(const PhAudioBusConfig &) const = default;
+};
+
+// One bus sent to the output device: its channels, in order, onto the device's
+// channels starting at `channel`.
+//
+// This is where a mix meets hardware. A bus says how wide it is and nothing
+// about speakers; a route says which of the interface's outputs carry it. What
+// falls past the device's last channel is not sent -- the project was patched
+// for an interface this machine does not have, which is a state to show rather
+// than an error.
+struct PH_API PhAudioRoute {
+  // The bus, by name. Empty is the master mix.
+  std::string bus;
+  // The device channel the bus's first channel lands on, counted from 0.
+  int channel = 0;
+  float gain = 1.0f;
+
+  bool operator==(const PhAudioRoute &) const = default;
 };
 
 // One mix: an optional processor chain over the sum of what is assigned to it,
@@ -109,10 +153,15 @@ public:
   void setChain(std::unique_ptr<PhAudioChain> chain);
   const std::shared_ptr<PhAudioChain> &chain() const { return _chain; }
 
+  // What the bus produced, after its chain and gain. Shared for the reason the
+  // chain is: the mix that is being rendered writes it.
+  const std::shared_ptr<PhAudioMeter> &meter() const { return _meter; }
+
 private:
   std::string _name;
   int _channels = 0;
   float _gain = 1.0f;
   bool _toMaster = true;
   std::shared_ptr<PhAudioChain> _chain;
+  std::shared_ptr<PhAudioMeter> _meter = std::make_shared<PhAudioMeter>();
 };

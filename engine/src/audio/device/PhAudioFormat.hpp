@@ -14,6 +14,9 @@ enum class PhAudioDirection {
 // ever branches on a sample type.
 struct PhAudioFormat {
   int sampleRate = 48000;
+  // As a request: the width wanted of a device that has none of its own (the
+  // null device, a virtual one). Hardware has the channels it has, opens all
+  // of them, and says how many in what it reports back.
   int channels = 2;
 
   // Preferred frames per callback; 0 asks the backend for its own choice.

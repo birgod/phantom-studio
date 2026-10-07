@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -68,6 +69,9 @@ private:
 public:
   std::string lastOpened;
   int opens = 0;
+  // How many channels its devices have, as hardware does. 0 for a device with
+  // no width of its own, which is as wide as it is asked to be.
+  int hardwareChannels = 0;
 
   template <typename... Ids>
   explicit FakeBackend(std::string name, Ids... devices)
@@ -100,7 +104,12 @@ public:
       return nullptr;
     lastOpened = local;
     ++opens;
-    return std::make_unique<Device>(desc, local);
+    PhAudioDeviceDesc opened = desc;
+    if (hardwareChannels > 0)
+      opened.format.channels = hardwareChannels;
+    else if (opened.format.channels <= 0)
+      opened.format.channels = PhAudioFormat{}.channels;
+    return std::make_unique<Device>(opened, local);
   }
 };
 
@@ -460,6 +469,169 @@ TEST(PhAudioBackendTest, OneShotVoicesAreDroppedWhenFinished) {
   server.finalize();
 }
 
+// ── Routes: which bus goes to which channels of the device ──────────────────
+
+// A stereo mix on an interface with eight outputs, which is the ordinary case
+// and the one a laptop's own output never shows.
+class PhAudioRouteTest : public ::testing::Test {
+protected:
+  static constexpr int kOutputs = 8;
+  static constexpr int kFrames = 64;
+
+  void SetUp() override {
+    auto rack = std::make_shared<FakeBackend>("rack", "iface");
+    rack->hardwareChannels = kOutputs;
+    server.registerBackend(rack);
+    server.setOutputDeviceId("rack:iface");
+    device = static_cast<PhNullAudioDevice *>(server.getOutputDevice());
+    ASSERT_NE(device, nullptr);
+  }
+
+  // One block, and the level on each of the device's channels in its first
+  // frame.
+  std::vector<float> pump(int frames = kFrames) {
+    device->pump(frames);
+    const auto &buffer = device->buffer();
+    return {buffer.begin(), buffer.begin() + kOutputs};
+  }
+
+  PhAudioServer server;
+  PhNullAudioDevice *device = nullptr;
+};
+
+TEST_F(PhAudioRouteTest, TheMixIsAsWideAsAskedAndTheDeviceAsWideAsItIs) {
+  EXPECT_EQ(server.channels(), 2);
+  EXPECT_EQ(server.outputChannels(), kOutputs);
+  EXPECT_EQ(device->buffer().size(), 0u);
+  device->pump(4);
+  EXPECT_EQ(device->buffer().size(), 4u * kOutputs)
+      << "the device is handed all of its channels";
+
+  // Asking for a mix wider than the hardware gets one as wide as the hardware.
+  server.setFormat({48000, 32, 0});
+  EXPECT_EQ(server.channels(), kOutputs);
+}
+
+TEST_F(PhAudioRouteTest, UnpatchedTheMasterMixIsOnTheFirstChannels) {
+  ConstantSource source(0.5f, 1 << 20);
+  server.addSource(&source);
+  EXPECT_EQ(pump(), (std::vector<float>{0.5f, 0.5f, 0, 0, 0, 0, 0, 0}));
+  server.removeSource(&source);
+}
+
+TEST_F(PhAudioRouteTest, ARoutePutsABusOnTheChannelsItNames) {
+  ConstantSource desk(0.5f, 1 << 20);
+  ConstantSource sub(0.25f, 1 << 20);
+  ConstantSource rear(0.8f, 1 << 20);
+  server.setBusLayout({{"Sub", 1, 1.0f, false}, {"Rear", 2, 1.0f, false}});
+  server.addSource(&desk);
+  server.addSource(&sub, "Sub");
+  server.addSource(&rear, "Rear");
+  server.setRoutes({{"Sub", 2, 1.0f}, {"Rear", 4, 0.5f}});
+
+  EXPECT_EQ(pump(),
+            (std::vector<float>{0.5f, 0.5f, 0.25f, 0, 0.4f, 0.4f, 0, 0}))
+      << "the master stays where it was: patching another bus is not what "
+         "takes it away";
+
+  server.removeSource(&desk);
+  server.removeSource(&sub);
+  server.removeSource(&rear);
+}
+
+TEST_F(PhAudioRouteTest, RoutingTheMasterMixMovesIt) {
+  ConstantSource source(0.5f, 1 << 20);
+  server.addSource(&source);
+  server.setRoutes({{"", 6, 1.0f}});
+  EXPECT_EQ(pump(), (std::vector<float>{0, 0, 0, 0, 0, 0, 0.5f, 0.5f}));
+
+  // Twice is twice: a mix can feed two pairs of speakers.
+  server.setRoutes({{"", 0, 1.0f}, {"", 6, 0.5f}});
+  EXPECT_EQ(pump(), (std::vector<float>{0.5f, 0.5f, 0, 0, 0, 0, 0.25f, 0.25f}));
+  server.removeSource(&source);
+}
+
+// A project patched for an interface this machine does not have.
+TEST_F(PhAudioRouteTest, WhatFallsPastTheDeviceIsNotSent) {
+  ConstantSource rear(0.8f, 1 << 20);
+  server.setBusLayout({{"Rear", 2, 1.0f, false}});
+  server.addSource(&rear, "Rear");
+  server.setRoutes({{"Rear", 7, 1.0f}, {"Rear", 30, 1.0f}, {"Rear", -5, 1.0f}});
+  EXPECT_EQ(pump(), (std::vector<float>{0, 0, 0, 0, 0, 0, 0, 0.8f}))
+      << "the channel that fits is sent, and nothing is written elsewhere";
+  server.removeSource(&rear);
+}
+
+TEST_F(PhAudioRouteTest, ARouteThatNamesNoBusSendsNothing) {
+  ConstantSource source(0.5f, 1 << 20);
+  server.addSource(&source);
+  server.setRoutes({{"Typo", 4, 1.0f}});
+  EXPECT_EQ(pump(), (std::vector<float>{0.5f, 0.5f, 0, 0, 0, 0, 0, 0}))
+      << "not the master mix sent to wherever the mistyped bus was patched";
+  server.removeSource(&source);
+}
+
+TEST_F(PhAudioRouteTest, TheSumOnAChannelIsClampedOnce) {
+  ConstantSource loud(0.8f, 1 << 20);
+  server.addSource(&loud);
+  server.setRoutes({{"", 0, 1.0f}, {"", 0, 1.0f}});
+  EXPECT_FLOAT_EQ(pump()[0], 1.0f);
+  server.removeSource(&loud);
+}
+
+TEST_F(PhAudioRouteTest, MetersShowWhatIsLeavingTheMachine) {
+  ConstantSource sub(0.25f, 1 << 20);
+  server.setBusLayout({{"Sub", 1, 1.0f, false}});
+  server.addSource(&sub, "Sub");
+  server.setRoutes({{"Sub", 2, 2.0f}});
+  pump();
+
+  const std::vector<float> outputs = server.getOutputLevels();
+  ASSERT_EQ(outputs.size(), static_cast<size_t>(kOutputs));
+  EXPECT_NEAR(outputs[2], 0.5f, 1e-4f) << "after the route's gain";
+  EXPECT_NEAR(outputs[0], 0.0f, 1e-4f);
+
+  const std::vector<float> bus = server.getBusLevels("Sub");
+  ASSERT_EQ(bus.size(), 1u);
+  EXPECT_NEAR(bus[0], 0.25f, 1e-4f) << "the bus itself, before it";
+  EXPECT_EQ(server.getBusLevels("").size(), 2u) << "the master mix";
+  EXPECT_TRUE(server.getBusLevels("Typo").empty());
+
+  // It comes back down by itself once the sound stops.
+  server.removeSource(&sub);
+  for (int i = 0; i < 20; ++i)
+    device->pump(4800);
+  EXPECT_LT(server.getOutputLevels()[2], 0.001f);
+  EXPECT_LT(server.getBusLevels("Sub")[0], 0.001f);
+}
+
+// "Which speaker is channel 6?"
+TEST_F(PhAudioRouteTest, ATestToneIsOnOneChannelAndStopsByItself) {
+  ConstantSource source(0.5f, 1 << 20);
+  server.addSource(&source);
+  server.setRoutes({{"", 0, 0.0f}}); // nothing else to hear
+  server.playTestTone(5, 0.05);      // 2400 frames at 48k
+
+  device->pump(2400);
+  const auto &buffer = device->buffer();
+  std::vector<float> peak(kOutputs, 0.0f);
+  for (size_t i = 0; i < buffer.size(); ++i)
+    peak[i % kOutputs] = std::max(peak[i % kOutputs], std::abs(buffer[i]));
+  EXPECT_GT(peak[5], 0.05f);
+  EXPECT_LE(peak[5], 0.11f) << "quiet: it plays into a room";
+  for (int c = 0; c < kOutputs; ++c)
+    if (c != 5)
+      EXPECT_FLOAT_EQ(peak[static_cast<size_t>(c)], 0.0f) << "channel " << c;
+
+  EXPECT_EQ(pump(), std::vector<float>(kOutputs, 0.0f)) << "and it is over";
+
+  // A channel the device does not have is not a tone anywhere.
+  server.playTestTone(kOutputs, 1.0);
+  server.playTestTone(-1, 1.0);
+  EXPECT_EQ(pump(), std::vector<float>(kOutputs, 0.0f));
+  server.removeSource(&source);
+}
+
 // ── Taking things out of a mix that is being rendered ───────────────────────
 
 // Slow on purpose, and says where it is: `inside` while a block is reading it.
@@ -591,6 +763,7 @@ TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
   audio->sampleRate = 44100;
   mix->masterGain = 0.25f;
   mix->buses = {{"Stream", 2, 1.0f, false}};
+  mix->routes = {{"Stream", 2, 1.0f}};
 
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
@@ -599,6 +772,8 @@ TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
   EXPECT_EQ(server.getBusNames(),
             (std::vector<std::string>{"Master", "Stream"}));
   EXPECT_FLOAT_EQ(server.masterBus()->gain(), 0.25f);
+  EXPECT_EQ(server.getRoutes(),
+            (std::vector<PhAudioRoute>{{"Stream", 2, 1.0f}}));
   server.finalize();
 
   *audio = audioWas;

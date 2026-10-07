@@ -17,6 +17,10 @@ ColumnLayout {
     spacing: 8
 
     readonly property var buses: audioMixModel.buses
+    readonly property var routes: audioMixModel.routes
+    readonly property var outputs: audioMixModel.outputs
+    // Peak per output channel, refreshed while the page is showing.
+    property var levels: []
     // Column widths shared by the header and every row.
     readonly property int channelsWidth: 90
     readonly property int gainWidth: 110
@@ -192,5 +196,205 @@ ColumnLayout {
                  + "is not heard at the desk and only reaches the outputs that "
                  + "name it. A source or an output that names a bus not listed "
                  + "here goes to the master mix.")
+    }
+
+    // ── The patch: which bus goes to which channels of the device ───────────
+    //
+    // The project's, like the buses: "the sub bus is on output 3" is true of
+    // the show. Which device those outputs belong to is this machine's, chosen
+    // in the Audio section, and is only shown here.
+    Item { Layout.preferredHeight: 6 }
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        PhLabel {
+            text: qsTr("Routing")
+            color: theme.color.textStrong
+            font.bold: true
+        }
+        PhLabel {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            color: theme.color.textFaint
+            font.pixelSize: theme.font.size.small
+            text: root.outputs.length > 0
+                  ? qsTr("to %1 — %2 channels").arg(audioMixModel.outputName).arg(root.outputs.length)
+                  : qsTr("no output device open on this machine")
+        }
+    }
+
+    Repeater {
+        model: root.routes
+
+        delegate: Rectangle {
+            id: route
+
+            required property var modelData
+            required property int index
+
+            Layout.fillWidth: true
+            implicitHeight: routeLayout.implicitHeight + 8
+            radius: theme.metric.radiusSmall
+            color: routeHover.containsMouse ? theme.color.hover : "transparent"
+
+            MouseArea {
+                id: routeHover
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.NoButton
+            }
+
+            RowLayout {
+                id: routeLayout
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                spacing: 8
+
+                // Deferred: choosing a bus rebuilds the rows, and the menu's
+                // callback must not run inside a row that is being destroyed.
+                PhComboField {
+                    Layout.fillWidth: true
+                    model: audioMixModel.routeBuses
+                    currentIndex: route.modelData.bus === ""
+                                  ? 0 : audioMixModel.routeBuses.indexOf(route.modelData.bus)
+                    onActivated: i => {
+                        var row = route.index
+                        Qt.callLater(function() { audioMixModel.setRouteBus(row, i) })
+                    }
+                }
+                PhLabel { text: qsTr("from output"); color: theme.color.textMuted }
+                PhIntField {
+                    Layout.preferredWidth: root.channelsWidth
+                    Layout.fillWidth: false
+                    value: route.modelData.channel
+                    min: 1; max: 256
+                    onCommit: v => audioMixModel.setRouteChannel(route.index, v)
+                }
+                // Where it ends, and what is wrong if it does not fit. Read
+                // again whenever the patch changes.
+                PhLabel {
+                    readonly property var landing: {
+                        root.outputs
+                        return audioMixModel.routeState(route.index)
+                    }
+                    Layout.preferredWidth: 150
+                    elide: Text.ElideRight
+                    text: landing.note
+                    color: landing.ok ? theme.color.textFaint : theme.color.warning
+                    font.pixelSize: theme.font.size.small
+                }
+                PhFloatField {
+                    Layout.preferredWidth: root.gainWidth
+                    Layout.fillWidth: false
+                    value: route.modelData.gain
+                    min: 0; max: 4; step: 0.01; decimals: 2
+                    onCommit: v => audioMixModel.setRouteGain(route.index, v)
+                }
+                PhToolButton {
+                    Layout.preferredWidth: root.removeWidth
+                    text: "×"; font.pixelSize: theme.font.size.normal
+                    implicitWidth: 18; implicitHeight: 18
+                    onClicked: {
+                        var row = route.index
+                        Qt.callLater(function() { audioMixModel.removeRoute(row) })
+                    }
+                }
+            }
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        PhButton {
+            enabled: audioMixModel.projectOpen
+            text: qsTr("Add Route")
+            onClicked: audioMixModel.addRoute()
+        }
+        Item { Layout.fillWidth: true }
+    }
+
+    // ── What each output of this machine's device is carrying ───────────────
+    //
+    // The patch read back the way the mixer reads it, with a level beside each
+    // channel: whether sound is actually leaving on output 5 is the question a
+    // person standing at the rack is asking.
+    Timer {
+        interval: 60
+        repeat: true
+        running: root.visible && root.outputs.length > 0
+        onTriggered: root.levels = audioMixModel.outputLevels()
+    }
+
+    Repeater {
+        model: root.outputs
+
+        delegate: RowLayout {
+            id: output
+
+            required property var modelData
+            required property int index
+            // 60 dB of range: quieter than that reads as nothing.
+            readonly property real level: {
+                var linear = root.levels[output.index] ?? 0
+                return linear <= 0.001 ? 0 : Math.min(1, 1 + Math.log(linear) / Math.LN10 / 3)
+            }
+
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            spacing: 8
+
+            PhLabel {
+                Layout.preferredWidth: 22
+                horizontalAlignment: Text.AlignRight
+                text: output.modelData.channel
+                color: theme.color.textMuted
+            }
+            Rectangle {
+                Layout.preferredWidth: 120
+                implicitHeight: 6
+                radius: 3
+                color: theme.color.control.background
+                Rectangle {
+                    width: parent.width * output.level
+                    height: parent.height
+                    radius: parent.radius
+                    color: theme.color.accent
+                }
+            }
+            PhLabel {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: output.modelData.carries !== "" ? output.modelData.carries : qsTr("—")
+                color: output.modelData.carries !== "" ? theme.color.text : theme.color.textFaint
+            }
+            // A second of quiet tone on this output alone, past the mix: the
+            // way to find out which speaker it is.
+            PhButton {
+                text: qsTr("Tone")
+                onClicked: audioMixModel.playTestTone(output.modelData.channel)
+            }
+        }
+    }
+
+    PhLabel {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        color: theme.color.textMuted
+        font.pixelSize: theme.font.size.small
+        text: qsTr("A route puts a bus's channels on the device's outputs, in "
+                 + "order, starting at the one it names. The master mix is on "
+                 + "the first outputs unless a route moves it. A bus that is "
+                 + "routed and also sent to the master is heard twice. What "
+                 + "runs past the device's last output is not sent — the "
+                 + "project was patched for an interface this machine does not "
+                 + "have.")
     }
 }
