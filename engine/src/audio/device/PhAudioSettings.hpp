@@ -15,13 +15,10 @@
 // is running is PhAudioServer::format() -- never these values.
 class PH_API PhAudioSettings : public PhSettings {
 public:
-  // Backend name (PhMiniaudioBackend::kName, or a plugin's). Empty keeps
-  // whatever is registered as the default.
-  std::string backend;
-
-  // Backend-local device id from enumerateDevices(). Empty = system default.
-  // An id rather than a name or an index: it has to name the same device after
-  // a restart.
+  // A device id from PhAudioServer::getDevices() ("backend:local"), which says
+  // which backend as well as which device. Empty = system default. An id
+  // rather than a name or an index: it has to name the same device after a
+  // restart.
   std::string outputDevice;
 
   int sampleRate = 48000;

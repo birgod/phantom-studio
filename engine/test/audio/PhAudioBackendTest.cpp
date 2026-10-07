@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -37,10 +38,70 @@ public:
   bool isFinished() const override { return _remaining <= 0; }
 };
 
+struct Silence : public PhAudioCallback {
+  void processAudio(const float *, float *, int, int) override {}
+};
+
+// A backend with a fixed list of devices, the first of which is its default.
+// It opens exactly what it is asked for or nothing, which is the contract the
+// server's routing is written against.
+class FakeBackend : public PhAudioBackend {
+private:
+  struct Device : public PhNullAudioDevice {
+    std::string id;
+    Device(const PhAudioDeviceDesc &desc, std::string local)
+        : PhNullAudioDevice(desc.format, desc.direction, desc.callback),
+          id(std::move(local)) {}
+    std::string name() const override { return id; }
+  };
+
+  std::string _name;
+  std::vector<std::string> _devices;
+
+public:
+  std::string lastOpened;
+  int opens = 0;
+
+  template <typename... Ids>
+  explicit FakeBackend(std::string name, Ids... devices)
+      : _name(std::move(name)), _devices{std::string(devices)...} {}
+
+  std::string name() const override { return _name; }
+  std::string displayName() const override { return "Fake " + _name; }
+
+  std::vector<PhAudioDeviceInfo>
+  enumerateDevices(PhAudioDirection) const override {
+    std::vector<PhAudioDeviceInfo> devices;
+    for (const std::string &id : _devices) {
+      PhAudioDeviceInfo info;
+      info.id = id;
+      info.name = id;
+      info.channels = 2;
+      info.isDefault = devices.empty();
+      devices.push_back(std::move(info));
+    }
+    return devices;
+  }
+
+  std::unique_ptr<PhAudioDevice>
+  openDevice(const PhAudioDeviceDesc &desc) override {
+    if (!desc.callback || _devices.empty())
+      return nullptr;
+    const std::string local =
+        desc.deviceId.empty() ? _devices.front() : desc.deviceId;
+    if (std::find(_devices.begin(), _devices.end(), local) == _devices.end())
+      return nullptr;
+    lastOpened = local;
+    ++opens;
+    return std::make_unique<Device>(desc, local);
+  }
+};
+
 // A server whose output runs on a null device the caller drives by hand.
 PhNullAudioDevice *switchToNullOutput(PhAudioServer &server) {
   server.registerBackend(std::make_shared<PhNullAudioBackend>());
-  server.setDefaultBackend(PhNullAudioBackend::kName);
+  server.setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
   return static_cast<PhNullAudioDevice *>(server.getOutputDevice());
 }
 
@@ -116,52 +177,124 @@ TEST(PhAudioBackendTest, OpeningWithoutACallbackFails) {
       << "a device with nothing to call is never worth opening";
 }
 
-TEST(PhAudioBackendTest, ServerRegistersBackendsAndKeepsTheFirstAsDefault) {
+TEST(PhAudioBackendTest, TheBuiltinBackendIsRegisteredAtStartup) {
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-
-  // initialize() registers the builtin backend, which becomes the default.
   EXPECT_TRUE(server.hasBackend(PhMiniaudioBackend::kName));
-  ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName);
-
-  server.registerBackend(std::make_shared<PhNullAudioBackend>());
-  EXPECT_EQ(server.getBackendNames().size(), 2u);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName)
-      << "registering must not change which backend is in use";
-
-  server.setDefaultBackend(PhNullAudioBackend::kName);
-  ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhNullAudioBackend::kName);
-
-  // Switching reopens the output, so a headless run that had no device has one.
-  EXPECT_TRUE(server.isDeviceOpen());
-  EXPECT_NE(server.getOutputDevice(), nullptr);
-
   server.finalize();
+  EXPECT_TRUE(server.getBackendNames().empty());
+  EXPECT_FALSE(server.isDeviceOpen());
 }
 
-TEST(PhAudioBackendTest, UnregisteringTheDefaultFallsBackAndReopens) {
+TEST(PhAudioBackendTest, EveryBackendIsLiveAndADeviceNamesItsOwn) {
   PhAudioServer server;
-  ASSERT_TRUE(server.initialize());
-  ASSERT_NE(switchToNullOutput(server), nullptr);
-  ASSERT_TRUE(server.isDeviceOpen());
+  auto desk = std::make_shared<FakeBackend>("desk", "main");
+  auto rack = std::make_shared<FakeBackend>("rack", "hw:0,0");
+  server.registerBackend(desk);
+  server.registerBackend(rack);
 
-  server.unregisterBackend(PhNullAudioBackend::kName);
-  EXPECT_FALSE(server.hasBackend(PhNullAudioBackend::kName));
-  ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName)
+  const auto devices = server.getDevices(PhAudioDirection::Playback);
+  ASSERT_EQ(devices.size(), 2u) << "one list, from all of them";
+  EXPECT_EQ(devices[0].id, "desk:main");
+  EXPECT_EQ(devices[1].id, "rack:hw:0,0");
+  EXPECT_EQ(devices[1].host, rack->displayName());
+
+  server.setOutputDeviceId(devices[1].id);
+  EXPECT_EQ(rack->lastOpened, "hw:0,0")
+      << "the backend sees its own id whole, colons and all, and nothing of "
+         "the prefix";
+  EXPECT_EQ(server.getOutputDeviceName(), "hw:0,0");
+  EXPECT_EQ(desk->opens, 0) << "naming one backend's device asks no other";
+}
+
+TEST(PhAudioBackendTest, AnUnnamedDeviceIsTheFirstBackendsThatHasOne) {
+  PhAudioServer server;
+  server.registerBackend(std::make_shared<FakeBackend>("empty"));
+  server.registerBackend(std::make_shared<FakeBackend>("desk", "main"));
+  server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
+
+  Silence silence;
+  PhAudioDeviceDesc desc;
+  desc.callback = &silence;
+  auto device = server.openDevice(desc);
+  ASSERT_NE(device, nullptr);
+  EXPECT_EQ(device->name(), "main") << "registration order, skipping the one "
+                                       "with nothing to open";
+}
+
+TEST(PhAudioBackendTest, ADeviceThatCannotBeHadOpensTheDefault) {
+  PhAudioServer server;
+  server.registerBackend(std::make_shared<FakeBackend>("desk", "main"));
+
+  Silence silence;
+  PhAudioDeviceDesc desc;
+  desc.callback = &silence;
+  // Left at the venue, a plugin this machine does not have, and a string that
+  // names no backend at all: from the desk these are one event, and silence
+  // explains none of them.
+  for (const char *id : {"desk:gone", "asio:MOTU 16A", "no backend here"}) {
+    desc.deviceId = id;
+    auto device = server.openDevice(desc);
+    ASSERT_NE(device, nullptr) << id;
+    EXPECT_EQ(device->name(), "main") << id;
+  }
+}
+
+TEST(PhAudioBackendTest, ABackendThatArrivesLateTakesTheOutputThatNamesIt) {
+  PhAudioServer server;
+  auto desk = std::make_shared<FakeBackend>("desk", "main");
+  server.registerBackend(desk);
+
+  // The settings are read before the plugin that owns the device has loaded.
+  server.setOutputDeviceId("rack:iface");
+  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  const int opensBefore = desk->opens;
+
+  server.registerBackend(std::make_shared<FakeBackend>("other", "unrelated"));
+  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  EXPECT_EQ(desk->opens, opensBefore)
+      << "a backend that merely exists is no reason to move the sound";
+
+  server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
+  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+}
+
+TEST(PhAudioBackendTest, UnregisteringTheBackendInUseFallsBack) {
+  PhAudioServer server;
+  server.registerBackend(std::make_shared<FakeBackend>("desk", "main"));
+  server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
+  server.setOutputDeviceId("rack:iface");
+  ASSERT_EQ(server.getOutputDeviceName(), "iface");
+
+  server.unregisterBackend("rack");
+  EXPECT_FALSE(server.hasBackend("rack"));
+  EXPECT_EQ(server.getOutputDeviceName(), "main")
       << "removing the backend in use must fall back, not leave none";
 
-  server.finalize();
-  EXPECT_EQ(server.getDefaultBackend(), nullptr);
+  server.unregisterBackend("desk");
   EXPECT_FALSE(server.isDeviceOpen());
+  EXPECT_TRUE(server.getOutputDeviceName().empty());
+}
+
+TEST(PhAudioBackendTest, TheNullBackendIsNeverOpenedUnlessNamed) {
+  PhAudioServer server;
+  server.registerBackend(std::make_shared<FakeBackend>("empty"));
+  server.setFormat({44100, 2, 0}); // reopens, and finds nothing
+  ASSERT_FALSE(server.isDeviceOpen());
+
+  server.registerBackend(std::make_shared<PhNullAudioBackend>());
+  EXPECT_FALSE(server.isDeviceOpen())
+      << "registering it must not turn a machine with no sound card into one "
+         "that reports a device";
+
+  server.setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+  EXPECT_TRUE(server.isDeviceOpen());
 }
 
 TEST(PhAudioBackendTest, DeviceOpenIsFalseWithNoBackend) {
   PhAudioServer server; // never initialized
   EXPECT_FALSE(server.isDeviceOpen());
-  EXPECT_EQ(server.getDefaultBackend(), nullptr);
   EXPECT_TRUE(server.getBackendNames().empty());
 
   PhAudioDeviceDesc desc;

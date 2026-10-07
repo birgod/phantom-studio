@@ -42,21 +42,33 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Backend registry. Mirrors PhMlServer / PhAiServer: the first registered
-  // backend is the default, and setDefaultBackend() overrides it.
+  // Backend registry. Every registered backend is live at once, and a device
+  // is named with its backend: "backend:local". Unlike PhMlServer there is no
+  // default backend to switch between -- the laptop's own output and an
+  // interface on a driver model only a plugin speaks are in use together.
+  //
+  // Registering the backend that the output device's id names moves the output
+  // onto it; unregistering the one in use falls back to the default device.
   void registerBackend(const std::shared_ptr<PhAudioBackend> &backend);
   void unregisterBackend(const std::string &name);
   bool hasBackend(const std::string &name) const;
   PhAudioBackend *getBackend(const std::string &name) const;
   std::vector<std::string> getBackendNames() const;
 
-  // Reopens the output device on the new backend. Registered sources survive.
-  void setDefaultBackend(const std::string &name);
-  PhAudioBackend *getDefaultBackend() const;
+  // The id of one backend's device, as getDevices() spells it. An empty
+  // `local` is that backend's own default device. Here because the server is
+  // the only place a device id is put together or taken apart: a backend sees
+  // local ids and nothing else.
+  static std::string makeDeviceId(const std::string &backend,
+                                  const std::string &local = {});
 
-  // Open a device on the default backend. The one entry point to the device
-  // layer, so capture-side callers (PhMicrophoneResource) name no backend
-  // either. Null when nothing could be opened.
+  // Open the device `desc.deviceId` names. The one entry point to the device
+  // layer, for capture as much as for playback (PhMicrophoneResource).
+  //
+  // An empty id is the system default: the first backend, in registration
+  // order, that has one. So is any id that cannot be opened -- not attached,
+  // refused, or belonging to a backend that is not loaded -- with a warning
+  // that says which. Null only when no backend could open anything.
   std::unique_ptr<PhAudioDevice>
   openDevice(const PhAudioDeviceDesc &desc) const;
 
@@ -119,12 +131,12 @@ public:
   // something else, so read format() back rather than assuming this took.
   void setFormat(const PhAudioFormat &format);
 
-  // Which device to open, as a backend-local id from enumerateDevices().
-  // Empty means the system default. Reopens the output device.
+  // Which device to open, as an id from getDevices(). Empty means the system
+  // default. Reopens the output device.
   void setOutputDeviceId(const std::string &deviceId);
   const std::string &getOutputDeviceId() const;
 
-  // What the default backend can open right now. The ids are what
+  // What every backend can open right now. The ids are what
   // setOutputDeviceId() and PhAudioDeviceDesc::deviceId take, and they survive
   // a restart, so they are also what a settings file keeps.
   std::vector<PhAudioDeviceInfo> getDevices(PhAudioDirection direction) const;

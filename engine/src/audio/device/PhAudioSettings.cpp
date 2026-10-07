@@ -9,9 +9,7 @@ void PhAudioSettings::applied() {
     return;
 
   // Each setter reopens the device only when its own value actually changed,
-  // so editing one field costs one reopen rather than three.
-  if (!backend.empty())
-    server->setDefaultBackend(backend);
+  // so editing one field costs one reopen rather than two.
   server->setOutputDeviceId(outputDevice);
   server->setFormat({sampleRate, channels, blockSize});
 }
@@ -24,9 +22,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsScope, "User")
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "Audio")
-      .property("backend", &PhAudioSettings::backend)
-      .meta(PhMeta::Description,
-            "Device layer to use. Empty keeps the builtin one.")
       .property("outputDevice", &PhAudioSettings::outputDevice)
       .meta(PhMeta::Widget, "audioOutputDevice")
       .meta(PhMeta::Description,

@@ -19,14 +19,26 @@ PhComboField {
 
     function refresh() {
         var devices = editor.listAudioDevices(capture)
+        // One interface can be listed by two backends under the same name, so
+        // the host API is shown -- but only then. With one backend it says the
+        // same thing on every row.
+        var hosts = {}
+        var hostCount = 0
+        for (var h = 0; h < devices.length; ++h)
+            if (!(devices[h].host in hosts)) { hosts[devices[h].host] = true; ++hostCount }
         var following = ""
         var entries = []
         var current = value.length === 0 ? 0 : -1
         for (var i = 0; i < devices.length; ++i) {
             var device = devices[i]
-            if (device.isDefault)
+            // Every backend marks its own default; the one an empty id opens
+            // is the first backend's, which is the first one listed.
+            if (device.isDefault && following.length === 0)
                 following = device.label
-            var detail = device.channels > 0 ? qsTr("  (%1 ch)").arg(device.channels) : ""
+            var parts = []
+            if (device.channels > 0) parts.push(qsTr("%1 ch").arg(device.channels))
+            if (hostCount > 1 && device.host.length > 0) parts.push(device.host)
+            var detail = parts.length > 0 ? "  (" + parts.join(", ") + ")" : ""
             if (device.id === value)
                 current = entries.length + 1
             entries.push({ id: device.id, label: device.label + detail })

@@ -7,12 +7,12 @@
 #include <PhAudioClip.hpp>
 #include <PhAudioClipResource.hpp>
 #include <PhAudioListenerComponent3d.hpp>
+#include <PhAudioServer.hpp>
 #include <PhAudioSourceComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhNode3d.hpp>
 #include <PhNullAudioBackend.hpp>
 #include <PhScene3d.hpp>
-#include <PhAudioServer.hpp>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
@@ -44,7 +44,8 @@ protected:
     server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
-    server->setDefaultBackend(PhNullAudioBackend::kName);
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
     device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
     ASSERT_NE(device, nullptr);
   }

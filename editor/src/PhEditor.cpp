@@ -711,6 +711,7 @@ QVariantList PhEditor::listAudioDevices(bool capture) const {
     entry["id"] = QString::fromStdString(device.id);
     entry["channels"] = device.channels;
     entry["isDefault"] = device.isDefault;
+    entry["host"] = QString::fromStdString(device.host);
     devices << entry;
   }
   return devices;

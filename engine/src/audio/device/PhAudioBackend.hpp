@@ -31,7 +31,9 @@ public:
 };
 
 // One device a backend can open. `id` is backend-local and opaque; empty means
-// the system default.
+// the backend's own default. PhAudioServer hands these out with the backend's
+// name in front ("backend:local") and strips it again before a backend sees
+// one, so a backend never learns how the whole id is spelled.
 //
 // The id has to mean the same device on the next run, because it is what a
 // settings file keeps. A handle the backend numbered for this process only is
@@ -45,12 +47,16 @@ struct PH_API PhAudioDeviceInfo {
   int sampleRate = 0;
   // The one an empty id opens right now.
   bool isDefault = false;
+  // The API the device is reached through ("PulseAudio", "ASIO"), filled in by
+  // the server. One interface can be listed by two backends under one name,
+  // and this is what tells the entries apart.
+  std::string host;
 };
 
 struct PhAudioDeviceDesc {
   PhAudioDirection direction = PhAudioDirection::Playback;
   PhAudioFormat format;
-  std::string deviceId; // empty -> system default
+  std::string deviceId; // empty -> default
   PhAudioCallback *callback = nullptr;
 };
 
@@ -112,7 +118,9 @@ public:
   }
 
   // Open a stream that calls desc.callback until the device is destroyed.
-  // Null when no device could be opened.
+  // Exactly the device desc.deviceId names, or null: a backend does not pick
+  // another one. What to do instead is the server's decision, made in one
+  // place for every backend.
   virtual std::unique_ptr<PhAudioDevice>
   openDevice(const PhAudioDeviceDesc &desc) = 0;
 };

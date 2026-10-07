@@ -153,15 +153,27 @@ TEST(PhMiniaudioBackendTest, AMixNarrowerThanTheHardwareKeepsItsOwnWidth) {
       << "the callback mixes one channel; the device edge places it";
 }
 
-TEST(PhMiniaudioBackendTest, ADeviceThatIsNotAttachedOpensTheDefault) {
+TEST(PhMiniaudioBackendTest, ADeviceThatIsNotAttachedIsNotOpened) {
   PhMiniaudioBackend backend("null");
   Probe probe;
   PhAudioDeviceDesc desc = describe(probe, 2);
   desc.deviceId = "an interface left at the venue";
+  EXPECT_EQ(backend.openDevice(desc), nullptr)
+      << "a backend opens what it was asked for or nothing; choosing another "
+         "device is the server's decision";
+}
+
+TEST(PhMiniaudioBackendTest, ADeviceOpensByTheIdItWasListedUnder) {
+  PhMiniaudioBackend backend("null");
+  const auto devices = backend.enumerateDevices(PhAudioDirection::Playback);
+  ASSERT_FALSE(devices.empty());
+
+  Probe probe;
+  PhAudioDeviceDesc desc = describe(probe, 2);
+  desc.deviceId = devices.front().id;
   auto device = backend.openDevice(desc);
-  ASSERT_NE(device, nullptr)
-      << "silence with no explanation is the worse answer";
-  EXPECT_TRUE(probe.waitForCalls(1));
+  ASSERT_NE(device, nullptr);
+  EXPECT_EQ(device->name(), devices.front().name);
 }
 
 TEST(PhMiniaudioBackendTest, ACaptureStreamHandsInputToTheCallback) {

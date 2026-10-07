@@ -42,11 +42,27 @@ struct PhAudioMixGraph {
 // asks for a second of audio in a single block.
 constexpr double kScratchSeconds = 1.0;
 
+// Split "backend:local" at the first colon. Backend names carry no colon; a
+// device's own id may (ALSA spells one "hw:0,0", Core Audio's are full of
+// them). An id with no colon names no backend at all.
+std::pair<std::string, std::string> splitDeviceId(const std::string &id) {
+  const size_t colon = id.find(':');
+  if (colon == std::string::npos)
+    return {};
+  return {id.substr(0, colon), id.substr(colon + 1)};
+}
+
+const char *directionName(PhAudioDirection direction) {
+  return direction == PhAudioDirection::Playback ? "playback" : "recording";
+}
+
 } // namespace
 
 struct PhAudioServer::Impl : public PhAudioCallback {
+  // Every one of them is live at once: an interface on a driver model only a
+  // plugin speaks and the laptop's own output are both in use during a show.
+  // In registration order, which is the order an unnamed device is looked for.
   std::vector<std::shared_ptr<PhAudioBackend>> backends;
-  std::string defaultBackend;
 
   // What was asked for, and what is running. They differ whenever the device
   // had its own opinion, and the request has to be remembered apart from the
@@ -54,8 +70,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // a change every time and reopen the device for nothing.
   PhAudioFormat requested;
   PhAudioFormat format;
-  std::string outputDeviceId; // empty = system default
+  std::string outputDeviceId; // "backend:local"; empty = system default
   std::unique_ptr<PhAudioDevice> device;
+  std::string outputBackend; // the one that opened `device`
 
   // Control thread owns these; the audio thread sees only what is published.
   std::vector<PhAudioSource *> borrowed;             // caller-owned
@@ -134,15 +151,55 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return node;
   }
 
-  void openOutput() {
-    if (PhAudioBackend *backend = find(defaultBackend)) {
-      PhAudioDeviceDesc desc;
-      desc.direction = PhAudioDirection::Playback;
-      desc.format = requested;
-      desc.deviceId = outputDeviceId;
-      desc.callback = this;
-      device = backend->openDevice(desc);
+  // Open what `desc` names, on the backend it names.
+  //
+  // The one place a device id is taken apart, and the one place that decides
+  // what happens when the named device cannot be had: the default, with a line
+  // saying so. That covers a device that is not attached, one that is attached
+  // and refuses, and one whose backend is a plugin this machine does not have
+  // -- from the desk they are the same event, and silence explains none of
+  // them. A backend only ever opens exactly what it was asked for or fails.
+  std::unique_ptr<PhAudioDevice> open(const PhAudioDeviceDesc &desc,
+                                      std::string *openedBy = nullptr) const {
+    if (!desc.deviceId.empty()) {
+      const auto [name, local] = splitDeviceId(desc.deviceId);
+      if (PhAudioBackend *backend = find(name)) {
+        PhAudioDeviceDesc named = desc;
+        named.deviceId = local;
+        if (auto opened = backend->openDevice(named)) {
+          if (openedBy)
+            *openedBy = name;
+          return opened;
+        }
+        PH_LOG_WARN("PhAudioServer: {} device \"{}\" could not be opened, "
+                    "using the default",
+                    directionName(desc.direction), desc.deviceId);
+      } else {
+        PH_LOG_WARN("PhAudioServer: {} device \"{}\" names a backend that is "
+                    "not loaded, using the default",
+                    directionName(desc.direction), desc.deviceId);
+      }
     }
+
+    PhAudioDeviceDesc unnamed = desc;
+    unnamed.deviceId.clear();
+    for (const auto &backend : backends)
+      if (auto opened = backend->openDevice(unnamed)) {
+        if (openedBy)
+          *openedBy = backend->name();
+        return opened;
+      }
+    return nullptr;
+  }
+
+  void openOutput() {
+    PhAudioDeviceDesc desc;
+    desc.direction = PhAudioDirection::Playback;
+    desc.format = requested;
+    desc.deviceId = outputDeviceId;
+    desc.callback = this;
+    outputBackend.clear();
+    device = open(desc, &outputBackend);
 
     // With no device the request stands, so sources still get a coherent
     // answer to "what should I produce" while running silent.
@@ -287,7 +344,7 @@ void PhAudioServer::finalize() {
   _impl->graph.collect();
   _impl->buses.clear();
   _impl->backends.clear();
-  _impl->defaultBackend.clear();
+  _impl->outputBackend.clear();
 }
 
 void PhAudioServer::registerBackend(
@@ -295,23 +352,32 @@ void PhAudioServer::registerBackend(
   if (!backend || _impl->find(backend->name()))
     return;
   _impl->backends.push_back(backend);
-  if (_impl->defaultBackend.empty())
-    _impl->defaultBackend = backend->name();
+
+  // A backend that arrives after the settings named one of its devices -- a
+  // plugin loads later than the engine starts -- takes the output over now.
+  // Nothing else reopens: a backend that merely exists is not a reason to move
+  // the sound, and one that opens anything (the null one) would otherwise turn
+  // a machine with no sound card into one that reports a device.
+  if (splitDeviceId(_impl->outputDeviceId).first == backend->name() &&
+      _impl->outputBackend != backend->name()) {
+    _impl->device.reset();
+    _impl->openOutput();
+  }
 }
 
 void PhAudioServer::unregisterBackend(const std::string &name) {
-  if (_impl->defaultBackend == name)
+  // The open device is that backend's object, so it goes before the backend
+  // does. Devices other callers opened on it are theirs to close first.
+  const bool inUse = _impl->outputBackend == name;
+  if (inUse)
     _impl->device.reset();
 
   std::erase_if(_impl->backends, [&](const std::shared_ptr<PhAudioBackend> &b) {
     return b->name() == name;
   });
 
-  if (_impl->defaultBackend != name)
-    return;
-  _impl->defaultBackend =
-      _impl->backends.empty() ? std::string() : _impl->backends.front()->name();
-  _impl->openOutput();
+  if (inUse)
+    _impl->openOutput();
 }
 
 bool PhAudioServer::hasBackend(const std::string &name) const {
@@ -330,22 +396,14 @@ std::vector<std::string> PhAudioServer::getBackendNames() const {
   return names;
 }
 
-void PhAudioServer::setDefaultBackend(const std::string &name) {
-  if (_impl->defaultBackend == name || !_impl->find(name))
-    return;
-  _impl->device.reset();
-  _impl->defaultBackend = name;
-  _impl->openOutput();
-}
-
-PhAudioBackend *PhAudioServer::getDefaultBackend() const {
-  return _impl->find(_impl->defaultBackend);
+std::string PhAudioServer::makeDeviceId(const std::string &backend,
+                                        const std::string &local) {
+  return backend + ":" + local;
 }
 
 std::unique_ptr<PhAudioDevice>
 PhAudioServer::openDevice(const PhAudioDeviceDesc &desc) const {
-  PhAudioBackend *backend = getDefaultBackend();
-  return backend ? backend->openDevice(desc) : nullptr;
+  return _impl->open(desc);
 }
 
 void PhAudioServer::addSource(PhAudioSource *source) { addSource(source, {}); }
@@ -483,9 +541,14 @@ void PhAudioServer::setFormat(const PhAudioFormat &format) {
 
 std::vector<PhAudioDeviceInfo>
 PhAudioServer::getDevices(PhAudioDirection direction) const {
-  PhAudioBackend *backend = getDefaultBackend();
-  return backend ? backend->enumerateDevices(direction)
-                 : std::vector<PhAudioDeviceInfo>{};
+  std::vector<PhAudioDeviceInfo> devices;
+  for (const auto &backend : _impl->backends)
+    for (PhAudioDeviceInfo &device : backend->enumerateDevices(direction)) {
+      device.id = makeDeviceId(backend->name(), device.id);
+      device.host = backend->displayName();
+      devices.push_back(std::move(device));
+    }
+  return devices;
 }
 
 std::vector<PhAudioDeviceInfo> PhAudioServer::getOutputDevices() const {
@@ -508,7 +571,8 @@ PH_REGISTRATION {
       .property("name", &PhAudioDeviceInfo::name)
       .property("channels", &PhAudioDeviceInfo::channels)
       .property("sampleRate", &PhAudioDeviceInfo::sampleRate)
-      .property("isDefault", &PhAudioDeviceInfo::isDefault);
+      .property("isDefault", &PhAudioDeviceInfo::isDefault)
+      .property("host", &PhAudioDeviceInfo::host);
 
   PhType<PhAudioServer>("AudioServer")
       .module("Audio")
@@ -518,8 +582,6 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("getBackendNames", &PhAudioServer::getBackendNames)
       .meta(PhMeta::ReadOnly, true)
-      .method("setDefaultBackend", &PhAudioServer::setDefaultBackend)
-      .params({"name"})
       .method("getOutputDevices", &PhAudioServer::getOutputDevices)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

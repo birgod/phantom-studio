@@ -359,41 +359,33 @@ PhMiniaudioBackend::openDevice(const PhAudioDeviceDesc &desc) {
     return nullptr;
   std::lock_guard lock(_impl->mutex);
 
-  // An id that matches nothing opens the default rather than nothing: the
-  // interface the settings name may simply not be plugged in today, and a
-  // machine that stays silent gives no hint why. The log says which it was.
+  // A named device is found by enumerating and comparing ids, never by
+  // turning the string back into the library's id.
   ma_device_id id{};
-  bool named = false;
-  if (!desc.deviceId.empty()) {
-    for (const Impl::Found &found : _impl->list(deviceTypeOf(desc.direction)))
-      if (found.id == desc.deviceId) {
-        id = found.info.id;
-        named = true;
+  const bool named = !desc.deviceId.empty();
+  if (named) {
+    bool found = false;
+    for (const Impl::Found &candidate :
+         _impl->list(deviceTypeOf(desc.direction)))
+      if (candidate.id == desc.deviceId) {
+        id = candidate.info.id;
+        found = true;
         break;
       }
-    if (!named)
-      PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" is not attached, "
-                  "using the default",
+    if (!found) {
+      PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" is not attached",
                   directionName(desc.direction), desc.deviceId);
+      return nullptr;
+    }
   }
 
-  const auto open = [&](const ma_device_id *which) {
-    return std::make_unique<PhMiniaudioDevice>(_impl, &_impl->context, desc,
-                                               which);
-  };
-  auto device = open(named ? &id : nullptr);
-  // Attached but unusable ends the same way as not attached, for the same
-  // reason: the default with a line in the log beats silence without one.
-  if (!device->isOpen() && named) {
-    PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" could not be opened "
-                "({}), using the default",
-                directionName(desc.direction), desc.deviceId,
-                device->failure());
-    device = open(nullptr);
-  }
+  auto device = std::make_unique<PhMiniaudioDevice>(
+      _impl, &_impl->context, desc, named ? &id : nullptr);
   if (!device->isOpen()) {
-    PH_LOG_WARN("PhMiniaudioBackend: no {} device ({})",
-                directionName(desc.direction), device->failure());
+    PH_LOG_WARN("PhMiniaudioBackend: {} device \"{}\" did not open ({})",
+                directionName(desc.direction),
+                named ? desc.deviceId : std::string("default"),
+                device->failure());
     return nullptr;
   }
   if (!device->start()) {

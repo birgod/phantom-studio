@@ -2,6 +2,7 @@
 // that turns a patch into one flat bus program.
 
 #include <PhAudioProcessor.hpp>
+#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphContainer.hpp>
@@ -18,7 +19,6 @@
 #include <PhSignalOscillatorNode.hpp>
 #include <PhSignalOutputNode.hpp>
 #include <PhSignalSpatializeNode.hpp>
-#include <PhAudioServer.hpp>
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -446,7 +446,8 @@ protected:
     server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
-    server->setDefaultBackend(PhNullAudioBackend::kName);
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
     device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
     ASSERT_NE(device, nullptr);
   }

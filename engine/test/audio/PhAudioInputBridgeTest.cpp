@@ -4,9 +4,9 @@
 // decides how many frames each side gets and can therefore make them disagree
 // on purpose, which is the whole thing the bridge exists to survive.
 
-#include <PhNullAudioBackend.hpp>
 #include <PhAudioInputBridge.hpp>
 #include <PhAudioServer.hpp>
+#include <PhNullAudioBackend.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -19,11 +19,15 @@ struct Harness {
   PhNullAudioDevice *input = nullptr;
 
   Harness() {
-    server.initialize();
+    // Only the null backend, and both ends named on it: every backend is
+    // live, so an unnamed capture device would be the machine's real
+    // microphone.
+    const std::string null =
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName);
     server.registerBackend(std::make_shared<PhNullAudioBackend>());
-    server.setDefaultBackend(PhNullAudioBackend::kName);
+    server.setOutputDeviceId(null);
     output = static_cast<PhNullAudioDevice *>(server.getOutputDevice());
-    bridge.open(server);
+    bridge.open(server, null);
     input = static_cast<PhNullAudioDevice *>(bridge.getInputDevice());
   }
 
