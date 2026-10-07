@@ -754,25 +754,29 @@ TEST_F(PhAudioOutputsTest, AnUnpluggedOutputClosesAndReopensWhenItReturns) {
   EXPECT_FLOAT_EQ(monitors()[0], 0.5f) << "and its routes are in force again";
 }
 
-// A device another application holds is listed and will not open. Asking for
-// it every second would close and reopen the device standing in for it every
-// second -- a dropout a second, on the output that is still working.
-TEST_F(PhAudioOutputsTest, ADeviceThatRefusesIsAskedOncePerAppearance) {
+// A device another application holds is listed and will not open -- and so
+// is a driver whose interface is unplugged. Asking for it must not disturb
+// the device standing in for it, and is not done every second.
+TEST_F(PhAudioOutputsTest, ADeviceThatRefusesDoesNotDisturbItsStandIn) {
   rack->busy = {"iface"};
   server.setOutputDeviceId("rack:iface");
   EXPECT_EQ(server.getOutputDeviceName(), "main");
-
-  // The watcher's first look tries it, since it is attached.
-  server.checkDevices();
   const int deskOpens = desk->opens;
-  const size_t asked = rack->asked.size();
-  // And then leaves the stand-in alone.
-  server.checkDevices();
-  server.checkDevices();
-  EXPECT_EQ(desk->opens, deskOpens);
-  EXPECT_EQ(rack->asked.size(), asked);
 
-  // Gone and back is a new appearance, and by then it is free.
+  // The watcher's first look tries it, since it is listed...
+  size_t asked = rack->asked.size();
+  server.checkDevices();
+  EXPECT_GT(rack->asked.size(), asked);
+  EXPECT_EQ(desk->opens, deskOpens) << "...without closing the stand-in";
+
+  // ...and then waits before asking again.
+  asked = rack->asked.size();
+  server.checkDevices();
+  server.checkDevices();
+  EXPECT_EQ(rack->asked.size(), asked);
+  EXPECT_EQ(desk->opens, deskOpens);
+
+  // Gone and back is asked at once, and by then it is free.
   rack->detach("iface");
   server.checkDevices();
   rack->busy.clear();

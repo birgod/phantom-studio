@@ -1,0 +1,10 @@
+[plugin]
+id = "ASIO"
+name = "ASIO"
+version = "0.1.0"
+module = "ASIO"
+api = "1"
+author = "Naoto Kondo"
+description = "Audio interfaces through their ASIO drivers (Windows): every channel of the interface as one device, inputs and outputs on one clock."
+category = "Media"
+default_enabled = false

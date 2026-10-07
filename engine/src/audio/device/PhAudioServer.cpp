@@ -215,12 +215,43 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // running output to ask again.
   bool mainDuplex = false;
   bool mainOneWay = false;
-  // Devices that were attached and still would not open when the watcher
-  // tried: in use by something else, or on a driver that is busy. Not asked
-  // again until they have gone away and come back, or the settings change --
-  // asking every second would close and reopen whatever is standing in for
-  // them, every second.
-  std::vector<std::string> refused;
+  // Devices that were listed and still would not open when the watcher
+  // tried: held by another application, or a driver whose interface is not
+  // connected -- a driver stays installed when its hardware is unplugged. Each
+  // is asked again after a wait that doubles, so a device that will not open
+  // is a line in the log every half minute rather than one a second, and one
+  // that is plugged back in is taken up without anybody touching a setting.
+  struct Refusal {
+    std::string id;
+    std::chrono::steady_clock::time_point again;
+    std::chrono::seconds wait{0};
+  };
+  std::vector<Refusal> refused;
+
+  bool isRefused(const std::string &id) const {
+    const auto now = std::chrono::steady_clock::now();
+    return std::any_of(refused.begin(), refused.end(),
+                       [&](const Refusal &refusal) {
+                         return refusal.id == id && now < refusal.again;
+                       });
+  }
+
+  void refuse(const std::string &id) {
+    auto found =
+        std::find_if(refused.begin(), refused.end(),
+                     [&](const Refusal &refusal) { return refusal.id == id; });
+    if (found == refused.end())
+      found = refused.insert(refused.end(), {id, {}, std::chrono::seconds(0)});
+    found->wait = found->wait.count() == 0
+                      ? std::chrono::seconds(5)
+                      : std::min(found->wait * 2, std::chrono::seconds(30));
+    found->again = std::chrono::steady_clock::now() + found->wait;
+  }
+
+  void accept(const std::string &id) {
+    std::erase_if(refused,
+                  [&](const Refusal &refusal) { return refusal.id == id; });
+  }
 
   // The project's patch: which bus goes to which channels of which output.
   std::vector<PhAudioRoute> routes;
@@ -984,25 +1015,42 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     }
     lock.lock();
 
-    // What has gone away may be asked for again when it is back.
     const auto listed = [](const std::vector<std::string> &ids,
                            const std::string &id) {
       return std::find(ids.begin(), ids.end(), id) != ids.end();
     };
-    std::erase_if(refused, [&](const std::string &id) {
-      return !listed(attached, id) && !listed(recording, id);
+    // What has gone away is asked for as soon as it is back.
+    std::erase_if(refused, [&](const Refusal &refusal) {
+      return !listed(attached, refusal.id) && !listed(recording, refusal.id);
     });
     const auto isAttached = [&](const std::string &id) {
-      return listed(attached, id) && !listed(refused, id);
+      return listed(attached, id) && !isRefused(id);
     };
     if (!outputDeviceId.empty() && (!device || !outputIsWanted) &&
         isAttached(outputDeviceId)) {
-      PH_LOG_INFO("PhAudioServer: output device \"{}\" is back",
-                  outputDeviceId);
-      device.reset();
-      openOutput(); // which reopened the others as well
-      if (!device || !outputIsWanted)
-        refused.push_back(outputDeviceId);
+      // Tried on its own first, playing nothing: whatever is standing in for
+      // it is left alone unless the device asked for really does open. Being
+      // listed is not being there.
+      struct Nothing : PhAudioCallback {
+        void processAudio(const PhAudioBlock &) override {}
+      } nothing;
+      PhAudioDeviceDesc probe;
+      probe.direction = PhAudioDirection::Playback;
+      probe.format = requested;
+      probe.deviceId = outputDeviceId;
+      probe.callback = &nothing;
+      const bool opens =
+          open(probe, nullptr, nullptr, /*orDefault*/ false) != nullptr;
+      if (opens) {
+        PH_LOG_INFO("PhAudioServer: output device \"{}\" is back",
+                    outputDeviceId);
+        device.reset();
+        openOutput(); // which reopened the others as well
+      }
+      if (opens && device && outputIsWanted)
+        accept(outputDeviceId);
+      else
+        refuse(outputDeviceId);
     } else {
       bool opened = false;
       for (Output &output : outputs)
@@ -1010,8 +1058,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
             isAttached(output.deviceId)) {
           openLink(output);
           opened = opened || output.link != nullptr;
-          if (!output.link)
-            refused.push_back(output.deviceId);
+          if (output.link)
+            accept(output.deviceId);
+          else
+            refuse(output.deviceId);
         }
       if (opened) {
         reapAndRepublish();
@@ -1028,12 +1078,16 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       const bool back = capture->deviceId.empty()
                             ? !recording.empty()
                             : listed(recording, capture->deviceId) &&
-                                  !listed(refused, capture->deviceId);
+                                  !isRefused(capture->deviceId);
       if (!back)
         continue;
       openCapture(*capture);
-      if (!capture->fed() && !capture->deviceId.empty())
-        refused.push_back(capture->deviceId);
+      if (capture->deviceId.empty())
+        continue;
+      if (capture->fed())
+        accept(capture->deviceId);
+      else
+        refuse(capture->deviceId);
     }
   }
 
