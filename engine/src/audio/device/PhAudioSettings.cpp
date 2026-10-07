@@ -13,6 +13,7 @@ void PhAudioSettings::applied() {
   server->setOutputDeviceId(outputDevice);
   server->setFormat({sampleRate, channels, blockSize});
   server->setOutputDevices(outputs);
+  server->setInputDevices(inputs);
 }
 
 PH_REGISTRATION {
@@ -24,6 +25,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A device id from AudioServer.getOutputDevices. Empty leaves the "
             "output unopened on this machine.");
+
+  PhType<PhAudioInputBinding>("AudioInputBinding")
+      .module("Audio")
+      .constructor<>()
+      .property("input", &PhAudioInputBinding::input)
+      .property("device", &PhAudioInputBinding::device)
+      .meta(PhMeta::Description,
+            "A device id from AudioServer.getInputDevices. Empty is the "
+            "default recording device.");
 
   PhType<PhAudioSettings>("AudioSettings")
       .module("Audio")
@@ -46,6 +56,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which device each of the project's other outputs "
             "(AudioMixSettings.outputs) is on this machine.")
+      .property("inputs", &PhAudioSettings::inputs)
+      // Edited on the mix page, a row per microphone asset the project has.
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "Which device each input (a microphone asset, by id) is on this "
+            "machine.")
       .property("sampleRate", &PhAudioSettings::sampleRate)
       .property("channels", &PhAudioSettings::channels)
       .meta(PhMeta::Description,

@@ -36,6 +36,32 @@ struct PH_API PhAudioOutputInfo {
   bool open = false;
 };
 
+// Which device an input is on this machine. An input is the project's -- a
+// microphone asset, which says which channels of its device it is -- and the
+// device is the machine's, kept apart for the reason an output's is.
+struct PH_API PhAudioInputBinding {
+  // The input: its microphone asset's id.
+  std::string input;
+  // A device id from PhAudioServer::getDevices(). Empty is the default
+  // recording device.
+  std::string device;
+
+  bool operator==(const PhAudioInputBinding &) const = default;
+};
+
+// One input as it stands on this machine right now.
+struct PH_API PhAudioInputInfo {
+  std::string input;
+  // The device this machine was told to use (empty = the default), and the
+  // one that is open. Not open when the first is not attached -- or when
+  // nothing is listening, since a device nobody listens to is not held.
+  std::string wanted;
+  std::string device;
+  int channels = 0;
+  bool open = false;
+  bool listening = false;
+};
+
 /**
  * @brief A second output device, fed from the mix across two clocks
  *

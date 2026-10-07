@@ -19,6 +19,10 @@ ColumnLayout {
     readonly property var buses: audioMixModel.buses
     readonly property var routes: audioMixModel.routes
     readonly property var outputs: audioMixModel.outputs
+    readonly property var inputs: audioMixModel.inputs
+    // Peak of each input, by its asset's id.
+    property var inputLevels: ({})
+    property int inputTick: 0
     // Peak per channel of each output, by the output's name, refreshed while
     // the page is showing.
     property var levels: ({})
@@ -509,5 +513,120 @@ ColumnLayout {
                  + "a route sends past a device's last channel is not sent — "
                  + "the project was patched for an interface this machine does "
                  + "not have.")
+    }
+
+    // ── The inputs, and what each is on this machine ────────────────────────
+    //
+    // An input is a microphone asset: it says which channels of its device it
+    // is, and that is edited on the asset. Which device is this machine's, and
+    // is chosen here -- one row per input the project has, including the ones
+    // nothing has been said about, which are on the default recording device.
+    Item { Layout.preferredHeight: 6 }
+
+    PhLabel {
+        visible: root.inputs.length > 0
+        text: qsTr("Inputs")
+        color: theme.color.textStrong
+        font.bold: true
+    }
+
+    Timer {
+        interval: 60
+        repeat: true
+        running: root.visible && root.inputs.length > 0
+        onTriggered: {
+            var read = ({})
+            for (var i = 0; i < root.inputs.length; ++i)
+                read[root.inputs[i].id] = audioMixModel.inputLevel(root.inputs[i].id)
+            root.inputLevels = read
+        }
+    }
+    // Whether an input's device is open changes when a scene starts using it,
+    // which nothing here is told about; so it is asked again now and then.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.visible && root.inputs.length > 0
+        onTriggered: root.inputTick += 1
+    }
+
+    Repeater {
+        model: root.inputs
+
+        delegate: ColumnLayout {
+            id: input
+
+            required property var modelData
+            required property int index
+            readonly property real level: {
+                var linear = root.inputLevels[input.modelData.id] ?? 0
+                return linear <= 0.001 ? 0 : Math.min(1, 1 + Math.log(linear) / Math.LN10 / 3)
+            }
+
+            Layout.fillWidth: true
+            spacing: 4
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                spacing: 8
+
+                PhLabel {
+                    Layout.preferredWidth: 120
+                    elide: Text.ElideRight
+                    text: input.modelData.name
+                    color: theme.color.textStrong
+                }
+                PhAudioDeviceField {
+                    Layout.fillWidth: true
+                    capture: true
+                    value: input.modelData.wanted
+                    onCommit: id => {
+                        var which = input.modelData.id
+                        Qt.callLater(function() { audioMixModel.setInputDevice(which, id) })
+                    }
+                }
+                Rectangle {
+                    Layout.preferredWidth: 120
+                    implicitHeight: 6
+                    radius: 3
+                    color: theme.color.control.background
+                    Rectangle {
+                        width: parent.width * input.level
+                        height: parent.height
+                        radius: parent.radius
+                        color: theme.color.accent
+                    }
+                }
+            }
+
+            // Which channels it is, and whether that is real here: an input on
+            // channels the device does not have is silent, and so is one
+            // whose device is not attached.
+            PhLabel {
+                readonly property var now: {
+                    root.inputTick
+                    return audioMixModel.inputState(input.modelData.id)
+                }
+                readonly property int last: input.modelData.channel + input.modelData.channels - 1
+                readonly property bool fits: last <= now.deviceChannels
+                Layout.fillWidth: true
+                Layout.leftMargin: 6
+                wrapMode: Text.WordWrap
+                font.pixelSize: theme.font.size.small
+                color: now.open && !fits ? theme.color.warning : theme.color.textFaint
+                text: {
+                    var which = input.modelData.channels > 1
+                        ? qsTr("channels %1–%2").arg(input.modelData.channel).arg(last)
+                        : qsTr("channel %1").arg(input.modelData.channel)
+                    if (!now.open)
+                        return qsTr("%1 — not in use, or its device is not attached").arg(which)
+                    if (!fits)
+                        return qsTr("%1 of %2, which has %3")
+                            .arg(which).arg(now.device).arg(now.deviceChannels)
+                    return qsTr("%1 of %2").arg(which).arg(now.device)
+                }
+            }
+        }
     }
 }

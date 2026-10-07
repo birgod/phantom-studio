@@ -3,20 +3,27 @@
 #include "PhApi.hpp"
 #include "PhResource.hpp"
 #include <memory>
+#include <string>
 
 class PhAudioBuffer;
 
 /**
- * @brief Live microphone / audio input device
+ * @brief An audio input: some channels of a recording device
  *
- * The input counterpart of PhAudioServer's output device: opens a recording
- * device on the same backend, at the same format, and captures interleaved
- * float PCM into a ring tap. The device runs only while the resource is enabled
- * (reference-counted by consumers, like PhWebCamResource), so it is idle until
- * a graph taps it. Headless / no device => null mode (no capture).
+ * The input counterpart of an output route. The asset says *which channels*
+ * this input is -- "the vocal microphone is input 3 of the interface" is true
+ * of the show -- and its id is the input's name. Which device that interface
+ * is on this machine is not here: it is kept with the machine
+ * (PhAudioSettings::inputs), like an output's device, and an input this
+ * machine said nothing about is the default recording device.
  *
- * Graph-side seam mirrors PhMediaPlayer::acquireAudioBuffer(): the
- * graph thread drains captured samples into one PhAudioBuffer block per tick.
+ * The device is listened to only while the resource is enabled
+ * (reference-counted by consumers, like PhWebCamResource), and it is shared:
+ * two inputs that are two channels of one interface are one stream.
+ *
+ * Graph-side seam mirrors PhMediaPlayer::acquireAudioBuffer(): the graph
+ * thread drains what was captured into one PhAudioBuffer block per tick. To
+ * hear an input in the mix, see PhAudioInputComponent2d.
  */
 class PH_API PhMicrophoneResource : public PhResource {
 private:
@@ -32,7 +39,19 @@ public:
   PhMicrophoneResource(PhMicrophoneResource &&) = delete;
   PhMicrophoneResource &operator=(PhMicrophoneResource &&) = delete;
 
+  // Which of the device's channels this input is: `channels` of them starting
+  // at `channel`, counted from 0. A microphone is one channel; a stereo line
+  // input is two. Channels the device does not have are silent.
+  void setChannel(int channel);
+  int getChannel() const;
+  void setChannels(int channels);
+  int getChannels() const;
+
+  // Whether the device this input is on is open and being listened to, and
+  // which device that turned out to be.
   bool isCapturing() const;
+  std::string deviceName() const;
+  int deviceChannels() const;
 
   // Drain everything captured since the last call into one block (nullptr when
   // empty / no device). Called on the graph thread.

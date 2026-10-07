@@ -98,6 +98,57 @@ std::pair<std::string, std::string> splitDeviceId(const std::string &id) {
 
 // The server whose mix this thread is in the middle of rendering, if any.
 thread_local const void *tlsRenderingMix = nullptr;
+// The capture this thread is in the middle of handing a block out from.
+thread_local const void *tlsCapturing = nullptr;
+
+// One stream from an input device, however many listen to it.
+//
+// A device is opened once. Two inputs that are two channels of one interface
+// are two listeners here, not two streams: a host that gives a device to one
+// client at a time would refuse the second, and one that does not would be
+// reading the same hardware twice.
+struct PhAudioCapture : public PhAudioCallback {
+  std::string deviceId; // "backend:local"; empty = the default device
+  std::string backend;
+  int rate = 0; // what it was opened at
+  std::unique_ptr<PhAudioDevice> device;
+  PhAudioMeter meter;
+  // Who is handed each block. Published whole, like the mix: the device's
+  // thread only ever swaps a pointer.
+  PhAudioHandover<std::vector<PhAudioCallback *>> listeners;
+  // Odd while a block is being handed out, for the same reason the mix has
+  // one: a listener that was just taken out may still be inside it.
+  std::atomic<uint64_t> epoch{0};
+
+  void processAudio(const float *input, float * /*output*/, int frames,
+                    int channels) override {
+    if (!input || frames <= 0 || channels <= 0)
+      return;
+    epoch.fetch_add(1);
+    const void *outer = tlsCapturing;
+    tlsCapturing = this;
+    meter.measure(input, frames, channels, rate);
+    if (const auto *heard = listeners.acquire())
+      for (PhAudioCallback *listener : *heard)
+        listener->processAudio(input, nullptr, frames, channels);
+    tlsCapturing = outer;
+    epoch.fetch_add(1);
+  }
+
+  // Return once no block that could still be calling a listener just removed
+  // is in progress. See PhAudioServer::Impl::awaitRender().
+  void awaitBlock() const {
+    if (tlsCapturing == this)
+      return;
+    const uint64_t seen = epoch.load();
+    if ((seen & 1) == 0)
+      return;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (epoch.load() == seen && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::yield();
+  }
+};
 
 const char *directionName(PhAudioDirection direction) {
   return direction == PhAudioDirection::Playback ? "playback" : "recording";
@@ -136,10 +187,22 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     std::string name;
     std::string deviceId; // this machine's; empty = not patched here
     std::string backend;  // the one that opened the link's device
+    int rate = 0;         // what the link's device was opened at
     std::unique_ptr<PhAudioOutputLink> link;
   };
   std::vector<Output> outputs;
   std::vector<PhAudioOutputBinding> bindings;
+
+  // Inputs. A listener names the input it wants, the way a source names its
+  // bus, and which device that is here is looked up from what this machine
+  // said -- again whenever that changes, so a listener never holds a device.
+  struct Ear {
+    PhAudioCallback *listener = nullptr;
+    std::string input;
+  };
+  std::vector<Ear> ears;
+  std::vector<std::unique_ptr<PhAudioCapture>> captures;
+  std::vector<PhAudioInputBinding> inputBindings;
   // Whether the main device that is open is the one that was asked for, or
   // the default standing in for it.
   bool outputIsWanted = true;
@@ -524,6 +587,88 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     link->attach(std::move(opened));
     output.link = std::move(link);
     output.backend = backend;
+    output.rate = format.sampleRate;
+  }
+
+  const std::string &deviceForInput(const std::string &input) const {
+    static const std::string none;
+    for (const PhAudioInputBinding &binding : inputBindings)
+      if (binding.input == input)
+        return binding.device;
+    return none;
+  }
+
+  PhAudioCapture *findCapture(const std::string &deviceId) const {
+    for (const auto &capture : captures)
+      if (capture->deviceId == deviceId)
+        return capture.get();
+    return nullptr;
+  }
+
+  // Open the stream a capture stands for. A named device that is not there
+  // stays closed, unlike the main output: the default microphone standing in
+  // for an interface's input would put a signal nobody chose into the mix,
+  // and a microphone in the room with the speakers is a feedback loop.
+  void openCapture(PhAudioCapture &capture) {
+    PhAudioDeviceDesc desc;
+    desc.direction = PhAudioDirection::Capture;
+    desc.format = {format.sampleRate, 0, requested.blockSize};
+    desc.deviceId = capture.deviceId;
+    desc.callback = &capture;
+    capture.rate = format.sampleRate;
+    capture.meter.clear();
+    capture.device = open(desc, &capture.backend, nullptr,
+                          /*orDefault*/ capture.deviceId.empty());
+  }
+
+  // Let go of a capture's device. One that is lost is not waited for.
+  void closeCapture(PhAudioCapture &capture, bool lost = false) {
+    if (!capture.device)
+      return;
+    if (lost)
+      bury(std::move(capture.device));
+    else
+      capture.device.reset();
+    capture.backend.clear();
+  }
+
+  // Who each capture hands its blocks to, worked out again from the ears and
+  // from which device each one's input is on this machine. Captures nobody
+  // listens to any more are closed; ones newly wanted are opened.
+  void resolveEars() {
+    std::vector<std::string> wanted;
+    for (const Ear &ear : ears) {
+      const std::string &deviceId = deviceForInput(ear.input);
+      if (std::find(wanted.begin(), wanted.end(), deviceId) == wanted.end())
+        wanted.push_back(deviceId);
+    }
+    for (const std::string &deviceId : wanted)
+      if (!findCapture(deviceId)) {
+        auto capture = std::make_unique<PhAudioCapture>();
+        capture->deviceId = deviceId;
+        openCapture(*capture);
+        captures.push_back(std::move(capture));
+      }
+
+    for (const auto &capture : captures) {
+      capture->listeners.collect();
+      auto heard = std::make_unique<std::vector<PhAudioCallback *>>();
+      for (const Ear &ear : ears)
+        if (deviceForInput(ear.input) == capture->deviceId)
+          heard->push_back(ear.listener);
+      capture->listeners.publish(std::move(heard));
+      // Whoever was just taken off this capture is about to go away.
+      capture->awaitBlock();
+    }
+
+    std::erase_if(captures,
+                  [&](const std::unique_ptr<PhAudioCapture> &capture) {
+                    if (std::find(wanted.begin(), wanted.end(),
+                                  capture->deviceId) != wanted.end())
+                      return false;
+                    closeCapture(*capture);
+                    return true;
+                  });
   }
 
   const std::string &deviceFor(const std::string &output) const {
@@ -561,9 +706,17 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     if (format.sampleRate <= 0)
       format.sampleRate = PhAudioFormat{}.sampleRate;
 
-    // The other outputs run at the mix's rate, which may just have changed.
+    // The other outputs and the inputs run at the mix's rate. When that has
+    // not changed they are left alone: the main device coming and going is no
+    // reason for a second device to drop out.
     for (Output &output : outputs)
-      openLink(output);
+      if (!output.link || output.rate != format.sampleRate)
+        openLink(output);
+    for (const auto &capture : captures)
+      if (capture->rate != format.sampleRate) {
+        closeCapture(*capture);
+        openCapture(*capture);
+      }
 
     // The mix buffers are sized for a format, and it may just have changed.
     reapAndRepublish();
@@ -596,6 +749,13 @@ struct PhAudioServer::Impl : public PhAudioCallback {
         closeLink(output, /*lost*/ true);
       }
 
+    for (const auto &capture : captures)
+      if (capture->device && capture->device->isLost()) {
+        PH_LOG_WARN("PhAudioServer: input device \"{}\" stopped",
+                    capture->device->name());
+        closeCapture(*capture, /*lost*/ true);
+      }
+
     const auto missing = [this] {
       std::vector<std::string> ids;
       if (!outputDeviceId.empty() && (!device || !outputIsWanted))
@@ -605,17 +765,39 @@ struct PhAudioServer::Impl : public PhAudioCallback {
           ids.push_back(output.deviceId);
       return ids;
     };
-    if (missing().empty())
+    const bool inputMissing =
+        std::any_of(captures.begin(), captures.end(),
+                    [](const auto &capture) { return !capture->device; });
+    if (missing().empty() && !inputMissing)
       return;
 
     const std::vector<std::shared_ptr<PhAudioBackend>> asked = backends;
     lock.unlock();
     std::vector<std::string> attached;
-    for (const auto &backend : asked)
+    std::vector<std::string> recording;
+    for (const auto &backend : asked) {
       for (const PhAudioDeviceInfo &info :
            backend->enumerateDevices(PhAudioDirection::Playback))
         attached.push_back(backend->name() + ":" + info.id);
+      if (inputMissing)
+        for (const PhAudioDeviceInfo &info :
+             backend->enumerateDevices(PhAudioDirection::Capture))
+          recording.push_back(backend->name() + ":" + info.id);
+    }
     lock.lock();
+
+    // An input's device that is attached again, or -- for the default one --
+    // any recording device at all where there was none.
+    for (const auto &capture : captures) {
+      if (capture->device)
+        continue;
+      const bool back = capture->deviceId.empty()
+                            ? !recording.empty()
+                            : std::find(recording.begin(), recording.end(),
+                                        capture->deviceId) != recording.end();
+      if (back)
+        openCapture(*capture);
+    }
 
     const auto isAttached = [&](const std::string &id) {
       return std::find(attached.begin(), attached.end(), id) != attached.end();
@@ -975,6 +1157,7 @@ bool PhAudioServer::initialize() {
   // the choice.
   if (const auto *settings = PhSettingsServer::section<PhAudioSettings>()) {
     _impl->bindings = settings->outputs;
+    _impl->inputBindings = settings->inputs;
     _impl->outputDeviceId = settings->outputDevice;
     _impl->requested = {settings->sampleRate, settings->channels,
                         settings->blockSize};
@@ -1017,6 +1200,11 @@ void PhAudioServer::finalize() {
   _impl->device.reset();
   // Nothing renders the mix now, so nothing writes the links' rings.
   _impl->outputs.clear();
+  // Each capture's device goes with it, which stops its thread; nothing is
+  // listening after that.
+  _impl->captures.clear();
+  _impl->ears.clear();
+  _impl->inputBindings.clear();
   // A lost device that is still being closed is given a moment and then left
   // to it: whatever it is waiting on may never come.
   const auto patience =
@@ -1085,6 +1273,9 @@ void PhAudioServer::unregisterBackend(const std::string &name) {
   for (Impl::Output &output : _impl->outputs)
     if (output.backend == name)
       _impl->closeLink(output);
+  for (const auto &capture : _impl->captures)
+    if (capture->backend == name)
+      _impl->closeCapture(*capture);
 
   std::erase_if(_impl->backends, [&](const std::shared_ptr<PhAudioBackend> &b) {
     return b->name() == name;
@@ -1359,6 +1550,62 @@ std::vector<PhAudioOutputInfo> PhAudioServer::getOutputs() const {
   return infos;
 }
 
+void PhAudioServer::addInputListener(PhAudioCallback *listener,
+                                     const std::string &input) {
+  std::lock_guard lock(_impl->control);
+  if (!listener)
+    return;
+  auto found = std::find_if(
+      _impl->ears.begin(), _impl->ears.end(),
+      [&](const Impl::Ear &ear) { return ear.listener == listener; });
+  if (found != _impl->ears.end())
+    found->input = input;
+  else
+    _impl->ears.push_back({listener, input});
+  _impl->resolveEars();
+}
+
+void PhAudioServer::removeInputListener(PhAudioCallback *listener) {
+  std::lock_guard lock(_impl->control);
+  std::erase_if(_impl->ears,
+                [&](const Impl::Ear &ear) { return ear.listener == listener; });
+  _impl->resolveEars();
+}
+
+void PhAudioServer::setInputDevices(
+    const std::vector<PhAudioInputBinding> &bindings) {
+  std::lock_guard lock(_impl->control);
+  _impl->inputBindings = bindings;
+  _impl->resolveEars();
+}
+
+PhAudioInputInfo PhAudioServer::getInput(const std::string &input) const {
+  std::lock_guard lock(_impl->control);
+  PhAudioInputInfo info;
+  info.input = input;
+  info.wanted = _impl->deviceForInput(input);
+  info.listening =
+      std::any_of(_impl->ears.begin(), _impl->ears.end(),
+                  [&](const Impl::Ear &ear) { return ear.input == input; });
+  if (const PhAudioCapture *capture = _impl->findCapture(info.wanted);
+      capture && capture->device) {
+    info.open = true;
+    info.device = capture->device->name();
+    info.channels = capture->device->format().channels;
+  }
+  return info;
+}
+
+std::vector<float>
+PhAudioServer::getInputLevels(const std::string &input) const {
+  std::lock_guard lock(_impl->control);
+  const PhAudioCapture *capture =
+      _impl->findCapture(_impl->deviceForInput(input));
+  if (!capture || !capture->device)
+    return {};
+  return capture->meter.levels(capture->device->format().channels);
+}
+
 void PhAudioServer::checkDevices() {
   std::unique_lock lock(_impl->control);
   _impl->checkDevices(lock);
@@ -1525,6 +1772,16 @@ PH_REGISTRATION {
       .property("isDefault", &PhAudioDeviceInfo::isDefault)
       .property("host", &PhAudioDeviceInfo::host);
 
+  PhType<PhAudioInputInfo>("AudioInputInfo")
+      .module("Audio")
+      .constructor<>()
+      .property("input", &PhAudioInputInfo::input)
+      .property("wanted", &PhAudioInputInfo::wanted)
+      .property("device", &PhAudioInputInfo::device)
+      .property("channels", &PhAudioInputInfo::channels)
+      .property("open", &PhAudioInputInfo::open)
+      .property("listening", &PhAudioInputInfo::listening);
+
   PhType<PhAudioOutputInfo>("AudioOutputInfo")
       .module("Audio")
       .constructor<>()
@@ -1581,6 +1838,19 @@ PH_REGISTRATION {
             "Peak level of each channel of an output right now, linear (1 = "
             "full scale). What is actually leaving the machine, after routing. "
             "An empty name is the main output.")
+      .method("getInput", &PhAudioServer::getInput)
+      .params({"input"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "An input as it stands on this machine: which device it was told "
+            "to use, whether that is open and how many channels it has. An "
+            "input is named by its microphone asset's id.")
+      .method("getInputLevels", &PhAudioServer::getInputLevels)
+      .params({"input"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Peak level of each channel of the device an input is on, linear. "
+            "Empty when that device is not open.")
       .method("getBusLevels", &PhAudioServer::getBusLevels)
       .params({"bus"})
       .meta(PhMeta::ReadOnly, true)

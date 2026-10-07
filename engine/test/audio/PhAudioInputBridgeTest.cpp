@@ -1,45 +1,53 @@
-// Input reaching the output without native duplex.
+// Inputs: a recording device listened to once however many want it, an input
+// being some of that device's channels, and what was captured reaching the
+// mix across two clocks.
 //
-// Both devices are null ones, so the test plays the part of two crystals: it
-// decides how many frames each side gets and can therefore make them disagree
-// on purpose, which is the whole thing the bridge exists to survive.
+// Driven by hand, like the output tests: the test decides when the input
+// device has captured a block and when the output device asks for one, which
+// is the only way to say anything exact about two clocks.
 
+#include "PhFakeAudioBackend.hpp"
 #include <PhAudioInputBridge.hpp>
+#include <PhAudioOutputLink.hpp>
 #include <PhAudioServer.hpp>
-#include <PhNullAudioBackend.hpp>
 #include <gtest/gtest.h>
 #include <memory>
+#include <vector>
 
 namespace {
 
+// The desk's own stereo output, and a four-input interface the inputs are on.
 struct Harness {
+  static constexpr int kInputs = 4;
+
   PhAudioServer server;
+  std::shared_ptr<FakeBackend> desk =
+      std::make_shared<FakeBackend>("desk", "out");
+  std::shared_ptr<FakeBackend> rack =
+      std::make_shared<FakeBackend>("rack", "iface");
   PhAudioInputBridge bridge;
   PhNullAudioDevice *output = nullptr;
   PhNullAudioDevice *input = nullptr;
 
-  Harness() {
-    // Only the null backend, and both ends named on it: every backend is
-    // live, so an unnamed capture device would be the machine's real
-    // microphone.
-    const std::string null =
-        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName);
-    server.registerBackend(std::make_shared<PhNullAudioBackend>());
-    server.setOutputDeviceId(null);
-    output = static_cast<PhNullAudioDevice *>(server.getOutputDevice());
-    bridge.open(server, null);
-    input = static_cast<PhNullAudioDevice *>(bridge.getInputDevice());
+  explicit Harness(int firstChannel = 0, int channels = 1) {
+    rack->hardwareChannels = kInputs;
+    server.registerBackend(desk);
+    server.registerBackend(rack);
+    server.setOutputDeviceId("desk:out");
+    output = desk->last;
+    server.setInputDevices({{"mic", "rack:iface"}});
+    bridge.open(server, "mic", firstChannel, channels);
+    input = rack->last;
   }
 
-  ~Harness() {
-    bridge.close();
-    server.finalize();
-  }
+  ~Harness() { bridge.close(); }
 
-  // Capture `frames` of a constant signal.
+  // Capture `frames` in which channel c carries `value * (c + 1)`.
   void capture(int frames, float value) {
-    input->buffer().assign(static_cast<size_t>(frames) * server.channels(),
-                           value);
+    auto &buffer = input->buffer();
+    buffer.resize(static_cast<size_t>(frames) * kInputs);
+    for (size_t i = 0; i < buffer.size(); ++i)
+      buffer[i] = value * static_cast<float>(i % kInputs + 1);
     input->pump(frames);
   }
 
@@ -70,6 +78,26 @@ TEST(PhAudioInputBridgeTest, CapturedAudioReachesTheOutputMix) {
   h.play(64);
   EXPECT_NEAR(h.output->buffer()[0], 0.5f, 1e-4)
       << "what went into the capture device comes out of the mix";
+  EXPECT_NEAR(h.output->buffer()[1], 0.5f, 1e-4)
+      << "a one-channel input is heard on both speakers";
+}
+
+// "The vocal microphone is input 3 of the interface."
+TEST(PhAudioInputBridgeTest, AnInputIsSomeOfItsDevicesChannels) {
+  Harness h(/*firstChannel*/ 2, /*channels*/ 2);
+  h.capture(4096, 0.1f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.3f, 1e-4) << "the device's third";
+  EXPECT_NEAR(h.output->buffer()[1], 0.4f, 1e-4) << "and its fourth";
+}
+
+TEST(PhAudioInputBridgeTest, ChannelsTheDeviceDoesNotHaveAreSilent) {
+  Harness h(/*firstChannel*/ 3, /*channels*/ 2);
+  h.capture(4096, 0.1f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.4f, 1e-4);
+  EXPECT_NEAR(h.output->buffer()[1], 0.0f, 1e-4)
+      << "not somebody else's channel, and not a read past the block";
 }
 
 TEST(PhAudioInputBridgeTest, LatencySettlesOnTheTarget) {
@@ -138,6 +166,108 @@ TEST(PhAudioInputBridgeTest, ClosingUnregistersFromTheMix) {
   EXPECT_FALSE(h.bridge.isOpen());
 
   h.play(64);
-  EXPECT_FLOAT_EQ(h.output->buffer()[0], 0.0f)
-      << "a closed bridge is gone from the mix, not just quiet";
+  EXPECT_FLOAT_EQ(h.output->buffer()[0], 0.0f);
+  EXPECT_FALSE(h.server.getInput("mic").open)
+      << "a device nobody listens to is not held";
+}
+
+// ── One stream per device ───────────────────────────────────────────────────
+
+// Two inputs that are two channels of one interface. A host that gives a
+// device to one client at a time would refuse a second stream.
+TEST(PhAudioInputBridgeTest, TwoInputsOnOneDeviceShareOneStream) {
+  Harness h(/*firstChannel*/ 0, /*channels*/ 1);
+  h.server.setInputDevices({{"mic", "rack:iface"}, {"guitar", "rack:iface"}});
+  const int opens = h.rack->opens;
+
+  PhAudioInputBridge guitar;
+  guitar.open(h.server, "guitar", /*firstChannel*/ 1, 1);
+  EXPECT_EQ(h.rack->opens, opens) << "the device was already open";
+
+  h.capture(4096, 0.1f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.1f + 0.2f, 1e-4)
+      << "both are heard, each its own channel of the one block";
+
+  // Closing one leaves the other listening to the same stream.
+  guitar.close();
+  h.capture(4096, 0.1f);
+  h.play(4096); // what both had queued
+  h.capture(4096, 0.1f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.1f, 1e-4);
+  EXPECT_TRUE(h.server.getInput("mic").open);
+}
+
+TEST(PhAudioInputBridgeTest, AnInputThisMachineSaidNothingAboutIsTheDefault) {
+  Harness h;
+  const int opens = h.desk->opens;
+  PhAudioInputBridge other;
+  other.open(h.server, "an input nobody patched");
+  EXPECT_EQ(h.desk->opens, opens + 1)
+      << "the first backend's default recording device";
+  EXPECT_TRUE(h.server.getInput("an input nobody patched").open);
+  other.close();
+}
+
+// The default microphone standing in for an interface's input would put a
+// signal nobody chose into the mix.
+TEST(PhAudioInputBridgeTest, ANamedDeviceThatIsNotThereIsNotReplaced) {
+  Harness h;
+  h.server.setInputDevices({{"mic", "rack:left at the venue"}});
+  const int deskOpens = h.desk->opens;
+
+  EXPECT_FALSE(h.server.getInput("mic").open);
+  EXPECT_EQ(h.desk->opens, deskOpens) << "and no other device was opened";
+  h.play(64);
+  EXPECT_FLOAT_EQ(h.output->buffer()[0], 0.0f);
+
+  // It is taken up when it is attached.
+  h.rack->attach("left at the venue");
+  h.server.checkDevices();
+  EXPECT_TRUE(h.server.getInput("mic").open);
+}
+
+// The listener names an input, not a device: telling this machine the input is
+// somewhere else moves it there without the listener doing anything.
+TEST(PhAudioInputBridgeTest, RepatchingAnInputMovesWhoIsListening) {
+  Harness h;
+  h.rack->attach("second");
+  h.server.setInputDevices({{"mic", "rack:second"}});
+  EXPECT_EQ(h.server.getInput("mic").device, "second");
+
+  h.input = h.rack->last; // the device that was just opened
+  h.capture(4096, 0.5f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.5f, 1e-4);
+}
+
+TEST(PhAudioInputBridgeTest, AnUnpluggedInputIsTakenUpAgainWhenItReturns) {
+  Harness h;
+  h.rack->detach("iface");
+  h.server.checkDevices();
+  EXPECT_FALSE(h.server.getInput("mic").open);
+  EXPECT_TRUE(h.server.getInput("mic").listening)
+      << "the bridge is still asking for it";
+
+  h.rack->attach("iface");
+  h.server.checkDevices();
+  ASSERT_TRUE(h.server.getInput("mic").open);
+  h.input = h.rack->last;
+  h.capture(4096, 0.5f);
+  h.play(4096);
+  h.capture(4096, 0.5f);
+  h.play(64);
+  EXPECT_NEAR(h.output->buffer()[0], 0.5f, 1e-4);
+}
+
+TEST(PhAudioInputBridgeTest, ADevicesInputLevelsAreItsOwnChannels) {
+  Harness h;
+  h.capture(256, 0.1f);
+  const std::vector<float> levels = h.server.getInputLevels("mic");
+  ASSERT_EQ(levels.size(), static_cast<size_t>(Harness::kInputs));
+  for (int c = 0; c < Harness::kInputs; ++c)
+    EXPECT_NEAR(levels[static_cast<size_t>(c)], 0.1f * (c + 1), 1e-4f);
+  EXPECT_TRUE(h.server.getInputLevels("no such input").empty() ||
+              !h.server.getInput("no such input").open);
 }

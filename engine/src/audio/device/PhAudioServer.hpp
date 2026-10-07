@@ -17,6 +17,8 @@ struct PhAudioBusConfig;
 struct PhAudioRoute;
 struct PhAudioOutputBinding;
 struct PhAudioOutputInfo;
+struct PhAudioInputBinding;
+struct PhAudioInputInfo;
 
 /**
  * @brief Audio output, mixer, and device-backend registry (subsystem)
@@ -149,6 +151,26 @@ public:
   void setOutputDevices(const std::vector<PhAudioOutputBinding> &bindings);
   // Every output as it stands: the main one first, under the empty name.
   std::vector<PhAudioOutputInfo> getOutputs() const;
+
+  // Listen to an input. Each block the input's device captures is handed to
+  // the listener on that device's thread: processAudio(input, nullptr, frames,
+  // channels), as wide as the device and at the mix's sample rate.
+  //
+  // An input is named, like a bus, and which device it is here comes from what
+  // this machine said (setInputDevices) -- looked up again whenever that
+  // changes, so a listener is moved to the new device without knowing. An
+  // input this machine said nothing about is the default recording device. One
+  // whose device is not attached hears nothing until it is.
+  //
+  // A device is opened once however many listen. removeInputListener() returns
+  // once the listener is not being called and will not be again.
+  void addInputListener(PhAudioCallback *listener, const std::string &input);
+  void removeInputListener(PhAudioCallback *listener);
+  // Which device each input is on this machine.
+  void setInputDevices(const std::vector<PhAudioInputBinding> &bindings);
+  // An input as it stands, and how loud each channel of its device is.
+  PhAudioInputInfo getInput(const std::string &input) const;
+  std::vector<float> getInputLevels(const std::string &input) const;
 
   // Look once at whether the devices are still the ones asked for: reopen what
   // has stopped, and take back what was unplugged and is attached again. The

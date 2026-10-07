@@ -90,6 +90,21 @@ public:
   virtual std::string name() const { return {}; }
 };
 
+// `count` channels of a device's block, starting at `first`, into `dst`. What
+// the device does not have is silence: an input that names channels 5-6 on a
+// machine whose device has two is quiet, not somebody else's channels.
+inline void phPickAudioChannels(const float *src, int srcChannels, int first,
+                                float *dst, int count, int frames) {
+  for (int f = 0; f < frames; ++f)
+    for (int c = 0; c < count; ++c) {
+      const int from = first + c;
+      dst[static_cast<size_t>(f) * count + c] =
+          from >= 0 && from < srcChannels
+              ? src[static_cast<size_t>(f) * srcChannels + from]
+              : 0.0f;
+    }
+}
+
 // Abstract device layer. Implemented by PhMiniaudioBackend (builtin) and by
 // plugins, and registered with PhAudioServer -- the same shape as
 // PhMlBackend/PhMlServer and PhAiProvider/PhAiServer.

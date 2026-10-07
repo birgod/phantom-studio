@@ -34,6 +34,10 @@ public:
   // `outputDevice` above. An output with no entry here is not opened.
   std::vector<PhAudioOutputBinding> outputs;
 
+  // Which device each input is on this machine, by the microphone asset's id.
+  // An input with no entry here is the default recording device.
+  std::vector<PhAudioInputBinding> inputs;
+
   // Frames per callback. 0 lets the backend choose. Smaller is lower latency
   // and more risk of dropouts, which is why it is a knob and not a constant --
   // the right answer belongs to the machine, not to us.

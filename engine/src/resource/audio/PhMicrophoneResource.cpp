@@ -1,39 +1,41 @@
 #include "PhMicrophoneResource.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhAudioBus.hpp"
+#include "PhAudioOutputLink.hpp"
 #include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
-#include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include <mutex>
+#include <algorithm>
 #include <vector>
 
+namespace {
+// How much of a device's block is picked apart at a time.
+constexpr int kPickFrames = 1024;
+} // namespace
+
 struct PhMicrophoneResource::Impl : public PhAudioCallback {
-  std::unique_ptr<PhAudioDevice> device;
-  PhAudioFormat format;
+  PhAudioServer *server = nullptr;
+  int channel = 0;
+  int channels = 1;
 
-  std::mutex tapMutex;
-  std::vector<float> tap; // interleaved, drained by the graph thread
-  int tapChannels = 0;    // the width of what is in `tap`
+  // What was captured, waiting for the graph thread. As wide as the input, so
+  // its shape does not depend on the device. Half a second: a stalled graph
+  // loses the oldest audio instead of holding the capture thread up.
+  std::unique_ptr<PhAudioTap> tap;
+  std::vector<float> picked; // capture thread only
 
-  // Audio thread. Append captured samples, capped at ~0.5s so a stalled graph
-  // consumer drops the oldest audio instead of growing unbounded.
+  // Capture thread.
   void processAudio(const float *input, float * /*output*/, int frames,
-                    int channels) override {
-    if (!input || frames <= 0 || channels <= 0)
+                    int deviceChannels) override {
+    if (!input || !tap || deviceChannels <= 0)
       return;
-    const size_t samples = static_cast<size_t>(frames) * channels;
-
-    std::lock_guard lock(tapMutex);
-    // The width is the device's to say, block by block: it is known here
-    // before onEnable() has the device back to ask.
-    if (tapChannels != channels) {
-      tap.clear();
-      tapChannels = channels;
+    for (int done = 0; done < frames;) {
+      const int n = std::min(frames - done, kPickFrames);
+      phPickAudioChannels(input + static_cast<size_t>(done) * deviceChannels,
+                          deviceChannels, channel, picked.data(), channels, n);
+      tap->write(picked.data(), n, channels);
+      done += n;
     }
-    const size_t cap = static_cast<size_t>(format.sampleRate / 2) * channels;
-    tap.insert(tap.end(), input, input + samples);
-    if (tap.size() > cap)
-      tap.erase(tap.begin(), tap.begin() + (tap.size() - cap));
   }
 };
 
@@ -42,53 +44,88 @@ PhMicrophoneResource::PhMicrophoneResource()
 
 PhMicrophoneResource::~PhMicrophoneResource() { onDisable(); }
 
-void PhMicrophoneResource::onEnable() {
-  if (_impl->device)
+void PhMicrophoneResource::setChannel(int channel) {
+  channel = std::max(0, channel);
+  if (_impl->channel == channel)
     return;
+  // Not listening while the shape changes: the capture thread reads both.
+  const bool listening = _impl->server != nullptr;
+  if (listening)
+    onDisable();
+  _impl->channel = channel;
+  if (listening)
+    onEnable();
+  incrementVersion();
+  notifyPropertyChanged("channel");
+}
+int PhMicrophoneResource::getChannel() const { return _impl->channel; }
 
+void PhMicrophoneResource::setChannels(int channels) {
+  channels = std::max(1, channels);
+  if (_impl->channels == channels)
+    return;
+  const bool listening = _impl->server != nullptr;
+  if (listening)
+    onDisable();
+  _impl->channels = channels;
+  if (listening)
+    onEnable();
+  incrementVersion();
+  notifyPropertyChanged("channels");
+}
+int PhMicrophoneResource::getChannels() const { return _impl->channels; }
+
+void PhMicrophoneResource::onEnable() {
+  if (_impl->server)
+    return;
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!server)
     return;
-
-  PhAudioDeviceDesc desc;
-  desc.direction = PhAudioDirection::Capture;
-  desc.format = server->format();
-  desc.callback = _impl.get();
-
-  _impl->format = desc.format;
-  _impl->device = server->openDevice(desc);
-  if (!_impl->device) {
-    PH_LOG_WARN("PhMicrophoneResource: no recording device");
-    return;
-  }
-  _impl->format = _impl->device->format();
+  _impl->tap =
+      std::make_unique<PhAudioTap>(server->sampleRate(), _impl->channels, 0.5);
+  _impl->picked.assign(static_cast<size_t>(kPickFrames) * _impl->channels,
+                       0.0f);
+  _impl->server = server;
+  // The input's name is this asset's id: what the machine's settings know it
+  // by, so it finds the same device after being renamed or moved.
+  server->addInputListener(_impl.get(), getId());
 }
 
 void PhMicrophoneResource::onDisable() {
-  // Stops the callback before the tap it writes to is cleared.
-  _impl->device.reset();
-  std::lock_guard lock(_impl->tapMutex);
-  _impl->tap.clear();
-  _impl->tapChannels = 0;
+  if (!_impl->server)
+    return;
+  // Returns once the capture thread is not in here, so the tap can go.
+  _impl->server->removeInputListener(_impl.get());
+  _impl->server = nullptr;
+  _impl->tap.reset();
 }
 
 bool PhMicrophoneResource::isCapturing() const {
-  return _impl->device != nullptr;
+  return _impl->server && _impl->server->getInput(getId()).open;
+}
+
+std::string PhMicrophoneResource::deviceName() const {
+  return _impl->server ? _impl->server->getInput(getId()).device
+                       : std::string();
+}
+
+int PhMicrophoneResource::deviceChannels() const {
+  return _impl->server ? _impl->server->getInput(getId()).channels : 0;
 }
 
 std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
-  std::vector<float> samples;
-  int channels = 0;
-  {
-    std::lock_guard lock(_impl->tapMutex);
-    if (_impl->tap.empty())
-      return nullptr;
-    samples = std::move(_impl->tap);
-    _impl->tap.clear();
-    channels = _impl->tapChannels;
-  }
-  return std::make_shared<PhAudioBuffer>(std::move(samples), channels,
-                                         _impl->format.sampleRate);
+  if (!_impl->tap)
+    return nullptr;
+  const int frames = _impl->tap->available();
+  if (frames <= 0)
+    return nullptr;
+  std::vector<float> samples(static_cast<size_t>(frames) * _impl->channels);
+  const int got = _impl->tap->read(samples.data(), frames);
+  if (got <= 0)
+    return nullptr;
+  samples.resize(static_cast<size_t>(got) * _impl->channels);
+  return std::make_shared<PhAudioBuffer>(std::move(samples), _impl->channels,
+                                         _impl->tap->sampleRate());
 }
 
 PH_REGISTRATION {
@@ -97,5 +134,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
-      .readonly_property("isCapturing", &PhMicrophoneResource::isCapturing);
+      .property("channel", &PhMicrophoneResource::getChannel,
+                &PhMicrophoneResource::setChannel)
+      .meta(PhMeta::Description,
+            "The first of the device's channels this input is, counted from "
+            "0. Which device that is on this machine is chosen in Settings ▸ "
+            "Audio ▸ Mix.")
+      .property("channels", &PhMicrophoneResource::getChannels,
+                &PhMicrophoneResource::setChannels)
+      .meta(PhMeta::Description,
+            "How many channels the input is: 1 for a microphone, 2 for a "
+            "stereo line.")
+      .readonly_property("isCapturing", &PhMicrophoneResource::isCapturing)
+      .readonly_property("deviceName", &PhMicrophoneResource::deviceName)
+      .readonly_property("deviceChannels",
+                         &PhMicrophoneResource::deviceChannels);
 }

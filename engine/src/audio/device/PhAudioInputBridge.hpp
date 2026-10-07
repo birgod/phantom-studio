@@ -44,15 +44,19 @@ public:
   PhAudioInputBridge(const PhAudioInputBridge &) = delete;
   PhAudioInputBridge &operator=(const PhAudioInputBridge &) = delete;
 
-  // Open a capture device on the server's backend at the server's format and
-  // register as a source, so what comes in reaches the output. Idempotent.
-  bool open(PhAudioServer &server, const std::string &deviceId = {});
+  // Listen to an input and register as a source, so what comes in reaches
+  // the mix. `input` names the input (PhAudioServer::addInputListener), and
+  // `channels` channels of its device starting at `firstChannel` are what is
+  // carried -- an input is some of a device's channels, not the device.
+  // Idempotent.
+  bool open(PhAudioServer &server, const std::string &input,
+            int firstChannel = 0, int channels = 1);
   void close();
   bool isOpen() const;
 
-  // The open capture device, or null. Read-only access for whoever needs to
-  // ask what is actually running.
-  PhAudioDevice *getInputDevice() const;
+  // Which mix it is heard on, by name. Empty is the master mix.
+  void setBus(const std::string &bus);
+  const std::string &bus() const;
 
   // Seconds currently buffered. Settles near the target.
   double latency() const;

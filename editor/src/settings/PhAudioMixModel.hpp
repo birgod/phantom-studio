@@ -43,6 +43,12 @@ class PhAudioMixModel : public QObject {
   // signal of its own.
   Q_PROPERTY(QVariantList outputs READ outputs NOTIFY patchChanged)
 
+  // The project's inputs -- its microphone assets -- and what each is on this
+  // machine: [{id, name, channel, channels, wanted}]. Which channels an input
+  // is belongs to the asset and is edited in the property panel; which device
+  // is this machine's and is edited here.
+  Q_PROPERTY(QVariantList inputs READ inputs NOTIFY inputsChanged)
+
 public:
   explicit PhAudioMixModel(QObject *parent = nullptr);
   ~PhAudioMixModel() override;
@@ -63,6 +69,20 @@ public:
   Q_INVOKABLE void setChannels(int index, int channels);
   Q_INVOKABLE void setGain(int index, double gain);
   Q_INVOKABLE void setToMaster(int index, bool toMaster);
+
+  QVariantList inputs() const;
+  // Which device an input is on this machine. Kept with the machine. An empty
+  // id is the default recording device.
+  Q_INVOKABLE void setInputDevice(const QString &inputId,
+                                  const QString &deviceId);
+  // How loud the input is right now: the peak over the channels it is, linear.
+  Q_INVOKABLE double inputLevel(const QString &inputId) const;
+  // What the input's device is right now: {open, device, deviceChannels}.
+  // `open` is whether it is being listened to, which it is only while
+  // something in a scene uses the input. Asked for as the page shows, not
+  // carried in `inputs`: it changes when a scene opens, and re-announcing the
+  // rows for that would rebuild a device menu somebody has open.
+  Q_INVOKABLE QVariantMap inputState(const QString &inputId) const;
 
   QVariantList routes() const;
   QStringList routeBuses() const;
@@ -111,6 +131,7 @@ signals:
   void busesChanged();
   void routesChanged();
   void patchChanged();
+  void inputsChanged();
 
 private:
   // Every edit ends the same way: apply to the live mixer, persist the Project

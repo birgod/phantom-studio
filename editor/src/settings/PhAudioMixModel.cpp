@@ -1,12 +1,20 @@
 #include "PhAudioMixModel.hpp"
+#include <PhAsset.hpp>
+#include <PhAssetServer.hpp>
 #include <PhAudioMixSettings.hpp>
 #include <PhAudioOutputLink.hpp>
 #include <PhAudioServer.hpp>
 #include <PhAudioSettings.hpp>
 #include <PhEngine.hpp>
+#include <PhMicrophoneResource.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <QFileInfo>
 #include <algorithm>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -188,6 +196,111 @@ QStringList PhAudioMixModel::routeBuses() const {
     for (const PhAudioBusConfig &bus : section->buses)
       names << QString::fromStdString(bus.name);
   return names;
+}
+
+namespace {
+
+// The microphone assets of the open project, opened so that each can say
+// which channels it is.
+std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
+microphones() {
+  std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
+      found;
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("MicrophoneResource");
+  if (!assets || !base)
+    return found;
+  for (const PhAsset *asset : assets->allAssets()) {
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    if (!type || !type->isDerivedFrom(base))
+      continue;
+    if (auto input = std::dynamic_pointer_cast<PhMicrophoneResource>(
+            assets->openAssetById(asset->id)))
+      found.emplace_back(asset, std::move(input));
+  }
+  return found;
+}
+
+} // namespace
+
+QVariantList PhAudioMixModel::inputs() const {
+  QVariantList out;
+  auto *audio = audioServer();
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!audio || !assets)
+    return out;
+  for (const auto &[asset, input] : microphones()) {
+    const PhAudioInputInfo info = audio->getInput(asset->id);
+    const std::string path = assets->pathForId(asset->id);
+    QVariantMap row;
+    row["id"] = QString::fromStdString(asset->id);
+    row["name"] =
+        !asset->originalName.empty()
+            ? QString::fromStdString(asset->originalName)
+            : QFileInfo(QString::fromStdString(path)).completeBaseName();
+    row["channel"] = input->getChannel() + 1;
+    row["channels"] = input->getChannels();
+    row["wanted"] = QString::fromStdString(info.wanted);
+    out.append(row);
+  }
+  return out;
+}
+
+void PhAudioMixModel::setInputDevice(const QString &inputId,
+                                     const QString &deviceId) {
+  auto *machine = PhSettingsServer::section<PhAudioSettings>();
+  const std::string input = inputId.toStdString();
+  if (!machine || input.empty())
+    return;
+  auto found = std::find_if(machine->inputs.begin(), machine->inputs.end(),
+                            [&](const PhAudioInputBinding &binding) {
+                              return binding.input == input;
+                            });
+  // Nothing said is the default device, so saying "the default" is taking
+  // back what was said.
+  if (deviceId.isEmpty()) {
+    if (found != machine->inputs.end())
+      machine->inputs.erase(found);
+  } else if (found == machine->inputs.end()) {
+    machine->inputs.push_back({input, deviceId.toStdString()});
+  } else {
+    found->device = deviceId.toStdString();
+  }
+  commitMachine();
+  emit inputsChanged();
+}
+
+QVariantMap PhAudioMixModel::inputState(const QString &inputId) const {
+  QVariantMap state;
+  state["open"] = false;
+  state["device"] = QString();
+  state["deviceChannels"] = 0;
+  if (auto *audio = audioServer()) {
+    const PhAudioInputInfo info = audio->getInput(inputId.toStdString());
+    state["open"] = info.open && info.listening;
+    state["device"] = QString::fromStdString(info.device);
+    state["deviceChannels"] = info.channels;
+  }
+  return state;
+}
+
+double PhAudioMixModel::inputLevel(const QString &inputId) const {
+  auto *audio = audioServer();
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!audio || !assets)
+    return 0.0;
+  const std::string id = inputId.toStdString();
+  auto input = std::dynamic_pointer_cast<PhMicrophoneResource>(
+      assets->openAssetById(id));
+  if (!input)
+    return 0.0;
+  const std::vector<float> levels = audio->getInputLevels(id);
+  float peak = 0.0f;
+  for (int c = input->getChannel();
+       c < input->getChannel() + input->getChannels(); ++c)
+    if (c >= 0 && c < static_cast<int>(levels.size()))
+      peak = std::max(peak, levels[static_cast<size_t>(c)]);
+  return static_cast<double>(peak);
 }
 
 QStringList PhAudioMixModel::routeOutputs() const {
@@ -501,4 +614,5 @@ void PhAudioMixModel::refresh() {
   emit busesChanged();
   emit routesChanged();
   emit patchChanged();
+  emit inputsChanged();
 }
