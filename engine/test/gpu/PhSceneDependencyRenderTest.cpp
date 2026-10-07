@@ -458,9 +458,10 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
   std::atomic<bool> stop{false};
   std::thread display([&] {
     // A display's blanks do not wander: the thread standing in for one asks
-    // for its sleeps to end on time. Left to macOS they end anywhere within
-    // 4ms, and the clock was being handed a display no display is like.
-    PhThread::setCurrentThreadTimersPrecise();
+    // to be on time. Left to macOS its sleeps end anywhere within 4ms, and
+    // now and then 10ms late, and the clock was being handed a display no
+    // display is like.
+    PhThread::setCurrentThreadPunctual();
     const auto origin = std::chrono::steady_clock::time_point(
         std::chrono::nanoseconds(start));
     for (int64_t k = 1; !stop; ++k) {

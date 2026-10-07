@@ -168,7 +168,7 @@ bool PhEngine::initialize() {
     PH_LOG_INFO("Background throttling: opted out");
   // The thread that starts the engine is the one that steps it: scenes with
   // no thread of their own are paced from here.
-  PhThread::setCurrentThreadTimersPrecise();
+  PhThread::setCurrentThreadPunctual();
 
   // Never minimize a fullscreen output when it loses focus. Outputs are put
   // fullscreen with an explicit display mode (see PhWindow::placeOnDisplay),

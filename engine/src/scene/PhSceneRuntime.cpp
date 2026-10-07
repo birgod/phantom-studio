@@ -184,7 +184,7 @@ struct StepResult {
 };
 
 // Wait until the performance counter reaches `deadline`, to within a few
-// microseconds. Sleeps while the deadline is far, then yields for the last
+// microseconds. Sleeps while the deadline is far, then spins for the last
 // stretch.
 //
 // Not SDL_DelayPrecise: handed the ~2ms left after the coarse wait, it leaves
@@ -192,9 +192,20 @@ struct StepResult {
 // high-resolution waitable timer overshoots that by up to ~0.5ms. Measured on
 // D3D12, that turned a 16.667ms frame into 16.96ms -- the scene ran at 59fps,
 // and against a 60Hz output every second showed one frame twice.
+//
+// ⚠️ And the last stretch keeps the processor: it tells the processor it is
+// spinning, not the scheduler that someone else may go first. Yielding there
+// (std::this_thread::yield) is an offer the scheduler is free to take for as
+// long as it likes, and macOS takes it by dropping the thread to the lowest
+// priority until it next runs. With nothing else wanting the core that is at
+// once; with anything else wanting it -- another scene's thread waking for
+// the same refresh is enough -- it was up to a scheduler quantum later, and a
+// step meant for one refresh began 5 to 9ms into it. Measured on an M4 with
+// every core busy, a wait ending by yielding was late by 4.6ms at the median
+// and 16ms at worst; ending by spinning, on time at the median.
 void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
   // Longer than the timer's worst overshoot, so the sleep never passes the
-  // deadline; the yield loop covers the rest.
+  // deadline; the spin covers the rest.
   const uint64_t spinTicks = frequency * 3 / 2000; // 1.5ms
   for (;;) {
     const uint64_t current = SDL_GetPerformanceCounter();
@@ -204,7 +215,7 @@ void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
     if (remaining > spinTicks)
       SDL_DelayNS((remaining - spinTicks) * 1'000'000'000ull / frequency);
     else
-      std::this_thread::yield();
+      SDL_CPUPauseInstruction();
   }
 }
 } // namespace
@@ -859,7 +870,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     _impl->runtimeThreadId = std::this_thread::get_id();
   }
   // It paces the scene by sleeping to each step (sleepUntil, followSource).
-  PhThread::setCurrentThreadTimersPrecise();
+  PhThread::setCurrentThreadPunctual();
 
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();

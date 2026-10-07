@@ -9,6 +9,7 @@
 #include <mach/mach.h>
 #include <mach/thread_policy.h>
 #include <pthread.h>
+#include <sched.h>
 #elif defined(__linux__)
 #include <pthread.h>
 #include <sched.h>
@@ -33,6 +34,24 @@ void setCurrentThreadName(std::string_view name) {
 #endif
 }
 
+#if defined(__APPLE__)
+namespace {
+// Where a priority sits in the range a scheduling policy has. Unlike Linux,
+// SCHED_OTHER here has a real range to move within: 15 to 47, with a thread
+// starting in the middle, at 31.
+int schedulingPriority(int policy, Priority priority) {
+  const int lowest = sched_get_priority_min(policy);
+  const int highest = sched_get_priority_max(policy);
+  const int middle = lowest + (highest - lowest) / 2;
+  if (priority == Priority::Low)
+    return lowest + (middle - lowest) / 2;
+  if (priority == Priority::High)
+    return middle + (highest - middle) / 2;
+  return middle;
+}
+} // namespace
+#endif
+
 // ⚠️ Priority is a request, and on a desktop Linux it is usually refused.
 // Measured on a stock machine: SCHED_OTHER's only valid sched_priority is 0
 // (min == max == 0), so pthread_setschedparam with anything else returns EINVAL
@@ -53,20 +72,11 @@ void setCurrentThreadPriority(Priority priority) {
     winPriority = THREAD_PRIORITY_ABOVE_NORMAL;
   SetThreadPriority(GetCurrentThread(), winPriority);
 #elif defined(__APPLE__)
-  // Unlike Linux, SCHED_OTHER here has a real range to move within.
   int policy = SCHED_OTHER;
   sched_param param{};
   if (pthread_getschedparam(pthread_self(), &policy, &param) != 0)
     return;
-  const int lowest = sched_get_priority_min(policy);
-  const int highest = sched_get_priority_max(policy);
-  const int middle = lowest + (highest - lowest) / 2;
-  if (priority == Priority::Low)
-    param.sched_priority = lowest + (middle - lowest) / 2;
-  else if (priority == Priority::High)
-    param.sched_priority = middle + (highest - middle) / 2;
-  else
-    param.sched_priority = middle;
+  param.sched_priority = schedulingPriority(policy, priority);
   pthread_setschedparam(pthread_self(), policy, &param);
 #elif defined(__linux__)
   // The knob SCHED_OTHER actually has. Per-thread: Linux's setpriority takes a
@@ -85,28 +95,55 @@ void setCurrentThreadPriority(Priority priority) {
 #endif
 }
 
-// ⚠️ How far macOS lets a timer slip is set per thread, as its latency tier,
-// and a thread starts in the second of them. Measured on an M4, a 14ms sleep
-// -- by sleep_until, by a condition variable, by nanosleep, all alike -- ended
-// 3.0ms late on average and 3.6ms at worst there, and 1.0ms and 1.1ms in the
-// first. Everything that paces by sleeping leaves itself 1.5 to 2ms to cover
-// the rest by spinning (PhSceneRuntime), so in the second tier every frame
-// came late, and a scene keeping its own rate kept 51 frames a second for 60.
+// ⚠️ Two things stand between a sleep ending and the thread going on, on
+// macOS, and each was measured to put a scene's step in the wrong place.
 //
-// Neither the thread's quality of service nor asking for the whole process
-// (a task's own tiers, or an activity that says latency is critical) moves a
-// thread out of its tier; only real-time scheduling goes below a millisecond,
-// and that is for threads that do little, which a scene's is not.
+// The timer. How far macOS lets one slip is set per thread, as its latency
+// tier, and a thread starts in the second of them. On an M4 a 14ms sleep -- by
+// sleep_until, by a condition variable, by nanosleep, all alike -- ended 3.0ms
+// late on average and 3.6ms at worst there, and 1 to 2ms late in the first.
+// Everything that paces by sleeping leaves itself about 2ms to cover the rest
+// by spinning (PhSceneRuntime), so in the second tier every frame came late,
+// and a scene keeping its own rate kept 51 frames a second for 60. Neither a
+// quality-of-service class nor asking for the whole process (a task's own
+// tiers, an activity that says latency is critical) moves a thread out of its
+// tier.
+//
+// The thread's turn. Woken, a thread of ordinary priority runs when a core is
+// free of other ordinary work, and now and then none is for most of a
+// scheduler quantum. Six threads sleeping to one 16.6ms beat for five
+// minutes: those at 31, where a thread starts, woke 5 to 13ms late two or
+// three times each -- all of them at the same beats -- and those at High,
+// never. A quality-of-service class does not do it either: what priority one
+// comes to depends on whether the application is in front, and a show runs
+// with its editor behind or in the tray. A priority set outright is kept.
+//
+// So the tier is set and the priority raised to High, unless it is higher
+// already. Not on the main thread, whose priority is the application's and
+// the window system's to manage: there only the timer is asked for. And not
+// real-time scheduling, the one thing that brings a timer under a
+// millisecond: that is for threads that do little, which a scene's is not.
 //
 // Nothing to ask elsewhere. Windows' timer resolution is the process's, which
 // the engine sets at start, and Linux's slack is 50 microseconds.
-void setCurrentThreadTimersPrecise() {
+void setCurrentThreadPunctual() {
 #if defined(__APPLE__)
-  thread_latency_qos_policy_data_t policy{LATENCY_QOS_TIER_0};
+  thread_latency_qos_policy_data_t tier{LATENCY_QOS_TIER_0};
   thread_policy_set(pthread_mach_thread_np(pthread_self()),
                     THREAD_LATENCY_QOS_POLICY,
-                    reinterpret_cast<thread_policy_t>(&policy),
+                    reinterpret_cast<thread_policy_t>(&tier),
                     THREAD_LATENCY_QOS_POLICY_COUNT);
+  if (pthread_main_np())
+    return;
+  int policy = SCHED_OTHER;
+  sched_param param{};
+  if (pthread_getschedparam(pthread_self(), &policy, &param) != 0)
+    return;
+  const int high = schedulingPriority(policy, Priority::High);
+  if (param.sched_priority < high) {
+    param.sched_priority = high;
+    pthread_setschedparam(pthread_self(), policy, &param);
+  }
 #endif
 }
 
