@@ -357,11 +357,12 @@ static std::shared_ptr<PhImage> frameToNv12(const avb_video_frame &frame,
         phImageRowBytes(phImagePlaneWidth(w, PhPixelFormat::NV12, plane),
                         phImagePlaneFormat(PhPixelFormat::NV12, plane));
     const int rows = phImagePlaneHeight(h, PhPixelFormat::NV12, plane);
-    const size_t srcStride = frame.plane_stride[plane] > 0
-                                 ? static_cast<size_t>(frame.plane_stride[plane])
-                                 : rowBytes;
-    uint8_t *dst = image->data() +
-                   phImagePlaneOffset(w, h, PhPixelFormat::NV12, plane);
+    const size_t srcStride =
+        frame.plane_stride[plane] > 0
+            ? static_cast<size_t>(frame.plane_stride[plane])
+            : rowBytes;
+    uint8_t *dst =
+        image->data() + phImagePlaneOffset(w, h, PhPixelFormat::NV12, plane);
     for (int y = 0; y < rows; ++y)
       std::memcpy(dst + y * rowBytes, frame.plane_data[plane] + y * srcStride,
                   rowBytes);
@@ -419,11 +420,34 @@ static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame,
   return image;
 }
 
+// What decoded a frame, for the log: which of the two it was is otherwise
+// invisible -- both show the same picture.
+static const char *decodeDeviceName(avb_hardware_device device) {
+  switch (device) {
+  case AVB_HW_DEVICE_VAAPI:
+    return "the GPU (VA-API)";
+  case AVB_HW_DEVICE_CUDA:
+    return "the GPU (NVDEC)";
+  case AVB_HW_DEVICE_QSV:
+    return "the GPU (Quick Sync)";
+  case AVB_HW_DEVICE_D3D11VA:
+    return "the GPU (D3D11)";
+  case AVB_HW_DEVICE_VIDEOTOOLBOX:
+    return "the GPU (VideoToolbox)";
+  case AVB_HW_DEVICE_V4L2:
+    return "the hardware codec (V4L2)";
+  default:
+    return "software";
+  }
+}
+
 struct PhMediaDecoder::Impl {
   avb_decoder *dec = nullptr;
   Info info;
   std::string error;
+  std::string path;
   bool acceptCompressed = false;
+  bool decodeDeviceLogged = false;
   // Frames leave here and live in the player's queue until they are shown, so
   // the buffer count in flight is the queue depth -- not one. The pool holds
   // the ones that came back, sized past that queue (16 frames): a seek or a
@@ -451,10 +475,12 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   // Callers that did not opt in get it converted in readVideoFrame().
   opts.video_format = AVB_PIXEL_FORMAT_NV12;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
-#ifdef _WIN32
-  // Lets Media Foundation decode on the GPU and read the frames back: at UHD
-  // the software decoder alone is slower than the frame rate. Windows only
-  // until the other backends' hardware paths are proven the same way.
+#if defined(_WIN32) || defined(__linux__)
+  // Decode on the GPU and read the frames back. At UHD a software decoder
+  // takes every core the machine has and can still fall behind the frame rate
+  // (always on Windows, once the CPU throttles on Linux); the GPU's decoder
+  // leaves the cores to the scenes. A stream the hardware cannot take is
+  // decoded in software. macOS waits until its path is proven the same way.
   opts.hardware_policy = AVB_HARDWARE_PREFER;
 #endif
   // The engine can always consume block-compressed codec output: callers that
@@ -504,6 +530,8 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
     info.sampleRate = mi.audio.sample_rate;
     info.channels = mi.audio.channels;
   }
+  _impl->path = path;
+  _impl->decodeDeviceLogged = false;
   return true;
 }
 
@@ -537,6 +565,13 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
   if (r != AVB_OK)
     return nullptr;
 
+  if (!_impl->decodeDeviceLogged) {
+    _impl->decodeDeviceLogged = true;
+    PH_LOG_DEBUG("PhMediaDecoder: '{}' ({}x{}) is decoded by {}", _impl->path,
+                 frame.width, frame.height,
+                 decodeDeviceName(frame.hardware_device));
+  }
+
   const PhPixelFormat blockFormat = blockFormatOf(frame);
   std::shared_ptr<PhImage> image;
   if (frame.format == AVB_PIXEL_FORMAT_NV12) {
@@ -563,9 +598,8 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
     } else {
       // The blocks are scratch on this path: they go back to the pool as this
       // scope ends, so the two shapes trade the same buffers frame after frame.
-      auto rgba =
-          _impl->pool.acquireImage(frame.width, frame.height,
-                                   PhPixelFormat::RGBA8);
+      auto rgba = _impl->pool.acquireImage(frame.width, frame.height,
+                                           PhPixelFormat::RGBA8);
       if (rgba && phDecompressBlockImage(*blocks, *rgba))
         image = std::move(rgba);
     }
