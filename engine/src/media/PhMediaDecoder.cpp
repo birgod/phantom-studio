@@ -475,14 +475,13 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   // Callers that did not opt in get it converted in readVideoFrame().
   opts.video_format = AVB_PIXEL_FORMAT_NV12;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
-#if defined(_WIN32) || defined(__linux__)
   // Decode on the GPU and read the frames back. At UHD a software decoder
   // takes every core the machine has and can still fall behind the frame rate
   // (always on Windows, once the CPU throttles on Linux); the GPU's decoder
   // leaves the cores to the scenes. A stream the hardware cannot take is
-  // decoded in software. macOS waits until its path is proven the same way.
+  // decoded in software. On macOS the choice was VideoToolbox's all along and
+  // already the GPU where it could be: there this asks for the answer.
   opts.hardware_policy = AVB_HARDWARE_PREFER;
-#endif
   // The engine can always consume block-compressed codec output: callers that
   // did not opt in receive an RGBA decompression in readVideoFrame(). Keeping
   // this internal capability enabled also lets AUTO select a packet-level
