@@ -405,3 +405,7 @@ AGENTS.md
 
 # Dev-only icon catalog cache (tools/icon/sync.py)
 /.cache/
+
+# The per-platform branding files, which the Python rules above take for
+# build output ("dist/").
+!/branding/dist/

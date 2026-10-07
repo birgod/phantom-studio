@@ -173,4 +173,5 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
 
+include(PhMacBundle)
 include(PhPackage)

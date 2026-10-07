@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>PhantomStudio</string>
+    <key>CFBundleIconFile</key>
+    <string>PhantomStudio</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.buresu.PhantomStudio</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Phantom Studio</string>
+    <key>CFBundleDisplayName</key>
+    <string>Phantom Studio</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@PROJECT_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@PROJECT_VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.graphics-design</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2025-2026 Naoto Kondo</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Asked for by the system the first time a webcam or a microphone is
+         opened. Without the text there is no question: the process is killed. -->
+    <key>NSCameraUsageDescription</key>
+    <string>Phantom Studio uses the camera as a video source in your scenes.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Phantom Studio uses the microphone as an audio source in your scenes.</string>
+</dict>
+</plist>

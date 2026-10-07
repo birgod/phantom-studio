@@ -258,6 +258,11 @@ function(ph_add_plugin PLUGIN_ID)
             set(ORIGIN "$ORIGIN")
         endif()
         set(PLUGIN_RPATH "${ORIGIN}" "${ORIGIN}/../../../..")
+        # In an application bundle the plugins are under Resources and the
+        # engine is not beside them: one more level up, and across.
+        if(APPLE)
+            list(APPEND PLUGIN_RPATH "${ORIGIN}/../../../../../Frameworks")
+        endif()
         foreach(DEPENDENCY ${PH_PLUGIN_LINK_DEPENDS})
             list(APPEND PLUGIN_RPATH
                  "${ORIGIN}/../../../${DEPENDENCY}/bin/${PLATFORM_TAG}")

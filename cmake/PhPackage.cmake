@@ -10,6 +10,7 @@
 #            unpacked.
 #   Linux    a .tar.gz of the tree, and a .deb where there is a dpkg to build
 #            one for.
+#   macOS    a disk image holding the application, to be dragged out of it.
 #
 # NSIS because it asks nothing of whoever ships with it: WiX carries a
 # maintenance fee from v6 on, and Inno Setup asks commercial users to buy a
@@ -19,6 +20,11 @@
 # older: the binaries ask for the C library they were linked against, and Qt
 # is the distribution's own rather than a copy carried along. So a .deb for
 # Raspberry Pi OS is built on Raspberry Pi OS.
+#
+# A macOS one carries its Qt with it, and runs on whatever that Qt and the
+# libraries under it were built for (cmake/PhMacDeploy.cmake says which). For
+# Homebrew's that is the macOS of the machine that built the package; Qt's own
+# binaries reach back further.
 #
 # Included last, after every directory has declared its install rules.
 
@@ -106,6 +112,15 @@ elseif(UNIX AND NOT APPLE)
     set(CPACK_PH_QT_QML_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_QML}")
     set(CPACK_PH_QT_PLUGINS_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
     set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_LIST_DIR}/PhPackageDeb.cmake")
+elseif(APPLE)
+    # The bundle is made and signed as it is installed (cmake/PhMacBundle.cmake),
+    # so what goes into the image is the application as it will run.
+    set(CPACK_GENERATOR "DragNDrop")
+    # What the mounted image is called in Finder.
+    set(CPACK_DMG_VOLUME_NAME "Phantom Studio")
+    # No licence to agree to before the image opens: it is in the bundle and
+    # in the About dialog.
+    set(CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE OFF)
 endif()
 
 include(CPack)
