@@ -4,6 +4,7 @@
 #include "PhRef.hpp"
 #include "PhTextureResource.hpp"
 #include <memory>
+#include <string>
 
 class PhImage;
 class PhMediaResource;
@@ -55,6 +56,10 @@ public:
   bool getAutoPlay() const;
   void setVolume(float volume);
   float getVolume() const;
+  // Which mix the movie's sound is heard on (PhAudioMixSettings). Empty =
+  // master.
+  void setAudioBus(const std::string &bus);
+  const std::string &getAudioBus() const;
   void setMute(bool mute);
   bool getMute() const;
   void setPlaying(bool playing);

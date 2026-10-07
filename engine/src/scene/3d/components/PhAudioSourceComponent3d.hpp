@@ -5,6 +5,7 @@
 #include "PhRef.hpp"
 #include "PhTransportProvider.hpp"
 #include <memory>
+#include <string>
 
 class PhAudioClipResource;
 class PhTransport;
@@ -43,6 +44,12 @@ public:
   bool getLoop() const;
   void setVolume(float volume);
   float getVolume() const;
+
+  // Which mix the sound is placed in (PhAudioMixSettings). Empty = master. The
+  // sound is panned across that bus's channels, so a wider bus is a larger
+  // ring of speakers.
+  void setBus(const std::string &bus);
+  const std::string &getBus() const;
   void setMute(bool mute);
   bool getMute() const;
   void setPlaying(bool playing);

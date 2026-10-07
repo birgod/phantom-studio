@@ -4,9 +4,11 @@
 // somewhere else, and the mixer pulled through a null device so the test can
 // read the speakers.
 
+#include <PhAudioBus.hpp>
 #include <PhAudioClip.hpp>
 #include <PhAudioClipResource.hpp>
 #include <PhAudioListenerComponent3d.hpp>
+#include <PhAudioMixSettings.hpp>
 #include <PhAudioServer.hpp>
 #include <PhAudioSourceComponent3d.hpp>
 #include <PhEngine.hpp>
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -151,4 +154,49 @@ TEST_F(PhAudio3dTest, WithoutAListenerTheSoundStillPlays) {
 
   scene.stop();
   scene.unload();
+}
+
+// The scene says which mix a sound is on; the project says which mixes exist.
+TEST_F(PhAudio3dTest, ASourceIsHeardOnTheBusItNames) {
+  PhScene3d scene;
+  PhNode3d *sourceNode = scene.createNode("Source");
+  auto sourceComponent = std::make_shared<PhAudioSourceComponent3d>();
+  PhAudioSourceComponent3d *source = sourceComponent.get();
+  sourceNode->addComponent(std::move(sourceComponent));
+  source->setClip(constantClip(server->format().sampleRate));
+  source->setLoop(true);
+  source->setBus("Stream");
+
+  scene.load();
+  scene.start();
+  source->onUpdate(0.0);
+  auto [left, right] = settle();
+  EXPECT_GT(std::abs(left) + std::abs(right), 0.0f)
+      << "no such bus yet, so it is on the master mix";
+
+  // The settings section is how a project declares its buses.
+  PhAudioMixSettings mix;
+  mix.masterGain = 0.5f;
+  mix.buses = {{"Stream", 0, 1.0f, /*toMaster*/ false}};
+  mix.applied();
+  EXPECT_EQ(server->getBusNames(),
+            (std::vector<std::string>{"Master", "Stream"}));
+  EXPECT_FLOAT_EQ(server->masterBus()->gain(), 0.5f);
+
+  auto [streamLeft, streamRight] = settle();
+  EXPECT_FLOAT_EQ(streamLeft, 0.0f)
+      << "on a bus that is not sent to the master, so not at the speakers";
+  EXPECT_FLOAT_EQ(streamRight, 0.0f);
+
+  // Pointing it back at the master mix is heard at once.
+  source->setBus("");
+  auto [backLeft, backRight] = settle();
+  EXPECT_GT(std::abs(backLeft) + std::abs(backRight), 0.0f);
+
+  scene.stop();
+  scene.unload();
+
+  mix = PhAudioMixSettings{};
+  mix.applied();
+  EXPECT_EQ(server->getBusNames(), (std::vector<std::string>{"Master"}));
 }

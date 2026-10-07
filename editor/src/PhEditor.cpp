@@ -717,6 +717,18 @@ QVariantList PhEditor::listAudioDevices(bool capture) const {
   return devices;
 }
 
+QStringList PhEditor::listAudioBuses() const {
+  QStringList buses;
+  auto *as = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  if (!as)
+    return buses;
+  const std::vector<std::string> names = as->getBusNames();
+  // The first one is the master mix.
+  for (size_t i = 1; i < names.size(); ++i)
+    buses << QString::fromStdString(names[i]);
+  return buses;
+}
+
 void PhEditor::showEditMenu(QObject *field) {
   if (!field)
     return;

@@ -4,6 +4,7 @@
 #include "PhAudioBackend.hpp"
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,6 +12,8 @@
 class PhAudioBus;
 class PhAudioChain;
 class PhAudioSource;
+class PhAudioTap;
+struct PhAudioBusConfig;
 
 /**
  * @brief Audio output, mixer, and device-backend registry (subsystem)
@@ -20,10 +23,10 @@ class PhAudioSource;
  * plugins register others (ASIO), which is the whole reason the backend is a
  * seam rather than a call.
  *
- * When no device can be opened (headless / CI) the server runs in null mode:
- * sources may still register, but nothing is pulled and no audio is produced.
- * This keeps the engine headless-capable -- playback clocks fall back to wall
- * time upstream.
+ * When no device can be opened (headless / CI) the mix is still rendered, on a
+ * clock of the server's own, and goes nowhere. Sources keep time by being
+ * read and a tap fills only when its bus is mixed, so a machine with no sound
+ * card plays movies and sends a stream's sound exactly as one with a card.
  */
 class PH_API PhAudioServer : public PhSubsystem, public PhObject {
 private:
@@ -74,8 +77,12 @@ public:
 
   // Register / unregister a persistent source for mixing. Thread-safe. The
   // caller retains ownership and must removeSource() before destroying it.
-  // An empty bus name means the master mix; a source is on exactly one bus,
-  // because reading a pull-based source twice consumes it twice.
+  //
+  // A source names its bus, and the name is looked up again whenever the mix
+  // changes: empty is the master mix, and so is a name no bus has (with a
+  // warning) until a bus of that name is declared. A source is on exactly one
+  // bus, because reading a pull-based source twice consumes it twice; adding
+  // it again is how it changes which.
   void addSource(PhAudioSource *source);
   void addSource(PhAudioSource *source, const std::string &busName);
   void removeSource(PhAudioSource *source);
@@ -86,18 +93,39 @@ public:
   void playOneShot(std::shared_ptr<PhAudioSource> voice,
                    const std::string &busName);
 
-  // Buses. The master bus always exists and is what reaches the speakers;
-  // bus(name) creates one on demand. A bus exists so that what leaves the
-  // machine and what the operator hears can differ, and so an output can be
-  // handed a specific mix.
+  // Listen to a bus, by name and with the same late lookup as a source. The
+  // caller owns the tap and must removeTap() before destroying it. A bus is
+  // rendered once however many taps it has, and each is written what the bus
+  // produced after its chain and gain.
+  void addTap(PhAudioTap *tap, const std::string &busName = {});
+  void removeTap(PhAudioTap *tap);
+
+  // Buses. The master bus always exists and is what reaches the speakers. A
+  // bus exists so that what leaves the machine and what the operator hears can
+  // differ, and so an output can be handed a specific mix.
+  //
+  // The project declares its buses with setBusLayout() (PhAudioMixSettings).
+  // bus(name) is the programmatic way to make one, for a test or a script.
   PhAudioBus *masterBus() const;
   PhAudioBus *bus(const std::string &name);
   PhAudioBus *getBus(const std::string &name) const;
   std::vector<std::string> getBusNames() const;
-  // The master bus cannot be removed; another bus's sources return to it.
+  // The master bus cannot be removed; what named another bus is heard on the
+  // master mix from then on.
   void removeBus(const std::string &name);
-  // Republish the mix after editing a bus in place (gain, chain, taps).
+  // Republish the mix after editing a bus in place (gain, chain, width).
   void busChanged();
+
+  // The buses the project has, replacing whatever the last call declared.
+  // Buses made with bus(name) are left alone.
+  void setBusLayout(const std::vector<PhAudioBusConfig> &layout);
+
+  // How wide the bus a name resolves to is right now.
+  int busChannels(const std::string &name) const;
+
+  // Changes when a bus appears, goes away or changes width -- the things a
+  // consumer that sized a tap from a bus has to notice. Not when a gain moves.
+  uint64_t mixLayoutVersion() const;
 
   // Render one block of the whole mix into `output` (interleaved, `channels`),
   // returning the frames produced. Adds to what is there.

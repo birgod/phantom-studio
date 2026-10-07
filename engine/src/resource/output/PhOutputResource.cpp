@@ -30,6 +30,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#c586c0")
       .property("audioBus", &PhOutputResource::getAudioBus,
                 &PhOutputResource::setAudioBus)
+      .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
             "Which mix this device carries. Empty means the master mix.")
       // Reflected so anything can ask a device kind what it is without knowing

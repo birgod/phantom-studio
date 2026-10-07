@@ -54,6 +54,7 @@ public:
   // consumer leaves it off and keeps the RGBA8 guarantee. Applied at the next
   // open().
   void setAcceptCompressedVideo(bool accept) override;
+  void setAudioBus(const std::string &bus) override;
   bool acceptCompressedVideo() const;
 
   // Lifecycle: open the decoder + device source + decode thread; close

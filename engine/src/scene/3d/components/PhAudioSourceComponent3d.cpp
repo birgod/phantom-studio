@@ -2,11 +2,11 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioListenerComponent3d.hpp"
 #include "PhAudioPlayer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
-#include "PhAudioServer.hpp"
 #include "PhSpatialAudioSource.hpp"
 #include <cmath>
 
@@ -35,6 +35,26 @@ struct PhAudioSourceComponent3d::Impl {
   bool playOnStart = true;
   std::unique_ptr<PhSpatialAudioSource> placed;
   PhAudioServer *server = nullptr;
+  std::string bus;
+
+  // Put the player's voice in the mix, panned across the bus it names. Built
+  // at that bus's width, since the speakers a sound is placed among are the
+  // bus's channels.
+  void place() {
+    unplace();
+    if (!server || !player.voice())
+      return;
+    placed = std::make_unique<PhSpatialAudioSource>(
+        player.voice(), server->format().sampleRate, server->busChannels(bus));
+    server->addSource(placed.get(), bus);
+  }
+
+  // The placed source reads the player's voice, so it leaves the mixer first.
+  void unplace() {
+    if (server && placed)
+      server->removeSource(placed.get());
+    placed.reset();
+  }
 };
 
 PhAudioSourceComponent3d::PhAudioSourceComponent3d()
@@ -72,6 +92,18 @@ void PhAudioSourceComponent3d::setVolume(float volume) {
 }
 float PhAudioSourceComponent3d::getVolume() const {
   return _impl->player.volume();
+}
+
+void PhAudioSourceComponent3d::setBus(const std::string &bus) {
+  if (_impl->bus == bus)
+    return;
+  _impl->bus = bus;
+  if (_impl->placed)
+    _impl->place();
+  notifyPropertyChanged("bus");
+}
+const std::string &PhAudioSourceComponent3d::getBus() const {
+  return _impl->bus;
 }
 
 void PhAudioSourceComponent3d::setMute(bool mute) {
@@ -116,20 +148,11 @@ void PhAudioSourceComponent3d::onLoad() {
   _impl->player.open();
 
   _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
-  if (!_impl->server || !_impl->player.voice())
-    return;
-
-  _impl->placed = std::make_unique<PhSpatialAudioSource>(
-      _impl->player.voice(), _impl->server->format().sampleRate,
-      _impl->server->format().channels);
-  _impl->server->addSource(_impl->placed.get());
+  _impl->place();
 }
 
 void PhAudioSourceComponent3d::onUnload() {
-  // The placed source reads the player's voice, so it leaves the mixer first.
-  if (_impl->server && _impl->placed)
-    _impl->server->removeSource(_impl->placed.get());
-  _impl->placed.reset();
+  _impl->unplace();
   _impl->server = nullptr;
   _impl->player.close();
 }
@@ -188,6 +211,11 @@ PH_REGISTRATION {
                 &PhAudioSourceComponent3d::setVolume)
       .property("mute", &PhAudioSourceComponent3d::getMute,
                 &PhAudioSourceComponent3d::setMute)
+      .property("bus", &PhAudioSourceComponent3d::getBus,
+                &PhAudioSourceComponent3d::setBus)
+      .meta(PhMeta::Widget, "audioBus")
+      .meta(PhMeta::Description,
+            "The mix this is heard on. Empty is the master mix.")
       .property("playOnStart", &PhAudioSourceComponent3d::getPlayOnStart,
                 &PhAudioSourceComponent3d::setPlayOnStart)
       .property("playing", &PhAudioSourceComponent3d::isPlaying,

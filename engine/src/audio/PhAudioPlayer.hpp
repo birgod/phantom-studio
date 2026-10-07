@@ -4,6 +4,7 @@
 #include "PhRef.hpp"
 #include "PhTransport.hpp"
 #include <memory>
+#include <string>
 
 class PhAudioClipResource;
 class PhAudioSource;
@@ -52,6 +53,11 @@ public:
   void setAutoRegister(bool autoRegister);
   bool autoRegister() const;
   PhAudioSource *voice() const;
+
+  // Which mix the voice goes to, by name. Empty is the master mix. Takes
+  // effect at once on an open player.
+  void setBus(const std::string &bus);
+  const std::string &bus() const;
 
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;

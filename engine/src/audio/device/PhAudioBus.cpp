@@ -15,22 +15,26 @@ PhAudioTap::PhAudioTap(int sampleRate, int channels, double seconds)
   _ring.assign(_frames * static_cast<size_t>(_channels), 0.0f);
 }
 
-void PhAudioTap::write(const float *frames, int frameCount) {
-  if (!frames || frameCount <= 0)
+void PhAudioTap::write(const float *frames, int frameCount, int channels) {
+  if (!frames || frameCount <= 0 || channels <= 0)
     return;
-  const size_t channels = static_cast<size_t>(_channels);
+  const size_t own = static_cast<size_t>(_channels);
+  const size_t given = static_cast<size_t>(channels);
+  const size_t shared = std::min(own, given);
   const size_t write = _writePos.load(std::memory_order_relaxed);
   const size_t read = _readPos.load(std::memory_order_acquire);
 
   size_t count = static_cast<size_t>(frameCount);
   if (count > _frames)
     // A block bigger than the whole ring: only its tail could survive anyway.
-    frames += (count - _frames) * channels, count = _frames;
+    frames += (count - _frames) * given, count = _frames;
 
   for (size_t f = 0; f < count; ++f) {
-    const size_t slot = ((write + f) % _frames) * channels;
-    for (size_t c = 0; c < channels; ++c)
-      _ring[slot + c] = frames[f * channels + c];
+    const size_t slot = ((write + f) % _frames) * own;
+    for (size_t c = 0; c < shared; ++c)
+      _ring[slot + c] = frames[f * given + c];
+    for (size_t c = shared; c < own; ++c)
+      _ring[slot + c] = 0.0f;
   }
 
   const size_t next = write + count;
@@ -75,20 +79,3 @@ PhAudioBus::~PhAudioBus() = default;
 void PhAudioBus::setChain(std::unique_ptr<PhAudioChain> chain) {
   _chain = std::move(chain);
 }
-
-void PhAudioBus::addSource(PhAudioSource *source) {
-  if (source && std::find(_sources.begin(), _sources.end(), source) ==
-                    _sources.end())
-    _sources.push_back(source);
-}
-
-void PhAudioBus::removeSource(PhAudioSource *source) {
-  std::erase(_sources, source);
-}
-
-void PhAudioBus::addTap(PhAudioTap *tap) {
-  if (tap && std::find(_taps.begin(), _taps.end(), tap) == _taps.end())
-    _taps.push_back(tap);
-}
-
-void PhAudioBus::removeTap(PhAudioTap *tap) { std::erase(_taps, tap); }

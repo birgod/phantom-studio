@@ -6,8 +6,11 @@
 #include "PhLog.hpp"
 #include "PhMiniaudioBackend.hpp"
 #include "PhReflection.hpp"
+#include "PhThread.hpp"
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -24,6 +27,10 @@ struct PhAudioMixGraph {
     float gain = 1.0f;
     bool toMaster = true;
     bool isMaster = false;
+    // The bus's own width, or 0 to take the width the mix is rendered at.
+    int channels = 0;
+    // What `channels` came to for the block being rendered. Audio thread.
+    int width = 0;
     std::shared_ptr<PhAudioChain> chain;
     std::vector<PhAudioSource *> sources;
     std::vector<PhAudioTap *> taps;
@@ -31,11 +38,17 @@ struct PhAudioMixGraph {
   };
   // Master last: everything that reaches it has been rendered by then.
   std::vector<BusNode> buses;
-  // Where one source is read before it is summed. Published with the buses
-  // rather than kept beside them, so that resizing it for a new format is a
-  // handover like any other edit and never a reallocation under the audio
-  // thread.
+  // Where one source, or one bus on its way into the master, is read before
+  // it is summed. Published with the buses rather than kept beside them, so
+  // that resizing it for a new format is a handover like any other edit and
+  // never a reallocation under the audio thread.
   std::vector<float> scratch;
+  // Frames every buffer above has room for, at the widths they were sized for.
+  int blockFrames = 0;
+  // One-shots this mix reads. Held here so that a voice dropped from the next
+  // mix stays alive until this one has come back from the audio thread --
+  // the same reason a bus's chain is held by the node that runs it.
+  std::vector<std::shared_ptr<PhAudioSource>> owned;
 };
 
 // Headroom for one callback. Sized once so the mix never allocates; no device
@@ -75,12 +88,36 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   std::string outputBackend; // the one that opened `device`
 
   // Control thread owns these; the audio thread sees only what is published.
-  std::vector<PhAudioSource *> borrowed;             // caller-owned
-  std::vector<std::shared_ptr<PhAudioSource>> owned; // one-shots
+  //
+  // A source and a tap name the bus they want, and the name is resolved every
+  // time the mix is published. Nothing is ever moved from one bus to another:
+  // a bus that appears after its sources asked for it gets them at the next
+  // publish, and one that goes away leaves them on the master mix.
+  struct Voice {
+    PhAudioSource *source = nullptr;
+    std::string bus;
+    std::shared_ptr<PhAudioSource> owned; // set for a one-shot
+  };
+  struct Listener {
+    PhAudioTap *tap = nullptr;
+    std::string bus;
+  };
+  std::vector<Voice> voices;
+  std::vector<Listener> listeners;
 
   // Buses in creation order; master is created first and always exists.
   std::vector<std::unique_ptr<PhAudioBus>> buses;
+  // The names setBusLayout() created, so the next layout knows which to drop.
+  std::vector<std::string> declared;
+  // Names already reported as naming no bus, so a typo is one line in the log
+  // rather than one per publish.
+  mutable std::vector<std::string> unknownReported;
+  uint64_t layoutVersion = 0;
   PhAudioHandover<PhAudioMixGraph> graph;
+
+  // Pulls the mix when no device does. See startIdleClock().
+  bool running = false;
+  std::jthread idleClock;
 
   PhAudioBackend *find(const std::string &name) const {
     for (const auto &backend : backends)
@@ -91,9 +128,6 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   // ── Control thread ────────────────────────────────────────────────────────
 
-  // A one-shot stops being mixed the moment it reports finished; this is where
-  // the memory actually goes, on whichever control call comes next. The audio
-  // thread never frees anything.
   PhAudioBus *findBus(const std::string &name) const {
     for (const auto &bus : buses)
       if (bus->name() == name)
@@ -105,50 +139,95 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return buses.empty() ? nullptr : buses[0].get();
   }
 
+  // The bus a name means. Empty is the master mix, and so is a name nobody
+  // declared -- said once in the log, because a source that named a bus and
+  // landed somewhere else is audible but not explained.
+  PhAudioBus *resolveBus(const std::string &name) const {
+    if (name.empty())
+      return master();
+    if (PhAudioBus *bus = findBus(name))
+      return bus;
+    if (std::find(unknownReported.begin(), unknownReported.end(), name) ==
+        unknownReported.end()) {
+      unknownReported.push_back(name);
+      PH_LOG_WARN("PhAudioServer: no bus is named \"{}\", using the master mix",
+                  name);
+    }
+    return master();
+  }
+
+  // Which buses exist and how wide each is -- what a consumer that sized
+  // something from a bus depends on. Gain and routing to the master are not in
+  // it: turning a bus down must not make a stream reopen.
+  std::string layoutSignature() const {
+    std::string signature;
+    for (const auto &bus : buses)
+      signature += bus->name() + '\n' + std::to_string(bus->channels()) + '\n';
+    return signature;
+  }
+  std::string publishedLayout;
+
+  void layoutChanged() {
+    const std::string signature = layoutSignature();
+    if (signature != publishedLayout) {
+      publishedLayout = signature;
+      ++layoutVersion;
+      unknownReported.clear();
+    }
+    reapAndRepublish();
+  }
+
   // A one-shot stops being mixed the moment it reports finished; this is where
   // the memory actually goes, on whichever control call comes next. The audio
   // thread never frees anything.
   void reapAndRepublish() {
     graph.collect();
-    std::vector<PhAudioSource *> finished;
-    for (const auto &voice : owned)
-      if (voice->isFinished())
-        finished.push_back(voice.get());
-    for (PhAudioSource *voice : finished)
-      for (const auto &bus : buses)
-        bus->removeSource(voice);
-    std::erase_if(owned, [](const std::shared_ptr<PhAudioSource> &voice) {
-      return voice->isFinished();
+    std::erase_if(voices, [](const Voice &voice) {
+      return voice.owned && voice.owned->isFinished();
     });
 
     // Room for one block of every bus, allocated here so the audio thread never
     // does. No device asks for a second of audio at a time.
-    const size_t blockSamples =
-        static_cast<size_t>(kScratchSeconds * format.sampleRate) *
-        static_cast<size_t>(std::max(1, format.channels));
+    const int blockFrames =
+        static_cast<int>(kScratchSeconds * std::max(1, format.sampleRate));
+    const int masterWidth = std::max(1, format.channels);
+    int widest = masterWidth;
 
     auto next = std::make_unique<PhAudioMixGraph>();
+    next->blockFrames = blockFrames;
     next->buses.reserve(buses.size());
     // Master last: by the time it is reached every bus feeding it is rendered.
+    std::vector<const PhAudioBus *> order;
     for (size_t i = 1; i < buses.size(); ++i)
-      next->buses.push_back(makeNode(*buses[i], false, blockSamples));
-    if (PhAudioBus *m = master())
-      next->buses.push_back(makeNode(*m, true, blockSamples));
-    next->scratch.assign(blockSamples, 0.0f);
-    graph.publish(std::move(next));
-  }
+      order.push_back(buses[i].get());
+    if (const PhAudioBus *m = master())
+      order.push_back(m);
 
-  static PhAudioMixGraph::BusNode makeNode(const PhAudioBus &bus, bool isMaster,
-                                           size_t blockSamples) {
-    PhAudioMixGraph::BusNode node;
-    node.gain = bus.gain();
-    node.toMaster = bus.toMaster();
-    node.isMaster = isMaster;
-    node.chain = bus.chain();
-    node.sources = bus.sources();
-    node.taps = bus.taps();
-    node.mix.assign(blockSamples, 0.0f);
-    return node;
+    for (const PhAudioBus *bus : order) {
+      const bool isMaster = bus == master();
+      PhAudioMixGraph::BusNode node;
+      node.gain = bus->gain();
+      node.toMaster = bus->toMaster();
+      node.isMaster = isMaster;
+      // The master mix is as wide as whatever renders it.
+      node.channels = isMaster ? 0 : bus->channels();
+      node.chain = bus->chain();
+      const int width = node.channels > 0 ? node.channels : masterWidth;
+      widest = std::max(widest, width);
+      node.mix.assign(static_cast<size_t>(blockFrames) * width, 0.0f);
+      for (const Voice &voice : voices)
+        if (resolveBus(voice.bus) == bus) {
+          node.sources.push_back(voice.source);
+          if (voice.owned)
+            next->owned.push_back(voice.owned);
+        }
+      for (const Listener &listener : listeners)
+        if (resolveBus(listener.bus) == bus)
+          node.taps.push_back(listener.tap);
+      next->buses.push_back(std::move(node));
+    }
+    next->scratch.assign(static_cast<size_t>(blockFrames) * widest, 0.0f);
+    graph.publish(std::move(next));
   }
 
   // Open what `desc` names, on the backend it names.
@@ -199,6 +278,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     desc.deviceId = outputDeviceId;
     desc.callback = this;
     outputBackend.clear();
+    // One thread pulls the mix at a time, so the stand-in stops before a
+    // device that might start calling back is opened.
+    stopIdleClock();
     device = open(desc, &outputBackend);
 
     // With no device the request stands, so sources still get a coherent
@@ -211,6 +293,53 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
     // The mix buffers are sized for a format, and it may just have changed.
     reapAndRepublish();
+    if (!device)
+      startIdleClock();
+  }
+
+  // Keep the mix moving when no device does.
+  //
+  // Sources keep time by how much of them has been read: a movie's clock is
+  // its audio, and a tap fills only when the mix is rendered. So a machine
+  // with no sound card -- or one whose interface is unplugged -- still needs
+  // something to pull the mix, or every movie freezes and every stream that
+  // carries sound goes silent. This is that something: a thread paced by wall
+  // time, there being no other clock to follow, whose output goes nowhere.
+  //
+  // Only on a server the engine is running. One a test constructs and renders
+  // by hand must stay the only thing rendering it.
+  void startIdleClock() {
+    if (!running || idleClock.joinable())
+      return;
+    const int rate = std::max(1, format.sampleRate);
+    const int channels = std::max(1, format.channels);
+    idleClock = std::jthread([this, rate, channels](std::stop_token stop) {
+      PhThread::setCurrentThreadName("PhAudioIdle");
+      std::vector<float> discard(static_cast<size_t>(rate / 4 + 1) * channels);
+      auto last = std::chrono::steady_clock::now();
+      double owed = 0.0;
+      while (!stop.stop_requested()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const auto now = std::chrono::steady_clock::now();
+        owed += std::chrono::duration<double>(now - last).count() * rate;
+        last = now;
+        // A stall is not made up for: a quarter second at most, then on.
+        const int frames = std::min(static_cast<int>(owed), rate / 4);
+        owed -= static_cast<int>(owed);
+        if (frames <= 0)
+          continue;
+        std::fill_n(discard.begin(), static_cast<size_t>(frames) * channels,
+                    0.0f);
+        renderMix(discard.data(), frames, channels);
+      }
+    });
+  }
+
+  void stopIdleClock() {
+    if (!idleClock.joinable())
+      return;
+    idleClock.request_stop();
+    idleClock.join();
   }
 
   // ── Audio thread ──────────────────────────────────────────────────────────
@@ -234,6 +363,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // a headless render has no callback at all. The device is one caller of this,
   // not its owner.
   //
+  // Each bus is mixed at its own width -- its sources are read at it, its chain
+  // runs at it, its taps are written from it -- and only on the way into the
+  // master is it fitted to the master's, which is the width asked for here.
+  //
   // Audio thread (or whichever single thread drives the mix). Realtime-safe:
   // no allocation, no locks.
   int renderMix(float *output, int frames, int channels) {
@@ -244,39 +377,59 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       return 0;
 
     // The buffers are fixed, so an absurd block gets what fits and the rest
-    // stays the silence the device already put there.
-    frames =
-        std::min<int>(frames, static_cast<int>(mix->scratch.size() / channels));
-    for (const auto &node : mix->buses)
+    // stays the silence the device already put there. They were sized for the
+    // format at publish; a block wider than that fits fewer frames.
+    int widest = channels;
+    for (auto &node : mix->buses) {
+      node.width = node.channels > 0 ? node.channels : channels;
+      widest = std::max(widest, node.width);
       frames = std::min<int>(
           frames,
-          static_cast<int>(node.mix.size() / static_cast<size_t>(channels)));
+          static_cast<int>(node.mix.size() / static_cast<size_t>(node.width)));
+    }
+    frames =
+        std::min<int>(frames, static_cast<int>(mix->scratch.size() /
+                                               static_cast<size_t>(widest)));
     if (frames <= 0)
       return 0;
 
-    const size_t samples = static_cast<size_t>(frames) * channels;
+    float *scratch = mix->scratch.data();
     float *master = nullptr;
     for (auto &node : mix->buses) {
+      const int width = node.width;
+      const size_t samples = static_cast<size_t>(frames) * width;
       float *busMix = node.mix.data();
       std::fill_n(busMix, samples, 0.0f);
       // A submix that has already been rendered goes in before this bus's own
       // sources, so a master effect sees the whole mix.
       if (node.isMaster) {
         master = busMix;
-        for (auto &other : mix->buses)
-          if (!other.isMaster && other.toMaster)
-            for (size_t i = 0; i < samples; ++i)
-              busMix[i] += other.mix[i];
+        for (auto &other : mix->buses) {
+          if (other.isMaster || !other.toMaster)
+            continue;
+          // The same fitting a source does when its material is not the width
+          // it is asked for: a mono bus is heard on every speaker, anything
+          // else lands channel for channel. Folding a wide bus down is a
+          // decision about its content, and belongs to a route.
+          const float *from = other.mix.data();
+          if (other.width != width) {
+            phMapAudioChannels(other.mix.data(), other.width, scratch, width,
+                               frames);
+            from = scratch;
+          }
+          for (size_t i = 0; i < samples; ++i)
+            busMix[i] += from[i];
+        }
       }
 
       for (PhAudioSource *src : node.sources) {
         if (src->isFinished())
           continue;
-        accumulate(src, mix->scratch.data(), busMix, frames, channels);
+        accumulate(src, scratch, busMix, frames, width);
       }
 
       if (node.chain)
-        node.chain->processInterleaved(busMix, channels, frames);
+        node.chain->processInterleaved(busMix, width, frames);
       if (node.gain != 1.0f)
         for (size_t i = 0; i < samples; ++i)
           busMix[i] *= node.gain;
@@ -284,13 +437,14 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       // Taps see what the bus actually produced, after its chain and gain --
       // what a listener of this bus would hear.
       for (PhAudioTap *tap : node.taps)
-        tap->write(busMix, frames);
+        tap->write(busMix, frames, width);
     }
 
     if (!master)
       return 0;
     // The clamp is last: an effect wants the headroom the mix has, not a signal
     // already squared off at the edges.
+    const size_t samples = static_cast<size_t>(frames) * channels;
     for (size_t i = 0; i < samples; ++i)
       output[i] += std::clamp(master[i], -1.0f, 1.0f);
     return frames;
@@ -319,11 +473,12 @@ bool PhAudioServer::initialize() {
   if (_impl->buses.empty())
     _impl->buses.push_back(std::make_unique<PhAudioBus>("Master"));
   registerBackend(std::make_shared<PhMiniaudioBackend>());
-  _impl->reapAndRepublish();
+  _impl->running = true;
   _impl->openOutput();
 
   if (!_impl->device) {
-    // Headless / no audio device: run silent (not a fatal error).
+    // Headless / no audio device: run silent (not a fatal error). The mix is
+    // still rendered, on the idle clock, for whoever taps it.
     PH_LOG_WARN("PhAudioServer: no output device, running silent");
     return true;
   }
@@ -334,15 +489,18 @@ bool PhAudioServer::initialize() {
 }
 
 void PhAudioServer::finalize() {
-  // The device calls into Impl from the audio thread, so it goes first. Only
-  // then is it safe for this thread to touch what the audio thread was reading.
+  // Whatever pulls the mix calls into Impl from its own thread, so it goes
+  // first. Only then is it safe for this thread to touch what it was reading.
+  _impl->running = false;
+  _impl->stopIdleClock();
   _impl->device.reset();
-  _impl->borrowed.clear();
-  _impl->owned.clear();
-  // Buses hold the chains and the source lists the published mix points at, so
-  // the mix goes back before they do.
+  _impl->voices.clear();
+  _impl->listeners.clear();
+  // Buses hold the chains the published mix points at, so the mix goes back
+  // before they do.
   _impl->graph.collect();
   _impl->buses.clear();
+  _impl->declared.clear();
   _impl->backends.clear();
   _impl->outputBackend.clear();
 }
@@ -412,25 +570,23 @@ void PhAudioServer::addSource(PhAudioSource *source,
                               const std::string &busName) {
   if (!source)
     return;
-  PhAudioBus *bus = busName.empty() ? _impl->master() : getBus(busName);
-  if (!bus)
-    return;
-  if (std::find(_impl->borrowed.begin(), _impl->borrowed.end(), source) ==
-      _impl->borrowed.end())
-    _impl->borrowed.push_back(source);
   // One bus at a time: a source is pull-based, so being on two would consume it
-  // twice and neither would hear all of it.
-  for (const auto &other : _impl->buses)
-    if (other.get() != bus)
-      other->removeSource(source);
-  bus->addSource(source);
+  // twice and neither would hear all of it. Adding it again is how it changes
+  // which one.
+  auto found = std::find_if(
+      _impl->voices.begin(), _impl->voices.end(),
+      [&](const Impl::Voice &voice) { return voice.source == source; });
+  if (found != _impl->voices.end())
+    found->bus = busName;
+  else
+    _impl->voices.push_back({source, busName, nullptr});
   _impl->reapAndRepublish();
 }
 
 void PhAudioServer::removeSource(PhAudioSource *source) {
-  std::erase(_impl->borrowed, source);
-  for (const auto &bus : _impl->buses)
-    bus->removeSource(source);
+  std::erase_if(_impl->voices, [&](const Impl::Voice &voice) {
+    return voice.source == source;
+  });
   _impl->reapAndRepublish();
 }
 
@@ -442,11 +598,28 @@ void PhAudioServer::playOneShot(std::shared_ptr<PhAudioSource> voice,
                                 const std::string &busName) {
   if (!voice)
     return;
-  PhAudioBus *bus = busName.empty() ? _impl->master() : getBus(busName);
-  if (!bus)
+  PhAudioSource *source = voice.get();
+  _impl->voices.push_back({source, busName, std::move(voice)});
+  _impl->reapAndRepublish();
+}
+
+void PhAudioServer::addTap(PhAudioTap *tap, const std::string &busName) {
+  if (!tap)
     return;
-  bus->addSource(voice.get());
-  _impl->owned.push_back(std::move(voice));
+  auto found = std::find_if(
+      _impl->listeners.begin(), _impl->listeners.end(),
+      [&](const Impl::Listener &listener) { return listener.tap == tap; });
+  if (found != _impl->listeners.end())
+    found->bus = busName;
+  else
+    _impl->listeners.push_back({tap, busName});
+  _impl->reapAndRepublish();
+}
+
+void PhAudioServer::removeTap(PhAudioTap *tap) {
+  std::erase_if(_impl->listeners, [&](const Impl::Listener &listener) {
+    return listener.tap == tap;
+  });
   _impl->reapAndRepublish();
 }
 
@@ -463,7 +636,7 @@ PhAudioBus *PhAudioServer::bus(const std::string &name) {
     return existing;
   _impl->buses.push_back(std::make_unique<PhAudioBus>(name));
   PhAudioBus *added = _impl->buses.back().get();
-  _impl->reapAndRepublish();
+  _impl->layoutChanged();
   return added;
 }
 
@@ -479,16 +652,60 @@ void PhAudioServer::removeBus(const std::string &name) {
   PhAudioBus *bus = _impl->findBus(name);
   if (!bus || bus == _impl->master())
     return; // the master mix is not optional
-  // Its sources go back to the master rather than falling silent unexplained.
-  for (PhAudioSource *source : bus->sources())
-    _impl->master()->addSource(source);
+  // What named it now names nothing, which resolves to the master mix: its
+  // sources are heard there rather than falling silent unexplained.
   std::erase_if(_impl->buses, [&](const std::unique_ptr<PhAudioBus> &b) {
     return b.get() == bus;
   });
-  _impl->reapAndRepublish();
+  std::erase(_impl->declared, name);
+  _impl->layoutChanged();
 }
 
-void PhAudioServer::busChanged() { _impl->reapAndRepublish(); }
+void PhAudioServer::setBusLayout(const std::vector<PhAudioBusConfig> &layout) {
+  PhAudioBus *master = _impl->master();
+  if (!master)
+    return;
+
+  std::vector<std::string> wanted;
+  for (const PhAudioBusConfig &config : layout) {
+    // An unnamed row is one being typed, and the master mix is not a row.
+    if (config.name.empty() || config.name == master->name() ||
+        std::find(wanted.begin(), wanted.end(), config.name) != wanted.end())
+      continue;
+    wanted.push_back(config.name);
+    PhAudioBus *bus = _impl->findBus(config.name);
+    if (!bus) {
+      _impl->buses.push_back(std::make_unique<PhAudioBus>(config.name));
+      bus = _impl->buses.back().get();
+    }
+    bus->setChannels(config.channels);
+    bus->setGain(config.gain);
+    bus->setToMaster(config.toMaster);
+  }
+
+  // Only what an earlier layout made: a bus somebody created by hand is not
+  // this call's to remove.
+  for (const std::string &name : _impl->declared)
+    if (std::find(wanted.begin(), wanted.end(), name) == wanted.end())
+      std::erase_if(_impl->buses, [&](const std::unique_ptr<PhAudioBus> &b) {
+        return b->name() == name;
+      });
+  _impl->declared = std::move(wanted);
+  _impl->layoutChanged();
+}
+
+int PhAudioServer::busChannels(const std::string &name) const {
+  const PhAudioBus *bus = _impl->resolveBus(name);
+  const bool followsMaster =
+      !bus || bus == _impl->master() || bus->channels() <= 0;
+  return followsMaster ? _impl->format.channels : bus->channels();
+}
+
+uint64_t PhAudioServer::mixLayoutVersion() const {
+  return _impl->layoutVersion;
+}
+
+void PhAudioServer::busChanged() { _impl->layoutChanged(); }
 
 int PhAudioServer::renderMix(float *output, int frames, int channels) {
   return _impl->renderMix(output, frames, channels);
@@ -582,6 +799,11 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("getBackendNames", &PhAudioServer::getBackendNames)
       .meta(PhMeta::ReadOnly, true)
+      .method("getBusNames", &PhAudioServer::getBusNames)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The mixes a source or an output can name: the master mix, then "
+            "the buses AudioMixSettings declares.")
       .method("getOutputDevices", &PhAudioServer::getOutputDevices)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

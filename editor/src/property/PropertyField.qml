@@ -107,6 +107,8 @@ RowLayout {
                 return peripheralDeviceEditor
             if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
                 return audioDeviceEditor
+            if (pMeta.widget === "audioBus")
+                return audioBusEditor
             if (pMeta.widget === "code")
                 return codeEditor
             return stringEditor
@@ -274,6 +276,16 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: d => field.doCommit(d)
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    // Mix opt-in via widget meta (the project's buses, committing the name).
+    Component { id: audioBusEditor
+        PhAudioBusField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: b => field.doCommit(b)
             onEditBegin: field.editBegin()
             onEditEnd: field.editEnd()
         } }

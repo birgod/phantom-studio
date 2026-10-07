@@ -48,6 +48,14 @@ float PhMediaPlayerComponent2d::getVolume() const {
   return _impl->playback.volume();
 }
 
+void PhMediaPlayerComponent2d::setAudioBus(const std::string &bus) {
+  if (_impl->playback.setAudioBus(bus))
+    notifyPropertyChanged("audioBus");
+}
+const std::string &PhMediaPlayerComponent2d::getAudioBus() const {
+  return _impl->playback.audioBus();
+}
+
 void PhMediaPlayerComponent2d::setMute(bool mute) {
   if (_impl->playback.setMute(mute))
     notifyPropertyChanged("mute");
@@ -175,6 +183,12 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("mute", &PhMediaPlayerComponent2d::getMute,
                 &PhMediaPlayerComponent2d::setMute)
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
+      .property("audioBus", &PhMediaPlayerComponent2d::getAudioBus,
+                &PhMediaPlayerComponent2d::setAudioBus)
+      .meta(PhMeta::Widget, "audioBus")
+      .meta(PhMeta::Description,
+            "The mix the sound is heard on. Empty is the master mix.")
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("playing", &PhMediaPlayerComponent2d::isPlaying,
                 &PhMediaPlayerComponent2d::setPlaying)

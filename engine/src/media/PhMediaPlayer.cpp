@@ -1,13 +1,13 @@
 #include "PhMediaPlayer.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhAudioServer.hpp"
+#include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
 #include "PhTransport.hpp"
 #include <algorithm>
 #include <atomic>
@@ -122,8 +122,8 @@ public:
       const double elapsed = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - _blockTime)
                                  .count();
-      played += std::min(elapsed * _sampleRate,
-                         static_cast<double>(_blockFrames));
+      played +=
+          std::min(elapsed * _sampleRate, static_cast<double>(_blockFrames));
     }
     return _baseSec + played / _sampleRate;
   }
@@ -172,6 +172,7 @@ struct PhMediaPlayer::Impl {
   bool autoPlay = false;
   // Whether the owner takes GPU-ready compressed frames (see the decoder).
   bool acceptCompressedVideo = false;
+  std::string audioBus; // empty = the master mix
   bool mute = false;
   float volume = 1.0f;
   double rate = 1.0;
@@ -441,8 +442,12 @@ void PhMediaPlayer::openMedia() {
   if (_impl->decoder.isOpen() || path.empty())
     return;
 
+  // Whether a sound card is open is not asked. The mix is rendered either
+  // way -- by the device, or by the server's own clock when there is none --
+  // so the audio is read, its clock runs, and an output that carries sound
+  // gets it on a machine that has no speakers at all.
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
-  const bool wantAudio = server && server->isDeviceOpen();
+  const bool wantAudio = server != nullptr;
 
   _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
   // The device decides the mixing format; the decoder resamples to it.
@@ -458,7 +463,7 @@ void PhMediaPlayer::openMedia() {
         format.sampleRate * format.channels, format.channels,
         format.sampleRate);
     _impl->soundSource->setGain(_impl->effectiveGain());
-    server->addSource(_impl->soundSource.get());
+    server->addSource(_impl->soundSource.get(), _impl->audioBus);
   }
 
   _impl->thread =
@@ -546,6 +551,16 @@ bool PhMediaPlayer::loop() const { return _impl->loop; }
 
 void PhMediaPlayer::setAutoPlay(bool autoPlay) { _impl->autoPlay = autoPlay; }
 bool PhMediaPlayer::autoPlay() const { return _impl->autoPlay; }
+
+void PhMediaPlayer::setAudioBus(const std::string &bus) {
+  if (_impl->audioBus == bus)
+    return;
+  _impl->audioBus = bus;
+  // Adding a source again is how it changes bus.
+  if (_impl->soundSource)
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+      server->addSource(_impl->soundSource.get(), _impl->audioBus);
+}
 
 void PhMediaPlayer::setAcceptCompressedVideo(bool accept) {
   _impl->acceptCompressedVideo = accept;

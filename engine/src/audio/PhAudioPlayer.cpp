@@ -1,10 +1,10 @@
 #include "PhAudioPlayer.hpp"
 #include "PhAudioClip.hpp"
 #include "PhAudioClipResource.hpp"
-#include "PhEngine.hpp"
-#include "PhResourceRef.hpp"
 #include "PhAudioServer.hpp"
 #include "PhAudioSource.hpp"
+#include "PhEngine.hpp"
+#include "PhResourceRef.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vector>
@@ -89,6 +89,7 @@ struct PhAudioPlayer::Impl {
   PhAudioServer *server = nullptr;
   int sampleRate = 0;
   bool autoRegister = true;
+  std::string bus;
 
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
@@ -140,7 +141,7 @@ void PhAudioPlayer::open() {
 
   _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (_impl->server && _impl->autoRegister)
-    _impl->server->addSource(_impl->voice.get());
+    _impl->server->addSource(_impl->voice.get(), _impl->bus);
 
   if (_impl->autoPlay)
     play();
@@ -158,6 +159,17 @@ void PhAudioPlayer::close() {
 }
 
 bool PhAudioPlayer::isOpen() const { return _impl->voice != nullptr; }
+
+void PhAudioPlayer::setBus(const std::string &bus) {
+  if (_impl->bus == bus)
+    return;
+  _impl->bus = bus;
+  // Adding a source again is how it changes bus.
+  if (_impl->server && _impl->autoRegister && _impl->voice)
+    _impl->server->addSource(_impl->voice.get(), _impl->bus);
+}
+
+const std::string &PhAudioPlayer::bus() const { return _impl->bus; }
 
 void PhAudioPlayer::setAutoRegister(bool autoRegister) {
   _impl->autoRegister = autoRegister;

@@ -179,6 +179,11 @@ public:
   // the field adds that row itself.
   Q_INVOKABLE QVariantList listAudioDevices(bool capture) const;
 
+  // The project's buses besides the master mix, by name (for the audioBus
+  // property widget). The name is what a scene stores; the master mix is the
+  // empty name, and the field adds that row itself.
+  Q_INVOKABLE QStringList listAudioBuses() const;
+
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's

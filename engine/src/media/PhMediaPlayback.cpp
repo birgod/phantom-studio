@@ -13,6 +13,7 @@ struct PhMediaPlayback::Impl {
   bool autoPlay = false;
   float volume = 1.0f;
   bool mute = false;
+  std::string audioBus;
   bool playing = false;
 
   bool suspended = false;
@@ -39,6 +40,7 @@ struct PhMediaPlayback::Impl {
     // Frames go straight into a texture, so neither GPU-ready blocks (HAP) nor
     // a decoder's YUV should be expanded to RGBA on the CPU on the way.
     opened->setAcceptCompressedVideo(true);
+    opened->setAudioBus(audioBus);
 
     auto *transport = opened->transport();
     if (!transport)
@@ -152,6 +154,16 @@ bool PhMediaPlayback::setVolume(float volume) {
   return true;
 }
 float PhMediaPlayback::volume() const { return _impl->volume; }
+
+bool PhMediaPlayback::setAudioBus(const std::string &bus) {
+  if (_impl->audioBus == bus)
+    return false;
+  _impl->audioBus = bus;
+  if (_impl->opened)
+    _impl->opened->setAudioBus(bus);
+  return true;
+}
+const std::string &PhMediaPlayback::audioBus() const { return _impl->audioBus; }
 
 bool PhMediaPlayback::setMute(bool mute) {
   if (_impl->mute == mute)

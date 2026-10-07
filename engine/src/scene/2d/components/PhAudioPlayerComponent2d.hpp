@@ -5,6 +5,7 @@
 #include "PhRef.hpp"
 #include "PhTransportProvider.hpp"
 #include <memory>
+#include <string>
 
 class PhAudioClipResource;
 class PhTransport;
@@ -28,7 +29,8 @@ public:
   ~PhAudioPlayerComponent2d() override;
 
   PhAudioPlayerComponent2d(const PhAudioPlayerComponent2d &) = delete;
-  PhAudioPlayerComponent2d &operator=(const PhAudioPlayerComponent2d &) = delete;
+  PhAudioPlayerComponent2d &
+  operator=(const PhAudioPlayerComponent2d &) = delete;
 
   void setClip(PhSharedRef<PhAudioClipResource> clip);
   PhSharedRef<PhAudioClipResource> getClip() const;
@@ -37,6 +39,10 @@ public:
   bool getLoop() const;
   void setVolume(float volume);
   float getVolume() const;
+
+  // Which mix the clip is heard on (PhAudioMixSettings). Empty = master.
+  void setBus(const std::string &bus);
+  const std::string &getBus() const;
   void setMute(bool mute);
   bool getMute() const;
   void setPlaying(bool playing);

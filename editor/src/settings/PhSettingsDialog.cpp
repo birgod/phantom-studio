@@ -1,4 +1,5 @@
 #include "PhSettingsDialog.hpp"
+#include "PhAudioMixModel.hpp"
 #include "PhEditor.hpp"
 #include "PhIconProvider.hpp"
 #include "PhOutputBindingModel.hpp"
@@ -46,6 +47,7 @@ void phShowSettingsDialog(QWidget *parent) {
   // (PhMeta::SettingsPage) binds to it and must not outlive its bindings.
   auto *plugins = new PhPluginModel(view);
   auto *outputBindings = new PhOutputBindingModel(view);
+  auto *audioMix = new PhAudioMixModel(view);
 
   // Its own QQmlEngine, so it needs its own image provider: a property row can
   // hold a PhComboField, and those draw phicon glyphs.
@@ -57,6 +59,7 @@ void phShowSettingsDialog(QWidget *parent) {
   ctx->setContextProperty("settingsModel", model);
   ctx->setContextProperty("pluginModel", plugins);
   ctx->setContextProperty("outputBindingModel", outputBindings);
+  ctx->setContextProperty("audioMixModel", audioMix);
   view->setSource(QUrl("qrc:/src/settings/SettingsWindow.qml"));
 
   auto *layout = new QVBoxLayout(dialog);

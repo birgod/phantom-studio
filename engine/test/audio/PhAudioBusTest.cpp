@@ -3,6 +3,7 @@
 #include "PhAudioSource.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <string>
 #include <vector>
 
 // Buses exist so a mix can be sent somewhere without being heard, and so the
@@ -107,8 +108,7 @@ TEST_F(PhAudioBusTest, TapReceivesItsBusEvenWhenNotHeard) {
   server.addSource(&source, "Stream");
 
   PhAudioTap tap(server.sampleRate(), server.channels());
-  stream->addTap(&tap);
-  server.busChanged();
+  server.addTap(&tap, "Stream");
 
   const std::vector<float> out = render();
   EXPECT_NEAR(out[0], 0.0f, 1e-5f) << "not on the speakers";
@@ -119,7 +119,7 @@ TEST_F(PhAudioBusTest, TapReceivesItsBusEvenWhenNotHeard) {
   EXPECT_EQ(got, kFrames);
   EXPECT_NEAR(pulled[0], 0.5f, 1e-5f) << "but present at the tap";
 
-  stream->removeTap(&tap);
+  server.removeTap(&tap);
   server.removeSource(&source);
 }
 
@@ -141,6 +141,7 @@ TEST_F(PhAudioBusTest, BusGainAppliesToWhatLeavesTheBus) {
 // moving it to another bus must take it off the first.
 TEST_F(PhAudioBusTest, SourceLivesOnExactlyOneBus) {
   ConstantSource source(0.25f);
+  server.bus("Stream");
   server.addSource(&source);
   server.addSource(&source, "Stream");
 
@@ -170,7 +171,7 @@ TEST_F(PhAudioBusTest, TapOverrunDropsOldestNotNewest) {
   for (int i = 0; i < 100; ++i)
     block[i] = static_cast<float>(i);
 
-  tap.write(block.data(), 100);
+  tap.write(block.data(), 100, 1);
   EXPECT_LE(tap.available(), 48);
 
   std::vector<float> out(48, -1.0f);
@@ -178,4 +179,181 @@ TEST_F(PhAudioBusTest, TapOverrunDropsOldestNotNewest) {
   ASSERT_GT(got, 0);
   // What survived is the tail of what was written.
   EXPECT_NEAR(out[got - 1], 99.0f, 1e-5f);
+}
+
+// ── Named buses ─────────────────────────────────────────────────────────────
+
+// A width that puts each channel's index in it, so a test can tell which
+// channel it is reading and at what width the source was asked.
+class ChannelIndexSource : public PhAudioSource {
+public:
+  int read(float *out, int frames, int channels) override {
+    _asked = channels;
+    for (int f = 0; f < frames; ++f)
+      for (int c = 0; c < channels; ++c)
+        out[f * channels + c] = 0.1f * static_cast<float>(c + 1);
+    return frames;
+  }
+  int asked() const { return _asked; }
+
+private:
+  int _asked = 0;
+};
+
+// A name nobody declared is the master mix. Dropping the source instead -- what
+// this used to do -- is silence with nothing to explain it.
+TEST_F(PhAudioBusTest, ANameNoBusHasIsHeardOnTheMaster) {
+  ConstantSource source(0.5f);
+  server.addSource(&source, "Typo");
+  EXPECT_NEAR(render()[0], 0.5f, 1e-5f);
+  EXPECT_EQ(server.getBusNames().size(), 1u) << "and naming it made no bus";
+  server.removeSource(&source);
+}
+
+// The scene loads before the project's buses are known, and a bus can be added
+// while a source that names it is already playing.
+TEST_F(PhAudioBusTest, ABusDeclaredLaterGetsTheSourcesThatNamedIt) {
+  ConstantSource source(0.5f);
+  server.addSource(&source, "Stream");
+  ASSERT_NEAR(render()[0], 0.5f, 1e-5f) << "on the master until then";
+
+  server.setBusLayout({{"Stream", 0, 1.0f, /*toMaster*/ false}});
+  EXPECT_NEAR(render()[0], 0.0f, 1e-5f)
+      << "nobody moved it; the name started meaning a bus";
+
+  server.setBusLayout({});
+  EXPECT_NEAR(render()[0], 0.5f, 1e-5f) << "and back when the bus is gone";
+  server.removeSource(&source);
+}
+
+TEST_F(PhAudioBusTest, ATapFollowsItsBusNameToo) {
+  ConstantSource stream(0.5f);
+  ConstantSource desk(0.25f);
+  server.addSource(&stream, "Stream");
+  server.addSource(&desk);
+  PhAudioTap tap(server.sampleRate(), 2);
+  server.addTap(&tap, "Stream");
+
+  std::vector<float> pulled(static_cast<size_t>(kFrames) * 2, 0.0f);
+  render();
+  ASSERT_EQ(tap.read(pulled.data(), kFrames), kFrames);
+  EXPECT_NEAR(pulled[0], 0.75f, 1e-5f) << "the master mix, for want of a bus";
+
+  server.setBusLayout({{"Stream", 0, 1.0f, false}});
+  render();
+  ASSERT_EQ(tap.read(pulled.data(), kFrames), kFrames);
+  EXPECT_NEAR(pulled[0], 0.5f, 1e-5f) << "now only what is on that bus";
+
+  server.removeTap(&tap);
+  server.removeSource(&stream);
+  server.removeSource(&desk);
+}
+
+TEST_F(PhAudioBusTest, ALayoutReplacesTheOneBeforeAndLeavesHandMadeBusesAlone) {
+  server.bus("ByHand");
+  server.setBusLayout({{"A", 0, 1.0f, true}, {"B", 0, 1.0f, true}});
+  EXPECT_EQ(server.getBusNames(),
+            (std::vector<std::string>{"Master", "ByHand", "A", "B"}));
+
+  // The master mix is not a row, an unnamed row is one still being typed, and
+  // a name can be given once.
+  server.setBusLayout({{"B", 0, 0.5f, true},
+                       {"Master", 6, 1.0f, true},
+                       {"", 2, 1.0f, true},
+                       {"B", 8, 1.0f, true}});
+  EXPECT_EQ(server.getBusNames(),
+            (std::vector<std::string>{"Master", "ByHand", "B"}));
+  ASSERT_NE(server.getBus("B"), nullptr);
+  EXPECT_FLOAT_EQ(server.getBus("B")->gain(), 0.5f);
+  EXPECT_EQ(server.getBus("B")->channels(), 0)
+      << "the first row of a name wins";
+}
+
+// ── Bus width ───────────────────────────────────────────────────────────────
+
+TEST_F(PhAudioBusTest, ABusIsMixedAtItsOwnWidth) {
+  ChannelIndexSource source;
+  server.setBusLayout({{"Surround", 6, 1.0f, false}});
+  server.addSource(&source, "Surround");
+  EXPECT_EQ(server.busChannels("Surround"), 6);
+  EXPECT_EQ(server.busChannels(""), server.channels());
+  EXPECT_EQ(server.busChannels("Typo"), server.channels());
+
+  PhAudioTap tap(server.sampleRate(), 6);
+  server.addTap(&tap, "Surround");
+  render(2);
+  EXPECT_EQ(source.asked(), 6) << "its sources are read at the bus's width";
+
+  std::vector<float> pulled(static_cast<size_t>(kFrames) * 6, 0.0f);
+  ASSERT_EQ(tap.read(pulled.data(), kFrames), kFrames);
+  for (int c = 0; c < 6; ++c)
+    EXPECT_NEAR(pulled[static_cast<size_t>(c)], 0.1f * (c + 1), 1e-5f)
+        << "channel " << c << " reaches the tap as it was mixed";
+
+  server.removeTap(&tap);
+  server.removeSource(&source);
+}
+
+TEST_F(PhAudioBusTest, AWideBusReachesANarrowMasterChannelForChannel) {
+  ChannelIndexSource source;
+  server.setBusLayout({{"Surround", 6, 1.0f, true}});
+  server.addSource(&source, "Surround");
+
+  const std::vector<float> out = render(2);
+  EXPECT_NEAR(out[0], 0.1f, 1e-5f);
+  EXPECT_NEAR(out[1], 0.2f, 1e-5f)
+      << "its first two channels, not a fold-down of all six";
+  server.removeSource(&source);
+}
+
+TEST_F(PhAudioBusTest, AMonoBusIsHeardOnEveryMasterChannel) {
+  ConstantSource voice(0.3f);
+  server.setBusLayout({{"Voice", 1, 1.0f, true}});
+  server.addSource(&voice, "Voice");
+
+  const std::vector<float> out = render(4);
+  for (int c = 0; c < 4; ++c)
+    EXPECT_NEAR(out[static_cast<size_t>(c)], 0.3f, 1e-5f) << "channel " << c;
+  server.removeSource(&voice);
+}
+
+// A stream opened its tap at one width; the bus may be given another later.
+TEST_F(PhAudioBusTest, ATapOfAnotherWidthTakesTheChannelsItHasRoomFor) {
+  ChannelIndexSource source;
+  server.setBusLayout({{"Surround", 6, 1.0f, false}});
+  server.addSource(&source, "Surround");
+  PhAudioTap narrow(server.sampleRate(), 2);
+  PhAudioTap wide(server.sampleRate(), 8);
+  server.addTap(&narrow, "Surround");
+  server.addTap(&wide, "Surround");
+  render();
+
+  std::vector<float> two(static_cast<size_t>(kFrames) * 2, 0.0f);
+  std::vector<float> eight(static_cast<size_t>(kFrames) * 8, 9.0f);
+  ASSERT_EQ(narrow.read(two.data(), kFrames), kFrames);
+  ASSERT_EQ(wide.read(eight.data(), kFrames), kFrames);
+  EXPECT_NEAR(two[1], 0.2f, 1e-5f);
+  EXPECT_NEAR(eight[5], 0.6f, 1e-5f);
+  EXPECT_NEAR(eight[6], 0.0f, 1e-5f) << "silence past what the bus has";
+  EXPECT_NEAR(eight[7], 0.0f, 1e-5f);
+
+  server.removeTap(&narrow);
+  server.removeTap(&wide);
+  server.removeSource(&source);
+}
+
+// What a consumer that sized a tap from a bus watches.
+TEST_F(PhAudioBusTest, TheLayoutVersionMovesWithNamesAndWidthsOnly) {
+  server.setBusLayout({{"Stream", 2, 1.0f, true}});
+  const uint64_t declared = server.mixLayoutVersion();
+
+  server.setBusLayout({{"Stream", 2, 0.5f, false}});
+  EXPECT_EQ(server.mixLayoutVersion(), declared)
+      << "turning a bus down must not make a stream reopen";
+
+  server.setBusLayout({{"Stream", 6, 0.5f, false}});
+  EXPECT_NE(server.mixLayoutVersion(), declared);
+  const uint64_t widened = server.mixLayoutVersion();
+  server.setBusLayout({});
+  EXPECT_NE(server.mixLayoutVersion(), widened);
 }

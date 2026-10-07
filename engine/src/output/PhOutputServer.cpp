@@ -72,9 +72,9 @@ struct StatsAccumulator {
     marginSum += margin;
     ++onDisplay;
     if (lastBlankNs != 0) {
-      const int64_t refreshes = std::llround(
-          static_cast<double>(blank - lastBlankNs) /
-          static_cast<double>(clock.periodNs()));
+      const int64_t refreshes =
+          std::llround(static_cast<double>(blank - lastBlankNs) /
+                       static_cast<double>(clock.periodNs()));
       if (refreshes == 0)
         ++neverShown; // the frame before was replaced before it was shown
       else if (refreshes > 1)
@@ -89,7 +89,8 @@ struct StatsAccumulator {
     constexpr double kMs = 1e-6;
     ++shown;
     if (stamp.isValid()) {
-      const double latency = static_cast<double>(nowNs - stamp.originTimeNs) * kMs;
+      const double latency =
+          static_cast<double>(nowNs - stamp.originTimeNs) * kMs;
       latencySum += latency;
       latencyMax = std::max(latencyMax, latency);
       handoverSum += static_cast<double>(nowNs - stamp.timeNs) * kMs;
@@ -327,8 +328,8 @@ struct PhOutputServer::Impl {
 
   // Only used when no playback device is open and the frame loop has to pace
   // the mixer itself.
-  std::chrono::steady_clock::time_point lastAudioTick{};
-  std::vector<float> audioScratch;
+  // The audio server's bus layout the taps were last sized against.
+  uint64_t mixLayoutVersion = 0;
 
   // Drop targets no output references anymore.
   void pruneTargets();
@@ -381,39 +382,35 @@ std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
 }
 
 namespace {
-// Give a target its sound, if it takes any. The tap is attached to the bus the
-// output names (empty = the master mix, i.e. what the speakers get); the mixer
-// writes it once per block and the target drains it on its own clock.
+// Give a target its sound, if it takes any. The tap listens to the bus the
+// device names (empty = the master mix, i.e. what the speakers get) and is as
+// wide as that bus is; the mixer writes it once per block and the target
+// drains it on its own clock.
+//
+// The bus is named, not held. Which bus the name means is the audio server's
+// to resolve, and it does so again whenever the project's buses change -- so
+// a stream opened before its bus was declared carries it from the moment it
+// is.
 void attachAudio(TargetEntry &entry, const std::string &audioBus) {
   if (!entry.target || !entry.target->caps().acceptsAudio)
     return;
   auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   if (!audio)
     return;
-  PhAudioBus *bus =
-      audioBus.empty() ? audio->masterBus() : audio->bus(audioBus);
-  if (!bus)
-    return;
 
-  entry.tap =
-      std::make_unique<PhAudioTap>(audio->sampleRate(), audio->channels());
+  entry.tap = std::make_unique<PhAudioTap>(audio->sampleRate(),
+                                           audio->busChannels(audioBus));
   entry.tapBus = audioBus;
-  bus->addTap(entry.tap.get());
-  audio->busChanged();
+  audio->addTap(entry.tap.get(), audioBus);
   entry.target->setAudioTap(entry.tap.get());
 }
 
-// Take a target's tap back off its bus before the tap dies.
+// Take a target's tap back off the mix before the tap dies.
 void detachAudio(TargetEntry &entry) {
   if (!entry.tap)
     return;
-  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>()) {
-    PhAudioBus *bus =
-        entry.tapBus.empty() ? audio->masterBus() : audio->getBus(entry.tapBus);
-    if (bus)
-      bus->removeTap(entry.tap.get());
-    audio->busChanged();
-  }
+  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    audio->removeTap(entry.tap.get());
   if (entry.target)
     entry.target->setAudioTap(nullptr);
   entry.tap.reset();
@@ -645,39 +642,22 @@ void PhOutputServer::syncOutputs() {
   }
 }
 
-// Keep the mix moving when nothing else does.
-//
-// Normally the open playback device pulls the mixer on its own clock. A machine
-// with no sound card still has to produce audio for a stream, so the frame loop
-// takes over -- paced by wall time, because there is no other clock to follow.
-// Its output goes nowhere: the point is the taps the render fills on the way.
-void PhOutputServer::driveAudioIfUnclocked() {
+// A tap is sized from its bus when it is attached, and a stream tells its
+// receivers how many channels it carries when it opens. So when a bus changes
+// width -- or the name starts meaning a different bus -- the tap is made again
+// rather than left carrying the first two channels of something wider.
+void PhOutputServer::resizeAudioTaps() {
   auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
-  if (!audio || audio->isDeviceOpen())
+  if (!audio || audio->mixLayoutVersion() == _impl->mixLayoutVersion)
     return;
-  const bool wanted =
-      std::any_of(_impl->targets.begin(), _impl->targets.end(),
-                  [](const TargetEntry &t) { return t.tap != nullptr; });
-  if (!wanted)
-    return;
-
-  const auto now = std::chrono::steady_clock::now();
-  if (_impl->lastAudioTick.time_since_epoch().count() == 0) {
-    _impl->lastAudioTick = now;
-    return;
+  _impl->mixLayoutVersion = audio->mixLayoutVersion();
+  for (TargetEntry &entry : _impl->targets) {
+    if (!entry.tap || entry.tap->channels() == audio->busChannels(entry.tapBus))
+      continue;
+    const std::string bus = entry.tapBus;
+    detachAudio(entry);
+    attachAudio(entry, bus);
   }
-  const double elapsed =
-      std::chrono::duration<double>(now - _impl->lastAudioTick).count();
-  _impl->lastAudioTick = now;
-
-  const int channels = audio->channels();
-  const int frames = std::min(static_cast<int>(elapsed * audio->sampleRate()),
-                              audio->sampleRate() / 4);
-  if (frames <= 0 || channels <= 0)
-    return;
-
-  _impl->audioScratch.assign(static_cast<size_t>(frames) * channels, 0.0f);
-  audio->renderMix(_impl->audioScratch.data(), frames, channels);
 }
 
 void PhOutputServer::present() {
@@ -720,7 +700,7 @@ void PhOutputServer::present() {
     }
   }
 
-  driveAudioIfUnclocked();
+  resizeAudioTaps();
 
   presentTargets(false);
 }
@@ -900,8 +880,9 @@ std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {
     if (s.intervals > 0) {
       const double n = static_cast<double>(s.intervals);
       stats.intervalAvgMs = s.intervalSum / n;
-      stats.intervalJitterMs = std::sqrt(std::max(
-          0.0, s.intervalSquares / n - stats.intervalAvgMs * stats.intervalAvgMs));
+      stats.intervalJitterMs = std::sqrt(
+          std::max(0.0, s.intervalSquares / n -
+                            stats.intervalAvgMs * stats.intervalAvgMs));
     }
     stats.intervalMaxMs = s.intervalMax;
     stats.retriedPresents = s.retried;
@@ -909,8 +890,7 @@ std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {
     stats.refreshesRepeated = s.refreshesRepeated;
     stats.framesNeverShown = s.neverShown;
     if (s.onDisplay > 0)
-      stats.refreshMarginAvgMs =
-          s.marginSum / static_cast<double>(s.onDisplay);
+      stats.refreshMarginAvgMs = s.marginSum / static_cast<double>(s.onDisplay);
     stats.refreshMarginMinMs = s.marginMin;
     out.push_back(std::move(stats));
   }

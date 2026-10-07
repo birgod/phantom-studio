@@ -47,6 +47,16 @@ float PhAudioPlayerComponent2d::getVolume() const {
   return _impl->player.volume();
 }
 
+void PhAudioPlayerComponent2d::setBus(const std::string &bus) {
+  if (_impl->player.bus() == bus)
+    return;
+  _impl->player.setBus(bus);
+  notifyPropertyChanged("bus");
+}
+const std::string &PhAudioPlayerComponent2d::getBus() const {
+  return _impl->player.bus();
+}
+
 void PhAudioPlayerComponent2d::setMute(bool mute) {
   if (_impl->player.mute() == mute)
     return;
@@ -129,6 +139,11 @@ PH_REGISTRATION {
                 &PhAudioPlayerComponent2d::setVolume)
       .property("mute", &PhAudioPlayerComponent2d::getMute,
                 &PhAudioPlayerComponent2d::setMute)
+      .property("bus", &PhAudioPlayerComponent2d::getBus,
+                &PhAudioPlayerComponent2d::setBus)
+      .meta(PhMeta::Widget, "audioBus")
+      .meta(PhMeta::Description,
+            "The mix this is heard on. Empty is the master mix.")
       .property("playing", &PhAudioPlayerComponent2d::isPlaying,
                 &PhAudioPlayerComponent2d::setPlaying)
       .meta(PhMeta::Transient, true)

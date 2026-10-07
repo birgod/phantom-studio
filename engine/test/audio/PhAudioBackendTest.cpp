@@ -11,9 +11,12 @@
 #include <PhMiniaudioBackend.hpp>
 #include <PhNullAudioBackend.hpp>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -292,6 +295,68 @@ TEST(PhAudioBackendTest, TheNullBackendIsNeverOpenedUnlessNamed) {
   EXPECT_TRUE(server.isDeviceOpen());
 }
 
+// Read from whichever thread pulls the mix.
+class CountingSource : public PhAudioSource {
+public:
+  int read(float *out, int frames, int channels) override {
+    std::fill_n(out, static_cast<size_t>(frames) * channels, 0.0f);
+    ++_reads;
+    return frames;
+  }
+  int reads() const { return _reads.load(); }
+
+  bool waitForReads(int count) const {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (reads() < count && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return reads() >= count;
+  }
+
+private:
+  std::atomic<int> _reads{0};
+};
+
+// A movie keeps time by its audio being read, and a stream's sound is whatever
+// reached its tap. Both stop on a machine with no sound card unless something
+// still pulls the mix.
+TEST(PhAudioBackendTest, TheMixIsPulledEvenWithNoDevice) {
+  PhAudioServer server;
+  ASSERT_TRUE(server.initialize());
+  server.unregisterBackend(PhMiniaudioBackend::kName); // no sound card
+  ASSERT_FALSE(server.isDeviceOpen());
+
+  CountingSource source;
+  server.addSource(&source);
+  EXPECT_TRUE(source.waitForReads(3)) << "nothing is rendering the mix";
+  EXPECT_FALSE(server.isDeviceOpen())
+      << "and it still does not claim to have a device";
+
+  // A device takes over, and it is the only thing pulling from then on -- this
+  // one moves when it is pumped, so the count stands still.
+  PhNullAudioDevice *device = switchToNullOutput(server);
+  ASSERT_NE(device, nullptr);
+  const int before = source.reads();
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  EXPECT_EQ(source.reads(), before);
+  device->pump(16);
+  EXPECT_EQ(source.reads(), before + 1);
+
+  server.removeSource(&source);
+  server.finalize();
+}
+
+TEST(PhAudioBackendTest, AServerNobodyStartedIsRenderedOnlyByHand) {
+  PhAudioServer server; // never initialized
+  server.setFormat({44100, 2, 0});
+  CountingSource source;
+  server.addSource(&source);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  EXPECT_EQ(source.reads(), 0)
+      << "a test that renders the mix itself must be the only thing doing so";
+  server.removeSource(&source);
+}
+
 TEST(PhAudioBackendTest, DeviceOpenIsFalseWithNoBackend) {
   PhAudioServer server; // never initialized
   EXPECT_FALSE(server.isDeviceOpen());
@@ -377,8 +442,14 @@ TEST(PhAudioBackendTest, OneShotVoicesAreDroppedWhenFinished) {
   EXPECT_FALSE(alive.expired())
       << "...but the audio thread does not free things, so it is still alive";
 
-  // ...and the memory goes on the next control-thread call, which is the only
-  // thread allowed to run a destructor.
+  // ...and the memory goes on a control-thread call, the only thread allowed to
+  // run a destructor -- but not before the mix that read the voice has come
+  // back from the audio thread, which may be inside it right now.
+  server.removeSource(nullptr); // publishes a mix without it
+  EXPECT_FALSE(alive.expired())
+      << "the mix the audio thread holds still reads this voice";
+  device->pump(8); // takes the new mix
+  device->pump(8); // hands the old one back
   server.removeSource(nullptr);
   EXPECT_TRUE(alive.expired());
 

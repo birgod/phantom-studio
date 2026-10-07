@@ -65,6 +65,14 @@ float PhMediaTextureResource::getVolume() const {
   return _impl->playback.volume();
 }
 
+void PhMediaTextureResource::setAudioBus(const std::string &bus) {
+  if (_impl->playback.setAudioBus(bus))
+    notifyPropertyChanged("audioBus");
+}
+const std::string &PhMediaTextureResource::getAudioBus() const {
+  return _impl->playback.audioBus();
+}
+
 void PhMediaTextureResource::setMute(bool mute) {
   if (_impl->playback.setMute(mute))
     notifyPropertyChanged("mute");
@@ -161,6 +169,11 @@ PH_REGISTRATION {
                 &PhMediaTextureResource::setVolume)
       .property("mute", &PhMediaTextureResource::getMute,
                 &PhMediaTextureResource::setMute)
+      .property("audioBus", &PhMediaTextureResource::getAudioBus,
+                &PhMediaTextureResource::setAudioBus)
+      .meta(PhMeta::Widget, "audioBus")
+      .meta(PhMeta::Description,
+            "The mix the sound is heard on. Empty is the master mix.")
       .property("playing", &PhMediaTextureResource::isPlaying,
                 &PhMediaTextureResource::setPlaying)
       .meta(PhMeta::Transient, true) // runtime state, not persisted

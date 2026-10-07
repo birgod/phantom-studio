@@ -8,7 +8,6 @@
 #include <vector>
 
 class PhAudioChain;
-class PhAudioSource;
 
 // A place to read one mix from, after it has been mixed.
 //
@@ -30,8 +29,12 @@ public:
   int sampleRate() const { return _sampleRate; }
   int channels() const { return _channels; }
 
-  // Audio thread. Interleaved frames; drops the oldest when full.
-  void write(const float *frames, int frameCount);
+  // Audio thread. Interleaved frames, `channels` wide; drops the oldest when
+  // full. A mix of another width than the tap's is placed channel for channel:
+  // what the tap has beyond it is silence, and what the mix has beyond the tap
+  // is not carried. A consumer sized its stream once, when it attached, and
+  // the bus may be given a different width afterwards.
+  void write(const float *frames, int frameCount, int channels);
 
   // Consumer thread. Fills `out` with up to `frameCount` frames and returns how
   // many were available; the rest is left untouched.
@@ -49,13 +52,32 @@ private:
   std::atomic<size_t> _readPos{0};
 };
 
-// One mix: the sources assigned to it, an optional processor chain over their
-// sum, and whether the result also reaches the speakers.
+// What a project says about one bus. The mixer has the master mix and exactly
+// the buses declared this way (PhAudioServer::setBusLayout); a source or an
+// output names one of them, and a name nobody declared is the master mix.
+struct PH_API PhAudioBusConfig {
+  std::string name;
+  // How wide the mix is. 0 follows the master mix, which follows the device.
+  int channels = 0;
+  float gain = 1.0f;
+  // Whether it is also summed into the master mix, i.e. heard at the desk.
+  bool toMaster = true;
+
+  bool operator==(const PhAudioBusConfig &) const = default;
+};
+
+// One mix: an optional processor chain over the sum of what is assigned to it,
+// and whether the result also reaches the speakers.
 //
 // Buses exist so that what leaves the machine and what the operator hears can
 // differ -- a stream carries the programme while the desk monitors something
 // else -- and so that a mix can be rendered at all without a playback device
 // open, which is what a card-clocked output (SDI) requires.
+//
+// A bus does not list its sources or its taps. Those name a bus, and
+// PhAudioServer resolves the names each time the mix is published -- so a bus
+// declared after its sources asked for it still gets them, and one that is
+// removed hands them back to the master mix without anybody moving them.
 class PH_API PhAudioBus {
 public:
   explicit PhAudioBus(std::string name);
@@ -65,6 +87,12 @@ public:
   PhAudioBus &operator=(const PhAudioBus &) = delete;
 
   const std::string &name() const { return _name; }
+
+  // How many channels the mix has. 0 follows the master mix. Sources are read
+  // at this width and the chain runs at it; the master mix ignores it, because
+  // its width is the device's.
+  void setChannels(int channels) { _channels = channels > 0 ? channels : 0; }
+  int channels() const { return _channels; }
 
   void setGain(float gain) { _gain = gain; }
   float gain() const { return _gain; }
@@ -81,21 +109,10 @@ public:
   void setChain(std::unique_ptr<PhAudioChain> chain);
   const std::shared_ptr<PhAudioChain> &chain() const { return _chain; }
 
-  // Sources and taps stay owned by their callers and must outlive the bus's use
-  // of them. Control thread only; the audio thread sees the published snapshot.
-  void addSource(PhAudioSource *source);
-  void removeSource(PhAudioSource *source);
-  const std::vector<PhAudioSource *> &sources() const { return _sources; }
-
-  void addTap(PhAudioTap *tap);
-  void removeTap(PhAudioTap *tap);
-  const std::vector<PhAudioTap *> &taps() const { return _taps; }
-
 private:
   std::string _name;
+  int _channels = 0;
   float _gain = 1.0f;
   bool _toMaster = true;
   std::shared_ptr<PhAudioChain> _chain;
-  std::vector<PhAudioSource *> _sources; // control thread
-  std::vector<PhAudioTap *> _taps;       // control thread
 };

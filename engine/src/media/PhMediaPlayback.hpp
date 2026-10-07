@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhRef.hpp"
 #include <memory>
+#include <string>
 
 class PhImage;
 class PhMediaResource;
@@ -82,6 +83,9 @@ public:
   float volume() const;
   bool setMute(bool mute);
   bool mute() const;
+  // Which mix the source's sound goes to, by name (empty = master).
+  bool setAudioBus(const std::string &bus);
+  const std::string &audioBus() const;
 
   // Kept even before a source is active so a serialized component can restore
   // its requested state before onLoad() opens the actual transport.

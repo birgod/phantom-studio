@@ -150,7 +150,6 @@ public:
 private:
   void presentTargets(bool workerThread);
 
-  // Pull the mixer from the frame loop when no audio device is doing it, so a
-  // machine with no sound card can still send sound.
-  void driveAudioIfUnclocked();
+  // Make a target's tap again when the bus it listens to changed width.
+  void resizeAudioTaps();
 };

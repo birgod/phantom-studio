@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include <PhVideoFrame.hpp>
 #include <cstdint>
+#include <string>
 
 class PhTransport;
 
@@ -61,6 +62,11 @@ public:
   // RGBA8 guarantee. A live input produces pixels and has nothing else to hand
   // over, so the default is to ignore the request.
   virtual void setAcceptCompressedVideo(bool accept) { (void)accept; }
+
+  // Which mix this source's own sound goes to, by name (empty = master). For
+  // sources that put their sound in the mixer themselves; one that hands its
+  // audio to the caller (readAudio) has nothing to route and ignores it.
+  virtual void setAudioBus(const std::string &bus) { (void)bus; }
 
   // Interleaved float audio produced since the last call, at `channels`.
   // Returns the frames written; a source with no audio writes none.
