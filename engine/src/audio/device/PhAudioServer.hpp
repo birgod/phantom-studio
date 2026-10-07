@@ -75,8 +75,14 @@ public:
   std::unique_ptr<PhAudioDevice>
   openDevice(const PhAudioDeviceDesc &desc) const;
 
-  // Register / unregister a persistent source for mixing. Thread-safe. The
-  // caller retains ownership and must removeSource() before destroying it.
+  // Register / unregister a persistent source for mixing. Thread-safe: every
+  // scene runtime adds and removes its own from its own thread. The caller
+  // retains ownership and must removeSource() before destroying it.
+  //
+  // removeSource() returns once the mix has stopped reading the source -- it
+  // outwaits a block that is in progress -- so destroying it straight
+  // afterwards is safe. Without that, the block already under way would still
+  // be inside the source's read() when its memory went.
   //
   // A source names its bus, and the name is looked up again whenever the mix
   // changes: empty is the master mix, and so is a name no bus has (with a
@@ -94,9 +100,10 @@ public:
                    const std::string &busName);
 
   // Listen to a bus, by name and with the same late lookup as a source. The
-  // caller owns the tap and must removeTap() before destroying it. A bus is
-  // rendered once however many taps it has, and each is written what the bus
-  // produced after its chain and gain.
+  // caller owns the tap and must removeTap() before destroying it; like
+  // removeSource(), that returns once nothing is writing the tap any more. A
+  // bus is rendered once however many taps it has, and each is written what the
+  // bus produced after its chain and gain.
   void addTap(PhAudioTap *tap, const std::string &busName = {});
   void removeTap(PhAudioTap *tap);
 

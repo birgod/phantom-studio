@@ -2,14 +2,19 @@
 #include "PhAudioBus.hpp"
 #include "PhAudioChain.hpp"
 #include "PhAudioHandover.hpp"
+#include "PhAudioMixSettings.hpp"
+#include "PhAudioSettings.hpp"
 #include "PhAudioSource.hpp"
 #include "PhLog.hpp"
 #include "PhMiniaudioBackend.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhThread.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -65,6 +70,9 @@ std::pair<std::string, std::string> splitDeviceId(const std::string &id) {
   return {id.substr(0, colon), id.substr(colon + 1)};
 }
 
+// The server whose mix this thread is in the middle of rendering, if any.
+thread_local const void *tlsRenderingMix = nullptr;
+
 const char *directionName(PhAudioDirection direction) {
   return direction == PhAudioDirection::Playback ? "playback" : "recording";
 }
@@ -118,6 +126,18 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // Pulls the mix when no device does. See startIdleClock().
   bool running = false;
   std::jthread idleClock;
+
+  // Everything above is the control side's, and the control side is many
+  // threads: every scene runtime adds and removes its own sources, the editor
+  // lists devices, a settings edit reopens the output. This is what makes them
+  // take turns. Whatever renders the mix never takes it -- it sees only what
+  // was published -- so holding it can never make a device wait.
+  mutable std::recursive_mutex control;
+
+  // Odd while a block is being rendered. What lets a caller that just took
+  // something out of the mix know when the audio thread has stopped reading
+  // it: see awaitRender().
+  mutable std::atomic<uint64_t> renderEpoch{0};
 
   PhAudioBackend *find(const std::string &name) const {
     for (const auto &backend : backends)
@@ -175,6 +195,35 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       unknownReported.clear();
     }
     reapAndRepublish();
+  }
+
+  // Return once no block that could still be reading the previous mix is in
+  // progress.
+  //
+  // Publishing a mix without a source does not stop the audio thread reading
+  // it: a block already under way finishes on the mix it started with. The
+  // caller is about to destroy the source, so it has to outwait that block --
+  // a few milliseconds, and only when one is actually running. A block that
+  // starts after the publish takes the new mix first, so there is nothing to
+  // wait for then, which is also why a mix nobody is pulling never blocks.
+  void awaitRender() const {
+    // Asked from inside the mix (a source that removes itself): the block in
+    // progress is this thread's own, and waiting for it would wait forever.
+    if (tlsRenderingMix == this)
+      return;
+    const uint64_t epoch = renderEpoch.load();
+    if ((epoch & 1) == 0)
+      return;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (renderEpoch.load() == epoch) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        PH_LOG_WARN("PhAudioServer: a block has been rendering for a second; "
+                    "not waiting for it any longer");
+        return;
+      }
+      std::this_thread::yield();
+    }
   }
 
   // A one-shot stops being mixed the moment it reports finished; this is where
@@ -372,6 +421,22 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   int renderMix(float *output, int frames, int channels) {
     if (!output || frames <= 0 || channels <= 0)
       return 0;
+    // Marked before the mix is taken, so that a caller who saw no block in
+    // progress knows the next one starts from what it just published.
+    struct Rendering {
+      const Impl *self;
+      const void *outer;
+      explicit Rendering(const Impl *impl)
+          : self(impl), outer(tlsRenderingMix) {
+        self->renderEpoch.fetch_add(1);
+        tlsRenderingMix = self;
+      }
+      ~Rendering() {
+        tlsRenderingMix = outer;
+        self->renderEpoch.fetch_add(1);
+      }
+    } rendering(this);
+
     PhAudioMixGraph *mix = graph.acquire();
     if (!mix || mix->buses.empty())
       return 0;
@@ -468,11 +533,28 @@ PhAudioServer::PhAudioServer() : _impl(std::make_unique<Impl>()) {
 PhAudioServer::~PhAudioServer() { finalize(); }
 
 bool PhAudioServer::initialize() {
+  std::lock_guard lock(_impl->control);
   // finalize() drops the buses, so a server that is started again gets its
   // master mix back here rather than only in the constructor.
   if (_impl->buses.empty())
     _impl->buses.push_back(std::make_unique<PhAudioBus>("Master"));
   registerBackend(std::make_shared<PhMiniaudioBackend>());
+
+  // The user's settings were read before this server existed, so they were
+  // applied to nothing. Take them here: otherwise the device a person chose is
+  // in force only for the rest of the session in which they chose it, and the
+  // next launch plays out of the default again with the setting still showing
+  // the choice.
+  if (const auto *settings = PhSettingsServer::section<PhAudioSettings>()) {
+    _impl->outputDeviceId = settings->outputDevice;
+    _impl->requested = {settings->sampleRate, settings->channels,
+                        settings->blockSize};
+  }
+  if (const auto *mix = PhSettingsServer::section<PhAudioMixSettings>()) {
+    _impl->buses[0]->setGain(mix->masterGain);
+    setBusLayout(mix->buses);
+  }
+
   _impl->running = true;
   _impl->openOutput();
 
@@ -489,6 +571,7 @@ bool PhAudioServer::initialize() {
 }
 
 void PhAudioServer::finalize() {
+  std::lock_guard lock(_impl->control);
   // Whatever pulls the mix calls into Impl from its own thread, so it goes
   // first. Only then is it safe for this thread to touch what it was reading.
   _impl->running = false;
@@ -507,6 +590,7 @@ void PhAudioServer::finalize() {
 
 void PhAudioServer::registerBackend(
     const std::shared_ptr<PhAudioBackend> &backend) {
+  std::lock_guard lock(_impl->control);
   if (!backend || _impl->find(backend->name()))
     return;
   _impl->backends.push_back(backend);
@@ -524,6 +608,7 @@ void PhAudioServer::registerBackend(
 }
 
 void PhAudioServer::unregisterBackend(const std::string &name) {
+  std::lock_guard lock(_impl->control);
   // The open device is that backend's object, so it goes before the backend
   // does. Devices other callers opened on it are theirs to close first.
   const bool inUse = _impl->outputBackend == name;
@@ -539,14 +624,17 @@ void PhAudioServer::unregisterBackend(const std::string &name) {
 }
 
 bool PhAudioServer::hasBackend(const std::string &name) const {
+  std::lock_guard lock(_impl->control);
   return _impl->find(name) != nullptr;
 }
 
 PhAudioBackend *PhAudioServer::getBackend(const std::string &name) const {
+  std::lock_guard lock(_impl->control);
   return _impl->find(name);
 }
 
 std::vector<std::string> PhAudioServer::getBackendNames() const {
+  std::lock_guard lock(_impl->control);
   std::vector<std::string> names;
   names.reserve(_impl->backends.size());
   for (const auto &backend : _impl->backends)
@@ -561,13 +649,18 @@ std::string PhAudioServer::makeDeviceId(const std::string &backend,
 
 std::unique_ptr<PhAudioDevice>
 PhAudioServer::openDevice(const PhAudioDeviceDesc &desc) const {
+  std::lock_guard lock(_impl->control);
   return _impl->open(desc);
 }
 
-void PhAudioServer::addSource(PhAudioSource *source) { addSource(source, {}); }
+void PhAudioServer::addSource(PhAudioSource *source) {
+  std::lock_guard lock(_impl->control);
+  addSource(source, {});
+}
 
 void PhAudioServer::addSource(PhAudioSource *source,
                               const std::string &busName) {
+  std::lock_guard lock(_impl->control);
   if (!source)
     return;
   // One bus at a time: a source is pull-based, so being on two would consume it
@@ -584,18 +677,23 @@ void PhAudioServer::addSource(PhAudioSource *source,
 }
 
 void PhAudioServer::removeSource(PhAudioSource *source) {
+  std::lock_guard lock(_impl->control);
   std::erase_if(_impl->voices, [&](const Impl::Voice &voice) {
     return voice.source == source;
   });
   _impl->reapAndRepublish();
+  // The caller destroys the source next, and a block may be reading it.
+  _impl->awaitRender();
 }
 
 void PhAudioServer::playOneShot(std::shared_ptr<PhAudioSource> voice) {
+  std::lock_guard lock(_impl->control);
   playOneShot(std::move(voice), {});
 }
 
 void PhAudioServer::playOneShot(std::shared_ptr<PhAudioSource> voice,
                                 const std::string &busName) {
+  std::lock_guard lock(_impl->control);
   if (!voice)
     return;
   PhAudioSource *source = voice.get();
@@ -604,6 +702,7 @@ void PhAudioServer::playOneShot(std::shared_ptr<PhAudioSource> voice,
 }
 
 void PhAudioServer::addTap(PhAudioTap *tap, const std::string &busName) {
+  std::lock_guard lock(_impl->control);
   if (!tap)
     return;
   auto found = std::find_if(
@@ -617,19 +716,27 @@ void PhAudioServer::addTap(PhAudioTap *tap, const std::string &busName) {
 }
 
 void PhAudioServer::removeTap(PhAudioTap *tap) {
+  std::lock_guard lock(_impl->control);
   std::erase_if(_impl->listeners, [&](const Impl::Listener &listener) {
     return listener.tap == tap;
   });
   _impl->reapAndRepublish();
+  // The caller destroys the tap next, and a block may be writing it.
+  _impl->awaitRender();
 }
 
-PhAudioBus *PhAudioServer::masterBus() const { return _impl->master(); }
+PhAudioBus *PhAudioServer::masterBus() const {
+  std::lock_guard lock(_impl->control);
+  return _impl->master();
+}
 
 PhAudioBus *PhAudioServer::getBus(const std::string &name) const {
+  std::lock_guard lock(_impl->control);
   return _impl->findBus(name);
 }
 
 PhAudioBus *PhAudioServer::bus(const std::string &name) {
+  std::lock_guard lock(_impl->control);
   if (name.empty())
     return _impl->master();
   if (PhAudioBus *existing = _impl->findBus(name))
@@ -641,6 +748,7 @@ PhAudioBus *PhAudioServer::bus(const std::string &name) {
 }
 
 std::vector<std::string> PhAudioServer::getBusNames() const {
+  std::lock_guard lock(_impl->control);
   std::vector<std::string> names;
   names.reserve(_impl->buses.size());
   for (const auto &bus : _impl->buses)
@@ -649,6 +757,7 @@ std::vector<std::string> PhAudioServer::getBusNames() const {
 }
 
 void PhAudioServer::removeBus(const std::string &name) {
+  std::lock_guard lock(_impl->control);
   PhAudioBus *bus = _impl->findBus(name);
   if (!bus || bus == _impl->master())
     return; // the master mix is not optional
@@ -662,6 +771,7 @@ void PhAudioServer::removeBus(const std::string &name) {
 }
 
 void PhAudioServer::setBusLayout(const std::vector<PhAudioBusConfig> &layout) {
+  std::lock_guard lock(_impl->control);
   PhAudioBus *master = _impl->master();
   if (!master)
     return;
@@ -695,6 +805,7 @@ void PhAudioServer::setBusLayout(const std::vector<PhAudioBusConfig> &layout) {
 }
 
 int PhAudioServer::busChannels(const std::string &name) const {
+  std::lock_guard lock(_impl->control);
   const PhAudioBus *bus = _impl->resolveBus(name);
   const bool followsMaster =
       !bus || bus == _impl->master() || bus->channels() <= 0;
@@ -702,16 +813,21 @@ int PhAudioServer::busChannels(const std::string &name) const {
 }
 
 uint64_t PhAudioServer::mixLayoutVersion() const {
+  std::lock_guard lock(_impl->control);
   return _impl->layoutVersion;
 }
 
-void PhAudioServer::busChanged() { _impl->layoutChanged(); }
+void PhAudioServer::busChanged() {
+  std::lock_guard lock(_impl->control);
+  _impl->layoutChanged();
+}
 
 int PhAudioServer::renderMix(float *output, int frames, int channels) {
   return _impl->renderMix(output, frames, channels);
 }
 
 void PhAudioServer::setChain(std::unique_ptr<PhAudioChain> chain) {
+  std::lock_guard lock(_impl->control);
   // Publishing nothing would leave the running chain in place, so removing the
   // chain is installing an empty one.
   if (!chain)
@@ -722,21 +838,25 @@ void PhAudioServer::setChain(std::unique_ptr<PhAudioChain> chain) {
 }
 
 bool PhAudioServer::hasChain() const {
+  std::lock_guard lock(_impl->control);
   PhAudioBus *m = _impl->master();
   return m && m->chain() != nullptr;
 }
 
 bool PhAudioServer::isDeviceOpen() const {
+  std::lock_guard lock(_impl->control);
   return _impl->device && _impl->device->isOpen();
 }
 
 PhAudioDevice *PhAudioServer::getOutputDevice() const {
+  std::lock_guard lock(_impl->control);
   return _impl->device.get();
 }
 
 const PhAudioFormat &PhAudioServer::format() const { return _impl->format; }
 
 void PhAudioServer::setOutputDeviceId(const std::string &deviceId) {
+  std::lock_guard lock(_impl->control);
   if (_impl->outputDeviceId == deviceId)
     return;
   _impl->device.reset();
@@ -745,10 +865,12 @@ void PhAudioServer::setOutputDeviceId(const std::string &deviceId) {
 }
 
 const std::string &PhAudioServer::getOutputDeviceId() const {
+  std::lock_guard lock(_impl->control);
   return _impl->outputDeviceId;
 }
 
 void PhAudioServer::setFormat(const PhAudioFormat &format) {
+  std::lock_guard lock(_impl->control);
   if (_impl->requested == format)
     return;
   _impl->device.reset();
@@ -758,8 +880,16 @@ void PhAudioServer::setFormat(const PhAudioFormat &format) {
 
 std::vector<PhAudioDeviceInfo>
 PhAudioServer::getDevices(PhAudioDirection direction) const {
+  // Asking a host for its devices is a round trip to its server, tens of
+  // milliseconds of it. The backends are held, not the lock, so a panel
+  // listing devices does not keep a scene from adding a source.
+  std::vector<std::shared_ptr<PhAudioBackend>> backends;
+  {
+    std::lock_guard lock(_impl->control);
+    backends = _impl->backends;
+  }
   std::vector<PhAudioDeviceInfo> devices;
-  for (const auto &backend : _impl->backends)
+  for (const auto &backend : backends)
     for (PhAudioDeviceInfo &device : backend->enumerateDevices(direction)) {
       device.id = makeDeviceId(backend->name(), device.id);
       device.host = backend->displayName();
@@ -777,6 +907,7 @@ std::vector<PhAudioDeviceInfo> PhAudioServer::getInputDevices() const {
 }
 
 std::string PhAudioServer::getOutputDeviceName() const {
+  std::lock_guard lock(_impl->control);
   return _impl->device ? _impl->device->name() : std::string();
 }
 

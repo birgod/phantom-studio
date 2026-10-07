@@ -274,6 +274,71 @@ TEST_F(PhSettingsTest, AppliesAndNotifiesOnEdit) {
   EXPECT_EQ(changedProperty, "fixedTimeStep") << "removed callback still fired";
 }
 
+// A file holds only what differs from the defaults, so what it does not mention
+// is the default -- not whatever the project opened before this one left
+// behind.
+TEST_F(PhSettingsTest, LoadingReplacesWhatTheFileIsSilentAbout) {
+  const std::string file = path("settings.toml");
+  {
+    std::ofstream out(file);
+    out << "[TestSceneSettings]\nautoStart = true\n";
+  }
+
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  scene->fixedTimeStep = 0.5f; // as the previous project had it
+  scene->autoStart = false;
+
+  ASSERT_TRUE(_server.loadFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, file));
+  EXPECT_TRUE(scene->autoStart) << "what the file says";
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 1.0f / 60.0f)
+      << "and the default for what it does not say";
+}
+
+TEST_F(PhSettingsTest, LoadingAFileThatIsNotThereGoesBackToTheDefaults) {
+  auto *scene = PhSettingsServer::section<TestSceneSettings>();
+  scene->fixedTimeStep = 0.5f;
+  scene->autoStart = true;
+  const int before = scene->appliedCount;
+
+  // A project that has never saved a setting has no file at all.
+  EXPECT_FALSE(_server.loadFile(PhSettingsScope::Project,
+                                PhSettingsDomain::Runtime,
+                                path("never-written.toml")));
+  EXPECT_FLOAT_EQ(scene->fixedTimeStep, 1.0f / 60.0f);
+  EXPECT_FALSE(scene->autoStart);
+  EXPECT_EQ(scene->appliedCount, before + 1)
+      << "whoever acts on the section has to hear that it changed";
+
+  // Already at the defaults: nothing happened, so nothing is announced.
+  EXPECT_FALSE(_server.loadFile(PhSettingsScope::Project,
+                                PhSettingsDomain::Runtime,
+                                path("never-written.toml")));
+  EXPECT_EQ(scene->appliedCount, before + 1);
+}
+
+// The entries kept for sections this build does not know belong to the file
+// they were read from. Carried into the next project's file, they would be
+// somebody else's plugin settings written into a project that never had them.
+TEST_F(PhSettingsTest, EntriesKeptForUnknownSectionsStayWithTheirOwnFile) {
+  const std::string first = path("first.toml");
+  const std::string second = path("second.toml");
+  {
+    std::ofstream out(first);
+    out << "[SomePluginNotLoadedHere]\nvalue = 3\n";
+  }
+  ASSERT_TRUE(_server.loadFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, first));
+  EXPECT_FALSE(_server.loadFile(PhSettingsScope::Project,
+                                PhSettingsDomain::Runtime, second));
+
+  PhSettingsServer::section<TestSceneSettings>()->autoStart = true;
+  ASSERT_TRUE(_server.saveFile(PhSettingsScope::Project,
+                               PhSettingsDomain::Runtime, second));
+  EXPECT_EQ(readFile(second).find("SomePluginNotLoadedHere"),
+            std::string::npos);
+}
+
 TEST_F(PhSettingsTest, ResetsToDefaults) {
   auto *scene = PhSettingsServer::section<TestSceneSettings>();
   scene->fixedTimeStep = 0.5f;

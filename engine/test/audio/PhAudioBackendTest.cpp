@@ -4,12 +4,16 @@
 // decides when a callback happens and can read back exactly what the mixer
 // wrote. Every assertion here would otherwise need hardware and a wait.
 
+#include <PhAudioBus.hpp>
 #include <PhAudioChain.hpp>
+#include <PhAudioMixSettings.hpp>
 #include <PhAudioProcessor.hpp>
 #include <PhAudioServer.hpp>
+#include <PhAudioSettings.hpp>
 #include <PhAudioSource.hpp>
 #include <PhMiniaudioBackend.hpp>
 #include <PhNullAudioBackend.hpp>
+#include <PhSettingsServer.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -454,6 +458,152 @@ TEST(PhAudioBackendTest, OneShotVoicesAreDroppedWhenFinished) {
   EXPECT_TRUE(alive.expired());
 
   server.finalize();
+}
+
+// ── Taking things out of a mix that is being rendered ───────────────────────
+
+// Slow on purpose, and says where it is: `inside` while a block is reading it.
+class LingeringSource : public PhAudioSource {
+public:
+  std::atomic<bool> inside{false};
+  std::atomic<int> reads{0};
+
+  int read(float *out, int frames, int channels) override {
+    inside = true;
+    ++reads;
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    std::fill_n(out, static_cast<size_t>(frames) * channels, 0.0f);
+    inside = false;
+    return frames;
+  }
+};
+
+// Something that renders the mix on its own thread, the way a device does.
+struct Puller {
+  PhAudioServer &server;
+  std::atomic<bool> stop{false};
+  std::thread thread;
+
+  explicit Puller(PhAudioServer &s) : server(s) {
+    thread = std::thread([this] {
+      std::vector<float> block(64 * 2);
+      while (!stop) {
+        std::fill(block.begin(), block.end(), 0.0f);
+        server.renderMix(block.data(), 64, 2);
+      }
+    });
+  }
+  ~Puller() {
+    stop = true;
+    thread.join();
+  }
+};
+
+// The caller destroys a source as soon as removeSource() returns. A block that
+// was already reading it has to be let finish first.
+TEST(PhAudioBackendTest, RemovingASourceOutwaitsTheBlockThatIsReadingIt) {
+  PhAudioServer server;
+  auto source = std::make_unique<LingeringSource>();
+  server.addSource(source.get());
+  {
+    Puller puller(server);
+    for (int round = 0; round < 3; ++round) {
+      while (!source->inside)
+        std::this_thread::yield();
+      server.removeSource(source.get());
+      EXPECT_FALSE(source->inside)
+          << "returned while the audio thread was still inside read()";
+      server.addSource(source.get());
+    }
+    server.removeSource(source.get());
+    const int reads = source->reads;
+    source.reset(); // what a caller does next
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_GE(reads, 3);
+  }
+}
+
+// A source that takes itself out from inside the mix is the block in
+// progress. Waiting for that block would be waiting for itself.
+TEST(PhAudioBackendTest, ASourceCanRemoveItselfFromInsideTheMix) {
+  struct Leaving : public PhAudioSource {
+    PhAudioServer *server = nullptr;
+    int reads = 0;
+    int read(float *out, int frames, int channels) override {
+      std::fill_n(out, static_cast<size_t>(frames) * channels, 0.0f);
+      ++reads;
+      server->removeSource(this);
+      return frames;
+    }
+  } leaving;
+
+  PhAudioServer server;
+  leaving.server = &server;
+  server.addSource(&leaving);
+
+  std::vector<float> block(64 * 2, 0.0f);
+  const auto started = std::chrono::steady_clock::now();
+  server.renderMix(block.data(), 64, 2);
+  EXPECT_LT(std::chrono::steady_clock::now() - started,
+            std::chrono::milliseconds(500));
+  server.renderMix(block.data(), 64, 2);
+  EXPECT_EQ(leaving.reads, 1) << "and it is gone from the next block";
+}
+
+// Every scene runtime adds and removes its own sources from its own thread.
+TEST(PhAudioBackendTest, SourcesComeAndGoFromSeveralThreadsAtOnce) {
+  PhAudioServer server;
+  server.setBusLayout({{"Stream", 2, 1.0f, false}});
+  Puller puller(server);
+
+  std::vector<std::thread> scenes;
+  std::atomic<int> rounds{0};
+  for (int t = 0; t < 4; ++t)
+    scenes.emplace_back([&, t] {
+      for (int i = 0; i < 200; ++i) {
+        auto source = std::make_unique<ConstantSource>(0.1f, 1 << 20);
+        server.addSource(source.get(), (t + i) % 2 ? "Stream" : "");
+        server.removeSource(source.get());
+        ++rounds;
+      }
+    });
+  for (auto &scene : scenes)
+    scene.join();
+  EXPECT_EQ(rounds, 800);
+  EXPECT_EQ(server.getBusNames().size(), 2u);
+}
+
+// ── Settings at startup ─────────────────────────────────────────────────────
+
+// The user's settings are read before the audio server exists. If it did not
+// take them as it starts, a chosen device would hold only until the next
+// launch -- with the setting still showing the choice.
+TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
+  PhSettingsServer settings;
+  ASSERT_TRUE(settings.initialize());
+  auto *audio = PhSettingsServer::section<PhAudioSettings>();
+  auto *mix = PhSettingsServer::section<PhAudioMixSettings>();
+  ASSERT_NE(audio, nullptr);
+  ASSERT_NE(mix, nullptr);
+  const PhAudioSettings audioWas = *audio;
+  const PhAudioMixSettings mixWas = *mix;
+  audio->outputDevice = "rack:an interface";
+  audio->sampleRate = 44100;
+  mix->masterGain = 0.25f;
+  mix->buses = {{"Stream", 2, 1.0f, false}};
+
+  PhAudioServer server;
+  ASSERT_TRUE(server.initialize());
+  EXPECT_EQ(server.getOutputDeviceId(), "rack:an interface");
+  EXPECT_EQ(server.sampleRate(), 44100);
+  EXPECT_EQ(server.getBusNames(),
+            (std::vector<std::string>{"Master", "Stream"}));
+  EXPECT_FLOAT_EQ(server.masterBus()->gain(), 0.25f);
+  server.finalize();
+
+  *audio = audioWas;
+  *mix = mixWas;
+  settings.finalize();
 }
 
 // ── Channel layout ──────────────────────────────────────────────────────────

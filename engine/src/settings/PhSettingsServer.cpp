@@ -241,22 +241,30 @@ bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
   if (owned.empty())
     return false; // not our file to read
 
+  // A file only holds what differs from the defaults, so reading one has to
+  // mean "this, and the default for everything it does not mention" -- not
+  // "this, on top of whatever was here". The second reading is invisible until
+  // a second file of the same kind is read: open a project after another one
+  // and it runs with the first project's settings wherever its own are silent.
+  // The same goes for the entries kept on behalf of sections this build does
+  // not know, which would otherwise be written into the next project's file.
+  PhArchive root = PhArchive::object();
+  bool readable = false;
   PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return false; // absent is normal: every section keeps its default
-
-  bool ok = false;
-  const PhArchive root =
-      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
-  if (!ok || !root.isObject()) {
-    PH_LOG_ERROR("settings file '{}' could not be parsed", path);
-    return false;
+  if (file.open(PhFile::ReadOnly | PhFile::Text)) {
+    bool ok = false;
+    PhArchive parsed =
+        PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
+    if (ok && parsed.isObject()) {
+      root = std::move(parsed);
+      readable = true;
+    } else {
+      PH_LOG_ERROR("settings file '{}' could not be parsed", path);
+    }
   }
 
-  const std::string key = fileKeyOf(scope, domain);
-  auto &preserved = _impl->preserved[key];
+  auto &preserved = _impl->preserved[fileKeyOf(scope, domain)];
   preserved.clear();
-
   for (const auto &[name, node] : root.members()) {
     const Impl::Section *section = _impl->findByName(name);
     if (!section) {
@@ -265,17 +273,38 @@ bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
     }
     // A section that moved scope leaves a stale entry behind; drop it rather
     // than apply it from the wrong file or preserve it forever.
-    if (scopeOf(section->type) != scope || domainOf(section->type) != domain) {
+    if (scopeOf(section->type) != scope || domainOf(section->type) != domain)
       PH_LOG_WARN("settings section '{}' found in {} but belongs to {}/{}",
                   name, path, phSettingsScopeName(scopeOf(section->type)),
                   phSettingsDomainName(domainOf(section->type)));
-      continue;
-    }
-    PhReflectionArchive::load(section->ptr, section->type, node);
-    notifyChanged(section->type, {});
   }
 
-  return true;
+  for (PhTypeInfo *type : owned) {
+    Impl::Section *section = _impl->find(type);
+    if (!section)
+      continue;
+    PhVariant defaults = type->create();
+    void *defaultPtr = defaults.getObjectRef().get();
+    if (!defaultPtr)
+      continue;
+
+    const PhArchive before = PhReflectionArchive::save(section->ptr, type);
+    PhReflectionArchive::load(section->ptr, type,
+                              PhReflectionArchive::save(defaultPtr, type));
+    const PhArchive *node = root.find(type->getName());
+    if (node)
+      PhReflectionArchive::load(section->ptr, type, *node);
+
+    // A section the file speaks about is announced, as it always was. One it
+    // is silent about is announced only if going back to the defaults changed
+    // it: most sections are at their defaults already, and telling every
+    // subsystem that nothing happened is not free.
+    if (node ||
+        !archiveEquals(before, PhReflectionArchive::save(section->ptr, type)))
+      notifyChanged(type, {});
+  }
+
+  return readable;
 }
 
 bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,

@@ -92,6 +92,13 @@ public:
   // Persistence. A file with no registered sections is left untouched rather
   // than rewritten empty. Entries the current build does not know (a plugin
   // that is not loaded) are preserved verbatim across a save.
+  //
+  // Loading replaces: the sections that live in a file end up as that file
+  // says, and at their defaults wherever it says nothing -- including when it
+  // does not exist. A file holds only differences from the defaults, so that
+  // is the only reading under which opening one project after another gives
+  // the second project its own settings. loadFile() returns whether the file
+  // was there and readable; the sections are replaced either way.
   bool loadFile(PhSettingsScope scope, PhSettingsDomain domain,
                 const std::string &path);
   bool saveFile(PhSettingsScope scope, PhSettingsDomain domain,
