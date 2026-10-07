@@ -27,17 +27,21 @@ class PhAudioMixModel : public QObject {
   // False before a project is open: the buses are the project's.
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY busesChanged)
 
-  // The patch: which bus goes to which channels of the output device.
-  // [{bus, channel, gain}] -- channels counted from 1, the way they are
+  // The patch: which bus goes to which channels of which output.
+  // [{bus, output, channel, gain}] -- channels counted from 1, the way they are
   // printed on the interface.
   Q_PROPERTY(QVariantList routes READ routes NOTIFY routesChanged)
-  // What a route can name: "Master", then the buses.
+  // What a route can name: "Master", then the buses; "Main", then the outputs.
   Q_PROPERTY(QStringList routeBuses READ routeBuses NOTIFY busesChanged)
-  // One entry per channel of the output device this machine has open, saying
-  // what is patched to it: [{channel, carries}]. Changes with the patch and
-  // with the device, so it has a signal of its own.
+  Q_PROPERTY(QStringList routeOutputs READ routeOutputs NOTIFY patchChanged)
+  // Every output as it stands on this machine, the main one first:
+  // [{name, label, wanted, device, open, channels, strips: [{channel,
+  // carries}]}]. `name` is what the project calls it (empty for the main
+  // one); `wanted` is the device id this machine was told, `device` the name
+  // of the one that is open. A strip is one channel of that device and what is
+  // patched to it. Changes with the patch and with the devices, so it has a
+  // signal of its own.
   Q_PROPERTY(QVariantList outputs READ outputs NOTIFY patchChanged)
-  Q_PROPERTY(QString outputName READ outputName NOTIFY patchChanged)
 
 public:
   explicit PhAudioMixModel(QObject *parent = nullptr);
@@ -62,15 +66,28 @@ public:
 
   QVariantList routes() const;
   QStringList routeBuses() const;
+  QStringList routeOutputs() const;
   QVariantList outputs() const;
-  QString outputName() const;
+
+  // A new output besides the main one, with a name nothing else has. The
+  // project's; which device it is here is setOutputDevice().
+  Q_INVOKABLE void addOutput();
+  Q_INVOKABLE void removeOutput(const QString &name);
+  // Refused, and the row put back, when the name is empty or taken. Routes to
+  // it follow, and so does what this machine said about it.
+  Q_INVOKABLE void renameOutput(const QString &name, const QString &renamed);
+  // Which device an output is on this machine. Kept with the machine, not the
+  // project. An empty id leaves the output unopened here.
+  Q_INVOKABLE void setOutputDevice(const QString &name,
+                                   const QString &deviceId);
 
   // A new route for the master mix on the first channels, to be pointed
   // somewhere.
   Q_INVOKABLE void addRoute();
   Q_INVOKABLE void removeRoute(int index);
-  // `busIndex` counts into routeBuses.
+  // `busIndex` counts into routeBuses, `outputIndex` into routeOutputs.
   Q_INVOKABLE void setRouteBus(int index, int busIndex);
+  Q_INVOKABLE void setRouteOutput(int index, int outputIndex);
   // `channel` counts from 1.
   Q_INVOKABLE void setRouteChannel(int index, int channel);
   Q_INVOKABLE void setRouteGain(int index, double gain);
@@ -81,11 +98,12 @@ public:
   // would take the focus out of the field being typed in.
   Q_INVOKABLE QVariantMap routeState(int index) const;
 
-  // Peak level of each output device channel right now, linear. Polled by the
+  // Peak level of each channel of an output right now, linear. Polled by the
   // page while it is showing.
-  Q_INVOKABLE QVariantList outputLevels() const;
-  // A short tone on one output channel (counted from 1), to find its speaker.
-  Q_INVOKABLE void playTestTone(int channel);
+  Q_INVOKABLE QVariantList outputLevels(const QString &name) const;
+  // A short tone on one channel (counted from 1) of an output, to find its
+  // speaker.
+  Q_INVOKABLE void playTestTone(const QString &name, int channel);
 
   Q_INVOKABLE void refresh();
 
@@ -98,4 +116,6 @@ private:
   // Every edit ends the same way: apply to the live mixer, persist the Project
   // scope (and only that one).
   void commit();
+  // The same for what is true of this machine only: which device an output is.
+  void commitMachine();
 };

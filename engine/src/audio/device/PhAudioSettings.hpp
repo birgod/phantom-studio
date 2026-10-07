@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhAudioOutputLink.hpp"
 #include "PhSettings.hpp"
 #include <string>
+#include <vector>
 
 // Which device the sound comes out of, and how it runs.
 //
@@ -26,6 +28,11 @@ public:
   // wider than the device, so asking for 8 on a stereo card mixes 2. 0 takes
   // every channel the device has.
   int channels = 2;
+
+  // Which device each of the project's other outputs is on this machine
+  // (PhAudioMixSettings::outputs names them). The main output's is
+  // `outputDevice` above. An output with no entry here is not opened.
+  std::vector<PhAudioOutputBinding> outputs;
 
   // Frames per callback. 0 lets the backend choose. Smaller is lower latency
   // and more risk of dropouts, which is why it is a knob and not a constant --

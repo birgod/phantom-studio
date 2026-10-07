@@ -1,6 +1,8 @@
 #include "PhAudioMixModel.hpp"
 #include <PhAudioMixSettings.hpp>
+#include <PhAudioOutputLink.hpp>
 #include <PhAudioServer.hpp>
+#include <PhAudioSettings.hpp>
 #include <PhEngine.hpp>
 #include <PhSettingsServer.hpp>
 #include <algorithm>
@@ -188,15 +190,23 @@ QStringList PhAudioMixModel::routeBuses() const {
   return names;
 }
 
+QStringList PhAudioMixModel::routeOutputs() const {
+  QStringList names{tr("Main")};
+  if (auto *section = mix())
+    for (const std::string &output : section->outputs)
+      names << QString::fromStdString(output);
+  return names;
+}
+
 QVariantList PhAudioMixModel::routes() const {
   QVariantList out;
   auto *section = mix();
-  auto *audio = audioServer();
-  if (!section || !audio)
+  if (!section)
     return out;
   for (const PhAudioRoute &route : section->routes) {
     QVariantMap row;
     row["bus"] = QString::fromStdString(route.bus);
+    row["output"] = QString::fromStdString(route.output);
     row["channel"] = route.channel + 1;
     row["gain"] = static_cast<double>(route.gain);
     out.append(row);
@@ -212,22 +222,37 @@ QVariantMap PhAudioMixModel::routeState(int index) const {
   auto *audio = audioServer();
   if (!route || !audio)
     return state;
-
-  if (!route->bus.empty() && !audio->getBus(route->bus)) {
-    state["note"] = tr("no such bus");
+  const auto wrong = [&](const QString &note) {
+    state["note"] = note;
     state["ok"] = false;
     return state;
-  }
+  };
+
+  if (!route->bus.empty() && !audio->getBus(route->bus))
+    return wrong(tr("no such bus"));
+
+  // The output as it stands here: which may be nothing at all.
+  int deviceChannels = 0;
+  bool declared = false;
+  bool open = false;
+  for (const PhAudioOutputInfo &output : audio->getOutputs())
+    if (output.name == route->output) {
+      declared = true;
+      open = output.open;
+      deviceChannels = output.channels;
+    }
+  if (!declared)
+    return wrong(tr("no such output"));
+  if (!open)
+    return wrong(tr("not open on this machine"));
+
   const int width = audio->busChannels(route->bus);
   const int last = route->channel + width; // counted from 1
-  const int deviceChannels = audio->outputChannels();
-  if (deviceChannels > 0 && last > deviceChannels) {
-    state["note"] =
-        tr("to %1 — this device has %2").arg(last).arg(deviceChannels);
-    state["ok"] = false;
-  } else if (width > 1) {
+  if (last > deviceChannels)
+    return wrong(
+        tr("to %1 — this device has %2").arg(last).arg(deviceChannels));
+  if (width > 1)
     state["note"] = tr("to %1").arg(last);
-  }
   return state;
 }
 
@@ -237,49 +262,148 @@ QVariantList PhAudioMixModel::outputs() const {
   auto *audio = audioServer();
   if (!section || !audio)
     return out;
-  const int deviceChannels = audio->outputChannels();
-  std::vector<QStringList> carries(
-      static_cast<size_t>(std::max(0, deviceChannels)));
 
-  // The same reading of the patch the mixer makes: a route's bus on the
-  // channels from where it starts, and the master mix on the first ones unless
-  // a route says where it goes.
-  const auto place = [&](const std::string &bus, int channel) {
-    const int width = audio->busChannels(bus);
-    const QString name =
-        bus.empty() ? tr("Master") : QString::fromStdString(bus);
-    for (int c = 0; c < width; ++c) {
-      const int target = channel + c;
-      if (target < 0 || target >= deviceChannels)
+  for (const PhAudioOutputInfo &info : audio->getOutputs()) {
+    std::vector<QStringList> carries(
+        static_cast<size_t>(std::max(0, info.channels)));
+
+    // The same reading of the patch the mixer makes: a route's bus on the
+    // channels from where it starts, and the master mix on the main output's
+    // first ones unless a route says where on it it goes.
+    const auto place = [&](const std::string &bus, int channel) {
+      const int width = audio->busChannels(bus);
+      const QString name =
+          bus.empty() ? tr("Master") : QString::fromStdString(bus);
+      for (int c = 0; c < width; ++c) {
+        const int target = channel + c;
+        if (target < 0 || target >= info.channels)
+          continue;
+        carries[static_cast<size_t>(target)]
+            << (width > 1 ? QStringLiteral("%1 %2").arg(name).arg(c + 1)
+                          : name);
+      }
+    };
+    bool masterRouted = false;
+    for (const PhAudioRoute &route : section->routes) {
+      if (route.output != info.name ||
+          (!route.bus.empty() && !audio->getBus(route.bus)))
         continue;
-      carries[static_cast<size_t>(target)]
-          << (width > 1 ? QStringLiteral("%1 %2").arg(name).arg(c + 1) : name);
+      masterRouted = masterRouted || route.bus.empty();
+      place(route.bus, route.channel);
     }
-  };
-  bool masterRouted = false;
-  for (const PhAudioRoute &route : section->routes) {
-    if (!route.bus.empty() && !audio->getBus(route.bus))
-      continue;
-    masterRouted = masterRouted || route.bus.empty();
-    place(route.bus, route.channel);
-  }
-  if (!masterRouted)
-    place({}, 0);
+    if (info.name.empty() && !masterRouted)
+      place({}, 0);
 
-  for (int c = 0; c < deviceChannels; ++c) {
+    QVariantList strips;
+    for (int c = 0; c < info.channels; ++c) {
+      QVariantMap strip;
+      strip["channel"] = c + 1;
+      strip["carries"] =
+          carries[static_cast<size_t>(c)].join(QStringLiteral(" + "));
+      strips.append(strip);
+    }
+
     QVariantMap row;
-    row["channel"] = c + 1;
-    row["carries"] =
-        carries[static_cast<size_t>(c)].join(QStringLiteral(" + "));
+    row["name"] = QString::fromStdString(info.name);
+    row["label"] =
+        info.name.empty() ? tr("Main") : QString::fromStdString(info.name);
+    row["wanted"] = QString::fromStdString(info.wanted);
+    row["device"] = QString::fromStdString(info.device);
+    row["open"] = info.open;
+    row["channels"] = info.channels;
+    row["strips"] = strips;
     out.append(row);
   }
   return out;
 }
 
-QString PhAudioMixModel::outputName() const {
-  auto *audio = audioServer();
-  return audio ? QString::fromStdString(audio->getOutputDeviceName())
-               : QString();
+void PhAudioMixModel::addOutput() {
+  auto *section = mix();
+  if (!section)
+    return;
+  std::string name;
+  for (int n = 1;; ++n) {
+    name = "Output " + std::to_string(n);
+    if (std::find(section->outputs.begin(), section->outputs.end(), name) ==
+        section->outputs.end())
+      break;
+  }
+  section->outputs.push_back(std::move(name));
+  commit();
+  emit patchChanged();
+}
+
+void PhAudioMixModel::removeOutput(const QString &name) {
+  auto *section = mix();
+  const std::string output = name.toStdString();
+  if (!section || output.empty())
+    return;
+  // Its routes go with it: a route to an output that is gone routes nothing.
+  std::erase(section->outputs, output);
+  std::erase_if(section->routes, [&](const PhAudioRoute &route) {
+    return route.output == output;
+  });
+  commit();
+  if (auto *machine = PhSettingsServer::section<PhAudioSettings>()) {
+    std::erase_if(machine->outputs, [&](const PhAudioOutputBinding &binding) {
+      return binding.output == output;
+    });
+    commitMachine();
+  }
+  emit routesChanged();
+  emit patchChanged();
+}
+
+void PhAudioMixModel::renameOutput(const QString &name,
+                                   const QString &renamed) {
+  auto *section = mix();
+  const std::string from = name.toStdString();
+  const std::string to = renamed.trimmed().toStdString();
+  const bool taken =
+      section && std::find(section->outputs.begin(), section->outputs.end(),
+                           to) != section->outputs.end();
+  if (section && !from.empty() && !to.empty() && from != to && !taken) {
+    for (std::string &output : section->outputs)
+      if (output == from)
+        output = to;
+    for (PhAudioRoute &route : section->routes)
+      if (route.output == from)
+        route.output = to;
+    // What this machine said about the output is about the same output.
+    if (auto *machine = PhSettingsServer::section<PhAudioSettings>()) {
+      for (PhAudioOutputBinding &binding : machine->outputs)
+        if (binding.output == from)
+          binding.output = to;
+      commitMachine();
+    }
+    commit();
+  }
+  // Announced either way: a refused name has to leave the field.
+  emit routesChanged();
+  emit patchChanged();
+}
+
+void PhAudioMixModel::setOutputDevice(const QString &name,
+                                      const QString &deviceId) {
+  auto *machine = PhSettingsServer::section<PhAudioSettings>();
+  const std::string output = name.toStdString();
+  if (!machine)
+    return;
+  // The main output's device is the Audio section's own setting.
+  if (output.empty()) {
+    machine->outputDevice = deviceId.toStdString();
+  } else {
+    auto found = std::find_if(machine->outputs.begin(), machine->outputs.end(),
+                              [&](const PhAudioOutputBinding &binding) {
+                                return binding.output == output;
+                              });
+    if (found == machine->outputs.end())
+      machine->outputs.push_back({output, deviceId.toStdString()});
+    else
+      found->device = deviceId.toStdString();
+  }
+  commitMachine();
+  emit patchChanged();
 }
 
 void PhAudioMixModel::addRoute() {
@@ -317,6 +441,21 @@ void PhAudioMixModel::setRouteBus(int index, int busIndex) {
   emit patchChanged();
 }
 
+void PhAudioMixModel::setRouteOutput(int index, int outputIndex) {
+  auto *section = mix();
+  PhAudioRoute *route = routeAt(index);
+  if (!section || !route || outputIndex < 0 ||
+      outputIndex > static_cast<int>(section->outputs.size()))
+    return;
+  // Row 0 is the main output, which a route names by leaving it empty.
+  route->output = outputIndex == 0
+                      ? std::string()
+                      : section->outputs[static_cast<size_t>(outputIndex - 1)];
+  commit();
+  emit routesChanged();
+  emit patchChanged();
+}
+
 void PhAudioMixModel::setRouteChannel(int index, int channel) {
   PhAudioRoute *route = routeAt(index);
   if (!route || route->channel == channel - 1)
@@ -334,17 +473,28 @@ void PhAudioMixModel::setRouteGain(int index, double gain) {
   commit();
 }
 
-QVariantList PhAudioMixModel::outputLevels() const {
+QVariantList PhAudioMixModel::outputLevels(const QString &name) const {
   QVariantList out;
   if (auto *audio = audioServer())
-    for (float level : audio->getOutputLevels())
+    for (float level : audio->getOutputLevels(name.toStdString()))
       out.append(static_cast<double>(level));
   return out;
 }
 
-void PhAudioMixModel::playTestTone(int channel) {
+void PhAudioMixModel::playTestTone(const QString &name, int channel) {
   if (auto *audio = audioServer())
-    audio->playTestTone(channel - 1);
+    audio->playTestTone(channel - 1, 1.5, name.toStdString());
+}
+
+void PhAudioMixModel::commitMachine() {
+  auto *machine = PhSettingsServer::section<PhAudioSettings>();
+  if (!machine)
+    return;
+  machine->applied();
+  // The User scope and only that one: which sound card this computer has must
+  // never be written into the project.
+  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    settings->saveScope(PhSettingsScope::User);
 }
 
 void PhAudioMixModel::refresh() {

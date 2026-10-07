@@ -1,10 +1,13 @@
 #include "PhMiniaudioBackend.hpp"
 #include "PhLog.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Device I/O only. This is the one translation unit that sees the library, so
@@ -161,16 +164,45 @@ private:
   PhAudioFormat _format;
   std::string _name;
   PhAudioDirection _direction = PhAudioDirection::Playback;
-  PhAudioCallback *_callback = nullptr;
+  // Null once silenced, and `_calling` counts the callbacks under way, so
+  // that silencing can wait out one that has already begun.
+  std::atomic<PhAudioCallback *> _callback{nullptr};
+  std::atomic<int> _calling{0};
 
   // Straight through: the buffer is the hardware's, as wide as the hardware
   // is, and what goes on which channel is decided above this layer.
+  // When the device last asked for a block, and whether the host said it
+  // stopped. Between them they are how a device that was unplugged is told
+  // from one that is merely quiet: hosts differ in whether they say anything,
+  // but none of them keeps calling back.
+  std::atomic<int64_t> _lastBlock{0};
+  std::atomic<bool> _stopped{false};
+  std::atomic<bool> _closing{false};
+
+  static int64_t now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
+
+  static void notified(const ma_device_notification *notification) {
+    auto *self =
+        static_cast<PhMiniaudioDevice *>(notification->pDevice->pUserData);
+    if (notification->type == ma_device_notification_type_stopped &&
+        !self->_closing.load())
+      self->_stopped.store(true);
+  }
+
   static void trampoline(ma_device *device, void *output, const void *input,
                          ma_uint32 frames) {
     auto *self = static_cast<PhMiniaudioDevice *>(device->pUserData);
-    self->_callback->processAudio(
-        static_cast<const float *>(input), static_cast<float *>(output),
-        static_cast<int>(frames), self->_format.channels);
+    self->_lastBlock.store(now(), std::memory_order_relaxed);
+    self->_calling.fetch_add(1);
+    if (PhAudioCallback *callback = self->_callback.load())
+      callback->processAudio(static_cast<const float *>(input),
+                             static_cast<float *>(output),
+                             static_cast<int>(frames), self->_format.channels);
+    self->_calling.fetch_sub(1);
   }
 
 public:
@@ -198,6 +230,7 @@ public:
     config.periodSizeInFrames =
         static_cast<ma_uint32>(std::max(0, desc.format.blockSize));
     config.dataCallback = &trampoline;
+    config.notificationCallback = &notified;
     config.pUserData = this;
     config.pulse.pStreamNamePlayback = kClientName;
     config.pulse.pStreamNameCapture = kClientName;
@@ -222,6 +255,7 @@ public:
   ~PhMiniaudioDevice() override {
     // Joins the audio thread, so the callback has returned for the last time
     // before anything it reads goes away.
+    _closing.store(true);
     if (_open)
       ma_device_uninit(&_device);
   }
@@ -236,7 +270,22 @@ public:
   const char *failure() const { return ma_result_description(_result); }
 
   // After construction, because the callback reads members set there.
-  bool start() { return _open && ma_device_start(&_device) == MA_SUCCESS; }
+  bool start() {
+    _lastBlock.store(now());
+    return _open && ma_device_start(&_device) == MA_SUCCESS;
+  }
+
+  void silence() override {
+    _callback.store(nullptr);
+    while (_calling.load() > 0)
+      std::this_thread::yield();
+  }
+
+  // Two seconds without a block is not a slow device. A host's largest period
+  // is a fraction of that.
+  bool isLost() const override {
+    return _open && (_stopped.load() || now() - _lastBlock.load() > 2000);
+  }
 };
 
 } // namespace

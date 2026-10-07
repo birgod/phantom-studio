@@ -6,7 +6,9 @@
 
 #include <PhAudioBus.hpp>
 #include <PhAudioChain.hpp>
+#include <PhAudioClockBridge.hpp>
 #include <PhAudioMixSettings.hpp>
+#include <PhAudioOutputLink.hpp>
 #include <PhAudioProcessor.hpp>
 #include <PhAudioServer.hpp>
 #include <PhAudioSettings.hpp>
@@ -50,32 +52,48 @@ struct Silence : public PhAudioCallback {
   void processAudio(const float *, float *, int, int) override {}
 };
 
-// A backend with a fixed list of devices, the first of which is its default.
-// It opens exactly what it is asked for or nothing, which is the contract the
-// server's routing is written against.
+// A backend with a list of devices, the first of which is its default. It
+// opens exactly what it is asked for or nothing, which is the contract the
+// server's routing is written against. A device can be pulled out
+// (detach) and put back (attach), the way hardware is.
 class FakeBackend : public PhAudioBackend {
 private:
+  using Present = std::vector<std::string>;
+
   struct Device : public PhNullAudioDevice {
     std::string id;
-    Device(const PhAudioDeviceDesc &desc, std::string local)
+    std::shared_ptr<Present> present;
+    Device(const PhAudioDeviceDesc &desc, std::string local,
+           std::shared_ptr<Present> attached)
         : PhNullAudioDevice(desc.format, desc.direction, desc.callback),
-          id(std::move(local)) {}
+          id(std::move(local)), present(std::move(attached)) {}
     std::string name() const override { return id; }
+    bool isLost() const override {
+      return std::find(present->begin(), present->end(), id) == present->end();
+    }
   };
 
   std::string _name;
-  std::vector<std::string> _devices;
+  std::shared_ptr<Present> _devices = std::make_shared<Present>();
 
 public:
   std::string lastOpened;
   int opens = 0;
+  // The device most recently opened, for a test to pump. Valid while the
+  // server keeps it open.
+  PhNullAudioDevice *last = nullptr;
   // How many channels its devices have, as hardware does. 0 for a device with
   // no width of its own, which is as wide as it is asked to be.
   int hardwareChannels = 0;
 
   template <typename... Ids>
   explicit FakeBackend(std::string name, Ids... devices)
-      : _name(std::move(name)), _devices{std::string(devices)...} {}
+      : _name(std::move(name)) {
+    (_devices->push_back(std::string(devices)), ...);
+  }
+
+  void detach(const std::string &id) { std::erase(*_devices, id); }
+  void attach(const std::string &id) { _devices->push_back(id); }
 
   std::string name() const override { return _name; }
   std::string displayName() const override { return "Fake " + _name; }
@@ -83,11 +101,11 @@ public:
   std::vector<PhAudioDeviceInfo>
   enumerateDevices(PhAudioDirection) const override {
     std::vector<PhAudioDeviceInfo> devices;
-    for (const std::string &id : _devices) {
+    for (const std::string &id : *_devices) {
       PhAudioDeviceInfo info;
       info.id = id;
       info.name = id;
-      info.channels = 2;
+      info.channels = hardwareChannels > 0 ? hardwareChannels : 2;
       info.isDefault = devices.empty();
       devices.push_back(std::move(info));
     }
@@ -96,11 +114,11 @@ public:
 
   std::unique_ptr<PhAudioDevice>
   openDevice(const PhAudioDeviceDesc &desc) override {
-    if (!desc.callback || _devices.empty())
+    if (!desc.callback || _devices->empty())
       return nullptr;
     const std::string local =
-        desc.deviceId.empty() ? _devices.front() : desc.deviceId;
-    if (std::find(_devices.begin(), _devices.end(), local) == _devices.end())
+        desc.deviceId.empty() ? _devices->front() : desc.deviceId;
+    if (std::find(_devices->begin(), _devices->end(), local) == _devices->end())
       return nullptr;
     lastOpened = local;
     ++opens;
@@ -109,7 +127,9 @@ public:
       opened.format.channels = hardwareChannels;
     else if (opened.format.channels <= 0)
       opened.format.channels = PhAudioFormat{}.channels;
-    return std::make_unique<Device>(opened, local);
+    auto device = std::make_unique<Device>(opened, local, _devices);
+    last = device.get();
+    return device;
   }
 };
 
@@ -632,6 +652,232 @@ TEST_F(PhAudioRouteTest, ATestToneIsOnOneChannelAndStopsByItself) {
   server.removeSource(&source);
 }
 
+// ── A second output device ──────────────────────────────────────────────────
+
+// The desk's own stereo output as the main one, and an eight-output interface
+// the project calls "Monitors".
+class PhAudioOutputsTest : public ::testing::Test {
+protected:
+  static constexpr int kOutputs = 8;
+
+  void SetUp() override {
+    desk = std::make_shared<FakeBackend>("desk", "main");
+    rack = std::make_shared<FakeBackend>("rack", "iface");
+    rack->hardwareChannels = kOutputs;
+    server.registerBackend(desk);
+    server.registerBackend(rack);
+    server.setOutputDeviceId("desk:main");
+    server.setOutputNames({"Monitors"});
+    server.setBusLayout({{"Cue", 2, 1.0f, false}});
+    server.addSource(&cue, "Cue");
+  }
+
+  void TearDown() override { server.removeSource(&cue); }
+
+  void patchMonitors() {
+    server.setOutputDevices({{"Monitors", "rack:iface"}});
+  }
+
+  // What the other output's device is handed for what the mix renders now.
+  // The ring between them is a queue, so what was waiting in it is played out
+  // first; then the main device renders, which is what fills it, and the
+  // other device takes half of that.
+  std::vector<float> monitors() {
+    rack->last->pump(48000);
+    desk->last->pump(4800);
+    rack->last->pump(2400);
+    const auto &buffer = rack->last->buffer();
+    return {buffer.end() - kOutputs, buffer.end()};
+  }
+
+  PhAudioServer server;
+  std::shared_ptr<FakeBackend> desk;
+  std::shared_ptr<FakeBackend> rack;
+  ConstantSource cue{0.5f, 1 << 24};
+};
+
+TEST_F(PhAudioOutputsTest, AnOutputIsNotOpenUntilThisMachineSaysWhichDevice) {
+  auto outputs = server.getOutputs();
+  ASSERT_EQ(outputs.size(), 2u);
+  EXPECT_EQ(outputs[0].name, "") << "the main output comes first";
+  EXPECT_TRUE(outputs[0].open);
+  EXPECT_EQ(outputs[1].name, "Monitors");
+  EXPECT_FALSE(outputs[1].open);
+  EXPECT_EQ(rack->opens, 0)
+      << "the project names an output; it does not pick a sound card";
+
+  patchMonitors();
+  outputs = server.getOutputs();
+  EXPECT_TRUE(outputs[1].open);
+  EXPECT_EQ(outputs[1].device, "iface");
+  EXPECT_EQ(outputs[1].channels, kOutputs);
+}
+
+TEST_F(PhAudioOutputsTest, ADeviceThatIsNotThereIsNotReplacedByTheDefault) {
+  const int deskOpens = desk->opens;
+  server.setOutputDevices({{"Monitors", "rack:left at the venue"}});
+  EXPECT_FALSE(server.getOutputs()[1].open);
+  EXPECT_EQ(desk->opens, deskOpens)
+      << "the default is where the main output already is; a second mix "
+         "landing on it is not a fallback";
+}
+
+TEST_F(PhAudioOutputsTest, ARouteSendsABusToTheOutputItNames) {
+  patchMonitors();
+  server.setRoutes({{"Cue", 2, 1.0f, "Monitors"}});
+
+  EXPECT_EQ(monitors(), (std::vector<float>{0, 0, 0.5f, 0.5f, 0, 0, 0, 0}));
+  EXPECT_NEAR(server.getOutputLevels("Monitors")[2], 0.5f, 1e-4f);
+  EXPECT_NEAR(server.getOutputLevels("Monitors")[0], 0.0f, 1e-4f);
+
+  // And not to the main one: nothing put it there.
+  const auto &main = desk->last->buffer();
+  EXPECT_FLOAT_EQ(main[main.size() - 1], 0.0f);
+  EXPECT_TRUE(server.getOutputLevels("No such output").empty());
+}
+
+TEST_F(PhAudioOutputsTest, TheMasterMixIsOnlyOnAnotherOutputIfRoutedThere) {
+  patchMonitors();
+  ConstantSource desk1(0.25f, 1 << 24);
+  server.addSource(&desk1);
+  EXPECT_EQ(monitors(), std::vector<float>(kOutputs, 0.0f))
+      << "the master's default place is on the main output";
+
+  server.setRoutes({{"", 6, 1.0f, "Monitors"}});
+  EXPECT_EQ(monitors(), (std::vector<float>{0, 0, 0, 0, 0, 0, 0.25f, 0.25f}));
+  const auto &main = desk->last->buffer();
+  EXPECT_FLOAT_EQ(main[main.size() - 1], 0.25f)
+      << "and sending it there did not take it off the main output";
+  server.removeSource(&desk1);
+}
+
+// Whoever renders the mix feeds the other outputs. With no main device that
+// is the idle clock, which renders it the way this does.
+TEST_F(PhAudioOutputsTest, TheMixFeedsTheOtherOutputsWhoeverRendersIt) {
+  patchMonitors();
+  server.setRoutes({{"Cue", 0, 1.0f, "Monitors"}});
+
+  std::vector<float> discard(4800 * 2, 0.0f);
+  server.renderMix(discard.data(), 4800, 2);
+  rack->last->pump(2400);
+  const auto &buffer = rack->last->buffer();
+  EXPECT_FLOAT_EQ(buffer[buffer.size() - kOutputs], 0.5f);
+}
+
+TEST_F(PhAudioOutputsTest, ATestToneCanBeSentToOneChannelOfAnOutput) {
+  patchMonitors();
+  server.playTestTone(5, 0.5, "Monitors");
+  desk->last->pump(4800);
+  rack->last->pump(2400);
+
+  const auto &buffer = rack->last->buffer();
+  std::vector<float> peak(kOutputs, 0.0f);
+  for (size_t i = 0; i < buffer.size(); ++i)
+    peak[i % kOutputs] = std::max(peak[i % kOutputs], std::abs(buffer[i]));
+  EXPECT_GT(peak[5], 0.05f);
+  for (int c = 0; c < kOutputs; ++c)
+    if (c != 5)
+      EXPECT_FLOAT_EQ(peak[static_cast<size_t>(c)], 0.0f) << "channel " << c;
+
+  const auto &main = desk->last->buffer();
+  for (float sample : main)
+    ASSERT_FLOAT_EQ(sample, 0.0f) << "and not on the main output";
+}
+
+TEST_F(PhAudioOutputsTest, RemovingAnOutputClosesItsDevice) {
+  patchMonitors();
+  ASSERT_TRUE(server.getOutputs()[1].open);
+  server.setOutputNames({});
+  EXPECT_EQ(server.getOutputs().size(), 1u);
+
+  // Declared again, it finds the device this machine already said it has.
+  server.setOutputNames({"Monitors"});
+  EXPECT_TRUE(server.getOutputs()[1].open);
+}
+
+// ── Devices that go away and come back ──────────────────────────────────────
+
+TEST_F(PhAudioOutputsTest, AnUnpluggedMainDeviceFallsBackAndIsTakenBackLater) {
+  server.setOutputDeviceId("rack:iface");
+  ASSERT_EQ(server.getOutputDeviceName(), "iface");
+
+  rack->detach("iface");
+  server.checkDevices();
+  EXPECT_EQ(server.getOutputDeviceName(), "main")
+      << "the default, rather than silence";
+  EXPECT_EQ(server.getOutputs()[0].wanted, "rack:iface")
+      << "what was asked for is not forgotten";
+
+  // Nothing is reopened while it is still away.
+  const int opens = desk->opens;
+  server.checkDevices();
+  EXPECT_EQ(desk->opens, opens);
+
+  rack->attach("iface");
+  server.checkDevices();
+  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+}
+
+TEST_F(PhAudioOutputsTest, AnUnpluggedOutputClosesAndReopensWhenItReturns) {
+  patchMonitors();
+  server.setRoutes({{"Cue", 0, 1.0f, "Monitors"}});
+  ASSERT_TRUE(server.getOutputs()[1].open);
+
+  rack->detach("iface");
+  server.checkDevices();
+  EXPECT_FALSE(server.getOutputs()[1].open);
+  EXPECT_EQ(server.getOutputDeviceName(), "main") << "the main output stays";
+  desk->last->pump(4800); // the mix goes on without it
+
+  rack->attach("iface");
+  server.checkDevices();
+  ASSERT_TRUE(server.getOutputs()[1].open);
+  EXPECT_FLOAT_EQ(monitors()[0], 0.5f) << "and its routes are in force again";
+}
+
+// ── The ring between two clocks ─────────────────────────────────────────────
+
+// Every channel has to come out as the channel it went in as, through any
+// number of rate corrections: a slip of one sample would move every channel
+// along by one.
+TEST(PhAudioClockBridgeTest, ChannelsStayTheirOwnAcrossDrift) {
+  PhAudioClockBridge bridge;
+  bridge.reset(48000, 3, 0.02);
+  std::vector<float> in(260 * 3);
+  for (size_t i = 0; i < in.size(); ++i)
+    in[i] = 0.1f * static_cast<float>(i % 3 + 1);
+  std::vector<float> out(256 * 3, 0.0f);
+
+  int produced = 0;
+  for (int i = 0; i < 400; ++i) {
+    bridge.write(in.data(), 260); // the writer runs fast
+    produced = bridge.read(out.data(), 256);
+  }
+  ASSERT_GT(produced, 0);
+  EXPECT_GT(bridge.readRatio(), 1.0) << "the reader is catching up";
+  for (int f = 0; f < produced; ++f)
+    for (int c = 0; c < 3; ++c)
+      ASSERT_NEAR(out[static_cast<size_t>(f) * 3 + c], 0.1f * (c + 1), 1e-5f)
+          << "frame " << f << " channel " << c;
+  EXPECT_EQ(bridge.overrunFrames(), 0u);
+}
+
+TEST(PhAudioClockBridgeTest, NothingIsReadUntilTheRingHasFilledOnce) {
+  PhAudioClockBridge bridge;
+  bridge.reset(48000, 1, 0.02); // 960 frames
+  std::vector<float> in(480, 0.5f);
+  std::vector<float> out(64, 9.0f);
+
+  bridge.write(in.data(), 480);
+  EXPECT_EQ(bridge.read(out.data(), 64), 0);
+  EXPECT_FLOAT_EQ(out[0], 9.0f) << "and what it did not produce is untouched";
+
+  bridge.write(in.data(), 480);
+  bridge.write(in.data(), 480);
+  EXPECT_EQ(bridge.read(out.data(), 64), 64);
+  EXPECT_FLOAT_EQ(out[0], 0.5f);
+}
+
 // ── Taking things out of a mix that is being rendered ───────────────────────
 
 // Slow on purpose, and says where it is: `inside` while a block is reading it.
@@ -764,6 +1010,7 @@ TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
   mix->masterGain = 0.25f;
   mix->buses = {{"Stream", 2, 1.0f, false}};
   mix->routes = {{"Stream", 2, 1.0f}};
+  mix->outputs = {"Monitors"};
 
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
@@ -774,6 +1021,8 @@ TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
   EXPECT_FLOAT_EQ(server.masterBus()->gain(), 0.25f);
   EXPECT_EQ(server.getRoutes(),
             (std::vector<PhAudioRoute>{{"Stream", 2, 1.0f}}));
+  ASSERT_EQ(server.getOutputs().size(), 2u);
+  EXPECT_EQ(server.getOutputs()[1].name, "Monitors");
   server.finalize();
 
   *audio = audioWas;

@@ -71,6 +71,19 @@ public:
   // What the device actually runs at, which may differ from what was asked for.
   virtual const PhAudioFormat &format() const = 0;
 
+  // Whether the device has stopped by itself -- unplugged, or taken away by
+  // the system -- and has to be opened again to be heard. A device somebody
+  // drives by hand is never lost: nothing but its caller decides when it runs.
+  virtual bool isLost() const { return false; }
+
+  // Stop calling back, now and for good, without closing. For a device that
+  // is lost. Closing one asks the host for something it has already taken
+  // away, and some hosts never answer -- so the close is done somewhere that
+  // can afford to wait, and this is what makes that safe: once it returns the
+  // callback is not running and will not run again, so whatever the callback
+  // reads may go while the device lingers.
+  virtual void silence() {}
+
   // Which device this turned out to be. Not necessarily the one asked for: a
   // device that is not attached opens the default instead, so this is the only
   // place that says where the sound is going.

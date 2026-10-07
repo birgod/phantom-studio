@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhAudioBus.hpp"
 #include "PhSettings.hpp"
+#include <string>
 #include <vector>
 
 // The project's mixes: which buses exist besides the master mix, how wide each
@@ -23,8 +24,14 @@ public:
 
   std::vector<PhAudioBusConfig> buses;
 
-  // Which bus goes to which channels of the output device. The patch is the
-  // show's, like the buses; which device it lands on is the machine's.
+  // The outputs besides the main one, by name: "Monitors", "Foyer". A show
+  // has them or it does not; which sound card each is belongs to the machine
+  // (PhAudioSettings::outputs), and one a machine has no device for is simply
+  // not heard there.
+  std::vector<std::string> outputs;
+
+  // Which bus goes to which channels of which output. The patch is the show's,
+  // like the buses; which device it lands on is the machine's.
   std::vector<PhAudioRoute> routes;
 
   void applied() override;

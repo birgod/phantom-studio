@@ -3,6 +3,7 @@
 #include "PhAudioChain.hpp"
 #include "PhAudioHandover.hpp"
 #include "PhAudioMixSettings.hpp"
+#include "PhAudioOutputLink.hpp"
 #include "PhAudioSettings.hpp"
 #include "PhAudioSource.hpp"
 #include "PhLog.hpp"
@@ -14,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -57,8 +59,17 @@ struct PhAudioMixGraph {
   // that resizing it for a new format is a handover like any other edit and
   // never a reallocation under the audio thread.
   std::vector<float> scratch;
-  // What reaches the device, and where on it.
+  // What reaches the main device, and where on it.
   std::vector<Route> routes;
+  // What reaches each other output: its routes, laid out at its device's
+  // width in `staged` and handed to its link once per block.
+  struct Send {
+    PhAudioOutputLink *link = nullptr;
+    int channels = 0;
+    std::vector<Route> routes;
+    std::vector<float> staged;
+  };
+  std::vector<Send> sends;
   // How wide the master mix is when the device asks for a block. A device asks
   // at its own width, which says nothing about the mix's.
   int masterChannels = 2;
@@ -114,11 +125,29 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   int deviceChannels = 0;
   PhAudioMeter outputMeter;
 
-  // The project's patch: which bus goes to which of the device's channels.
+  // The project's patch: which bus goes to which channels of which output.
   std::vector<PhAudioRoute> routes;
+
+  // The outputs besides the main one. The project names them; this machine
+  // says which device each is, and one it says nothing about is not opened --
+  // unlike the main output there is no default to fall back to, because the
+  // default is where the main output already is.
+  struct Output {
+    std::string name;
+    std::string deviceId; // this machine's; empty = not patched here
+    std::string backend;  // the one that opened the link's device
+    std::unique_ptr<PhAudioOutputLink> link;
+  };
+  std::vector<Output> outputs;
+  std::vector<PhAudioOutputBinding> bindings;
+  // Whether the main device that is open is the one that was asked for, or
+  // the default standing in for it.
+  bool outputIsWanted = true;
 
   // A burst of tone on one device channel, to find out which speaker it is.
   // Written by the control side, counted down by whatever renders the device.
+  // On which output: null is the main one. Compared, never followed.
+  std::atomic<PhAudioOutputLink *> toneLink{nullptr};
   std::atomic<int> toneChannel{-1};
   std::atomic<int64_t> toneFramesLeft{0};
   std::atomic<uint32_t> toneGeneration{0};
@@ -158,6 +187,15 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // Pulls the mix when no device does. See startIdleClock().
   bool running = false;
   std::jthread idleClock;
+  // Notices a device that went away, and one that came back. See watch().
+  std::jthread watcher;
+
+  // Lost devices being closed, each on a thread of its own. See bury().
+  struct Burial {
+    std::thread thread;
+    std::shared_ptr<std::atomic<bool>> done;
+  };
+  std::vector<Burial> burials;
 
   // Everything above is the control side's, and the control side is many
   // threads: every scene runtime adds and removes its own sources, the editor
@@ -189,6 +227,13 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   PhAudioBus *master() const {
     return buses.empty() ? nullptr : buses[0].get();
+  }
+
+  Output *findOutput(const std::string &name) {
+    for (Output &output : outputs)
+      if (output.name == name)
+        return &output;
+    return nullptr;
   }
 
   // The bus a name means. Empty is the master mix, and so is a name nobody
@@ -312,22 +357,44 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     }
     next->scratch.assign(static_cast<size_t>(blockFrames) * widest, 0.0f);
 
+    for (Output &output : outputs) {
+      if (!output.link || output.link->channels() <= 0)
+        continue;
+      PhAudioMixGraph::Send send;
+      send.link = output.link.get();
+      send.channels = output.link->channels();
+      send.staged.assign(static_cast<size_t>(blockFrames) * send.channels,
+                         0.0f);
+      next->sends.push_back(std::move(send));
+    }
+
     // A route names its bus, like everything else, but a name no bus has
     // routes nothing: sending the master mix to wherever a mistyped bus was
-    // patched would be worse than the silence there.
+    // patched would be worse than the silence there. The same goes for an
+    // output that is not open on this machine.
     bool masterRouted = false;
     for (const PhAudioRoute &route : routes) {
       const PhAudioBus *bus = route.bus.empty() ? master() : findBus(route.bus);
       const auto at = std::find(order.begin(), order.end(), bus);
       if (!bus || at == order.end())
         continue;
-      masterRouted = masterRouted || bus == master();
-      next->routes.push_back(
-          {static_cast<size_t>(at - order.begin()), route.channel, route.gain});
+      const PhAudioMixGraph::Route placed{
+          static_cast<size_t>(at - order.begin()), route.channel, route.gain};
+      if (route.output.empty()) {
+        masterRouted = masterRouted || bus == master();
+        next->routes.push_back(placed);
+        continue;
+      }
+      const Output *output = findOutput(route.output);
+      if (!output || !output->link)
+        continue;
+      for (auto &send : next->sends)
+        if (send.link == output->link.get())
+          send.routes.push_back(placed);
     }
-    // The master mix goes to the device's first channels unless the project
-    // says where it goes. Adding a route for another bus must not be what
-    // takes the master away.
+    // The master mix goes to the main device's first channels unless the
+    // project says where on it it goes. Adding a route for another bus, or to
+    // another output, must not be what takes the master away.
     if (!masterRouted && !order.empty())
       next->routes.push_back({order.size() - 1, 0, 1.0f});
 
@@ -343,10 +410,15 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // -- from the desk they are the same event, and silence explains none of
   // them. A backend only ever opens exactly what it was asked for or fails.
   std::unique_ptr<PhAudioDevice> open(const PhAudioDeviceDesc &desc,
-                                      std::string *openedBy = nullptr) const {
+                                      std::string *openedBy = nullptr,
+                                      bool *wanted = nullptr,
+                                      bool orDefault = true) const {
+    if (wanted)
+      *wanted = true;
     if (!desc.deviceId.empty()) {
       const auto [name, local] = splitDeviceId(desc.deviceId);
-      if (PhAudioBackend *backend = find(name)) {
+      PhAudioBackend *backend = find(name);
+      if (backend) {
         PhAudioDeviceDesc named = desc;
         named.deviceId = local;
         if (auto opened = backend->openDevice(named)) {
@@ -354,14 +426,24 @@ struct PhAudioServer::Impl : public PhAudioCallback {
             *openedBy = name;
           return opened;
         }
-        PH_LOG_WARN("PhAudioServer: {} device \"{}\" could not be opened, "
-                    "using the default",
-                    directionName(desc.direction), desc.deviceId);
-      } else {
-        PH_LOG_WARN("PhAudioServer: {} device \"{}\" names a backend that is "
-                    "not loaded, using the default",
-                    directionName(desc.direction), desc.deviceId);
       }
+      // The main output plays through the default rather than not at all. Any
+      // other output stays closed: the default is where the main output
+      // already is, and a second mix landing on it is not a fallback.
+      if (!orDefault) {
+        PH_LOG_WARN("PhAudioServer: {} device \"{}\" {}, so that output is "
+                    "not open",
+                    directionName(desc.direction), desc.deviceId,
+                    backend ? "could not be opened"
+                            : "names a backend that is not loaded");
+        return nullptr;
+      }
+      PH_LOG_WARN("PhAudioServer: {} device \"{}\" {}, using the default",
+                  directionName(desc.direction), desc.deviceId,
+                  backend ? "could not be opened"
+                          : "names a backend that is not loaded");
+      if (wanted)
+        *wanted = false;
     }
 
     PhAudioDeviceDesc unnamed = desc;
@@ -375,6 +457,83 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return nullptr;
   }
 
+  // Close a device that is lost, without waiting for it.
+  //
+  // Closing means asking the host to stop a stream, and a host that has
+  // already taken the device away may never answer (PulseAudio on PipeWire
+  // does exactly this for a sink that was unloaded). Done here, that would
+  // hold the control lock for good: no scene could add a source and the
+  // editor would stop at its next question. So the device is silenced -- which
+  // returns at once and is what makes letting go of it safe -- and closed on a
+  // thread nobody waits for.
+  void bury(std::unique_ptr<PhAudioDevice> lost) {
+    if (!lost)
+      return;
+    lost->silence();
+    std::erase_if(burials, [](Burial &burial) {
+      if (!burial.done->load())
+        return false;
+      burial.thread.join();
+      return true;
+    });
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    burials.push_back({std::thread([device = std::move(lost), done]() mutable {
+                         PhThread::setCurrentThreadName("PhAudioClose");
+                         device.reset();
+                         done->store(true);
+                       }),
+                       done});
+  }
+
+  // Take an output's device out of the mix, then close it. In that order: the
+  // mix thread writes the link's ring, so it has to have stopped before the
+  // ring goes.
+  void closeLink(Output &output, bool lost = false) {
+    if (!output.link)
+      return;
+    std::unique_ptr<PhAudioOutputLink> link = std::move(output.link);
+    output.backend.clear();
+    if (toneLink.load() == link.get())
+      toneFramesLeft.store(0);
+    reapAndRepublish();
+    awaitRender();
+    if (lost)
+      bury(link->releaseDevice());
+  }
+
+  // Open the device this machine has for an output, if it has said one. The
+  // caller publishes afterwards, so several can be opened for one publish.
+  void openLink(Output &output) {
+    closeLink(output);
+    if (output.deviceId.empty())
+      return;
+    auto link = std::make_unique<PhAudioOutputLink>();
+    PhAudioDeviceDesc desc;
+    desc.direction = PhAudioDirection::Playback;
+    // At the mix's rate: the link takes up the two clocks drifting, not a
+    // different rate altogether.
+    desc.format = {format.sampleRate, 0, requested.blockSize};
+    desc.deviceId = output.deviceId;
+    desc.callback = link.get();
+    std::string backend;
+    auto opened = open(desc, &backend, nullptr, /*orDefault*/ false);
+    if (!opened)
+      return;
+    PH_LOG_INFO("PhAudioServer: output \"{}\" on \"{}\" {}ch", output.name,
+                opened->name(), opened->format().channels);
+    link->attach(std::move(opened));
+    output.link = std::move(link);
+    output.backend = backend;
+  }
+
+  const std::string &deviceFor(const std::string &output) const {
+    static const std::string none;
+    for (const PhAudioOutputBinding &binding : bindings)
+      if (binding.output == output)
+        return binding.device;
+    return none;
+  }
+
   void openOutput() {
     PhAudioDeviceDesc desc;
     desc.direction = PhAudioDirection::Playback;
@@ -385,7 +544,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     // One thread pulls the mix at a time, so the stand-in stops before a
     // device that might start calling back is opened.
     stopIdleClock();
-    device = open(desc, &outputBackend);
+    device = open(desc, &outputBackend, &outputIsWanted);
 
     // With no device the request stands, so sources still get a coherent
     // answer to "what should I produce" while running silent.
@@ -402,10 +561,104 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     if (format.sampleRate <= 0)
       format.sampleRate = PhAudioFormat{}.sampleRate;
 
+    // The other outputs run at the mix's rate, which may just have changed.
+    for (Output &output : outputs)
+      openLink(output);
+
     // The mix buffers are sized for a format, and it may just have changed.
     reapAndRepublish();
     if (!device)
       startIdleClock();
+  }
+
+  // One look at whether the devices are still the ones that were asked for.
+  //
+  // A device does not say goodbye in any way two hosts agree on, and one that
+  // comes back says nothing at all. So this is asked rather than awaited: is
+  // anything open that has stopped, and is anything wanted that is not open
+  // but is attached now. Losing the main device leaves the mix on the idle
+  // clock or on the default device, and its return puts it back; losing
+  // another output closes it until it returns.
+  //
+  // Listing devices is a round trip to the host, so it is done only when
+  // something is actually missing, and without the lock.
+  void checkDevices(std::unique_lock<std::recursive_mutex> &lock) {
+    if (device && device->isLost()) {
+      PH_LOG_WARN("PhAudioServer: output device \"{}\" stopped",
+                  device->name());
+      bury(std::move(device));
+      openOutput();
+    }
+    for (Output &output : outputs)
+      if (output.link && output.link->isLost()) {
+        PH_LOG_WARN("PhAudioServer: output \"{}\" lost its device",
+                    output.name);
+        closeLink(output, /*lost*/ true);
+      }
+
+    const auto missing = [this] {
+      std::vector<std::string> ids;
+      if (!outputDeviceId.empty() && (!device || !outputIsWanted))
+        ids.push_back(outputDeviceId);
+      for (const Output &output : outputs)
+        if (!output.link && !output.deviceId.empty())
+          ids.push_back(output.deviceId);
+      return ids;
+    };
+    if (missing().empty())
+      return;
+
+    const std::vector<std::shared_ptr<PhAudioBackend>> asked = backends;
+    lock.unlock();
+    std::vector<std::string> attached;
+    for (const auto &backend : asked)
+      for (const PhAudioDeviceInfo &info :
+           backend->enumerateDevices(PhAudioDirection::Playback))
+        attached.push_back(backend->name() + ":" + info.id);
+    lock.lock();
+
+    const auto isAttached = [&](const std::string &id) {
+      return std::find(attached.begin(), attached.end(), id) != attached.end();
+    };
+    if (!outputDeviceId.empty() && (!device || !outputIsWanted) &&
+        isAttached(outputDeviceId)) {
+      PH_LOG_INFO("PhAudioServer: output device \"{}\" is back",
+                  outputDeviceId);
+      device.reset();
+      openOutput();
+      return; // which reopened the others as well
+    }
+    bool opened = false;
+    for (Output &output : outputs)
+      if (!output.link && !output.deviceId.empty() &&
+          isAttached(output.deviceId)) {
+        openLink(output);
+        opened = opened || output.link != nullptr;
+      }
+    if (opened)
+      reapAndRepublish();
+  }
+
+  void startWatching() {
+    if (watcher.joinable())
+      return;
+    watcher = std::jthread([this](std::stop_token stop) {
+      PhThread::setCurrentThreadName("PhAudioWatch");
+      std::mutex idle;
+      std::condition_variable_any wake;
+      while (!stop.stop_requested()) {
+        {
+          std::unique_lock wait(idle);
+          wake.wait_for(wait, stop, std::chrono::seconds(1),
+                        [] { return false; });
+        }
+        if (stop.stop_requested())
+          break;
+        std::unique_lock lock(control);
+        if (running)
+          checkDevices(lock);
+      }
+    });
   }
 
   // Keep the mix moving when no device does.
@@ -563,6 +816,45 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return frames;
   }
 
+  // Lay a set of routes out on `width` channels of `into`, which is silent
+  // where no route has written yet.
+  static void place(const PhAudioMixGraph &mix,
+                    const std::vector<PhAudioMixGraph::Route> &routes,
+                    float *into, int frames, int width) {
+    for (const PhAudioMixGraph::Route &route : routes) {
+      const PhAudioMixGraph::BusNode &node = mix.buses[route.bus];
+      const float *busMix = node.mix.data();
+      for (int c = 0; c < node.width; ++c) {
+        // Past either end of the device: patched for hardware that is not
+        // this machine's, so there is nowhere for it to go.
+        const int target = route.channel + c;
+        if (target < 0 || target >= width)
+          continue;
+        for (int f = 0; f < frames; ++f)
+          into[static_cast<size_t>(f) * width + target] +=
+              busMix[static_cast<size_t>(f) * node.width + c] * route.gain;
+      }
+    }
+  }
+
+  // What every other output is sent, written to its link. Done by whatever
+  // renders the buses, once per block: the sources were read once, so this is
+  // the only moment their sound exists to be sent anywhere.
+  void renderSends(PhAudioMixGraph &mix, int frames) {
+    for (PhAudioMixGraph::Send &send : mix.sends) {
+      float *staged = send.staged.data();
+      const size_t samples = static_cast<size_t>(frames) * send.channels;
+      std::fill_n(staged, samples, 0.0f);
+      place(mix, send.routes, staged, frames, send.channels);
+      if (toneLink.load(std::memory_order_relaxed) == send.link)
+        addTestTone(staged, frames, send.channels, mix.sampleRate);
+      for (size_t i = 0; i < samples; ++i)
+        staged[i] = std::clamp(staged[i], -1.0f, 1.0f);
+      send.link->meter().measure(staged, frames, send.channels, mix.sampleRate);
+      send.link->write(staged, frames);
+    }
+  }
+
   // The master mix, `channels` wide, added to `output`. For whoever wants the
   // mix itself rather than what a device is sent: the idle clock, an offline
   // render, a test.
@@ -576,6 +868,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     frames = renderBuses(*mix, frames, channels);
     if (frames <= 0)
       return 0;
+    renderSends(*mix, frames);
 
     // Master is last. The clamp is last too: an effect wants the headroom the
     // mix has, not a signal already squared off at the edges.
@@ -586,9 +879,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return frames;
   }
 
-  // What the device is sent: every route's bus on the channels it is patched
-  // to, `deviceChannels` wide. `output` arrives silent, and stays silent
-  // wherever no route reaches.
+  // What the main device is sent: every route's bus on the channels it is
+  // patched to, `deviceChannels` wide. `output` arrives silent, and stays
+  // silent wherever no route reaches.
   int renderDevice(float *output, int frames, int deviceChannels) {
     if (!output || frames <= 0 || deviceChannels <= 0)
       return 0;
@@ -597,23 +890,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     if (!mix || mix->buses.empty())
       return 0;
     const int rendered = renderBuses(*mix, frames, mix->masterChannels);
-
-    for (const PhAudioMixGraph::Route &route : mix->routes) {
-      const PhAudioMixGraph::BusNode &node = mix->buses[route.bus];
-      const float *busMix = node.mix.data();
-      for (int c = 0; c < node.width; ++c) {
-        // Past either end of the device: patched for hardware that is not
-        // this machine's, so there is nowhere for it to go.
-        const int target = route.channel + c;
-        if (target < 0 || target >= deviceChannels)
-          continue;
-        for (int f = 0; f < rendered; ++f)
-          output[static_cast<size_t>(f) * deviceChannels + target] +=
-              busMix[static_cast<size_t>(f) * node.width + c] * route.gain;
-      }
-    }
-
-    addTestTone(output, frames, deviceChannels, mix->sampleRate);
+    renderSends(*mix, rendered);
+    place(*mix, mix->routes, output, rendered, deviceChannels);
+    if (toneLink.load(std::memory_order_relaxed) == nullptr)
+      addTestTone(output, frames, deviceChannels, mix->sampleRate);
 
     const size_t samples = static_cast<size_t>(frames) * deviceChannels;
     for (size_t i = 0; i < samples; ++i)
@@ -694,6 +974,7 @@ bool PhAudioServer::initialize() {
   // next launch plays out of the default again with the setting still showing
   // the choice.
   if (const auto *settings = PhSettingsServer::section<PhAudioSettings>()) {
+    _impl->bindings = settings->outputs;
     _impl->outputDeviceId = settings->outputDevice;
     _impl->requested = {settings->sampleRate, settings->channels,
                         settings->blockSize};
@@ -702,10 +983,12 @@ bool PhAudioServer::initialize() {
     _impl->buses[0]->setGain(mix->masterGain);
     _impl->routes = mix->routes;
     setBusLayout(mix->buses);
+    setOutputNames(mix->outputs);
   }
 
   _impl->running = true;
   _impl->openOutput();
+  _impl->startWatching();
 
   if (!_impl->device) {
     // Headless / no audio device: run silent (not a fatal error). The mix is
@@ -720,12 +1003,35 @@ bool PhAudioServer::initialize() {
 }
 
 void PhAudioServer::finalize() {
+  // Before the lock: the watcher takes it, so it cannot be waited for while
+  // holding it.
+  if (_impl->watcher.joinable()) {
+    _impl->watcher.request_stop();
+    _impl->watcher.join();
+  }
   std::lock_guard lock(_impl->control);
   // Whatever pulls the mix calls into Impl from its own thread, so it goes
   // first. Only then is it safe for this thread to touch what it was reading.
   _impl->running = false;
   _impl->stopIdleClock();
   _impl->device.reset();
+  // Nothing renders the mix now, so nothing writes the links' rings.
+  _impl->outputs.clear();
+  // A lost device that is still being closed is given a moment and then left
+  // to it: whatever it is waiting on may never come.
+  const auto patience =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+  for (Impl::Burial &burial : _impl->burials) {
+    while (!burial.done->load() && std::chrono::steady_clock::now() < patience)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (burial.done->load())
+      burial.thread.join();
+    else
+      burial.thread.detach();
+  }
+  _impl->burials.clear();
+  _impl->bindings.clear();
+  _impl->toneLink.store(nullptr);
   _impl->voices.clear();
   _impl->listeners.clear();
   _impl->routes.clear();
@@ -756,7 +1062,17 @@ void PhAudioServer::registerBackend(
       _impl->outputBackend != backend->name()) {
     _impl->device.reset();
     _impl->openOutput();
+    return; // which opened the other outputs as well
   }
+  bool opened = false;
+  for (Impl::Output &output : _impl->outputs)
+    if (!output.link &&
+        splitDeviceId(output.deviceId).first == backend->name()) {
+      _impl->openLink(output);
+      opened = opened || output.link != nullptr;
+    }
+  if (opened)
+    _impl->reapAndRepublish();
 }
 
 void PhAudioServer::unregisterBackend(const std::string &name) {
@@ -766,6 +1082,9 @@ void PhAudioServer::unregisterBackend(const std::string &name) {
   const bool inUse = _impl->outputBackend == name;
   if (inUse)
     _impl->device.reset();
+  for (Impl::Output &output : _impl->outputs)
+    if (output.backend == name)
+      _impl->closeLink(output);
 
   std::erase_if(_impl->backends, [&](const std::shared_ptr<PhAudioBackend> &b) {
     return b->name() == name;
@@ -975,14 +1294,90 @@ std::vector<PhAudioRoute> PhAudioServer::getRoutes() const {
   return _impl->routes;
 }
 
+void PhAudioServer::setOutputNames(const std::vector<std::string> &names) {
+  std::lock_guard lock(_impl->control);
+  // What is still wanted keeps its device open; what is gone is closed.
+  std::vector<Impl::Output> kept;
+  for (const std::string &name : names) {
+    if (name.empty() ||
+        std::any_of(kept.begin(), kept.end(),
+                    [&](const Impl::Output &o) { return o.name == name; }))
+      continue;
+    if (Impl::Output *existing = _impl->findOutput(name)) {
+      kept.push_back(std::move(*existing));
+      existing->name.clear(); // moved from: not found again, not closed below
+      continue;
+    }
+    Impl::Output added;
+    added.name = name;
+    added.deviceId = _impl->deviceFor(name);
+    kept.push_back(std::move(added));
+  }
+  for (Impl::Output &dropped : _impl->outputs)
+    _impl->closeLink(dropped);
+  _impl->outputs = std::move(kept);
+  for (Impl::Output &output : _impl->outputs)
+    if (!output.link)
+      _impl->openLink(output);
+  _impl->reapAndRepublish();
+}
+
+void PhAudioServer::setOutputDevices(
+    const std::vector<PhAudioOutputBinding> &bindings) {
+  std::lock_guard lock(_impl->control);
+  _impl->bindings = bindings;
+  for (Impl::Output &output : _impl->outputs) {
+    const std::string &device = _impl->deviceFor(output.name);
+    if (output.deviceId == device)
+      continue;
+    output.deviceId = device;
+    _impl->openLink(output);
+  }
+  _impl->reapAndRepublish();
+}
+
+std::vector<PhAudioOutputInfo> PhAudioServer::getOutputs() const {
+  std::lock_guard lock(_impl->control);
+  std::vector<PhAudioOutputInfo> infos;
+  PhAudioOutputInfo main;
+  main.wanted = _impl->outputDeviceId;
+  main.open = _impl->device != nullptr;
+  main.device = main.open ? _impl->device->name() : std::string();
+  main.channels = _impl->deviceChannels;
+  infos.push_back(std::move(main));
+  for (const Impl::Output &output : _impl->outputs) {
+    PhAudioOutputInfo info;
+    info.name = output.name;
+    info.wanted = output.deviceId;
+    info.open = output.link != nullptr;
+    if (info.open) {
+      info.device = output.link->device()->name();
+      info.channels = output.link->channels();
+    }
+    infos.push_back(std::move(info));
+  }
+  return infos;
+}
+
+void PhAudioServer::checkDevices() {
+  std::unique_lock lock(_impl->control);
+  _impl->checkDevices(lock);
+}
+
 int PhAudioServer::outputChannels() const {
   std::lock_guard lock(_impl->control);
   return _impl->deviceChannels;
 }
 
-std::vector<float> PhAudioServer::getOutputLevels() const {
+std::vector<float>
+PhAudioServer::getOutputLevels(const std::string &output) const {
   std::lock_guard lock(_impl->control);
-  return _impl->outputMeter.levels(_impl->deviceChannels);
+  if (output.empty())
+    return _impl->outputMeter.levels(_impl->deviceChannels);
+  const Impl::Output *other = _impl->findOutput(output);
+  if (!other || !other->link)
+    return {};
+  return other->link->meter().levels(other->link->channels());
 }
 
 std::vector<float> PhAudioServer::getBusLevels(const std::string &name) const {
@@ -995,13 +1390,25 @@ std::vector<float> PhAudioServer::getBusLevels(const std::string &name) const {
                                             : bus->channels());
 }
 
-void PhAudioServer::playTestTone(int channel, double seconds) {
+void PhAudioServer::playTestTone(int channel, double seconds,
+                                 const std::string &output) {
   std::lock_guard lock(_impl->control);
-  if (channel < 0 || channel >= _impl->deviceChannels || seconds <= 0.0)
+  PhAudioOutputLink *link = nullptr;
+  int width = _impl->deviceChannels;
+  if (!output.empty()) {
+    const Impl::Output *other = _impl->findOutput(output);
+    if (!other || !other->link)
+      return;
+    link = other->link.get();
+    width = link->channels();
+  }
+  if (channel < 0 || channel >= width || seconds <= 0.0)
     return;
   // A few seconds at most, whatever was asked: this is for telling speakers
   // apart, and it plays into a room.
   const double bounded = std::min(seconds, 5.0);
+  _impl->toneFramesLeft.store(0);
+  _impl->toneLink.store(link);
   _impl->toneChannel.store(channel);
   _impl->toneGeneration.fetch_add(1);
   _impl->toneFramesLeft.store(
@@ -1118,6 +1525,15 @@ PH_REGISTRATION {
       .property("isDefault", &PhAudioDeviceInfo::isDefault)
       .property("host", &PhAudioDeviceInfo::host);
 
+  PhType<PhAudioOutputInfo>("AudioOutputInfo")
+      .module("Audio")
+      .constructor<>()
+      .property("name", &PhAudioOutputInfo::name)
+      .property("wanted", &PhAudioOutputInfo::wanted)
+      .property("device", &PhAudioOutputInfo::device)
+      .property("channels", &PhAudioOutputInfo::channels)
+      .property("open", &PhAudioOutputInfo::open);
+
   PhType<PhAudioServer>("AudioServer")
       .module("Audio")
       .base_class<PhSubsystem>()
@@ -1151,11 +1567,20 @@ PH_REGISTRATION {
             "How many channels the open output device has -- what a route's "
             "channel counts into. Not the master mix's width, which is "
             "`channels`.")
-      .method("getOutputLevels", &PhAudioServer::getOutputLevels)
+      .method("getOutputs", &PhAudioServer::getOutputs)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
-            "Peak level of each output device channel right now, linear (1 = "
-            "full scale). What is actually leaving the machine, after routing.")
+            "Every output as it stands on this machine: the main one first "
+            "(its name is empty), then the ones the project declares. Which "
+            "device each was told to use, which is open, and how many "
+            "channels it has.")
+      .method("getOutputLevels", &PhAudioServer::getOutputLevels)
+      .params({"output"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Peak level of each channel of an output right now, linear (1 = "
+            "full scale). What is actually leaving the machine, after routing. "
+            "An empty name is the main output.")
       .method("getBusLevels", &PhAudioServer::getBusLevels)
       .params({"bus"})
       .meta(PhMeta::ReadOnly, true)
@@ -1163,11 +1588,11 @@ PH_REGISTRATION {
             "Peak level of each channel of a bus right now, linear. An empty "
             "name is the master mix.")
       .method("playTestTone", &PhAudioServer::playTestTone)
-      .params({"channel", "seconds"})
+      .params({"channel", "seconds", "output"})
       .meta(PhMeta::Description,
-            "A short quiet tone on one output device channel (counted from 0), "
-            "bypassing the mix, to find out which speaker that channel is. "
-            "Stops by itself.")
+            "A short quiet tone on one channel (counted from 0) of an output "
+            "(empty = the main one), bypassing the mix, to find out which "
+            "speaker that channel is. Stops by itself.")
       .readonly_property("sampleRate", &PhAudioServer::sampleRate)
       .readonly_property("channels", &PhAudioServer::channels);
 }

@@ -12,9 +12,19 @@ void PhAudioSettings::applied() {
   // so editing one field costs one reopen rather than two.
   server->setOutputDeviceId(outputDevice);
   server->setFormat({sampleRate, channels, blockSize});
+  server->setOutputDevices(outputs);
 }
 
 PH_REGISTRATION {
+  PhType<PhAudioOutputBinding>("AudioOutputBinding")
+      .module("Audio")
+      .constructor<>()
+      .property("output", &PhAudioOutputBinding::output)
+      .property("device", &PhAudioOutputBinding::device)
+      .meta(PhMeta::Description,
+            "A device id from AudioServer.getOutputDevices. Empty leaves the "
+            "output unopened on this machine.");
+
   PhType<PhAudioSettings>("AudioSettings")
       .module("Audio")
       .base_class<PhSettings>()
@@ -28,6 +38,14 @@ PH_REGISTRATION {
             "Output device, as an id from AudioServer.getOutputDevices. Empty "
             "follows the system default, and so does a device that is not "
             "attached.")
+      .property("outputs", &PhAudioSettings::outputs)
+      // Edited on the mix page, beside the outputs it is about: a row per
+      // output the project declares, including the ones this machine has not
+      // been told anything about, which a list of saved rows cannot show.
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "Which device each of the project's other outputs "
+            "(AudioMixSettings.outputs) is on this machine.")
       .property("sampleRate", &PhAudioSettings::sampleRate)
       .property("channels", &PhAudioSettings::channels)
       .meta(PhMeta::Description,

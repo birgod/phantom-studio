@@ -19,8 +19,9 @@ ColumnLayout {
     readonly property var buses: audioMixModel.buses
     readonly property var routes: audioMixModel.routes
     readonly property var outputs: audioMixModel.outputs
-    // Peak per output channel, refreshed while the page is showing.
-    property var levels: []
+    // Peak per channel of each output, by the output's name, refreshed while
+    // the page is showing.
+    property var levels: ({})
     // Column widths shared by the header and every row.
     readonly property int channelsWidth: 90
     readonly property int gainWidth: 110
@@ -198,31 +199,17 @@ ColumnLayout {
                  + "here goes to the master mix.")
     }
 
-    // ── The patch: which bus goes to which channels of the device ───────────
+    // ── The patch: which bus goes to which channels of which output ─────────
     //
-    // The project's, like the buses: "the sub bus is on output 3" is true of
-    // the show. Which device those outputs belong to is this machine's, chosen
-    // in the Audio section, and is only shown here.
+    // The project's, like the buses: "the sub bus is on output 3 of the
+    // monitors" is true of the show. Which device an output is belongs to this
+    // machine, and is chosen in the section below.
     Item { Layout.preferredHeight: 6 }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-
-        PhLabel {
-            text: qsTr("Routing")
-            color: theme.color.textStrong
-            font.bold: true
-        }
-        PhLabel {
-            Layout.fillWidth: true
-            elide: Text.ElideRight
-            color: theme.color.textFaint
-            font.pixelSize: theme.font.size.small
-            text: root.outputs.length > 0
-                  ? qsTr("to %1 — %2 channels").arg(audioMixModel.outputName).arg(root.outputs.length)
-                  : qsTr("no output device open on this machine")
-        }
+    PhLabel {
+        text: qsTr("Routing")
+        color: theme.color.textStrong
+        font.bold: true
     }
 
     Repeater {
@@ -267,7 +254,18 @@ ColumnLayout {
                         Qt.callLater(function() { audioMixModel.setRouteBus(row, i) })
                     }
                 }
-                PhLabel { text: qsTr("from output"); color: theme.color.textMuted }
+                PhLabel { text: qsTr("to"); color: theme.color.textMuted }
+                PhComboField {
+                    Layout.fillWidth: true
+                    model: audioMixModel.routeOutputs
+                    currentIndex: route.modelData.output === ""
+                                  ? 0 : audioMixModel.routeOutputs.indexOf(route.modelData.output)
+                    onActivated: i => {
+                        var row = route.index
+                        Qt.callLater(function() { audioMixModel.setRouteOutput(row, i) })
+                    }
+                }
+                PhLabel { text: qsTr("from channel"); color: theme.color.textMuted }
                 PhIntField {
                     Layout.preferredWidth: root.channelsWidth
                     Layout.fillWidth: false
@@ -275,8 +273,8 @@ ColumnLayout {
                     min: 1; max: 256
                     onCommit: v => audioMixModel.setRouteChannel(route.index, v)
                 }
-                // Where it ends, and what is wrong if it does not fit. Read
-                // again whenever the patch changes.
+                // Where it ends, and what is wrong if it does not get there.
+                // Read again whenever the patch or the devices change.
                 PhLabel {
                     readonly property var landing: {
                         root.outputs
@@ -320,68 +318,184 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
     }
 
-    // ── What each output of this machine's device is carrying ───────────────
+    PhLabel {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        color: theme.color.textMuted
+        font.pixelSize: theme.font.size.small
+        text: qsTr("A route puts a bus's channels on an output's channels, in "
+                 + "order, starting at the one it names. The master mix is on "
+                 + "the main output's first channels unless a route moves it. "
+                 + "A bus that is routed and also sent to the master is heard "
+                 + "twice.")
+    }
+
+    // ── The outputs, and what each is on this machine ───────────────────────
     //
-    // The patch read back the way the mixer reads it, with a level beside each
-    // channel: whether sound is actually leaving on output 5 is the question a
-    // person standing at the rack is asking.
+    // An output is the project's: the show has a "Monitors" output or it does
+    // not. Which sound card that is is this machine's, and is the one thing on
+    // this page that is saved with the machine instead of the project. Under
+    // each is the patch read back the way the mixer reads it, a channel at a
+    // time, with a level beside it -- whether sound is actually leaving on
+    // channel 5 is the question a person standing at the rack is asking.
+    Item { Layout.preferredHeight: 6 }
+
+    PhLabel {
+        text: qsTr("Outputs")
+        color: theme.color.textStrong
+        font.bold: true
+    }
+
     Timer {
         interval: 60
         repeat: true
         running: root.visible && root.outputs.length > 0
-        onTriggered: root.levels = audioMixModel.outputLevels()
+        onTriggered: {
+            var read = ({})
+            for (var i = 0; i < root.outputs.length; ++i)
+                read[root.outputs[i].name] = audioMixModel.outputLevels(root.outputs[i].name)
+            root.levels = read
+        }
     }
 
     Repeater {
         model: root.outputs
 
-        delegate: RowLayout {
-            id: output
+        delegate: ColumnLayout {
+            id: device
 
             required property var modelData
             required property int index
-            // 60 dB of range: quieter than that reads as nothing.
-            readonly property real level: {
-                var linear = root.levels[output.index] ?? 0
-                return linear <= 0.001 ? 0 : Math.min(1, 1 + Math.log(linear) / Math.LN10 / 3)
-            }
+            readonly property bool isMain: device.modelData.name === ""
 
             Layout.fillWidth: true
-            Layout.leftMargin: 6
-            Layout.rightMargin: 6
-            spacing: 8
+            spacing: 4
 
-            PhLabel {
-                Layout.preferredWidth: 22
-                horizontalAlignment: Text.AlignRight
-                text: output.modelData.channel
-                color: theme.color.textMuted
-            }
-            Rectangle {
-                Layout.preferredWidth: 120
-                implicitHeight: 6
-                radius: 3
-                color: theme.color.control.background
-                Rectangle {
-                    width: parent.width * output.level
-                    height: parent.height
-                    radius: parent.radius
-                    color: theme.color.accent
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                spacing: 8
+
+                PhLabel {
+                    visible: device.isMain
+                    Layout.preferredWidth: 120
+                    text: device.modelData.label
+                    color: theme.color.textStrong
                 }
+                // An output's name is what routes hold, so it is committed
+                // when the field is left, not as it is typed.
+                PhTextField {
+                    visible: !device.isMain
+                    Layout.preferredWidth: 120
+                    text: device.modelData.name
+                    onEditingFinished: {
+                        var from = device.modelData.name, to = text
+                        Qt.callLater(function() { audioMixModel.renameOutput(from, to) })
+                    }
+                }
+                PhAudioDeviceField {
+                    Layout.fillWidth: true
+                    value: device.modelData.wanted
+                    onCommit: id => {
+                        var name = device.modelData.name
+                        Qt.callLater(function() { audioMixModel.setOutputDevice(name, id) })
+                    }
+                }
+                PhToolButton {
+                    visible: !device.isMain
+                    Layout.preferredWidth: root.removeWidth
+                    text: "×"; font.pixelSize: theme.font.size.normal
+                    implicitWidth: 18; implicitHeight: 18
+                    onClicked: {
+                        var name = device.modelData.name
+                        Qt.callLater(function() { audioMixModel.removeOutput(name) })
+                    }
+                }
+                Item { visible: device.isMain; Layout.preferredWidth: root.removeWidth }
             }
+
+            // What it actually is right now, which is not always what was
+            // chosen: a device that is not attached leaves the main output on
+            // the default and any other output closed.
             PhLabel {
                 Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: output.modelData.carries !== "" ? output.modelData.carries : qsTr("—")
-                color: output.modelData.carries !== "" ? theme.color.text : theme.color.textFaint
+                Layout.leftMargin: 6
+                wrapMode: Text.WordWrap
+                font.pixelSize: theme.font.size.small
+                color: device.modelData.open ? theme.color.textFaint : theme.color.warning
+                text: device.modelData.open
+                      ? qsTr("%1 — %2 channels").arg(device.modelData.device).arg(device.modelData.channels)
+                      : device.modelData.wanted === "" && !device.isMain
+                        ? qsTr("No device chosen on this machine, so nothing is sent to it here.")
+                        : qsTr("Not open: the device is not attached.")
             }
-            // A second of quiet tone on this output alone, past the mix: the
-            // way to find out which speaker it is.
-            PhButton {
-                text: qsTr("Tone")
-                onClicked: audioMixModel.playTestTone(output.modelData.channel)
+
+            Repeater {
+                model: device.modelData.strips
+
+                delegate: RowLayout {
+                    id: strip
+
+                    required property var modelData
+                    required property int index
+                    // 60 dB of range: quieter than that reads as nothing.
+                    readonly property real level: {
+                        var perChannel = root.levels[device.modelData.name]
+                        var linear = perChannel ? (perChannel[strip.index] ?? 0) : 0
+                        return linear <= 0.001 ? 0 : Math.min(1, 1 + Math.log(linear) / Math.LN10 / 3)
+                    }
+
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6
+                    Layout.rightMargin: 6
+                    spacing: 8
+
+                    PhLabel {
+                        Layout.preferredWidth: 22
+                        horizontalAlignment: Text.AlignRight
+                        text: strip.modelData.channel
+                        color: theme.color.textMuted
+                    }
+                    Rectangle {
+                        Layout.preferredWidth: 120
+                        implicitHeight: 6
+                        radius: 3
+                        color: theme.color.control.background
+                        Rectangle {
+                            width: parent.width * strip.level
+                            height: parent.height
+                            radius: parent.radius
+                            color: theme.color.accent
+                        }
+                    }
+                    PhLabel {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: strip.modelData.carries !== "" ? strip.modelData.carries : qsTr("—")
+                        color: strip.modelData.carries !== "" ? theme.color.text : theme.color.textFaint
+                    }
+                    // A second of quiet tone on this channel alone, past the
+                    // mix: the way to find out which speaker it is.
+                    PhButton {
+                        text: qsTr("Tone")
+                        onClicked: audioMixModel.playTestTone(device.modelData.name,
+                                                              strip.modelData.channel)
+                    }
+                }
             }
         }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        PhButton {
+            enabled: audioMixModel.projectOpen
+            text: qsTr("Add Output")
+            onClicked: audioMixModel.addOutput()
+        }
+        Item { Layout.fillWidth: true }
     }
 
     PhLabel {
@@ -389,12 +503,11 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         color: theme.color.textMuted
         font.pixelSize: theme.font.size.small
-        text: qsTr("A route puts a bus's channels on the device's outputs, in "
-                 + "order, starting at the one it names. The master mix is on "
-                 + "the first outputs unless a route moves it. A bus that is "
-                 + "routed and also sent to the master is heard twice. What "
-                 + "runs past the device's last output is not sent — the "
-                 + "project was patched for an interface this machine does not "
-                 + "have.")
+        text: qsTr("Every output besides the main one is a device on its own "
+                 + "clock, so it runs a few hundredths of a second behind. "
+                 + "Channels that must stay in step belong on one device. What "
+                 + "a route sends past a device's last channel is not sent — "
+                 + "the project was patched for an interface this machine does "
+                 + "not have.")
     }
 }

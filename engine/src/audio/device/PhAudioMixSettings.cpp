@@ -11,6 +11,7 @@ void PhAudioMixSettings::applied() {
     master->setGain(masterGain);
   // Publishes the mix, master gain included.
   server->setBusLayout(buses);
+  server->setOutputNames(outputs);
   server->setRoutes(routes);
 }
 
@@ -37,7 +38,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The output device channel the bus's first channel lands on, "
             "counted from 0. The rest follow in order.")
-      .property("gain", &PhAudioRoute::gain);
+      .property("gain", &PhAudioRoute::gain)
+      .property("output", &PhAudioRoute::output)
+      .meta(PhMeta::Description,
+            "Which output's device, by name. Empty is the main output.");
 
   PhType<PhAudioMixSettings>("AudioMixSettings")
       .module("Audio")
@@ -55,6 +59,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The buses besides the master mix. A source or an output device "
             "names one; a name that is not listed here is the master mix.")
+      .property("outputs", &PhAudioMixSettings::outputs)
+      .meta(PhMeta::Description,
+            "The outputs besides the main one, by name. Which device each is "
+            "on this machine is AudioSettings.outputs.")
       .property("routes", &PhAudioMixSettings::routes)
       .meta(PhMeta::Description,
             "Which bus goes to which channels of the output device. The "

@@ -1,0 +1,92 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhAudioBackend.hpp"
+#include "PhAudioBus.hpp"
+#include <memory>
+#include <string>
+
+// Which device plays a second output on this machine.
+//
+// The project says a show has a "Monitors" output and what is patched to it;
+// which sound card that is here is true of one computer, like the main
+// output's device, and is kept with the machine.
+struct PH_API PhAudioOutputBinding {
+  // The output's name, as the project declares it.
+  std::string output;
+  // A device id from PhAudioServer::getDevices(). Empty leaves the output
+  // unpatched on this machine: it is not opened, and nothing is sent to it.
+  std::string device;
+
+  bool operator==(const PhAudioOutputBinding &) const = default;
+};
+
+// One output as it stands on this machine right now. The main output first,
+// under the empty name.
+struct PH_API PhAudioOutputInfo {
+  std::string name;
+  // The device this machine was told to use, and the one that is open. They
+  // differ when the first is not attached: the main output is then on the
+  // default device, and any other output is not open at all.
+  std::string wanted;
+  std::string device;
+  // How many channels the open device has, which is what a route counts into.
+  // 0 when it is not open.
+  int channels = 0;
+  bool open = false;
+};
+
+/**
+ * @brief A second output device, fed from the mix across two clocks
+ *
+ * The mix is rendered on one clock -- the main output's -- and a second
+ * device runs on its own. So the mix is not rendered for it again (its
+ * sources are pull-based; reading them twice consumes them twice). What it is
+ * sent is written once, by whatever renders the mix, into a ring, and the
+ * device reads that ring at its own pace with the drift taken up
+ * (PhAudioClockBridge).
+ *
+ * Which is why channels that have to stay sample-aligned belong on one
+ * device: across two, they are a buffer apart and that buffer breathes.
+ */
+class PH_API PhAudioOutputLink : public PhAudioCallback {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhAudioOutputLink();
+  ~PhAudioOutputLink() override;
+
+  PhAudioOutputLink(const PhAudioOutputLink &) = delete;
+  PhAudioOutputLink &operator=(const PhAudioOutputLink &) = delete;
+
+  // Control thread. Take the device that was opened with this as its
+  // callback, and shape the ring after it. Until this is called the callback
+  // plays silence: the device starts calling back before anyone can ask it how
+  // wide it is.
+  void attach(std::unique_ptr<PhAudioDevice> device);
+
+  PhAudioDevice *device() const;
+  // Give the device up, silenced: for a link whose device is lost, so that
+  // the link can go at once while the device is closed out of the way.
+  std::unique_ptr<PhAudioDevice> releaseDevice();
+  // The device's width, which is the width write() takes. 0 before attach().
+  int channels() const;
+  bool isLost() const;
+
+  // What is being sent, measured as it is written.
+  PhAudioMeter &meter();
+
+  // Seconds the device runs behind the mix, and what drift correction is doing
+  // about the two clocks.
+  double latency() const;
+  double readRatio() const;
+
+  // Mix thread. Interleaved frames at channels().
+  void write(const float *frames, int frameCount);
+
+  // ── PhAudioCallback (the device's thread) ─────────────────────────────────
+  void processAudio(const float *input, float *output, int frames,
+                    int channels) override;
+};

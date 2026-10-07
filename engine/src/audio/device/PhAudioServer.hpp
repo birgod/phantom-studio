@@ -15,6 +15,8 @@ class PhAudioSource;
 class PhAudioTap;
 struct PhAudioBusConfig;
 struct PhAudioRoute;
+struct PhAudioOutputBinding;
+struct PhAudioOutputInfo;
 
 /**
  * @brief Audio output, mixer, and device-backend registry (subsystem)
@@ -131,26 +133,45 @@ public:
   // How wide the bus a name resolves to is right now.
   int busChannels(const std::string &name) const;
 
-  // The project's patch: which bus goes to which channels of the output
-  // device. The master mix goes to the device's first channels unless a route
-  // says where it goes; nothing else reaches the device without one.
+  // The project's patch: which bus goes to which channels of which output.
+  // The master mix goes to the main output's first channels unless a route
+  // says where on it it goes; nothing else reaches a device without one.
   void setRoutes(const std::vector<PhAudioRoute> &routes);
   std::vector<PhAudioRoute> getRoutes() const;
 
-  // How many channels the open output device has, which is what a route's
+  // The outputs besides the main one, by name. The project declares them; a
+  // route names one to send a bus to it. Each is a device of its own, on a
+  // clock of its own, fed from the mix across the two (PhAudioOutputLink).
+  void setOutputNames(const std::vector<std::string> &names);
+  // Which device each of those is on this machine. An output this says
+  // nothing about, or whose device is not attached, is not open: there is no
+  // default to stand in for it, the default being where the main output is.
+  void setOutputDevices(const std::vector<PhAudioOutputBinding> &bindings);
+  // Every output as it stands: the main one first, under the empty name.
+  std::vector<PhAudioOutputInfo> getOutputs() const;
+
+  // Look once at whether the devices are still the ones asked for: reopen what
+  // has stopped, and take back what was unplugged and is attached again. The
+  // server does this by itself every second once the engine has started it;
+  // this is the same look, for whoever cannot wait or has no engine running.
+  void checkDevices();
+
+  // How many channels the main output's device has, which is what a route's
   // channel counts into. 0 with no device. Not channels(): that is how wide
   // the master mix is.
   int outputChannels() const;
 
-  // Peak levels right now, linear. Of what the device is being sent, channel
-  // by channel, and of one bus (empty = master). For a page that shows them
-  // and for asking whether sound is actually leaving the machine.
-  std::vector<float> getOutputLevels() const;
+  // Peak levels right now, linear. Of what an output is being sent, channel by
+  // channel (empty = the main one), and of one bus (empty = master). For a
+  // page that shows them and for asking whether sound is actually leaving the
+  // machine.
+  std::vector<float> getOutputLevels(const std::string &output = {}) const;
   std::vector<float> getBusLevels(const std::string &name) const;
 
-  // A short quiet tone on one device channel, past the mix and the routes: the
-  // way to find out which speaker a channel is. Stops by itself.
-  void playTestTone(int channel, double seconds = 1.5);
+  // A short quiet tone on one channel of an output, past the mix and the
+  // routes: the way to find out which speaker a channel is. Stops by itself.
+  void playTestTone(int channel, double seconds = 1.5,
+                    const std::string &output = {});
 
   // Changes when a bus appears, goes away or changes width -- the things a
   // consumer that sized a tap from a bus has to notice. Not when a gain moves.
