@@ -1,7 +1,7 @@
 #include "PhAudioSettings.hpp"
+#include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
-#include "PhAudioServer.hpp"
 
 void PhAudioSettings::applied() {
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
@@ -28,13 +28,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Device layer to use. Empty keeps the builtin one.")
       .property("outputDevice", &PhAudioSettings::outputDevice)
+      .meta(PhMeta::Widget, "audioOutputDevice")
       .meta(PhMeta::Description,
-            "Output device id. Empty follows the system default.")
+            "Output device, as an id from AudioServer.getOutputDevices. Empty "
+            "follows the system default, and so does a device that is not "
+            "attached.")
       .property("sampleRate", &PhAudioSettings::sampleRate)
       .property("channels", &PhAudioSettings::channels)
-      .meta(
-          PhMeta::Description,
-          "Channels to open the device with. Sources are mixed at this count.")
+      .meta(PhMeta::Description,
+            "Channels to mix at, placed on the device's first outputs. Never "
+            "more than the device has; 0 uses all of them.")
       .property("blockSize", &PhAudioSettings::blockSize)
       .meta(PhMeta::Description,
             "Frames per callback. 0 lets the backend choose; smaller is lower "

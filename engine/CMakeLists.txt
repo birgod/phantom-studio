@@ -32,6 +32,7 @@ find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 find_package(MbedTLS REQUIRED CONFIG)
 find_package(httplib REQUIRED CONFIG)
+find_package(miniaudio REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -365,6 +366,7 @@ target_link_libraries(PhEngine
         Fontconfig::Fontconfig
         avbridge
         httplib::httplib
+        miniaudio::miniaudio
         MbedTLS::mbedtls
         MbedTLS::mbedx509
         MbedTLS::mbedcrypto

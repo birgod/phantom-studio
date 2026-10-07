@@ -17,9 +17,9 @@ struct PhAudioFormat {
   int channels = 2;
 
   // Preferred frames per callback; 0 asks the backend for its own choice.
-  // A device may call back with a different count regardless -- SDL's callback
-  // reports how much it wants, not a fixed block -- so this buys latency, not a
-  // guarantee. Fixed-size processing is imposed upstream by the DSP side.
+  // A device may call back with a different count regardless -- a host's
+  // server sets its own quantum -- so this buys latency, not a guarantee.
+  // Fixed-size processing is imposed upstream by the DSP side.
   int blockSize = 0;
 
   bool operator==(const PhAudioFormat &) const = default;

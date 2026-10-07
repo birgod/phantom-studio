@@ -1,6 +1,6 @@
 #include "PhAudioInputBridge.hpp"
-#include "PhLog.hpp"
 #include "PhAudioServer.hpp"
+#include "PhLog.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vector>
@@ -160,8 +160,11 @@ uint64_t PhAudioInputBridge::overrunFrames() const {
 }
 
 void PhAudioInputBridge::processAudio(const float *input, float * /*output*/,
-                                      int frames) {
-  if (!input || frames <= 0)
+                                      int frames, int channels) {
+  // The ring is read at the width open() recorded once the device answered.
+  // Blocks that arrive before that, at a width the reader does not expect yet,
+  // are dropped rather than stored as frames of the wrong shape.
+  if (!input || frames <= 0 || channels != _impl->format.channels)
     return;
   const size_t samples = static_cast<size_t>(frames) * _impl->format.channels;
   const size_t stored = _impl->ring.write(input, samples);

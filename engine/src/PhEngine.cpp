@@ -27,8 +27,8 @@
 #include "PhScriptingServer.hpp"
 #include "PhSerialServer.hpp"
 #include "PhSettingsServer.hpp"
-#include "PhThread.hpp"
 #include "PhSubsystem.hpp"
+#include "PhThread.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
@@ -178,8 +178,7 @@ bool PhEngine::initialize() {
   // to stay up whichever window has focus.
   SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_AUDIO |
-                SDL_INIT_GAMEPAD)) {
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
     PhLog::finalize();
     return false;

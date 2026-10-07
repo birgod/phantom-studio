@@ -15,9 +15,9 @@ void PhNullAudioDevice::pump(int frames) {
 
   if (_direction == PhAudioDirection::Playback) {
     std::fill(_buffer.begin(), _buffer.end(), 0.0f);
-    _callback->processAudio(nullptr, _buffer.data(), frames);
+    _callback->processAudio(nullptr, _buffer.data(), frames, _format.channels);
   } else {
-    _callback->processAudio(_buffer.data(), nullptr, frames);
+    _callback->processAudio(_buffer.data(), nullptr, frames, _format.channels);
   }
 }
 

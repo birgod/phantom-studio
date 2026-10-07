@@ -24,6 +24,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("spdlog/1.17.0")
         self.requires("mbedtls/3.6.7")
         self.requires("cpp-httplib/0.59.0")
+        self.requires("miniaudio/0.11.25")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.18")
 
@@ -34,8 +35,9 @@ class PhantomEngineConan(ConanFile):
         self.options["spdlog"].use_std_fmt = True
         self.options["cpp-httplib"].with_mbedtls = True
         if not self.options.use_system_sdl:
-            self.options["sdl"].pulseaudio = False
-            self.options["sdl"].sndio = False
+            # Sound goes through miniaudio; SDL's audio would be a second
+            # device layer nobody opens, and it brings ALSA into the graph.
+            self.options["sdl"].audio = False
             self.options["sdl"].opengl = False
             self.options["sdl"].opengles = False
 

@@ -388,6 +388,19 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
     EXPECT_TRUE(provider["features"].is_array()) << provider.dump();
   }
 
+  // Sound devices answer the same way: one record each, carrying the id the
+  // output-device setting takes. Empty on a machine with no sound card.
+  const auto outputs =
+      catalog.call("object_call", {{"subsystem", "AudioServer"},
+                                   {"method", "getOutputDevices"}});
+  ASSERT_TRUE(outputs.is_array()) << outputs.dump();
+  for (const auto &device : outputs) {
+    EXPECT_FALSE(device.value("id", std::string()).empty()) << device.dump();
+    EXPECT_TRUE(device["name"].is_string()) << device.dump();
+    EXPECT_TRUE(device["channels"].is_number()) << device.dump();
+    EXPECT_TRUE(device["isDefault"].is_boolean()) << device.dump();
+  }
+
   fs::remove_all(dir);
   PhEngine::getInstance().finalize();
 }

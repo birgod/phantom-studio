@@ -1,0 +1,22 @@
+diff --git a/miniaudio.h b/miniaudio.h
+index c6d493e..d1ca833 100644
+--- a/miniaudio.h
++++ b/miniaudio.h
+@@ -32052,7 +32052,7 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
+             } else {
+                 ss.format = MA_PA_SAMPLE_FLOAT32BE;
+             }
+-            streamFlags |= MA_PA_STREAM_FIX_FORMAT;
++            /* Not PA_STREAM_FIX_FORMAT: it makes the server hand back the device's own format, which is the one that was just found unusable. */
+             ma_log_postf(ma_device_get_log(pDevice), MA_LOG_LEVEL_INFO, "[PulseAudio] sample_spec.format not supported by miniaudio. Defaulting to PA_SAMPLE_FLOAT32.\n");
+         }
+         if (ss.rate == 0) {
+@@ -32210,7 +32210,7 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
+             } else {
+                 ss.format = MA_PA_SAMPLE_FLOAT32BE;
+             }
+-            streamFlags |= MA_PA_STREAM_FIX_FORMAT;
++            /* Not PA_STREAM_FIX_FORMAT: it makes the server hand back the device's own format, which is the one that was just found unusable. */
+             ma_log_postf(ma_device_get_log(pDevice), MA_LOG_LEVEL_INFO, "[PulseAudio] sample_spec.format not supported by miniaudio. Defaulting to PA_SAMPLE_FLOAT32.\n");
+         }
+         if (ss.rate == 0) {

@@ -105,6 +105,8 @@ RowLayout {
                 return rfidReaderEditor
             if (pMeta.widget === "peripheralDevice")
                 return peripheralDeviceEditor
+            if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
+                return audioDeviceEditor
             if (pMeta.widget === "code")
                 return codeEditor
             return stringEditor
@@ -263,6 +265,17 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: d => field.doCommit(d)
+        } }
+
+    // Sound device opt-in via widget meta (device names, committing the id).
+    Component { id: audioDeviceEditor
+        PhAudioDeviceField {
+            capture: pMeta.widget === "audioInputDevice"
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: d => field.doCommit(d)
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
         } }
 
     // GPIO pin opt-in via widget meta (dropdown of one header's pins, named by

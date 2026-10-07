@@ -1,8 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhObject.hpp"
 #include "PhAudioBackend.hpp"
+#include "PhObject.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
@@ -16,9 +16,9 @@ class PhAudioSource;
  * @brief Audio output, mixer, and device-backend registry (subsystem)
  *
  * Opens one playback device through a PhAudioBackend and mixes every registered
- * PhAudioSource in its callback. The SDL3 backend is builtin and default;
- * plugins register others (ASIO / JACK / low latency), which is the whole
- * reason the backend is a seam rather than a call.
+ * PhAudioSource in its callback. The miniaudio backend is builtin and default;
+ * plugins register others (ASIO), which is the whole reason the backend is a
+ * seam rather than a call.
  *
  * When no device can be opened (headless / CI) the server runs in null mode:
  * sources may still register, but nothing is pulled and no audio is produced.
@@ -123,6 +123,17 @@ public:
   // Empty means the system default. Reopens the output device.
   void setOutputDeviceId(const std::string &deviceId);
   const std::string &getOutputDeviceId() const;
+
+  // What the default backend can open right now. The ids are what
+  // setOutputDeviceId() and PhAudioDeviceDesc::deviceId take, and they survive
+  // a restart, so they are also what a settings file keeps.
+  std::vector<PhAudioDeviceInfo> getDevices(PhAudioDirection direction) const;
+  std::vector<PhAudioDeviceInfo> getOutputDevices() const;
+  std::vector<PhAudioDeviceInfo> getInputDevices() const;
+
+  // Which device the mix is going to, or empty in silent mode. Reads the open
+  // device, not the request: the two differ when the named one is unplugged.
+  std::string getOutputDeviceName() const;
 
   int sampleRate() const { return format().sampleRate; }
   int channels() const { return format().channels; }

@@ -8,6 +8,7 @@
 
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
@@ -696,6 +697,23 @@ QVariantList PhEditor::listRfidReaders() const {
     readers << entry;
   }
   return readers;
+}
+
+QVariantList PhEditor::listAudioDevices(bool capture) const {
+  QVariantList devices;
+  auto *as = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  if (!as)
+    return devices;
+  for (const PhAudioDeviceInfo &device : as->getDevices(
+           capture ? PhAudioDirection::Capture : PhAudioDirection::Playback)) {
+    QVariantMap entry;
+    entry["label"] = QString::fromStdString(device.name);
+    entry["id"] = QString::fromStdString(device.id);
+    entry["channels"] = device.channels;
+    entry["isDefault"] = device.isDefault;
+    devices << entry;
+  }
+  return devices;
 }
 
 void PhEditor::showEditMenu(QObject *field) {

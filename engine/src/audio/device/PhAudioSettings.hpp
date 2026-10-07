@@ -15,14 +15,19 @@
 // is running is PhAudioServer::format() -- never these values.
 class PH_API PhAudioSettings : public PhSettings {
 public:
-  // Backend name (PhSdlAudioBackend::kName, or a plugin's). Empty keeps
+  // Backend name (PhMiniaudioBackend::kName, or a plugin's). Empty keeps
   // whatever is registered as the default.
   std::string backend;
 
   // Backend-local device id from enumerateDevices(). Empty = system default.
+  // An id rather than a name or an index: it has to name the same device after
+  // a restart.
   std::string outputDevice;
 
   int sampleRate = 48000;
+  // How wide the mix is. It lands on the device's first channels and is never
+  // wider than the device, so asking for 8 on a stereo card mixes 2. 0 takes
+  // every channel the device has.
   int channels = 2;
 
   // Frames per callback. 0 lets the backend choose. Smaller is lower latency

@@ -1,0 +1,9 @@
+sources:
+  "0.11.25":
+    url: "https://github.com/mackron/miniaudio/archive/0.11.25.tar.gz"
+    sha256: "b900edcffe979816e2560a0580b9b1216d674b4f17fbadeca8f777a7f8ab0274"
+patches:
+  "0.11.25":
+    - patch_file: "patches/0.11.25-0001-pulse-s24-32-devices.patch"
+      patch_description: "PulseAudio devices whose own format is 24 bits in 32 (s24-32le: most HDMI outputs, some interfaces) could not be opened. The library asks for float instead, then passes PA_STREAM_FIX_FORMAT, which tells the server to use the device's format after all -- the one it cannot read. Already removed on the dev-0.12 branch; drop this recipe when 0.12 is released."
+      patch_source: "https://github.com/mackron/miniaudio/tree/dev-0.12"

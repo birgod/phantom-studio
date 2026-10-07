@@ -2,10 +2,10 @@
 #include "PhAudioBus.hpp"
 #include "PhAudioChain.hpp"
 #include "PhAudioHandover.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSdlAudioBackend.hpp"
 #include "PhAudioSource.hpp"
+#include "PhLog.hpp"
+#include "PhMiniaudioBackend.hpp"
+#include "PhReflection.hpp"
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -31,6 +31,11 @@ struct PhAudioMixGraph {
   };
   // Master last: everything that reaches it has been rendered by then.
   std::vector<BusNode> buses;
+  // Where one source is read before it is summed. Published with the buses
+  // rather than kept beside them, so that resizing it for a new format is a
+  // handover like any other edit and never a reallocation under the audio
+  // thread.
+  std::vector<float> scratch;
 };
 
 // Headroom for one callback. Sized once so the mix never allocates; no device
@@ -43,6 +48,11 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   std::vector<std::shared_ptr<PhAudioBackend>> backends;
   std::string defaultBackend;
 
+  // What was asked for, and what is running. They differ whenever the device
+  // had its own opinion, and the request has to be remembered apart from the
+  // answer: comparing a new request with what the device settled on would see
+  // a change every time and reopen the device for nothing.
+  PhAudioFormat requested;
   PhAudioFormat format;
   std::string outputDeviceId; // empty = system default
   std::unique_ptr<PhAudioDevice> device;
@@ -54,8 +64,6 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // Buses in creation order; master is created first and always exists.
   std::vector<std::unique_ptr<PhAudioBus>> buses;
   PhAudioHandover<PhAudioMixGraph> graph;
-
-  std::vector<float> scratch; // audio thread only
 
   PhAudioBackend *find(const std::string &name) const {
     for (const auto &backend : backends)
@@ -76,7 +84,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return nullptr;
   }
 
-  PhAudioBus *master() const { return buses.empty() ? nullptr : buses[0].get(); }
+  PhAudioBus *master() const {
+    return buses.empty() ? nullptr : buses[0].get();
+  }
 
   // A one-shot stops being mixed the moment it reports finished; this is where
   // the memory actually goes, on whichever control call comes next. The audio
@@ -107,6 +117,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       next->buses.push_back(makeNode(*buses[i], false, blockSamples));
     if (PhAudioBus *m = master())
       next->buses.push_back(makeNode(*m, true, blockSamples));
+    next->scratch.assign(blockSamples, 0.0f);
     graph.publish(std::move(next));
   }
 
@@ -123,36 +134,36 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return node;
   }
 
-  void sizeScratch() {
-    scratch.assign(static_cast<size_t>(kScratchSeconds * format.sampleRate) *
-                       static_cast<size_t>(std::max(1, format.channels)),
-                   0.0f);
-  }
-
   void openOutput() {
-    PhAudioBackend *backend = find(defaultBackend);
-    if (!backend)
-      return;
+    if (PhAudioBackend *backend = find(defaultBackend)) {
+      PhAudioDeviceDesc desc;
+      desc.direction = PhAudioDirection::Playback;
+      desc.format = requested;
+      desc.deviceId = outputDeviceId;
+      desc.callback = this;
+      device = backend->openDevice(desc);
+    }
 
-    PhAudioDeviceDesc desc;
-    desc.direction = PhAudioDirection::Playback;
-    desc.format = format;
-    desc.deviceId = outputDeviceId;
-    desc.callback = this;
-    device = backend->openDevice(desc);
-    if (device)
-      format = device->format();
+    // With no device the request stands, so sources still get a coherent
+    // answer to "what should I produce" while running silent.
+    format = device ? device->format() : requested;
+    if (format.channels <= 0)
+      format.channels = PhAudioFormat{}.channels;
+    if (format.sampleRate <= 0)
+      format.sampleRate = PhAudioFormat{}.sampleRate;
 
-    sizeScratch();
+    // The mix buffers are sized for a format, and it may just have changed.
+    reapAndRepublish();
   }
 
   // ── Audio thread ──────────────────────────────────────────────────────────
 
-  void accumulate(PhAudioSource *src, float *out, int frames, int channels) {
+  static void accumulate(PhAudioSource *src, float *scratch, float *out,
+                         int frames, int channels) {
     const size_t samples = static_cast<size_t>(frames) * channels;
-    std::fill_n(scratch.begin(), samples, 0.0f);
+    std::fill_n(scratch, samples, 0.0f);
 
-    const int produced = src->read(scratch.data(), frames, channels);
+    const int produced = src->read(scratch, frames, channels);
     const float gain = src->gain();
     const int validSamples = std::clamp(produced, 0, frames) * channels;
     for (int i = 0; i < validSamples; ++i)
@@ -177,10 +188,12 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
     // The buffers are fixed, so an absurd block gets what fits and the rest
     // stays the silence the device already put there.
-    frames = std::min<int>(frames, static_cast<int>(scratch.size() / channels));
+    frames =
+        std::min<int>(frames, static_cast<int>(mix->scratch.size() / channels));
     for (const auto &node : mix->buses)
-      frames = std::min<int>(frames, static_cast<int>(node.mix.size() /
-                                                      static_cast<size_t>(channels)));
+      frames = std::min<int>(
+          frames,
+          static_cast<int>(node.mix.size() / static_cast<size_t>(channels)));
     if (frames <= 0)
       return 0;
 
@@ -202,7 +215,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       for (PhAudioSource *src : node.sources) {
         if (src->isFinished())
           continue;
-        accumulate(src, busMix, frames, channels);
+        accumulate(src, mix->scratch.data(), busMix, frames, channels);
       }
 
       if (node.chain)
@@ -226,9 +239,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return frames;
   }
 
-  void processAudio(const float * /*input*/, float *output,
-                    int frames) override {
-    renderMix(output, frames, format.channels);
+  void processAudio(const float * /*input*/, float *output, int frames,
+                    int channels) override {
+    renderMix(output, frames, channels);
   }
 };
 
@@ -236,9 +249,8 @@ PhAudioServer::PhAudioServer() : _impl(std::make_unique<Impl>()) {
   // The master mix always exists: it is what reaches the speakers, and every
   // source lands on it unless told otherwise.
   _impl->buses.push_back(std::make_unique<PhAudioBus>("Master"));
-  // Sized here, not only when a device opens: a mix can be rendered with no
-  // device at all (headless, or driven by an output's own clock).
-  _impl->sizeScratch();
+  // Published here, not only when a device opens: a mix can be rendered with
+  // no device at all (headless, or driven by an output's own clock).
   _impl->reapAndRepublish();
 }
 
@@ -249,7 +261,7 @@ bool PhAudioServer::initialize() {
   // master mix back here rather than only in the constructor.
   if (_impl->buses.empty())
     _impl->buses.push_back(std::make_unique<PhAudioBus>("Master"));
-  registerBackend(std::make_shared<PhSdlAudioBackend>());
+  registerBackend(std::make_shared<PhMiniaudioBackend>());
   _impl->reapAndRepublish();
   _impl->openOutput();
 
@@ -258,8 +270,8 @@ bool PhAudioServer::initialize() {
     PH_LOG_WARN("PhAudioServer: no output device, running silent");
     return true;
   }
-  PH_LOG_INFO("PhAudioServer: output on backend \"{}\" {}Hz {}ch",
-              _impl->defaultBackend, _impl->format.sampleRate,
+  PH_LOG_INFO("PhAudioServer: output on \"{}\" {}Hz {}ch",
+              _impl->device->name(), _impl->format.sampleRate,
               _impl->format.channels);
   return true;
 }
@@ -336,9 +348,7 @@ PhAudioServer::openDevice(const PhAudioDeviceDesc &desc) const {
   return backend ? backend->openDevice(desc) : nullptr;
 }
 
-void PhAudioServer::addSource(PhAudioSource *source) {
-  addSource(source, {});
-}
+void PhAudioServer::addSource(PhAudioSource *source) { addSource(source, {}); }
 
 void PhAudioServer::addSource(PhAudioSource *source,
                               const std::string &busName) {
@@ -464,24 +474,67 @@ const std::string &PhAudioServer::getOutputDeviceId() const {
 }
 
 void PhAudioServer::setFormat(const PhAudioFormat &format) {
-  if (_impl->format == format)
+  if (_impl->requested == format)
     return;
   _impl->device.reset();
-  _impl->format = format;
-  // On failure the request stands, so sources still get a coherent answer to
-  // "what should I produce" while running silent.
+  _impl->requested = format;
   _impl->openOutput();
 }
 
+std::vector<PhAudioDeviceInfo>
+PhAudioServer::getDevices(PhAudioDirection direction) const {
+  PhAudioBackend *backend = getDefaultBackend();
+  return backend ? backend->enumerateDevices(direction)
+                 : std::vector<PhAudioDeviceInfo>{};
+}
+
+std::vector<PhAudioDeviceInfo> PhAudioServer::getOutputDevices() const {
+  return getDevices(PhAudioDirection::Playback);
+}
+
+std::vector<PhAudioDeviceInfo> PhAudioServer::getInputDevices() const {
+  return getDevices(PhAudioDirection::Capture);
+}
+
+std::string PhAudioServer::getOutputDeviceName() const {
+  return _impl->device ? _impl->device->name() : std::string();
+}
+
 PH_REGISTRATION {
+  PhType<PhAudioDeviceInfo>("AudioDeviceInfo")
+      .module("Audio")
+      .constructor<>()
+      .property("id", &PhAudioDeviceInfo::id)
+      .property("name", &PhAudioDeviceInfo::name)
+      .property("channels", &PhAudioDeviceInfo::channels)
+      .property("sampleRate", &PhAudioDeviceInfo::sampleRate)
+      .property("isDefault", &PhAudioDeviceInfo::isDefault);
+
   PhType<PhAudioServer>("AudioServer")
       .module("Audio")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
+      .meta(PhMeta::ReadOnly, true)
       .method("getBackendNames", &PhAudioServer::getBackendNames)
+      .meta(PhMeta::ReadOnly, true)
       .method("setDefaultBackend", &PhAudioServer::setDefaultBackend)
       .params({"name"})
+      .method("getOutputDevices", &PhAudioServer::getOutputDevices)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Devices sound can be sent to. An entry's id is what "
+            "AudioSettings.outputDevice takes; an empty id there follows the "
+            "system default.")
+      .method("getInputDevices", &PhAudioServer::getInputDevices)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description, "Devices sound can be recorded from.")
+      .readonly_property("outputDeviceName",
+                         &PhAudioServer::getOutputDeviceName)
+      .meta(PhMeta::Description,
+            "The device the mix is going to right now. Not necessarily the "
+            "one the settings name: a device that is not attached falls back "
+            "to the default. Empty when running silent.")
       .readonly_property("sampleRate", &PhAudioServer::sampleRate)
       .readonly_property("channels", &PhAudioServer::channels);
 }

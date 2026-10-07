@@ -6,10 +6,10 @@
 
 #include <PhAudioChain.hpp>
 #include <PhAudioProcessor.hpp>
-#include <PhNullAudioBackend.hpp>
-#include <PhSdlAudioBackend.hpp>
 #include <PhAudioServer.hpp>
 #include <PhAudioSource.hpp>
+#include <PhMiniaudioBackend.hpp>
+#include <PhNullAudioBackend.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -50,7 +50,7 @@ TEST(PhAudioBackendTest, NullDevicePumpsTheCallbackByHand) {
   struct Counter : public PhAudioCallback {
     int calls = 0;
     int frames = 0;
-    void processAudio(const float *, float *output, int f) override {
+    void processAudio(const float *, float *output, int f, int) override {
       ++calls;
       frames += f;
       if (output)
@@ -83,7 +83,8 @@ TEST(PhAudioBackendTest, NullDevicePumpsTheCallbackByHand) {
 TEST(PhAudioBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
   struct Recorder : public PhAudioCallback {
     std::vector<float> got;
-    void processAudio(const float *input, float *output, int frames) override {
+    void processAudio(const float *input, float *output, int frames,
+                      int) override {
       EXPECT_EQ(output, nullptr) << "a capture device has no output";
       if (input)
         got.assign(input, input + frames * 2);
@@ -107,11 +108,11 @@ TEST(PhAudioBackendTest, CaptureDeviceHandsTheBufferToTheCallback) {
 
 TEST(PhAudioBackendTest, OpeningWithoutACallbackFails) {
   PhNullAudioBackend nullBackend;
-  PhSdlAudioBackend sdlBackend;
+  PhMiniaudioBackend systemBackend;
   PhAudioDeviceDesc desc; // no callback
 
   EXPECT_EQ(nullBackend.openDevice(desc), nullptr);
-  EXPECT_EQ(sdlBackend.openDevice(desc), nullptr)
+  EXPECT_EQ(systemBackend.openDevice(desc), nullptr)
       << "a device with nothing to call is never worth opening";
 }
 
@@ -119,14 +120,14 @@ TEST(PhAudioBackendTest, ServerRegistersBackendsAndKeepsTheFirstAsDefault) {
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
 
-  // initialize() registers the builtin SDL backend, which becomes the default.
-  EXPECT_TRUE(server.hasBackend(PhSdlAudioBackend::kName));
+  // initialize() registers the builtin backend, which becomes the default.
+  EXPECT_TRUE(server.hasBackend(PhMiniaudioBackend::kName));
   ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName);
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName);
 
   server.registerBackend(std::make_shared<PhNullAudioBackend>());
   EXPECT_EQ(server.getBackendNames().size(), 2u);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName)
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName)
       << "registering must not change which backend is in use";
 
   server.setDefaultBackend(PhNullAudioBackend::kName);
@@ -149,7 +150,7 @@ TEST(PhAudioBackendTest, UnregisteringTheDefaultFallsBackAndReopens) {
   server.unregisterBackend(PhNullAudioBackend::kName);
   EXPECT_FALSE(server.hasBackend(PhNullAudioBackend::kName));
   ASSERT_NE(server.getDefaultBackend(), nullptr);
-  EXPECT_EQ(server.getDefaultBackend()->name(), PhSdlAudioBackend::kName)
+  EXPECT_EQ(server.getDefaultBackend()->name(), PhMiniaudioBackend::kName)
       << "removing the backend in use must fall back, not leave none";
 
   server.finalize();

@@ -1,9 +1,9 @@
 #include "PhMicrophoneResource.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include "PhAudioServer.hpp"
 #include <mutex>
 #include <vector>
 
@@ -13,18 +13,24 @@ struct PhMicrophoneResource::Impl : public PhAudioCallback {
 
   std::mutex tapMutex;
   std::vector<float> tap; // interleaved, drained by the graph thread
+  int tapChannels = 0;    // the width of what is in `tap`
 
   // Audio thread. Append captured samples, capped at ~0.5s so a stalled graph
   // consumer drops the oldest audio instead of growing unbounded.
-  void processAudio(const float *input, float * /*output*/,
-                    int frames) override {
-    if (!input || frames <= 0)
+  void processAudio(const float *input, float * /*output*/, int frames,
+                    int channels) override {
+    if (!input || frames <= 0 || channels <= 0)
       return;
-    const size_t samples = static_cast<size_t>(frames) * format.channels;
+    const size_t samples = static_cast<size_t>(frames) * channels;
 
     std::lock_guard lock(tapMutex);
-    const size_t cap =
-        static_cast<size_t>(format.sampleRate / 2) * format.channels;
+    // The width is the device's to say, block by block: it is known here
+    // before onEnable() has the device back to ask.
+    if (tapChannels != channels) {
+      tap.clear();
+      tapChannels = channels;
+    }
+    const size_t cap = static_cast<size_t>(format.sampleRate / 2) * channels;
     tap.insert(tap.end(), input, input + samples);
     if (tap.size() > cap)
       tap.erase(tap.begin(), tap.begin() + (tap.size() - cap));
@@ -63,6 +69,7 @@ void PhMicrophoneResource::onDisable() {
   _impl->device.reset();
   std::lock_guard lock(_impl->tapMutex);
   _impl->tap.clear();
+  _impl->tapChannels = 0;
 }
 
 bool PhMicrophoneResource::isCapturing() const {
@@ -71,15 +78,17 @@ bool PhMicrophoneResource::isCapturing() const {
 
 std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
   std::vector<float> samples;
+  int channels = 0;
   {
     std::lock_guard lock(_impl->tapMutex);
     if (_impl->tap.empty())
       return nullptr;
     samples = std::move(_impl->tap);
     _impl->tap.clear();
+    channels = _impl->tapChannels;
   }
-  return std::make_shared<PhAudioBuffer>(
-      std::move(samples), _impl->format.channels, _impl->format.sampleRate);
+  return std::make_shared<PhAudioBuffer>(std::move(samples), channels,
+                                         _impl->format.sampleRate);
 }
 
 PH_REGISTRATION {

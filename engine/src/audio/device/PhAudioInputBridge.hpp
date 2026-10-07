@@ -12,10 +12,11 @@ class PhAudioServer;
 /**
  * @brief Live audio input routed into the output mix
  *
- * Native duplex hands you input and output in one callback on one clock. SDL
- * has no such thing, so the engine bridges two devices: the capture callback
- * fills a ring, the output mix drains it. That is what `adc~ -> dac~` costs
- * without duplex, and it costs exactly two things.
+ * Native duplex hands you input and output in one callback on one clock. The
+ * device layer does not open one yet, and two separate devices never can share
+ * a clock, so the engine bridges them: the capture callback fills a ring, the
+ * output mix drains it. That is what `adc~ -> dac~` costs without duplex, and
+ * it costs exactly two things.
  *
  * **A buffer.** The two callbacks fire at unrelated times, so something has to
  * sit between them. That is the latency, and it is a setting rather than a
@@ -67,7 +68,8 @@ public:
   uint64_t overrunFrames() const;
 
   // ── PhAudioCallback (capture thread) ──────────────────────────────────────
-  void processAudio(const float *input, float *output, int frames) override;
+  void processAudio(const float *input, float *output, int frames,
+                    int channels) override;
 
   // ── PhAudioSource (output thread) ─────────────────────────────────────────
   int read(float *out, int frames, int channels) override;

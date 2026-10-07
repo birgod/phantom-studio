@@ -33,8 +33,8 @@ public:
 };
 
 // Backend that opens only null devices. Selected explicitly -- an engine with
-// no sound card still defaults to the SDL backend and simply gets no device,
-// which is what keeps "is a device open" an honest question.
+// no sound card still defaults to the builtin backend and simply gets no
+// device, which is what keeps "is a device open" an honest question.
 class PH_API PhNullAudioBackend : public PhAudioBackend {
 public:
   static constexpr const char *kName = "null";

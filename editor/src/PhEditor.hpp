@@ -171,6 +171,13 @@ public:
   // probing, so this is a snapshot either way.
   Q_INVOKABLE QVariantList listRfidReaders() const;
 
+  // Sound devices the audio backend can open (for the audioOutputDevice /
+  // audioInputDevice property widgets). Each entry is { "label": "Scarlett
+  // 18i20", "id": <backend id>, "channels": 20, "isDefault": false } -- the
+  // label is shown, the id is committed. An empty id is not in the list: it
+  // means "follow the system default", and the field adds that row itself.
+  Q_INVOKABLE QVariantList listAudioDevices(bool capture) const;
+
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's
