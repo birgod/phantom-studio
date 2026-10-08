@@ -36,6 +36,12 @@ public:
   virtual const char *fragShaderPath() const = 0;
   virtual bool usesTexture() const = 0; // sampler count 1 vs 0
 
+  // Whether what this draws is the picture the node's PhTextureProvider2d
+  // offers. A source whose picture has not arrived (a movie not yet open, a
+  // sprite with nothing assigned) is then left undrawn: nothing there is
+  // transparent, not a white rectangle across the show.
+  virtual bool showsSourceTexture() const { return false; }
+
   // Materials with generated lookup data may provide their own texture. When
   // null, the renderer uses the node's ordinary PhTextureProvider2d.
   virtual PhTextureResource *textureResource() const { return nullptr; }

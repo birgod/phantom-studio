@@ -268,6 +268,22 @@ TEST_F(PhCanvasSourceRender, NoSourceIsEmptyRatherThanBroken) {
   EXPECT_TRUE(texture == nullptr || texture->getGpuTexture() == nullptr);
 }
 
+// ⚠️ And a source with no picture draws nothing. It used to draw the renderer's
+// white fallback, so a movie that was not playing yet -- or a mapping still
+// being rigged -- was a white rectangle on whatever it was layered over.
+TEST_F(PhCanvasSourceRender, ASourceWithNoPictureLeavesTheSurfaceAlone) {
+  renderFrame();
+  const PhColor empty = centrePixelOf(masterOf(_mappingNode));
+  EXPECT_LT(empty.r + empty.g + empty.b, 0.05f)
+      << "a layer with nothing to show painted over the canvas";
+
+  // The same layer, once it has something.
+  _source->setSourceCanvas("Main");
+  renderFrame();
+  renderFrame();
+  EXPECT_GT(centrePixelOf(masterOf(_mappingNode)).r, 0.9f);
+}
+
 // A canvas is never offered to itself, nor to a canvas it shows: both are
 // loops, and neither is ever what was meant.
 TEST_F(PhCanvasSourceRender, LoopsAreNotOffered) {

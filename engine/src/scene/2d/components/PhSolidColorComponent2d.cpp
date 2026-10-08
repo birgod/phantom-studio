@@ -10,6 +10,7 @@ class SolidColorMaterial2d : public PhSpriteMaterial2d {
 public:
   PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
 
+  bool showsSourceTexture() const override { return false; }
   PhByteArray fragmentUniform(float opacity, bool,
                               const PhColor &tint) const override {
     return PhSpriteMaterial2d::fragmentUniform(opacity, false, color * tint);

@@ -2,6 +2,7 @@
 #include "PhByteArray.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
@@ -169,6 +170,12 @@ void PhMediaPlayerComponent3d::onUpdateContent() {
 
 void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   if (!ensureGpu())
+    return;
+
+  // No picture yet, so nothing to show: the material would otherwise fall back
+  // to white and draw a blank screen where the movie is going to be.
+  PhGpuTexture *picture = _impl->frameTexture->getGpuTexture();
+  if (!picture || !picture->isValid())
     return;
 
   auto *node = getNode();

@@ -349,6 +349,16 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   const bool fh = !materialTexture && tp && tp->flipHorizontal();
   const bool fv = !materialTexture && tp && tp->flipVertical();
 
+  // A source with no picture yet draws nothing. Only a renderer with no source
+  // at all falls back to its tint alone.
+  const bool sampled = tex && material->usesTexture();
+  PhGpuTexture *gpuTexture = sampled ? tex->getGpuTexture() : nullptr;
+  PhGpuSampler *gpuSampler = sampled ? tex->getGpuSampler() : nullptr;
+  const bool hasTexture = gpuTexture && gpuTexture->isValid() && gpuSampler &&
+                          gpuSampler->isValid();
+  if (!hasTexture && tp && material->showsSourceTexture())
+    return;
+
   // A material that only works one way says so, and that wins over the
   // authored mode: the alternative is a layer that silently paints over the
   // show because nobody set the mode it needed.
@@ -380,11 +390,9 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
 
-  bool hasTexture = false;
   if (material->usesTexture()) {
-    PhGpuTexture *g = tex ? tex->getGpuTexture() : nullptr;
-    PhGpuSampler *s = tex ? tex->getGpuSampler() : nullptr;
-    hasTexture = g && g->isValid() && s && s->isValid();
+    PhGpuTexture *g = gpuTexture;
+    PhGpuSampler *s = gpuSampler;
     if (!hasTexture && _impl->ensureWhite()) {
       g = _impl->whiteTexture.get();
       s = _impl->whiteSampler.get();

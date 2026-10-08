@@ -28,6 +28,7 @@ public:
   }
   const char *fragShaderPath() const override;
   bool usesTexture() const override { return true; }
+  bool showsSourceTexture() const override { return true; }
   PhTextureResource *lookupTexture() const override;
   PhByteArray fragmentUniform(float opacity, bool hasTexture,
                               const PhColor &tint) const override;

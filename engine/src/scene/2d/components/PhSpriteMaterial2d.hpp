@@ -15,6 +15,7 @@ public:
     return "exe://shader/sprite.frag.spv";
   }
   bool usesTexture() const override { return true; }
+  bool showsSourceTexture() const override { return true; }
   PhByteArray fragmentUniform(float opacity, bool hasTexture,
                               const PhColor &tint) const override;
 };
