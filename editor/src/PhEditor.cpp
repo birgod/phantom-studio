@@ -5,6 +5,7 @@
 #include "common/PhDragItem.hpp"
 #include "theme/PhTheme.hpp"
 #include "viewport/PhSharedFrameSurface.hpp"
+#include "window/PhWindowBackdrop.hpp"
 
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -232,6 +233,7 @@ bool PhEditor::initialize() {
     themeId = QString::fromStdString(settings->theme);
   _theme->load(qEnvironmentVariable("PH_THEME", themeId));
   _theme->applyToApplication();
+  phInstallWindowBackdrop();
   // Also reachable as a singleton (`import Phantom; Theme.color.x`). The panels
   // use the `theme` context property, but Qt Quick Controls style files are
   // instantiated outside any panel's context and can only get at it this way.
