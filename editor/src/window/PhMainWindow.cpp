@@ -2224,20 +2224,36 @@ void PhMainWindow::presentWindow() {
   // has arrived (resizeEvent); until then the window shows its backdrop
   // (PhWindowBackdrop).
   setUpdatesEnabled(false);
+  // The panels stay out of the window until then, too. A QQuickWidget renders
+  // on the spot each time it is resized, and shown with the window each one
+  // was: at the size it had hidden, then a pixel or two narrower every time a
+  // splitter above it was shown and made room for its handles, then at the
+  // real size -- some twenty-five renders for six panels, where one each will
+  // do.
+  for (QQuickWidget *panel : findChildren<QQuickWidget *>())
+    if (!panel->isHidden()) {
+      panel->hide();
+      _panelsAwaitingSize.append(panel);
+    }
   showMaximized();
-  if (size() == windowHandle()->size()) {
-    setUpdatesEnabled(true);
-    return;
-  }
-  _drawWhenSized = true;
-  // Should the size never arrive, as it is.
-  QTimer::singleShot(500, this, [this] {
-    if (std::exchange(_drawWhenSized, false))
-      setUpdatesEnabled(true);
-  });
+  // Only now: showing the window resizes it too, to the size it already has.
+  _awaitingShownSize = true;
+  if (size() == windowHandle()->size())
+    drawAtShownSize();
+  else // Should the size never arrive, as it is.
+    QTimer::singleShot(500, this, &PhMainWindow::drawAtShownSize);
 #else
   showMaximized();
 #endif
+}
+
+void PhMainWindow::drawAtShownSize() {
+  if (!std::exchange(_awaitingShownSize, false))
+    return;
+  for (const auto &panel : std::exchange(_panelsAwaitingSize, {}))
+    if (panel)
+      panel->show();
+  setUpdatesEnabled(true);
 }
 
 void PhMainWindow::applyProjectToUi() {
@@ -2922,9 +2938,8 @@ bool PhMainWindow::saveSession(const QString &path) const {
 
 void PhMainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
-  // The size the window was shown at: see presentWindow.
-  if (std::exchange(_drawWhenSized, false))
-    setUpdatesEnabled(true);
+  // The size the window was shown at, if it was waiting for it.
+  drawAtShownSize();
 }
 
 void PhMainWindow::applyMcpConfig() {

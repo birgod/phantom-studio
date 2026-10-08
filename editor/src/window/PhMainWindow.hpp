@@ -6,6 +6,7 @@
 #include <PhScene.hpp>
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -126,6 +127,8 @@ private:
   void comeUp(PhStartupMode mode);
   // Show this window: maximised the first time, as it was every time after.
   void presentWindow();
+  // The end of presentWindow's wait: the panels shown, and drawing resumed.
+  void drawAtShownSize();
   void setupHelpMenu();
   // Raise the viewport dock of the scene owning an outliner selection (which
   // also makes it the active scene via onViewportAreaCurrentChanged).
@@ -239,8 +242,10 @@ private:
   // PhEditor has asked the window up, and it has not come up yet.
   bool _launchShowRequested = false;
   bool _everShown = false;
-  // Shown, and holding off drawing until it has the size it was shown at.
-  bool _drawWhenSized = false;
+  // Shown, and holding off drawing until it has the size it was shown at:
+  // see presentWindow. The panels are kept hidden until then.
+  bool _awaitingShownSize = false;
+  QList<QPointer<QQuickWidget>> _panelsAwaitingSize;
   QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
 
   PhOutlinerModel *_outlinerModel = nullptr;
