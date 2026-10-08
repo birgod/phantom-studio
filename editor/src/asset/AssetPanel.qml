@@ -421,7 +421,7 @@ Rectangle {
                     }
 
                     // Type swatch + icon (mirrors the grid's swatch, scaled down).
-                    Rectangle {
+                    PhRoundedFill {
                         id: treeSwatch
                         x: 20 + depth * 14
                         anchors.verticalCenter: parent.verticalCenter
@@ -429,7 +429,6 @@ Rectangle {
                         height: 16
                         radius: 3
                         color: assetPanel.swatchColor(model)
-                        clip: true
                         Image {
                             anchors.fill: parent
                             source: model.thumbnailUrl ?? ""
@@ -448,12 +447,21 @@ Rectangle {
                             source: "image://phicon/" + assetPanel.iconName(model)
                                     + "?color=" + assetPanel.iconColorArg(model)
                         }
-                        Text {
-                            anchors.centerIn: parent
+                        // Only the badge can outgrow the swatch, so only it is
+                        // clipped. A clip on the swatch itself gives every row
+                        // a clip of its own, and rows that do not share a clip
+                        // cannot be drawn in one batch: the tree then costs a
+                        // batch per icon, each one its own set of GPU buffers.
+                        Item {
+                            anchors.fill: parent
+                            clip: true
                             visible: (model.thumbnailUrl ?? "").length === 0
                                      && assetPanel.iconName(model) === ""
-                            text: assetPanel.badgeText(model)
-                            color: theme.color.background; font.pixelSize: theme.font.size.tiny - 2; font.bold: true
+                            Text {
+                                anchors.centerIn: parent
+                                text: assetPanel.badgeText(model)
+                                color: theme.color.background; font.pixelSize: theme.font.size.tiny - 2; font.bold: true
+                            }
                         }
                     }
 
@@ -641,7 +649,6 @@ Rectangle {
                             height: Math.round(assetPanel.cellH * 0.55)
                             radius: 3
                             color: assetPanel.swatchColor(model)
-                            clip: true
                             Image {
                                 anchors.fill: parent
                                 source: model.thumbnailUrl ?? ""
@@ -662,12 +669,18 @@ Rectangle {
                                 source: "image://phicon/" + assetDelegate.icon
                                         + "?color=" + assetPanel.iconColorArg(model)
                             }
-                            Text { anchors.centerIn: parent
-                                   visible: (model.thumbnailUrl ?? "").length === 0
-                                            && assetDelegate.icon === ""
-                                   text: assetPanel.badgeText(model)
-                                   color: theme.color.background
-                                   font.pixelSize: theme.font.size.tiny - 1; font.bold: true }
+                            // Clipped on its own, not with the swatch: see the
+                            // tree's badge.
+                            Item {
+                                anchors.fill: parent
+                                clip: true
+                                visible: (model.thumbnailUrl ?? "").length === 0
+                                         && assetDelegate.icon === ""
+                                Text { anchors.centerIn: parent
+                                       text: assetPanel.badgeText(model)
+                                       color: theme.color.background
+                                       font.pixelSize: theme.font.size.tiny - 1; font.bold: true }
+                            }
                         }
 
                         // ── Inline rename editor / label ──────────────────────

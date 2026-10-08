@@ -458,7 +458,7 @@ Rectangle {
                                 + "?color=%23999999"
                     }
 
-                    Rectangle {
+                    PhRoundedFill {
                         id: typeBadge
                         x: 20 + depth * 14
                         anchors.verticalCenter: parent.verticalCenter
