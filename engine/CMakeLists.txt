@@ -126,6 +126,9 @@ set(SHADER_VARIANTS
     "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
     "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
     "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+    "sprite.frag|sprite.frag.hlsl|"
+    "sprite_grade.frag|sprite.frag.hlsl|PH_SPRITE_GRADE"
+    "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
     "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
     "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

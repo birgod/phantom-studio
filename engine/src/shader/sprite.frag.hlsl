@@ -1,10 +1,34 @@
+// The textured 2D material, compiled three ways (see SHADER_VARIANTS):
+//   sprite            texture * tint
+//   sprite_grade      + colour correction     (PH_SPRITE_GRADE)
+//   sprite_grade_lut  + a lookup table too    (PH_SPRITE_GRADE PH_SPRITE_LUT)
+//
+// Variants rather than a branch because the sampler count is part of the
+// pipeline: a shader that declares the table needs one bound, whether or not
+// it reads it.
+
+#ifdef PH_SPRITE_GRADE
+#include "coloradjust.hlsli"
+#endif
+
 Texture2D colorMap : register(t0, space2);
 SamplerState colorSmp : register(s0, space2);
+#ifdef PH_SPRITE_LUT
+Texture2D lutMap : register(t1, space2);
+SamplerState lutSmp : register(s1, space2);
+#endif
 
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 tint;
     int4 flags; // flags.x: 1 = sample texture, 0 = tint only
+#ifdef PH_SPRITE_GRADE
+    float4 gradeR;      // rows of the correction matrix: xyz coefficients,
+    float4 gradeG;      // w offset
+    float4 gradeB;
+    float4 gradeParams; // x: 1 / gamma, y: how much of the table (0..1)
+    float4 lutGrid;     // x: table size, y: tile columns, z: tile rows
+#endif
 };
 
 struct Input
@@ -17,6 +41,20 @@ float4 main(Input input) : SV_Target
     float4 texColor = (flags.x != 0)
         ? colorMap.Sample(colorSmp, input.texCoord)
         : (float4)1.0;
+#ifdef PH_SPRITE_GRADE
+    // The picture is corrected, then tinted: a tint applied first would move
+    // with the contrast pivot, and a layer fading out would change colour on
+    // the way.
+    texColor.rgb = phColorAdjust(texColor.rgb, gradeR, gradeG, gradeB,
+                                 gradeParams.x);
+#ifdef PH_SPRITE_LUT
+    PhColorLutTaps taps = phColorLutTaps(texColor.rgb, lutGrid.xyz);
+    float3 looked = lerp(lutMap.SampleLevel(lutSmp, taps.uvLow, 0.0).rgb,
+                         lutMap.SampleLevel(lutSmp, taps.uvHigh, 0.0).rgb,
+                         taps.blend);
+    texColor.rgb = lerp(texColor.rgb, looked, gradeParams.y);
+#endif
+#endif
     float4 outColor = texColor * tint;
     if (outColor.a < 0.001) discard;
     return outColor;

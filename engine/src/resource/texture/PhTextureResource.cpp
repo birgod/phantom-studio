@@ -67,6 +67,9 @@ PhGpuTextureFormat gpuFormatFor(PhPixelFormat format) {
     // Sampled as BGRA rather than swapped on the CPU: a capture card hands its
     // frames over in this order, and the GPU reads it natively.
     return PhGpuTextureFormat::BGRA8;
+  case PhPixelFormat::RGBA16F:
+    // Data rather than a picture (a colour lookup table), uploaded verbatim.
+    return PhGpuTextureFormat::RGBA16F;
   default:
     return PhGpuTextureFormat::Unknown;
   }

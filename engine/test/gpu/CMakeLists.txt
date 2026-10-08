@@ -446,3 +446,16 @@ set_target_properties(PhSceneCaptureRenderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSceneCaptureRenderTest)
+
+add_executable(PhColorAdjust2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhColorAdjust2dRenderTest.cpp)
+
+target_link_libraries(PhColorAdjust2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhColorAdjust2dRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhColorAdjust2dRenderTest PROPERTIES RUN_SERIAL TRUE)

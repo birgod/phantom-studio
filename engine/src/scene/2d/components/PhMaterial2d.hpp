@@ -40,6 +40,15 @@ public:
   // null, the renderer uses the node's ordinary PhTextureProvider2d.
   virtual PhTextureResource *textureResource() const { return nullptr; }
 
+  // A second texture the shader reads beside the content: data it looks
+  // colours up in, bound at sampler slot 1. Null for almost every material.
+  //
+  // ⚠️ The shader named by shaderKey() has to declare that sampler exactly
+  // when this is non-null. The sampler count is part of the pipeline, so a
+  // material whose table comes and goes names a different shader for each
+  // state rather than leaving a declared sampler unbound.
+  virtual PhTextureResource *lookupTexture() const { return nullptr; }
+
   // Fragment uniform bytes for this draw. `hasTexture` reflects whether a valid
   // texture is bound (textured materials gate sampling on it). `tint` is the
   // renderer's universal colour modulation, multiplied into the material's own

@@ -442,21 +442,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   if (blockCompressed != phIsBlockCompressed(_impl->desc.format))
     return false;
 
-  int gpuBytesPerPixel = 4;
-  switch (_impl->desc.format) {
-  case PhGpuTextureFormat::R8:
-    gpuBytesPerPixel = 1;
-    break;
-  case PhGpuTextureFormat::RG8:
-    gpuBytesPerPixel = 2;
-    break;
-  case PhGpuTextureFormat::RGBA8:
-  case PhGpuTextureFormat::BGRA8:
-    gpuBytesPerPixel = 4;
-    break;
-  default:
-    break;
-  }
+  // A float image goes up as it is, into a texture of the same layout.
+  const size_t gpuBytesPerPixel = phTexelBytes(_impl->desc.format);
 
   size_t dataSize =
       blockCompressed

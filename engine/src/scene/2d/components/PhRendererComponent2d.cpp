@@ -85,7 +85,8 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
       !shader->loadFragmentBytecodeFromFile(mat.fragShaderPath()))
     return nullptr;
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(mat.usesTexture() ? 1 : 0);
+  shader->setFragmentSamplerCount((mat.usesTexture() ? 1 : 0) +
+                                  (mat.lookupTexture() ? 1 : 0));
   shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -356,6 +357,15 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   auto *pipeline = _impl->ensurePipeline(*material, shape->layout, blend);
   if (!pipeline)
     return;
+  // Asked for before anything is bound: a pipeline that declares the sampler
+  // cannot be drawn with it missing, so a table that is not there is a draw
+  // that does not happen.
+  PhTextureResource *lookup = material->lookupTexture();
+  PhGpuTexture *lookupTexture = lookup ? lookup->getGpuTexture() : nullptr;
+  PhGpuSampler *lookupSampler = lookup ? lookup->getGpuSampler() : nullptr;
+  if (lookup && (!lookupTexture || !lookupTexture->isValid() ||
+                 !lookupSampler || !lookupSampler->isValid()))
+    return;
   if (!_impl->uploadShape(*shape, fh, fv))
     return;
 
@@ -382,6 +392,8 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
     if (g && s)
       cb.bindFragmentSampler(0, *g, *s);
   }
+  if (lookup)
+    cb.bindFragmentSampler(1, *lookupTexture, *lookupSampler);
 
   const float opacity = node->opacity();
   cb.pushFragmentUniformData(
