@@ -107,6 +107,7 @@
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
+#include <QWindow>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <algorithm>
@@ -2210,10 +2211,33 @@ void PhMainWindow::comeUp(PhStartupMode mode) {
 
 void PhMainWindow::presentWindow() {
   // Maximised the first time, as the editor always comes up; as it was after.
-  if (_everShown)
+  if (_everShown) {
     show();
-  else
-    showMaximized();
+    return;
+  }
+#ifdef Q_OS_WIN
+  // Windows has a window draw itself in the middle of being shown, before it
+  // has told it the size it is maximised to. Drawn then, the editor came up as
+  // its panels at the size they had hidden, in the corner of a window
+  // otherwise black, and drew every panel once more before the real size
+  // arrived and it drew them all again. So nothing is drawn until that size
+  // has arrived (resizeEvent); until then the window shows its backdrop
+  // (PhWindowBackdrop).
+  setUpdatesEnabled(false);
+  showMaximized();
+  if (size() == windowHandle()->size()) {
+    setUpdatesEnabled(true);
+    return;
+  }
+  _drawWhenSized = true;
+  // Should the size never arrive, as it is.
+  QTimer::singleShot(500, this, [this] {
+    if (std::exchange(_drawWhenSized, false))
+      setUpdatesEnabled(true);
+  });
+#else
+  showMaximized();
+#endif
 }
 
 void PhMainWindow::applyProjectToUi() {
@@ -2898,6 +2922,9 @@ bool PhMainWindow::saveSession(const QString &path) const {
 
 void PhMainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
+  // The size the window was shown at: see presentWindow.
+  if (std::exchange(_drawWhenSized, false))
+    setUpdatesEnabled(true);
 }
 
 void PhMainWindow::applyMcpConfig() {

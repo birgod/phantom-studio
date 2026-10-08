@@ -239,6 +239,8 @@ private:
   // PhEditor has asked the window up, and it has not come up yet.
   bool _launchShowRequested = false;
   bool _everShown = false;
+  // Shown, and holding off drawing until it has the size it was shown at.
+  bool _drawWhenSized = false;
   QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
 
   PhOutlinerModel *_outlinerModel = nullptr;
