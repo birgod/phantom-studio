@@ -19,3 +19,11 @@ set_target_properties(PhPropertyEditsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhPropertyEditsTest)
+
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(PhPropertyControlsTest PhPropertyControlsTest.cpp)
+target_link_libraries(PhPropertyControlsTest PRIVATE
+    PhEditor Qt6::Quick Qt6::Test GTest::gtest)
+set_target_properties(PhPropertyControlsTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_gtest_discover_tests(PhPropertyControlsTest)

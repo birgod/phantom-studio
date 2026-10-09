@@ -1,0 +1,142 @@
+#include "PhTheme.hpp"
+#include <QGuiApplication>
+#include <QJSValue>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <gtest/gtest.h>
+#include <memory>
+
+namespace {
+QQuickItem *findSlider(QQuickItem *item) {
+  if (item->metaObject()->indexOfProperty("visualPosition") >= 0)
+    return item;
+  for (auto *child : item->childItems())
+    if (auto *slider = findSlider(child))
+      return slider;
+  return nullptr;
+}
+
+class PhPropertyControlsTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_TRUE(theme.load("dark"));
+    engine.rootContext()->setContextProperty("theme", &theme);
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQuick
+import "qrc:/src/property"
+PropertyField {
+    width: 400; height: 40
+    property var calls: []
+    prop: ({name: "brightness", typeName: "float", value: 0,
+            meta: {widget: "slider", min: -1, max: 1}})
+    editBegin: function() { calls.push("begin") }
+    commit: function(name, value) { calls.push("commit") }
+    editEnd: function() { calls.push("end") }
+}
+)",
+                      QUrl("qrc:/property-controls-test.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    root.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+    root->setParentItem(window.contentItem());
+    window.resize(400, 40);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    slider = findSlider(root.get());
+    ASSERT_NE(slider, nullptr);
+  }
+
+  QPoint sliderPoint(double position) const {
+    return slider
+        ->mapToScene(QPointF(slider->width() * position, slider->height() / 2))
+        .toPoint();
+  }
+
+  double dragAndRelease() {
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier,
+                      sliderPoint(0.5));
+    QTest::mouseMove(&window, sliderPoint(0.8));
+    const double value = slider->property("value").toDouble();
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier,
+                        sliderPoint(0.8));
+    return value;
+  }
+
+  PhTheme theme;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> root;
+  QQuickItem *slider = nullptr;
+};
+
+TEST_F(PhPropertyControlsTest, ReleasedSliderKeepsPositionUntilModelRefresh) {
+  const double finalValue = dragAndRelease();
+  ASSERT_GT(finalValue, 0.4);
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), finalValue);
+  QCoreApplication::processEvents();
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), finalValue);
+
+  QVariantMap property =
+      root->property("prop").value<QJSValue>().toVariant().toMap();
+  property["value"] = finalValue;
+  root->setProperty("prop", property);
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), finalValue);
+
+  property["value"] = -0.25;
+  root->setProperty("prop", property);
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), -0.25);
+}
+
+TEST_F(PhPropertyControlsTest, FinalSliderCommitPrecedesGestureEnd) {
+  dragAndRelease();
+  QCoreApplication::processEvents();
+  const QStringList calls =
+      root->property("calls").value<QJSValue>().toVariant().toStringList();
+  ASSERT_GE(calls.size(), 3);
+  EXPECT_EQ(calls.front(), "begin");
+  EXPECT_EQ(calls.back(), "end");
+}
+
+TEST_F(PhPropertyControlsTest, ConsecutiveGesturesKeepTheirCommitOrder) {
+  auto *control = slider->parentItem();
+  for (double value : {0.25, 0.5}) {
+    ASSERT_TRUE(QMetaObject::invokeMethod(control, "editBegin"));
+    ASSERT_TRUE(
+        QMetaObject::invokeMethod(control, "commit", Q_ARG(double, value)));
+    ASSERT_TRUE(QMetaObject::invokeMethod(control, "editEnd"));
+  }
+  QCoreApplication::processEvents();
+  const QStringList calls =
+      root->property("calls").value<QJSValue>().toVariant().toStringList();
+  EXPECT_EQ(calls,
+            (QStringList{"begin", "commit", "end", "begin", "commit", "end"}));
+}
+
+TEST_F(PhPropertyControlsTest, RevisionCanRestoreUnchangedModelValue) {
+  dragAndRelease();
+  QCoreApplication::processEvents();
+  root->setProperty("revisionKey", 1);
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), 0.0);
+}
+
+TEST_F(PhPropertyControlsTest, ObjectChangeResetsPendingSliderValue) {
+  dragAndRelease();
+  QCoreApplication::processEvents();
+  root->setProperty("objectKey", 1);
+  EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), 0.0);
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_BACKEND", "software");
+  qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+  QGuiApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

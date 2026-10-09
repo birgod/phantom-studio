@@ -60,11 +60,20 @@ RowLayout {
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
 
-    // Defer the setter so it never runs mid-binding-evaluation.
+    // Defer setters and gesture boundaries together, preserving their order.
+    function doEditBegin() {
+        var start = editBegin
+        Qt.callLater(function() { start() })
+    }
     function doCommit(value) {
         var n = pName
         var apply = commit
         Qt.callLater(function() { apply(n, value) })
+    }
+    function doEditEnd() {
+        // Close the gesture after its deferred final commit.
+        var finish = editEnd
+        Qt.callLater(function() { finish() })
     }
     function enumIndexFor(value) {
         for (var i = 0; i < pEnumValues.length; ++i)
@@ -195,8 +204,8 @@ RowLayout {
             model: pEnumValues; textRole: "name"
             currentIndex: enumIndexFor(prop.value)
             onActivated: i => field.doCommit(pEnumValues[i].value)
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // Slider opt-in via widget meta + finite range.
@@ -210,8 +219,8 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: Number(prop.value ?? 0)
             onCommit: v => field.doCommit(v)
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: stringEditor
@@ -276,8 +285,8 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: d => field.doCommit(d)
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // Mix opt-in via widget meta (the project's buses, committing the name).
@@ -286,8 +295,8 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: b => field.doCommit(b)
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // GPIO pin opt-in via widget meta (dropdown of one header's pins, named by
@@ -307,8 +316,8 @@ RowLayout {
             model: prop.optionLabels ?? prop.options ?? []
             currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
             onActivated: i => field.doCommit((prop.options ?? [])[i])
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: codeEditor
@@ -484,8 +493,8 @@ RowLayout {
             cr: prop.value?.r ?? 1; cg: prop.value?.g ?? 1
             cb: prop.value?.b ?? 1; ca: prop.value?.a ?? 1
             onCommit: (r, g, b, a) => field.doCommit({r: r, g: g, b: b, a: a})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // Each channel commits only itself; the C++ side keeps the other channels
@@ -497,8 +506,8 @@ RowLayout {
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: nx})
             onYCommit: ny => field.doCommit({y: ny})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: vec3Editor
@@ -508,8 +517,8 @@ RowLayout {
             onXCommit: nx => field.doCommit({x: nx})
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // x/y/z/w, not Euler angles. A quaternion in a field is the value itself;
@@ -524,8 +533,8 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
             onWCommit: nw => field.doCommit({w: nw})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         }
     }
 
@@ -535,8 +544,8 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             cells: prop.value ?? ({})
             onCellCommit: (key, v) => { var m = {}; m[key] = v; field.doCommit(m) }
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         }
     }
 
@@ -548,8 +557,8 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
             onWCommit: nw => field.doCommit({w: nw})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // Integer vectors: reuse the float channel rows with whole-number display
@@ -561,8 +570,8 @@ RowLayout {
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: Math.round(nx)})
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: vec3iEditor
@@ -573,8 +582,8 @@ RowLayout {
             onXCommit: nx => field.doCommit({x: Math.round(nx)})
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
             onZCommit: nz => field.doCommit({z: Math.round(nz)})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: vec4iEditor
@@ -586,8 +595,8 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
             onZCommit: nz => field.doCommit({z: Math.round(nz)})
             onWCommit: nw => field.doCommit({w: Math.round(nw)})
-            onEditBegin: field.editBegin()
-            onEditEnd: field.editEnd()
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     // Resource reference: search dialog + asset drop (see PhObjectField).

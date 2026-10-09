@@ -23,13 +23,21 @@ RowLayout {
     signal editBegin()
     signal editEnd()
 
-    onValueChanged: if (!field.activeFocus) field.text = formattedValue(value)
+    onValueChanged: syncValue()
     onDecimalsChanged: syncText()
-    onSyncKeyChanged: syncText()
-    onForceSyncKeyChanged: syncText(true)
+    onSyncKeyChanged: syncValue()
+    onForceSyncKeyChanged: syncValue(true)
+    Component.onCompleted: syncValue()
 
     function syncText(force) {
-        if (force || !field.activeFocus) field.text = formattedValue(value)
+        if (force || (!field.activeFocus && !sliderItem.pressed))
+            field.text = formattedValue(value)
+    }
+    function syncValue(force) {
+        // Release keeps the local position until the model publishes its value.
+        // Rebinding on !pressed would briefly restore the pre-drag snapshot.
+        if (force || !sliderItem.pressed) sliderItem.value = value
+        syncText(force)
     }
     function formattedValue(v) {
         if (integer) return Math.round(v).toString()
@@ -62,10 +70,6 @@ RowLayout {
         // (root.step still drives the field's wheel/typing increment.)
         from: root.min; to: root.max; stepSize: root.integer ? root.step : 0
         property real _lastValue: root.value
-        Binding {
-            target: sliderItem; property: "value"; value: root.value
-            when: !sliderItem.pressed; restoreMode: Binding.RestoreNone
-        }
         onMoved: {
             var v = integer ? Math.round(value) : value
             _lastValue = v
@@ -75,7 +79,7 @@ RowLayout {
             root.commit(v)
         }
         onPressedChanged: {
-            if (pressed) root.editBegin()
+            if (pressed) { _lastValue = value; root.editBegin() }
             else { root.commit(integer ? Math.round(_lastValue) : _lastValue); root.editEnd() }
         }
         background: Rectangle {
