@@ -1521,7 +1521,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
   auto *qw = createQuickWidget();
-  qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
+  qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
   dock->setWidget(qw);
