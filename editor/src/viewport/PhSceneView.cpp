@@ -85,6 +85,13 @@ void PhSceneView::requestRender() {
 }
 
 void PhSceneView::pollRuntimeFrame() {
+  if (_runtime && !_sceneId.empty()) {
+    auto directory = _runtime->latestObjectDirectory();
+    if (directory && directory != _objectDirectory) {
+      _objectDirectory = std::move(directory);
+      onObjectDirectoryChanged(*_objectDirectory);
+    }
+  }
   if (!_renderingActive)
     return;
   const auto frame = latestRuntimeFrame();
@@ -106,6 +113,7 @@ void PhSceneView::setSceneId(std::string sceneId) {
   if (sceneId.empty() && _runtime)
     _runtime->removeRenderRequest(_viewportId);
   _sceneId = std::move(sceneId);
+  _objectDirectory.reset();
   if (_sceneId.empty())
     _runtime.reset();
   resetPointerMoveCoalescing();
@@ -116,6 +124,7 @@ void PhSceneView::setRuntime(std::shared_ptr<PhSceneRuntime> runtime) {
   if (_runtime && _runtime != runtime)
     _runtime->removeRenderRequest(_viewportId);
   _runtime = std::move(runtime);
+  _objectDirectory.reset();
   onRuntimeChanged();
 }
 

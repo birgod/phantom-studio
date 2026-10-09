@@ -12,6 +12,7 @@
 #include <PhObjectPreset.hpp>
 #include <PhReflection.hpp>
 #include <PhScene2d.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhShapeProvider2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
@@ -174,11 +175,11 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
         return;
       QMetaObject::invokeMethod(
           view,
-          [view, sceneId, editor] {
-            if (!view || view->baseSceneId() != sceneId)
+          [view, sceneId, nodeId, editor] {
+            if (!view || view->baseSceneId() != sceneId ||
+                view->_selectedObjectId != nodeId || view->_toolMode != Edit)
               return;
             view->_editComponent = editor;
-            view->setSelectionEditable(editor != nullptr);
             // Selecting a node with nothing to edit would otherwise leave Edit
             // mode showing no overlay at all -- not even the gizmo. Fall back
             // to Select so the node stays manipulable.
@@ -194,27 +195,13 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
   if (!_gizmoComponent)
     _gizmoComponent = std::make_shared<PhTransformGizmoComponent2d>();
   auto gizmo = _gizmoComponent;
-  QPointer<PhScene2dView> view(this);
-  const std::string sceneId = baseSceneId();
-  runSceneTask([view, sceneId, gizmo, nodeId](PhScene &scene) {
+  runSceneTask([gizmo, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     if (auto *node = findNode2dById(&scene2d, nodeId))
       node->addComponent(gizmo);
     scene2d.addPriorityEventHandler(gizmo.get());
-    // Still report whether Edit would have something to offer, so the UI can
-    // enable the toggle while the gizmo is the one attached.
-    const bool editable = !editComponentTypeFor(scene2d, nodeId).empty();
-    if (!view)
-      return;
-    QMetaObject::invokeMethod(
-        view,
-        [view, sceneId, editable] {
-          if (view && view->baseSceneId() == sceneId)
-            view->setSelectionEditable(editable);
-        },
-        Qt::QueuedConnection);
   });
 }
 
@@ -490,6 +477,26 @@ void PhScene2dView::onRuntimeChanged() {
   pushSnapEnabled();
   updateRuntimeRenderRequest();
 }
+
+void PhScene2dView::onObjectDirectoryChanged(
+    const PhSceneObjectDirectory &directory) {
+  bool editable = false;
+  if (!_selectedObjectId.empty()) {
+    for (const auto *component : directory.childObjects(
+             _selectedObjectId, PhSceneObjectKind::Component2d)) {
+      if (!phEditComponentFor(
+               PhTypeRegistry::getTypeByName(component->typeName))
+               .empty()) {
+        editable = true;
+        break;
+      }
+    }
+  }
+  setSelectionEditable(editable);
+  if (!editable && _toolMode == Edit)
+    setToolMode(Select);
+}
+
 void PhScene2dView::onPreRender() {}
 
 void PhScene2dView::doRender() {}

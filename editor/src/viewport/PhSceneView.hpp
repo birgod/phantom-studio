@@ -89,6 +89,8 @@ protected:
     return _surface;
   }
   virtual void onRuntimeChanged() {}
+  // Published scene state, observed on the GUI thread even without new frames.
+  virtual void onObjectDirectoryChanged(const PhSceneObjectDirectory &) {}
   // Re-send the current render request; called when rendering resumes so a
   // viewport that was paused (hidden) starts producing frames again.
   virtual void refreshRenderRequest() {}
@@ -128,10 +130,12 @@ private:
   void setRenderingActive(bool active);
   // The textures to offer the runtime for a picture of `pixelSize`, made anew
   // when the size has changed. Null when there are none to offer.
-  std::shared_ptr<PhGpuSharedSwapchain> sharedTargetsFor(const QSize &pixelSize);
+  std::shared_ptr<PhGpuSharedSwapchain>
+  sharedTargetsFor(const QSize &pixelSize);
 
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
+  std::shared_ptr<const PhSceneObjectDirectory> _objectDirectory;
   uint64_t _viewportId = 0;
 
   // What the view's textures are made on: the scene graph's device, taken the

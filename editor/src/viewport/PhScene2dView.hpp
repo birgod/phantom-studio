@@ -84,6 +84,8 @@ protected:
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
   void onRuntimeChanged() override;
+  void
+  onObjectDirectoryChanged(const PhSceneObjectDirectory &directory) override;
   void refreshRenderRequest() override { updateRuntimeRenderRequest(); }
   void onPreRender() override;
   void doRender() override;
