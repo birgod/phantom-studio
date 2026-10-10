@@ -244,11 +244,30 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
 const QString kMainWorkspace = QStringLiteral("main");
 const QString kDocumentsWorkspace = QStringLiteral("documents");
 const QString kViewportPanel = QStringLiteral("viewport");
-const QString kWelcomePanel = QStringLiteral("welcome");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kScenePanelPrefix = QStringLiteral("scene:");
 const QString kTextPanelPrefix = QStringLiteral("text:");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
+
+// Where a panel goes when nothing says where, which is also where it is to
+// begin with: against a workspace as a whole, or beside another panel (and
+// in the main workspace while that one is closed).
+QFlexDock::DockPlacement inWorkspace(const QString &workspace, DockArea area,
+                                     double fraction = -1.0) {
+  QFlexDock::DockPlacement placement;
+  placement.workspace = workspace;
+  placement.area = area;
+  placement.fraction = fraction;
+  return placement;
+}
+
+QFlexDock::DockPlacement besidePanel(const QString &panel, DockArea area,
+                                     double fraction = -1.0) {
+  QFlexDock::DockPlacement placement =
+      inWorkspace(kMainWorkspace, area, fraction);
+  placement.relativeTo = panel;
+  return placement;
+}
 
 // Bundled Tabler icon name for each fixed panel, by its id (a plugin's panel
 // by its title). Empty = no tab icon.
@@ -620,23 +639,23 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *viewportLayout = new QVBoxLayout(viewport);
   viewportLayout->setContentsMargins(0, 0, 0, 0);
   _documents = _dockManager->createWorkspace(kDocumentsWorkspace, viewport);
-  _documents->setObjectName(kDocumentsWorkspace);
   viewportLayout->addWidget(_documents);
   DockPanel *viewportPanel =
       _dockManager->registerPanel(kViewportPanel, viewport, tr("Viewport"));
   viewportPanel->setFeatures({});
   viewportPanel->setHeaderVisible(false);
+  viewportPanel->setDefaultPlacement(
+      inWorkspace(kMainWorkspace, DockArea::Center));
 
-  // The welcome page is the document shown while there is no other: it hosts
-  // the project picker while no project is open and is the empty background
-  // of the centre otherwise. Being a panel there keeps the centre a place a
-  // dragged document can be dropped on.
+  // While no document is docked there the centre shows the welcome page: the
+  // project picker while no project is open, an empty background otherwise.
   auto *welcomeWidget = createQuickWidget();
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
-  DockPanel *welcomePanel =
-      _dockManager->registerPanel(kWelcomePanel, welcomeWidget, tr("Welcome"));
-  welcomePanel->setFeatures(QFlexDock::DockFeature::Tabbable);
-  welcomePanel->setHeaderVisible(false);
+  _documents->setPlaceholderWidget(welcomeWidget);
+  // The document being worked in, or last worked in, says which scene the
+  // outliner and the properties are about.
+  connect(_documents, &QFlexDock::DockWorkspace::currentPanelChanged, this,
+          &PhMainWindow::syncActiveScene);
 
   applyDockTheme();
   // Re-theme in place when the theme changes: no restart, and the QML panels
@@ -649,23 +668,26 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                   "qrc:/src/outliner/OutlinerPanel.qml",
                   {{"outlinerModel", _outlinerModel},
                    {"propertyModel", _propertyModel},
-                   {"assetModel", _assetModel}});
+                   {"assetModel", _assetModel}},
+                  inWorkspace(kMainWorkspace, DockArea::Left, 0.25));
   if (auto *qw = qobject_cast<QQuickWidget *>(outlinerPanel->widget()))
     qw->setAcceptDrops(true);
 
   createPanel(QStringLiteral("properties"), tr("Properties"),
               "qrc:/src/property/PropertiesPanel.qml",
-              {{"propertyModel", _propertyModel}});
+              {{"propertyModel", _propertyModel}},
+              inWorkspace(kMainWorkspace, DockArea::Right, 0.2));
 
   DockPanel *assetPanel = createPanel(
       kAssetsPanel, tr("Assets"), "qrc:/src/asset/AssetPanel.qml",
-      {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}});
+      {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}},
+      besidePanel(kViewportPanel, DockArea::Bottom, 0.25));
   if (auto *qw = qobject_cast<QQuickWidget *>(assetPanel->widget()))
     qw->setAcceptDrops(true);
 
-  _logPanel =
-      createPanel(QStringLiteral("log"), tr("Log"), "qrc:/src/log/LogPanel.qml",
-                  {{"logModel", _logModel}});
+  _logPanel = createPanel(
+      QStringLiteral("log"), tr("Log"), "qrc:/src/log/LogPanel.qml",
+      {{"logModel", _logModel}}, besidePanel(kAssetsPanel, DockArea::Center));
   connect(_logModel, &PhLogPanelModel::sourceRequested, this,
           &PhMainWindow::openSourceLocation);
   // Counted only while the panel is out of sight: an error the user watched
@@ -696,19 +718,24 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   createPanel(QStringLiteral("history"), tr("History"),
               "qrc:/src/history/CommandHistoryPanel.qml",
-              {{"historyModel", _historyModel}});
+              {{"historyModel", _historyModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
   createPanel(QStringLiteral("console"), tr("Console"),
               "qrc:/src/console/ConsolePanel.qml",
-              {{"consoleModel", _consoleModel}});
+              {{"consoleModel", _consoleModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
   createPanel(QStringLiteral("timeline"), tr("Timeline"),
               "qrc:/src/timeline/TimelinePanel.qml",
-              {{"timelineModel", _timelineModel}});
+              {{"timelineModel", _timelineModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
   createPanel(QStringLiteral("sequencer"), tr("Sequencer"),
               "qrc:/src/timeline/SequencerPanel.qml",
-              {{"sequencerModel", _sequencerModel}});
+              {{"sequencerModel", _sequencerModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
-              {{"sceneFlowModel", _sceneFlowModel}});
+              {{"sceneFlowModel", _sceneFlowModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
@@ -719,46 +746,34 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   scriptReloadTimer->start();
 
   _agentModel = new PhAgentModel(_selection, this);
-  DockPanel *agentPanel = createPanel(QStringLiteral("agent"), tr("Agent"),
-                                      "qrc:/src/agent/AgentPanel.qml",
-                                      {{"agentModel", _agentModel}});
+  DockPanel *agentPanel = createPanel(
+      QStringLiteral("agent"), tr("Agent"), "qrc:/src/agent/AgentPanel.qml",
+      {{"agentModel", _agentModel}},
+      besidePanel(kAssetsPanel, DockArea::Center));
   // Files and assets are attached by dropping them on the conversation; a
   // QQuickWidget delivers no drag to its scene until it takes them itself.
   if (auto *qw = qobject_cast<QQuickWidget *>(agentPanel->widget()))
     qw->setAcceptDrops(true);
 
-  // The default arrangement: the outliner and the properties a fifth of the
-  // window each on either side of the centre, and everything else as tabs in
-  // the quarter below it.
+  // The default arrangement is every panel at its default placement: the
+  // outliner and the properties a fifth of the window each on either side of
+  // the centre, and everything else as tabs in the quarter below it.
   _workspace->addPanel(kViewportPanel);
-  _documents->addPanel(kWelcomePanel);
-  _workspace->addPanel(QStringLiteral("outliner"), DockArea::Left, 0.25);
-  _workspace->addPanel(QStringLiteral("properties"), DockArea::Right, 0.2);
-  _dockManager->movePanel(kAssetsPanel, kViewportPanel, DockArea::Bottom, -1,
-                          0.25);
-  for (const QString &id : std::as_const(_panelIds))
-    if (!_dockManager->panel(id)->isOpen())
-      _dockManager->movePanel(id, kAssetsPanel, DockArea::Center);
+  _dockManager->openPanels(_panelIds);
   // Tabbing raises the last added panel; the browser is the everyday tab.
   _dockManager->raisePanel(kAssetsPanel);
 
   setupWindowMenu();
   setupHelpMenu();
 
-  // Baseline for "Reset Layout": the freshly assembled default arrangement.
-  _defaultLayoutState = _dockManager->saveLayout();
+  // What "Reset Layout" returns to.
+  _dockManager->saveDefaultLayout();
   setupLayoutButton();
 
-  // Whatever moved, the scene in front and the welcome page follow, and the
-  // session keeps the new arrangement -- a tab brought to the front and a
-  // split handle let go of are layout changes too.
-  connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this, [this] {
-    updateWelcomePanel();
-    updateActiveScene();
-    schedulePersist();
-  });
-  connect(_dockManager, &QFlexDock::DockManager::activePanelChanged, this,
-          &PhMainWindow::updateActiveScene);
+  // The session keeps the arrangement as it changes: a tab brought to the
+  // front and a split handle let go of are layout changes too.
+  connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this,
+          &PhMainWindow::schedulePersist);
 
   // Dock layouts are saved relative to the window, so restore its geometry
   // before any layout state gets applied.
@@ -808,29 +823,30 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
       kPluginPanelPrefix + (desc.id.isEmpty() ? desc.title : desc.id);
   if (_dockManager->hasPanel(id))
     return;
-  DockPanel *panel =
-      createPanel(id, desc.title, desc.qmlUrl, desc.contextObjects);
-  applyPanelIcon(panel, panelIconName(desc.title));
-  // A layout restored before the plugin arrived has kept the panel's place,
-  // and registering it put it there.
-  if (panel->isOpen())
-    return;
 
+  QFlexDock::DockPlacement placement;
   switch (desc.area) {
   case PhPanelDescriptor::Area::Left:
-    _dockManager->movePanel(id, kViewportPanel, DockArea::Left);
+    placement = besidePanel(kViewportPanel, DockArea::Left);
     break;
   case PhPanelDescriptor::Area::Bottom:
-    _dockManager->movePanel(id, kViewportPanel, DockArea::Bottom);
+    placement = besidePanel(kViewportPanel, DockArea::Bottom);
     break;
   case PhPanelDescriptor::Area::Center:
-    showDocumentPanel(panel);
+    placement = inWorkspace(kDocumentsWorkspace, DockArea::Center);
     break;
   case PhPanelDescriptor::Area::Right:
   default:
-    _dockManager->movePanel(id, kViewportPanel, DockArea::Right);
+    placement = besidePanel(kViewportPanel, DockArea::Right);
     break;
   }
+  DockPanel *panel =
+      createPanel(id, desc.title, desc.qmlUrl, desc.contextObjects, placement);
+  applyPanelIcon(panel, panelIconName(desc.title));
+  // (A layout restored before the plugin arrived may have kept the panel's
+  // place, and registering it put it there.)
+  if (!panel->isOpen())
+    _dockManager->openPanels({id});
 }
 
 PhMainWindow::~PhMainWindow() {
@@ -839,10 +855,8 @@ PhMainWindow::~PhMainWindow() {
   if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
     mcp->stop();
 
-  // Nothing the teardown does to the panels is the user closing a scene, or
-  // an arrangement to keep.
+  // Nothing the teardown does to the panels is an arrangement to keep.
   _suspendScenePersist = true;
-  _restoringLayout = true;
 
   // Explicitly destroy the dock manager (and with it the panels' QQuickWidgets
   // and their QML engines) before the model objects are destroyed.  Without
@@ -884,6 +898,7 @@ void PhMainWindow::applyDockTheme() {
   QFlexDock::DockTheme dockTheme = _dockManager->theme();
   // No close button on the tabs themselves, which keeps them one width; the
   // header's closes the tab in front, and a middle click closes any.
+  dockTheme.tabCloseButtons = false;
   dockTheme.titleButtons = QFlexDock::DockTitleButton::Menu |
                            QFlexDock::DockTitleButton::Float |
                            QFlexDock::DockTitleButton::Close;
@@ -1002,25 +1017,58 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
     for (const auto &e : qw->errors())
       fprintf(stderr, "[QML:TextEditor] %s\n", qPrintable(e.toString()));
 
-  DockPanel *panel =
-      createDocumentPanel(kTextPanelPrefix + assetPath, model->title(), {}, qw);
-  connect(panel, &DockPanel::openChanged, this, [this, assetPath](bool open) {
-    onTextPanelOpenChanged(assetPath, open);
-  });
-  _textEntries.emplace(assetPath, TextEntry{model, panel});
+  showTextDocument(assetPath, kTextPanelPrefix + assetPath, model, qw);
+}
+
+void PhMainWindow::showTextDocument(const QString &key, const QString &panelId,
+                                    PhTextEditorModel *model,
+                                    QQuickWidget *content) {
+  DockPanel *panel = createDocumentPanel(panelId, model->title(), {}, content);
+  // Unsaved changes show on the tab, and are asked about before it closes.
+  panel->setDirty(model->dirty());
+  connect(model, &PhTextEditorModel::dirtyChanged, panel,
+          [panel, model] { panel->setDirty(model->dirty()); });
+  connect(panel, &DockPanel::closeRequested, this,
+          [this, key] { closeTextDocument(key); });
+  _textEntries.emplace(key, TextEntry{model, panel});
   showDocumentPanel(panel);
 }
 
 // A text document is done with when its tab is closed: the panel goes with
 // the model, so opening the file again starts from the file.
-void PhMainWindow::onTextPanelOpenChanged(const QString &key, bool open) {
-  if (open || _restoringLayout)
-    return;
+void PhMainWindow::closeTextDocument(const QString &key) {
   auto it = _textEntries.find(key);
   if (it == _textEntries.end())
     return;
-  const QString id = it->second.panel->id();
-  it->second.model->deleteLater();
+  DockPanel *panel = it->second.panel;
+  PhTextEditorModel *model = it->second.model;
+
+  // What is typed reaches the model when it is saved or run. Handed over now,
+  // so that it is what gets asked about.
+  if (auto *qw = qobject_cast<QQuickWidget *>(panel->widget()))
+    if (auto *root = qw->rootObject())
+      QMetaObject::invokeMethod(root, "commit");
+  if (model->dirty()) {
+    _dockManager->activatePanel(panel->id());
+    const auto answer = QMessageBox::question(
+        this, tr("Close Document"),
+        tr("Save the changes to \"%1\"?").arg(model->title()),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+        QMessageBox::Save);
+    // (The question ran an event loop: the document may be gone by now.)
+    it = _textEntries.find(key);
+    if (it == _textEntries.end() || it->second.model != model)
+      return;
+    if (answer == QMessageBox::Cancel)
+      return;
+    if (answer == QMessageBox::Save && !model->save())
+      return;
+    if (answer == QMessageBox::Discard)
+      model->reloadFromDisk();
+  }
+
+  const QString id = panel->id();
+  model->deleteLater();
   _textEntries.erase(it);
   _dockManager->unregisterPanel(
       id, QFlexDock::DockManager::PlacementMemory::Forget);
@@ -1051,19 +1099,15 @@ void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
   qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
 
   // The key is the panel's id as it is: "embedded:" is a prefix of its own.
-  DockPanel *panel = createDocumentPanel(key, model->title(), {}, qw);
-  connect(panel, &DockPanel::openChanged, this,
-          [this, key](bool open) { onTextPanelOpenChanged(key, open); });
-  _textEntries.emplace(key, TextEntry{model, panel});
-  showDocumentPanel(panel);
+  showTextDocument(key, key, model, qw);
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
-  // Already open → its tab to the front, without taking the keyboard from
-  // whoever asked (a selection in the outliner brings its scene up this way).
+  // Already open → the document the centre is about, its tab in front,
+  // without taking the keyboard from whoever asked (a selection in the
+  // outliner brings its scene up this way).
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
-    _dockManager->raisePanel(it->second.panel->id());
-    setActiveScene(assetPath);
+    _documents->setCurrentPanel(it->second.panel->id());
     return;
   }
 
@@ -1170,7 +1214,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
               });
 
     showDocumentPanel(panel);
-    setActiveScene(assetPath);
     persistOpenScenes();
     return;
   }
@@ -1258,8 +1301,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         sceneRuntime->start();
     }
 
-    // Show the graph scene (incl. unified playback controls) in the Inspector.
-    setActiveScene(assetPath);
     persistOpenScenes();
     return;
   }
@@ -1384,7 +1425,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
             });
 
   showDocumentPanel(panel);
-  setActiveScene(assetPath);
   persistOpenScenes();
 }
 
@@ -1471,12 +1511,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   persistOpenScenes();
 }
 
-void PhMainWindow::onScenePanelClosed(const QString &assetPath) {
-  // A layout being restored closes the panels it does not name;
-  // applyLayoutState docks them again afterwards, so their scenes stay.
-  if (_restoringLayout)
-    return;
-
+void PhMainWindow::closeSceneByPath(const QString &assetPath) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
@@ -1523,18 +1558,7 @@ void PhMainWindow::onScenePanelClosed(const QString &assetPath) {
   // entry survives into the next data() query.
   _outlinerModel->rebuild();
 
-  updateActiveScene();
-
   persistOpenScenes();
-}
-
-void PhMainWindow::closeSceneByPath(const QString &assetPath) {
-  // Mirror the header's close button: closing the panel reports it closed,
-  // which runs onScenePanelClosed for the full teardown.
-  auto it = _sceneEntries.find(assetPath);
-  if (it == _sceneEntries.end())
-    return;
-  _dockManager->closePanel(it->second.panel->id());
 }
 
 void PhMainWindow::revealSceneNode(const QString &nodeId,
@@ -1605,34 +1629,8 @@ QString PhMainWindow::scenePathFor(const DockPanel *panel) const {
   return {};
 }
 
-void PhMainWindow::updateActiveScene() {
-  if (_restoringLayout || !_dockManager)
-    return;
-
-  // The scene being worked in...
-  QString path = scenePathFor(_dockManager->activePanel());
-  // ...else the one it was, while its tab is still the one in front: working
-  // in the outliner or the properties is working on that scene.
-  if (path.isEmpty()) {
-    const QString current = _outlinerModel->activeSceneName();
-    if (auto it = _sceneEntries.find(current);
-        it != _sceneEntries.end() && it->second.panel->isCurrent())
-      path = current;
-  }
-  // ...else whichever scene is in front among the documents. With a text
-  // document in front of them all there is none.
-  if (path.isEmpty()) {
-    const QStringList docked = _documents->panels();
-    for (const QString &id : docked) {
-      const DockPanel *panel = _dockManager->panel(id);
-      if (panel && panel->isCurrent()) {
-        path = scenePathFor(panel);
-        if (!path.isEmpty())
-          break;
-      }
-    }
-  }
-  setActiveScene(path);
+void PhMainWindow::syncActiveScene() {
+  setActiveScene(scenePathFor(_dockManager->panel(_documents->currentPanel())));
 }
 
 void PhMainWindow::setActiveScene(const QString &assetPath) {
@@ -2294,7 +2292,7 @@ void PhMainWindow::schedulePersist() {
 }
 
 void PhMainWindow::persistOpenScenes() {
-  if (_suspendScenePersist || _restoringLayout || _phantomTomlPath.isEmpty())
+  if (_suspendScenePersist || _phantomTomlPath.isEmpty())
     return;
 
   _session.scenes.open = sceneTabOrder();
@@ -2542,7 +2540,7 @@ void PhMainWindow::populateLayoutMenu(QMenu *menu) {
   menu->addSeparator();
 
   menu->addAction(tr("Reset Layout"), this, [this]() {
-    applyLayoutState(_defaultLayoutState);
+    _dockManager->resetLayout();
     persistOpenScenes();
   });
 }
@@ -2575,65 +2573,18 @@ std::string PhMainWindow::captureLayoutState() const {
       .toStdString();
 }
 
+// A layout arranges the panels it names. The others stay as they are, each
+// at its default placement: an open document it was saved without, a panel
+// that is new to it. (A panel the user closed is one it knows, and closes.)
 void PhMainWindow::applyLayoutState(const QByteArray &state) {
   if (state.isEmpty() || !_dockManager)
     return;
-
-  _restoringLayout = true;
-  QFlexDock::DockRestoreReport report;
-  const QFlexDock::DockResult restored =
-      _dockManager->restoreLayout(state, &report);
-  if (!restored) {
-    // Not a layout this build reads (a session from before the docking
-    // changed, say): the arrangement stays as it is.
-    _restoringLayout = false;
+  // Refused, it is not a layout this build reads (a session from before the
+  // docking changed, say), and the arrangement stays as it is.
+  if (const QFlexDock::DockResult restored = _dockManager->restoreLayout(state);
+      !restored)
     PH_LOG_WARN("The saved panel layout was not restored: {}",
                 restored.message().toStdString());
-    return;
-  }
-
-  // A layout places the panels it names and closes the rest. Documents it
-  // does not name are still open documents: back among the others they go,
-  // rather than their scenes being dropped.
-  for (auto &[path, entry] : _sceneEntries)
-    if (!entry.panel->isOpen())
-      _documents->addPanel(entry.panel->id());
-  for (auto &[key, entry] : _textEntries)
-    if (!entry.panel->isOpen())
-      _documents->addPanel(entry.panel->id());
-
-  // A panel the layout knows nothing of is a panel that did not exist when
-  // the layout was saved -- a new one in this build, or a plugin's. Left
-  // closed it is invisible to everyone with an existing session, which is
-  // exactly the people who would go looking for it. A panel the user
-  // deliberately closed *is* known to the layout, so it stays closed.
-  for (const QString &id : std::as_const(report.unknownPanels))
-    if (_panelIds.contains(id)) {
-      if (_dockManager->panel(kAssetsPanel)->isOpen())
-        _dockManager->movePanel(id, kAssetsPanel, DockArea::Center);
-      else
-        _workspace->addPanel(id, DockArea::Bottom);
-    }
-  // The centre is not a panel anyone closes.
-  if (!_dockManager->panel(kViewportPanel)->isOpen())
-    _workspace->addPanel(kViewportPanel);
-
-  _restoringLayout = false;
-
-  updateWelcomePanel();
-  updateActiveScene();
-}
-
-void PhMainWindow::updateWelcomePanel() {
-  if (_restoringLayout || !_dockManager)
-    return;
-  const QStringList docked = _documents->panels();
-  const bool welcomeThere = docked.contains(kWelcomePanel);
-  const bool documentsThere = docked.size() > (welcomeThere ? 1 : 0);
-  if (documentsThere && _dockManager->panel(kWelcomePanel)->isOpen())
-    _dockManager->closePanel(kWelcomePanel);
-  else if (!documentsThere && !welcomeThere)
-    _documents->addPanel(kWelcomePanel);
 }
 
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
@@ -2788,7 +2739,16 @@ DockPanel *PhMainWindow::createDocumentPanel(const QString &id,
     _dockManager->unregisterPanel(
         id, QFlexDock::DockManager::PlacementMemory::Forget);
   DockPanel *panel = _dockManager->registerPanel(id, content, title);
-  panel->setTabCloseButton(false);
+  // Documents live in the centre, and in the windows floated out of it:
+  // which of them is in front there is what the rest of the editor follows.
+  QFlexDock::DockPolicy policy;
+  policy.allowedWorkspaces = {kDocumentsWorkspace};
+  panel->setPolicy(policy);
+  panel->setDefaultPlacement(
+      inWorkspace(kDocumentsWorkspace, DockArea::Center));
+  // A closed document is gone, not put away: closing it is the editor's to do
+  // (closeSceneByPath, closeTextDocument).
+  panel->setClosesOnRequest(false);
   applyPanelIcon(panel, iconName);
   return panel;
 }
@@ -2799,29 +2759,22 @@ DockPanel *PhMainWindow::createScenePanel(const QString &id,
                                           QQuickWidget *content) {
   DockPanel *panel = createDocumentPanel(id, title, iconName, content);
   // By the panel, not by the path of today: a rename moves the scene's entry.
-  connect(panel, &DockPanel::openChanged, this, [this, panel](bool open) {
-    if (!open)
-      onScenePanelClosed(scenePathFor(panel));
-  });
+  connect(panel, &DockPanel::closeRequested, this,
+          [this, panel] { closeSceneByPath(scenePathFor(panel)); });
   return panel;
 }
 
 void PhMainWindow::showDocumentPanel(DockPanel *panel) {
-  // A restored layout that named the document kept its place, and registering
-  // it put it there. Any other joins the documents in the centre.
-  if (!panel->isOpen()) {
-    // (The welcome page first, or the two would be tabs for a moment.)
-    if (_dockManager->panel(kWelcomePanel)->isOpen())
-      _dockManager->closePanel(kWelcomePanel);
-    _documents->addPanel(panel->id());
-  }
-  _dockManager->activatePanel(panel->id());
+  // Where a restored layout kept a place for it, or among the documents.
+  _dockManager->openPanel(panel->id());
+  syncActiveScene();
 }
 
 DockPanel *
 PhMainWindow::createPanel(const QString &id, const QString &title,
                           const QString &qmlFile,
-                          const QList<QPair<QString, QObject *>> &props) {
+                          const QList<QPair<QString, QObject *>> &props,
+                          const QFlexDock::DockPlacement &placement) {
   // Fixed panels: their context objects are editor-wide singletons, so the
   // shared engine's root context can carry them.
   auto *qw = createQuickWidget();
@@ -2840,7 +2793,12 @@ PhMainWindow::createPanel(const QString &id, const QString &title,
               qPrintable(e.toString()));
 
   DockPanel *panel = _dockManager->registerPanel(id, qw, title);
-  panel->setTabCloseButton(false);
+  // A panel stays in the workspace it is placed in: the tools around the
+  // centre, and not among the documents in it.
+  QFlexDock::DockPolicy policy;
+  policy.allowedWorkspaces = {placement.workspace};
+  panel->setPolicy(policy);
+  panel->setDefaultPlacement(placement);
   applyPanelIcon(panel, panelIconName(id));
   // Every fixed panel is listed: this is what the Window menu is built from,
   // so a panel missing from it could be closed and never reopened.

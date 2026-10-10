@@ -335,11 +335,8 @@ QString PhTheme::dockStyleSheet() const {
   return QStringLiteral(
              "\nQFlexDock--DockTabGroup {%1 }"
              // The centre has no header: it is only where the documents are,
-             // and they are the panes there -- the welcome page among them,
-             // which has no header either.
+             // and they are the panes there.
              "\nQFlexDock--DockTabGroup[headerVisible=\"false\"] {%2 }"
-             "\n#documents QFlexDock--DockTabGroup[headerVisible=\"false\"]"
-             " {%1 }"
              // The tab in front is part of its pane, so neither the tabs nor
              // the row they are in paint anything behind themselves.
              "\nQFlexDock--DockTabGroup #dockTitleBar {"

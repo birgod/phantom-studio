@@ -44,6 +44,7 @@ namespace QFlexDock {
 class DockManager;
 class DockPanel;
 class DockWorkspace;
+struct DockPlacement;
 } // namespace QFlexDock
 
 class PhMainWindow : public QMainWindow, public PhEditorHost {
@@ -105,8 +106,9 @@ private slots:
   // Reload scripts whose files changed outside the editor (see definition).
   void pollScriptReloads();
   void onAssetRenamed(const QString &oldPath, const QString &newPath);
-  void onScenePanelClosed(const QString &assetPath);
-  // Outliner-driven scene operations (close tab, rename asset, reorder).
+  // Scene operations of the outliner and of the scene's own tab (close,
+  // rename asset, reorder). Closing a scene is the end of it here: the scene
+  // is unloaded and its panel is gone.
   void closeSceneByPath(const QString &assetPath);
   void renameSceneByPath(const QString &assetPath, const QString &newName);
   void moveSceneInOrder(const QString &sourcePath, const QString &targetPath,
@@ -132,10 +134,9 @@ private:
   // Bring the scene owning an outliner selection to the front, as the scene
   // the outliner and the properties are about.
   void activateSceneForId(const std::string &sceneId);
-  // The scene the outliner and the properties are about: the one being worked
-  // in, else the one in front among the documents. Worked out from where the
-  // panels are now, so it is right after any change to them.
-  void updateActiveScene();
+  // The scene the outliner and the properties are about: the document the
+  // centre is on, if that is a scene.
+  void syncActiveScene();
   void setActiveScene(const QString &assetPath);
   QString scenePathFor(const QFlexDock::DockPanel *panel) const;
   void rebuildWindowMenu();
@@ -195,10 +196,12 @@ private:
   QString lastBrowseDir() const;
 
   // A fixed panel: registered under `id`, which is what a saved layout knows
-  // it by, and listed in the Window menu. Not placed anywhere yet.
+  // it by, and listed in the Window menu. `placement` is where it goes when
+  // nothing says where; it is not placed anywhere yet.
   QFlexDock::DockPanel *
   createPanel(const QString &id, const QString &title, const QString &qmlFile,
-              const QList<QPair<QString, QObject *>> &props);
+              const QList<QPair<QString, QObject *>> &props,
+              const QFlexDock::DockPlacement &placement);
   // A scene or a text document: a tab among the documents in the centre.
   QFlexDock::DockPanel *createDocumentPanel(const QString &id,
                                             const QString &title,
@@ -210,9 +213,11 @@ private:
                                          const QString &iconName,
                                          QQuickWidget *content);
   void showDocumentPanel(QFlexDock::DockPanel *panel);
-  void onTextPanelOpenChanged(const QString &key, bool open);
-  // The welcome page takes the centre while no document is docked there.
-  void updateWelcomePanel();
+  // `key` is what _textEntries knows the document by.
+  void showTextDocument(const QString &key, const QString &panelId,
+                        PhTextEditorModel *model, QQuickWidget *content);
+  // Asks about unsaved changes first; the document stays open if told to.
+  void closeTextDocument(const QString &key);
 
   // A QML-hosting widget wired up for the editor (providers + shared context).
   //
@@ -276,11 +281,7 @@ private:
   QString _phantomTomlPath;
   uint16_t _mcpServedPort = 0; // 0 = MCP server not currently serving
   bool _suspendScenePersist = false;
-  // Panels are being closed and opened by a layout being put in place, not
-  // by the user: no scene is torn down for it.
-  bool _restoringLayout = false;
   QTimer *_persistTimer = nullptr; // debounces schedulePersist()
-  QByteArray _defaultLayoutState;
 
   PhSceneView *_activeView = nullptr;
 

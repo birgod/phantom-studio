@@ -3,12 +3,21 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../common/controls"
 
-// Center-area page shown while no project is open. Offers project creation,
-// opening, and quick access to recent projects. Hidden once a project loads,
-// leaving an empty viewport background behind the scene tabs.
+// What the centre shows while no document is docked there: project creation,
+// opening and the recent projects while none is open, an empty surface
+// otherwise.
 Rectangle {
     id: root
-    color: theme.color.welcome.background
+    // The page is a surface on what lies between the panels, shaped like the
+    // panes around it (which keep a pixel around themselves for their outline).
+    color: theme.color.background
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: theme.metric.panel.radius
+        color: theme.color.welcome.background
+    }
 
     // Welcome content only while no project is open; otherwise this acts as a
     // plain empty viewport background for the center dock area.

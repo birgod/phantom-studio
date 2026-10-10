@@ -2083,7 +2083,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       menu.addSeparator();
     menu.addAction(tr("Close Scene"), this, [this, path = item->sceneName] {
       // Defer past menu.exec()'s nested event loop: closing the scene tears
-      // it down (PhMainWindow::onScenePanelClosed) and rebuilds this model
+      // it down (PhMainWindow::closeSceneByPath) and rebuilds this model
       // synchronously, under the menu that is still unwinding.
       QTimer::singleShot(0, this,
                          [this, path] { emit requestCloseScene(path); });
