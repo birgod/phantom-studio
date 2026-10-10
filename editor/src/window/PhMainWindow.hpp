@@ -40,11 +40,11 @@ class PhSceneFlowModel;
 class PhTrayMode;
 class PhConsoleModel;
 class PhEditorState;
-namespace ads {
-class CDockManager;
-class CDockWidget;
-class CDockAreaWidget;
-} // namespace ads
+namespace QFlexDock {
+class DockManager;
+class DockPanel;
+class DockWorkspace;
+} // namespace QFlexDock
 
 class PhMainWindow : public QMainWindow, public PhEditorHost {
   Q_OBJECT
@@ -105,8 +105,7 @@ private slots:
   // Reload scripts whose files changed outside the editor (see definition).
   void pollScriptReloads();
   void onAssetRenamed(const QString &oldPath, const QString &newPath);
-  void onSceneDockClosed(const QString &assetPath);
-  void onViewportAreaCurrentChanged(int index);
+  void onScenePanelClosed(const QString &assetPath);
   // Outliner-driven scene operations (close tab, rename asset, reorder).
   void closeSceneByPath(const QString &assetPath);
   void renameSceneByPath(const QString &assetPath, const QString &newName);
@@ -118,7 +117,7 @@ private:
   // folder alongside, which a script wants and an engine source does not.
   bool launchExternalEditor(const QString &file, int line, bool asWorkspace);
   // A dot on the Log tab while it holds errors nobody has looked at.
-  void updateLogDockBadge();
+  void updateLogPanelBadge();
 
   void setupMenuBar();
   void setupWindowMenu();
@@ -130,16 +129,21 @@ private:
   // The end of presentWindow's wait: the panels shown, and drawing resumed.
   void drawAtShownSize();
   void setupHelpMenu();
-  // Raise the viewport dock of the scene owning an outliner selection (which
-  // also makes it the active scene via onViewportAreaCurrentChanged).
+  // Bring the scene owning an outliner selection to the front, as the scene
+  // the outliner and the properties are about.
   void activateSceneForId(const std::string &sceneId);
+  // The scene the outliner and the properties are about: the one being worked
+  // in, else the one in front among the documents. Worked out from where the
+  // panels are now, so it is right after any change to them.
+  void updateActiveScene();
+  void setActiveScene(const QString &assetPath);
+  QString scenePathFor(const QFlexDock::DockPanel *panel) const;
   void rebuildWindowMenu();
   // Schedules the project switch on a clean stack (see definition); the actual
   // teardown + reload runs in performLoadProject.
   void loadProject(const QString &phantomTomlPath);
   void performLoadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
-  void applyInitialPanelSizes();
   void clearAllScenes();
   std::string sceneIdForPath(const QString &assetPath) const;
   std::shared_ptr<PhSceneRuntime>
@@ -148,11 +152,9 @@ private:
   // Design tokens for the widget-side chrome. Never null while the editor is
   // initialized (PhEditor builds the theme before this window).
   PhTheme *theme() const;
-  // Push the current tokens into the dock stylesheet. Re-run on theme change.
+  // Push the current tokens into the docking: its metrics, and the tab icons.
+  // Re-run on theme change.
   void applyDockTheme();
-  // Tab padding, which ADS won't take from QSS (it pins the tab layout's
-  // vertical margins), so it goes on the layout directly.
-  void applyTabMetrics(ads::CDockWidget *dock) const;
 
   // Session restore: open scenes are persisted to the session file as they are
   // opened/closed (independent of Save Project) and reopened on project load.
@@ -171,10 +173,10 @@ private:
   void captureSceneViewState(const QString &assetPath);
   // The persisted view for a scene asset, or null if none was saved.
   const PhSceneViewState *savedViewFor(const QString &assetPath) const;
-  // Explicit open-order of scenes (single source of truth, decoupled from ADS
-  // dock internals). Drives session persistence and the Outliner ordering so a
-  // rename keeps a scene in place and a project reopen restores the saved order
-  // deterministically. Maintained on open/close/rename.
+  // Explicit open-order of scenes (single source of truth, decoupled from
+  // where their tabs are). Drives session persistence and the Outliner ordering
+  // so a rename keeps a scene in place and a project reopen restores the saved
+  // order deterministically. Maintained on open/close/rename.
   std::vector<std::string> sceneTabOrder() const;
   void noteSceneOpened(const QString &assetPath);
 
@@ -183,21 +185,34 @@ private:
   void setupLayoutButton();
   void populateLayoutMenu(QMenu *menu);
   void applyLayoutState(const QByteArray &state);
-  // Strip duplicate dock entries from a serialized layout before restoring it.
-  static QByteArray sanitizeLayoutState(const QByteArray &state);
-  static QSet<QString> layoutWidgetNames(const QByteArray &state);
+  // The layout as the session file keeps it.
+  std::string captureLayoutState() const;
   void saveLayoutTemplate();
-  // Re-resolve _viewportArea after restoreState recreates the dock areas.
-  void rebindViewportArea();
 
   void saveLastProjectPath(const QString &tomlPath);
   void pushRecentProject(const QString &tomlPath);
   void refreshEditorState();
   QString lastBrowseDir() const;
 
-  ads::CDockWidget *
-  createPanelDock(const QString &title, const QString &qmlFile,
-                  const QList<QPair<QString, QObject *>> &props);
+  // A fixed panel: registered under `id`, which is what a saved layout knows
+  // it by, and listed in the Window menu. Not placed anywhere yet.
+  QFlexDock::DockPanel *
+  createPanel(const QString &id, const QString &title, const QString &qmlFile,
+              const QList<QPair<QString, QObject *>> &props);
+  // A scene or a text document: a tab among the documents in the centre.
+  QFlexDock::DockPanel *createDocumentPanel(const QString &id,
+                                            const QString &title,
+                                            const QString &iconName,
+                                            QQuickWidget *content);
+  // The same, for a scene: closing it tears the scene down.
+  QFlexDock::DockPanel *createScenePanel(const QString &id,
+                                         const QString &title,
+                                         const QString &iconName,
+                                         QQuickWidget *content);
+  void showDocumentPanel(QFlexDock::DockPanel *panel);
+  void onTextPanelOpenChanged(const QString &key, bool open);
+  // The welcome page takes the centre while no document is docked there.
+  void updateWelcomePanel();
 
   // A QML-hosting widget wired up for the editor (providers + shared context).
   //
@@ -213,24 +228,18 @@ private:
   // createQuickWidget). A unique_ptr member, so it is destroyed after the
   // destructor body has deleted _dockManager and with it every QQuickWidget.
   std::unique_ptr<QQmlEngine> _qmlEngine;
-  ads::CDockManager *_dockManager = nullptr;
+  QFlexDock::DockManager *_dockManager = nullptr;
+  // The tool panels, around the centre...
+  QFlexDock::DockWorkspace *_workspace = nullptr;
+  // ...and the scenes and text documents in it: a workspace of their own,
+  // which is the content of the fixed panel in the middle of the other.
+  QFlexDock::DockWorkspace *_documents = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
   // Language servers for the built-in editor, one per language that names a
   // command. A language with none simply has no entry, and its documents keep
   // the engine's own completion.
   std::map<QString, PhLspClient *> _lspClients;
-  // ADS's own stylesheet, captured before our theme rules are appended, and
-  // the colour scheme it was captured for (ADS ships a light and a dark one).
-  QString _dockBaseStyleSheet;
-  bool _dockBaseIsDark = false;
-  ads::CDockAreaWidget *_viewportArea =
-      nullptr; // center area holding scene docks
-  ads::CDockWidget *_placeholderDock = nullptr;
-  // Anchors for applyInitialPanelSizes (docks survive restoreState, areas
-  // don't).
-  ads::CDockWidget *_outlinerDock = nullptr;
-  ads::CDockWidget *_assetsDock = nullptr;
 
   QMenu *_windowMenu = nullptr;
   PhTrayMode *_trayMode = nullptr;
@@ -246,7 +255,7 @@ private:
   // see presentWindow. The panels are kept hidden until then.
   bool _awaitingShownSize = false;
   QList<QPointer<QQuickWidget>> _panelsAwaitingSize;
-  QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
+  QStringList _panelIds; // fixed side panels, toggled by menu
 
   PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
@@ -256,7 +265,7 @@ private:
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetTreeModel *_assetTreeModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
-  ads::CDockWidget *_logDock = nullptr;
+  QFlexDock::DockPanel *_logPanel = nullptr;
   int _unseenLogErrors = 0;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhSceneFlowModel *_sceneFlowModel = nullptr;
@@ -267,9 +276,10 @@ private:
   QString _phantomTomlPath;
   uint16_t _mcpServedPort = 0; // 0 = MCP server not currently serving
   bool _suspendScenePersist = false;
+  // Panels are being closed and opened by a layout being put in place, not
+  // by the user: no scene is torn down for it.
   bool _restoringLayout = false;
   QTimer *_persistTimer = nullptr; // debounces schedulePersist()
-  bool _layoutRestored = false;
   QByteArray _defaultLayoutState;
 
   PhSceneView *_activeView = nullptr;
@@ -277,7 +287,7 @@ private:
   struct SceneEntry {
     std::string sceneId;
     PhScene::SceneType sceneType = PhScene::SceneType::Custom;
-    ads::CDockWidget *dock = nullptr;
+    QFlexDock::DockPanel *panel = nullptr;
     PhSceneView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
@@ -287,7 +297,7 @@ private:
   // both are documents living as tabs in the centre area.
   struct TextEntry {
     PhTextEditorModel *model = nullptr;
-    ads::CDockWidget *dock = nullptr;
+    QFlexDock::DockPanel *panel = nullptr;
   };
   std::map<QString, TextEntry> _textEntries;
 };

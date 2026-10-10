@@ -129,7 +129,7 @@ target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickControls
 # QSGPlainTexture (in-place viewport texture updates) lives in Quick private API.
 target_link_libraries(PhEditor PRIVATE Qt6::QuickPrivate)
 target_link_libraries(PhEditor PUBLIC PhEngine)
-target_link_libraries(PhEditor PRIVATE qtadvanceddocking-qt6)
+target_link_libraries(PhEditor PRIVATE QFlexDock::QFlexDock)
 if(WIN32)
     # The textures a scene view shares with the engine are made with Direct3D
     # 12 directly, on the device Qt Quick draws with (PhSharedFrameSurface).

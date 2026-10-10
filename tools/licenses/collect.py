@@ -44,7 +44,7 @@ PACKAGE_FOLDER = re.compile(
 # 3rdparty/<dir> -> the component that links it. A closed set that changes only
 # when a submodule is added; an unmapped one still appears, under the engine.
 SUBMODULE_COMPONENTS = {
-    "Qt-Advanced-Docking-System": "Editor",
+    "QFlexDock": "Editor",
     "SDL_shadercross": "Engine",
     "c-periphery": "CPeriphery",
     "hap": "Hap",

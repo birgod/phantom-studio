@@ -5,8 +5,6 @@
 #include "PhAssetTreeModel.hpp"
 #include "PhCameraPreview.hpp"
 #include "PhCommandHistoryModel.hpp"
-#include "sceneflow/PhSceneFlowModel.hpp"
-#include "window/PhTrayMode.hpp"
 #include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorSessionBackend.hpp"
@@ -30,6 +28,8 @@
 #include "PhTextEditorModel.hpp"
 #include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
+#include "sceneflow/PhSceneFlowModel.hpp"
+#include "window/PhTrayMode.hpp"
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhCameraComponent3d.hpp>
@@ -61,12 +61,11 @@
 #include <PhScriptToolingConfig.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhSettingsServer.hpp>
-#include <QApplication>
-#include <utility>
 #include <PhTextResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhVector.hpp>
 #include <QAction>
+#include <QApplication>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDebug>
@@ -76,6 +75,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -85,7 +85,6 @@
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QPalette>
 #include <QProcess>
 #include <QQmlContext>
@@ -97,7 +96,6 @@
 #include <QShortcut>
 #include <QShowEvent>
 #include <QSizePolicy>
-#include <QSplitter>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QSvgRenderer>
@@ -108,8 +106,6 @@
 #include <QVariant>
 #include <QWidget>
 #include <QWindow>
-#include <QXmlStreamReader>
-#include <QXmlStreamWriter>
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -117,22 +113,18 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "DockAreaWidget.h"
-#include "DockManager.h"
-#include "DockSplitter.h"
-#include "DockWidget.h"
-#include "DockWidgetTab.h"
-#include "ads_globals.h"
+#include <QFlexDock/DockManager.h>
 
 namespace {
 
-// ADS normally follows QApplication::focusChanged, but clicking a dock tab
-// updates ADS's focused dock without moving QWidget focus. If focus was already
-// in another QQuickWidget, clicking that QML panel again emits no focusChanged
-// signal and leaves the ADS focus frame on the tab-selected dock. Synchronize
-// the dock explicitly at the QQuickWidget mouse boundary.
+using QFlexDock::DockArea;
+using QFlexDock::DockPanel;
+
+// What a QQuickWidget keeps at the widget boundary and its scene has to be
+// handed: the end of a field's focus on a press elsewhere, and the Tab key.
 class PhQuickWidgetFocusFilter : public QObject {
 public:
   using QObject::QObject;
@@ -140,13 +132,8 @@ public:
 protected:
   bool eventFilter(QObject *o, QEvent *e) override {
     if (e->type() == QEvent::MouseButtonPress) {
-      auto *qw = qobject_cast<QQuickWidget *>(o);
-      clearFieldFocusOutsidePress(qw, static_cast<QMouseEvent *>(e));
-      auto *dock =
-          qw ? ads::internal::findParent<ads::CDockWidget *>(qw) : nullptr;
-      if (dock)
-        if (auto *dockManager = dock->dockManager())
-          dockManager->setDockWidgetFocused(dock);
+      clearFieldFocusOutsidePress(qobject_cast<QQuickWidget *>(o),
+                                  static_cast<QMouseEvent *>(e));
     }
     if (e->type() == QEvent::KeyPress && offerTabToQml(o, e))
       return true;
@@ -176,16 +163,16 @@ private:
   }
 
   // QWidget::event() runs its Tab focus traversal *before* keyPressEvent, so a
-  // plain Tab moves the dock focus and never reaches the QML scene. This filter
-  // sits on the QQuickWidget, ahead of that, and gives QML first refusal:
-  // accepted (a panel bound Tab to something, e.g. the 2D viewport's
+  // plain Tab moves the widget focus and never reaches the QML scene. This
+  // filter sits on the QQuickWidget, ahead of that, and gives QML first
+  // refusal: accepted (a panel bound Tab to something, e.g. the 2D viewport's
   // Select/Edit toggle) means consume it, otherwise traversal proceeds as
   // usual. Returns true when the event was consumed.
   static bool offerTabToQml(QObject *o, QEvent *e) {
     auto *key = static_cast<QKeyEvent *>(e);
     if (key->key() != Qt::Key_Tab && key->key() != Qt::Key_Backtab)
       return false;
-    // Ctrl/Alt+Tab belong to the window manager and the dock switcher.
+    // Ctrl/Alt+Tab belong to the window manager.
     if (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier))
       return false;
     auto *qw = qobject_cast<QQuickWidget *>(o);
@@ -251,136 +238,42 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
     runtime->setThreaded(true);
 }
 
-// OBS-style panel chrome painted on top of an ADS dock area: the area stays
-// rectangular (tiles cleanly), and the content is inset by a padding and given
-// anti-aliased rounded corners. The overlay fills the area with the backdrop
-// colour except for a rounded inset "hole" that reveals the content beneath —
-// this masks the opaque QQuickWidget's square edges with AA (QSS border-radius
-// can't, and a 1-bit QRegion mask aliases). When the area is focused it also
-// strokes a rounded accent border along the inset. Transparent to mouse input;
-// kept on top and sized to its parent area.
-class PhPanelOverlay : public QWidget {
-public:
-  // All geometry and colour comes from the theme (metric.panel.* / color.*) so
-  // the panel chrome, the dock stylesheet and the QML panels stay in step.
-  // metric.panel.focusInset is the distance from the panel's outer edge to the
-  // focus accent border; being smaller than padding puts the border outside
-  // the content with a (padding - focusInset) px gap rather than hugging it.
-  PhPanelOverlay(QWidget *area, PhTheme *theme) : QWidget(area) {
-    setAttribute(Qt::WA_TransparentForMouseEvents);
-    setAttribute(Qt::WA_NoSystemBackground);
-    setAttribute(Qt::WA_TranslucentBackground);
-    setGeometry(area->rect());
-    area->installEventFilter(this);
-    if (theme) {
-      readTokens(theme);
-      connect(theme, &PhTheme::changed, this, [this, theme] {
-        readTokens(theme);
-        update();
-      });
-    }
-    raise();
-    show();
-  }
+// Panel ids: what a saved layout knows each panel by, so they never change.
+// The fixed panels have a plain word; a document's id names what it shows,
+// behind a prefix that keeps the kinds apart.
+const QString kMainWorkspace = QStringLiteral("main");
+const QString kDocumentsWorkspace = QStringLiteral("documents");
+const QString kViewportPanel = QStringLiteral("viewport");
+const QString kWelcomePanel = QStringLiteral("welcome");
+const QString kAssetsPanel = QStringLiteral("assets");
+const QString kScenePanelPrefix = QStringLiteral("scene:");
+const QString kTextPanelPrefix = QStringLiteral("text:");
+const QString kPluginPanelPrefix = QStringLiteral("plugin:");
 
-protected:
-  void readTokens(PhTheme *theme) {
-    _radius = theme->metric(QStringLiteral("panel.radius"), 6);
-    _padding = theme->metric(QStringLiteral("panel.padding"), 4);
-    _focusInset = theme->metric(QStringLiteral("panel.focusInset"), 1);
-    // The backdrop fills the gutter between panels, so it must match the base
-    // the QML panels sit on rather than palette(window).
-    _backdrop =
-        theme->color(QStringLiteral("background"), QColor(0x1e, 0x1e, 0x1e));
-    _accent =
-        theme->color(QStringLiteral("focusFrame"), QColor(0x5a, 0x7d, 0xa0));
-  }
-
-  void paintEvent(QPaintEvent *) override {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    const QRectF full(rect());
-    const QRectF inner =
-        full.adjusted(_padding, _padding, -_padding, -_padding);
-    if (inner.width() <= 0 || inner.height() <= 0)
-      return;
-
-    // Backdrop everywhere except the rounded inset hole (which shows content).
-    QPainterPath outer;
-    outer.addRect(full);
-    QPainterPath hole;
-    hole.addRoundedRect(inner, _radius, _radius);
-    p.fillPath(outer.subtracted(hole), _backdrop);
-
-    if (parentWidget() && parentWidget()->property("focused").toBool()) {
-      // Draw the accent border further out than the content hole (concentric,
-      // so the gap to the content is uniform) — keeps it clear of the inner
-      // widgets.
-      const qreal b = _focusInset;
-      const QRectF border = full.adjusted(b, b, -b, -b);
-      const qreal r = _radius + (_padding - _focusInset);
-      QPen pen(_accent);
-      pen.setWidthF(1.0);
-      p.setPen(pen);
-      p.setBrush(Qt::NoBrush);
-      p.drawRoundedRect(border.adjusted(0.5, 0.5, -0.5, -0.5), r, r);
-    }
-  }
-
-  bool eventFilter(QObject *o, QEvent *e) override {
-    if (o == parentWidget()) {
-      switch (e->type()) {
-      case QEvent::Resize:
-        setGeometry(parentWidget()->rect());
-        raise();
-        break;
-      case QEvent::ChildAdded:
-        raise();
-        break;
-      // ADS toggles the area's dynamic `focused` property (then repolishes the
-      // style) on focus change — repaint the accent border in response.
-      case QEvent::DynamicPropertyChange:
-      case QEvent::StyleChange:
-        update();
-        break;
-      default:
-        break;
-      }
-    }
-    return QWidget::eventFilter(o, e);
-  }
-
-private:
-  int _radius = 6;
-  int _padding = 4;
-  int _focusInset = 1;
-  QColor _backdrop{0x1e, 0x1e, 0x1e};
-  QColor _accent{0x5a, 0x7d, 0xa0};
-};
-
-// Bundled Tabler icon name for each fixed panel (empty = no tab icon).
-QString dockIconName(const QString &title) {
-  if (title == "Outliner")
+// Bundled Tabler icon name for each fixed panel, by its id (a plugin's panel
+// by its title). Empty = no tab icon.
+QString panelIconName(const QString &key) {
+  if (key == "outliner")
     return "binary-tree";
-  if (title == "Properties")
+  if (key == "properties")
     return "adjustments";
-  if (title == "Assets")
+  if (key == "assets")
     return "folder";
-  if (title == "Log")
+  if (key == "log")
     return "report";
-  if (title == "History")
+  if (key == "history")
     return "history";
-  if (title == "Console")
+  if (key == "console")
     return "terminal-2";
-  if (title == "Mapping")
+  if (key == "Mapping")
     return "layout-board-split";
-  if (title == "Timeline")
+  if (key == "timeline")
     return "keyframe-align-horizontal";
-  if (title == "Sequencer")
+  if (key == "sequencer")
     return "stack";
-  if (title == "Agent")
+  if (key == "agent")
     return "message";
-  if (title == "Scene Flow")
+  if (key == "sceneFlow")
     return "sitemap";
   return {};
 }
@@ -407,13 +300,22 @@ void publishSharedContext(QQmlContext *ctx, PhEditorState *editorState) {
   ctx->setContextProperty("editorState", editorState);
 }
 
-void applyDockIcon(ads::CDockWidget *dock, const QString &name) {
-  if (!dock || name.isEmpty())
+// Tab icons are rasterized with the tint baked in, so the panel keeps the
+// name of its icon: a theme change renders it again.
+constexpr auto kPanelIconProperty = "phIconName";
+
+void applyPanelIcon(DockPanel *panel, const QString &name) {
+  if (!panel || name.isEmpty())
     return;
+  panel->setProperty(kPanelIconProperty, name);
   auto *theme = PhEditor::getInstance().theme();
   const QColor tint =
       theme ? theme->color(QStringLiteral("icon")) : QColor(0xb4, 0xb8, 0xc2);
-  dock->setIcon(PhIconProvider::icon(name, tint));
+  panel->setIcon(PhIconProvider::icon(name, tint));
+}
+
+QString panelIconName(const DockPanel *panel) {
+  return panel ? panel->property(kPanelIconProperty).toString() : QString();
 }
 
 constexpr const char *kEditorCameraName = "EditorCamera";
@@ -577,8 +479,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   setMinimumSize(1280, 720);
   setupMenuBar();
 
-  setCentralWidget(new QWidget());
-
   _outlinerModel = new PhOutlinerModel(this);
   _outlinerModel->setSceneOrderProvider([this] { return sceneTabOrder(); });
   _propertyModel = new PhPropertyModel(this);
@@ -696,133 +596,119 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       cs->redo();
   });
 
-  // Highlight the panel that currently has focus so it's clear which one edits
-  // act on. FocusHighlighting must be set before the manager is constructed (it
-  // selects the focus stylesheet and creates the focus controller). ADS styles
-  // the focused tab + a title-bar underline natively; we add an accent frame
-  // around the whole dock area (tab bar included) via an overlay, since the
-  // dock area's 0-margin layout hides any QSS border behind the content.
-  ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
-  // No per-tab close button: keeps every tab the same width (the active tab no
-  // longer grows to fit a button, so switching tabs doesn't resize them). The
-  // dock area's corner close button instead closes the current tab.
-  ads::CDockManager::setConfigFlag(ads::CDockManager::ActiveTabHasCloseButton,
-                                   false);
-  ads::CDockManager::setConfigFlag(
-      ads::CDockManager::DockAreaCloseButtonClosesTab, true);
-  // ...and let a middle-click close a tab, since there's no per-tab button.
-  ads::CDockManager::setConfigFlag(
-      ads::CDockManager::MiddleMouseButtonClosesTab, true);
-  // Don't undock a widget on a double-click of its tab or title bar; floating
-  // should only happen via an explicit drag.
-  ads::CDockManager::setConfigFlag(ads::CDockManager::DoubleClickUndocksWidget,
-                                   false);
-  _dockManager = new ads::CDockManager(this);
+  _dockManager = new QFlexDock::DockManager(this);
+  // The window restores its own geometry, and layout changes are not among
+  // the edits Ctrl+Z walks back.
+  _dockManager->setRestoresWindowGeometry(false);
+  _dockManager->setUndoLimit(0);
 
-  // Soften every panel with an OBS-style inset rounded content area + focus
-  // accent (see PhPanelOverlay). Connected before the docks are added so the
-  // initial areas are covered; restoreState() re-emits dockAreaCreated.
-  connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
-          [this](ads::CDockAreaWidget *area) {
-            if (area)
-              new PhPanelOverlay(area, theme());
-          });
+  // The tool panels dock in the window's workspace, with a margin around it
+  // (applyDockTheme) so the outermost panels stand as far from the window's
+  // edge as from each other.
+  _workspace = _dockManager->createWorkspace(kMainWorkspace);
+  auto *central = new QWidget(this);
+  auto *centralLayout = new QVBoxLayout(central);
+  centralLayout->setSpacing(0);
+  centralLayout->addWidget(_workspace);
+  setCentralWidget(central);
 
-  // Taller tabs with vertically-centred content. ADS pins the tab layout's
-  // top/bottom margins to 0 (and ignores QSS vertical padding / min-height
-  // centring), so set symmetric margins on the tab layout in code instead.
-  // Per dock widget (not per area) so tabs added to an existing area are
-  // covered too. CDockWidget::tabWidget() creates the tab on demand, so this
-  // runs synchronously — deferring it to the event loop made every tab visibly
-  // resize a frame after the window appeared.
-  connect(_dockManager, &ads::CDockManager::dockWidgetAdded, this,
-          [this](ads::CDockWidget *dw) { applyTabMetrics(dw); });
+  // The centre is a panel that stays where it is: no header, nothing to drag
+  // or close it by. What it holds is a second workspace, for the documents
+  // (scenes and text), so they tab and split among themselves in the middle
+  // of the tool panels.
+  auto *viewport = new QWidget;
+  auto *viewportLayout = new QVBoxLayout(viewport);
+  viewportLayout->setContentsMargins(0, 0, 0, 0);
+  _documents = _dockManager->createWorkspace(kDocumentsWorkspace, viewport);
+  _documents->setObjectName(kDocumentsWorkspace);
+  viewportLayout->addWidget(_documents);
+  DockPanel *viewportPanel =
+      _dockManager->registerPanel(kViewportPanel, viewport, tr("Viewport"));
+  viewportPanel->setFeatures({});
+  viewportPanel->setHeaderVisible(false);
+
+  // The welcome page is the document shown while there is no other: it hosts
+  // the project picker while no project is open and is the empty background
+  // of the centre otherwise. Being a panel there keeps the centre a place a
+  // dragged document can be dropped on.
+  auto *welcomeWidget = createQuickWidget();
+  welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
+  DockPanel *welcomePanel =
+      _dockManager->registerPanel(kWelcomePanel, welcomeWidget, tr("Welcome"));
+  welcomePanel->setFeatures(QFlexDock::DockFeature::Tabbable);
+  welcomePanel->setHeaderVisible(false);
 
   applyDockTheme();
   // Re-theme in place when the theme changes: no restart, and the QML panels
   // rebind off the same tokens.
   if (auto *th = theme())
-    connect(th, &PhTheme::changed, this, [this] {
-      applyDockTheme();
-      for (auto *dw : _dockManager->dockWidgetsMap())
-        applyTabMetrics(dw);
-    });
+    connect(th, &PhTheme::changed, this, &PhMainWindow::applyDockTheme);
 
-  auto *hierarchyDock =
-      createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",
-                      {{"outlinerModel", _outlinerModel},
-                       {"propertyModel", _propertyModel},
-                       {"assetModel", _assetModel}});
-  if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
+  DockPanel *outlinerPanel =
+      createPanel(QStringLiteral("outliner"), tr("Outliner"),
+                  "qrc:/src/outliner/OutlinerPanel.qml",
+                  {{"outlinerModel", _outlinerModel},
+                   {"propertyModel", _propertyModel},
+                   {"assetModel", _assetModel}});
+  if (auto *qw = qobject_cast<QQuickWidget *>(outlinerPanel->widget()))
     qw->setAcceptDrops(true);
 
-  // Placeholder dock: hidden tab, hosts the welcome page while no project is
-  // open and otherwise serves as an empty viewport background.
-  _placeholderDock = _dockManager->createDockWidget("Viewport");
-  auto *welcomeWidget = createQuickWidget();
-  welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
-  _placeholderDock->setWidget(welcomeWidget);
-  _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
-                                ads::CDockWidget::NoDockWidgetFeatures);
+  createPanel(QStringLiteral("properties"), tr("Properties"),
+              "qrc:/src/property/PropertiesPanel.qml",
+              {{"propertyModel", _propertyModel}});
 
-  auto *propertiesDock =
-      createPanelDock("Properties", "qrc:/src/property/PropertiesPanel.qml",
-                      {{"propertyModel", _propertyModel}});
-
-  auto *assetDock = createPanelDock(
-      "Assets", "qrc:/src/asset/AssetPanel.qml",
+  DockPanel *assetPanel = createPanel(
+      kAssetsPanel, tr("Assets"), "qrc:/src/asset/AssetPanel.qml",
       {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}});
-  if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
+  if (auto *qw = qobject_cast<QQuickWidget *>(assetPanel->widget()))
     qw->setAcceptDrops(true);
 
-  auto *logDock = createPanelDock("Log", "qrc:/src/log/LogPanel.qml",
-                                  {{"logModel", _logModel}});
-  _logDock = logDock;
+  _logPanel =
+      createPanel(QStringLiteral("log"), tr("Log"), "qrc:/src/log/LogPanel.qml",
+                  {{"logModel", _logModel}});
   connect(_logModel, &PhLogPanelModel::sourceRequested, this,
           &PhMainWindow::openSourceLocation);
   // Counted only while the panel is out of sight: an error the user watched
   // arrive needs no reminder.
   connect(_logModel, &PhLogPanelModel::errorAppended, this, [this] {
-    if (_logDock->widget() && _logDock->widget()->isVisible())
+    if (_logPanel->widget() && _logPanel->widget()->isVisible())
       return;
     // The icon is re-rendered only when the dot appears; a burst of errors
     // just moves the count.
     if (++_unseenLogErrors == 1)
-      updateLogDockBadge();
-    else if (auto *tab = _logDock->tabWidget())
-      tab->setToolTip(tr("%n unread error(s)", nullptr, _unseenLogErrors));
+      updateLogPanelBadge();
+    else
+      _logPanel->setToolTip(
+          tr("%n unread error(s)", nullptr, _unseenLogErrors));
   });
-  connect(logDock, &ads::CDockWidget::visibilityChanged, this,
-          [this](bool visible) {
-            if (visible && _unseenLogErrors > 0) {
-              _unseenLogErrors = 0;
-              updateLogDockBadge();
-            }
-          });
+  connect(_logPanel, &DockPanel::visibilityChanged, this, [this](bool visible) {
+    if (visible && _unseenLogErrors > 0) {
+      _unseenLogErrors = 0;
+      updateLogPanelBadge();
+    }
+  });
   connect(_logModel, &PhLogPanelModel::levelCountsChanged, this, [this] {
     if (_unseenLogErrors > 0 && _logModel->errorCount() == 0) {
       _unseenLogErrors = 0;
-      updateLogDockBadge();
+      updateLogPanelBadge();
     }
   });
 
-  auto *historyDock =
-      createPanelDock("History", "qrc:/src/history/CommandHistoryPanel.qml",
-                      {{"historyModel", _historyModel}});
-
-  auto *consoleDock =
-      createPanelDock("Console", "qrc:/src/console/ConsolePanel.qml",
-                      {{"consoleModel", _consoleModel}});
-
-  auto *timelineDock =
-      createPanelDock("Timeline", "qrc:/src/timeline/TimelinePanel.qml",
-                      {{"timelineModel", _timelineModel}});
-  auto *sequencerDock =
-      createPanelDock("Sequencer", "qrc:/src/timeline/SequencerPanel.qml",
-                      {{"sequencerModel", _sequencerModel}});
-  auto *sceneFlowDock =
-      createPanelDock("Scene Flow", "qrc:/src/sceneflow/SceneFlowPanel.qml",
-                      {{"sceneFlowModel", _sceneFlowModel}});
+  createPanel(QStringLiteral("history"), tr("History"),
+              "qrc:/src/history/CommandHistoryPanel.qml",
+              {{"historyModel", _historyModel}});
+  createPanel(QStringLiteral("console"), tr("Console"),
+              "qrc:/src/console/ConsolePanel.qml",
+              {{"consoleModel", _consoleModel}});
+  createPanel(QStringLiteral("timeline"), tr("Timeline"),
+              "qrc:/src/timeline/TimelinePanel.qml",
+              {{"timelineModel", _timelineModel}});
+  createPanel(QStringLiteral("sequencer"), tr("Sequencer"),
+              "qrc:/src/timeline/SequencerPanel.qml",
+              {{"sequencerModel", _sequencerModel}});
+  createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
+              "qrc:/src/sceneflow/SceneFlowPanel.qml",
+              {{"sceneFlowModel", _sceneFlowModel}});
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
@@ -833,62 +719,46 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   scriptReloadTimer->start();
 
   _agentModel = new PhAgentModel(_selection, this);
-  auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
-                                    {{"agentModel", _agentModel}});
+  DockPanel *agentPanel = createPanel(QStringLiteral("agent"), tr("Agent"),
+                                      "qrc:/src/agent/AgentPanel.qml",
+                                      {{"agentModel", _agentModel}});
   // Files and assets are attached by dropping them on the conversation; a
   // QQuickWidget delivers no drag to its scene until it takes them itself.
-  if (auto *qw = qobject_cast<QQuickWidget *>(agentDock->widget()))
+  if (auto *qw = qobject_cast<QQuickWidget *>(agentPanel->widget()))
     qw->setAcceptDrops(true);
 
-  _viewportArea =
-      _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
-  _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock,
-                              _viewportArea);
-  _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock,
-                              _viewportArea);
-  auto *assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
-                                                 assetDock, _viewportArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
-                              assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, consoleDock,
-                              assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, timelineDock,
-                              assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, sequencerDock,
-                              assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, sceneFlowDock,
-                              assetsArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
-  // Tabbing raises the last added dock; the browser is the everyday tab.
-  assetDock->setAsCurrentTab();
+  // The default arrangement: the outliner and the properties a fifth of the
+  // window each on either side of the centre, and everything else as tabs in
+  // the quarter below it.
+  _workspace->addPanel(kViewportPanel);
+  _documents->addPanel(kWelcomePanel);
+  _workspace->addPanel(QStringLiteral("outliner"), DockArea::Left, 0.25);
+  _workspace->addPanel(QStringLiteral("properties"), DockArea::Right, 0.2);
+  _dockManager->movePanel(kAssetsPanel, kViewportPanel, DockArea::Bottom, -1,
+                          0.25);
+  for (const QString &id : std::as_const(_panelIds))
+    if (!_dockManager->panel(id)->isOpen())
+      _dockManager->movePanel(id, kAssetsPanel, DockArea::Center);
+  // Tabbing raises the last added panel; the browser is the everyday tab.
+  _dockManager->raisePanel(kAssetsPanel);
 
-  // Every fixed panel belongs here: this is the list the Window menu is built
-  // from, so a panel missing from it can be closed and never reopened.
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock,
-                 logDock,       historyDock,    consoleDock,
-                 timelineDock,  sequencerDock,  sceneFlowDock,
-                 agentDock};
-  _outlinerDock = hierarchyDock;
-  _assetsDock = assetDock;
   setupWindowMenu();
   setupHelpMenu();
 
-  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
-          &PhMainWindow::onViewportAreaCurrentChanged);
-
   // Baseline for "Reset Layout": the freshly assembled default arrangement.
-  _defaultLayoutState = _dockManager->saveState();
+  _defaultLayoutState = _dockManager->saveLayout();
   setupLayoutButton();
 
-  // Structural layout changes (dock/undock/float) auto-save the session.
-  // Splitter resizes have no signal; they are captured on app close instead.
-  connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
-          [this](ads::CDockAreaWidget *) { persistOpenScenes(); });
-  connect(_dockManager, &ads::CDockManager::dockWidgetRemoved, this,
-          [this](ads::CDockWidget *) { persistOpenScenes(); });
-  connect(_dockManager, &ads::CDockManager::floatingWidgetCreated, this,
-          [this](ads::CFloatingDockContainer *) { persistOpenScenes(); });
+  // Whatever moved, the scene in front and the welcome page follow, and the
+  // session keeps the new arrangement -- a tab brought to the front and a
+  // split handle let go of are layout changes too.
+  connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this, [this] {
+    updateWelcomePanel();
+    updateActiveScene();
+    schedulePersist();
+  });
+  connect(_dockManager, &QFlexDock::DockManager::activePanelChanged, this,
+          &PhMainWindow::updateActiveScene);
 
   // Dock layouts are saved relative to the window, so restore its geometry
   // before any layout state gets applied.
@@ -934,26 +804,33 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   if (!_dockManager)
     return;
 
-  auto *dock = createPanelDock(desc.title, desc.qmlUrl, desc.contextObjects);
+  const QString id =
+      kPluginPanelPrefix + (desc.id.isEmpty() ? desc.title : desc.id);
+  if (_dockManager->hasPanel(id))
+    return;
+  DockPanel *panel =
+      createPanel(id, desc.title, desc.qmlUrl, desc.contextObjects);
+  applyPanelIcon(panel, panelIconName(desc.title));
+  // A layout restored before the plugin arrived has kept the panel's place,
+  // and registering it put it there.
+  if (panel->isOpen())
+    return;
 
-  ads::DockWidgetArea area;
   switch (desc.area) {
   case PhPanelDescriptor::Area::Left:
-    area = ads::LeftDockWidgetArea;
+    _dockManager->movePanel(id, kViewportPanel, DockArea::Left);
     break;
   case PhPanelDescriptor::Area::Bottom:
-    area = ads::BottomDockWidgetArea;
+    _dockManager->movePanel(id, kViewportPanel, DockArea::Bottom);
     break;
   case PhPanelDescriptor::Area::Center:
-    area = ads::CenterDockWidgetArea;
+    showDocumentPanel(panel);
     break;
   case PhPanelDescriptor::Area::Right:
   default:
-    area = ads::RightDockWidgetArea;
+    _dockManager->movePanel(id, kViewportPanel, DockArea::Right);
     break;
   }
-  _dockManager->addDockWidget(area, dock, _viewportArea);
-  _panelDocks.append(dock); // toggleable from the Window menu
 }
 
 PhMainWindow::~PhMainWindow() {
@@ -962,15 +839,16 @@ PhMainWindow::~PhMainWindow() {
   if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
     mcp->stop();
 
-  // Dock teardown emits `closed` per scene; don't let that clobber the
-  // persisted session.
+  // Nothing the teardown does to the panels is the user closing a scene, or
+  // an arrangement to keep.
   _suspendScenePersist = true;
+  _restoringLayout = true;
 
-  // Explicitly destroy the dock manager (and its QQuickWidget/QML engines)
-  // before the model objects are destroyed.  Without this, Qt's LIFO
-  // child-deletion order can leave QML bindings alive when the models are
-  // freed, causing a SIGSEGV inside QQmlBinding::update via QObject::~QObject
-  // notifications.
+  // Explicitly destroy the dock manager (and with it the panels' QQuickWidgets
+  // and their QML engines) before the model objects are destroyed.  Without
+  // this, Qt's LIFO child-deletion order can leave QML bindings alive when the
+  // models are freed, causing a SIGSEGV inside QQmlBinding::update via
+  // QObject::~QObject notifications.
   delete _dockManager;
   _dockManager = nullptr;
 }
@@ -978,13 +856,10 @@ PhMainWindow::~PhMainWindow() {
 void PhMainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
   _everShown = true;
-  // Heuristic default sizes only apply while no saved layout took over.
-  if (!_layoutRestored)
-    applyInitialPanelSizes();
 }
 
 void PhMainWindow::closeEvent(QCloseEvent *event) {
-  // Final capture: splitter resizes don't pass through persistOpenScenes.
+  // Final capture, now rather than when the debounce timer would get to it.
   persistOpenScenes();
   if (auto *ui = phUiState()) {
     ui->windowGeometry = saveGeometry().toBase64().toStdString();
@@ -1005,48 +880,41 @@ PhTheme *PhMainWindow::theme() const { return PhEditor::getInstance().theme(); }
 void PhMainWindow::applyDockTheme() {
   if (!_dockManager || !theme())
     return;
-  // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
-  // subtle active/hover fill, and no hard title-bar underline (the panel
-  // overlay already indicates focus). ADS tabs are QSS-painted (no custom
-  // paintEvent), so this styles cleanly. ADS loads its own base stylesheet,
-  // hence appending to it rather than replacing; _dockBaseStyleSheet keeps
-  // that base around so re-theming doesn't stack our rules over and over.
-  //
-  // Which base it loads is ours to say. Left at FollowPalette, ADS reloads it
-  // from an ApplicationPaletteChange — which is exactly what applyToApplication
-  // posts, *after* changed() has already brought us here, so a dark<->light
-  // switch dropped every rule below until something else re-themed. Naming the
-  // scheme both silences that handler and reloads the base for the theme we are
-  // about to append to, which is the only moment styleSheet() is pristine.
-  const bool dark = theme()->isDark();
-  if (_dockBaseStyleSheet.isNull() || dark != _dockBaseIsDark) {
-    _dockBaseIsDark = dark;
-    _dockManager->setColorSchemeMode(
-        dark ? ads::CDockManager::ColorSchemeMode::Dark
-             : ads::CDockManager::ColorSchemeMode::Light);
-    _dockBaseStyleSheet = _dockManager->styleSheet();
-  }
-  _dockManager->setStyleSheet(_dockBaseStyleSheet + theme()->dockStyleSheet());
 
-  // Dock tab icons are rasterized with a baked-in tint, so they have to be
-  // re-rendered rather than repainted.
-  for (auto *dw : _dockManager->dockWidgetsMap())
-    applyDockIcon(dw, dockIconName(dw->windowTitle()));
-  updateLogDockBadge();
+  QFlexDock::DockTheme dockTheme = _dockManager->theme();
+  // No close button on the tabs themselves, which keeps them one width; the
+  // header's closes the tab in front, and a middle click closes any.
+  dockTheme.titleButtons = QFlexDock::DockTitleButton::Menu |
+                           QFlexDock::DockTitleButton::Float |
+                           QFlexDock::DockTitleButton::Close;
+  // The gap between two panels is the handle between them. Each panel keeps a
+  // pixel of its own around it for its outline, on both sides of the gap and
+  // towards the window's edge alike.
+  const int padding = theme()->metric(QStringLiteral("panel.padding"), 4);
+  dockTheme.splitHandleWidth = qMax(2, 2 * padding - 2);
+  _dockManager->setTheme(dockTheme);
+  const int margin = qMax(0, padding - 1);
+  centralWidget()->layout()->setContentsMargins(margin, margin, margin, margin);
+
+  // (The colours are not set here: the docking follows the application's
+  // palette and style sheet, which PhTheme::applyToApplication puts in place.)
+
+  for (DockPanel *panel : _dockManager->panels())
+    applyPanelIcon(panel, panelIconName(panel));
+  updateLogPanelBadge();
 }
 
-void PhMainWindow::updateLogDockBadge() {
-  if (!_logDock)
+void PhMainWindow::updateLogPanelBadge() {
+  if (!_logPanel)
     return;
-  applyDockIcon(_logDock, dockIconName(_logDock->windowTitle()));
-  if (auto *tab = _logDock->tabWidget())
-    tab->setToolTip(_unseenLogErrors > 0
-                        ? tr("%n unread error(s)", nullptr, _unseenLogErrors)
-                        : QString());
+  applyPanelIcon(_logPanel, panelIconName(_logPanel));
+  _logPanel->setToolTip(
+      _unseenLogErrors > 0 ? tr("%n unread error(s)", nullptr, _unseenLogErrors)
+                           : QString());
   if (_unseenLogErrors == 0)
     return;
 
-  QPixmap pixmap = _logDock->icon().pixmap(QSize(32, 32));
+  QPixmap pixmap = _logPanel->icon().pixmap(QSize(32, 32));
   QPainter painter(&pixmap);
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setPen(Qt::NoPen);
@@ -1055,45 +923,7 @@ void PhMainWindow::updateLogDockBadge() {
   const qreal radius = pixmap.width() * 0.2;
   painter.drawEllipse(QPointF(pixmap.width() - radius, radius), radius, radius);
   painter.end();
-  _logDock->setIcon(QIcon(pixmap));
-}
-
-void PhMainWindow::applyTabMetrics(ads::CDockWidget *dock) const {
-  if (!dock || !theme())
-    return;
-  auto *tab = dock->tabWidget();
-  auto *layout = tab ? tab->layout() : nullptr;
-  if (!layout)
-    return;
-  const int h = theme()->metric(QStringLiteral("tab.paddingH"), 10);
-  const int v = theme()->metric(QStringLiteral("tab.paddingV"), 7);
-  layout->setContentsMargins(h, v, h, v);
-  tab->updateGeometry();
-}
-
-void PhMainWindow::applyInitialPanelSizes() {
-  // Resolve areas through the docks: restoreState (Reset Layout) recreates
-  // the dock areas, so cached area pointers would dangle.
-  if (auto *area = _outlinerDock ? _outlinerDock->dockAreaWidget() : nullptr) {
-    auto *s = ads::internal::findParent<ads::CDockSplitter *>(area);
-    if (s && s->orientation() == Qt::Horizontal) {
-      const int total = s->width();
-      const int side = total / 5;
-      const QList<int> sizes = s->sizes();
-      if (sizes.size() == 3)
-        s->setSizes({side, total - 2 * side, side});
-    }
-  }
-  if (auto *area = _assetsDock ? _assetsDock->dockAreaWidget() : nullptr) {
-    auto *s = ads::internal::findParent<ads::CDockSplitter *>(area);
-    if (s && s->orientation() == Qt::Vertical) {
-      const int total = s->height();
-      const int bottom = total / 4;
-      const QList<int> sizes = s->sizes();
-      if (sizes.size() == 2)
-        s->setSizes({total - bottom, bottom});
-    }
-  }
+  _logPanel->setIcon(QIcon(pixmap));
 }
 
 void PhMainWindow::activateSceneForId(const std::string &sceneId) {
@@ -1101,7 +931,7 @@ void PhMainWindow::activateSceneForId(const std::string &sceneId) {
     return;
   for (auto &[path, entry] : _sceneEntries)
     if (sceneIdForPath(path) == sceneId) {
-      openSceneAsset(path); // raises the existing tab (or reopens the dock)
+      openSceneAsset(path); // brings the open scene's tab to the front
       return;
     }
 }
@@ -1138,8 +968,7 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
 
   // Already open → just raise it.
   if (auto it = _textEntries.find(assetPath); it != _textEntries.end()) {
-    if (it->second.dock)
-      it->second.dock->setAsCurrentTab();
+    _dockManager->activatePanel(it->second.panel->id());
     return;
   }
 
@@ -1162,7 +991,6 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
     return;
   }
 
-  auto *dock = _dockManager->createDockWidget(model->title());
   // Isolated: `textEditorModel` belongs to this one document, and a shared
   // engine means a shared root context -- publishing a second document would
   // overwrite the first, leaving every open editor showing the last one's
@@ -1173,28 +1001,36 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   if (qw->status() == QQuickWidget::Error)
     for (const auto &e : qw->errors())
       fprintf(stderr, "[QML:TextEditor] %s\n", qPrintable(e.toString()));
-  dock->setWidget(qw);
 
-  connect(dock, &ads::CDockWidget::closed, this, [this, assetPath]() {
-    if (_restoringLayout)
-      return;
-    if (auto it = _textEntries.find(assetPath); it != _textEntries.end()) {
-      it->second.model->deleteLater();
-      _textEntries.erase(it);
-    }
+  DockPanel *panel =
+      createDocumentPanel(kTextPanelPrefix + assetPath, model->title(), {}, qw);
+  connect(panel, &DockPanel::openChanged, this, [this, assetPath](bool open) {
+    onTextPanelOpenChanged(assetPath, open);
   });
+  _textEntries.emplace(assetPath, TextEntry{model, panel});
+  showDocumentPanel(panel);
+}
 
-  _textEntries.emplace(assetPath, TextEntry{model, dock});
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
-  dock->setAsCurrentTab();
+// A text document is done with when its tab is closed: the panel goes with
+// the model, so opening the file again starts from the file.
+void PhMainWindow::onTextPanelOpenChanged(const QString &key, bool open) {
+  if (open || _restoringLayout)
+    return;
+  auto it = _textEntries.find(key);
+  if (it == _textEntries.end())
+    return;
+  const QString id = it->second.panel->id();
+  it->second.model->deleteLater();
+  _textEntries.erase(it);
+  _dockManager->unregisterPanel(
+      id, QFlexDock::DockManager::PlacementMemory::Forget);
 }
 
 void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
                                           const QString &objectId) {
   const QString key = QStringLiteral("embedded:") + objectId;
   if (auto it = _textEntries.find(key); it != _textEntries.end()) {
-    if (it->second.dock)
-      it->second.dock->setAsCurrentTab();
+    _dockManager->activatePanel(it->second.panel->id());
     return;
   }
 
@@ -1210,31 +1046,24 @@ void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
   if (server != _lspClients.end())
     model->setLspClient(server->second);
 
-  auto *dock = _dockManager->createDockWidget(model->title());
   auto *qw = createQuickWidget(/*isolated*/ true);
   qw->rootContext()->setContextProperty("textEditorModel", model);
   qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
-  dock->setWidget(qw);
 
-  connect(dock, &ads::CDockWidget::closed, this, [this, key]() {
-    if (_restoringLayout)
-      return;
-    if (auto it = _textEntries.find(key); it != _textEntries.end()) {
-      it->second.model->deleteLater();
-      _textEntries.erase(it);
-    }
-  });
-
-  _textEntries.emplace(key, TextEntry{model, dock});
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
-  dock->setAsCurrentTab();
+  // The key is the panel's id as it is: "embedded:" is a prefix of its own.
+  DockPanel *panel = createDocumentPanel(key, model->title(), {}, qw);
+  connect(panel, &DockPanel::openChanged, this,
+          [this, key](bool open) { onTextPanelOpenChanged(key, open); });
+  _textEntries.emplace(key, TextEntry{model, panel});
+  showDocumentPanel(panel);
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
-  // Already open → just activate
+  // Already open → its tab to the front, without taking the keyboard from
+  // whoever asked (a selection in the outliner brings its scene up this way).
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
-    if (it->second.dock)
-      it->second.dock->setAsCurrentTab();
+    _dockManager->raisePanel(it->second.panel->id());
+    setActiveScene(assetPath);
     return;
   }
 
@@ -1250,6 +1079,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     return;
 
   const QString sceneName = QFileInfo(assetPath).completeBaseName();
+  // A saved layout knows the scene's tab by the asset's id, which a rename
+  // leaves alone.
+  const QString panelId = kScenePanelPrefix + QString::fromStdString(asset->id);
 
   // --- Scene2d path ---
   if (asset->typeName == "Scene2d") {
@@ -1295,17 +1127,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         sceneRuntime->start();
     }
 
-    auto *dock = _dockManager->createDockWidget(sceneName);
-    // Layout save/restore matches docks by objectName; the title (basename)
-    // is not unique across folders, the asset path is.
-    dock->setObjectName(assetPath);
-    dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
-
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
-    applyDockIcon(dock, "square");
-    dock->setWidget(qw);
+    DockPanel *panel = createScenePanel(panelId, sceneName, "square", qw);
 
     const std::string sceneId = scene->getId();
 
@@ -1314,7 +1139,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // Taken from the scene, not assumed: an output layout opens through this
     // same path and is a 2D scene of a different type.
     entry.sceneType = scene->getSceneType();
-    entry.dock = dock;
+    entry.panel = panel;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
 
@@ -1344,15 +1169,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
                   applyScene();
               });
 
-    connect(dock, &ads::CDockWidget::closed, this,
-            [this, assetPath]() { onSceneDockClosed(assetPath); });
-
-    _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
-    dock->setAsCurrentTab();
-
-    _outlinerModel->setActiveSceneName(assetPath);
-    _outlinerModel->refresh();
-    _propertyModel->setSceneId(sceneId);
+    showDocumentPanel(panel);
+    setActiveScene(assetPath);
     persistOpenScenes();
     return;
   }
@@ -1377,12 +1195,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
     applySceneThreadingPolicy(sceneRuntime);
 
-    auto *dock = _dockManager->createDockWidget(sceneName);
-    // Layout save/restore matches docks by objectName; the title (basename)
-    // is not unique across folders, the asset path is.
-    dock->setObjectName(assetPath);
-    dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
-
     // Isolated: `graphModel` is per graph panel, and a shared engine would
     // mean a shared root context.
     auto *qw = createQuickWidget(/*isolated*/ true);
@@ -1406,8 +1218,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
             &PhMainWindow::openObjectScriptEditor);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
-    applyDockIcon(dock, "sitemap");
-    dock->setWidget(qw);
+    DockPanel *panel = createScenePanel(panelId, sceneName, "sitemap", qw);
 
     // Restore the saved node-graph pan/zoom once the QML is loaded by writing
     // the "world" layer's transform directly (these are plain mutable QML
@@ -1435,15 +1246,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     SceneEntry entry;
     entry.sceneId = sceneId;
     entry.sceneType = PhScene::SceneType::SceneGraph;
-    entry.dock = dock;
+    entry.panel = panel;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
 
-    connect(dock, &ads::CDockWidget::closed, this,
-            [this, assetPath]() { onSceneDockClosed(assetPath); });
-
-    _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
-    dock->setAsCurrentTab();
+    showDocumentPanel(panel);
 
     // Restore the saved running state (persisted via autoStart on save).
     if (shouldAutoStart) {
@@ -1452,9 +1259,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
-    _outlinerModel->setActiveSceneName(assetPath);
-    _outlinerModel->refresh();
-    _propertyModel->setSceneId(sceneId);
+    setActiveScene(assetPath);
     persistOpenScenes();
     return;
   }
@@ -1515,23 +1320,18 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       sceneRuntime->start();
   }
 
-  auto *dock = _dockManager->createDockWidget(sceneName);
-  dock->setObjectName(assetPath);
-  applyDockIcon(dock, "cube");
-  dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
-
   auto *qw = createQuickWidget();
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
-  dock->setWidget(qw);
+  DockPanel *panel = createScenePanel(panelId, sceneName, "cube", qw);
 
   const std::string sceneId = scene->getId();
 
   SceneEntry entry;
   entry.sceneId = sceneId;
   entry.sceneType = PhScene::SceneType::Scene3D;
-  entry.dock = dock;
+  entry.panel = panel;
   _sceneEntries.emplace(assetPath, std::move(entry));
   noteSceneOpened(assetPath);
 
@@ -1583,15 +1383,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
                 applyScene();
             });
 
-  connect(dock, &ads::CDockWidget::closed, this,
-          [this, assetPath]() { onSceneDockClosed(assetPath); });
-
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
-  dock->setAsCurrentTab();
-
-  _outlinerModel->setActiveSceneName(assetPath);
-  _outlinerModel->refresh();
-  _propertyModel->setSceneId(sceneId);
+  showDocumentPanel(panel);
+  setActiveScene(assetPath);
   persistOpenScenes();
 }
 
@@ -1627,23 +1420,17 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
     ss->renameScene(oldPath.toStdString(), newPath.toStdString());
   }
 
-  // Update the viewport tab title.
-  if (it->second.dock) {
-    it->second.dock->setWindowTitle(newSceneName);
-    // The dock's `closed` lambda captured the old path; rebind it to the new
-    // key so closing the tab still cleans up the right entry.
-    disconnect(it->second.dock, &ads::CDockWidget::closed, this, nullptr);
-    connect(it->second.dock, &ads::CDockWidget::closed, this,
-            [this, newPath]() { onSceneDockClosed(newPath); });
-  }
+  // The tab follows; its id is the asset's, which a rename leaves alone.
+  it->second.panel->setTitle(newSceneName);
 
   // Re-key the entry map.
   SceneEntry entry = std::move(it->second);
   _sceneEntries.erase(it);
   _sceneEntries.emplace(newPath, std::move(entry));
   if (auto renamed = _sceneEntries.find(newPath);
-      renamed != _sceneEntries.end() && renamed->second.dock)
-    if (auto *qw = qobject_cast<QQuickWidget *>(renamed->second.dock->widget()))
+      renamed != _sceneEntries.end())
+    if (auto *qw =
+            qobject_cast<QQuickWidget *>(renamed->second.panel->widget()))
       if (auto *root = qw->rootObject())
         // Every view in the panel is looking at the scene that moved, the
         // camera preview as much as the main one.
@@ -1684,9 +1471,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   persistOpenScenes();
 }
 
-void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
-  // restoreState closes docks missing from the target layout;
-  // applyLayoutState re-docks them afterwards, so keep their scenes alive.
+void PhMainWindow::onScenePanelClosed(const QString &assetPath) {
+  // A layout being restored closes the panels it does not name;
+  // applyLayoutState docks them again afterwards, so their scenes stay.
   if (_restoringLayout)
     return;
 
@@ -1700,12 +1487,13 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     // erased before persisting.
     captureSceneViewState(assetPath);
 
-    if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(it->second.panel->widget())) {
       if (auto *root = qw->rootObject())
         for (auto *view : root->findChildren<PhSceneView *>())
           view->clearScene();
-      // Graph docks keep a PhGraphModel bound to this scene id; clear it before
-      // unregistering so queued refreshes do not resolve a closing scene.
+      // Graph panels keep a PhGraphModel bound to this scene id; clear it
+      // before unregistering so queued refreshes do not resolve a closing
+      // scene.
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
         graphModel->setSceneId({});
     }
@@ -1722,37 +1510,31 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     if (ss)
       ss->unregisterScene(assetPath.toStdString());
 
-    // Remove the dock from the manager, not just hide it. A closed-but-retained
-    // dock keeps its objectName (the asset path) registered, so reopening the
-    // scene creates a second dock with the same name. saveState() then writes
-    // duplicate <Widget> entries and restoreState() later places the single
-    // live dock multiple times, desyncing the area's tab bar and crashing.
-    // deleteDockWidget() removes it now (object deletion is deferred) so the
-    // layout captured by the persistOpenScenes() below stays clean.
-    auto *closingDock = it->second.dock;
+    // A closed scene is a scene that is gone, so its panel goes too, content
+    // and all: opening the asset again makes a new one.
+    const QString panelId = it->second.panel->id();
     _sceneEntries.erase(it);
     _sceneOpenOrder.removeAll(assetPath);
-    if (closingDock)
-      closingDock->deleteDockWidget();
+    _dockManager->unregisterPanel(
+        panelId, QFlexDock::DockManager::PlacementMemory::Forget);
   }
 
   // Rebuild now that the scene registration is gone so no stale id/directory
   // entry survives into the next data() query.
   _outlinerModel->rebuild();
 
-  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
-                                             : -1);
+  updateActiveScene();
 
   persistOpenScenes();
 }
 
 void PhMainWindow::closeSceneByPath(const QString &assetPath) {
-  // Mirror the tab close button: closing the dock fires `closed`, which runs
-  // onSceneDockClosed for the full teardown.
+  // Mirror the header's close button: closing the panel reports it closed,
+  // which runs onScenePanelClosed for the full teardown.
   auto it = _sceneEntries.find(assetPath);
-  if (it == _sceneEntries.end() || !it->second.dock)
+  if (it == _sceneEntries.end())
     return;
-  it->second.dock->closeDockWidget();
+  _dockManager->closePanel(it->second.panel->id());
 }
 
 void PhMainWindow::revealSceneNode(const QString &nodeId,
@@ -1815,55 +1597,85 @@ void PhMainWindow::moveSceneInOrder(const QString &sourcePath,
   persistOpenScenes();
 }
 
-void PhMainWindow::onViewportAreaCurrentChanged(int index) {
-  auto clearScene = [this]() {
+QString PhMainWindow::scenePathFor(const DockPanel *panel) const {
+  if (panel)
+    for (const auto &[path, entry] : _sceneEntries)
+      if (entry.panel == panel)
+        return path;
+  return {};
+}
+
+void PhMainWindow::updateActiveScene() {
+  if (_restoringLayout || !_dockManager)
+    return;
+
+  // The scene being worked in...
+  QString path = scenePathFor(_dockManager->activePanel());
+  // ...else the one it was, while its tab is still the one in front: working
+  // in the outliner or the properties is working on that scene.
+  if (path.isEmpty()) {
+    const QString current = _outlinerModel->activeSceneName();
+    if (auto it = _sceneEntries.find(current);
+        it != _sceneEntries.end() && it->second.panel->isCurrent())
+      path = current;
+  }
+  // ...else whichever scene is in front among the documents. With a text
+  // document in front of them all there is none.
+  if (path.isEmpty()) {
+    const QStringList docked = _documents->panels();
+    for (const QString &id : docked) {
+      const DockPanel *panel = _dockManager->panel(id);
+      if (panel && panel->isCurrent()) {
+        path = scenePathFor(panel);
+        if (!path.isEmpty())
+          break;
+      }
+    }
+  }
+  setActiveScene(path);
+}
+
+void PhMainWindow::setActiveScene(const QString &assetPath) {
+  auto it = _sceneEntries.find(assetPath);
+  const bool known = it != _sceneEntries.end();
+  if (known) {
+    SceneEntry &entry = it->second;
+    if (!entry.view)
+      if (auto *qw = qobject_cast<QQuickWidget *>(entry.panel->widget()))
+        if (auto *root = qw->rootObject())
+          entry.view = root->findChild<PhSceneView *>(kSceneViewObjectName);
+    _activeView = entry.view;
+  }
+  // Only a change of scene resets what the outliner and the properties show:
+  // they may be on a node of this scene, or on an asset.
+  const QString active = known ? assetPath : QString();
+  if (_outlinerModel->activeSceneName() == active)
+    return;
+
+  if (!known) {
     _outlinerModel->setActiveSceneName({});
     _propertyModel->setSceneId({});
     _activeView = nullptr;
-  };
-
-  if (!_viewportArea || index < 0) {
-    clearScene();
     return;
   }
-  auto *dock = _viewportArea->dockWidget(index);
-  if (!dock) {
-    clearScene();
-    return;
-  }
-
-  for (auto &[path, entry] : _sceneEntries) {
-    if (entry.dock != dock)
-      continue;
-
-    _outlinerModel->setActiveSceneName(path);
-    _outlinerModel->refresh();
-    _propertyModel->setSceneId(sceneIdForPath(path));
-
-    if (!entry.view) {
-      if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
-        if (auto *root = qw->rootObject())
-          entry.view = root->findChild<PhSceneView *>(kSceneViewObjectName);
-    }
-    _activeView = entry.view;
-    schedulePersist(); // track the active tab (debounced: layout serialize +
-                       // disk write shouldn't run on every tab switch)
-    return;
-  }
-
-  clearScene();
+  _outlinerModel->setActiveSceneName(assetPath);
+  _outlinerModel->refresh();
+  _propertyModel->setSceneId(sceneIdForPath(assetPath));
+  // Track the active scene (debounced: serializing the layout and writing it
+  // shouldn't run on every tab switch).
+  schedulePersist();
 }
 
 void PhMainWindow::clearAllScenes() {
-  // Closing docks below re-enters onSceneDockClosed; suppress persistence so
-  // switching projects doesn't overwrite the outgoing project's session.
+  // Every layout change below would be persisted; suppress that so switching
+  // projects doesn't overwrite the outgoing project's session.
   _suspendScenePersist = true;
 
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  const auto forget = QFlexDock::DockManager::PlacementMemory::Forget;
 
-  // Move entries out first: closing a dock emits `closed`, which re-enters
-  // onSceneDockClosed and erases from _sceneEntries — iterating it directly
-  // would invalidate the iterator.
+  // Move entries out first: unregistering a panel reports it closed, which
+  // finds nothing left to tear down here.
   auto entries = std::move(_sceneEntries);
   _sceneEntries.clear();
 
@@ -1872,7 +1684,7 @@ void PhMainWindow::clearAllScenes() {
   _activeView = nullptr;
 
   for (auto &[path, entry] : entries) {
-    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget())) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(entry.panel->widget())) {
       if (auto *root = qw->rootObject())
         for (auto *view : root->findChildren<PhSceneView *>())
           view->clearScene();
@@ -1881,10 +1693,8 @@ void PhMainWindow::clearAllScenes() {
     }
     if (ss)
       ss->unregisterScene(path.toStdString());
-    // Delete, don't just close: a retained closed dock would linger in the
-    // manager and pollute the next project's serialized layout.
-    if (entry.dock)
-      entry.dock->deleteDockWidget();
+    // Gone with its place: the next project's layout has no use for it.
+    _dockManager->unregisterPanel(entry.panel->id(), forget);
   }
   // Text documents are tabs in the same area and hold resources of the project
   // being closed, so they go with the scenes rather than outliving them.
@@ -1893,8 +1703,7 @@ void PhMainWindow::clearAllScenes() {
   for (auto &[path, entry] : textEntries) {
     if (entry.model)
       entry.model->deleteLater();
-    if (entry.dock)
-      entry.dock->deleteDockWidget();
+    _dockManager->unregisterPanel(entry.panel->id(), forget);
   }
 
   _outlinerModel->setActiveSceneName({});
@@ -1988,12 +1797,13 @@ void PhMainWindow::rebuildWindowMenu() {
     return;
   _windowMenu->clear();
 
-  // Fixed panels: ADS toggle actions handle show/hide + checkmark.
-  for (auto *dock : _panelDocks)
-    if (dock)
-      _windowMenu->addAction(dock->toggleViewAction());
+  // Fixed panels: each panel's own action shows and closes it, checked while
+  // it is open.
+  for (const QString &id : std::as_const(_panelIds))
+    if (DockPanel *panel = _dockManager->panel(id))
+      _windowMenu->addAction(panel->toggleViewAction());
 
-  // Currently open scene docks: a submenu with a checkbox per scene; unchecking
+  // Currently open scenes: a submenu with a checkbox per scene; unchecking
   // closes it. Mirrors the "Layouts" submenu style.
   _windowMenu->addSeparator();
   auto *scenesMenu = _windowMenu->addMenu(tr("Scenes"));
@@ -2002,18 +1812,12 @@ void PhMainWindow::rebuildWindowMenu() {
     none->setEnabled(false);
   } else {
     for (auto &[path, entry] : _sceneEntries) {
-      if (!entry.dock)
-        continue;
-      ads::CDockWidget *dock = entry.dock;
       auto *act = scenesMenu->addAction(QFileInfo(path).completeBaseName());
       act->setCheckable(true);
       act->setChecked(true);
-      connect(act, &QAction::triggered, this, [dock](bool checked) {
-        if (checked)
-          return;
-        // Defer: closing re-lays out ADS widgets, which is unsafe to do
-        // synchronously from within the menu's triggered handler.
-        QTimer::singleShot(0, dock, [dock]() { dock->closeDockWidget(); });
+      connect(act, &QAction::triggered, this, [this, path](bool checked) {
+        if (!checked)
+          closeSceneByPath(path);
       });
     }
   }
@@ -2126,13 +1930,13 @@ void PhMainWindow::saveProjectAs() {
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
-  // The switch tears down the viewport QQuickWidgets and re-lays out ADS docks.
-  // That is unsafe to run synchronously from within an event handler: the
-  // welcome screen's recent-project click is delivered while its QQuickWidget
-  // still holds the pointer grab, and tearing the docks down here leaves the
-  // QtQuick pointer delivery dereferencing a freed QQuickItem on the pending
-  // mouse release. Defer to a clean stack so the in-flight event finishes first
-  // (mirrors the deferred dock-close in setupWindowMenu).
+  // The switch tears down the viewport QQuickWidgets and re-lays out the
+  // panels. That is unsafe to run synchronously from within an event handler:
+  // the welcome screen's recent-project click is delivered while its
+  // QQuickWidget still holds the pointer grab, and tearing the docks down here
+  // leaves the QtQuick pointer delivery dereferencing a freed QQuickItem on the
+  // pending mouse release. Defer to a clean stack so the in-flight event
+  // finishes first.
   QTimer::singleShot(0, this, [this, phantomTomlPath] {
     performLoadProject(phantomTomlPath);
   });
@@ -2174,9 +1978,8 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
 
   applyProjectToUi();
   restoreOpenScenes();
-  applyLayoutState(QByteArray::fromBase64(
-      QByteArray::fromStdString(_session.layout.current)));
-  // Persist only after both the scene docks and their saved ADS layout have
+  applyLayoutState(QByteArray::fromStdString(_session.layout.current));
+  // Persist only after both the scene panels and their saved layout have
   // been restored. Saving from restoreOpenScenes() would capture the temporary
   // default arrangement and overwrite layout.current before it is applied.
   persistOpenScenes();
@@ -2308,7 +2111,7 @@ void PhMainWindow::applyProjectToUi() {
 
 std::vector<std::string> PhMainWindow::sceneTabOrder() const {
   // The explicit open-order list, filtered to currently-open scenes. Decoupled
-  // from ADS dock order, which restoreState() reshuffles on project reopen.
+  // from the order of their tabs, which a restored layout decides.
   std::vector<std::string> order;
   for (const QString &path : _sceneOpenOrder)
     if (_sceneEntries.count(path))
@@ -2517,8 +2320,7 @@ void PhMainWindow::persistOpenScenes() {
   // show the splitters still sit at sizeHint defaults, and persisting that
   // would bake a degenerate layout into the session.
   if (_dockManager && isVisible())
-    _session.layout.current =
-        _dockManager->saveState().toBase64().toStdString();
+    _session.layout.current = captureLayoutState();
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 }
@@ -2533,11 +2335,11 @@ PhMainWindow::savedViewFor(const QString &assetPath) const {
 }
 
 namespace {
-// The node-graph "world" layer (panned + zoomed) inside a graph dock's QML.
-QQuickItem *graphWorldItem(ads::CDockWidget *dock) {
-  if (!dock)
+// The node-graph "world" layer (panned + zoomed) inside a graph panel's QML.
+QQuickItem *graphWorldItem(const DockPanel *panel) {
+  if (!panel)
     return nullptr;
-  auto *qw = qobject_cast<QQuickWidget *>(dock->widget());
+  auto *qw = qobject_cast<QQuickWidget *>(panel->widget());
   if (!qw || !qw->rootObject())
     return nullptr;
   return qw->rootObject()->findChild<QQuickItem *>("world");
@@ -2579,7 +2381,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
     }
     break;
   case PhScene::SceneType::SceneGraph:
-    if (auto *world = graphWorldItem(entry.dock)) {
+    if (auto *world = graphWorldItem(entry.panel)) {
       state.kind = "graph";
       state.offset = {static_cast<float>(world->property("x").toReal()),
                       static_cast<float>(world->property("y").toReal())};
@@ -2712,8 +2514,7 @@ void PhMainWindow::populateLayoutMenu(QMenu *menu) {
     for (const auto &tpl : templates) {
       const std::string state = tpl.state;
       menu->addAction(QString::fromStdString(tpl.name), this, [this, state]() {
-        applyLayoutState(
-            QByteArray::fromBase64(QByteArray::fromStdString(state)));
+        applyLayoutState(QByteArray::fromStdString(state));
         persistOpenScenes();
       });
     }
@@ -2742,9 +2543,6 @@ void PhMainWindow::populateLayoutMenu(QMenu *menu) {
 
   menu->addAction(tr("Reset Layout"), this, [this]() {
     applyLayoutState(_defaultLayoutState);
-    // The default state was captured pre-show with sizeHint splitter sizes;
-    // re-apply the proportional defaults at the current window size.
-    applyInitialPanelSizes();
     persistOpenScenes();
   });
 }
@@ -2758,8 +2556,7 @@ void PhMainWindow::saveLayoutTemplate() {
   if (!ok || name.isEmpty())
     return;
 
-  PhLayoutTemplateConfig tpl{
-      name.toStdString(), _dockManager->saveState().toBase64().toStdString()};
+  PhLayoutTemplateConfig tpl{name.toStdString(), captureLayoutState()};
   auto &templates = _session.layout.templates;
   auto it = std::find_if(templates.begin(), templates.end(),
                          [&tpl](const auto &t) { return t.name == tpl.name; });
@@ -2771,101 +2568,72 @@ void PhMainWindow::saveLayoutTemplate() {
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 }
 
+// One line of JSON: the session file is TOML, and keeps it as a string.
+std::string PhMainWindow::captureLayoutState() const {
+  return QJsonDocument::fromJson(_dockManager->saveLayout())
+      .toJson(QJsonDocument::Compact)
+      .toStdString();
+}
+
 void PhMainWindow::applyLayoutState(const QByteArray &state) {
   if (state.isEmpty() || !_dockManager)
     return;
 
   _restoringLayout = true;
-  _dockManager->restoreState(sanitizeLayoutState(state));
-  rebindViewportArea();
-
-  // Scene docks unknown to the captured layout were closed by restoreState;
-  // dock them back into the viewport area instead of dropping their scenes.
-  for (auto &[path, entry] : _sceneEntries)
-    if (entry.dock && entry.dock->isClosed() && _viewportArea)
-      _dockManager->addDockWidgetTabToArea(entry.dock, _viewportArea);
-
-  // A panel the captured layout never heard of is a panel that did not exist
-  // when the layout was saved -- a new one in this build. restoreState closes
-  // it, so without this it is invisible to everyone with an existing session,
-  // which is exactly the people who would go looking for it. A panel the user
-  // deliberately closed *is* in the layout, so it stays closed.
-  const QSet<QString> known = layoutWidgetNames(state);
-  if (auto *area = _assetsDock ? _assetsDock->dockAreaWidget() : nullptr) {
-    for (auto *dock : _panelDocks)
-      if (dock && dock->isClosed() && !known.contains(dock->objectName()))
-        _dockManager->addDockWidgetTabToArea(dock, area);
+  QFlexDock::DockRestoreReport report;
+  const QFlexDock::DockResult restored =
+      _dockManager->restoreLayout(state, &report);
+  if (!restored) {
+    // Not a layout this build reads (a session from before the docking
+    // changed, say): the arrangement stays as it is.
+    _restoringLayout = false;
+    PH_LOG_WARN("The saved panel layout was not restored: {}",
+                restored.message().toStdString());
+    return;
   }
+
+  // A layout places the panels it names and closes the rest. Documents it
+  // does not name are still open documents: back among the others they go,
+  // rather than their scenes being dropped.
+  for (auto &[path, entry] : _sceneEntries)
+    if (!entry.panel->isOpen())
+      _documents->addPanel(entry.panel->id());
+  for (auto &[key, entry] : _textEntries)
+    if (!entry.panel->isOpen())
+      _documents->addPanel(entry.panel->id());
+
+  // A panel the layout knows nothing of is a panel that did not exist when
+  // the layout was saved -- a new one in this build, or a plugin's. Left
+  // closed it is invisible to everyone with an existing session, which is
+  // exactly the people who would go looking for it. A panel the user
+  // deliberately closed *is* known to the layout, so it stays closed.
+  for (const QString &id : std::as_const(report.unknownPanels))
+    if (_panelIds.contains(id)) {
+      if (_dockManager->panel(kAssetsPanel)->isOpen())
+        _dockManager->movePanel(id, kAssetsPanel, DockArea::Center);
+      else
+        _workspace->addPanel(id, DockArea::Bottom);
+    }
+  // The centre is not a panel anyone closes.
+  if (!_dockManager->panel(kViewportPanel)->isOpen())
+    _workspace->addPanel(kViewportPanel);
 
   _restoringLayout = false;
-  _layoutRestored = true;
 
-  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
-                                             : -1);
+  updateWelcomePanel();
+  updateActiveScene();
 }
 
-QByteArray PhMainWindow::sanitizeLayoutState(const QByteArray &state) {
-  // ADS restoreState() accepts raw XML (sniffed via "<?xml") or compressed
-  // state; uncompress so we can inspect and rewrite the dock tree.
-  QByteArray xml = state.startsWith("<?xml") ? state : qUncompress(state);
-  if (xml.isEmpty())
-    return state;
-
-  // Drop duplicate <Widget> entries that share an objectName. Older sessions
-  // could serialize the same scene dock more than once (a closed dock used to
-  // linger in the manager, so reopening created a second dock with the same
-  // name). ADS re-parents the single live dock for each occurrence, which
-  // desyncs the area's tab bar and crashes on the next insertion. Keep the
-  // first occurrence; applyLayoutState()'s re-dock pass re-shows it if it was
-  // the closed one. Empty areas left behind are dropped by ADS on restore.
-  QXmlStreamReader reader(xml);
-  QByteArray out;
-  QXmlStreamWriter writer(&out);
-  QSet<QString> seen;
-  bool changed = false;
-  while (!reader.atEnd()) {
-    const auto token = reader.readNext();
-    if (token == QXmlStreamReader::StartElement &&
-        reader.name() == QLatin1String("Widget")) {
-      const QString name = reader.attributes().value("Name").toString();
-      if (seen.contains(name)) {
-        reader.skipCurrentElement();
-        changed = true;
-        continue;
-      }
-      seen.insert(name);
-    }
-    writer.writeCurrentToken(reader);
-  }
-
-  if (reader.hasError() || !changed)
-    return state;
-  return out;
-}
-
-// The dock objectNames a captured layout mentions, open or closed.
-QSet<QString> PhMainWindow::layoutWidgetNames(const QByteArray &state) {
-  QSet<QString> names;
-  const QByteArray xml = state.startsWith("<?xml") ? state : qUncompress(state);
-  if (xml.isEmpty())
-    return names;
-  QXmlStreamReader reader(xml);
-  while (!reader.atEnd())
-    if (reader.readNext() == QXmlStreamReader::StartElement &&
-        reader.name() == QLatin1String("Widget"))
-      names.insert(reader.attributes().value("Name").toString());
-  return names;
-}
-
-void PhMainWindow::rebindViewportArea() {
-  if (!_placeholderDock)
+void PhMainWindow::updateWelcomePanel() {
+  if (_restoringLayout || !_dockManager)
     return;
-  auto *area = _placeholderDock->dockAreaWidget();
-  if (!area || area == _viewportArea)
-    return;
-  _viewportArea = area;
-  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
-          &PhMainWindow::onViewportAreaCurrentChanged, Qt::UniqueConnection);
+  const QStringList docked = _documents->panels();
+  const bool welcomeThere = docked.contains(kWelcomePanel);
+  const bool documentsThere = docked.size() > (welcomeThere ? 1 : 0);
+  if (documentsThere && _dockManager->panel(kWelcomePanel)->isOpen())
+    _dockManager->closePanel(kWelcomePanel);
+  else if (!documentsThere && !welcomeThere)
+    _documents->addPanel(kWelcomePanel);
 }
 
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
@@ -3011,12 +2779,49 @@ QQuickWidget *PhMainWindow::createQuickWidget(bool isolated) {
   return qw;
 }
 
-ads::CDockWidget *
-PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
-                              const QList<QPair<QString, QObject *>> &props) {
-  auto *dock = _dockManager->createDockWidget(title);
-  applyDockIcon(dock, dockIconName(title));
+DockPanel *PhMainWindow::createDocumentPanel(const QString &id,
+                                             const QString &title,
+                                             const QString &iconName,
+                                             QQuickWidget *content) {
+  // Never a second panel of one id: whatever is left of an earlier one goes.
+  if (_dockManager->hasPanel(id))
+    _dockManager->unregisterPanel(
+        id, QFlexDock::DockManager::PlacementMemory::Forget);
+  DockPanel *panel = _dockManager->registerPanel(id, content, title);
+  panel->setTabCloseButton(false);
+  applyPanelIcon(panel, iconName);
+  return panel;
+}
 
+DockPanel *PhMainWindow::createScenePanel(const QString &id,
+                                          const QString &title,
+                                          const QString &iconName,
+                                          QQuickWidget *content) {
+  DockPanel *panel = createDocumentPanel(id, title, iconName, content);
+  // By the panel, not by the path of today: a rename moves the scene's entry.
+  connect(panel, &DockPanel::openChanged, this, [this, panel](bool open) {
+    if (!open)
+      onScenePanelClosed(scenePathFor(panel));
+  });
+  return panel;
+}
+
+void PhMainWindow::showDocumentPanel(DockPanel *panel) {
+  // A restored layout that named the document kept its place, and registering
+  // it put it there. Any other joins the documents in the centre.
+  if (!panel->isOpen()) {
+    // (The welcome page first, or the two would be tabs for a moment.)
+    if (_dockManager->panel(kWelcomePanel)->isOpen())
+      _dockManager->closePanel(kWelcomePanel);
+    _documents->addPanel(panel->id());
+  }
+  _dockManager->activatePanel(panel->id());
+}
+
+DockPanel *
+PhMainWindow::createPanel(const QString &id, const QString &title,
+                          const QString &qmlFile,
+                          const QList<QPair<QString, QObject *>> &props) {
   // Fixed panels: their context objects are editor-wide singletons, so the
   // shared engine's root context can carry them.
   auto *qw = createQuickWidget();
@@ -3034,6 +2839,11 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
       fprintf(stderr, "[QML:%s] %s\n", qPrintable(title),
               qPrintable(e.toString()));
 
-  dock->setWidget(qw);
-  return dock;
+  DockPanel *panel = _dockManager->registerPanel(id, qw, title);
+  panel->setTabCloseButton(false);
+  applyPanelIcon(panel, panelIconName(id));
+  // Every fixed panel is listed: this is what the Window menu is built from,
+  // so a panel missing from it could be closed and never reopened.
+  _panelIds.append(id);
+  return panel;
 }

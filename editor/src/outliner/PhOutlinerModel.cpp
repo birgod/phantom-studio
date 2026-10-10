@@ -2082,10 +2082,9 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     if (!menu.isEmpty())
       menu.addSeparator();
     menu.addAction(tr("Close Scene"), this, [this, path = item->sceneName] {
-      // Defer past menu.exec()'s nested event loop: closing the dock re-enters
-      // ADS tab switching (and onSceneDockClosed teardown) synchronously, which
-      // corrupts the in-flight menu unwind and frees a tab still in use. The
-      // tab-close button works precisely because it runs outside that loop.
+      // Defer past menu.exec()'s nested event loop: closing the scene tears
+      // it down (PhMainWindow::onScenePanelClosed) and rebuilds this model
+      // synchronously, under the menu that is still unwinding.
       QTimer::singleShot(0, this,
                          [this, path] { emit requestCloseScene(path); });
     });

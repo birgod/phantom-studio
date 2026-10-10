@@ -20,7 +20,7 @@ public:
   // already installed. Call for every QQuickWidget since each owns its engine.
   static void install(QQmlEngine *engine);
 
-  // Native QIcon for the same bundled Tabler SVG (e.g. for ADS dock tabs).
+  // Native QIcon for the same bundled Tabler SVG (e.g. for dock tabs).
   // `color` tints the (currentColor) strokes; invalid color keeps the source.
   static QIcon icon(const QString &name, const QColor &color = QColor(),
                     int size = 16);

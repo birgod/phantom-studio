@@ -91,7 +91,7 @@ accent = "$teal"
 accentHover = "#6fd8c4"
 accentPressed = "#3fae99"
 focusRing = "$teal"
-focusFrame = "$steel"        # panel focus outline (PhPanelOverlay)
+focusFrame = "$steel"        # panel focus outline 
 hover = "#20ffffff"          # translucent, layers over any surface
 pressed = "$gray30"
 selection = "#094771"        # selected row in a list / tree
@@ -354,14 +354,11 @@ borderWidth = 1
 [metric.panel]
 radius = 6
 padding = 4
-focusInset = 1
 
 [metric.tab]
 paddingH = 10
 paddingV = 7
 radius = 6
-marginTop = 3
-marginH = 1
 
 # ── Typography ──────────────────────────────────────────────────────────────
 [font]

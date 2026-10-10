@@ -8,7 +8,7 @@
 
 // Editor-wide design tokens, loaded from TOML. Single source of truth for the
 // QML side (`theme.color.*` / `theme.metric.*` / `theme.font.*`), the widget
-// side (QPalette + the ADS dock stylesheet), and icon tinting.
+// side (QPalette + the dock stylesheet), and icon tinting.
 //
 // Themes resolve from, highest priority first:
 //   <QStandardPaths::AppConfigLocation>/themes/<name>.toml   (user authored)
@@ -61,12 +61,13 @@ public:
   // Directory user themes are read from (created on demand by the caller).
   static QString userThemeDir();
 
-  // Widget-side half of the theme: a non-native style plus a palette built
-  // from the tokens. Called once before the main window exists, and again on
-  // every theme change.
+  // Widget-side half of the theme: a non-native style, a palette built from
+  // the tokens, and the style sheet of the docking. Called once before the
+  // main window exists, and again on every theme change.
   void applyToApplication() const;
 
-  // Dock/ADS chrome stylesheet built from the same tokens.
+  // The style sheet of the docking (panes, tabs, split handles), built from
+  // the same tokens. Set on the application by applyToApplication().
   QString dockStyleSheet() const;
 
 signals:

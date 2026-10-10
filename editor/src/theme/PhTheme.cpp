@@ -302,51 +302,67 @@ void PhTheme::applyToApplication() const {
       pal.setColor(QPalette::Disabled, role, disabled);
 
   QApplication::setPalette(pal);
+
+  // The docking takes its look from the application: its style, its palette,
+  // and this style sheet, which has to reach the floating windows too and so
+  // cannot sit on the main window. Last, so it is resolved against the
+  // palette just set.
+  qApp->setStyleSheet(dockStyleSheet());
 }
 
 QString PhTheme::dockStyleSheet() const {
   const QString background = qss(color(QStringLiteral("background")));
-  const int tabRadius = metric(QStringLiteral("tab.radius"), 6);
-  const int tabMarginTop = metric(QStringLiteral("tab.marginTop"), 3);
-  const int tabMarginH = metric(QStringLiteral("tab.marginH"), 1);
+  // A panel is a pane: one outline around its content and the tab in front,
+  // which is how the two read as one thing. The outline shows only on the
+  // panel being worked in. `paneCornerColor` is what lies between the panels,
+  // for the round corners to be drawn over the QML content, which fills its
+  // rectangle.
+  const QString pane = QStringLiteral(" qproperty-paneColor: %1;"
+                                      " qproperty-paneBorderColor: transparent;"
+                                      " qproperty-paneActiveBorderColor: %2;"
+                                      " qproperty-paneRadius: %3;"
+                                      " qproperty-paneCornerColor: %4;")
+                           .arg(qss(color(QStringLiteral("tabActive"))),
+                                qss(color(QStringLiteral("focusFrame"))))
+                           .arg(metric(QStringLiteral("panel.radius"), 6))
+                           .arg(background);
+  const QString noPane =
+      QStringLiteral(" qproperty-paneColor: transparent;"
+                     " qproperty-paneBorderColor: transparent;"
+                     " qproperty-paneActiveBorderColor: transparent;"
+                     " qproperty-paneCornerColor: transparent;");
 
   return QStringLiteral(
-             // Tab height and vertical centring can't come from QSS — ADS
-             // pins the tab layout's vertical margins — so PhMainWindow sets
-             // them on the tab layout from metric.tab.padding*.
-             "\nads--CDockWidgetTab {"
-             " border: none;"
-             " border-top-left-radius: %1px; border-top-right-radius: %1px;"
-             " border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
-             " margin: %2px %3px 0px %3px; background: transparent; }"
-             "\nads--CDockWidgetTab:hover { background: %4; }"
-             "\nads--CDockWidgetTab[activeTab=\"true\"] { background: %5; }"
-             // ADS colours the tab label from palette roles that don't mean
-             // what they say here: the inactive one takes palette(light) — a
-             // surface, not a text colour — and the active one
-             // palette(foreground), which Qt's QSS parser doesn't know at all,
-             // so it paints black. Both states get the same text colour; the
-             // active tab is already told apart by its fill.
-             "\nads--CDockWidgetTab QLabel,"
-             "\nads--CDockWidgetTab[activeTab=\"true\"] QLabel,"
-             "\n#autoHideTitleLabel { color: %8; }"
-             "\nads--CDockAreaTitleBar { border-bottom: none; }"
-             "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
-             " border-bottom: none; }"
-             // ADS's chrome defaults to palette(window); pin it to the same
-             // base the QML panels sit on so any exposed gutter blends.
-             "\nads--CDockContainerWidget { background: %6; }"
-             "\nads--CDockAreaWidget { background: %6; }"
-             // Splitter handles blend into the gutter and brighten on hover so
-             // they stay grabbable. background-color (not background) to beat
-             // the base `::handle` rule.
-             "\nads--CDockSplitter::handle { background-color: %6; }"
-             "\nads--CDockSplitter::handle:hover { background-color: %7; }")
-      .arg(tabRadius)
-      .arg(tabMarginTop)
-      .arg(tabMarginH)
-      .arg(qss(color(QStringLiteral("tabHover"))),
-           qss(color(QStringLiteral("tabActive"))), background,
-           qss(color(QStringLiteral("splitterHover"))),
-           qss(color(QStringLiteral("text"))));
+             "\nQFlexDock--DockTabGroup {%1 }"
+             // The centre has no header: it is only where the documents are,
+             // and they are the panes there -- the welcome page among them,
+             // which has no header either.
+             "\nQFlexDock--DockTabGroup[headerVisible=\"false\"] {%2 }"
+             "\n#documents QFlexDock--DockTabGroup[headerVisible=\"false\"]"
+             " {%1 }"
+             // The tab in front is part of its pane, so neither the tabs nor
+             // the row they are in paint anything behind themselves.
+             "\nQFlexDock--DockTabGroup #dockTitleBar {"
+             " background: transparent; }"
+             "\nQFlexDock--DockTabBar {"
+             " qproperty-activeIndicatorColor: transparent; }"
+             "\nQFlexDock--DockTabBar::tab {"
+             " background: transparent; border: none; margin: 0;"
+             " padding: %3px %4px; color: %5;"
+             " border-top-left-radius: %6px; border-top-right-radius: %6px; }"
+             "\nQFlexDock--DockTabBar::tab:hover:!selected { background: %7; }"
+             // The gap between two panels is the handle between them: it
+             // blends into the backdrop and brightens under the pointer so it
+             // stays grabbable.
+             "\nQFlexDock--DockSplitHandle { background: %8; }"
+             "\nQFlexDock--DockSplitHandle[hovered=\"true\"] {"
+             " background: %9; }"
+             "\nQFlexDock--DockFloatingWindow { background: %8; }")
+      .arg(pane, noPane)
+      .arg(metric(QStringLiteral("tab.paddingV"), 7))
+      .arg(metric(QStringLiteral("tab.paddingH"), 10))
+      .arg(qss(color(QStringLiteral("text"))))
+      .arg(metric(QStringLiteral("tab.radius"), 6))
+      .arg(qss(color(QStringLiteral("tabHover"))), background,
+           qss(color(QStringLiteral("splitterHover"))));
 }

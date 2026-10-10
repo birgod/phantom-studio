@@ -2,19 +2,14 @@
 # one plugin needs lives with that plugin (plugins/Phantom<Id>/3rdparty), so
 # turning the plugin off takes its submodule out of the tree with it.
 
-set(QT_VERSION_MAJOR 6)
 set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Disable Qt private module warning" FORCE)
-set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/Qt-Advanced-Docking-System)
-set_target_properties(qtadvanceddocking-qt6 PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-# Just the library, beside the editor that loads it. The project's own install
-# rules lay out an SDK (headers, import library, CMake package) for someone
-# building against it, which is not what a package of the application wants.
-ph_install_target(qtadvanceddocking-qt6)
+
+# QFlexDock: the editor's docking. Built static into PhEditor, so there is no
+# library of its own to put beside the editor or to install. Its Qt Quick
+# module is left out: the editor makes the QQuickWidgets of its panels itself.
+set(QFLEXDOCK_BUILD_QUICK OFF CACHE BOOL "The editor makes its own QQuickWidgets" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/QFlexDock)
+set_target_properties(QFlexDock PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Add ufbx library
 add_library(ufbx STATIC
