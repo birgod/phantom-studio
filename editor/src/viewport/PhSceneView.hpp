@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhEditorApi.hpp"
 #include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
 #include <PhScene.hpp>
@@ -15,7 +16,7 @@
 
 class QTimer;
 
-class PhSceneView : public QQuickItem {
+class PH_EDITOR_API PhSceneView : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(float sceneFps READ sceneFps NOTIFY sceneFpsChanged)
 

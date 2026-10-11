@@ -13,7 +13,7 @@
 
 class PhScene2d;
 
-class PhScene2dView : public PhSceneView {
+class PH_EDITOR_API PhScene2dView : public PhSceneView {
   Q_OBJECT
   QML_NAMED_ELEMENT(PhScene2dView)
   Q_PROPERTY(float viewZoom READ viewZoom NOTIFY viewChanged)
