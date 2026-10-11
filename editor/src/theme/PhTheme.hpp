@@ -69,6 +69,12 @@ public:
   // The style sheet of the docking (panes, tabs, split handles), built from
   // the same tokens. Set on the application by applyToApplication().
   QString dockStyleSheet() const;
+  // What a window keeps free around its panels: half the gap between two of
+  // them, since each also keeps a pixel around itself for its outline.
+  int dockWindowMargin() const;
+  // The corners of a floating window, which run around those of the panels in
+  // it at that distance.
+  int dockWindowRadius() const;
 
 signals:
   void changed();

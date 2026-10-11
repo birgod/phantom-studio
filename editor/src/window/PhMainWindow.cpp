@@ -907,8 +907,13 @@ void PhMainWindow::applyDockTheme() {
   // towards the window's edge alike.
   const int padding = theme()->metric(QStringLiteral("panel.padding"), 4);
   dockTheme.splitHandleWidth = qMax(2, 2 * padding - 2);
+  // A floating window keeps the same room around its panels as this one, and
+  // has round corners around theirs (the style sheet draws them; these are
+  // what makes room for them, in the windows floated from now on).
+  const int margin = theme()->dockWindowMargin();
+  dockTheme.floatingBorderWidth = margin;
+  dockTheme.floatingCornerRadius = theme()->dockWindowRadius();
   _dockManager->setTheme(dockTheme);
-  const int margin = qMax(0, padding - 1);
   centralWidget()->layout()->setContentsMargins(margin, margin, margin, margin);
 
   // (The colours are not set here: the docking follows the application's

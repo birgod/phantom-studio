@@ -310,6 +310,14 @@ void PhTheme::applyToApplication() const {
   qApp->setStyleSheet(dockStyleSheet());
 }
 
+int PhTheme::dockWindowMargin() const {
+  return qMax(0, metric(QStringLiteral("panel.padding"), 4) - 1);
+}
+
+int PhTheme::dockWindowRadius() const {
+  return metric(QStringLiteral("panel.radius"), 6) + dockWindowMargin();
+}
+
 QString PhTheme::dockStyleSheet() const {
   const QString background = qss(color(QStringLiteral("background")));
   // A panel is a pane: one outline around its content and the tab in front,
@@ -354,12 +362,22 @@ QString PhTheme::dockStyleSheet() const {
              "\nQFlexDock--DockSplitHandle { background: %8; }"
              "\nQFlexDock--DockSplitHandle[hovered=\"true\"] {"
              " background: %9; }"
-             "\nQFlexDock--DockFloatingWindow { background: %8; }")
+             // A floating window is the main one in small: the backdrop
+             // around its panels, inside a line that keeps it apart from
+             // what it lies over. The corners need the theme's
+             // floatingCornerRadius too (PhMainWindow::applyDockTheme), which
+             // makes the window see-through outside them.
+             "\nQFlexDock--DockFloatingWindow { background: %8;"
+             " border: 1px solid %10; border-radius: %11px; }"
+             "\nQFlexDock--DockFloatingWindow[maximized=\"true\"] {"
+             " border: none; border-radius: 0; }")
       .arg(pane, noPane)
       .arg(metric(QStringLiteral("tab.paddingV"), 7))
       .arg(metric(QStringLiteral("tab.paddingH"), 10))
       .arg(qss(color(QStringLiteral("text"))))
       .arg(metric(QStringLiteral("tab.radius"), 6))
       .arg(qss(color(QStringLiteral("tabHover"))), background,
-           qss(color(QStringLiteral("splitterHover"))));
+           qss(color(QStringLiteral("splitterHover"))),
+           qss(color(QStringLiteral("border"))))
+      .arg(dockWindowRadius());
 }
