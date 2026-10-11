@@ -96,8 +96,9 @@ bool PhCompositeWindow::open() {
 
   // A utility window: an output is part of the editor, not an application of
   // its own, so it gets no taskbar button and no place in the window switcher.
-  _impl->window.create(_impl->width, _impl->height, _impl->title, false,
-                       /*utility=*/true);
+  // Hidden until it is where it belongs (see below).
+  _impl->window.create(_impl->width, _impl->height, _impl->title,
+                       /*hidden=*/true, /*utility=*/true);
   if (!_impl->window.isValid())
     return false;
   _impl->watch.windowId =
@@ -115,6 +116,10 @@ bool PhCompositeWindow::open() {
   // Placement and fullscreen in one step: doing them separately restores an
   // output onto the primary screen instead of the one it was put on.
   _impl->window.placeOnDisplay(_impl->displayId, _impl->fullscreen);
+  // Shown only now: created visible, it appeared wherever the desktop first
+  // put it -- an empty window over the editor -- before moving to its screen.
+  _impl->window.show();
+  SDL_SyncWindow(static_cast<SDL_Window *>(_impl->window.nativeWindow()));
   {
     // After placing it: the clock is the display's, not the window's.
     std::lock_guard clockLock(_impl->clockMutex);
@@ -151,6 +156,11 @@ void PhCompositeWindow::close() {
     std::lock_guard clockLock(_impl->clockMutex);
     _impl->clock.reset();
   }
+  // Off the screen before anything is taken from it. Without its swapchain a
+  // window shows its bare background, and destroying a fullscreen one first
+  // brings it back to its windowed size: both were on screen for a moment, as
+  // a blank screen and then a blank rectangle.
+  _impl->window.hide();
   if (_impl->claimed) {
     if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
         gs && gs->getDevice())

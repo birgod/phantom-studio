@@ -178,6 +178,13 @@ bool PhEngine::initialize() {
   // to stay up whichever window has focus.
   SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 
+  // Whatever of an output is on screen before its first frame is, is black.
+  // SDL's default paints a window's background once per process -- the first
+  // erase of the first window -- and leaves every later one alone, which
+  // Windows shows as white: the second output opened, or the part of the first
+  // that going fullscreen added. Windows only.
+  SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "always");
+
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
     PhLog::finalize();

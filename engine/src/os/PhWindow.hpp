@@ -55,6 +55,8 @@ public:
   // primary one. Naming the target display's mode says which screen to use
   // outright, which also works where a client cannot position itself at all
   // (Wayland).
+  //
+  // A hidden window is placed at once and goes fullscreen when it is shown.
   bool placeOnDisplay(uint32_t displayId, bool fullscreen);
 
   int width() const;
