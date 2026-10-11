@@ -26,4 +26,12 @@ target_link_libraries(PhPropertyControlsTest PRIVATE
     PhEditor Qt6::Quick Qt6::Test GTest::gtest)
 set_target_properties(PhPropertyControlsTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhPropertyControlsTest)
+# QtTest is not one of the editor's own libraries, so a deployment of them
+# beside it leaves this one out.
+if(WIN32)
+    add_custom_command(TARGET PhPropertyControlsTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Qt6::Test>" "${PH_BIN_DIR}")
+endif()
 ph_gtest_discover_tests(PhPropertyControlsTest)

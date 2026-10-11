@@ -19,4 +19,5 @@ target_link_libraries(PhScene2dViewTest PRIVATE
     PhEditor PhEngine Qt6::Quick GTest::gtest)
 set_target_properties(PhScene2dViewTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhScene2dViewTest)
 ph_gtest_discover_tests(PhScene2dViewTest)
