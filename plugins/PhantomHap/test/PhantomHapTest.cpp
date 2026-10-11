@@ -29,7 +29,7 @@ PhVideoStreamInfo streamInfo(uint32_t codecTag, const char *codecName) {
 std::vector<unsigned char> encodeFrame(unsigned int textureFormat,
                                        const std::vector<unsigned char> &blocks,
                                        unsigned int chunkCount = 1) {
-  unsigned long length = blocks.size();
+  unsigned long length = static_cast<unsigned long>(blocks.size());
   unsigned int format = textureFormat;
   unsigned int compressor = HapCompressorSnappy;
   unsigned int chunks = chunkCount;
@@ -52,7 +52,8 @@ std::vector<unsigned char> encodeFrame(unsigned int textureFormat,
 std::vector<unsigned char>
 encodeAlphaFrame(const std::vector<unsigned char> &color,
                  const std::vector<unsigned char> &alpha) {
-  unsigned long lengths[2] = {color.size(), alpha.size()};
+  unsigned long lengths[2] = {static_cast<unsigned long>(color.size()),
+                              static_cast<unsigned long>(alpha.size())};
   unsigned int formats[2] = {HapTextureFormat_YCoCg_DXT5,
                              HapTextureFormat_A_RGTC1};
   unsigned int compressors[2] = {HapCompressorSnappy, HapCompressorSnappy};
