@@ -653,9 +653,19 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
   _documents->setPlaceholderWidget(welcomeWidget);
   // The document being worked in, or last worked in, says which scene the
-  // outliner and the properties are about.
-  connect(_documents, &QFlexDock::DockWorkspace::currentPanelChanged, this,
+  // outliner and the properties are about. Documents dock anywhere, so it is
+  // followed by panel rather than asked of the centre. A layout change may
+  // close it or put another document in front of it.
+  connect(_dockManager, &QFlexDock::DockManager::activePanelChanged, this,
+          [this](DockPanel *panel) {
+            if (panel)
+              setCurrentDocument(panel->id());
+          });
+  connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this,
           &PhMainWindow::syncActiveScene);
+  connect(
+      _dockManager, &QFlexDock::DockManager::panelAboutToBeUnregistered, this,
+      [this](DockPanel *panel) { _documentHistory.removeAll(panel->id()); });
 
   applyDockTheme();
   // Re-theme in place when the theme changes: no restart, and the QML panels
@@ -913,6 +923,9 @@ void PhMainWindow::applyDockTheme() {
   const int margin = theme()->dockWindowMargin();
   dockTheme.floatingBorderWidth = margin;
   dockTheme.floatingCornerRadius = theme()->dockWindowRadius();
+  // A drag is aimed at buttons: with the documents in a workspace inside the
+  // tools', they are what tells docking in the centre from docking beside it.
+  dockTheme.overlay.guide = QFlexDock::DockGuide::Buttons;
   _dockManager->setTheme(dockTheme);
   centralWidget()->layout()->setContentsMargins(margin, margin, margin, margin);
 
@@ -1112,7 +1125,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // without taking the keyboard from whoever asked (a selection in the
   // outliner brings its scene up this way).
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
-    _documents->setCurrentPanel(it->second.panel->id());
+    const QString panelId = it->second.panel->id();
+    _dockManager->raisePanel(panelId);
+    setCurrentDocument(panelId);
     return;
   }
 
@@ -1634,8 +1649,28 @@ QString PhMainWindow::scenePathFor(const DockPanel *panel) const {
   return {};
 }
 
+DockPanel *PhMainWindow::currentDocument() const {
+  for (const QString &id : _documentHistory) {
+    DockPanel *panel = _dockManager->panel(id);
+    if (!panel || !panel->isOpen())
+      continue;
+    const QString front = _dockManager->currentPanel(id);
+    if (front == id || !_documentHistory.contains(front))
+      return panel;
+  }
+  return nullptr;
+}
+
+void PhMainWindow::setCurrentDocument(const QString &panelId) {
+  // (Not a document: a tool panel, which leaves the current one as it is.)
+  if (_documentHistory.removeAll(panelId) == 0)
+    return;
+  _documentHistory.prepend(panelId);
+  syncActiveScene();
+}
+
 void PhMainWindow::syncActiveScene() {
-  setActiveScene(scenePathFor(_dockManager->panel(_documents->currentPanel())));
+  setActiveScene(scenePathFor(currentDocument()));
 }
 
 void PhMainWindow::setActiveScene(const QString &assetPath) {
@@ -2744,11 +2779,9 @@ DockPanel *PhMainWindow::createDocumentPanel(const QString &id,
     _dockManager->unregisterPanel(
         id, QFlexDock::DockManager::PlacementMemory::Forget);
   DockPanel *panel = _dockManager->registerPanel(id, content, title);
-  // Documents live in the centre, and in the windows floated out of it:
-  // which of them is in front there is what the rest of the editor follows.
-  QFlexDock::DockPolicy policy;
-  policy.allowedWorkspaces = {kDocumentsWorkspace};
-  panel->setPolicy(policy);
+  // Documents start out in the centre, and dock anywhere from there: which of
+  // them was worked in last is what the rest of the editor follows.
+  _documentHistory.append(id);
   panel->setDefaultPlacement(
       inWorkspace(kDocumentsWorkspace, DockArea::Center));
   // A closed document is gone, not put away: closing it is the editor's to do
@@ -2772,7 +2805,9 @@ DockPanel *PhMainWindow::createScenePanel(const QString &id,
 void PhMainWindow::showDocumentPanel(DockPanel *panel) {
   // Where a restored layout kept a place for it, or among the documents.
   _dockManager->openPanel(panel->id());
-  syncActiveScene();
+  // Said outright: opening activates the panel only while the window has the
+  // user's attention.
+  setCurrentDocument(panel->id());
 }
 
 DockPanel *
@@ -2798,11 +2833,6 @@ PhMainWindow::createPanel(const QString &id, const QString &title,
               qPrintable(e.toString()));
 
   DockPanel *panel = _dockManager->registerPanel(id, qw, title);
-  // A panel stays in the workspace it is placed in: the tools around the
-  // centre, and not among the documents in it.
-  QFlexDock::DockPolicy policy;
-  policy.allowedWorkspaces = {placement.workspace};
-  panel->setPolicy(policy);
   panel->setDefaultPlacement(placement);
   applyPanelIcon(panel, panelIconName(id));
   // Every fixed panel is listed: this is what the Window menu is built from,

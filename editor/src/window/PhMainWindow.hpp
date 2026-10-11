@@ -134,8 +134,14 @@ private:
   // Bring the scene owning an outliner selection to the front, as the scene
   // the outliner and the properties are about.
   void activateSceneForId(const std::string &sceneId);
-  // The scene the outliner and the properties are about: the document the
-  // centre is on, if that is a scene.
+  // The document the editor is about: the one worked in last, wherever it is
+  // docked, among those no other document has in front of it. A tool panel
+  // sharing its tabs may cover it; that is working elsewhere.
+  QFlexDock::DockPanel *currentDocument() const;
+  // Makes a document that one, as working in it does.
+  void setCurrentDocument(const QString &panelId);
+  // The scene the outliner and the properties are about: the current
+  // document, if that is a scene.
   void syncActiveScene();
   void setActiveScene(const QString &assetPath);
   QString scenePathFor(const QFlexDock::DockPanel *panel) const;
@@ -202,7 +208,8 @@ private:
   createPanel(const QString &id, const QString &title, const QString &qmlFile,
               const QList<QPair<QString, QObject *>> &props,
               const QFlexDock::DockPlacement &placement);
-  // A scene or a text document: a tab among the documents in the centre.
+  // A scene or a text document: a tab among the documents in the centre,
+  // until it is dragged elsewhere.
   QFlexDock::DockPanel *createDocumentPanel(const QString &id,
                                             const QString &title,
                                             const QString &iconName,
@@ -234,10 +241,11 @@ private:
   // destructor body has deleted _dockManager and with it every QQuickWidget.
   std::unique_ptr<QQmlEngine> _qmlEngine;
   QFlexDock::DockManager *_dockManager = nullptr;
-  // The tool panels, around the centre...
+  // Where the tool panels start out, around the centre...
   QFlexDock::DockWorkspace *_workspace = nullptr;
-  // ...and the scenes and text documents in it: a workspace of their own,
-  // which is the content of the fixed panel in the middle of the other.
+  // ...and where the scenes and text documents do, in it: a workspace of its
+  // own, which is the content of the fixed panel in the middle of the other.
+  // Any panel may be dragged from one into the other.
   QFlexDock::DockWorkspace *_documents = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
@@ -301,4 +309,6 @@ private:
     QFlexDock::DockPanel *panel = nullptr;
   };
   std::map<QString, TextEntry> _textEntries;
+  // Panel ids of the open documents, the one worked in last first.
+  QStringList _documentHistory;
 };
