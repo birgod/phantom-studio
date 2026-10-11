@@ -94,7 +94,10 @@ bool PhCompositeWindow::open() {
   if (!gs || !gs->getDevice())
     return false;
 
-  _impl->window.create(_impl->width, _impl->height, _impl->title, false);
+  // A utility window: an output is part of the editor, not an application of
+  // its own, so it gets no taskbar button and no place in the window switcher.
+  _impl->window.create(_impl->width, _impl->height, _impl->title, false,
+                       /*utility=*/true);
   if (!_impl->window.isValid())
     return false;
   _impl->watch.windowId =

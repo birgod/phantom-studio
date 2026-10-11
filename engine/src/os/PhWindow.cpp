@@ -24,11 +24,19 @@ PhWindow &PhWindow::operator=(PhWindow &&) noexcept = default;
 
 void PhWindow::create(int width, int height, const std::string &title,
                       bool hidden) {
+  create(width, height, title, hidden, false);
+}
+
+void PhWindow::create(int width, int height, const std::string &title,
+                      bool hidden, bool utility) {
   destroy();
 
   SDL_WindowFlags flags = 0;
   if (hidden) {
     flags |= SDL_WINDOW_HIDDEN;
+  }
+  if (utility) {
+    flags |= SDL_WINDOW_UTILITY;
   }
 
   _impl->window = SDL_CreateWindow(title.c_str(), width, height, flags);

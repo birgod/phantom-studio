@@ -20,6 +20,12 @@ public:
 
   void create(int width, int height, const std::string &title = "PhantomStudio",
               bool hidden = false);
+  // As above, and when `utility`, a window the desktop does not list: no
+  // taskbar button and no entry in the window switcher. It can only be chosen
+  // at creation. Where there is a title bar, Windows draws a tool window's --
+  // thinner, with a close button alone.
+  void create(int width, int height, const std::string &title, bool hidden,
+              bool utility);
   void destroy();
 
   bool isValid() const;
