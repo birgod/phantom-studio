@@ -61,6 +61,7 @@
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhTypeTraits.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <QAction>
@@ -265,10 +266,13 @@ QVariant phPlainQmlValue(const QVariant &value) {
 // Convert a reflected type name into a human-friendly label, e.g.
 // "MeshRendererComponent3d" -> "Mesh Renderer" and
 // "ImageTextureResource" -> "Image Texture".
+QString phReflectedTypeName(const QString &typeName) {
+  return QString::fromStdString(
+      PhTypeTraits::reflectedName(typeName.toStdString()));
+}
+
 QString phDisplayTypeName(const QString &typeName) {
-  QString s = typeName;
-  if (s.startsWith("Ph"))
-    s.remove(0, 2);
+  QString s = phReflectedTypeName(typeName);
   for (const QString &suffix :
        {QStringLiteral("Resource"), QStringLiteral("Component2d"),
         QStringLiteral("Component3d"), QStringLiteral("Component"),
@@ -298,9 +302,9 @@ QString phDisplayTypeName(const QString &typeName) {
 
 namespace {
 
-// Strip the engine's "Ph" prefix for display, e.g. "Node2d" -> "Node2d".
+// Strip the engine's "Ph" prefix for display, e.g. "PhNode2d" -> "Node2d".
 QString phStripTypePrefix(const QString &typeName) {
-  return typeName.startsWith("Ph") ? typeName.mid(2) : typeName;
+  return phReflectedTypeName(typeName);
 }
 
 PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {

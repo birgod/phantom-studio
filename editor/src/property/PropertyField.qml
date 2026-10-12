@@ -19,6 +19,9 @@ RowLayout {
     // editors that need several lines (a table, code, a matrix) give way to a
     // summary that says to edit the row in the property panel.
     property bool compact: false
+    // The panel's shared label column. Without one the label keeps a fixed
+    // width.
+    property PhLabelColumn labelColumn: null
     // Keys driving imperative re-sync of value rows (revision + object identity).
     property var revisionKey: 0
     property var objectKey: 0
@@ -217,10 +220,22 @@ RowLayout {
         return v !== undefined && v !== null ? String(v) : ""
     }
 
-    Text { text: pLabel; color: theme.color.textMuted
+    function reportLabel() {
+        if (labelColumn)
+            labelColumn.report(field, visible ? Math.ceil(labelText.implicitWidth) : 0)
+    }
+    onVisibleChanged: reportLabel()
+    onLabelColumnChanged: reportLabel()
+    Component.onCompleted: reportLabel()
+    Component.onDestruction: if (labelColumn) labelColumn.forget(field)
+
+    Text { id: labelText
+           text: pLabel; color: theme.color.textMuted
            font.pixelSize: field.compact ? theme.font.size.small : theme.font.size.normal
-           Layout.preferredWidth: field.compact ? 46 : 60
+           Layout.preferredWidth: field.labelColumn ? field.labelColumn.width
+                                                    : (field.compact ? 46 : 60)
            elide: Text.ElideRight
+           onImplicitWidthChanged: field.reportLabel()
            PhToolTip { text: field.toolTipText() } }
     Loader {
         Layout.fillWidth: true

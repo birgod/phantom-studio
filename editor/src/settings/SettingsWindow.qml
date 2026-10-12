@@ -12,6 +12,11 @@ import "../property"
 Rectangle {
     id: root
 
+    // One label column per page, so the values line up.
+    readonly property PhLabelColumn labels: PhLabelColumn {
+        availableWidth: body.availableWidth
+    }
+
     color: theme.color.background
 
     // [{header, title, name, ...}] -- scope headings, category headings and
@@ -246,6 +251,7 @@ Rectangle {
                             delegate: PropertyField {
                                 Layout.fillWidth: true
                                 prop: modelData
+                                labelColumn: root.labels
                                 revisionKey: settingsModel.revision
                                 objectKey: settingsModel.currentSection
                                 commit: function (name, value) {

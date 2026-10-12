@@ -1063,9 +1063,7 @@ QVariantList nodeParams(PhGraphNode *node) {
 // "Node" suffix, then split camelCase into words (PhSetPropertyNode -> "Set
 // Property"). Used as a subtitle so a renamed node still shows its kind.
 QString nodeTypeLabel(const QString &typeName) {
-  QString s = typeName;
-  if (s.startsWith("Ph"))
-    s = s.mid(2);
+  QString s = phReflectedTypeName(typeName);
   if (s.endsWith("Node"))
     s.chop(4);
   QString out;

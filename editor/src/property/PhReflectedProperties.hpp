@@ -93,3 +93,9 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
 
 // "MeshRendererComponent3d" -> "Mesh Renderer".
 QString phDisplayTypeName(const QString &typeName);
+
+// A type name without the C++ "Ph" prefix, by the engine's own rule
+// (PhTypeTraits::reflectedName): "PhNode3d" -> "Node3d", while
+// "PhysicsMaterialResource" keeps its "Ph". Stripping any leading "Ph" showed
+// a physics material as "ysics Material".
+QString phReflectedTypeName(const QString &typeName);

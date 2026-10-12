@@ -8,6 +8,8 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     property string label: ""
+    // The panel's label column (PhLabelColumn.width) when the panel has one.
+    property real labelWidth: 60
     property real cr: 1; property real cg: 1; property real cb: 1; property real ca: 1
     property int decimals: 2
     property real step: 0.01
@@ -36,7 +38,7 @@ RowLayout {
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
-           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: root.labelWidth }
     Repeater {
         model: [
             { key: "r", tint: theme.color.axis.x },

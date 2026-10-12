@@ -1,6 +1,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
+#include "PhReflectedProperties.hpp"
 #include "PhScriptCreate.hpp"
 #include <PhAsset.hpp>
 #include <PhAssetAction.hpp>
@@ -10,10 +11,10 @@
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhMaterial3dResource.hpp>
 #include <PhPluginServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhResourceServer.hpp>
-#include <PhMaterial3dResource.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptClass.hpp>
 #include <PhScriptNaming.hpp>
@@ -58,8 +59,7 @@ QString displayTypeName(QString typeName) {
   const QString sceneKind = QString::fromStdString(
       PhAssetTypes::describe(typeName.toStdString()).sceneKind);
 
-  if (typeName.startsWith("Ph"))
-    typeName.remove(0, 2);
+  typeName = phReflectedTypeName(typeName);
 
   for (const QString &suffix :
        {QStringLiteral("Resource"), QStringLiteral("Component2d"),

@@ -7,6 +7,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -238,6 +239,76 @@ TEST_F(PhPropertyRowTest, ASecretListNeverShowsItsValues) {
   }
 }
 
+// ⚠️ A panel's rows share one label column, as wide as the longest label
+// within [60px, 40% of the panel]. A fixed 60px cut a third of the engine's
+// labels; the tooltip still has the full name when even 40% is not enough.
+class PhLabelColumnTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_TRUE(theme.load("dark"));
+    engine.rootContext()->setContextProperty("theme", &theme);
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQuick
+import "qrc:/src/property"
+import "qrc:/src/common/controls"
+Column {
+    width: 400
+    property alias panelWidth: column.availableWidth
+    property alias longVisible: longRow.visible
+    readonly property PhLabelColumn labels: PhLabelColumn {
+        id: column
+        availableWidth: 400
+    }
+    PropertyField { width: 400; labelColumn: column
+        prop: ({name: "mass", typeName: "float", value: 1, meta: {}}) }
+    PropertyField { id: longRow; width: 400; labelColumn: column
+        prop: ({name: "deactivationTimeConstant", typeName: "float", value: 1, meta: {}}) }
+}
+)",
+                      QUrl("qrc:/label-column-test.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    root.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+    root->setParentItem(window.contentItem());
+    QCoreApplication::processEvents();
+  }
+
+  double columnWidth() const {
+    return root->property("labels")
+        .value<QObject *>()
+        ->property("width")
+        .toDouble();
+  }
+  double widest() const {
+    return root->property("labels")
+        .value<QObject *>()
+        ->property("widest")
+        .toDouble();
+  }
+
+  PhTheme theme;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> root;
+};
+
+TEST_F(PhLabelColumnTest, TheColumnFitsTheLongestLabel) {
+  // "Deactivation Time Constant" is far past the old 60px.
+  ASSERT_GT(widest(), 60.0);
+  EXPECT_DOUBLE_EQ(columnWidth(), std::round(widest()));
+}
+
+TEST_F(PhLabelColumnTest, ANarrowPanelCapsTheColumn) {
+  root->setProperty("panelWidth", 200);
+  EXPECT_DOUBLE_EQ(columnWidth(), 80.0);
+}
+
+TEST_F(PhLabelColumnTest, AHiddenRowDoesNotWidenTheColumn) {
+  root->setProperty("longVisible", false);
+  QCoreApplication::processEvents();
+  EXPECT_DOUBLE_EQ(columnWidth(), 60.0);
+}
 } // namespace
 
 int main(int argc, char **argv) {

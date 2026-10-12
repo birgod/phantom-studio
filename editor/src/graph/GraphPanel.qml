@@ -866,6 +866,12 @@ Rectangle {
                 id: nodeRect
                 required property var modelData
                 property string nodeId: modelData.id
+                // The node's rows share a label column, as a panel's do.
+                readonly property PhLabelColumn labels: PhLabelColumn {
+                    availableWidth: paramCol.width
+                    minimumWidth: 46
+                    maximumRatio: 0.45
+                }
                 readonly property bool locked: modelData.locked === true
                 // Its class is gone -- the script asset was deleted, or the
                 // file stopped compiling. The node keeps its place and its
@@ -1240,6 +1246,7 @@ Rectangle {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 compact: true
+                                labelColumn: nodeRect.labels
                                 prop: paramRow.modelData
                                 objectKey: nodeRect.nodeId
                                 commit: (n, v) => { nodeRect.selectSelf()

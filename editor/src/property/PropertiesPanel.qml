@@ -27,6 +27,11 @@ Rectangle {
     })
     function humanizeName(s) { return naming.humanize(s) }
 
+    // One label column for every row in the panel, so the values line up.
+    readonly property PhLabelColumn labels: PhLabelColumn {
+        availableWidth: propScroll.availableWidth - 16
+    }
+
     // Port tints and the type -> role mapping live in PhPortPalette, shared
     // with the other panel that draws these ports.
     property PhPortPalette ports: PhPortPalette {}
@@ -228,6 +233,7 @@ Rectangle {
                    ? propertyModel.sceneProperties : []
             delegate: PropertyField {
                 prop: modelData
+                labelColumn: root.labels
                 revisionKey: propertyModel.revision
                 commit: (n, v) => propertyModel.setSceneProperty(n, v)
                 editBegin: () => propertyModel.beginEdit()
@@ -315,6 +321,7 @@ Rectangle {
             delegate: PropertyField {
                 enabled: !propertyModel.headerLocked
                 prop: modelData
+                labelColumn: root.labels
                 // Object rows have no per-node property revision; the object
                 // snapshot counter drives imperative value re-sync instead.
                 revisionKey: propertyModel.objectRevision
@@ -426,6 +433,7 @@ Rectangle {
             model: propertyModel.hasResource ? propertyModel.resourceProperties : []
             delegate: PropertyField {
                 prop: modelData
+                labelColumn: root.labels
                 revisionKey: propertyModel.revision
                 objectKey: propertyModel.resourceKey
                 commit: root.resourceHooks.commit
@@ -448,7 +456,7 @@ Rectangle {
 
         PhVec2Field { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Position"; decimals: 1; step: 1.0
+            label: "Position"; labelWidth: root.labels.width; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.posX2d; vy: propertyModel.posY2d
             onXCommit: v => propertyModel.posX2d = v
@@ -457,7 +465,7 @@ Rectangle {
         }
         PhFloatField { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Rotation"; decimals: 2; step: 1.0
+            label: "Rotation"; labelWidth: root.labels.width; decimals: 2; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             value: propertyModel.rot2d
             onCommit: v => propertyModel.rot2d = v
@@ -465,7 +473,7 @@ Rectangle {
         }
         PhVec2Field { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Scale"; decimals: 3; step: 0.01
+            label: "Scale"; labelWidth: root.labels.width; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
             onXCommit: v => propertyModel.scaleX2d = v
@@ -474,7 +482,7 @@ Rectangle {
         }
         PhVec2Field { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Size"; decimals: 1; step: 1.0
+            label: "Size"; labelWidth: root.labels.width; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.sizeW; vy: propertyModel.sizeH
             onXCommit: v => propertyModel.sizeW = v
@@ -483,7 +491,7 @@ Rectangle {
         }
         PhVec2Field { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Pivot"; decimals: 3; step: 0.01
+            label: "Pivot"; labelWidth: root.labels.width; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.pivotX; vy: propertyModel.pivotY
             onXCommit: v => propertyModel.pivotX = v
@@ -492,7 +500,7 @@ Rectangle {
         }
         PhFloatField { visible: propertyModel.hasNode2d
             enabled: !propertyModel.headerLocked
-            label: "Opacity"
+            label: "Opacity"; labelWidth: root.labels.width
             slider: true; min: 0; max: 1; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             value: propertyModel.opacity2d
@@ -578,6 +586,7 @@ Rectangle {
                         delegate: PropertyField {
                             enabled: !propertyModel.headerLocked
                             prop: modelData
+                            labelColumn: root.labels
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey2d
                             commit: (n, v) => propertyModel.setComponent2dProperty(comp2dDelegate.compIndex, n, v)
@@ -610,7 +619,7 @@ Rectangle {
         // Position
         PhVec3Field { visible: propertyModel.hasNode
             enabled: !propertyModel.headerLocked
-            label: "Position"
+            label: "Position"; labelWidth: root.labels.width
             decimals: propertyModel.positionMeta.decimals ?? 3
             step:     propertyModel.positionMeta.step     ?? 0.1
             syncKey: propertyModel.revision
@@ -624,7 +633,7 @@ Rectangle {
         // Rotation
         PhVec3Field { visible: propertyModel.hasNode
             enabled: !propertyModel.headerLocked
-            label: "Rotation"
+            label: "Rotation"; labelWidth: root.labels.width
             decimals: propertyModel.rotationMeta.decimals ?? 2
             step:     propertyModel.rotationMeta.step     ?? 1.0
             syncKey: propertyModel.revision
@@ -638,7 +647,7 @@ Rectangle {
         // Scale
         PhVec3Field { visible: propertyModel.hasNode
             enabled: !propertyModel.headerLocked
-            label: "Scale"
+            label: "Scale"; labelWidth: root.labels.width
             decimals: propertyModel.scaleMeta.decimals ?? 3
             step:     propertyModel.scaleMeta.step     ?? 0.01
             syncKey: propertyModel.revision
@@ -737,6 +746,7 @@ Rectangle {
                         delegate: PropertyField {
                             enabled: !propertyModel.headerLocked
                             prop: modelData
+                            labelColumn: root.labels
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey
                             commit: (n, v) => propertyModel.setComponentProperty(compDelegate.compIndex, n, v)

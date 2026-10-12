@@ -9,6 +9,8 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     property string label: ""
+    // The panel's label column (PhLabelColumn.width) when the panel has one.
+    property real labelWidth: 60
     property string valueName: "None"
     property string currentId: ""
     property string refTypeName: ""
@@ -53,7 +55,7 @@ RowLayout {
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
-           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60 }
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: root.labelWidth }
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2

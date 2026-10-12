@@ -830,6 +830,16 @@ TEST_F(PhPropertyEditsTest, ALookupTableCanBeEdited) {
   EXPECT_EQ(lookup.table().begin()->second, "on");
 }
 
+// ⚠️ Only the C++ prefix comes off a type name -- "Ph" followed by a capital,
+// the engine's own rule. Stripping any leading "Ph" showed a physics material
+// as "ysics Material".
+TEST_F(PhPropertyEditsTest, ATypeNameLosesOnlyThePhPrefix) {
+  EXPECT_EQ(phDisplayTypeName("PhysicsMaterialResource"), "Physics Material");
+  EXPECT_EQ(phDisplayTypeName("PhMeshRendererComponent3d"), "Mesh Renderer");
+  EXPECT_EQ(phReflectedTypeName("PhNode3d"), "Node3d");
+  EXPECT_EQ(phReflectedTypeName("PhysicsWorld"), "PhysicsWorld");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
