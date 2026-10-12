@@ -10,6 +10,7 @@
 class PhContainerInfo;
 class PhObject;
 class PhPropertyInfo;
+class PhTypeInfo;
 
 // How the panel addresses one row of a container property, and the edits that
 // change one.
@@ -39,7 +40,11 @@ PhVariant phFreshMapKey(PhContainerInfo *container, void *ptr);
 
 // A writable container property, resolved to the live element store. Null when
 // the property is not one, is read-only, or holds a set (which has no rows to
-// address).
+// address). Any reflected instance: a settings section is not a PhObject.
+PhContainerInfo *
+phResolveListProperty(void *object, PhTypeInfo *type,
+                      const std::string &propertyName, PhVariant &current,
+                      void *&ptr, const PhPropertyInfo **property = nullptr);
 PhContainerInfo *phResolveListProperty(PhObject *object,
                                        const std::string &propertyName,
                                        PhVariant &current, void *&ptr);
@@ -61,6 +66,24 @@ PhVariant phDefaultElementVariant(const QString &kind,
 // Whether a container property's elements are object ids rather than resources.
 // Both are marked with refElement; which picker it is follows from the type.
 bool phIsObjectRefElement(const PhPropertyInfo *property);
+
+// One row edit, as the container's new value -- what a settings section
+// stores directly, and what the PhObject edits below commit. nullopt when the
+// row cannot take it.
+std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
+                                       const std::string &propertyName,
+                                       bool append, int eraseIndex);
+std::optional<PhVariant> phListElementSet(void *object, PhTypeInfo *type,
+                                          const std::string &propertyName,
+                                          int index, const PhVariant &value);
+std::optional<PhVariant> phListKeyRenamed(void *object, PhTypeInfo *type,
+                                          const std::string &propertyName,
+                                          int index, const std::string &key);
+
+// A container's new value as the edit a runtime applies to `object`.
+std::optional<PhScenePropertyEdit>
+phAsPropertyEdit(PhObject *object, std::string propertyName,
+                 std::optional<PhVariant> value);
 
 // Add a row, or erase one, and commit the whole container.
 std::optional<PhScenePropertyEdit>

@@ -4884,13 +4884,13 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
 //
 // The one edit that stays here rather than in PhPropertyEdits: it is the only
 // one that has to read a value QML wrote, and that conversion is this file's.
-std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
-                                                       std::string propName,
-                                                       int index,
-                                                       const QVariant &qvalue) {
+std::optional<PhVariant> phListElementFromQml(void *object, PhTypeInfo *type,
+                                              const std::string &propName,
+                                              int index,
+                                              const QVariant &qvalue) {
   PhVariant cur;
   void *ptr = nullptr;
-  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr);
   if (!ci || index < 0 || index >= static_cast<int>(ci->getSize(ptr)))
     return std::nullopt;
   const std::vector<PhVariant> keys = phContainerKeys(ci, ptr);
@@ -4901,8 +4901,17 @@ std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
     return std::nullopt;
   if (!phSetContainerElementAt(ci, ptr, index, newElem))
     return std::nullopt;
-  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
-                             std::move(cur)};
+  return cur;
+}
+
+std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
+                                                       std::string propName,
+                                                       int index,
+                                                       const QVariant &qvalue) {
+  auto value = comp ? phListElementFromQml(comp, comp->getTypeInfo(), propName,
+                                           index, qvalue)
+                    : std::nullopt;
+  return phAsPropertyEdit(comp, std::move(propName), std::move(value));
 }
 
 std::optional<PhScenePropertyEdit>

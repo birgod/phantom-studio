@@ -1,9 +1,11 @@
 #pragma once
 
+#include <PhVariant.hpp>
 #include <QObject>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
+#include <optional>
 
 class PhTypeInfo;
 
@@ -42,6 +44,20 @@ public:
   Q_INVOKABLE void commit(const QString &property, const QVariant &value);
   Q_INVOKABLE void resetCurrentSection();
 
+  // A gesture (a slider drag): each step applies at once, the file is written
+  // and the rows refreshed once, when it ends.
+  Q_INVOKABLE void beginEdit();
+  Q_INVOKABLE void endEdit();
+
+  // Rows of a container setting (the MCP tool list, the RFID keys). The same
+  // row edits the property panel makes, stored straight into the section.
+  Q_INVOKABLE void appendListElement(const QString &property);
+  Q_INVOKABLE void removeListElementAt(const QString &property, int index);
+  Q_INVOKABLE void setListElementValue(const QString &property, int index,
+                                       const QVariant &value);
+  Q_INVOKABLE void setListElementKey(const QString &property, int index,
+                                     const QString &key);
+
   // Re-reads sections (after a plugin loads) and re-emits values.
   Q_INVOKABLE void refresh();
 
@@ -52,7 +68,14 @@ signals:
 
 private:
   PhTypeInfo *currentType() const;
+  void *currentSectionPtr() const;
+  // Write a new value of the current section's property, then persist.
+  void store(const QString &property, const std::optional<PhVariant> &value);
+  void persist(PhTypeInfo *type);
 
   QString _currentSection;
   qulonglong _revision = 0;
+  int _editDepth = 0;
+  // The section a gesture changed, saved when the gesture ends.
+  PhTypeInfo *_unsavedType = nullptr;
 };

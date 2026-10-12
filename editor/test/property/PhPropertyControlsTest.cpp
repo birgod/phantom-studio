@@ -205,6 +205,39 @@ TEST_F(PhPropertyRowTest, ACompactRowSummarizesWhatNeedsSeveralLines) {
   ASSERT_NE(editor(), nullptr);
   EXPECT_EQ(editor()->property("elementKind").toString(), "string");
 }
+
+// Everything a row draws: Repeater rows hang off the visual tree, not the
+// QObject one.
+void collectItems(QQuickItem *item, QList<QQuickItem *> &out) {
+  out << item;
+  for (auto *child : item->childItems())
+    collectItems(child, out);
+}
+
+// ⚠️ A credential in a list is masked whichever editor its rows get. A map whose
+// value type the panel could not read fell back to plain text rows, and the
+// RFID keys showed their bytes.
+TEST_F(PhPropertyRowTest, ASecretListNeverShowsItsValues) {
+  for (const char *kind : {"string", ""}) {
+    create(QString(R"(prop: ({name: "keys", typeName: "list", keyed: true,
+                    keys: ["door"], value: ["A0A1A2A3A4A5"], elementKind: "%1",
+                    resizable: true, meta: {secret: true}}))")
+               .arg(kind));
+    bool nameShown = false;
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    for (auto *item : items) {
+      const QString text = item->property("text").toString();
+      nameShown = nameShown || text == "door";
+      // Only a password field may hold the bytes: it does not draw them.
+      if (text.contains("A0A1A2A3A4A5"))
+        EXPECT_NE(item->property("echoMode").toInt(), 0)
+            << kind << " " << item->metaObject()->className();
+    }
+    EXPECT_TRUE(nameShown) << kind;
+  }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {

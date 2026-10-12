@@ -107,7 +107,9 @@ ColumnLayout {
 
             Component { id: readonlyRow
                 Text {
-                    text: field.elementKind === "ref"
+                    // A credential is never shown as text, editable or not.
+                    text: field.meta.secret === true ? "••••••"
+                          : field.elementKind === "ref"
                           ? (row.modelData?.name ?? "None")
                           : (row.modelData !== undefined && row.modelData !== null ? String(row.modelData) : "")
                     color: theme.color.textSubtle; font.pixelSize: theme.font.size.small

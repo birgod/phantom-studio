@@ -73,6 +73,11 @@ std::optional<PhScenePropertyEdit>
 phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
                          const std::string &id,
                          std::shared_ptr<PhResource> resource);
+// One row of a container written from a value QML edited, as the container's
+// new value (a settings section stores it directly).
+std::optional<PhVariant> phListElementFromQml(void *object, PhTypeInfo *type,
+                                              const std::string &propName,
+                                              int index, const QVariant &value);
 std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *object,
                                                        std::string propName,
                                                        int index,

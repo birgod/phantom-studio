@@ -1,10 +1,13 @@
 #include "PhSettingsModel.hpp"
+#include "PhPropertyEdits.hpp"
 #include "PhReflectedProperties.hpp"
 
 #include <PhEngine.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
+
+#include <utility>
 
 namespace {
 
@@ -93,14 +96,17 @@ QVariantList PhSettingsModel::properties() const {
   return rows;
 }
 
-void PhSettingsModel::commit(const QString &property, const QVariant &value) {
+void *PhSettingsModel::currentSectionPtr() const {
   auto *settings = server();
   PhTypeInfo *type = currentType();
-  if (!settings || !type)
-    return;
+  return settings && type ? settings->getSection(type) : nullptr;
+}
 
-  void *section = settings->getSection(type);
-  PhPropertyInfo *prop = type->getProperty(property.toStdString());
+void PhSettingsModel::commit(const QString &property, const QVariant &value) {
+  PhTypeInfo *type = currentType();
+  void *section = currentSectionPtr();
+  PhPropertyInfo *prop =
+      type ? type->getProperty(property.toStdString()) : nullptr;
   if (!section || !prop || prop->isReadOnly())
     return;
 
@@ -108,16 +114,66 @@ void PhSettingsModel::commit(const QString &property, const QVariant &value) {
   if (!phVariantFromQVariant(prop->getValue(section), phPlainQmlValue(value),
                              converted))
     return;
+  store(property, converted);
+}
 
-  if (!settings->setValue(type, property.toStdString(), converted))
+void PhSettingsModel::appendListElement(const QString &property) {
+  store(property, phListResized(currentSectionPtr(), currentType(),
+                                property.toStdString(), /*append=*/true, -1));
+}
+
+void PhSettingsModel::removeListElementAt(const QString &property, int index) {
+  store(property,
+        phListResized(currentSectionPtr(), currentType(),
+                      property.toStdString(), /*append=*/false, index));
+}
+
+void PhSettingsModel::setListElementValue(const QString &property, int index,
+                                          const QVariant &value) {
+  store(property, phListElementFromQml(currentSectionPtr(), currentType(),
+                                       property.toStdString(), index,
+                                       phPlainQmlValue(value)));
+}
+
+void PhSettingsModel::setListElementKey(const QString &property, int index,
+                                        const QString &key) {
+  store(property,
+        phListKeyRenamed(currentSectionPtr(), currentType(),
+                         property.toStdString(), index, key.toStdString()));
+}
+
+void PhSettingsModel::store(const QString &property,
+                            const std::optional<PhVariant> &value) {
+  auto *settings = server();
+  PhTypeInfo *type = currentType();
+  if (!settings || !type || !value)
     return;
+  if (!settings->setValue(type, property.toStdString(), *value))
+    return;
+  // Mid-gesture the rows stay as they are: rebuilding them would take the
+  // slider out from under the drag.
+  if (_editDepth > 0) {
+    _unsavedType = type;
+    return;
+  }
+  persist(type);
+}
 
+void PhSettingsModel::persist(PhTypeInfo *type) {
   // Persist the scope that owns this section, and only that one: a User edit
   // must not rewrite a committed project file as a side effect.
-  settings->saveScope(PhSettingsServer::scopeOf(type));
-
+  server()->saveScope(PhSettingsServer::scopeOf(type));
   ++_revision;
   emit currentPropertiesChanged();
+}
+
+void PhSettingsModel::beginEdit() { ++_editDepth; }
+
+void PhSettingsModel::endEdit() {
+  if (_editDepth == 0 || --_editDepth > 0)
+    return;
+  if (PhTypeInfo *type = std::exchange(_unsavedType, nullptr); type && server())
+    persist(type);
 }
 
 void PhSettingsModel::resetCurrentSection() {

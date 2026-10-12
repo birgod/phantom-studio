@@ -251,6 +251,12 @@ Rectangle {
                                 commit: function (name, value) {
                                     settingsModel.commit(name, value)
                                 }
+                                editBegin: () => settingsModel.beginEdit()
+                                editEnd: () => settingsModel.endEdit()
+                                commitListElementValue: (n, i, v) => settingsModel.setListElementValue(n, i, v)
+                                commitListElementKey: (n, i, k) => settingsModel.setListElementKey(n, i, k)
+                                commitListAppend: n => settingsModel.appendListElement(n)
+                                commitListRemove: (n, i) => settingsModel.removeListElementAt(n, i)
                             }
                         }
 

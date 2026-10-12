@@ -126,22 +126,22 @@ PhVariant phContainerElementAt(PhContainerInfo *ci, void *ptr, size_t row,
   return row < keys.size() ? ci->getValue(ptr, keys[row]) : PhVariant();
 }
 
-// Resolve a writable sequential-container property to its live (copied) element
-// store. Shared by the resize/value-edit helpers below.
-PhContainerInfo *phResolveListProperty(PhObject *comp,
+// Resolve a writable container property to its element store. Shared by the
+// edits below.
+PhContainerInfo *phResolveListProperty(void *object, PhTypeInfo *type,
                                        const std::string &propName,
-                                       PhVariant &cur, void *&ptr) {
-  if (!comp)
-    return nullptr;
-  auto *typeInfo = comp->getTypeInfo();
-  if (!typeInfo)
+                                       PhVariant &cur, void *&ptr,
+                                       const PhPropertyInfo **property) {
+  if (!object || !type)
     return nullptr;
   // Through the bases too: a node's list may be declared on the class it
   // derives from, and the edit that commits it resolves the same way.
-  void *owner = comp;
-  auto *prop = typeInfo->findProperty(propName, comp, &owner);
+  void *owner = object;
+  auto *prop = type->findProperty(propName, object, &owner);
   if (!prop || prop->isReadOnly())
     return nullptr;
+  if (property)
+    *property = prop;
   cur = prop->getValue(owner);
   ptr = cur.isRawRef()      ? cur.getRawPtr()
         : cur.isObjectRef() ? cur.getObjectRef().get()
@@ -153,6 +153,14 @@ PhContainerInfo *phResolveListProperty(PhObject *comp,
   if (ci->getType() == PhContainerType::Set)
     return nullptr;
   return ci;
+}
+
+PhContainerInfo *phResolveListProperty(PhObject *comp,
+                                       const std::string &propName,
+                                       PhVariant &cur, void *&ptr) {
+  return comp ? phResolveListProperty(comp, comp->getTypeInfo(), propName, cur,
+                                      ptr)
+              : nullptr;
 }
 
 bool phSetContainerElementAt(PhContainerInfo *ci, void *ptr, int row,
@@ -179,25 +187,23 @@ PhVariant phFreshMapKey(PhContainerInfo *ci, void *ptr) {
   }
 }
 
-std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
-                                                        std::string propName,
-                                                        bool append,
-                                                        int eraseIndex) {
+std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
+                                       const std::string &propName, bool append,
+                                       int eraseIndex) {
   PhVariant cur;
   void *ptr = nullptr;
-  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  const PhPropertyInfo *prop = nullptr;
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr, &prop);
   if (!ci)
     return std::nullopt;
   const bool keyed = ci->getType() == PhContainerType::Associative;
   if (append) {
-    void *owner = comp;
-    auto *prop = comp->getTypeInfo()->findProperty(propName, comp, &owner);
     // The same three answers the row itself is drawn from, in the same order:
     // a new element has to be the kind the rows already are, or the list grows
     // a slot nothing can edit.
     const QString kind =
-        prop && prop->hasMetadata("refElement") ? QString("ref")
-        : prop && prop->hasMetadata("elementType")
+        prop->hasMetadata("refElement") ? QString("ref")
+        : prop->hasMetadata("elementType")
             ? phElementKindByName(prop->getMetadata("elementType"))
             : phScalarElementKind(phContainerRowTypeId(ci));
     const PhVariant fresh =
@@ -219,29 +225,26 @@ std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
     else
       ci->eraseAt(ptr, static_cast<size_t>(eraseIndex));
   }
-  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
-                             std::move(cur)};
+  return cur;
 }
 
-std::optional<PhScenePropertyEdit>
-phMakeListStringElementEdit(PhObject *comp, std::string propName, int index,
-                            const std::string &id) {
+std::optional<PhVariant> phListElementSet(void *object, PhTypeInfo *type,
+                                          const std::string &propName,
+                                          int index, const PhVariant &value) {
   PhVariant cur;
   void *ptr = nullptr;
-  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
-  if (!ci || !phSetContainerElementAt(ci, ptr, index, PhVariant(id)))
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr);
+  if (!ci || !phSetContainerElementAt(ci, ptr, index, value))
     return std::nullopt;
-  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
-                             std::move(cur)};
+  return cur;
 }
 
-std::optional<PhScenePropertyEdit> phMakeMapKeyEdit(PhObject *comp,
-                                                    std::string propName,
-                                                    int index,
-                                                    const std::string &key) {
+std::optional<PhVariant> phListKeyRenamed(void *object, PhTypeInfo *type,
+                                          const std::string &propName,
+                                          int index, const std::string &key) {
   PhVariant cur;
   void *ptr = nullptr;
-  auto *ci = phResolveListProperty(comp, propName, cur, ptr);
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr);
   if (!ci || ci->getType() != PhContainerType::Associative)
     return std::nullopt;
   const std::vector<PhVariant> keys = ci->getKeys(ptr);
@@ -256,6 +259,43 @@ std::optional<PhScenePropertyEdit> phMakeMapKeyEdit(PhObject *comp,
   const PhVariant value = ci->getValue(ptr, old);
   ci->eraseKey(ptr, old);
   ci->setValue(ptr, PhVariant(key), value);
-  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
-                             std::move(cur)};
+  return cur;
+}
+
+std::optional<PhScenePropertyEdit>
+phAsPropertyEdit(PhObject *object, std::string propName,
+                 std::optional<PhVariant> value) {
+  if (!object || !value)
+    return std::nullopt;
+  return PhScenePropertyEdit{PhRef<PhObject>(object), std::move(propName),
+                             std::move(*value)};
+}
+
+std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
+                                                        std::string propName,
+                                                        bool append,
+                                                        int eraseIndex) {
+  auto value = comp ? phListResized(comp, comp->getTypeInfo(), propName, append,
+                                    eraseIndex)
+                    : std::nullopt;
+  return phAsPropertyEdit(comp, std::move(propName), std::move(value));
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeListStringElementEdit(PhObject *comp, std::string propName, int index,
+                            const std::string &id) {
+  auto value = comp ? phListElementSet(comp, comp->getTypeInfo(), propName,
+                                       index, PhVariant(id))
+                    : std::nullopt;
+  return phAsPropertyEdit(comp, std::move(propName), std::move(value));
+}
+
+std::optional<PhScenePropertyEdit> phMakeMapKeyEdit(PhObject *comp,
+                                                    std::string propName,
+                                                    int index,
+                                                    const std::string &key) {
+  auto value =
+      comp ? phListKeyRenamed(comp, comp->getTypeInfo(), propName, index, key)
+           : std::nullopt;
+  return phAsPropertyEdit(comp, std::move(propName), std::move(value));
 }
