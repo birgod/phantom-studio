@@ -54,6 +54,10 @@ PH_REGISTRATION {
       .property("propertyPreviewExpanded",
                 &PhEditorUiState::propertyPreviewExpanded)
       .meta(PhMeta::EditorVisible, false)
+      .property("propertyLabelRatio", &PhEditorUiState::propertyLabelRatio)
+      .meta(PhMeta::EditorVisible, false)
+      .property("settingsLabelRatio", &PhEditorUiState::settingsLabelRatio)
+      .meta(PhMeta::EditorVisible, false)
       .property("logCollapse", &PhEditorUiState::logCollapse)
       .meta(PhMeta::EditorVisible, false)
       .property("logShowInfo", &PhEditorUiState::logShowInfo)

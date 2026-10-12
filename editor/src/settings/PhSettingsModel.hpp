@@ -25,6 +25,10 @@ class PhSettingsModel : public QObject {
   // PropertyField descriptors for the current section.
   Q_PROPERTY(
       QVariantList properties READ properties NOTIFY currentPropertiesChanged)
+  // Where the label column was dragged (PhLabelColumn::chosenRatio), kept
+  // for this user across sessions. Negative: fit the labels.
+  Q_PROPERTY(double labelRatio READ labelRatio WRITE setLabelRatio NOTIFY
+                 labelRatioChanged)
   // Bumped whenever values change, so value rows re-sync.
   Q_PROPERTY(qulonglong revision READ revision NOTIFY currentPropertiesChanged)
 
@@ -37,6 +41,8 @@ public:
   void setCurrentSection(const QString &typeName);
   QVariantList properties() const;
   qulonglong revision() const { return _revision; }
+  double labelRatio() const;
+  void setLabelRatio(double ratio);
 
   // Applies an edited value and persists the owning scope. Settings apply the
   // moment they are edited: there is no OK button to press, and no undo stack
@@ -65,6 +71,7 @@ signals:
   void sectionsChanged();
   void currentSectionChanged();
   void currentPropertiesChanged();
+  void labelRatioChanged();
 
 private:
   PhTypeInfo *currentType() const;

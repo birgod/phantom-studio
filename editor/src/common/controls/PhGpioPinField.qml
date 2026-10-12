@@ -11,8 +11,10 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     property string label: ""
-    // The panel's label column (PhLabelColumn.width) when the panel has one.
-    property real labelWidth: 60
+    // The panel's label column, when the panel has one: its width, and an
+    // edge to drag it by.
+    property PhLabelColumn labelColumn: null
+    property real labelWidth: labelColumn ? labelColumn.width : 60
     property int value: -1
     property string deviceId: ""
     property var syncKey: null
@@ -41,7 +43,8 @@ RowLayout {
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
-           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: root.labelWidth }
+           font.pixelSize: theme.font.size.normal; Layout.preferredWidth: root.labelWidth
+           PhLabelColumnHandle { column: root.labelColumn } }
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true

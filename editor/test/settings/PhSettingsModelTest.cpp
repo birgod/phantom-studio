@@ -1,4 +1,5 @@
 #include "PhSettingsModel.hpp"
+#include "PhEditorUiState.hpp"
 
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
@@ -121,6 +122,17 @@ TEST_F(PhSettingsModelTest, AGestureIsSavedWhenItEnds) {
   EXPECT_EQ(model.revision(), before + 1);
   EXPECT_NE(read(PhSettingsDomain::Editor).find("orbitSensitivity"),
             std::string::npos);
+}
+
+// The dragged label column is this user's, kept with the rest of the editor's
+// own state rather than in any project.
+TEST_F(PhSettingsModelTest, TheChosenLabelWidthIsKept) {
+  const double before = model.labelRatio();
+  model.setLabelRatio(0.3);
+  ASSERT_NE(phUiState(), nullptr);
+  EXPECT_DOUBLE_EQ(phUiState()->settingsLabelRatio, 0.3);
+  EXPECT_DOUBLE_EQ(PhSettingsModel().labelRatio(), 0.3);
+  model.setLabelRatio(before);
 }
 
 } // namespace

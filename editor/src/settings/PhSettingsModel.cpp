@@ -1,4 +1,5 @@
 #include "PhSettingsModel.hpp"
+#include "PhEditorUiState.hpp"
 #include "PhPropertyEdits.hpp"
 #include "PhReflectedProperties.hpp"
 
@@ -174,6 +175,20 @@ void PhSettingsModel::endEdit() {
     return;
   if (PhTypeInfo *type = std::exchange(_unsavedType, nullptr); type && server())
     persist(type);
+}
+
+double PhSettingsModel::labelRatio() const {
+  const auto *ui = phUiState();
+  return ui ? ui->settingsLabelRatio : -1.0;
+}
+
+void PhSettingsModel::setLabelRatio(double ratio) {
+  auto *ui = phUiState();
+  if (!ui || ui->settingsLabelRatio == ratio)
+    return;
+  ui->settingsLabelRatio = ratio;
+  phPersistUiState();
+  emit labelRatioChanged();
 }
 
 void PhSettingsModel::resetCurrentSection() {

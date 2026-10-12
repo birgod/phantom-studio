@@ -27,9 +27,48 @@ Rectangle {
     })
     function humanizeName(s) { return naming.humanize(s) }
 
+    // A node's transform and each of its components, in one frame. One
+    // definition, so the rows in every card start and end at the same x and
+    // the values line up across them -- the transform used to sit outside any
+    // card, 8px wider on each side than the components below it.
+    component PropertyCard: Rectangle {
+        id: card
+        property string title: ""
+        property bool removable: false
+        signal removeClicked()
+        default property alias content: cardBody.data
+
+        Layout.fillWidth: true; Layout.bottomMargin: 2
+        color: theme.color.section.background; radius: theme.metric.spacingSmall
+        implicitHeight: cardBody.implicitHeight + 16
+
+        ColumnLayout {
+            id: cardBody
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+            spacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumHeight: 18
+                Text { text: card.title; color: theme.color.syntax.type
+                       font.pixelSize: theme.font.size.normal; font.bold: true }
+                Item { Layout.fillWidth: true }
+                PhToolButton {
+                    visible: card.removable
+                    text: "x"; font.pixelSize: theme.font.size.tiny - 1
+                    implicitWidth: 18; implicitHeight: 18
+                    enabled: !propertyModel.headerLocked
+                    onClicked: card.removeClicked()
+                }
+            }
+        }
+    }
+
     // One label column for every row in the panel, so the values line up.
     readonly property PhLabelColumn labels: PhLabelColumn {
         availableWidth: propScroll.availableWidth - 16
+        resizable: true
+        chosenRatio: propertyModel.labelRatio
+        onRatioChosen: ratio => propertyModel.labelRatio = ratio
     }
 
     // Port tints and the type -> role mapping live in PhPortPalette, shared
@@ -449,64 +488,66 @@ Rectangle {
 
         // ── 2D Node ──────────────────────────────────────────────────────
 
-        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Transform"; color: theme.color.section.title
-                   font.pixelSize: theme.font.size.normal; font.bold: true } }
+        // Transform: a card like the components below, so the values line up.
+        PropertyCard {
+            visible: propertyModel.hasNode2d
+            title: "Transform"
 
-        PhVec2Field { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Position"; labelWidth: root.labels.width; decimals: 1; step: 1.0
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            vx: propertyModel.posX2d; vy: propertyModel.posY2d
-            onXCommit: v => propertyModel.posX2d = v
-            onYCommit: v => propertyModel.posY2d = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            PhVec2Field {
+                enabled: !propertyModel.headerLocked
+                label: "Position"; labelColumn: root.labels; decimals: 1; step: 1.0
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                vx: propertyModel.posX2d; vy: propertyModel.posY2d
+                onXCommit: v => propertyModel.posX2d = v
+                onYCommit: v => propertyModel.posY2d = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
+            PhFloatField {
+                enabled: !propertyModel.headerLocked
+                label: "Rotation"; labelColumn: root.labels; decimals: 2; step: 1.0
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                value: propertyModel.rot2d
+                onCommit: v => propertyModel.rot2d = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
+            PhVec2Field {
+                enabled: !propertyModel.headerLocked
+                label: "Scale"; labelColumn: root.labels; decimals: 3; step: 0.01
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
+                onXCommit: v => propertyModel.scaleX2d = v
+                onYCommit: v => propertyModel.scaleY2d = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
+            PhVec2Field {
+                enabled: !propertyModel.headerLocked
+                label: "Size"; labelColumn: root.labels; decimals: 1; step: 1.0
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                vx: propertyModel.sizeW; vy: propertyModel.sizeH
+                onXCommit: v => propertyModel.sizeW = v
+                onYCommit: v => propertyModel.sizeH = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
+            PhVec2Field {
+                enabled: !propertyModel.headerLocked
+                label: "Pivot"; labelColumn: root.labels; decimals: 3; step: 0.01
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                vx: propertyModel.pivotX; vy: propertyModel.pivotY
+                onXCommit: v => propertyModel.pivotX = v
+                onYCommit: v => propertyModel.pivotY = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
+            PhFloatField {
+                enabled: !propertyModel.headerLocked
+                label: "Opacity"; labelColumn: root.labels
+                slider: true; min: 0; max: 1; step: 0.01
+                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+                value: propertyModel.opacity2d
+                onCommit: v => propertyModel.opacity2d = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
+            }
         }
-        PhFloatField { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Rotation"; labelWidth: root.labels.width; decimals: 2; step: 1.0
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            value: propertyModel.rot2d
-            onCommit: v => propertyModel.rot2d = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
-        PhVec2Field { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Scale"; labelWidth: root.labels.width; decimals: 3; step: 0.01
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
-            onXCommit: v => propertyModel.scaleX2d = v
-            onYCommit: v => propertyModel.scaleY2d = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
-        PhVec2Field { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Size"; labelWidth: root.labels.width; decimals: 1; step: 1.0
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            vx: propertyModel.sizeW; vy: propertyModel.sizeH
-            onXCommit: v => propertyModel.sizeW = v
-            onYCommit: v => propertyModel.sizeH = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
-        PhVec2Field { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Pivot"; labelWidth: root.labels.width; decimals: 3; step: 0.01
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            vx: propertyModel.pivotX; vy: propertyModel.pivotY
-            onXCommit: v => propertyModel.pivotX = v
-            onYCommit: v => propertyModel.pivotY = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
-        PhFloatField { visible: propertyModel.hasNode2d
-            enabled: !propertyModel.headerLocked
-            label: "Opacity"; labelWidth: root.labels.width
-            slider: true; min: 0; max: 1; step: 0.01
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            value: propertyModel.opacity2d
-            onCommit: v => propertyModel.opacity2d = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
+
         Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Components"; color: theme.color.section.title
@@ -514,28 +555,12 @@ Rectangle {
 
         Repeater {
             model: propertyModel.hasNode2d ? propertyModel.components2d : []
-            delegate: Rectangle {
+            delegate: PropertyCard {
                 id: comp2dDelegate
-                Layout.fillWidth: true; Layout.bottomMargin: 2
-                color: theme.color.section.background; radius: theme.metric.spacingSmall
-                implicitHeight: c2dBody.implicitHeight + 16
+                title: modelData.type ?? ""
+                removable: true
+                onRemoveClicked: propertyModel.removeComponent2dAt(modelData.index)
                 readonly property int compIndex: modelData.index
-                ColumnLayout {
-                    id: c2dBody
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: modelData.type ?? ""; color: theme.color.syntax.type
-                                font.pixelSize: theme.font.size.normal; font.bold: true }
-                        Item { Layout.fillWidth: true }
-                        PhToolButton {
-                            text: "x"; font.pixelSize: theme.font.size.tiny - 1
-                            implicitWidth: 18; implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
-                            onClicked: propertyModel.removeComponent2dAt(modelData.index)
-                        }
-                    }
 
                     // The script this component runs, as for a 3D one.
                     RowLayout {
@@ -597,7 +622,6 @@ Rectangle {
                             editEnd: () => propertyModel.endEdit()
                         }
                     }
-                }
             }
         }
 
@@ -610,53 +634,53 @@ Rectangle {
 
         // ── 3D Node ──────────────────────────────────────────────────────
 
-        // Transform header
-        Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Transform"; color: theme.color.section.title
-                   font.pixelSize: theme.font.size.normal; font.bold: true } }
+        // Transform: a card like the components below, so the values line up.
+        PropertyCard {
+            visible: propertyModel.hasNode
+            title: "Transform"
 
-        // Position
-        PhVec3Field { visible: propertyModel.hasNode
-            enabled: !propertyModel.headerLocked
-            label: "Position"; labelWidth: root.labels.width
-            decimals: propertyModel.positionMeta.decimals ?? 3
-            step:     propertyModel.positionMeta.step     ?? 0.1
-            syncKey: propertyModel.revision
-            forceSyncKey: propertyModel.nodeKey
-            vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
-            onXCommit: v => propertyModel.posX = v
-            onYCommit: v => propertyModel.posY = v
-            onZCommit: v => propertyModel.posZ = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
+            // Position
+            PhVec3Field {
+                enabled: !propertyModel.headerLocked
+                label: "Position"; labelColumn: root.labels
+                decimals: propertyModel.positionMeta.decimals ?? 3
+                step:     propertyModel.positionMeta.step     ?? 0.1
+                syncKey: propertyModel.revision
+                forceSyncKey: propertyModel.nodeKey
+                vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
+                onXCommit: v => propertyModel.posX = v
+                onYCommit: v => propertyModel.posY = v
+                onZCommit: v => propertyModel.posZ = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
-        // Rotation
-        PhVec3Field { visible: propertyModel.hasNode
-            enabled: !propertyModel.headerLocked
-            label: "Rotation"; labelWidth: root.labels.width
-            decimals: propertyModel.rotationMeta.decimals ?? 2
-            step:     propertyModel.rotationMeta.step     ?? 1.0
-            syncKey: propertyModel.revision
-            forceSyncKey: propertyModel.nodeKey
-            vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
-            onXCommit: v => propertyModel.rotX = v
-            onYCommit: v => propertyModel.rotY = v
-            onZCommit: v => propertyModel.rotZ = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
+            // Rotation
+            PhVec3Field {
+                enabled: !propertyModel.headerLocked
+                label: "Rotation"; labelColumn: root.labels
+                decimals: propertyModel.rotationMeta.decimals ?? 2
+                step:     propertyModel.rotationMeta.step     ?? 1.0
+                syncKey: propertyModel.revision
+                forceSyncKey: propertyModel.nodeKey
+                vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
+                onXCommit: v => propertyModel.rotX = v
+                onYCommit: v => propertyModel.rotY = v
+                onZCommit: v => propertyModel.rotZ = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
-        // Scale
-        PhVec3Field { visible: propertyModel.hasNode
-            enabled: !propertyModel.headerLocked
-            label: "Scale"; labelWidth: root.labels.width
-            decimals: propertyModel.scaleMeta.decimals ?? 3
-            step:     propertyModel.scaleMeta.step     ?? 0.01
-            syncKey: propertyModel.revision
-            forceSyncKey: propertyModel.nodeKey
-            vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
-            onXCommit: v => propertyModel.scaleX = v
-            onYCommit: v => propertyModel.scaleY = v
-            onZCommit: v => propertyModel.scaleZ = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
+            // Scale
+            PhVec3Field {
+                enabled: !propertyModel.headerLocked
+                label: "Scale"; labelColumn: root.labels
+                decimals: propertyModel.scaleMeta.decimals ?? 3
+                step:     propertyModel.scaleMeta.step     ?? 0.01
+                syncKey: propertyModel.revision
+                forceSyncKey: propertyModel.nodeKey
+                vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
+                onXCommit: v => propertyModel.scaleX = v
+                onYCommit: v => propertyModel.scaleY = v
+                onZCommit: v => propertyModel.scaleZ = v
+                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
+        }
 
         // Components header
         Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
@@ -667,30 +691,12 @@ Rectangle {
         // Component list
         Repeater {
             model: propertyModel.hasNode ? propertyModel.components : []
-            delegate: Rectangle {
+            delegate: PropertyCard {
                 id: compDelegate
-                Layout.fillWidth: true; Layout.bottomMargin: 2
-                color: theme.color.section.background; radius: theme.metric.spacingSmall
-                implicitHeight: cBody.implicitHeight + 16
-
+                title: modelData.type ?? ""
+                removable: true
+                onRemoveClicked: propertyModel.removeComponentAt(modelData.index)
                 readonly property int compIndex: modelData.index
-
-                ColumnLayout {
-                    id: cBody
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: modelData.type ?? ""; color: theme.color.syntax.type
-                                font.pixelSize: theme.font.size.normal; font.bold: true }
-                        Item { Layout.fillWidth: true }
-                        PhToolButton {
-                            text: "x"; font.pixelSize: theme.font.size.tiny - 1
-                            implicitWidth: 18; implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
-                            onClicked: propertyModel.removeComponentAt(modelData.index)
-                        }
-                    }
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
 
                     // The script this component runs, when it runs one. An
@@ -763,7 +769,6 @@ Rectangle {
                             editEnd: () => propertyModel.endEdit()
                         }
                     }
-                }
             }
         }
 

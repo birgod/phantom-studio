@@ -183,6 +183,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QObject *previewTextureFeed READ previewTextureFeed CONSTANT)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
+  // Where the label column was dragged (PhLabelColumn::chosenRatio), kept
+  // for this user across sessions. Negative: fit the labels.
+  Q_PROPERTY(double labelRatio READ labelRatio WRITE setLabelRatio NOTIFY
+                 labelRatioChanged)
   // Media transport (video / audio). Position and duration are in seconds;
   // playbackChanged fires often (per frame / per tick) without a full preview
   // rebuild so the seek bar animates smoothly.
@@ -455,6 +459,8 @@ public:
   QObject *previewTextureFeed() const;
   bool previewExpanded() const { return _previewExpanded; }
   void setPreviewExpanded(bool expanded);
+  double labelRatio() const { return _labelRatio; }
+  void setLabelRatio(double ratio);
   bool videoPreviewPlaying() const { return _videoPlaying; }
   bool audioPreviewPlaying() const { return _audioPlaying; }
   double previewPosition() const {
@@ -501,6 +507,7 @@ signals:
   void headerChanged();
   void previewChanged();
   void previewExpandedChanged();
+  void labelRatioChanged();
   void playbackChanged();
   // An asset was created from here (New Script), so whatever shows the asset
   // tree has to look again -- it has no other way to learn the file appeared.
@@ -644,6 +651,7 @@ private:
   QString _previewInfo;
   QString _previewAssetPath; // guards stale async thumbnail results
   bool _previewExpanded = true;
+  double _labelRatio = -1.0;
   std::unique_ptr<PhScene3dPreview> _orbitPreview;
   std::unique_ptr<PhMaterial3dPreview> _materialPreview;
   std::unique_ptr<PhMediaDecoder> _videoDecoder;

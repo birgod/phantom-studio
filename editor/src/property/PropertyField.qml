@@ -236,7 +236,8 @@ RowLayout {
                                                     : (field.compact ? 46 : 60)
            elide: Text.ElideRight
            onImplicitWidthChanged: field.reportLabel()
-           PhToolTip { text: field.toolTipText() } }
+           PhToolTip { text: field.toolTipText() }
+           PhLabelColumnHandle { column: field.labelColumn } }
     Loader {
         Layout.fillWidth: true
         sourceComponent: field.editorFor()

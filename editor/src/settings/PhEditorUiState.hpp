@@ -20,6 +20,10 @@ public:
   int assetSortKey = 0;
   bool assetSortAscending = true;
   bool propertyPreviewExpanded = true;
+  // Where the label column was dragged, as a fraction of the panel's width;
+  // negative while it fits the labels (PhLabelColumn::chosenRatio).
+  double propertyLabelRatio = -1.0;
+  double settingsLabelRatio = -1.0;
 
   bool logCollapse = false;
   bool logShowInfo = true;

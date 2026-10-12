@@ -7,6 +7,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTest>
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
@@ -256,9 +257,14 @@ Column {
     width: 400
     property alias panelWidth: column.availableWidth
     property alias longVisible: longRow.visible
+    // Stands in for the model that persists the choice.
+    property real storedRatio: -1
     readonly property PhLabelColumn labels: PhLabelColumn {
         id: column
         availableWidth: 400
+        resizable: true
+        chosenRatio: storedRatio
+        onRatioChosen: ratio => storedRatio = ratio
     }
     PropertyField { width: 400; labelColumn: column
         prop: ({name: "mass", typeName: "float", value: 1, meta: {}}) }
@@ -308,6 +314,50 @@ TEST_F(PhLabelColumnTest, AHiddenRowDoesNotWidenTheColumn) {
   root->setProperty("longVisible", false);
   QCoreApplication::processEvents();
   EXPECT_DOUBLE_EQ(columnWidth(), 60.0);
+}
+
+// Dragging the edge chooses a width, kept as a fraction of the panel so it
+// follows the panel's own resizing; double-clicking returns to the labels.
+TEST_F(PhLabelColumnTest, AChosenWidthFollowsThePanel) {
+  QObject *column = root->property("labels").value<QObject *>();
+  ASSERT_TRUE(
+      QMetaObject::invokeMethod(column, "resizeTo", Q_ARG(QVariant, 200)));
+  EXPECT_DOUBLE_EQ(root->property("storedRatio").toDouble(), 0.5);
+  EXPECT_DOUBLE_EQ(columnWidth(), 200.0);
+  root->setProperty("panelWidth", 500);
+  EXPECT_DOUBLE_EQ(columnWidth(), 250.0);
+
+  ASSERT_TRUE(QMetaObject::invokeMethod(column, "fitLabels"));
+  EXPECT_LT(root->property("storedRatio").toDouble(), 0.0);
+  EXPECT_DOUBLE_EQ(columnWidth(), std::round(widest()));
+}
+
+TEST_F(PhLabelColumnTest, ADragLeavesRoomForTheValues) {
+  QObject *column = root->property("labels").value<QObject *>();
+  // The values keep 200px: a four-channel vector has to fit.
+  QMetaObject::invokeMethod(column, "resizeTo", Q_ARG(QVariant, 1000));
+  EXPECT_DOUBLE_EQ(columnWidth(), 200.0);
+  // On a wide panel the 80% share is what stops it.
+  root->setProperty("panelWidth", 2000);
+  QMetaObject::invokeMethod(column, "resizeTo", Q_ARG(QVariant, 5000));
+  EXPECT_DOUBLE_EQ(columnWidth(), 1600.0);
+  QMetaObject::invokeMethod(column, "resizeTo", Q_ARG(QVariant, 5));
+  EXPECT_DOUBLE_EQ(columnWidth(), 60.0);
+}
+
+// Any row's label edge drags the whole column.
+TEST_F(PhLabelColumnTest, TheEdgeOfALabelDragsTheColumn) {
+  window.resize(400, 100);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  const double before = columnWidth();
+  // The edge sits just right of the label, in the gap before the value.
+  const QPoint edge(static_cast<int>(before) + 2, 12);
+  QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, edge);
+  QTest::mouseMove(&window, edge + QPoint(30, 0));
+  QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier,
+                      edge + QPoint(30, 0));
+  EXPECT_NEAR(columnWidth(), before + 30, 1.0);
 }
 } // namespace
 

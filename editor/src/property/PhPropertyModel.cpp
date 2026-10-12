@@ -356,8 +356,10 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   // The preview footer follows whatever the header shows.
   connect(this, &PhPropertyModel::headerChanged, this,
           &PhPropertyModel::updatePreview);
-  if (const auto *ui = phUiState())
+  if (const auto *ui = phUiState()) {
     _previewExpanded = ui->propertyPreviewExpanded;
+    _labelRatio = ui->propertyLabelRatio;
+  }
 
   // Live port-value repaint for a selected graph node: re-reads dataflow
   // values on a timer and emits objectPortValuesChanged only on change, so the
@@ -1723,6 +1725,17 @@ void PhPropertyModel::setPreviewExpanded(bool expanded) {
     phPersistUiState();
   }
   emit previewExpandedChanged();
+}
+
+void PhPropertyModel::setLabelRatio(double ratio) {
+  if (_labelRatio == ratio)
+    return;
+  _labelRatio = ratio;
+  if (auto *ui = phUiState()) {
+    ui->propertyLabelRatio = ratio;
+    phPersistUiState();
+  }
+  emit labelRatioChanged();
 }
 
 void PhPropertyModel::setSceneId(const std::string &sceneId) {

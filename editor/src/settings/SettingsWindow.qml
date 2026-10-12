@@ -15,6 +15,9 @@ Rectangle {
     // One label column per page, so the values line up.
     readonly property PhLabelColumn labels: PhLabelColumn {
         availableWidth: body.availableWidth
+        resizable: true
+        chosenRatio: settingsModel.labelRatio
+        onRatioChosen: ratio => settingsModel.labelRatio = ratio
     }
 
     color: theme.color.background
