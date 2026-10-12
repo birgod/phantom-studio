@@ -457,19 +457,19 @@ void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
 void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
                                       bool consumed) {
   // Arm a pick only when the gizmo didn't grab the press and no camera-control
-  // modifier is held (Shift pans, Alt is reserved); a plain left-drag orbits.
+  // modifier is held (Shift pans, Alt orbits).
   _pressForSelect = !consumed &&
                     event.button == PhMouseButtonEvent::Button::Left &&
                     !(event.modifiers & (PhModShift | PhModAlt));
   if (_pressForSelect)
     _pressPos = QPointF(event.x, event.y);
 
-  // A middle-button press starts a camera orbit/pan, and Shift+left a pan;
+  // A middle-button press, or a Shift/Alt+left one, starts a camera orbit/pan;
   // track it so the nav gizmo orientation can be refreshed as the view moves.
   _cameraDragging =
       !consumed && (event.button == PhMouseButtonEvent::Button::Middle ||
                     (event.button == PhMouseButtonEvent::Button::Left &&
-                     (event.modifiers & PhModShift)));
+                     (event.modifiers & (PhModShift | PhModAlt))));
 }
 
 void PhScene3dView::onAfterMouseMove() {
