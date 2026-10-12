@@ -16,6 +16,7 @@
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
 #include <limits>
+#include <vector>
 
 namespace {
 
@@ -61,19 +62,27 @@ double sampleP(const PhTimeline &tl, double t, const std::string &path) {
   return std::numeric_limits<double>::quiet_NaN();
 }
 
-// Minimal transport for dispatch tests (no decode thread / device).
+// Records what a timeline asks of a player (no decode thread / device).
 struct FakeTransport : PhTransport {
-  double ext = -1.0;
-  PhClockMode mode = PhClockMode::Internal;
+  struct Start {
+    double mixTime;
+    double position;
+  };
+  bool ready = true;
   int pauseCount = 0;
-  void play() override {}
-  void pause() override { ++pauseCount; }
-  void stop() override {}
-  void seek(double) override {}
-  PhPlaybackState playbackState() const override {
-    return PhPlaybackState::Playing;
+  std::vector<double> cues;
+  std::vector<Start> starts;
+  PhPlaybackState state = PhPlaybackState::Stopped;
+
+  void play() override { state = PhPlaybackState::Playing; }
+  void pause() override {
+    ++pauseCount;
+    state = PhPlaybackState::Paused;
   }
-  double position() const override { return ext; }
+  void stop() override { state = PhPlaybackState::Stopped; }
+  void seek(double) override {}
+  PhPlaybackState playbackState() const override { return state; }
+  double position() const override { return 0.0; }
   double duration() const override { return 0.0; }
   void setLoop(bool) override {}
   bool loop() const override { return false; }
@@ -83,10 +92,25 @@ struct FakeTransport : PhTransport {
   bool mute() const override { return false; }
   void setVolume(float) override {}
   float volume() const override { return 1.0f; }
-  void setClockMode(PhClockMode m) override { mode = m; }
-  PhClockMode clockMode() const override { return mode; }
-  void setExternalTime(double s) override { ext = s; }
+  void cue(double position) override {
+    cues.push_back(position);
+    state = PhPlaybackState::Paused;
+  }
+  bool isCued() const override { return ready; }
+  void playAt(double mixTime, double position) override {
+    starts.push_back({mixTime, position});
+    state = PhPlaybackState::Playing;
+  }
 };
+
+PhTimelineClip conducted(const std::string &reference, double start,
+                         double duration) {
+  PhTimelineClip clip;
+  clip.start = start;
+  clip.duration = duration;
+  clip.reference = reference;
+  return clip;
+}
 
 } // namespace
 
@@ -134,7 +158,9 @@ TEST(PhTimelineTest, DistinctPathsCoexistAcrossTracks) {
   EXPECT_EQ(tl.sampleAll(0.0).size(), 2u);
 }
 
+// Without a clock of its own, a timeline counts what it is advanced by.
 TEST(PhTimelinePlayerTest, AdvanceClampsThenLoops) {
+  PhScene3d scene;
   PhTimeline tl;
   addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), clipX(0.0, 10.0));
   PhTimelinePlayer p;
@@ -143,17 +169,20 @@ TEST(PhTimelinePlayerTest, AdvanceClampsThenLoops) {
 
   p.play();
   p.advance(0.5);
+  p.evaluate(&scene);
   EXPECT_NEAR(p.time(), 0.5, 1e-6);
   p.advance(1.0); // past the end -> clamp + stop
+  p.evaluate(&scene);
   EXPECT_NEAR(p.time(), 1.0, 1e-6);
-  EXPECT_FALSE(p.playing());
+  EXPECT_FALSE(p.isPlaying());
 
   p.setLoop(true);
   p.setTime(0.0);
   p.play();
   p.advance(1.5); // wraps
+  p.evaluate(&scene);
   EXPECT_NEAR(p.time(), 0.5, 1e-6);
-  EXPECT_TRUE(p.playing());
+  EXPECT_TRUE(p.isPlaying());
 }
 
 TEST(PhTimelinePlayerTest, EvaluateDrivesBoundNode) {
@@ -268,35 +297,148 @@ TEST(PhTimelinePlayerTest, ActivationTogglesObjectOverRange) {
   EXPECT_FALSE(target->isActive()); // after the clip
 }
 
-TEST(PhTimelinePlayerTest, DrivesMediaTransportUnderExternalClock) {
+// play() cues every player the playhead is over, waits until they are ready,
+// and then starts them all on one moment of the clock -- not each in the frame
+// it happened to be noticed.
+TEST(PhTimelinePlayerTest, PlayCuesThenStartsEveryClipOnOneMoment) {
   PhScene3d scene;
   PhTimeline tl;
-  auto &track = tl.addTrack(PhTimelineTrackKind::Media, "video");
-  PhTimelineClip c;
-  c.start = 1.0;
-  c.duration = 2.0; // active over [1.0, 3.0]
-  c.reference = "vid";
-  track.clips.push_back(c);
+  tl.addTrack(PhTimelineTrackKind::Media)
+      .clips.push_back(conducted("video", 0.0, 2.0));
+  tl.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(conducted("sound", 0.0, 2.0));
 
-  FakeTransport fake;
+  FakeTransport video, sound;
+  sound.ready = false; // still filling up
+  double clock = 10.0;
   PhTimelinePlayer p;
   p.setTimeline(tl);
-  p.setTransport("vid", &fake);
+  p.setClock([&] { return clock; });
+  p.setTransport("video", &video);
+  p.setTransport("sound", &sound);
 
-  p.setTime(0.0);
+  p.play();
   p.evaluate(&scene);
-  EXPECT_EQ(fake.mode, PhClockMode::Internal); // before the clip: untouched
-  EXPECT_LT(fake.ext, 0.0);
+  EXPECT_EQ(video.cues, std::vector<double>{0.0});
+  EXPECT_EQ(sound.cues, std::vector<double>{0.0});
+  EXPECT_TRUE(video.starts.empty()) << "waits for the one not ready";
+  EXPECT_TRUE(p.isPlaying()) << "but is on its way";
 
-  p.setTime(2.0); // inside the clip -> local time 1.0
+  clock = 10.2;
+  sound.ready = true;
   p.evaluate(&scene);
-  EXPECT_EQ(fake.mode, PhClockMode::External);
-  EXPECT_NEAR(fake.ext, 1.0, 1e-6);
-  EXPECT_EQ(fake.pauseCount, 0);
+  ASSERT_EQ(video.starts.size(), 1u);
+  ASSERT_EQ(sound.starts.size(), 1u);
+  EXPECT_EQ(video.starts[0].mixTime, sound.starts[0].mixTime);
+  EXPECT_GT(video.starts[0].mixTime, clock) << "a moment still to come";
+  EXPECT_EQ(video.starts[0].position, 0.0);
+}
 
-  p.setTime(4.0); // past the clip end -> paused once
+// A clip further along is handed its start before it is due, on the same
+// clock the timeline counts -- so it lands exactly where it was placed.
+TEST(PhTimelinePlayerTest, AClipAheadIsHandedItsMomentBeforeItIsDue) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(conducted("sound", 1.0, 1.0));
+  FakeTransport sound;
+  double clock = 0.0;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setClock([&] { return clock; });
+  p.setTransport("sound", &sound);
+
+  p.play();
   p.evaluate(&scene);
-  EXPECT_EQ(fake.pauseCount, 1);
+  EXPECT_EQ(sound.cues, std::vector<double>{0.0}) << "cued ahead of its clip";
+  EXPECT_TRUE(sound.starts.empty());
+
+  clock = 0.5;
+  p.evaluate(&scene);
+  EXPECT_TRUE(sound.starts.empty()) << "not yet";
+
+  clock = 0.98;
+  p.evaluate(&scene);
+  ASSERT_EQ(sound.starts.size(), 1u);
+  // Started at clock 0.05 (the lead), so timeline 1.0 is clock 1.05.
+  EXPECT_NEAR(sound.starts[0].mixTime, 1.05, 1e-9);
+  EXPECT_EQ(sound.starts[0].position, 0.0);
+}
+
+// A looping timeline hands a clip its start again in the next pass.
+TEST(PhTimelinePlayerTest, ALoopHandsClipsTheirNextStart) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.setDuration(2.0);
+  tl.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(conducted("sound", 0.0, 1.0));
+  FakeTransport sound;
+  double clock = 0.0;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setLoop(true);
+  p.setClock([&] { return clock; });
+  p.setTransport("sound", &sound);
+
+  p.play();
+  p.evaluate(&scene);
+  ASSERT_EQ(sound.starts.size(), 1u);
+
+  clock = 2.0;
+  p.evaluate(&scene);
+  ASSERT_EQ(sound.starts.size(), 2u);
+  EXPECT_NEAR(sound.starts[1].mixTime, sound.starts[0].mixTime + 2.0, 1e-9);
+}
+
+// A player whose clip is over is paused; the others play on.
+TEST(PhTimelinePlayerTest, APlayerIsPausedWhenItsClipEnds) {
+  PhScene3d scene;
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Audio);
+  track.clips.push_back(conducted("short", 0.0, 1.0));
+  track.clips.push_back(conducted("long", 0.0, 3.0));
+  FakeTransport shortOne, longOne;
+  double clock = 0.0;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setClock([&] { return clock; });
+  p.setTransport("short", &shortOne);
+  p.setTransport("long", &longOne);
+
+  p.play();
+  p.evaluate(&scene);
+  clock = 0.6;
+  p.evaluate(&scene);
+  EXPECT_EQ(shortOne.state, PhPlaybackState::Playing);
+
+  clock = 1.2;
+  p.evaluate(&scene);
+  EXPECT_EQ(shortOne.state, PhPlaybackState::Paused);
+  EXPECT_EQ(longOne.state, PhPlaybackState::Playing);
+}
+
+// A timeline that is not playing keeps its players cued where the playhead
+// is, so that starting has nothing to wait for -- and scrubbing shows the
+// right moment of each.
+TEST(PhTimelinePlayerTest, AStoppedTimelineKeepsItsPlayersCuedWhereItIs) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Media)
+      .clips.push_back(conducted("video", 1.0, 2.0));
+  FakeTransport video;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setTransport("video", &video);
+
+  p.setTime(2.0);
+  p.evaluate(&scene);
+  EXPECT_EQ(video.cues, std::vector<double>{1.0});
+  p.evaluate(&scene);
+  EXPECT_EQ(video.cues.size(), 1u) << "once per place, not once per frame";
+
+  p.setTime(2.5);
+  p.evaluate(&scene);
+  EXPECT_EQ(video.cues.back(), 1.5);
 }
 
 TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
@@ -317,7 +459,7 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   media->setSource(std::static_pointer_cast<PhMediaResource>(movie));
   media->load();
   ASSERT_NE(media->transport(), nullptr);
-  EXPECT_EQ(media->transport()->clockMode(), PhClockMode::Internal);
+  EXPECT_EQ(media->transport()->playbackState(), PhPlaybackState::Stopped);
 
   auto *host = scene.createNode("TL");
   auto *comp = static_cast<PhTimelineComponent3d *>(
@@ -335,6 +477,6 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
 
   comp->setTime(1.0);
   comp->evaluateNow();
-  // The timeline resolved the placed media component and conducts it.
-  EXPECT_EQ(media->transport()->clockMode(), PhClockMode::External);
+  // The timeline found the placed media component and cued it there.
+  EXPECT_EQ(media->transport()->playbackState(), PhPlaybackState::Paused);
 }

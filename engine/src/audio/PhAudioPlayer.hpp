@@ -64,6 +64,9 @@ public:
   void pause() override;
   void stop() override;
   void seek(double seconds) override;
+  // Starts on the frame of the mix clock that `mixTime` falls on. A clip is
+  // already in memory, so it is always cued.
+  void playAt(double mixTime, double position) override;
   PhPlaybackState playbackState() const override;
   double position() const override;
   double duration() const override;

@@ -1,8 +1,22 @@
 #include "PhTimelinePlayer.hpp"
 #include "PhScene.hpp"
+#include "PhSceneTransport.hpp"
 #include "PhVariant.hpp"
 #include <algorithm>
 #include <cmath>
+
+namespace {
+// How far ahead a clip is handed its start: past the next audio block and the
+// next evaluate, so the moment is still to come when the audio thread gets
+// there. A player playing an earlier clip hands over this much early.
+constexpr double kScheduleAhead = 0.1;
+// How far ahead an upcoming clip's player is cued, so it is full by then.
+constexpr double kCueAhead = 2.0;
+// How long play() waits for its players; one still not ready catches up.
+constexpr double kCueTimeout = 1.0;
+// From deciding to start to the start, for every player to hear of it first.
+constexpr double kStartLead = 0.05;
+} // namespace
 
 std::vector<std::string> PhTimelinePlayer::sourcePaths() const {
   std::vector<std::string> paths;
@@ -82,40 +96,143 @@ void PhTimelinePlayer::syncActivationBindings() {
 void PhTimelinePlayer::setTransport(const std::string &reference,
                                     PhTransport *transport) {
   if (transport)
-    _transports[reference] = transport;
+    _pinned[reference] = transport;
   else
-    _transports.erase(reference);
+    _pinned.erase(reference);
 }
 
 PhTransport *PhTimelinePlayer::transport(const std::string &reference) const {
+  if (auto it = _pinned.find(reference); it != _pinned.end())
+    return it->second;
   auto it = _transports.find(reference);
   return it == _transports.end() ? nullptr : it->second;
 }
 
-void PhTimelinePlayer::stop() {
-  _playing = false;
-  _time = 0.0;
-}
-
-void PhTimelinePlayer::advance(double deltaTime) {
-  if (!_playing)
-    return;
-  _time += deltaTime * _speed;
-  const double dur = duration();
-  if (dur <= 0.0)
-    return;
-  if (_loop) {
-    _time = std::fmod(_time, dur);
-    if (_time < 0.0)
-      _time += dur;
-  } else if (_time >= dur) {
-    _time = dur;
-    _playing = false;
-  } else if (_time < 0.0) {
-    _time = 0.0;
-    _playing = false;
+template <typename F> void PhTimelinePlayer::forEachConducted(F &&f) const {
+  for (const auto &track : activeTimeline().tracks()) {
+    if (track.muted || (track.kind != PhTimelineTrackKind::Media &&
+                        track.kind != PhTimelineTrackKind::Audio))
+      continue;
+    for (const auto &clip : track.clips)
+      if (PhTransport *t = transport(clip.reference))
+        f(clip, *t);
   }
 }
+
+void PhTimelinePlayer::setClock(Clock clock) {
+  if (_state == PhPlaybackState::Playing && !_starting) {
+    pause();
+    _clock = std::move(clock);
+    play();
+    return;
+  }
+  _clock = std::move(clock);
+}
+
+void PhTimelinePlayer::advance(double deltaTime) { _ownClock += deltaTime; }
+
+double PhTimelinePlayer::wrap(double time) const {
+  const double dur = duration();
+  if (dur <= 0.0)
+    return std::max(time, 0.0);
+  if (_loop) {
+    time = std::fmod(time, dur);
+    return time < 0.0 ? time + dur : time;
+  }
+  return std::clamp(time, 0.0, dur);
+}
+
+// ── Commands ────────────────────────────────────────────────────────────────
+
+void PhTimelinePlayer::play() {
+  if (_state == PhPlaybackState::Playing)
+    return;
+  if (_state == PhPlaybackState::Ended)
+    _time = 0.0;
+  _state = PhPlaybackState::Playing;
+  _starting = true;
+  _startAtGiven = false;
+  _startAsked = now();
+  _cueValid = false;
+}
+
+void PhTimelinePlayer::playAt(double mixTime, double position) {
+  if (_state == PhPlaybackState::Playing)
+    pause();
+  _time = position;
+  _state = PhPlaybackState::Playing;
+  _starting = true;
+  _startAtGiven = true;
+  _startAt = mixTime;
+  _cueValid = false;
+}
+
+void PhTimelinePlayer::pause() {
+  if (_state != PhPlaybackState::Playing)
+    return;
+  if (!_starting)
+    _time = wrap(std::max(timeAt(now()), _anchorTime));
+  _state = PhPlaybackState::Paused;
+  _starting = false;
+  pauseAll();
+  // Cued again where it stopped, so playing on has nothing to wait for.
+  _cueValid = false;
+}
+
+void PhTimelinePlayer::stop() {
+  pause();
+  _time = 0.0;
+  _state = PhPlaybackState::Stopped;
+}
+
+void PhTimelinePlayer::seek(double seconds) {
+  if (_state == PhPlaybackState::Playing) {
+    pause();
+    _time = seconds;
+    play();
+    return;
+  }
+  _time = seconds;
+}
+
+void PhTimelinePlayer::cue(double position) {
+  pause();
+  _time = position;
+  _cueValid = false;
+}
+
+bool PhTimelinePlayer::isCued() const {
+  if (!_cueValid)
+    return false;
+  for (const auto &reference : _cueing)
+    if (PhTransport *t = transport(reference); t && !t->isCued())
+      return false;
+  return true;
+}
+
+PhPlaybackState PhTimelinePlayer::playbackState() const { return _state; }
+
+void PhTimelinePlayer::setLoop(bool loop) {
+  if (_state == PhPlaybackState::Playing && !_starting) {
+    // Re-anchored where it is, so the time it has does not jump.
+    const double clock = now();
+    _anchorTime = wrap(timeAt(clock));
+    _anchorClock = clock;
+  }
+  _loop = loop;
+}
+
+void PhTimelinePlayer::setRate(double rate) {
+  rate = std::max(rate, 1e-3);
+  if (_state == PhPlaybackState::Playing && !_starting) {
+    const double clock = now();
+    _anchorTime = timeAt(clock);
+    _anchorClock = clock;
+  }
+  _rate = rate;
+}
+
+// ── Conducting ──────────────────────────────────────────────────────────────
 
 void PhTimelinePlayer::resolve(PhScene *scene) {
   syncBindings();
@@ -124,6 +241,187 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
     b.resolve(scene);
   for (auto &b : _activationBindings)
     b.resolve(scene);
+
+  _transports.clear();
+  if (!scene)
+    return;
+  for (const auto &track : activeTimeline().tracks()) {
+    if (track.kind != PhTimelineTrackKind::Media &&
+        track.kind != PhTimelineTrackKind::Audio)
+      continue;
+    for (const auto &clip : track.clips)
+      if (!clip.reference.empty() && !_pinned.contains(clip.reference))
+        if (PhTransport *t =
+                phFindTransport(scene->findObjectById(clip.reference)))
+          _transports[clip.reference] = t;
+  }
+}
+
+void PhTimelinePlayer::pauseAll() {
+  forEachConducted([](const PhTimelineClip &, PhTransport &t) { t.pause(); });
+  _pending.clear();
+  _engaged.clear();
+}
+
+// Every player ready for `time`: the clip the playhead is over at the place
+// it is over, and one starting soon at its beginning. The rest are quiet.
+void PhTimelinePlayer::cueAt(double time) {
+  pauseAll();
+  _cueing.clear();
+  auto cued = [&](const std::string &reference) {
+    return std::find(_cueing.begin(), _cueing.end(), reference) !=
+           _cueing.end();
+  };
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    if (clip.activeAt(time)) {
+      t.cue(clip.localTime(time));
+      if (!cued(clip.reference))
+        _cueing.push_back(clip.reference);
+    }
+  });
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    if (clip.start > time && clip.start <= time + kCueAhead &&
+        !cued(clip.reference)) {
+      t.cue(0.0);
+      _cueing.push_back(clip.reference);
+    }
+  });
+  _cuedAt = time;
+  _cueValid = true;
+}
+
+// Start everything the playhead is over on `clock`, and count from there.
+void PhTimelinePlayer::go(double clock) {
+  _starting = false;
+  _anchorClock = clock;
+  _anchorTime = _time;
+  _pending.clear();
+  _engaged.clear();
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    if (!clip.activeAt(_time))
+      return;
+    t.playAt(clock, clip.localTime(_time));
+    _engaged.push_back(clip.reference);
+  });
+  _scheduledTo = _time;
+  _cuedTo = _time + kCueAhead;
+}
+
+// Calls `f(start)` for each time `clip` begins in (from, to], loops included.
+template <typename F>
+static void forEachStart(const PhTimelineClip &clip, double from, double to,
+                         double loopLength, F &&f) {
+  if (loopLength <= 0.0) {
+    if (clip.start > from && clip.start <= to)
+      f(clip.start);
+    return;
+  }
+  double k = std::max(0.0, std::floor((from - clip.start) / loopLength) + 1.0);
+  for (double start = clip.start + k * loopLength; start <= to;
+       start = clip.start + (++k) * loopLength)
+    if (start > from)
+      f(start);
+}
+
+void PhTimelinePlayer::schedule(double until) {
+  const double loopLength = _loop ? duration() : 0.0;
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    forEachStart(clip, _scheduledTo, until, loopLength, [&](double start) {
+      t.playAt(clockAt(start), 0.0);
+      _pending[clip.reference] = start;
+    });
+  });
+  _scheduledTo = std::max(_scheduledTo, until);
+}
+
+void PhTimelinePlayer::cueAhead(double until) {
+  const double loopLength = _loop ? duration() : 0.0;
+  auto busy = [&](const std::string &reference) {
+    return _pending.contains(reference) ||
+           std::find(_engaged.begin(), _engaged.end(), reference) !=
+               _engaged.end();
+  };
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    forEachStart(clip, _cuedTo, until, loopLength, [&](double) {
+      // Still playing an earlier clip: its start will seek, and catch up.
+      if (!busy(clip.reference))
+        t.cue(0.0);
+    });
+  });
+  _cuedTo = std::max(_cuedTo, until);
+}
+
+// Clips that have begun are playing; a player whose clip has ended, with no
+// next one handed to it, is paused.
+void PhTimelinePlayer::releaseFinished(double time) {
+  for (auto it = _pending.begin(); it != _pending.end();) {
+    if (it->second <= time) {
+      if (std::find(_engaged.begin(), _engaged.end(), it->first) ==
+          _engaged.end())
+        _engaged.push_back(it->first);
+      it = _pending.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  std::erase_if(_engaged, [&](const std::string &reference) {
+    if (_pending.contains(reference))
+      return false;
+    bool covered = false;
+    forEachConducted([&](const PhTimelineClip &clip, PhTransport &) {
+      covered |= clip.reference == reference && clip.activeAt(_time);
+    });
+    if (covered)
+      return false;
+    if (PhTransport *t = transport(reference))
+      t->pause();
+    return true;
+  });
+}
+
+void PhTimelinePlayer::follow(double clock) {
+  const double time = timeAt(clock);
+  const double dur = duration();
+  if (!_loop && dur > 0.0 && time >= dur) {
+    _time = dur;
+    _state = PhPlaybackState::Ended;
+    pauseAll();
+    _cueValid = false;
+    return;
+  }
+  _time = wrap(std::max(time, _anchorTime));
+  schedule(time + kScheduleAhead);
+  cueAhead(time + kCueAhead);
+  releaseFinished(time);
+}
+
+void PhTimelinePlayer::evaluate(PhScene *scene) {
+  resolve(scene);
+  const double clock = now();
+  if (_starting) {
+    if (!_cueValid)
+      cueAt(_time);
+    // With no player to tell, it started when it was asked to.
+    if (_startAtGiven)
+      go(_startAt);
+    else if (_cueing.empty())
+      go(_startAsked);
+    else if (isCued() || clock - _startAsked >= kCueTimeout)
+      go(clock + kStartLead);
+  } else if (_state != PhPlaybackState::Playing &&
+             (!_cueValid || _cuedAt != _time)) {
+    cueAt(_time);
+  }
+  if (_state == PhPlaybackState::Playing && !_starting)
+    follow(clock);
+
+  for (const auto &sample : activeTimeline().sampleAll(_time)) {
+    if (!sample.value.isValid())
+      continue;
+    if (auto *b = findBinding(sample.path))
+      b->apply(sample.value);
+  }
+  dispatchActivation();
 }
 
 void PhTimelinePlayer::dispatchActivation() {
@@ -143,42 +441,4 @@ void PhTimelinePlayer::dispatchActivation() {
     }
     b.apply(PhVariant(active));
   }
-}
-
-void PhTimelinePlayer::dispatchTransports() {
-  std::vector<PhTransport *> nowDriven;
-  for (const auto &track : activeTimeline().tracks()) {
-    if (track.muted)
-      continue;
-    if (track.kind != PhTimelineTrackKind::Media &&
-        track.kind != PhTimelineTrackKind::Audio)
-      continue;
-    for (const auto &clip : track.clips) {
-      if (!clip.activeAt(_time))
-        continue;
-      PhTransport *t = transport(clip.reference);
-      if (!t)
-        continue;
-      t->setClockMode(PhClockMode::External);
-      t->setExternalTime(clip.localTime(_time));
-      nowDriven.push_back(t);
-    }
-  }
-  // Pause transports that left their clip this evaluate.
-  for (PhTransport *t : _drivenLast)
-    if (std::find(nowDriven.begin(), nowDriven.end(), t) == nowDriven.end())
-      t->pause();
-  _drivenLast = std::move(nowDriven);
-}
-
-void PhTimelinePlayer::evaluate(PhScene *scene) {
-  resolve(scene);
-  for (const auto &sample : activeTimeline().sampleAll(_time)) {
-    if (!sample.value.isValid())
-      continue;
-    if (auto *b = findBinding(sample.path))
-      b->apply(sample.value);
-  }
-  dispatchActivation();
-  dispatchTransports();
 }

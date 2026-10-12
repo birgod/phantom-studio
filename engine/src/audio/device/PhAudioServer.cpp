@@ -351,6 +351,54 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // it: see awaitRender().
   mutable std::atomic<uint64_t> renderEpoch{0};
 
+  // The mix clock: the last block rendered -- where it starts, how long it
+  // is, when it was rendered and at what rate. Written once a block by
+  // whatever renders the mix, read from anywhere; odd while being written, so
+  // a reader takes the four as one reading without a lock.
+  std::atomic<uint32_t> clockSequence{0};
+  std::atomic<int64_t> clockBlockStart{0};
+  std::atomic<int64_t> clockBlockFrames{0};
+  std::atomic<int64_t> clockBlockNs{0};
+  std::atomic<int> clockRate{0};
+
+  // A block of `frames` has been rendered: that much time has passed on the
+  // speakers, whatever the block had in it.
+  void advanceClock(int frames, int rate) {
+    const int64_t start = clockBlockStart.load(std::memory_order_relaxed) +
+                          clockBlockFrames.load(std::memory_order_relaxed);
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+    clockSequence.fetch_add(1, std::memory_order_acq_rel);
+    clockBlockStart.store(start, std::memory_order_relaxed);
+    clockBlockFrames.store(frames, std::memory_order_relaxed);
+    clockBlockNs.store(now, std::memory_order_relaxed);
+    clockRate.store(rate, std::memory_order_relaxed);
+    clockSequence.fetch_add(1, std::memory_order_release);
+  }
+
+  struct ClockReading {
+    int64_t blockStart = 0;
+    int64_t blockFrames = 0;
+    int64_t blockNs = 0;
+    int rate = 0;
+  };
+
+  ClockReading readClock() const {
+    for (;;) {
+      const uint32_t before = clockSequence.load(std::memory_order_acquire);
+      if (before & 1u)
+        continue;
+      ClockReading reading{clockBlockStart.load(std::memory_order_relaxed),
+                           clockBlockFrames.load(std::memory_order_relaxed),
+                           clockBlockNs.load(std::memory_order_relaxed),
+                           clockRate.load(std::memory_order_relaxed)};
+      std::atomic_thread_fence(std::memory_order_acquire);
+      if (clockSequence.load(std::memory_order_relaxed) == before)
+        return reading;
+    }
+  }
+
   PhAudioBackend *find(const std::string &name) const {
     for (const auto &backend : backends)
       if (backend->name() == name)
@@ -1317,7 +1365,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     PhAudioMixGraph *mix = graph.acquire();
     if (!mix || mix->buses.empty())
       return 0;
+    const int block = frames;
     frames = renderBuses(*mix, frames, channels);
+    advanceClock(block, mix->sampleRate);
     if (frames <= 0)
       return 0;
     renderSends(*mix, frames);
@@ -1357,6 +1407,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       mix->input->processAudio(recorded);
     }
     const int rendered = renderBuses(*mix, frames, mix->masterChannels);
+    advanceClock(frames, mix->sampleRate);
     renderSends(*mix, rendered);
     place(*mix, mix->routes, output, rendered, deviceChannels);
     if (toneLink.load(std::memory_order_relaxed) == nullptr)
@@ -2014,6 +2065,24 @@ int PhAudioServer::renderMix(float *output, int frames, int channels) {
   return _impl->renderMix(output, frames, channels);
 }
 
+double PhAudioServer::mixTime() const {
+  const Impl::ClockReading clock = _impl->readClock();
+  if (clock.rate <= 0)
+    return 0.0;
+  const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now().time_since_epoch())
+                       .count();
+  const double elapsed = static_cast<double>(now - clock.blockNs) * 1e-9;
+  const double played = std::clamp(elapsed * clock.rate, 0.0,
+                                   static_cast<double>(clock.blockFrames));
+  return (static_cast<double>(clock.blockStart) + played) / clock.rate;
+}
+
+int64_t PhAudioServer::mixFrame() const {
+  const Impl::ClockReading clock = _impl->readClock();
+  return clock.blockStart + clock.blockFrames;
+}
+
 void PhAudioServer::setChain(std::unique_ptr<PhAudioChain> chain) {
   std::lock_guard lock(_impl->control);
   // Publishing nothing would leave the running chain in place, so removing the
@@ -2139,6 +2208,11 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
       .meta(PhMeta::ReadOnly, true)
+      .method("mixTime", &PhAudioServer::mixTime)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Seconds of sound mixed so far: the clock PhTransport::playAt "
+            "counts on.")
       .method("getBackendNames", &PhAudioServer::getBackendNames)
       .meta(PhMeta::ReadOnly, true)
       .method("getBusNames", &PhAudioServer::getBusNames)

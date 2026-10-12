@@ -17,22 +17,34 @@
 #include <mutex>
 #include <stop_token>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
 constexpr int kChunkFrames = 2048;
 constexpr int kMaxVideoFrames = 16;
+// How near the target a cue has to have decoded: about a frame of picture,
+// and as much sound ahead of it.
+constexpr double kCueTolerance = 0.05;
 using Clock = std::chrono::steady_clock;
 } // namespace
 
 // Ring buffer bridging the decode thread (producer) and the audio device
 // callback (consumer). Tracks consumed frames as the audio playback clock.
+//
+// Anchored to the mix clock (startAt), it plays what the anchor says belongs
+// in each block rather than whatever is next in the ring: silence up to a start
+// that falls inside the block, and a skip over whatever is behind -- the audio
+// before the seek target that a keyframe seek lands on, a start told too late,
+// samples that came late after the decoder fell behind. All three are the same
+// correction, so a movie stays on the sample the clock gave it.
 class PhMediaSoundSource : public PhAudioSource {
 public:
-  PhMediaSoundSource(int capacitySamples, int channels, int sampleRate)
+  PhMediaSoundSource(int capacitySamples, int channels, int sampleRate,
+                     const PhAudioServer *clock)
       : _ring(static_cast<size_t>(capacitySamples)),
         _scratch(static_cast<size_t>(capacitySamples)), _channels(channels),
-        _sampleRate(sampleRate) {}
+        _sampleRate(sampleRate), _clock(clock) {}
 
   int channels() const { return _channels; }
   int sampleRate() const { return _sampleRate; }
@@ -42,8 +54,24 @@ public:
     return static_cast<int>((_ring.size() - _count) / _channels);
   }
 
-  void push(const float *data, int frames) {
+  // The media time the ring holds audio up to.
+  double bufferedUntil() {
     std::lock_guard lock(_mtx);
+    std::lock_guard clockLock(_clockMtx);
+    return _baseSec + static_cast<double>(_blockStart + _blockFrames +
+                                          _count / _channels) /
+                          _sampleRate;
+  }
+
+  // `pts` is the media time of the first frame, when known. The first push
+  // after a reset says where the ring starts: a seek lands where the picture
+  // can start, and the sound around it need not start there too.
+  void push(const float *data, int frames, double pts) {
+    std::lock_guard lock(_mtx);
+    if (std::exchange(_fresh, false) && pts >= 0.0) {
+      std::lock_guard clockLock(_clockMtx);
+      _baseSec = pts;
+    }
     const size_t n = static_cast<size_t>(frames) * _channels;
     for (size_t i = 0; i < n && _count < _ring.size(); ++i) {
       _ring[(_head + _count) % _ring.size()] = data[i];
@@ -67,25 +95,44 @@ public:
       dst = _scratch.data();
     }
 
-    const size_t want = static_cast<size_t>(frames) * _channels;
+    // Where the anchor puts this block, against where the ring is.
+    int lead = 0;
+    size_t dropped = 0;
+    if (const int64_t ahead = anchorOffset(); ahead < 0) {
+      lead = static_cast<int>(std::min<int64_t>(-ahead, frames));
+    } else if (ahead > 0) {
+      dropped = std::min(static_cast<size_t>(ahead) * _channels, _count);
+      _head = (_head + dropped) % _ring.size();
+      _count -= dropped;
+    }
+    std::fill_n(dst, static_cast<size_t>(lead) * _channels, 0.0f);
+
+    const size_t want = static_cast<size_t>(frames - lead) * _channels;
+    float *played = dst + static_cast<size_t>(lead) * _channels;
     size_t i = 0;
     for (; i < want && _count > 0; ++i) {
-      dst[i] = _ring[_head];
+      played[i] = _ring[_head];
       _head = (_head + 1) % _ring.size();
       --_count;
     }
     const int producedFrames = static_cast<int>(i / _channels);
+    const int written = producedFrames > 0 ? lead + producedFrames : 0;
     if (dst != out)
-      phMapAudioChannels(dst, _channels, out, channels, producedFrames);
+      phMapAudioChannels(dst, _channels, out, channels, written);
 
     {
       std::lock_guard clockLock(_clockMtx);
-      _blockStart += _blockFrames;
+      _blockStart += _blockFrames + dropped / _channels;
       _blockFrames = static_cast<uint64_t>(producedFrames);
-      _blockTime = std::chrono::steady_clock::now();
+      // The ring's first sample in this block plays `lead` frames into it.
+      _blockTime =
+          std::chrono::steady_clock::now() +
+          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+              std::chrono::duration<double>(static_cast<double>(lead) /
+                                            _sampleRate));
     }
-    pushTap(dst, i);
-    return producedFrames;
+    pushTap(played, i);
+    return written;
   }
 
   // Graph-side tap: drain everything played since the last call. Returns
@@ -102,6 +149,7 @@ public:
     std::lock_guard lock(_mtx);
     _head = 0;
     _count = 0;
+    _fresh = true;
     std::lock_guard clockLock(_clockMtx);
     _blockStart = 0;
     _blockFrames = 0;
@@ -122,15 +170,50 @@ public:
       const double elapsed = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - _blockTime)
                                  .count();
-      played +=
-          std::min(elapsed * _sampleRate, static_cast<double>(_blockFrames));
+      played += std::clamp(elapsed * _sampleRate, 0.0,
+                           static_cast<double>(_blockFrames));
     }
     return _baseSec + played / _sampleRate;
   }
 
-  void setPlaying(bool playing) { _playing.store(playing); }
+  void setPlaying(bool playing) {
+    _anchored.store(false);
+    _playing.store(playing);
+  }
+
+  // Play media time `position` on mix frame `mixFrame`, and keep to it. A
+  // looping movie gives its length, which the anchor wraps at.
+  void startAt(int64_t mixFrame, double position, double loopLength) {
+    _anchorFrame.store(mixFrame);
+    _anchorPosition.store(position);
+    _loopLength.store(loopLength);
+    _anchored.store(true);
+    _playing.store(true);
+  }
 
 private:
+  // Frames the ring is ahead of the anchor at this block's first frame:
+  // positive is late (skip that much), negative is early (that much silence).
+  // Requires _mtx.
+  int64_t anchorOffset() const {
+    if (!_anchored.load() || !_clock)
+      return 0;
+    double expected =
+        _anchorPosition.load() +
+        static_cast<double>(_clock->mixFrame() - _anchorFrame.load()) /
+            _sampleRate;
+    const double loopLength = _loopLength.load();
+    if (loopLength > 0.0 && expected >= loopLength)
+      expected = std::fmod(expected, loopLength);
+    double actual = 0.0;
+    {
+      std::lock_guard clockLock(_clockMtx);
+      actual = _baseSec +
+               static_cast<double>(_blockStart + _blockFrames) / _sampleRate;
+    }
+    return std::llround((expected - actual) * _sampleRate);
+  }
+
   // Copy just-played samples into the graph tap, capped at ~0.5s so a stalled
   // graph consumer drops the oldest audio instead of growing unbounded.
   void pushTap(const float *data, size_t samples) {
@@ -147,9 +230,11 @@ private:
   std::vector<float> _ring;
   std::vector<float> _scratch; // channel mapping staging, sized once
   size_t _head = 0;
-  size_t _count = 0; // samples currently buffered
+  size_t _count = 0;  // samples currently buffered
+  bool _fresh = true; // nothing pushed since the last reset
   int _channels;
   int _sampleRate;
+  const PhAudioServer *_clock;
   // The playback clock: frames handed over before the latest block, that block,
   // and when it was handed over. Guarded separately from the ring so a reader
   // of the clock never waits on a decode-side push.
@@ -159,6 +244,10 @@ private:
   std::chrono::steady_clock::time_point _blockTime;
   double _baseSec = 0.0;
   std::atomic<bool> _playing{false};
+  std::atomic<bool> _anchored{false};
+  std::atomic<int64_t> _anchorFrame{0};
+  std::atomic<double> _anchorPosition{0.0};
+  std::atomic<double> _loopLength{0.0};
 
   std::mutex _tapMtx;
   std::vector<float> _tap; // interleaved, drained by the graph thread
@@ -183,8 +272,14 @@ struct PhMediaPlayer::Impl {
   std::unique_ptr<PhMediaSoundSource> soundSource;
 
   std::atomic<PhPlaybackState> state{PhPlaybackState::Stopped};
-  std::atomic<PhClockMode> clockMode{PhClockMode::Internal};
-  std::atomic<double> externalTime{0.0};
+  const PhAudioServer *server = nullptr;
+
+  // Anchored to the mix clock by playAt(): the media time `anchorPosition`
+  // plays at mix time `anchorTime`, and the picture follows that rather than
+  // the movie's own sound or the wall.
+  std::atomic<bool> anchored{false};
+  std::atomic<double> anchorTime{0.0};
+  std::atomic<double> anchorPosition{0.0};
 
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
@@ -209,6 +304,12 @@ struct PhMediaPlayer::Impl {
   // Decode thread.
   std::jthread thread;
   std::atomic<double> seekRequest{std::nan("")};
+  // Where the last seek was asked to go, and whether the decode thread has
+  // got there. Its two streams' ends, mirrored for cue readiness.
+  double seekTarget = 0.0;
+  std::atomic<bool> seeking{false};
+  std::atomic<bool> videoEnded{false};
+  std::atomic<bool> audioEnded{false};
 
   // Wall clock (used when there is no audio master).
   std::mutex wallMutex;
@@ -244,20 +345,31 @@ struct PhMediaPlayer::Impl {
     }
   }
 
-  void wallPause() {
-    std::lock_guard lock(wallMutex);
-    if (wallRunning) {
-      double elapsed =
-          std::chrono::duration<double>(Clock::now() - wallStart).count();
-      wallBase += elapsed * rate;
-      wallRunning = false;
-    }
+  double masterClock() {
+    if (anchored.load())
+      return anchoredClock();
+    // Held: the wall clock is set where it stopped, or where a seek went.
+    const PhPlaybackState st = state.load();
+    if (st == PhPlaybackState::Paused || st == PhPlaybackState::Stopped)
+      return wallNow();
+    return useAudioClock() ? soundSource->clockSec() : wallNow();
   }
 
-  double masterClock() {
-    if (clockMode.load() == PhClockMode::External)
-      return externalTime.load();
-    return useAudioClock() ? soundSource->clockSec() : wallNow();
+  double anchoredClock() const {
+    double pos = anchorPosition.load() +
+                 std::max(0.0, server->mixTime() - anchorTime.load());
+    if (loop && info.duration > 0.0 && pos >= info.duration)
+      pos = std::fmod(pos, info.duration);
+    return pos;
+  }
+
+  // Back on the movie's own clock, from where the anchor had got to. The ring
+  // is left alone: what is in it is still the next audio.
+  void releaseAnchor() {
+    if (!anchored.load())
+      return;
+    wallSet(anchoredClock(), true);
+    anchored.store(false);
   }
 
   void clearVideo() {
@@ -290,13 +402,23 @@ struct PhMediaPlayer::Impl {
     return static_cast<int>(videoQueue.size());
   }
 
+  // The media time the queue holds pictures up to.
+  double videoQueuedUntil() {
+    std::lock_guard lock(videoMutex);
+    return videoQueue.empty() ? -1.0 : videoQueue.back().pts;
+  }
+
   void doSeek(double sec) {
+    videoEnded.store(false);
+    audioEnded.store(false);
     double landed = sec;
     decoder.seek(sec, &landed);
     clearVideo();
     if (soundSource)
       soundSource->reset(landed);
-    wallSet(landed, state.load() == PhPlaybackState::Playing);
+    // The picture is held at the target, not at the keyframe the seek landed
+    // on, so the frames decoded on the way are let go as they arrive.
+    wallSet(sec, state.load() == PhPlaybackState::Playing);
   }
 
   void decodeLoop(std::stop_token stopToken);
@@ -320,6 +442,7 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       doSeek(sr);
       decVideoEof = decAudioEof = false;
       decVideoPts = decAudioPts = sr;
+      seeking.store(false);
     }
 
     PhPlaybackState st = state.load();
@@ -361,6 +484,7 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       auto image = decoder.readVideoFrame(&pts);
       if (!image) {
         decVideoEof = true;
+        videoEnded.store(true);
         continue;
       }
       decVideoPts = pts;
@@ -375,9 +499,10 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       int n = decoder.readAudio(audioScratch.data(), kChunkFrames, &firstPts);
       if (n <= 0) {
         decAudioEof = true;
+        audioEnded.store(true);
         continue;
       }
-      soundSource->push(audioScratch.data(), n);
+      soundSource->push(audioScratch.data(), n, firstPts);
       decAudioPts = (firstPts >= 0.0 ? firstPts : decAudioPts) +
                     static_cast<double>(n) / audioSampleRate;
     }
@@ -448,6 +573,7 @@ void PhMediaPlayer::openMedia() {
   // gets it on a machine that has no speakers at all.
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   const bool wantAudio = server != nullptr;
+  _impl->server = server;
 
   _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
   // The device decides the mixing format; the decoder resamples to it.
@@ -460,8 +586,8 @@ void PhMediaPlayer::openMedia() {
   _impl->audioEnabled = wantAudio && _impl->info.hasAudio;
   if (_impl->audioEnabled) {
     _impl->soundSource = std::make_unique<PhMediaSoundSource>(
-        format.sampleRate * format.channels, format.channels,
-        format.sampleRate);
+        format.sampleRate * format.channels, format.channels, format.sampleRate,
+        server);
     _impl->soundSource->setGain(_impl->effectiveGain());
     server->addSource(_impl->soundSource.get(), _impl->audioBus);
   }
@@ -486,6 +612,7 @@ void PhMediaPlayer::closeMedia() {
   _impl->decoder.close();
   _impl->info = PhMediaDecoder::Info{};
   _impl->audioEnabled = false;
+  _impl->anchored.store(false);
   _impl->state.store(PhPlaybackState::Stopped);
   _impl->wallSet(0.0, false);
   _impl->clearVideo();
@@ -500,6 +627,7 @@ double PhMediaPlayer::duration() const { return _impl->info.duration; }
 void PhMediaPlayer::play() {
   if (_impl->state.load() == PhPlaybackState::Ended)
     seek(0.0);
+  _impl->releaseAnchor();
   _impl->state.store(PhPlaybackState::Playing);
   _impl->wallResume();
   if (_impl->soundSource)
@@ -507,21 +635,65 @@ void PhMediaPlayer::play() {
 }
 
 void PhMediaPlayer::pause() {
+  const double at = _impl->masterClock();
+  _impl->anchored.store(false);
   _impl->state.store(PhPlaybackState::Paused);
-  _impl->wallPause();
+  _impl->wallSet(at, false);
   if (_impl->soundSource)
     _impl->soundSource->setPlaying(false);
 }
 
 void PhMediaPlayer::stop() {
+  _impl->anchored.store(false);
   _impl->state.store(PhPlaybackState::Stopped);
   if (_impl->soundSource)
     _impl->soundSource->setPlaying(false);
-  _impl->seekRequest.store(0.0);
+  seek(0.0);
   _impl->wallSet(0.0, false);
 }
 
-void PhMediaPlayer::seek(double seconds) { _impl->seekRequest.store(seconds); }
+void PhMediaPlayer::seek(double seconds) {
+  _impl->seekTarget = seconds;
+  _impl->seeking.store(true);
+  _impl->seekRequest.store(seconds);
+}
+
+bool PhMediaPlayer::isCued() const {
+  if (!isOpen())
+    return true;
+  if (_impl->seeking.load() || !std::isnan(_impl->seekRequest.load()))
+    return false;
+  // A keyframe seek lands before the target, so what has been decoded since
+  // has to reach it -- a queue of frames before it is not ready.
+  const double target = _impl->seekTarget;
+  const bool video = !_impl->info.hasVideo || _impl->videoEnded.load() ||
+                     _impl->videoQueuedUntil() >= target - kCueTolerance;
+  const bool audio =
+      !_impl->soundSource || _impl->audioEnded.load() ||
+      _impl->soundSource->bufferedUntil() >= target + kCueTolerance;
+  return video && audio;
+}
+
+void PhMediaPlayer::playAt(double mixTime, double position) {
+  if (!_impl->server || !isOpen()) {
+    seek(position);
+    play();
+    return;
+  }
+  // Already cued there, the first samples are waiting in the ring; otherwise
+  // the anchor skips whatever arrives late.
+  if (!(isCued() && _impl->seekTarget == position) ||
+      _impl->state.load() == PhPlaybackState::Ended)
+    seek(position);
+  _impl->anchorTime.store(mixTime);
+  _impl->anchorPosition.store(position);
+  _impl->anchored.store(true);
+  _impl->state.store(PhPlaybackState::Playing);
+  if (_impl->soundSource)
+    _impl->soundSource->startAt(
+        std::llround(mixTime * _impl->server->sampleRate()), position,
+        _impl->loop ? _impl->info.duration : 0.0);
+}
 
 PhPlaybackState PhMediaPlayer::playbackState() const {
   return _impl->state.load();
@@ -535,16 +707,6 @@ void PhMediaPlayer::setPlaying(bool playing) {
 }
 
 double PhMediaPlayer::position() const { return _impl->masterClock(); }
-
-void PhMediaPlayer::setClockMode(PhClockMode mode) {
-  _impl->clockMode.store(mode);
-}
-PhClockMode PhMediaPlayer::clockMode() const { return _impl->clockMode.load(); }
-void PhMediaPlayer::setExternalTime(double seconds) {
-  // Frame selection (acquireFrame) honors this immediately. Driving decode /
-  // seek to follow large jumps (timeline scrubbing) is a timeline-time TODO.
-  _impl->externalTime.store(seconds);
-}
 
 void PhMediaPlayer::setLoop(bool loop) { _impl->loop = loop; }
 bool PhMediaPlayer::loop() const { return _impl->loop; }
@@ -622,9 +784,4 @@ PH_REGISTRATION {
       .value("Playing", PhPlaybackState::Playing)
       .value("Paused", PhPlaybackState::Paused)
       .value("Ended", PhPlaybackState::Ended);
-
-  PhEnum<PhClockMode>("ClockMode")
-      .module("Media")
-      .value("Internal", PhClockMode::Internal)
-      .value("External", PhClockMode::External);
 }

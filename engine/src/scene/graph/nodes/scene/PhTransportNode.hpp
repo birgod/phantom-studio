@@ -1,0 +1,28 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGraphNode.hpp"
+#include <memory>
+#include <string>
+
+// Drives a player from the graph: a node or component in any open scene, or a
+// player node in this graph -- whatever offers a transport (an Audio Player, a
+// Media Player, a Timeline). Exec pins play / pause / stop / restart / cue it,
+// and it reports back whether it plays, where it is, and when it ends.
+//
+// A player in another scene belongs to that scene's thread, so the commands
+// are carried there and its state is read back there, a frame late.
+class PH_API PhTransportNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhTransportNode();
+  ~PhTransportNode() override;
+
+  const std::string &targetId() const;
+  void setTargetId(const std::string &id);
+
+  void process() override;
+};

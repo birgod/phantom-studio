@@ -10,20 +10,15 @@ enum class PhPlaybackState {
   Ended,   // reached the end (non-looping)
 };
 
-// Clock source of a player. External lets a driver (a timeline / graph) push the
-// master time via setExternalTime(); the player's own play/pause/wall clock is
-// then ignored so several players can be scrubbed in lockstep.
-enum class PhClockMode { Internal, External };
-
 /**
  * @brief Common transport contract implemented by every player
  *
- * A pure interface (no stored state, no scene dependency) so a timeline, a graph
- * control node or the
- * property panel can drive any player uniformly. Concrete players own their own
- * (thread-appropriate) state — the media player, for one, reads rate/loop on its
- * decode thread — so this carries the surface, not the storage. Authoring knobs
- * (loop / rate / mute / volume) live here because every player exposes them.
+ * A pure interface (no stored state, no scene dependency) so a timeline, a
+ * graph control node or the property panel can drive any player uniformly.
+ * Concrete players own their own (thread-appropriate) state — the media player,
+ * for one, reads rate/loop on its decode thread — so this carries the surface,
+ * not the storage. Authoring knobs (loop / rate / mute / volume) live here
+ * because every player exposes them.
  */
 class PH_API PhTransport {
 public:
@@ -54,9 +49,26 @@ public:
   virtual void setVolume(float volume) = 0;
   virtual float volume() const = 0;
 
-  // ── Clock source ──────────────────────────────────────────────────────────
-  // Default: Internal-only. External-capable players override these.
-  virtual void setClockMode(PhClockMode) {}
-  virtual PhClockMode clockMode() const { return PhClockMode::Internal; }
-  virtual void setExternalTime(double /*seconds*/) {}
+  // ── Starting together ─────────────────────────────────────────────────────
+  // Two players told play() in the same frame do not start together: each
+  // command lands somewhere in an audio block, and a decoder takes its own
+  // time to put out a first frame. So starting together is two steps.
+  //
+  // cue(): get ready to play from `position` without starting -- whatever
+  // cannot happen in an instant (a seek, a decoder filling up) happens now.
+  virtual void cue(double position) {
+    pause();
+    seek(position);
+  }
+  // Whether the last cue() has finished: the player could start this instant.
+  virtual bool isCued() const { return true; }
+  // Play from `position` when the mix clock (PhAudioServer::mixTime) reaches
+  // `mixTime`. Players given the same moment start on the same sample, and one
+  // told too late starts where it would have been by now, so it is still with
+  // the others. A player that cannot keep a schedule starts at once.
+  virtual void playAt(double mixTime, double position) {
+    (void)mixTime;
+    seek(position);
+    play();
+  }
 };

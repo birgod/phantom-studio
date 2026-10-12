@@ -17,7 +17,8 @@ class PhMovieResource;
  * The runtime playhead of a media file: owns a PhMediaDecoder, a decode thread,
  * a bounded video frame queue, and a sound source registered with
  * PhAudioServer. The master clock is the audio clock when audio is playing,
- * otherwise wall time — so playback works both in the editor and headless.
+ * otherwise wall time — so playback works both in the editor and headless —
+ * and the mix clock once playAt() has anchored it.
  *
  * Not a resource: it references a PhMovieResource (the shared data asset)
  * and is owned by whatever needs its output — a PhMediaTextureResource for
@@ -94,9 +95,11 @@ public:
   bool mute() const override;
   void setVolume(float volume) override;
   float volume() const override;
-  void setClockMode(PhClockMode mode) override;
-  PhClockMode clockMode() const override;
-  void setExternalTime(double seconds) override;
+  // Cued once the seek has landed and both streams have decoded up to it.
+  bool isCued() const override;
+  // Anchors the picture and the sound to the mix clock: both follow it from
+  // then on, rather than the movie's own sound or the wall.
+  void playAt(double mixTime, double position) override;
 
   // Authoring: start playing as soon as the player opens.
   void setAutoPlay(bool autoPlay);

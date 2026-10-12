@@ -218,6 +218,22 @@ public:
   // one thread at a time.
   int renderMix(float *output, int frames, int channels);
 
+  // ── The mix clock ─────────────────────────────────────────────────────────
+  // How much sound has been mixed, in seconds. Everything that has to start
+  // together counts on this (PhTransport::playAt): it is the speakers' own
+  // clock, moved only by rendering a block -- on the device or on the idle
+  // clock -- so two sounds started on it cannot drift apart.
+  //
+  // Smooth between blocks: the last block is taken to play out over its own
+  // length, so a 60fps reader sees it move evenly, and it never runs past what
+  // has been rendered. Any thread.
+  double mixTime() const;
+
+  // The first frame of the block being rendered, for a source inside read()
+  // that has to know where in its block a moment falls. Outside a render, the
+  // first frame of the next block. Frames at sampleRate().
+  int64_t mixFrame() const;
+
   // Master processor chain, run over the master bus on its way out. Built
   // whole on the calling thread and handed over -- the running one is never
   // edited, which is what lets the audio thread take it without waiting.

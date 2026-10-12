@@ -52,6 +52,8 @@ void PhMediaAudioNode::onStart() {
 
 void PhMediaAudioNode::onStop() { _impl->player.stop(); }
 
+PhTransport *PhMediaAudioNode::transport() { return &_impl->player; }
+
 void PhMediaAudioNode::process() {
   _impl->control.apply(*this, _impl->player);
   auto outs = getOutputs();

@@ -58,6 +58,8 @@ void PhVideoFrameNode::onStop() {
   _impl->lastFrame.reset();
 }
 
+PhTransport *PhVideoFrameNode::transport() { return &_impl->player; }
+
 void PhVideoFrameNode::process() {
   _impl->control.apply(*this, _impl->player);
   auto outs = getOutputs();
@@ -71,10 +73,10 @@ void PhVideoFrameNode::process() {
   if (!outs.empty())
     // PhVariant cannot hold a const shared_ptr, so the const stops here --
     // see PhTextureSourceNode.
-    outs[0]->setValue(_impl->lastFrame
-                          ? PhVariant(std::const_pointer_cast<PhImage>(
-                                _impl->lastFrame))
-                                       : PhVariant());
+    outs[0]->setValue(
+        _impl->lastFrame
+            ? PhVariant(std::const_pointer_cast<PhImage>(_impl->lastFrame))
+            : PhVariant());
 }
 
 PH_REGISTRATION {

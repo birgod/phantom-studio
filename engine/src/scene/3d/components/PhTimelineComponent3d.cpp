@@ -1,9 +1,10 @@
 #include "PhTimelineComponent3d.hpp"
+#include "PhAudioServer.hpp"
+#include "PhEngine.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhTimelineResource.hpp"
-#include "PhTransportProvider.hpp"
 
 PhTimelineComponent3d::PhTimelineComponent3d() { setName("Timeline"); }
 
@@ -49,31 +50,9 @@ void PhTimelineComponent3d::setTargetId(const std::string &objectId) {
   _player.setTargetAll(objectId);
 }
 
-void PhTimelineComponent3d::syncTransports() {
-  PhScene *s = scene();
-  if (!s)
-    return;
-  for (const auto &track : _player.activeTimeline().tracks()) {
-    if (track.kind != PhTimelineTrackKind::Media &&
-        track.kind != PhTimelineTrackKind::Audio)
-      continue;
-    for (const auto &clip : track.clips) {
-      if (clip.reference.empty())
-        continue;
-      auto *node = dynamic_cast<PhNode3d *>(s->findObjectById(clip.reference));
-      if (!node)
-        continue;
-      if (auto *provider = node->getComponent<PhTransportProvider>())
-        _player.setTransport(clip.reference, provider->transport());
-    }
-  }
-}
-
 void PhTimelineComponent3d::evaluateNow() {
-  if (auto *s = scene()) {
-    syncTransports();
+  if (auto *s = scene())
     _player.evaluate(s);
-  }
 }
 
 void PhTimelineComponent3d::onLoad() { _timelineRef.setActive(true); }
@@ -82,12 +61,14 @@ void PhTimelineComponent3d::onUnload() { _timelineRef.setActive(false); }
 
 void PhTimelineComponent3d::onStart() {
   syncTimelineOverride();
-  syncTransports();
-  if (auto *s = scene())
-    _player.resolve(s);
+  // The mix clock, so the players it starts are started on their own clock.
+  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    _player.setClock([audio] { return audio->mixTime(); });
   if (_autoPlay)
     _player.play();
 }
+
+void PhTimelineComponent3d::onStop() { _player.stop(); }
 
 void PhTimelineComponent3d::onUpdate(double deltaTime) {
   auto *s = scene();
@@ -121,5 +102,7 @@ PH_REGISTRATION {
       .readonly_property("playing", &PhTimelineComponent3d::playing)
       .method("play", &PhTimelineComponent3d::play)
       .method("pause", &PhTimelineComponent3d::pause)
-      .method("stop", &PhTimelineComponent3d::stop);
+      .method("stop", &PhTimelineComponent3d::stop)
+      .method("cue", &PhTimelineComponent3d::cue)
+      .params({"time"});
 }

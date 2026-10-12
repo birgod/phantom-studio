@@ -72,3 +72,12 @@ set_target_properties(PhAudioBusTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhAudioBusTest)
+
+add_executable(PhPlaybackSyncTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPlaybackSyncTest.cpp)
+target_link_libraries(PhPlaybackSyncTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPlaybackSyncTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPlaybackSyncTest)
