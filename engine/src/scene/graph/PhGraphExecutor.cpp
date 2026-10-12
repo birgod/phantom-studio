@@ -322,7 +322,7 @@ struct PhGraphExecutor::Impl {
         continue;
       }
 
-      target->setValue(std::move(event.value));
+      target->receivePulse(std::move(event.value));
       pullDataInputs(*targetNode, plan);
       targetNode->process();
       snapshotInputs(*targetNode);

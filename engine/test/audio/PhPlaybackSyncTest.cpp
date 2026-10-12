@@ -8,10 +8,12 @@
 #include <PhAudioClipResource.hpp>
 #include <PhAudioPlayer.hpp>
 #include <PhAudioPlayerComponent2d.hpp>
+#include <PhAudioPlayerNode.hpp>
 #include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhManualTriggerNode.hpp>
 #include <PhMediaPlayer.hpp>
 #include <PhNode2d.hpp>
 #include <PhNullAudioBackend.hpp>
@@ -277,6 +279,41 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
   runtime->stop();
   runtime->unload();
   scenes->unregisterScene("sync-show");
+}
+
+// The Trigger button on a Manual Trigger node plays a sound in the graph:
+// the button runs the node, and its pulse runs whatever is wired to it. And
+// again after the graph is stopped and started, when the pulse count -- the
+// value on the wire -- starts over from the one the player last saw.
+TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
+  PhGraphScene graph;
+  auto *trigger = static_cast<PhManualTriggerNode *>(
+      graph.addNode(std::make_shared<PhManualTriggerNode>()));
+  auto *player = static_cast<PhAudioPlayerNode *>(
+      graph.addNode(std::make_shared<PhAudioPlayerNode>()));
+  player->setClip(rampClip(rate));
+  ASSERT_NE(graph.connect(trigger->findOutput("trigger"),
+                          player->findInput("restart")),
+            nullptr);
+
+  for (int run = 0; run < 2; ++run) {
+    graph.load();
+    graph.start();
+    graph.update(1.0 / 60.0);
+    played.clear();
+    pump();
+    EXPECT_EQ(firstHeard(), -1) << "waits for its trigger, run " << run;
+
+    graph.processNode(trigger); // what the Trigger button does
+    played.clear();
+    pump();
+    EXPECT_EQ(firstHeard(), played.front().first)
+        << "plays from the next block, run " << run;
+    EXPECT_TRUE(player->findOutput("playing")->value().toBool());
+
+    graph.stop();
+    graph.unload();
+  }
 }
 
 // A movie anchored to the mix clock: from the frame it was given, it sounds

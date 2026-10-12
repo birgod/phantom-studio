@@ -105,6 +105,10 @@ void PhGraphPort::setValue(PhVariant value) {
   _impl->value = std::move(value);
   ++_impl->revision;
 }
+void PhGraphPort::receivePulse(PhVariant value) {
+  _impl->value = std::move(value);
+  ++_impl->revision;
+}
 uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
 PH_REGISTRATION {
