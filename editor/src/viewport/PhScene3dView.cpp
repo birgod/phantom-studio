@@ -464,10 +464,12 @@ void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
   if (_pressForSelect)
     _pressPos = QPointF(event.x, event.y);
 
-  // Only a middle-button press starts a camera orbit/pan; track it so the nav
-  // gizmo orientation can be refreshed as the view moves.
+  // A middle-button press starts a camera orbit/pan, and Shift+left a pan;
+  // track it so the nav gizmo orientation can be refreshed as the view moves.
   _cameraDragging =
-      !consumed && event.button == PhMouseButtonEvent::Button::Middle;
+      !consumed && (event.button == PhMouseButtonEvent::Button::Middle ||
+                    (event.button == PhMouseButtonEvent::Button::Left &&
+                     (event.modifiers & PhModShift)));
 }
 
 void PhScene3dView::onAfterMouseMove() {

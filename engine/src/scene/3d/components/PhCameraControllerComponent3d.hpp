@@ -11,8 +11,8 @@
 // Attach to a PhNode3d that owns a PhCameraComponent3d.
 //
 // Controls:
-//   LMB drag              → orbit around pivot
-//   MMB drag / Shift+LMB  → pan
+//   MMB drag                    → orbit around pivot
+//   Shift+MMB / Shift+LMB drag  → pan
 //   Scroll wheel          → dolly zoom
 //
 // Press events are never consumed (return false) so other components can

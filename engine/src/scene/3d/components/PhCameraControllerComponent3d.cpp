@@ -288,16 +288,17 @@ bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   if (!_impl->inputActive || !getNode())
     return false;
 
-  // Only the middle (wheel) button drives the camera: orbit, or pan with Shift.
-  // The left button is reserved for selection / gizmo interaction
-  // (Blender-like).
-  if (e.button != PhMouseButtonEvent::Button::Middle)
-    return false;
-
-  if (e.action == PhMouseButtonEvent::Action::Press)
-    beginDrag(e.button, e.modifiers, e.x, e.y);
-  else if (e.button == _impl->dragButton)
+  // The middle (wheel) button drives the camera: orbit, or pan with Shift.
+  // Shift+left pans too, as in the 2D viewport; a plain left press is
+  // reserved for selection / gizmo interaction (Blender-like).
+  if (e.action == PhMouseButtonEvent::Action::Press) {
+    const bool shiftLeft = e.button == PhMouseButtonEvent::Button::Left &&
+                           (e.modifiers & PhModShift);
+    if (e.button == PhMouseButtonEvent::Button::Middle || shiftLeft)
+      beginDrag(e.button, e.modifiers, e.x, e.y);
+  } else if (e.button == _impl->dragButton) {
     resetDrag();
+  }
 
   return false; // never consume press/release
 }
@@ -370,7 +371,7 @@ void PhCameraControllerComponent3d::beginDrag(PhMouseButtonEvent::Button button,
     return;
 
   // Middle drag orbits; holding Shift turns it into a pan (MMB = orbit,
-  // Shift+MMB = pan).
+  // Shift+MMB / Shift+LMB = pan).
   bool isPan = (modifiers & PhModShift) != 0;
 
   _impl->dragMode = isPan ? DragMode::Pan : DragMode::Orbit;
