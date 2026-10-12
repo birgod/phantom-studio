@@ -73,7 +73,15 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     pushSnapEnabled();
   }
 
-  updateRuntimeRenderRequest();
+  // A view laid out before it was given the scene saw its resize go by
+  // unheeded (onViewportResized waits for a scene), so the scene still has the
+  // size it last had -- 800x600 when new. Overlays sized by it, such as the
+  // gizmo's scissors, then fell outside a smaller render target.
+  if (_hasScene2d && width() > 0 && height() > 0)
+    onViewportResized(static_cast<uint32_t>(width()),
+                      static_cast<uint32_t>(height()));
+  else
+    updateRuntimeRenderRequest();
 }
 
 void PhScene2dView::clearScene() { setSceneId({}); }
