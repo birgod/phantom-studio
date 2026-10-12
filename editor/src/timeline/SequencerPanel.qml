@@ -133,7 +133,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 20
                             text: modelData.muted ? "M" : "•"
-                            ToolTip.text: modelData.muted ? "Muted" : "Audible"
+                            toolTip: modelData.muted ? "Muted" : "Audible"
                             onClicked: sequencerModel.setTrackMuted(modelData.index, !modelData.muted)
                         }
                     }

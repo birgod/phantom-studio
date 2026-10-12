@@ -43,7 +43,8 @@ public:
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
-  //   params:[{name,kind,value,(options)}]}; Connection: {id,from,to}.
+  //   params:[property rows, as PropertyField.qml takes them]};
+  // Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
   // Live dataflow values: {portId: formatted value}. Refreshed each update via
@@ -99,11 +100,15 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
-  // Assign a resource reference (refType property, e.g. a texture) on a node by
-  // resolving the picked resource id.
-  Q_INVOKABLE void setNodeResourceProperty(const QString &id,
-                                           const QString &name,
-                                           const QString &resourceId);
+  // Assign a reference row from a picked id: a resource (refType, e.g. a
+  // texture) or a scene object (a target). Same resolution as the panel's.
+  Q_INVOKABLE void setNodeRefProperty(const QString &id, const QString &name,
+                                      const QString &refId);
+  Q_INVOKABLE void setNodeRefPropertyFromAsset(const QString &id,
+                                               const QString &name,
+                                               const QString &assetPath);
+  // What a reference row's picker offers (PhPropertyModel::getRefCandidates).
+  Q_INVOKABLE QVariantList refCandidates(const QString &typeName) const;
   // Edit gesture: between beginEdit() and endEdit(), node property / position
   // edits apply live without rebuilding the graph; endEdit() emits a single
   // command for the whole gesture and one graphChanged.
@@ -169,7 +174,6 @@ private:
                     bool refreshWhenThreaded = true);
   bool applyGraphPropertyEdit(
       std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make);
-  void rebuildTargetSnapshots();
   void rebuildSnapshots(bool emitChanged = true);
   void rebuildPortValues();
   // Publish the latest preview frames to PhLiveImageProvider (skipping frames
@@ -197,8 +201,6 @@ private:
   QVariantMap _nodePreviewsSnapshot;
   // Live-provider key → identity of the frame last published under it.
   QHash<QString, const void *> _publishedPreviews;
-  QVariantList _targetCandidatesSnapshot;
-  QVariantMap _targetPropertyOptionsSnapshot;
   std::size_t _historyCallbackId = 0;
   // Repaints the canvas on a timer while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).

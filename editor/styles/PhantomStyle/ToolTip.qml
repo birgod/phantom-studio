@@ -7,8 +7,11 @@ T.ToolTip {
 
     x: parent ? (parent.width - implicitWidth) / 2 : 0
     y: -implicitHeight - 4
+    // A long description wraps instead of running across the screen: the text
+    // gets the capped width and wraps to it.
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            contentWidth + leftPadding + rightPadding)
+                            Math.min(implicitContentWidth, 360)
+                            + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
     margins: Theme.metric.spacing
@@ -16,6 +19,8 @@ T.ToolTip {
     horizontalPadding: Theme.metric.spacing
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
                  | T.Popup.CloseOnReleaseOutsideParent
+    // Long enough that passing over a control does not flash its help.
+    delay: 500
 
     enter: Transition {
         NumberAnimation { property: "opacity"; from: 0.0; to: 1.0

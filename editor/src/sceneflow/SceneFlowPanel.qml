@@ -160,8 +160,10 @@ Rectangle {
                     y: visible ? (root.nodeY(from.row) + root.nodeY(to.row) + root.nodeHeight) / 2 - 20 : 0
                     width: 120; height: 20
                     MouseArea { id: reasonHover; anchors.fill: parent; hoverEnabled: true }
-                    ToolTip.visible: reasonHover.containsMouse
-                    ToolTip.text: "Takes the latest picture: " + modelData.reason
+                    PhToolTip {
+                        hovered: reasonHover.containsMouse
+                        text: "Takes the latest picture: " + modelData.reason
+                    }
                 }
             }
 

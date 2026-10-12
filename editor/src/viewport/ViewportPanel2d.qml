@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import Phantom 1.0
 
 Rectangle {
@@ -152,10 +153,10 @@ Rectangle {
         border.width: 1
         // An icon button keeps its label as the tooltip, so the mode and its
         // shortcut stay discoverable without widening the toolbar.
-        ToolTip.text: btn.label
-        ToolTip.visible: btn.icon !== "" && btn.label !== ""
-                         && btnArea.containsMouse
-        ToolTip.delay: 500
+        PhToolTip {
+            hovered: btnArea.containsMouse
+            text: btn.icon !== "" ? btn.label : ""
+        }
         Text {
             id: btnText
             visible: btn.icon === ""
@@ -247,13 +248,13 @@ Rectangle {
             view: scene2dView
             tool: PhScene2dView.Zoom
             icon: "zoom-in"
-            tip: qsTr("Zoom — drag up or down")
+            toolTip: qsTr("Zoom — drag up or down")
         }
         ViewportNavButton {
             view: scene2dView
             tool: PhScene2dView.Pan
             icon: "hand-stop"
-            tip: qsTr("Pan — drag")
+            toolTip: qsTr("Pan — drag")
         }
     }
 }

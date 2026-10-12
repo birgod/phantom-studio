@@ -800,14 +800,14 @@ Rectangle {
             spacing: 4
 
             PhToolButton { text: "+"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
-                ToolTip.text: "New asset..."; ToolTip.visible: hovered; ToolTip.delay: 500
+                toolTip: "New asset..."
                 // In tree mode create into the selected folder (or the selected
                 // asset's folder); in grid mode use the displayed folder.
                 onClicked: assetModel.showCreateAssetMenu(
                                assetPanel.gridMode ? "" : assetPanel.selectedTreePath)
             }
             PhToolButton { text: "↓"; font.pixelSize: theme.font.size.medium; implicitWidth: 22; implicitHeight: 22
-                ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
+                toolTip: "Import file..."
                 onClicked: assetModel.importFileInteractive()
             }
 
@@ -817,7 +817,7 @@ Rectangle {
                 text: (keyNames[assetModel.sortKey] ?? "Name")
                       + (assetModel.sortAscending ? "  ↑" : "  ↓")
                 font.pixelSize: theme.font.size.small; implicitHeight: 22
-                ToolTip.text: "Sort"; ToolTip.visible: hovered; ToolTip.delay: 500
+                toolTip: "Sort"
                 onClicked: assetModel.showSortMenu()
             }
 

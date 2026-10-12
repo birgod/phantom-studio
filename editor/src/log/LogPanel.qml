@@ -19,8 +19,6 @@ Rectangle {
         implicitHeight: 24
         leftPadding: 5
         rightPadding: 5
-        ToolTip.visible: hovered && ToolTip.text.length > 0
-        ToolTip.delay: 500
 
         contentItem: Row {
             spacing: 4
@@ -54,7 +52,7 @@ Rectangle {
 
             IconButton {
                 iconName: "clear-all"
-                ToolTip.text: "Clear"
+                toolTip: "Clear"
                 onClicked: logModel.clear()
             }
 
@@ -63,7 +61,7 @@ Rectangle {
                 checkable: true
                 checked: logModel.collapse
                 lit: checked
-                ToolTip.text: "Collapse identical entries"
+                toolTip: "Collapse identical entries"
                 onToggled: logModel.collapse = checked
             }
 
@@ -95,8 +93,8 @@ Rectangle {
                 checkable: true
                 checked: logModel.filterRegex
                 lit: checked
-                ToolTip.text: logModel.filterValid ? "Regular expression"
-                                                   : "Invalid regular expression"
+                toolTip: logModel.filterValid ? "Regular expression"
+                                              : "Invalid regular expression"
                 onToggled: logModel.filterRegex = checked
             }
 
@@ -105,9 +103,9 @@ Rectangle {
                 iconName: "filter"
                 iconColor: logModel.hiddenCategoryCount > 0 ? theme.color.accent
                                                             : theme.color.iconActive
-                ToolTip.text: logModel.hiddenCategoryCount > 0
-                              ? "Categories (" + logModel.hiddenCategoryCount + " hidden)"
-                              : "Categories"
+                toolTip: logModel.hiddenCategoryCount > 0
+                         ? "Categories (" + logModel.hiddenCategoryCount + " hidden)"
+                         : "Categories"
                 onClicked: logModel.showCategoryMenu()
             }
 
@@ -116,7 +114,7 @@ Rectangle {
                 iconColor: theme.color.log.info
                 lit: logModel.showInfo
                 badge: logModel.infoCount
-                ToolTip.text: "Show messages"
+                toolTip: "Show messages"
                 onClicked: logModel.showInfo = !logModel.showInfo
             }
 
@@ -125,7 +123,7 @@ Rectangle {
                 iconColor: theme.color.log.warn
                 lit: logModel.showWarnings
                 badge: logModel.warningCount
-                ToolTip.text: "Show warnings"
+                toolTip: "Show warnings"
                 onClicked: logModel.showWarnings = !logModel.showWarnings
             }
 
@@ -134,7 +132,7 @@ Rectangle {
                 iconColor: theme.color.log.error
                 lit: logModel.showErrors
                 badge: logModel.errorCount
-                ToolTip.text: "Show errors"
+                toolTip: "Show errors"
                 onClicked: logModel.showErrors = !logModel.showErrors
             }
         }
@@ -345,9 +343,10 @@ Rectangle {
                         font.underline: detail.hasSource && sourceMouse.containsMouse
                         elide: Text.ElideLeft
                         Layout.maximumWidth: detail.width / 2
-                        ToolTip.visible: sourceMouse.containsMouse
-                        ToolTip.text: detail.entry.file ?? ""
-                        ToolTip.delay: 500
+                        PhToolTip {
+                            hovered: sourceMouse.containsMouse
+                            text: detail.entry.file ?? ""
+                        }
 
                         MouseArea {
                             id: sourceMouse

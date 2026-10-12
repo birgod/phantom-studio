@@ -12,9 +12,13 @@ import QtQuick.Layouts
 RowLayout {
     id: field
 
-    // Property descriptor: {name, typeName, value, readonly, meta, enumValues,
-    // options, refTypeName, valueName}.
+    // Property descriptor: {name, typeName, typeLabel, value, readonly, meta,
+    // enumValues, options, refTypeName, valueName}.
     property var prop: ({})
+    // One line per row, for a graph node's body: a narrower label, and the
+    // editors that need several lines (a table, code, a matrix) give way to a
+    // summary that says to edit the row in the property panel.
+    property bool compact: false
     // Keys driving imperative re-sync of value rows (revision + object identity).
     property var revisionKey: 0
     property var objectKey: 0
@@ -47,6 +51,7 @@ RowLayout {
     readonly property PhNaming naming: PhNaming {}
 
     readonly property string pType: prop.typeName ?? ""
+    readonly property string pTypeLabel: prop.typeLabel ?? pType
     readonly property bool pReadonly: prop.readonly ?? false
     readonly property var pMeta: prop.meta ?? {}
     readonly property var pEnumValues: prop.enumValues ?? []
@@ -86,7 +91,31 @@ RowLayout {
         return value !== undefined ? value.toString() : ""
     }
 
+    function escapeHtml(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                           .replace(/>/g, "&gt;")
+    }
+
+    // What the label's tooltip says: the property's description, then how the
+    // engine names it and its reflected type -- the name a script or an AI
+    // tool writes to, which the humanized label hides.
+    function toolTipText() {
+        var signature = "<span style=\"color:" + theme.color.textFaint + "\">"
+                + escapeHtml(pName) + " : " + escapeHtml(pTypeLabel) + "</span>"
+        var description = pMeta.description ?? ""
+        return description !== "" ? escapeHtml(description) + "<br>" + signature
+                                  : signature
+    }
+
     function editorFor() {
+        var editor = fullEditorFor()
+        if (compact && (editor === listEditor || editor === codeEditor
+                        || editor === matrixEditor))
+            return summaryEditor
+        return editor
+    }
+
+    function fullEditorFor() {
         if (pType === "ref")
             return pRefEditable ? refEditor : readonlyEditor
         if (pType === "list")
@@ -142,6 +171,17 @@ RowLayout {
         return Number.isFinite(digit) && digit >= 2 && digit <= 4 ? digit : 4
     }
 
+    function summaryText() {
+        if (pType === "list") {
+            // Counted the way the list editor counts its rows.
+            var count = (prop.value ?? []).length
+            return count + " element" + (count === 1 ? "" : "s")
+        }
+        if (pType === "string")
+            return String(prop.value ?? "").split("\n")[0]
+        return readonlyText()
+    }
+
     function readonlyText() {
         var v = prop.value
         switch (pType) {
@@ -177,8 +217,11 @@ RowLayout {
         return v !== undefined && v !== null ? String(v) : ""
     }
 
-    Text { text: pLabel; color: theme.color.textMuted; font.pixelSize: theme.font.size.normal; Layout.preferredWidth: 60
-           elide: Text.ElideRight }
+    Text { text: pLabel; color: theme.color.textMuted
+           font.pixelSize: field.compact ? theme.font.size.small : theme.font.size.normal
+           Layout.preferredWidth: field.compact ? 46 : 60
+           elide: Text.ElideRight
+           PhToolTip { text: field.toolTipText() } }
     Loader {
         Layout.fillWidth: true
         sourceComponent: field.editorFor()
@@ -189,9 +232,13 @@ RowLayout {
                verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
                // Say why it cannot be edited, when the reason is not obvious
                // from the value itself (an unsupported physics backend, say).
-               ToolTip.visible: pUnsupportedReason !== "" && hover.hovered
-               ToolTip.text: pUnsupportedReason
-               HoverHandler { id: hover } } }
+               PhToolTip { text: pUnsupportedReason } } }
+
+    // A compact row's stand-in for an editor that needs several lines.
+    Component { id: summaryEditor
+        Text { text: field.summaryText(); color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
+               verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+               PhToolTip { text: qsTr("Edit in the Properties panel") } } }
 
     Component { id: boolEditor
         PhBoolField {

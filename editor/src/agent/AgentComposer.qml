@@ -56,8 +56,6 @@ Rectangle {
         rightPadding: 4
         Layout.minimumWidth: 40
         Layout.maximumWidth: implicitWidth
-        ToolTip.visible: hovered && ToolTip.text.length > 0
-        ToolTip.delay: 500
         onClicked: editor.showChoiceMenu(options, current, function(index) {
             if (index >= 0) chooser.chosen(index)
         }, chooser)
@@ -154,12 +152,11 @@ Rectangle {
                     color: theme.color.surfaceRaised
                     border.color: theme.color.border
 
-                    ToolTip.visible: attachmentHover.hovered
-                    ToolTip.delay: 400
-                    ToolTip.text: attachmentChip.modelData.name
-                                  + (attachmentChip.modelData.truncated
-                                     ? "  (shortened to fit)" : "")
-                    HoverHandler { id: attachmentHover }
+                    PhToolTip {
+                        text: attachmentChip.modelData.name
+                              + (attachmentChip.modelData.truncated
+                                 ? "  (shortened to fit)" : "")
+                    }
 
                     Row {
                         id: attachmentRow
@@ -238,10 +235,7 @@ Rectangle {
             color: theme.color.surfaceAlt
             border.color: theme.color.borderSubtle
 
-            ToolTip.visible: chipHover.hovered
-            ToolTip.delay: 500
-            ToolTip.text: "Sent with your message so the agent knows what you mean"
-            HoverHandler { id: chipHover }
+            PhToolTip { text: "Sent with your message so the agent knows what you mean" }
 
             Row {
                 id: chipRow
@@ -322,9 +316,7 @@ Rectangle {
                 implicitHeight: 22
                 // A narrow panel shrinks what it can; the buttons are not it.
                 Layout.minimumWidth: implicitWidth
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: "Attach files (or drop them here, or paste an image)"
+                toolTip: "Attach files (or drop them here, or paste an image)"
                 onClicked: agentModel.attachFromDialog()
                 contentItem: Image {
                     fillMode: Image.Pad
@@ -339,7 +331,7 @@ Rectangle {
                 options: agentModel.backendNames
                 current: agentModel.backendNames.indexOf(agentModel.backend)
                 enabled: options.length > 0
-                ToolTip.text: "Provider"
+                toolTip: "Provider"
                 onChosen: index => agentModel.backend = options[index]
             }
 
@@ -349,7 +341,7 @@ Rectangle {
                 options: agentModel.modelNames
                 current: agentModel.modelNames.indexOf(agentModel.model)
                 enabled: !agentModel.modelLoading && options.length > 0
-                ToolTip.text: "Model"
+                toolTip: "Model"
                 onChosen: index => agentModel.model = options[index]
             }
 
@@ -357,7 +349,7 @@ Rectangle {
                 label: composer.approvalLabels[agentModel.approval] || composer.approvalLabels[0]
                 options: composer.approvalLabels
                 current: agentModel.approval
-                ToolTip.text: "Whether tools that change the project wait for your approval"
+                toolTip: "Whether tools that change the project wait for your approval"
                 onChosen: index => agentModel.approval = index
             }
 
@@ -372,10 +364,7 @@ Rectangle {
                 color: theme.color.textFaint
                 font.pixelSize: theme.font.size.small
 
-                HoverHandler { id: tokensHover }
-                ToolTip.visible: tokensHover.hovered
-                ToolTip.delay: 500
-                ToolTip.text: "Context the agent read for its last reply"
+                PhToolTip { text: "Context the agent read for its last reply" }
             }
 
             PhToolButton {
@@ -384,9 +373,7 @@ Rectangle {
                 implicitHeight: 26
                 Layout.minimumWidth: implicitWidth
                 enabled: agentModel.busy || composer.canSend
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: agentModel.busy ? "Stop (Esc)" : "Send (Enter)"
+                toolTip: agentModel.busy ? "Stop (Esc)" : "Send (Enter)"
                 onClicked: agentModel.busy ? agentModel.cancel() : composer.submit()
 
                 background: Rectangle {

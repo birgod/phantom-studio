@@ -44,6 +44,10 @@ PhContainerInfo *phResolveListProperty(PhObject *object,
                                        const std::string &propertyName,
                                        PhVariant &current, void *&ptr);
 
+// The C++ type of one row's value: the element of a list, the mapped value of
+// a map (whose container keeps it apart from the key, not as its element).
+const std::type_info *phContainerRowTypeId(PhContainerInfo *container);
+
 // Which row editor an element gets, from its C++ type or -- for a type-erased
 // container, which is what a script's list is -- from the name the member
 // carries beside it.

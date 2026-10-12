@@ -1,4 +1,5 @@
 import QtQuick
+import "../common/controls"
 import QtQuick.Controls
 
 // A navigation tool in the manner of Blender's viewport buttons: pressing it
@@ -14,7 +15,7 @@ Rectangle {
     property var view: null
     property int tool: 0
     property string icon: ""
-    property string tip: ""
+    property string toolTip: ""
 
     readonly property bool dragging: area.pressed
 
@@ -28,9 +29,11 @@ Rectangle {
                                 : theme.color.viewport.border
     border.width: 1
 
-    ToolTip.text: root.tip
-    ToolTip.visible: root.tip !== "" && area.containsMouse && !root.dragging
-    ToolTip.delay: 500
+    PhToolTip {
+        hovered: area.containsMouse
+        when: !root.dragging
+        text: root.toolTip
+    }
 
     Image {
         anchors.centerIn: parent

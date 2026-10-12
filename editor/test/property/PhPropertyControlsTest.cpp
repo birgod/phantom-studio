@@ -130,6 +130,81 @@ TEST_F(PhPropertyControlsTest, ObjectChangeResetsPendingSliderValue) {
   root->setProperty("objectKey", 1);
   EXPECT_DOUBLE_EQ(slider->property("value").toDouble(), 0.0);
 }
+
+// A field built from a property row, outside the slider fixture.
+class PhPropertyRowTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_TRUE(theme.load("dark"));
+    engine.rootContext()->setContextProperty("theme", &theme);
+  }
+
+  void create(const QString &body) {
+    QQmlComponent component(&engine);
+    component.setData(("import QtQuick\nimport \"qrc:/src/property\"\n"
+                       "PropertyField {\n    width: 400; height: 40\n" +
+                       body + "\n}\n")
+                          .toUtf8(),
+                      QUrl("qrc:/property-row-test.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    root.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+    root->setParentItem(window.contentItem());
+    QCoreApplication::processEvents();
+  }
+
+  // What the row's Loader made of it.
+  QQuickItem *editor() const {
+    for (auto *child : root->childItems())
+      if (QString(child->metaObject()->className()).contains("Loader"))
+        return child->property("item").value<QQuickItem *>();
+    return nullptr;
+  }
+
+  QString toolTip() const {
+    QVariant text;
+    QMetaObject::invokeMethod(root.get(), "toolTipText",
+                              Q_RETURN_ARG(QVariant, text));
+    return text.toString();
+  }
+
+  PhTheme theme;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> root;
+};
+
+// The label is humanized ("Frame Rate"), so its tooltip says what the engine,
+// a script or an AI tool calls the property, and its reflected type.
+TEST_F(PhPropertyRowTest, TheLabelTellsTheEngineNameAndType) {
+  create(R"(prop: ({name: "frameRate", typeName: "enum", typeLabel: "FrameRate",
+                    value: 0, enumValues: [{name: "Fps_60", value: 0}],
+                    meta: {description: "Steps per second, if < 0 unlimited."}}))");
+  const QString text = toolTip();
+  EXPECT_TRUE(text.contains("Steps per second, if &lt; 0 unlimited."))
+      << text.toStdString();
+  EXPECT_TRUE(text.contains("frameRate : FrameRate")) << text.toStdString();
+}
+
+TEST_F(PhPropertyRowTest, WithoutADescriptionTheTypeIsStillSaid) {
+  create(R"(prop: ({name: "radius", typeName: "float", value: 1, meta: {}}))");
+  EXPECT_TRUE(toolTip().contains("radius : float")) << toolTip().toStdString();
+}
+
+// A graph node's row is one line, so a table becomes a summary there; the
+// same row in the panel is the table.
+TEST_F(PhPropertyRowTest, ACompactRowSummarizesWhatNeedsSeveralLines) {
+  const QString table = R"(prop: ({name: "table", typeName: "list", keyed: true,
+                    keys: ["a", "b"], value: ["1", "2"], elementKind: "string",
+                    resizable: true, meta: {}}))";
+  create(table + "\ncompact: true");
+  ASSERT_NE(editor(), nullptr);
+  EXPECT_EQ(editor()->property("text").toString(), "2 elements");
+
+  create(table);
+  ASSERT_NE(editor(), nullptr);
+  EXPECT_EQ(editor()->property("elementKind").toString(), "string");
+}
 } // namespace
 
 int main(int argc, char **argv) {

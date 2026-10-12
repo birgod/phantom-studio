@@ -11,6 +11,7 @@
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
+#include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
 #include <PhMediaResource.hpp>
@@ -20,6 +21,7 @@
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhReflection.hpp>
+#include <PhRfidBlockNode.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
@@ -27,6 +29,7 @@
 #include <PhSceneServer.hpp>
 #include <PhScriptHost.hpp>
 #include <PhScriptType.hpp>
+#include <PhSetPropertyNode.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhWarpComponent2d.hpp>
@@ -191,7 +194,8 @@ QVariantMap rowNamed(const QVariantList &rows, const QString &name) {
 // options_method) is drawn as a reference field -- search, drop, reveal --
 // over exactly those, not over every object of every scene. Live and threaded
 // inspection have to agree, so both are asked.
-TEST_F(PhPropertyEditsTest, AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) {
+TEST_F(PhPropertyEditsTest,
+       AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) {
   PhScene2d scene;
   // Two canvases of one name -- what a new scene starts with -- and a layer on
   // the first showing the second.
@@ -212,8 +216,9 @@ TEST_F(PhPropertyEditsTest, AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) 
 
   PhTypeInfo *type = PhTypeRegistry::getType<PhCanvasSourceComponent2d>();
   ASSERT_NE(type, nullptr);
-  const std::array rowSets = {phReflectedPropertiesFor(raw, type),
-                              phReflectedPropertiesFor(describeSceneObject(*raw))};
+  const std::array rowSets = {
+      phReflectedPropertiesFor(raw, type),
+      phReflectedPropertiesFor(describeSceneObject(*raw))};
   for (const QVariantList &rows : rowSets) {
     const QVariantMap row = rowNamed(rows, "sourceCanvas");
     EXPECT_EQ(row.value("typeName").toString(), "ref");
@@ -249,21 +254,21 @@ TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
   const QStringList choices{QString::fromStdString(cameraId)};
   auto &editor = PhEditor::getInstance();
   const QString node = QString::fromStdString(cameraNode->getId());
-  EXPECT_EQ(editor.objectChoiceForDrop("scenes/drop.scene:node3d:" + node,
-                                       choices),
-            QString::fromStdString(cameraId))
+  EXPECT_EQ(
+      editor.objectChoiceForDrop("scenes/drop.scene:node3d:" + node, choices),
+      QString::fromStdString(cameraId))
       << "the camera's node did not stand for the camera";
   EXPECT_EQ(editor.objectChoiceForDrop(
                 editor.makeObjectDrag(QString::fromStdString(cameraId),
                                       "CameraComponent3d", "", "Stage Cam"),
                 choices),
             QString::fromStdString(cameraId));
-  EXPECT_TRUE(editor
-                  .objectChoiceForDrop(
-                      "scenes/drop.scene:node3d:" +
-                          QString::fromStdString(other->getId()),
-                      choices)
-                  .isEmpty())
+  EXPECT_TRUE(
+      editor
+          .objectChoiceForDrop("scenes/drop.scene:node3d:" +
+                                   QString::fromStdString(other->getId()),
+                               choices)
+          .isEmpty())
       << "a node with no camera on it was taken";
 
   scenes->unregisterScene("scenes/drop.scene");
@@ -711,6 +716,118 @@ TEST_F(PhPropertyEditsTest, TheRowEditorComesFromTheDeclaredElementType) {
             "string");
   // And a type nothing can draw says so, rather than guessing.
   EXPECT_TRUE(phElementKindByName(PhVariant(std::string("Engine"))).isEmpty());
+}
+
+// ⚠️ A graph node is drawn from the same rows on the canvas and in the panel.
+// The panel used to read only the node's own class, so what a base declares --
+// the reader every RFID node shares -- was on the canvas and nowhere else; the
+// canvas had its own reading of the types, so that reader was plain text there.
+TEST_F(PhPropertyEditsTest, AGraphNodeShowsTheRowsItsNodeBasesDeclare) {
+  PhRfidBlockReadNode node;
+  const QVariantList rows = phGraphNodeProperties(&node);
+
+  const QVariantMap reader = rowNamed(rows, "reader");
+  EXPECT_EQ(reader.value("typeName").toString(), "string");
+  EXPECT_EQ(reader.value("meta").toMap().value("widget").toString(),
+            "rfidReader");
+  EXPECT_EQ(rowNamed(rows, "keyKind").value("typeName").toString(), "enum");
+  EXPECT_TRUE(hasProperty(rows, "triggerPolicy"));
+
+  // GraphNode and below are what the canvas draws its own way.
+  EXPECT_FALSE(hasProperty(rows, "position"));
+  EXPECT_FALSE(hasProperty(rows, "executionPolicy"));
+  EXPECT_FALSE(hasProperty(rows, "name"));
+}
+
+// The tooltip names what a row edits, and live and threaded inspection have to
+// name it alike.
+TEST_F(PhPropertyEditsTest, EveryRowNamesTheTypeItEdits) {
+  PhLookupNode lookup;
+  PhSetPropertyNode setter;
+  PhRfidBlockReadNode reader;
+  const QVariantList lookupRows = phGraphNodeProperties(&lookup);
+  const QVariantList setterRows = phGraphNodeProperties(&setter);
+  const QVariantList readerRows = phGraphNodeProperties(&reader);
+
+  EXPECT_EQ(rowNamed(lookupRows, "table").value("typeLabel").toString(),
+            "Map<string, string>");
+  EXPECT_EQ(rowNamed(lookupRows, "fallback").value("typeLabel").toString(),
+            "string");
+  EXPECT_EQ(rowNamed(setterRows, "targetId").value("typeLabel").toString(),
+            "Object");
+  EXPECT_EQ(rowNamed(setterRows, "property").value("typeLabel").toString(),
+            "string");
+  EXPECT_EQ(rowNamed(readerRows, "keyKind").value("typeLabel").toString(),
+            "RfidKeyKind");
+
+  for (const QVariant &row : phGraphNodeProperties(&lookup))
+    EXPECT_FALSE(row.toMap().value("typeLabel").toString().isEmpty())
+        << row.toMap().value("name").toString().toStdString();
+  const QVariantList threaded =
+      phReflectedPropertiesFor(describeSceneObject(lookup));
+  for (const QVariant &row : threaded)
+    EXPECT_EQ(row.toMap().value("typeLabel"),
+              rowNamed(lookupRows, row.toMap().value("name").toString())
+                  .value("typeLabel"))
+        << row.toMap().value("name").toString().toStdString();
+}
+
+// ⚠️ An object reference stores the id it was given. The panel resolved every
+// picked id as a resource, so choosing a Set Property node's target there found
+// nothing and silently changed nothing.
+TEST_F(PhPropertyEditsTest, AnObjectReferenceStoresThePickedId) {
+  PhSetPropertyNode setter;
+  const auto edit = phMakeRefEdit(&setter, "targetId", "A1B2C3", nullptr);
+  ASSERT_TRUE(edit.has_value());
+  static_cast<PhObject &>(setter).setProperty(edit->name, edit->value);
+  EXPECT_EQ(setter.targetId(), "A1B2C3");
+}
+
+TEST_F(PhPropertyEditsTest,
+       AResourceReferenceRefusesAnIdThatResolvedToNothing) {
+  PhMediaPlayerComponent2d player;
+  ASSERT_EQ(rowNamed(phReflectedPropertiesFor(
+                         &player,
+                         PhTypeRegistry::getType<PhMediaPlayerComponent2d>()),
+                     "source")
+                .value("typeName")
+                .toString(),
+            "ref");
+  EXPECT_FALSE(phMakeRefEdit(&player, "source", "missing", nullptr));
+  // Empty is the clear button.
+  EXPECT_TRUE(phMakeRefEdit(&player, "source", "", nullptr));
+}
+
+// A row declared on a base commits like any other: the node body edits the
+// reader of an RFID node as readily as its own rows.
+TEST_F(PhPropertyEditsTest, AValueEditReachesAPropertyOfABase) {
+  PhRfidBlockReadNode node;
+  const auto edit =
+      phMakeValueEdit(&node, "reader", QVariant(QStringLiteral("mock:a")));
+  ASSERT_TRUE(edit.has_value());
+  node.setProperty(edit->name, edit->value);
+  EXPECT_EQ(node.reader(), "mock:a");
+}
+
+// ⚠️ A native map's rows have an editor. Its container keeps the value type
+// apart from the key and has no element type, which is all the panel asked
+// for -- so a Lookup node's table showed, but every row of it was read-only.
+TEST_F(PhPropertyEditsTest, ALookupTableCanBeEdited) {
+  PhLookupNode lookup;
+  const QVariantMap table = rowNamed(phGraphNodeProperties(&lookup), "table");
+  EXPECT_EQ(table.value("elementKind").toString(), "string");
+  EXPECT_FALSE(table.value("readonly").toBool());
+  EXPECT_TRUE(table.value("resizable").toBool());
+
+  auto added = phMakeListResizeEdit(&lookup, "table", /*append=*/true, -1);
+  ASSERT_TRUE(added.has_value());
+  lookup.setProperty(added->name, added->value);
+  auto written =
+      phMakeListValueEdit(&lookup, "table", 0, QVariant(QStringLiteral("on")));
+  ASSERT_TRUE(written.has_value());
+  lookup.setProperty(written->name, written->value);
+  ASSERT_EQ(lookup.table().size(), 1u);
+  EXPECT_EQ(lookup.table().begin()->second, "on");
 }
 
 } // namespace

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import "../common/controls"
+import "../property"
 import QtQuick.Shapes
 
 // Node graph editor canvas. Reads snapshots from graphModel (context property)
@@ -119,6 +120,12 @@ Rectangle {
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
     function humanizeName(s) { return naming.humanize(s) }
+
+    // A pin as the engine names it: the name a connection or a script uses,
+    // and what flows through it.
+    function portToolTip(port) {
+        return port.name + " : " + (port.kind === "exec" ? "exec" : port.dataType)
+    }
 
     function executionPolicyTooltip(policy) {
         if (policy === "onInputChanged")
@@ -1058,10 +1065,10 @@ Rectangle {
                             border.color: policyColor
                             border.width: 1
                             anchors.verticalCenter: parent.verticalCenter
-                            ToolTip.visible: policyHover.containsMouse
-                            ToolTip.delay: 450
-                            ToolTip.text:
-                                root.executionPolicyTooltip(modelData.executionPolicy)
+                            PhToolTip {
+                                hovered: policyHover.containsMouse
+                                text: root.executionPolicyTooltip(modelData.executionPolicy)
+                            }
                             Image {
                                 anchors.centerIn: parent
                                 width: 12
@@ -1094,12 +1101,13 @@ Rectangle {
                             border.color: missingColor
                             border.width: 1
                             anchors.verticalCenter: parent.verticalCenter
-                            ToolTip.visible: missingHover.containsMouse
-                            ToolTip.delay: 450
-                            ToolTip.text: modelData.scriptDiagnostic
-                                          && modelData.scriptDiagnostic.length > 0
-                                          ? modelData.scriptDiagnostic
-                                          : qsTr("This node's script is missing. Restore the script asset to bring it back.")
+                            PhToolTip {
+                                hovered: missingHover.containsMouse
+                                text: modelData.scriptDiagnostic
+                                      && modelData.scriptDiagnostic.length > 0
+                                      ? modelData.scriptDiagnostic
+                                      : qsTr("This node's script is missing. Restore the script asset to bring it back.")
+                            }
                             Image {
                                 anchors.centerIn: parent
                                 width: 12
@@ -1130,9 +1138,10 @@ Rectangle {
                             border.color: statusColor
                             border.width: 1
                             anchors.verticalCenter: parent.verticalCenter
-                            ToolTip.visible: asyncHover.containsMouse
-                            ToolTip.delay: 450
-                            ToolTip.text: root.asyncStatusTooltip(modelData)
+                            PhToolTip {
+                                hovered: asyncHover.containsMouse
+                                text: root.asyncStatusTooltip(modelData)
+                            }
                             Image {
                                 anchors.centerIn: parent
                                 width: 12
@@ -1214,147 +1223,35 @@ Rectangle {
                     }
                     Repeater {
                         model: nodeRect.modelData.params || []
-                        delegate: Row {
+                        // The rows and the editors are the property panel's:
+                        // whatever a type gets there, it gets here.
+                        delegate: FocusScope {
+                            id: paramRow
                             required property var modelData
                             width: paramCol.width
                             height: root.paramRowH
-                            spacing: 4
-                            Text {
-                                text: root.humanizeName(modelData.label ?? modelData.name)
-                                color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.small
-                                width: 46; elide: Text.ElideRight
-                                anchors.verticalCenter: parent.verticalCenter
+                            // A focused field holds off rebuilds, which would
+                            // destroy it mid-edit.
+                            onActiveFocusChanged: {
+                                if (activeFocus) { nodeRect.selectSelf(); root.fieldEditBegin() }
+                                else root.fieldEditEnd()
                             }
-                            PhFloatField {
-                                visible: modelData.kind === "number"
-                                width: parent.width - 50
+                            PropertyField {
+                                anchors.left: parent.left; anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                integer: modelData.integer === true
-                                step: modelData.integer === true ? 1 : 0.1
-                                value: modelData.kind === "number" ? Number(modelData.value) : 0
-                                onCommit: v => graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, v)
-                                onEditBegin: { nodeRect.selectSelf(); graphModel.beginEdit(); root.fieldEditBegin() }
-                                onEditEnd: { graphModel.endEdit(); root.fieldEditEnd() }
-                            }
-                            PhTextField {
-                                visible: modelData.kind === "string"
-                                width: parent.width - 50
-                                font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3
-                                implicitHeight: 24
-                                anchors.verticalCenter: parent.verticalCenter
-                                background: Rectangle { color: theme.color.field.backgroundFlat
-                                                        radius: theme.metric.radiusSmall }
-                                text: modelData.kind === "string" ? (modelData.value ?? "") : ""
-                                onActiveFocusChanged: {
-                                    if (activeFocus) { nodeRect.selectSelf(); root.fieldEditBegin() }
-                                    else root.fieldEditEnd()
-                                }
-                                onEditingFinished: graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, text)
-                            }
-                            PhPathField {
-                                visible: modelData.kind === "path"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                mode: modelData.pathMode ?? "open"
-                                filter: modelData.pathFilter ?? ""
-                                value: modelData.kind === "path" ? (modelData.value ?? "") : ""
-                                onCommit: path => { nodeRect.selectSelf(); graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, path) }
-                            }
-                            PhComboField {
-                                visible: modelData.kind === "enum"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                // Bindings evaluate for every kind (the control
-                                // is created regardless of visibility), so guard
-                                // against non-enum params whose value is a string.
-                                model: modelData.kind === "enum" ? modelData.options : []
-                                currentIndex: modelData.kind === "enum" ? modelData.value : 0
-                                onOpened: nodeRect.selectSelf()
-                                onActivated: idx => graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, idx)
-                            }
-                            PhPeripheralDeviceField {
-                                visible: modelData.kind === "peripheralDevice"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                value: modelData.kind === "peripheralDevice"
-                                       ? (modelData.value ?? "") : ""
-                                onCommit: id => {
-                                    nodeRect.selectSelf()
-                                    graphModel.setNodeProperty(
-                                        nodeRect.nodeId, modelData.name, id)
-                                }
-                            }
-                            PhGpioPinField {
-                                visible: modelData.kind === "gpioPin"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                // Which header's pins to list; the row carries
-                                // it (PhMeta::WidgetSource).
-                                deviceId: modelData.widgetSource ?? ""
-                                value: modelData.kind === "gpioPin"
-                                       ? Number(modelData.value) : -1
-                                onCommit: pin => {
-                                    nodeRect.selectSelf()
-                                    graphModel.setNodeProperty(
-                                        nodeRect.nodeId, modelData.name, pin)
-                                }
-                            }
-                            PhBoolField {
-                                visible: modelData.kind === "bool"
-                                width: parent.width - 50
-                                checked: modelData.value
-                                anchors.verticalCenter: parent.verticalCenter
-                                onToggled: { nodeRect.selectSelf(); graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, checked) }
-                            }
-                            // Target object picker (id stored, label shown).
-                            PhObjectField {
-                                visible: modelData.kind === "objectRef"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                acceptDrops: false
-                                refTypeName: "Object"
-                                currentId: modelData.kind === "objectRef" ? (modelData.value ?? "") : ""
-                                valueName: {
-                                    if (modelData.kind !== "objectRef") return "None"
-                                    var opts = modelData.options ?? []
-                                    for (var i = 0; i < opts.length; ++i)
-                                        if (opts[i].id === modelData.value) return opts[i].label
-                                    return "None"
-                                }
-                                candidatesProvider: () => (modelData.options ?? [])
-                                    .map(o => ({ id: o.id, name: o.label }))
-                                onCommitId: id => { nodeRect.selectSelf(); graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, id) }
-                            }
-                            // Property-of-target picker.
-                            PhComboField {
-                                visible: modelData.kind === "propertyRef"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                model: modelData.kind === "propertyRef" ? (modelData.options ?? []) : []
-                                currentIndex: modelData.kind === "propertyRef" && modelData.options
-                                    ? modelData.options.indexOf(modelData.value) : -1
-                                onOpened: nodeRect.selectSelf()
-                                onActivated: idx => graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, modelData.options[idx])
-                            }
-                            // Resource reference picker (e.g. a texture).
-                            PhObjectField {
-                                visible: modelData.kind === "resourceRef"
-                                width: parent.width - 50
-                                anchors.verticalCenter: parent.verticalCenter
-                                acceptDrops: false
-                                refTypeName: modelData.refTypeName ?? ""
-                                currentId: modelData.kind === "resourceRef" ? (modelData.value ?? "") : ""
-                                valueName: modelData.kind === "resourceRef" ? (modelData.valueName ?? "None") : "None"
-                                candidatesProvider: () => (modelData.options ?? [])
-                                onCommitId: id => { nodeRect.selectSelf(); graphModel.setNodeResourceProperty(
-                                    nodeRect.nodeId, modelData.name, id) }
+                                compact: true
+                                prop: paramRow.modelData
+                                objectKey: nodeRect.nodeId
+                                commit: (n, v) => { nodeRect.selectSelf()
+                                                    graphModel.setNodeProperty(nodeRect.nodeId, n, v) }
+                                editBegin: () => { nodeRect.selectSelf(); graphModel.beginEdit()
+                                                   root.fieldEditBegin() }
+                                editEnd: () => { graphModel.endEdit(); root.fieldEditEnd() }
+                                refCandidatesFor: t => graphModel.refCandidates(t)
+                                commitRef: (n, id) => { nodeRect.selectSelf()
+                                                        graphModel.setNodeRefProperty(nodeRect.nodeId, n, id) }
+                                commitRefAsset: (n, path) => { nodeRect.selectSelf()
+                                                               graphModel.setNodeRefPropertyFromAsset(nodeRect.nodeId, n, path) }
                             }
                         }
                     }
@@ -1392,8 +1289,15 @@ Rectangle {
                                           ? theme.color.graph.portCompatible
                                           : theme.color.graph.portBorder
                             border.width: parent.linkState === "compatible" ? 2 : 1
+                            PhToolTip {
+                                hovered: inPortArea.containsMouse
+                                when: !root.linking
+                                text: root.portToolTip(parent.parent.modelData)
+                            }
                             MouseArea {
+                                id: inPortArea
                                 anchors.fill: parent; anchors.margins: -4
+                                hoverEnabled: true
                                 onPressed: {
                                     root.linkFromPort = parent.parent.modelData.id
                                     var c = root.portCenter(root.linkFromPort)
@@ -1440,8 +1344,15 @@ Rectangle {
                                           ? theme.color.graph.portCompatible
                                           : theme.color.graph.portBorder
                             border.width: parent.linkState === "compatible" ? 2 : 1
+                            PhToolTip {
+                                hovered: outPortArea.containsMouse
+                                when: !root.linking
+                                text: root.portToolTip(parent.parent.modelData)
+                            }
                             MouseArea {
+                                id: outPortArea
                                 anchors.fill: parent; anchors.margins: -4
+                                hoverEnabled: true
                                 onPressed: {
                                     root.linkFromPort = parent.parent.modelData.id
                                     var c = root.portCenter(root.linkFromPort)

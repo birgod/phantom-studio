@@ -87,12 +87,9 @@ Rectangle {
     component IconButton: PhToolButton {
         id: button
         property string iconName: ""
-        property string tip: ""
         Layout.preferredWidth: 26
         Layout.preferredHeight: 24
         padding: 3
-        ToolTip.visible: hovered && tip.length > 0
-        ToolTip.text: tip
         contentItem: Image {
             source: "image://phicon/" + button.iconName + "?color="
                     + encodeURIComponent(button.enabled ? theme.color.icon : theme.color.textDisabled)
@@ -152,13 +149,13 @@ Rectangle {
 
                 IconButton {
                     iconName: "refresh"
-                    tip: "Refresh languages"
+                    toolTip: "Refresh languages"
                     onClicked: consoleModel.refreshLanguages()
                 }
 
                 IconButton {
                     iconName: "reload"
-                    tip: "Reset session"
+                    toolTip: "Reset session"
                     enabled: consoleModel.ready
                     onClicked: {
                         completionItems = []
@@ -170,7 +167,7 @@ Rectangle {
 
                 IconButton {
                     iconName: "x"
-                    tip: "Clear"
+                    toolTip: "Clear"
                     enabled: consoleModel.count > 0
                     onClicked: consoleModel.clear()
                 }
@@ -388,7 +385,7 @@ Rectangle {
 
                 IconButton {
                     iconName: "player-play"
-                    tip: "Run"
+                    toolTip: "Run"
                     enabled: consoleModel.ready && input.text.trim().length > 0
                     Layout.alignment: Qt.AlignBottom
                     onClicked: root.submitCode()

@@ -51,8 +51,6 @@ Rectangle {
         property string iconName
         implicitWidth: 26
         implicitHeight: 26
-        ToolTip.visible: hovered && ToolTip.text.length > 0
-        ToolTip.delay: 500
         contentItem: Image {
             width: 16; height: 16
             sourceSize.width: 16; sourceSize.height: 16
@@ -142,14 +140,14 @@ Rectangle {
                     id: historyButton
                     iconName: "history"
                     enabled: !agentModel.busy && agentModel.sessions.length > 0
-                    ToolTip.text: "Session history"
+                    toolTip: "Session history"
                     onClicked: root.showHistory(historyButton)
                 }
 
                 IconButton {
                     iconName: "plus"
                     enabled: !agentModel.busy
-                    ToolTip.text: "New session"
+                    toolTip: "New session"
                     onClicked: {
                         agentModel.newSession()
                         composer.focusInput()

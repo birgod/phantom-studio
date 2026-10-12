@@ -1,21 +1,34 @@
 #pragma once
 
+#include <PhSceneRuntime.hpp>
 #include <PhVariant.hpp>
 #include <QString>
 #include <QVariantList>
+#include <memory>
+#include <optional>
+#include <string>
 
+class PhAssetServer;
+class PhGraphNode;
+class PhObject;
+class PhResource;
+class PhResourceServer;
 class PhTypeInfo;
 struct PhSceneObjectDirectoryEntry;
 
 // The editor's reflection <-> QML seam. Every panel that shows reflected values
-// -- the property panel, the settings window -- goes through these, so a newly
+// -- the property panel, the settings window, the graph canvas -- goes through
+// these, so a newly
 // reflected type needs no UI code anywhere.
 
 // Property rows for one instance, in the descriptor shape PropertyField.qml
 // consumes:
 //
-//   {name, readonly, meta, typeName, value, (enumName/enumValues,
+//   {name, readonly, meta, typeName, typeLabel, value, (enumName/enumValues,
 //    refTypeName/valueName, elementKind/resizable, options)}
+//
+// typeName picks the editor; typeLabel names the reflected type for the row's
+// tooltip (an enum's own name, a reference's target type, List<T>).
 //
 // object is a raw pointer to an instance of typeInfo's type. It is not a
 // PhObject: settings sections are reflected but deliberately have no object
@@ -26,6 +39,44 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo);
 // Kept as a separate overload so tests and non-QML consumers can verify that
 // threaded and live inspection make the same visibility decisions.
 QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry);
+
+// A graph node's rows: its own class, then each node class it derives from,
+// down to GraphNode, whose position, width and execution policy the canvas
+// draws its own way. The node body and the property panel both show these, so
+// a row cannot be on one and missing from the other.
+QVariantList phGraphNodeProperties(PhGraphNode *node);
+
+// What a reference picker offers for a type: scene objects for "Object",
+// otherwise the opened resources and project assets of that type.
+QVariantList phRefCandidates(const QString &typeName,
+                             PhResourceServer *rs = nullptr,
+                             PhAssetServer *as = nullptr);
+
+// A picked id or a dropped asset as a resource, opening the asset on demand.
+// GUI thread: opening an asset is not safe from a runtime.
+std::shared_ptr<PhResource>
+phResolveResourceById(const QString &objectId, PhResourceServer *rs = nullptr,
+                      PhAssetServer *as = nullptr);
+std::shared_ptr<PhResource> phResolveAssetResource(const QString &assetPath);
+
+// The edits a row commits, built on the thread that owns `object` from what
+// the GUI thread resolved. Properties resolve through the bases, as the
+// command applying the edit does. nullopt when the row cannot take the value.
+std::optional<PhScenePropertyEdit>
+phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value);
+// A reference from a picked id: an object reference stores the id, a resource
+// reference the resolved resource (null with an empty id clears it).
+std::optional<PhScenePropertyEdit>
+phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
+              std::shared_ptr<PhResource> resource);
+std::optional<PhScenePropertyEdit>
+phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
+                         const std::string &id,
+                         std::shared_ptr<PhResource> resource);
+std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *object,
+                                                       std::string propName,
+                                                       int index,
+                                                       const QVariant &value);
 
 // QML hands values across as a QJSValue wrapped in a QVariant, which must be
 // resolved on the GUI thread before it travels anywhere.

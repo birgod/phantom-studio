@@ -307,7 +307,25 @@ void PhTheme::applyToApplication() const {
   // and this style sheet, which has to reach the floating windows too and so
   // cannot sit on the main window. Last, so it is resolved against the
   // palette just set.
-  qApp->setStyleSheet(dockStyleSheet());
+  qApp->setStyleSheet(dockStyleSheet() + toolTipStyleSheet());
+}
+
+QString PhTheme::toolTipStyleSheet() const {
+  // A widget's tooltip (a menu entry, a dock tab) in the look the QML ones take
+  // from PhantomStyle/ToolTip.qml. Square: the tooltip is an opaque window, so
+  // a radius would leave its corners painted.
+  return QStringLiteral("\nQToolTip { background: %1; color: %2;"
+                        " border: 1px solid %3; padding: %4px %5px;"
+                        " font-size: %6px; }")
+      .arg(qss(color(QStringLiteral("overlay"))),
+           qss(color(QStringLiteral("text"))),
+           qss(color(QStringLiteral("border"))))
+      .arg(metric(QStringLiteral("spacingSmall"), 4))
+      .arg(metric(QStringLiteral("spacing"), 6))
+      .arg(_fonts.value(QStringLiteral("size"))
+               .toMap()
+               .value("small", 10)
+               .toInt());
 }
 
 int PhTheme::dockWindowMargin() const {

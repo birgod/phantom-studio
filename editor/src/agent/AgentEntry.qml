@@ -168,8 +168,7 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 implicitWidth: 22; implicitHeight: 22
-                ToolTip.visible: hovered
-                ToolTip.text: "Copy"
+                toolTip: "Copy"
                 contentItem: Icon { name: "copy"; fillMode: Image.Pad }
                 onClicked: agentModel.copyText(entry.text)
             }
@@ -310,8 +309,7 @@ Item {
                         }
                         PhButton {
                             text: "Always allow"
-                            ToolTip.visible: hovered
-                            ToolTip.text: "Allow " + entry.toolName + " for the rest of this session"
+                            toolTip: "Allow " + entry.toolName + " for the rest of this session"
                             onClicked: agentModel.approve(entry.toolId, true)
                         }
                         PhButton {
@@ -345,8 +343,7 @@ Item {
             PhToolButton {
                 Layout.alignment: Qt.AlignTop
                 implicitWidth: 22; implicitHeight: 22
-                ToolTip.visible: hovered
-                ToolTip.text: "Copy"
+                toolTip: "Copy"
                 contentItem: Icon { name: "copy"; fillMode: Image.Pad }
                 onClicked: agentModel.copyText(entry.text)
             }

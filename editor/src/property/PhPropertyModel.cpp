@@ -75,6 +75,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -2241,39 +2242,97 @@ QVariantMap PhPropertyModel::objectPortValues() const {
   return !_objectId.empty() ? _objectPortValuesSnapshot : QVariantMap{};
 }
 
-void PhPropertyModel::setObjectProperty(const QString &name,
-                                        const QVariant &value) {
+// Every edit of the inspected object takes this one path: built on the
+// object's runtime thread from the object found there, inside the open gesture
+// if there is one.
+void PhPropertyModel::applyObjectEdit(
+    std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make) {
   if (_objectId.empty())
     return;
-
-  if (auto runtime = runtimeForSceneId(_sceneId)) {
-    const std::string objectId = _objectId;
-    const std::string sceneId = _sceneId;
-    const uint64_t sessionId =
-        _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
-            ? _sceneEditSessionId
-            : 0;
-    runtime->postPropertyEdit(
-        sessionId,
-        [objectId, propertyName = name.toStdString(),
-         value = phPlainQmlValue(value)](PhScene &runtimeScene) mutable
-            -> std::optional<PhScenePropertyEdit> {
-          auto *object = findSceneObjectById(runtimeScene, objectId);
-          if (!object)
-            return std::nullopt;
-          PhVariant phValue;
-          auto *prop =
-              phResolveAndConvert(object, propertyName, value, phValue);
-          if (!prop)
-            return std::nullopt;
-          return PhScenePropertyEdit{PhRef<PhObject>(object), propertyName,
-                                     std::move(phValue)};
-        },
-        _cs);
-    refreshAfterRuntimePropertyEdit(runtime,
-                                    [this] { refreshObjectSnapshot(true); });
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime)
     return;
-  }
+  const std::string objectId = _objectId;
+  const uint64_t sessionId =
+      _sceneEditSessionActive && _sceneEditSessionSceneId == _sceneId
+          ? _sceneEditSessionId
+          : 0;
+  runtime->postPropertyEdit(
+      sessionId,
+      [objectId, make = std::move(make)](
+          PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+        return make(findSceneObjectById(runtimeScene, objectId));
+      },
+      _cs);
+  refreshAfterRuntimePropertyEdit(runtime,
+                                  [this] { refreshObjectSnapshot(true); });
+}
+
+void PhPropertyModel::setObjectProperty(const QString &name,
+                                        const QVariant &value) {
+  applyObjectEdit([name = name.toStdString(),
+                   value = phPlainQmlValue(value)](PhObject *object) {
+    return phMakeValueEdit(object, name, value);
+  });
+}
+
+void PhPropertyModel::setObjectRefProperty(const QString &name,
+                                           const QString &objectId) {
+  // Resolved here because it may open an asset; an object id resolves to
+  // nothing, and the edit then stores the id itself.
+  auto resource = resolveResourceById(objectId);
+  applyObjectEdit([name = name.toStdString(), id = objectId.toStdString(),
+                   resource](PhObject *object) {
+    return phMakeRefEdit(object, name, id, resource);
+  });
+}
+
+void PhPropertyModel::setObjectRefPropertyFromAsset(const QString &name,
+                                                    const QString &assetPath) {
+  auto resource = resolveAssetResource(assetPath);
+  if (!resource)
+    return;
+  applyObjectEdit([name = name.toStdString(), resource](PhObject *object) {
+    return phMakeRefEdit(object, name, resource->getId(), resource);
+  });
+}
+
+void PhPropertyModel::setObjectRefListElement(const QString &name, int index,
+                                              const QString &objectId) {
+  auto resource = resolveResourceById(objectId);
+  applyObjectEdit([name = name.toStdString(), index,
+                   id = objectId.toStdString(), resource](PhObject *object) {
+    return phMakeRefListElementEdit(object, name, index, id, resource);
+  });
+}
+
+void PhPropertyModel::appendObjectListElement(const QString &name) {
+  applyObjectEdit([name = name.toStdString()](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/true, -1);
+  });
+}
+
+void PhPropertyModel::removeObjectListElementAt(const QString &name,
+                                                int index) {
+  applyObjectEdit([name = name.toStdString(), index](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/false, index);
+  });
+}
+
+void PhPropertyModel::setObjectListElementValue(const QString &name, int index,
+                                                const QVariant &value) {
+  applyObjectEdit([name = name.toStdString(), index,
+                   value = phPlainQmlValue(value)](PhObject *object) {
+    return phMakeListValueEdit(object, name, index, value);
+  });
+}
+
+void PhPropertyModel::setObjectListElementKey(const QString &name, int index,
+                                              const QString &key) {
+  applyObjectEdit([name = name.toStdString(), index,
+                   key = key.toStdString()](PhObject *object) {
+    return phMakeMapKeyEdit(object, name, index, key);
+  });
 }
 
 bool PhPropertyModel::sceneRunning() const {
@@ -3459,6 +3518,42 @@ resourceReferenceFor(const PhSceneObjectDirectoryEntry &entry,
   return it == entry.resourceReferences.end() ? nullptr : &*it;
 }
 
+// The reflected type a row edits, as its tooltip names it: what the property
+// is declared as, not which editor draws it. An enum is its enum, a reference
+// the type it refers to, a container what it holds.
+QString phRowTypeLabel(const QVariantMap &row, const PhPropertyInfo *prop) {
+  const QString kind = row.value("typeName").toString();
+  if (kind == "enum")
+    return row.value("enumName").toString();
+  if (kind == "ref")
+    return row.value("refTypeName").toString();
+  if (kind == "list") {
+    const QString element = row.value("elementKind").toString() == "ref"
+                                ? row.value("refTypeName").toString()
+                                : row.value("elementKind").toString();
+    // A map's rows are named, and the panel edits the names as strings.
+    if (row.value("keyed").toBool())
+      return element.isEmpty() ? QString("Map")
+                               : QStringLiteral("Map<string, %1>").arg(element);
+    return element.isEmpty() ? QString("List")
+                             : QStringLiteral("List<%1>").arg(element);
+  }
+  const QString declared = phDeclaredTypeName(prop);
+  if (!declared.isEmpty())
+    return declared;
+  return kind == "stringOptions" ? QString("string") : kind;
+}
+
+// Every row says its type, so the panel and the graph canvas name it the same.
+void phLabelRowTypes(QVariantList &rows, PhTypeInfo *typeInfo) {
+  for (auto &row : rows) {
+    QVariantMap pm = row.toMap();
+    pm["typeLabel"] = phRowTypeLabel(
+        pm, typeInfo->getProperty(pm.value("name").toString().toStdString()));
+    row = pm;
+  }
+}
+
 } // namespace
 
 // Single reflection-driven property builder shared by every inspectable object
@@ -3569,7 +3664,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
           const QString kind =
               prop->hasMetadata("elementType")
                   ? phElementKindByName(prop->getMetadata("elementType"))
-                  : phScalarElementKind(ci->getElementTypeId());
+                  : phScalarElementKind(phContainerRowTypeId(ci));
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
@@ -3626,6 +3721,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     props.append(pm);
   }
 
+  phLabelRowTypes(props, typeInfo);
   return props;
 }
 
@@ -3636,7 +3732,31 @@ QVariantList phReflectedProperties(PhObject *object) {
                 : QVariantList{};
 }
 
+void appendGraphNodeRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
+                         QVariantList &rows, QSet<QString> &seen) {
+  if (!type || !object || type == stopAt || stopAt->isDerivedFrom(type))
+    return;
+  for (const QVariant &row : phReflectedPropertiesFor(object, type))
+    if (!seen.contains(row.toMap().value("name").toString())) {
+      seen.insert(row.toMap().value("name").toString());
+      rows.append(row);
+    }
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i)
+    if (auto *base = type->getBaseClassAt(i))
+      appendGraphNodeRows(base->getType(), base->cast(object), stopAt, rows,
+                          seen);
+}
+
 } // namespace
+
+QVariantList phGraphNodeProperties(PhGraphNode *node) {
+  QVariantList rows;
+  QSet<QString> seen;
+  if (node)
+    appendGraphNodeRows(node->getTypeInfo(), node,
+                        PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
+  return rows;
+}
 
 QVariantList
 phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
@@ -3704,11 +3824,10 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
     if (isGraphRef(prop)) {
       // Choices the runtime resolved for us, as for a plain dropdown.
       const auto optionsIt = entry.propertyOptions.find(prop->getName());
-      fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
-                           objectRefId,
-                           optionsIt != entry.propertyOptions.end()
-                               ? &optionsIt->second
-                               : nullptr);
+      fillGraphRefProperty(
+          pm, prop, val.isString() ? val.toString() : "", objectRefId,
+          optionsIt != entry.propertyOptions.end() ? &optionsIt->second
+                                                   : nullptr);
       props.append(pm);
       continue;
     }
@@ -3750,7 +3869,7 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
           const QString kind =
               prop->hasMetadata("elementType")
                   ? phElementKindByName(prop->getMetadata("elementType"))
-                  : phScalarElementKind(ci->getElementTypeId());
+                  : phScalarElementKind(phContainerRowTypeId(ci));
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
@@ -3803,6 +3922,7 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
     props.append(pm);
   }
 
+  phLabelRowTypes(props, typeInfo);
   return props;
 }
 
@@ -4311,8 +4431,10 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
     snapshot.selfLocked = so->isLocked();
   }
   snapshot.error = phObjectError(object);
-  snapshot.properties = phReflectedProperties(object);
-  if (auto *node = dynamic_cast<PhGraphNode *>(object)) {
+  auto *graphNode = dynamic_cast<PhGraphNode *>(object);
+  snapshot.properties = graphNode ? phGraphNodeProperties(graphNode)
+                                  : phReflectedProperties(object);
+  if (auto *node = graphNode) {
     snapshot.inputs = portInfoList(node->getInputs());
     snapshot.outputs = portInfoList(node->getOutputs());
   }
@@ -4553,7 +4675,8 @@ void PhPropertyModel::removeComponentAt(int idx) {
   }
 }
 
-QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
+QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
+                             PhAssetServer *as) {
   // Graph-node object references (("ref","object")) point at scene objects, not
   // resources/assets — enumerate the registered scenes instead.
   if (typeName == "Object") {
@@ -4567,8 +4690,8 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
     return result;
   }
 
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!rs)
+    rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return {};
 
@@ -4598,7 +4721,8 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
   }
 
   // Project assets of a matching type, not yet opened (loaded on assignment)
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (as && targetType) {
     for (const auto *asset : as->allAssets()) {
       if (!asset || !asset->isValid() || seen.count(asset->id))
@@ -4618,6 +4742,10 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
   return result;
 }
 
+QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
+  return phRefCandidates(typeName, _rs, _as);
+}
+
 static std::optional<PhScenePropertyEdit>
 makeRefPropertyEdit(PhObject *comp, std::string propName,
                     std::shared_ptr<PhResource> resource, const char *meta);
@@ -4627,13 +4755,14 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
 
 // Both a drag-and-drop and a picker choice land here, so an id resolves the
 // same way whichever way the user assigned it.
-std::shared_ptr<PhResource>
-PhPropertyModel::resolveResourceById(const QString &objectId) {
+std::shared_ptr<PhResource> phResolveResourceById(const QString &objectId,
+                                                  PhResourceServer *rs,
+                                                  PhAssetServer *as) {
   if (objectId.isEmpty())
     return nullptr;
 
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!rs)
+    rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return nullptr;
 
@@ -4641,16 +4770,21 @@ PhPropertyModel::resolveResourceById(const QString &objectId) {
     return resource;
 
   // Candidate may be a project asset not yet opened — load it on demand.
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (as)
     as->openAssetById(objectId.toStdString());
   return rs->getById(objectId.toStdString());
 }
 
+std::shared_ptr<PhResource>
+PhPropertyModel::resolveResourceById(const QString &objectId) {
+  return phResolveResourceById(objectId, _rs, _as);
+}
+
 // Asset-path assignment goes through the same PhDropServer resolution a scene
 // drop uses, so "<path>#<localId>" sub-asset handling lives in one place.
-std::shared_ptr<PhResource>
-PhPropertyModel::resolveAssetResource(const QString &assetPath) {
+std::shared_ptr<PhResource> phResolveAssetResource(const QString &assetPath) {
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   if (!drops)
     return nullptr;
@@ -4661,6 +4795,11 @@ PhPropertyModel::resolveAssetResource(const QString &assetPath) {
   payload.path = PhSubAsset::ownerOf(ref);
   payload.fragment = PhSubAsset::localOf(ref);
   return drops->resolveResource(payload);
+}
+
+std::shared_ptr<PhResource>
+PhPropertyModel::resolveAssetResource(const QString &assetPath) {
+  return phResolveAssetResource(assetPath);
 }
 
 // True when `resource`'s type matches the reference type named in `meta`
@@ -4702,41 +4841,6 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
                                valueType)};
 }
 
-void PhPropertyModel::setObjectRefProperty(const QString &name,
-                                           const QString &objectId) {
-  if (_objectId.empty())
-    return;
-  auto runtime = runtimeForSceneId(_sceneId);
-  if (!runtime)
-    return;
-
-  // Resolve the picked resource on the GUI thread (may load an asset), then
-  // post an edit that assigns it to the object's refType property.
-  auto resource = resolveResourceById(objectId);
-  if (!objectId.isEmpty() && !resource)
-    return;
-
-  const std::string objectIdStr = _objectId;
-  const std::string sceneId = _sceneId;
-  const std::string propertyName = name.toStdString();
-  const uint64_t sessionId =
-      _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
-          ? _sceneEditSessionId
-          : 0;
-  runtime->postPropertyEdit(
-      sessionId,
-      [objectIdStr, propertyName,
-       resource](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
-        auto *object = findSceneObjectById(runtimeScene, objectIdStr);
-        if (!object)
-          return std::nullopt;
-        return makeRefPropertyEdit(object, propertyName, resource, "refType");
-      },
-      _cs);
-  refreshAfterRuntimePropertyEdit(runtime,
-                                  [this] { refreshObjectSnapshot(true); });
-}
-
 static std::optional<PhScenePropertyEdit>
 makeRefListElementEdit(PhObject *comp, std::string propName, int index,
                        std::shared_ptr<PhResource> resource) {
@@ -4745,7 +4849,8 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
   auto *typeInfo = comp->getTypeInfo();
   if (!typeInfo)
     return std::nullopt;
-  auto *prop = typeInfo->getProperty(propName);
+  void *owner = comp;
+  auto *prop = typeInfo->findProperty(propName, comp, &owner);
   if (!prop || prop->isReadOnly() || !prop->hasMetadata("refElement"))
     return std::nullopt;
   if (resource && !resourceMatchesRefType(prop, "refElement", *resource))
@@ -4756,7 +4861,7 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
   const std::type_info *elemTi =
       elemType ? &elemType->getTypeInfo() : &typeid(PhResource);
 
-  PhVariant cur = prop->getValue(comp);
+  PhVariant cur = prop->getValue(owner);
   void *ptr = cur.isRawRef()      ? cur.getRawPtr()
               : cur.isObjectRef() ? cur.getObjectRef().get()
                                   : nullptr;
@@ -4779,9 +4884,10 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
 //
 // The one edit that stays here rather than in PhPropertyEdits: it is the only
 // one that has to read a value QML wrote, and that conversion is this file's.
-static std::optional<PhScenePropertyEdit>
-makeListValueEdit(PhObject *comp, std::string propName, int index,
-                  const QVariant &qvalue) {
+std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
+                                                       std::string propName,
+                                                       int index,
+                                                       const QVariant &qvalue) {
   PhVariant cur;
   void *ptr = nullptr;
   auto *ci = phResolveListProperty(comp, propName, cur, ptr);
@@ -4797,6 +4903,59 @@ makeListValueEdit(PhObject *comp, std::string propName, int index,
     return std::nullopt;
   return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
                              std::move(cur)};
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
+  PhVariant converted;
+  if (!phResolveAndConvert(object, propName, value, converted))
+    return std::nullopt;
+  return PhScenePropertyEdit{PhRef<PhObject>(object), std::move(propName),
+                             std::move(converted)};
+}
+
+// An object reference stores the id it was given: there is no resource to
+// resolve, and looking one up would find nothing and drop the edit.
+std::optional<PhScenePropertyEdit>
+phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
+              std::shared_ptr<PhResource> resource) {
+  auto *typeInfo = object ? object->getTypeInfo() : nullptr;
+  void *owner = object;
+  auto *prop =
+      typeInfo ? typeInfo->findProperty(propName, object, &owner) : nullptr;
+  if (!prop || prop->isReadOnly())
+    return std::nullopt;
+  if (prop->hasMetadata("ref"))
+    return PhScenePropertyEdit{PhRef<PhObject>(object), std::move(propName),
+                               PhVariant(id)};
+  if (!id.empty() && !resource)
+    return std::nullopt;
+  if (resource && !resourceMatchesRefType(prop, "refType", *resource))
+    return std::nullopt;
+  auto *propType = prop->getType();
+  const std::type_info *valueType =
+      propType ? &propType->getTypeInfo()
+               : (resource ? &typeid(*resource) : nullptr);
+  return PhScenePropertyEdit{
+      PhRef<PhObject>(object), std::move(propName),
+      PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
+                               valueType)};
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
+                         const std::string &id,
+                         std::shared_ptr<PhResource> resource) {
+  auto *typeInfo = object ? object->getTypeInfo() : nullptr;
+  void *owner = object;
+  auto *prop =
+      typeInfo ? typeInfo->findProperty(propName, object, &owner) : nullptr;
+  if (phIsObjectRefElement(prop))
+    return phMakeListStringElementEdit(object, std::move(propName), index, id);
+  if (!id.empty() && !resource)
+    return std::nullopt;
+  return makeRefListElementEdit(object, std::move(propName), index,
+                                std::move(resource));
 }
 
 bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
@@ -4983,7 +5142,7 @@ void PhPropertyModel::setComponentListElementValue(int componentIndex,
   applyComponentListEdit(componentIndex, propName,
                          [pn = propName.toStdString(), index,
                           value = phPlainQmlValue(value)](PhObject *comp) {
-                           return makeListValueEdit(comp, pn, index, value);
+                           return phMakeListValueEdit(comp, pn, index, value);
                          });
 }
 

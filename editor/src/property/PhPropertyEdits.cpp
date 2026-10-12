@@ -60,6 +60,13 @@ QString phElementKindByName(const PhVariant &name) {
   return type ? phScalarElementKind(&type->getTypeInfo()) : QString();
 }
 
+const std::type_info *phContainerRowTypeId(PhContainerInfo *ci) {
+  // ⚠️ A map has no element type: asking for one gave a native map (a Lookup
+  // node's table) no row editor, and the whole table showed read-only.
+  return ci->getType() == PhContainerType::Associative ? ci->getValueTypeId()
+                                                       : ci->getElementTypeId();
+}
+
 QString phScalarElementKind(const std::type_info *t) {
   if (!t)
     return {};
@@ -129,10 +136,13 @@ PhContainerInfo *phResolveListProperty(PhObject *comp,
   auto *typeInfo = comp->getTypeInfo();
   if (!typeInfo)
     return nullptr;
-  auto *prop = typeInfo->getProperty(propName);
+  // Through the bases too: a node's list may be declared on the class it
+  // derives from, and the edit that commits it resolves the same way.
+  void *owner = comp;
+  auto *prop = typeInfo->findProperty(propName, comp, &owner);
   if (!prop || prop->isReadOnly())
     return nullptr;
-  cur = prop->getValue(comp);
+  cur = prop->getValue(owner);
   ptr = cur.isRawRef()      ? cur.getRawPtr()
         : cur.isObjectRef() ? cur.getObjectRef().get()
                             : nullptr;
@@ -180,8 +190,8 @@ std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
     return std::nullopt;
   const bool keyed = ci->getType() == PhContainerType::Associative;
   if (append) {
-    auto *typeInfo = comp->getTypeInfo();
-    auto *prop = typeInfo->getProperty(propName);
+    void *owner = comp;
+    auto *prop = comp->getTypeInfo()->findProperty(propName, comp, &owner);
     // The same three answers the row itself is drawn from, in the same order:
     // a new element has to be the kind the rows already are, or the list grows
     // a slot nothing can edit.
@@ -189,11 +199,11 @@ std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
         prop && prop->hasMetadata("refElement") ? QString("ref")
         : prop && prop->hasMetadata("elementType")
             ? phElementKindByName(prop->getMetadata("elementType"))
-            : phScalarElementKind(ci->getElementTypeId());
+            : phScalarElementKind(phContainerRowTypeId(ci));
     const PhVariant fresh =
         phIsObjectRefElement(prop)
             ? PhVariant(std::string())
-            : phDefaultElementVariant(kind, ci->getElementTypeId());
+            : phDefaultElementVariant(kind, phContainerRowTypeId(ci));
     // A map has no end to append to, so a new row has to be given a name --
     // and pushBack is not even wired up on one, which is why this looked like
     // the button did nothing at all.

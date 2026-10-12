@@ -244,10 +244,21 @@ public:
   QVariantMap objectPortValues() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
-  // Assign a resource reference (refType property, e.g. a texture) on the
-  // inspected scene object by resolving the picked resource id.
+  // Assign a reference on the inspected object from a picked id: a resource
+  // (refType, e.g. a texture) or a scene object (a graph node's target).
   Q_INVOKABLE void setObjectRefProperty(const QString &name,
                                         const QString &objectId);
+  Q_INVOKABLE void setObjectRefPropertyFromAsset(const QString &name,
+                                                 const QString &assetPath);
+  // Container rows of the inspected object (a Lookup node's table).
+  Q_INVOKABLE void setObjectRefListElement(const QString &name, int index,
+                                           const QString &objectId);
+  Q_INVOKABLE void appendObjectListElement(const QString &name);
+  Q_INVOKABLE void removeObjectListElementAt(const QString &name, int index);
+  Q_INVOKABLE void setObjectListElementValue(const QString &name, int index,
+                                             const QVariant &value);
+  Q_INVOKABLE void setObjectListElementKey(const QString &name, int index,
+                                           const QString &key);
 
   void setSceneId(const std::string &sceneId);
   bool hasScene() const { return !_sceneId.empty(); }
@@ -611,6 +622,8 @@ private:
   // Shared driver for whole-list mutations on a 3D component (append/remove/
   // scalar-edit): routes through the owning scene runtime. `make` builds the
   // edit from the component resolved inside the runtime task.
+  void applyObjectEdit(
+      std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);
   void applyComponentListEdit(
       int componentIndex, const QString &propName,
       std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);

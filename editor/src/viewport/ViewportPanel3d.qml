@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import Phantom 1.0
 
 Rectangle {
@@ -232,8 +233,10 @@ Rectangle {
                         hoverEnabled: true
                         onClicked: scene3dView.shadingMode = modelData.mode
                     }
-                    ToolTip.visible: shadingArea.containsMouse
-                    ToolTip.text: modelData.name + " shading"
+                    PhToolTip {
+                        hovered: shadingArea.containsMouse
+                        text: modelData.name + " shading"
+                    }
                 }
             }
         }
@@ -254,14 +257,14 @@ Rectangle {
                 view: scene3dView
                 tool: PhScene3dView.Zoom
                 icon: "zoom-in"
-                tip: "Zoom — drag up or down"
+                toolTip: "Zoom — drag up or down"
             }
             ViewportNavButton {
                 anchors.right: parent.right
                 view: scene3dView
                 tool: PhScene3dView.Pan
                 icon: "hand-stop"
-                tip: "Pan — drag"
+                toolTip: "Pan — drag"
             }
 
             // Projection toggle: reads the view's current mode, so a change
@@ -293,10 +296,12 @@ Rectangle {
                     hoverEnabled: true
                     onClicked: scene3dView.orthographic = !scene3dView.orthographic
                 }
-                ToolTip.visible: projectionArea.containsMouse
-                ToolTip.text: scene3dView.orthographic
-                              ? "Orthographic — click for Perspective (5)"
-                              : "Perspective — click for Orthographic (5)"
+                PhToolTip {
+                    hovered: projectionArea.containsMouse
+                    text: scene3dView.orthographic
+                          ? "Orthographic — click for Perspective (5)"
+                          : "Perspective — click for Orthographic (5)"
+                }
             }
         }
     }
