@@ -732,6 +732,77 @@ TEST(PhCameraControllerComponent3dTest, RestoresNearPlaneLeavingOrthographic) {
   EXPECT_FLOAT_EQ(cam->getNearPlane(), perspectiveNear);
 }
 
+// The hand tool is a grab: whatever sat under the cursor at the pivot's depth
+// has to stay under it, so a pixel of drag is exactly a pixel of travel there.
+TEST(PhCameraControllerComponent3dTest, PanningCarriesThePivotWithTheCursor) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  ctrl->onEvent(PhViewportResizeEvent{.width = 1600, .height = 900});
+
+  const PhVector3f startPos = node->transform().position();
+  const PhQuaternionf startRot = node->transform().rotation();
+  const PhVector3f right = startRot * PhVector3f(1, 0, 0);
+  const PhVector3f up = startRot * PhVector3f(0, 1, 0);
+  // What one pixel covers 5 units away through a 60 degree lens 900 px tall.
+  const float worldPerPixel =
+      2.0f * 5.0f * std::tan(60.0f * (std::numbers::pi_v<float> / 360.0f)) /
+      900.0f;
+
+  ctrl->beginGesture();
+  ctrl->panBy(120.0f, -45.0f);
+
+  // Dragging right and up slides the camera left and down by the same
+  // on-screen amount, and takes the pivot along: nothing turns.
+  const PhVector3f moved = node->transform().position() - startPos;
+  EXPECT_NEAR(moved.dot(right), -120.0f * worldPerPixel, 1e-4f);
+  EXPECT_NEAR(moved.dot(up), -45.0f * worldPerPixel, 1e-4f);
+  EXPECT_TRUE((ctrl->getTarget() - PhVector3f::Zero()).isApprox(moved, 1e-4f));
+  EXPECT_TRUE(node->transform().rotation().isApprox(startRot, 1e-5f));
+
+  // Each call is measured from the gesture's start, not from the last call:
+  // coming back to the press point comes back to the starting pose.
+  ctrl->panBy(0.0f, 0.0f);
+  EXPECT_TRUE(node->transform().position().isApprox(startPos, 1e-5f));
+}
+
+TEST(PhCameraControllerComponent3dTest, DraggingUpZoomsInAndDownZoomsOut) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  const auto distance = [&] {
+    return (node->transform().position() - ctrl->getTarget()).norm();
+  };
+
+  ctrl->beginGesture();
+  ctrl->zoomBy(-100.0f);
+  const float closer = distance();
+  EXPECT_LT(closer, 5.0f);
+  // The pivot and the direction to it are what a dolly leaves alone.
+  EXPECT_TRUE(ctrl->getTarget().isApprox(PhVector3f::Zero(), 1e-6f));
+  EXPECT_NEAR(node->transform().position().x(), 0.0f, 1e-5f);
+  EXPECT_NEAR(node->transform().position().y(), 0.0f, 1e-5f);
+
+  // The same drag the other way undoes it exactly: equal drags are equal
+  // ratios, and both are measured from where the gesture began.
+  ctrl->zoomBy(100.0f);
+  EXPECT_NEAR(distance() * closer, 25.0f, 1e-3f);
+  ctrl->zoomBy(0.0f);
+  EXPECT_NEAR(distance(), 5.0f, 1e-5f);
+}
+
+// An orthographic view has no perspective divide, so a dolly only shows if the
+// extents follow it. Dragging has to zoom there too.
+TEST(PhCameraControllerComponent3dTest, DragZoomScalesAnOrthographicView) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  auto *cam = node->getComponent<PhCameraComponent3d>();
+  ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
+  const float before = cam->getProjectionMatrix()(1, 1);
+
+  ctrl->beginGesture();
+  ctrl->zoomBy(-100.0f);
+  EXPECT_GT(cam->getProjectionMatrix()(1, 1), before);
+}
+
 TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {
   PhProjectorComponent3d projector;
 

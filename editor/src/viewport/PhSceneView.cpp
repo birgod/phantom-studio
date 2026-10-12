@@ -3,6 +3,8 @@
 #include <PhEngine.hpp>
 #include <PhGpuServer.hpp>
 #include <PhSceneRuntime.hpp>
+#include <QCursor>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPointer>
@@ -105,7 +107,11 @@ void PhSceneView::pollRuntimeFrame() {
 // pure-virtual doInvalidateSceneGraph(), whose derived override is already gone
 // by the time the base destructor runs (pure virtual call). The QSG node tree
 // is owned by Qt and torn down on the render thread, so no cleanup is needed.
-PhSceneView::~PhSceneView() = default;
+PhSceneView::~PhSceneView() {
+  // An override cursor outlives whoever set it.
+  if (_navDragging)
+    QGuiApplication::restoreOverrideCursor();
+}
 
 void PhSceneView::clearScene() { setSceneId({}); }
 
@@ -468,6 +474,35 @@ void PhSceneView::pinchZoom(float scaleDelta) {
   scroll.dy = scaleDelta;
   flushPendingPointerMove();
   postViewportEvent(scroll, [this](bool) { onAfterWheelScroll(); });
+}
+
+void PhSceneView::beginNavDrag(NavTool tool) {
+  if (!hasScene())
+    return;
+  if (_navDragging)
+    endNavDrag();
+  _navDragging = true;
+  _navTool = tool;
+  // For the whole application, not for this item: the cursor an item sets
+  // shows only while the pointer is over it, and the drag wanders off the
+  // view onto its neighbours.
+  QGuiApplication::setOverrideCursor(
+      QCursor(tool == Pan ? Qt::ClosedHandCursor : Qt::SizeVerCursor));
+  onNavDragBegin();
+}
+
+void PhSceneView::navDrag(qreal dxPixels, qreal dyPixels) {
+  if (_navDragging)
+    onNavDrag(_navTool, static_cast<float>(dxPixels),
+              static_cast<float>(dyPixels));
+}
+
+void PhSceneView::endNavDrag() {
+  if (!_navDragging)
+    return;
+  _navDragging = false;
+  QGuiApplication::restoreOverrideCursor();
+  onNavDragEnd();
 }
 
 bool PhSceneView::event(QEvent *e) {

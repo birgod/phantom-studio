@@ -136,7 +136,7 @@ Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 6
-        spacing: 3
+        spacing: 4
         z: 1
 
         Repeater {
@@ -149,7 +149,7 @@ Rectangle {
                 id: modeBtn
                 required property var modelData
                 readonly property bool active: scene3dView.gizmoMode === modelData.mode
-                width: 24; height: 24
+                width: 26; height: 26
                 radius: 3
                 color: modeBtn.active ? theme.color.viewport.buttonChecked
                                     : theme.color.viewport.button
@@ -161,10 +161,10 @@ Rectangle {
                     anchors.centerIn: parent
                     source: "image://phicon/" + modeBtn.modelData.icon
                             + "?color=%23" + (modeBtn.active ? "ffffff" : "aaaacc")
-                    sourceSize.width: 15
-                    sourceSize.height: 15
-                    width: 15
-                    height: 15
+                    sourceSize.width: 16
+                    sourceSize.height: 16
+                    width: 16
+                    height: 16
                     smooth: true
                 }
 
@@ -244,6 +244,24 @@ Rectangle {
             NavigationGizmo {
                 view: scene3dView
                 anchors.right: parent.right
+            }
+
+            // Zoom and hand, in the order Blender stacks them under its
+            // gizmo. Press and drag off the button: up / down zooms, any
+            // direction pans.
+            ViewportNavButton {
+                anchors.right: parent.right
+                view: scene3dView
+                tool: PhScene3dView.Zoom
+                icon: "zoom-in"
+                tip: "Zoom — drag up or down"
+            }
+            ViewportNavButton {
+                anchors.right: parent.right
+                view: scene3dView
+                tool: PhScene3dView.Pan
+                icon: "hand-stop"
+                tip: "Pan — drag"
             }
 
             // Projection toggle: reads the view's current mode, so a change

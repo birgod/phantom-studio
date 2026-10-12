@@ -39,6 +39,17 @@ public:
   // rate when threaded, or the engine tick rate when non-threaded).
   float sceneFps() const;
 
+  // Navigation by dragging from an overlay button, for pointers that have no
+  // middle button or wheel to speak of (a remote desktop, a pen). The press
+  // lands on the button, not on the view, so the button drives the drag:
+  // begin on press, navDrag with the cursor's whole movement since the press,
+  // end on release. The tool's cursor is shown everywhere until then.
+  enum NavTool { Pan, Zoom };
+  Q_ENUM(NavTool)
+  Q_INVOKABLE void beginNavDrag(NavTool tool);
+  Q_INVOKABLE void navDrag(qreal dxPixels, qreal dyPixels);
+  Q_INVOKABLE void endNavDrag();
+
 signals:
   void sceneFpsChanged();
 
@@ -68,6 +79,11 @@ protected:
   virtual void onAfterMouseMove() {}
   virtual void onAfterMouseRelease(const PhMouseButtonEvent &event) {}
   virtual void onAfterWheelScroll() {}
+  // The three halves of a navigation drag. Begin snapshots the view; each
+  // drag call is measured from that snapshot, never from the previous call.
+  virtual void onNavDragBegin() {}
+  virtual void onNavDrag(NavTool tool, float dx, float dy) {}
+  virtual void onNavDragEnd() {}
   virtual void onPreRender() {}
   virtual void doRender() = 0;
   virtual QSGNode *doUpdatePaintNode(QSGNode *oldNode) = 0;
@@ -173,6 +189,9 @@ private:
   QPointF _pointerMovePostedPos;
   QPointF _pointerMovePendingPos;
   uint32_t _pointerMovePendingModifiers = 0;
+  // The navigation drag in progress, if any; GUI thread only.
+  bool _navDragging = false;
+  NavTool _navTool = Pan;
   PointerMoveKind _pointerMovePostedKind = PointerMoveKind::Hover;
   PointerMoveKind _pointerMovePendingKind = PointerMoveKind::Hover;
 };

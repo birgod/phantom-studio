@@ -83,6 +83,8 @@ protected:
   void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
+  void onNavDragBegin() override;
+  void onNavDrag(NavTool tool, float dx, float dy) override;
   void onRuntimeChanged() override;
   void
   onObjectDirectoryChanged(const PhSceneObjectDirectory &directory) override;

@@ -148,6 +148,56 @@ TEST(PhCanvasControllerComponent2dTest, MouseWheelStillZooms) {
   EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
 }
 
+TEST(PhCanvasControllerComponent2dTest, PanGestureFollowsTheCursor) {
+  PhScene2d scene;
+  scene.setViewZoom(2.0f);
+  scene.setViewOffset(10.0f, -5.0f);
+  auto controller = std::make_shared<PhCanvasControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  controller->beginGesture();
+  controller->panBy(30.0f, 12.0f);
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 40.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), 7.0f);
+
+  // Measured from the gesture's start, not accumulated call over call.
+  controller->panBy(-4.0f, 0.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 6.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -5.0f);
+}
+
+TEST(PhCanvasControllerComponent2dTest, DraggingUpZoomsInAboutTheCentre) {
+  PhScene2d scene;
+  scene.setViewZoom(2.0f);
+  scene.setViewOffset(10.0f, -5.0f);
+  auto controller = std::make_shared<PhCanvasControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  controller->beginGesture();
+  controller->zoomBy(-100.0f);
+  const float zoomedIn = scene.getViewZoom();
+  EXPECT_GT(zoomedIn, 2.0f);
+  // The offset is measured from the viewport centre, so it scales with the
+  // zoom: the world point at the centre stays there.
+  const float ratio = zoomedIn / 2.0f;
+  EXPECT_NEAR(scene.getViewOffsetX(), 10.0f * ratio, 1e-4f);
+  EXPECT_NEAR(scene.getViewOffsetY(), -5.0f * ratio, 1e-4f);
+
+  // Equal drags are equal ratios either way, and going back to the press
+  // point restores the view exactly.
+  controller->zoomBy(100.0f);
+  EXPECT_NEAR(scene.getViewZoom() * zoomedIn, 4.0f, 1e-4f);
+  controller->zoomBy(0.0f);
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 10.0f);
+  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -5.0f);
+
+  // However far the drag goes, the zoom stays inside the wheel's range.
+  controller->zoomBy(-100000.0f);
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 32.0f);
+}
+
 TEST(PhTransformGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
   GizmoFixture fixture;
 

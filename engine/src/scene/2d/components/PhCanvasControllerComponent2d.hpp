@@ -29,6 +29,17 @@ public:
   void setInputActive(bool active);
   bool isInputActive() const;
 
+  // Gestures driven from outside the event stream (the editor's hand and zoom
+  // buttons). beginGesture snapshots the view; each *By call then applies the
+  // cursor's whole movement since that snapshot, in viewport pixels. Every
+  // call starts over from the snapshot, so a caller may drop intermediate
+  // positions without changing where the gesture ends.
+  void beginGesture();
+  // Grab the view: the canvas follows the cursor one to one.
+  void panBy(float dxPixels, float dyPixels);
+  // Zoom about the viewport centre: up zooms in, down zooms out.
+  void zoomBy(float dyPixels);
+
   bool onEvent(const PhEvent &event) override;
 
 protected:

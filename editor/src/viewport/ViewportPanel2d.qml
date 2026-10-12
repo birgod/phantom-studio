@@ -138,8 +138,10 @@ Rectangle {
         readonly property color contentColor: btn.checked
                 ? theme.color.viewport.textChecked
                 : theme.color.viewport.text
-        implicitWidth: (btn.icon !== "" ? 22 : btnText.implicitWidth + 16)
-        implicitHeight: 22
+        // The 3D viewport's buttons are this size; the two panels sit side by
+        // side, so their controls read as one set.
+        implicitWidth: btn.icon !== "" ? 26 : Math.max(26, btnText.implicitWidth + 16)
+        implicitHeight: 26
         radius: 3
         opacity: btn.active ? 1.0 : 0.4
         color: checked ? theme.color.viewport.buttonChecked
@@ -165,7 +167,7 @@ Rectangle {
         Image {
             visible: btn.icon !== ""
             anchors.centerIn: parent
-            sourceSize: Qt.size(14, 14)
+            sourceSize: Qt.size(16, 16)
             smooth: true
             source: btn.icon === "" ? "" : "image://phicon/" + btn.icon
                     + "?color=" + encodeURIComponent(btn.contentColor)
@@ -226,6 +228,32 @@ Rectangle {
         ToolBtn {
             label: "⌂"
             onTapped: scene2dView.resetView()
+        }
+    }
+
+    // Navigation tools: a block of their own down the right edge, clear of
+    // the view controls above. Press and drag off the button: up / down
+    // zooms, any direction pans. They start where the 3D viewport has them
+    // (under its 84 px axis gizmo), so the hand is in the same place whichever
+    // kind of scene is open.
+    Column {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 6 + 84 + 4
+        anchors.rightMargin: 6
+        spacing: 4
+
+        ViewportNavButton {
+            view: scene2dView
+            tool: PhScene2dView.Zoom
+            icon: "zoom-in"
+            tip: qsTr("Zoom — drag up or down")
+        }
+        ViewportNavButton {
+            view: scene2dView
+            tool: PhScene2dView.Pan
+            icon: "hand-stop"
+            tip: qsTr("Pan — drag")
         }
     }
 }

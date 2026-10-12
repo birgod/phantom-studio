@@ -365,21 +365,21 @@ QVariantList PhScene3dView::navGizmoAxes() const {
   return out;
 }
 
-void PhScene3dView::beginNavOrbit() {
+void PhScene3dView::beginCameraGesture() {
   auto controller = _cameraComponent;
   if (!controller)
     return;
-  postSceneTask([controller](PhScene &) { controller->beginOrbit(); });
+  postSceneTask([controller](PhScene &) { controller->beginGesture(); });
 }
+
+void PhScene3dView::beginNavOrbit() { beginCameraGesture(); }
 
 void PhScene3dView::navOrbit(qreal dxPixels, qreal dyPixels) {
   auto controller = _cameraComponent;
   if (!controller)
     return;
-  // Match the viewport orbit's sign convention (it negates the raw delta) so
-  // dragging the gizmo turns the view the same way as dragging in the scene.
-  const float dx = -static_cast<float>(dxPixels);
-  const float dy = -static_cast<float>(dyPixels);
+  const float dx = static_cast<float>(dxPixels);
+  const float dy = static_cast<float>(dyPixels);
   postSceneTask(
       [controller, dx, dy](PhScene &) { controller->orbitBy(dx, dy); });
   captureCameraState();
@@ -533,6 +533,26 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
 
 void PhScene3dView::onAfterWheelScroll() {
   // Dolly zoom changed the camera distance; snapshot it.
+  captureCameraState();
+}
+
+void PhScene3dView::onNavDragBegin() { beginCameraGesture(); }
+
+void PhScene3dView::onNavDrag(NavTool tool, float dx, float dy) {
+  auto controller = _cameraComponent;
+  if (!controller)
+    return;
+  postSceneTask([controller, tool, dx, dy](PhScene &) {
+    if (tool == Pan)
+      controller->panBy(dx, dy);
+    else
+      controller->zoomBy(dy);
+  });
+}
+
+void PhScene3dView::onNavDragEnd() {
+  // Neither tool turns the view, so the axis gizmo had nothing to follow on
+  // the way; the pose only has to be read back once, for the session.
   captureCameraState();
 }
 

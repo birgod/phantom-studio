@@ -20,6 +20,9 @@ static constexpr float kMaxDistance = 1000.0f;
 static constexpr float kTouchpadOrbitRatio = 1.2f;
 static constexpr float kTouchpadPanSensitivity = 1.0f;
 static constexpr float kPinchZoomSensitivity = 1.0f;
+// Zoom by dragging: how much of the distance one pixel is worth, as a multiple
+// of the scroll sensitivity, so one preference moves both.
+static constexpr float kDragZoomRatio = 5.0f;
 
 enum class DragMode { None, Orbit, Pan };
 
@@ -73,7 +76,7 @@ PhVector3f PhCameraControllerComponent3d::getTarget() {
   return _impl->target;
 }
 
-void PhCameraControllerComponent3d::beginOrbit() {
+void PhCameraControllerComponent3d::beginGesture() {
   auto *node = getNode();
   if (!node)
     return;
@@ -84,7 +87,7 @@ void PhCameraControllerComponent3d::beginOrbit() {
   _impl->savedTarget = _impl->target;
 }
 
-void PhCameraControllerComponent3d::orbitBy(float dxPixels, float dyPixels) {
+void PhCameraControllerComponent3d::restoreGesture() {
   auto *node = getNode();
   if (!node)
     return;
@@ -92,7 +95,26 @@ void PhCameraControllerComponent3d::orbitBy(float dxPixels, float dyPixels) {
   t.setPosition(_impl->savedPos);
   t.setRotation(_impl->savedRot);
   _impl->target = _impl->savedTarget;
-  applyOrbit(dxPixels, dyPixels);
+}
+
+// The view turns and slides against the cursor: dragging right brings what was
+// on the left into view, which is the scene following the hand.
+void PhCameraControllerComponent3d::orbitBy(float dxPixels, float dyPixels) {
+  restoreGesture();
+  applyOrbit(-dxPixels, -dyPixels);
+}
+
+void PhCameraControllerComponent3d::panBy(float dxPixels, float dyPixels) {
+  restoreGesture();
+  applyPan(-dxPixels, -dyPixels);
+}
+
+void PhCameraControllerComponent3d::zoomBy(float dyPixels) {
+  restoreGesture();
+  // Exponential, so equal drags are equal ratios wherever the drag started.
+  setOrbitDistance(
+      orbitDistance() *
+      std::exp(dyPixels * _impl->zoomSensitivity * kDragZoomRatio));
 }
 
 void PhCameraControllerComponent3d::setOrbitSensitivity(float radiansPerPixel) {
@@ -311,7 +333,7 @@ bool PhCameraControllerComponent3d::onMouseScroll(const PhMouseScrollEvent &e) {
   //   dx>0 (right) → yaw CCW,  dx<0 (left) → yaw CW
   //   dy>0 (up)    → pitch CW, dy<0 (down) → pitch CCW
   if (e.source == Source::Touchpad) {
-    beginOrbit();
+    beginGesture();
     if (e.modifiers & PhModShift)
       applyPan(-e.dx * kTouchpadPanSensitivity,
                -e.dy * kTouchpadPanSensitivity);
@@ -355,12 +377,7 @@ void PhCameraControllerComponent3d::beginDrag(PhMouseButtonEvent::Button button,
   _impl->dragButton = button;
   _impl->pressX = x;
   _impl->pressY = y;
-
-  auto &t = node->transform();
-  _impl->savedPos = t.position();
-  _impl->savedRot = t.rotation();
-  initTarget();
-  _impl->savedTarget = _impl->target;
+  beginGesture();
 }
 
 void PhCameraControllerComponent3d::resetDrag() {
@@ -369,24 +386,15 @@ void PhCameraControllerComponent3d::resetDrag() {
 }
 
 void PhCameraControllerComponent3d::applyDragDelta(float x, float y) {
-  float dx = -(x - _impl->pressX);
-  float dy = -(y - _impl->pressY);
-
-  auto *node = getNode();
-  if (!node)
-    return;
-
-  auto &t = node->transform();
-  t.setPosition(_impl->savedPos);
-  t.setRotation(_impl->savedRot);
-  _impl->target = _impl->savedTarget;
+  const float dx = x - _impl->pressX;
+  const float dy = y - _impl->pressY;
 
   switch (_impl->dragMode) {
   case DragMode::Orbit:
-    applyOrbit(dx, dy);
+    orbitBy(dx, dy);
     break;
   case DragMode::Pan:
-    applyPan(dx, dy);
+    panBy(dx, dy);
     break;
   case DragMode::None:
     break;
@@ -437,11 +445,7 @@ void PhCameraControllerComponent3d::orbitStep(float yawDegrees,
   if (!node)
     return;
   // Snapshot the live pose as the baseline, then rotate by the exact angles.
-  auto &t = node->transform();
-  _impl->savedPos = t.position();
-  _impl->savedRot = t.rotation();
-  initTarget();
-  _impl->savedTarget = _impl->target;
+  beginGesture();
 
   constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
   orbitApply(yawDegrees * kDegToRad, pitchDegrees * kDegToRad);
@@ -452,14 +456,14 @@ void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
   if (!node)
     return;
 
-  PhVector3f offset = _impl->savedPos - _impl->savedTarget;
-  float dist = std::clamp(offset.norm(), kMinDistance, kMaxDistance);
-  float scaleX = dist / std::max(_impl->viewW, 1);
-  float scaleY = dist / std::max(_impl->viewH, 1);
+  // One pixel of drag is one pixel of travel for whatever sits at the pivot's
+  // depth, so the thing that was grabbed stays under the cursor.
+  const float scale =
+      worldPerPixel((_impl->savedPos - _impl->savedTarget).norm());
 
   PhVector3f right = _impl->savedRot * PhVector3f(1, 0, 0);
   PhVector3f up = _impl->savedRot * PhVector3f(0, 1, 0);
-  PhVector3f delta = right * (dx * scaleX) + up * (-dy * scaleY);
+  PhVector3f delta = right * (dx * scale) + up * (-dy * scale);
 
   // Panning shifts the camera and its pivot by the same delta, so the view
   // direction is unchanged. Keep the saved orientation instead of re-deriving
@@ -471,18 +475,30 @@ void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
 }
 
 void PhCameraControllerComponent3d::applyZoom(float delta) {
+  setOrbitDistance(orbitDistance() * (1.0f - delta));
+}
+
+void PhCameraControllerComponent3d::setOrbitDistance(float distance) {
   auto *node = getNode();
   if (!node)
     return;
   initTarget();
   auto &t = node->transform();
-  PhVector3f fromTarget = t.position() - _impl->target;
-  float dist = std::clamp(fromTarget.norm(), kMinDistance, kMaxDistance);
-  float newDist = std::clamp(dist * (1.0f - delta), kMinDistance, kMaxDistance);
-  PhVector3f dir =
-      dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
-  t.setPosition(_impl->target + dir * newDist);
+  const PhVector3f fromTarget = t.position() - _impl->target;
+  const PhVector3f dir = fromTarget.norm() > 1e-5f ? fromTarget.normalized()
+                                                   : -t.forward().normalized();
+  t.setPosition(_impl->target +
+                dir * std::clamp(distance, kMinDistance, kMaxDistance));
   syncProjection();
+}
+
+float PhCameraControllerComponent3d::worldPerPixel(float distance) const {
+  auto *node = getNode();
+  auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  const float fovRadians = (cam ? cam->getFieldOfView() : 60.0f) *
+                           (std::numbers::pi_v<float> / 180.0f);
+  return 2.0f * std::clamp(distance, kMinDistance, kMaxDistance) *
+         std::tan(fovRadians * 0.5f) / float(std::max(_impl->viewH, 1));
 }
 
 void PhCameraControllerComponent3d::initTarget() {

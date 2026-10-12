@@ -472,6 +472,26 @@ void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &) {
 }
 void PhScene2dView::onAfterWheelScroll() { refreshViewState(true); }
 
+void PhScene2dView::onNavDragBegin() {
+  auto controller = _canvasController;
+  if (!controller)
+    return;
+  postSceneTask([controller](PhScene &) { controller->beginGesture(); });
+}
+
+void PhScene2dView::onNavDrag(NavTool tool, float dx, float dy) {
+  auto controller = _canvasController;
+  if (!controller)
+    return;
+  postSceneTask([controller, tool, dx, dy](PhScene &) {
+    if (tool == Pan)
+      controller->panBy(dx, dy);
+    else
+      controller->zoomBy(dy);
+  });
+  refreshViewState(true);
+}
+
 void PhScene2dView::onRuntimeChanged() {
   refreshViewState(false);
   pushSnapEnabled();

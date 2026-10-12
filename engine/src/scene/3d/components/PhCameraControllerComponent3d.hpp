@@ -41,12 +41,18 @@ public:
 
   void setTarget(const PhVector3f &pos);
 
-  // Navigation-gizmo orbit. beginOrbit snapshots the current pose as the drag
-  // baseline; orbitBy then applies a trackball rotation expressed in the same
-  // pixel-delta units as a viewport orbit drag. Kept separate from the internal
-  // mouse drag state so the gizmo can drive the camera without a real drag.
-  void beginOrbit();
+  // Gestures driven from outside the event stream (the editor's axis gizmo and
+  // its hand / zoom buttons). beginGesture snapshots the current pose; each
+  // *By call then applies the cursor's whole movement since that snapshot, in
+  // viewport pixels. Every call starts over from the snapshot, so a caller may
+  // drop intermediate positions without changing where the gesture ends.
+  void beginGesture();
+  // Trackball orbit around the pivot.
   void orbitBy(float dxPixels, float dyPixels);
+  // Grab the view: the pivot's plane follows the cursor one to one.
+  void panBy(float dxPixels, float dyPixels);
+  // Dolly toward the pivot: up zooms in, down zooms out.
+  void zoomBy(float dyPixels);
   // Discrete keyboard orbit: rotate the current view by exact angles (degrees),
   // yaw around world up and pitch around the camera's own right axis.
   void orbitStep(float yawDegrees, float pitchDegrees);
@@ -93,11 +99,19 @@ private:
                  float y);
   void resetDrag();
   void applyDragDelta(float x, float y);
+  // Put the pose back to what beginGesture saved.
+  void restoreGesture();
   void applyOrbit(float dx, float dy);
   // Core trackball orbit from the saved baseline pose by explicit angles (rad).
   void orbitApply(float yawAngle, float pitchAngle);
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
+  // Move along the view axis so the camera sits `distance` from the pivot.
+  void setOrbitDistance(float distance);
+  // World units one viewport pixel covers at the pivot's depth. The same
+  // answer for both projections: the orthographic extents are derived to
+  // frame what the perspective camera frames there.
+  float worldPerPixel(float distance) const;
   void initTarget();
   void updateAspectRatio();
   // Align the scene's editor grid to a plane (0 = XZ, 1 = XY, 2 = YZ) and mark

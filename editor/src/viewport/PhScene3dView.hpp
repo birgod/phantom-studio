@@ -93,6 +93,9 @@ protected:
   void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
+  void onNavDragBegin() override;
+  void onNavDrag(NavTool tool, float dx, float dy) override;
+  void onNavDragEnd() override;
   void onRuntimeChanged() override;
   void refreshRenderRequest() override { updateRuntimeRenderRequest(); }
   void doRender() override;
@@ -103,6 +106,8 @@ private:
   void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection);
   void updateRuntimeRenderRequest();
+  // Snapshot the camera pose the next orbit / pan / zoom drag is measured from.
+  void beginCameraGesture();
   // Push the user's navigation preferences into the camera controller.
   void applyViewportSettings();
   size_t _settingsCallback = 0;

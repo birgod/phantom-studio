@@ -4,11 +4,28 @@
 #include <algorithm>
 #include <cmath>
 
+static constexpr float kMinZoom = 0.05f;
+static constexpr float kMaxZoom = 32.0f;
+// Zoom by dragging: the exponent one pixel is worth (about 140 px doubles).
+static constexpr float kDragZoomSensitivity = 0.005f;
+
+// The offset is measured from the viewport centre, so scaling it with the zoom
+// is what keeps the centre fixed.
+static void zoomAboutCentre(PhScene2d &scene, float zoom, float offsetX,
+                            float offsetY, float factor) {
+  const float newZoom = std::clamp(zoom * factor, kMinZoom, kMaxZoom);
+  const float ratio = newZoom / zoom;
+  scene.setViewOffset(offsetX * ratio, offsetY * ratio);
+  scene.setViewZoom(newZoom);
+}
+
 struct PhCanvasControllerComponent2d::Impl {
   bool inputActive = true;
   bool panning = false;
-  float panStartMouseX = 0, panStartMouseY = 0;
-  float panStartOffX = 0, panStartOffY = 0;
+  float pressX = 0, pressY = 0;
+  // The view beginGesture saved.
+  float savedZoom = 1.0f;
+  float savedOffX = 0, savedOffY = 0;
 };
 
 PhCanvasControllerComponent2d::PhCanvasControllerComponent2d()
@@ -25,6 +42,32 @@ bool PhCanvasControllerComponent2d::isInputActive() const {
 }
 
 void PhCanvasControllerComponent2d::onStop() { _impl->panning = false; }
+
+void PhCanvasControllerComponent2d::beginGesture() {
+  auto *s = scene2d();
+  if (!s)
+    return;
+  _impl->savedZoom = s->getViewZoom();
+  _impl->savedOffX = s->getViewOffsetX();
+  _impl->savedOffY = s->getViewOffsetY();
+}
+
+void PhCanvasControllerComponent2d::panBy(float dxPixels, float dyPixels) {
+  auto *s = scene2d();
+  if (!s)
+    return;
+  s->setViewZoom(_impl->savedZoom);
+  s->setViewOffset(_impl->savedOffX + dxPixels, _impl->savedOffY + dyPixels);
+}
+
+void PhCanvasControllerComponent2d::zoomBy(float dyPixels) {
+  auto *s = scene2d();
+  if (!s)
+    return;
+  // Exponential, so equal drags are equal ratios wherever the drag started.
+  zoomAboutCentre(*s, _impl->savedZoom, _impl->savedOffX, _impl->savedOffY,
+                  std::exp(-dyPixels * kDragZoomSensitivity));
+}
 
 PhScene2d *PhCanvasControllerComponent2d::scene2d() const {
   auto *node = getNode();
@@ -52,14 +95,12 @@ bool PhCanvasControllerComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
-    auto *s = scene2d();
-    if (!s)
+    if (!scene2d())
       return false;
     _impl->panning = true;
-    _impl->panStartMouseX = e.x;
-    _impl->panStartMouseY = e.y;
-    _impl->panStartOffX = s->getViewOffsetX();
-    _impl->panStartOffY = s->getViewOffsetY();
+    _impl->pressX = e.x;
+    _impl->pressY = e.y;
+    beginGesture();
     return false; // don't consume press (keeps mouse grab logic in view simple)
   }
   if (e.action == PhMouseButtonEvent::Action::Release && _impl->panning) {
@@ -70,14 +111,9 @@ bool PhCanvasControllerComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 }
 
 bool PhCanvasControllerComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
-  if (!_impl->inputActive || !_impl->panning)
+  if (!_impl->inputActive || !_impl->panning || !scene2d())
     return false;
-  auto *s = scene2d();
-  if (!s)
-    return false;
-  float dx = e.x - _impl->panStartMouseX;
-  float dy = e.y - _impl->panStartMouseY;
-  s->setViewOffset(_impl->panStartOffX + dx, _impl->panStartOffY + dy);
+  panBy(e.x - _impl->pressX, e.y - _impl->pressY);
   return true;
 }
 
@@ -108,10 +144,7 @@ bool PhCanvasControllerComponent2d::onMouseScroll(const PhMouseScrollEvent &e) {
   const float factor = e.gesture == Gesture::Zoom
                            ? std::exp(e.dy)
                            : (e.dy > 0.0f ? 1.05f : (1.0f / 1.05f));
-  float oldZoom = s->getViewZoom();
-  float newZoom = std::clamp(oldZoom * factor, 0.05f, 32.0f);
-  float ratio = newZoom / oldZoom;
-  s->setViewOffset(s->getViewOffsetX() * ratio, s->getViewOffsetY() * ratio);
-  s->setViewZoom(newZoom);
+  zoomAboutCentre(*s, s->getViewZoom(), s->getViewOffsetX(),
+                  s->getViewOffsetY(), factor);
   return true;
 }
