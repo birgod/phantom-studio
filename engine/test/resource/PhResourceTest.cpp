@@ -583,7 +583,8 @@ TEST_F(PhScriptResourceLanguageTest, SaveSourceWritesTextAndClearsDirty) {
   script.setText("print('saved')\n");
 
   ASSERT_TRUE(script.saveSource(PhFilePath::toUtf8(path)));
-  EXPECT_EQ(script.sourcePath(), PhFilePath::toUtf8(path));
+  // Resolved: under the project the path is stored as project://.
+  EXPECT_EQ(PhFilePath::resolve(script.sourcePath()), path);
   EXPECT_EQ(script.language(), language->getName());
   EXPECT_FALSE(script.isDirty());
 
@@ -616,7 +617,8 @@ TEST(PhTextResourceTest, LoadSourceReadsText) {
 
   PhTextResource text;
   EXPECT_TRUE(text.loadSource(PhFilePath::toUtf8(path)));
-  EXPECT_EQ(text.sourcePath(), PhFilePath::toUtf8(path));
+  // Resolved: under the project the path is stored as project://.
+  EXPECT_EQ(PhFilePath::resolve(text.sourcePath()), path);
 
   text.load();
 
@@ -655,7 +657,8 @@ TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   text.setText("saved text\n");
 
   ASSERT_TRUE(text.saveSource(PhFilePath::toUtf8(path)));
-  EXPECT_EQ(text.sourcePath(), PhFilePath::toUtf8(path));
+  // Resolved: under the project the path is stored as project://.
+  EXPECT_EQ(PhFilePath::resolve(text.sourcePath()), path);
   EXPECT_FALSE(text.isDirty());
 
   PhFile file(PhFilePath::toUtf8(path));
