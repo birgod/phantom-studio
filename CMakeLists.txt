@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 
+# install() destinations normalized: on Windows PH_INSTALL_DIR is ".", so they
+# read "./shader" and the like, which name the same place either way. Set here,
+# ahead of include(PhPlugin), so the functions defined there keep it when a
+# plugin's own cmake_minimum_required() resets its directory's policies.
+if(POLICY CMP0177)
+    cmake_policy(SET CMP0177 NEW)
+endif()
+
 # Header dependencies from CMake's own scanner, not from cl's /showIncludes.
 # Parsing that output breaks with a localized MSVC (the Japanese one, at least):
 # the dependency files come out empty, so editing a header rebuilds nothing that
