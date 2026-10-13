@@ -1,4 +1,5 @@
 #include "PhScriptStubGenerator.hpp"
+#include "PhVersion.hpp"
 
 #include "PhBaseClassInfo.hpp"
 #include "PhConstantInfo.hpp"
@@ -1241,14 +1242,15 @@ std::string rustTypeName(const std::string &reflectedName) {
 
 bool isRustKeyword(const std::string &name) {
   static const std::set<std::string> keywords = {
-      "as",     "async",  "await",  "break",  "const",    "continue", "crate",
-      "dyn",    "else",   "enum",   "extern", "false",    "fn",       "for",
-      "if",     "impl",   "in",     "let",    "loop",     "match",    "mod",
-      "move",   "mut",    "pub",    "ref",    "return",   "self",     "Self",
-      "static", "struct", "super",  "trait",  "true",     "type",     "union",
-      "unsafe", "use",    "where",  "while",  "abstract", "become",   "box",
-      "do",     "final",  "macro",  "override", "priv",   "try",      "typeof",
-      "unsized", "virtual", "yield"};
+      "as",     "async",   "await",   "break",    "const",  "continue",
+      "crate",  "dyn",     "else",    "enum",     "extern", "false",
+      "fn",     "for",     "if",      "impl",     "in",     "let",
+      "loop",   "match",   "mod",     "move",     "mut",    "pub",
+      "ref",    "return",  "self",    "Self",     "static", "struct",
+      "super",  "trait",   "true",    "type",     "union",  "unsafe",
+      "use",    "where",   "while",   "abstract", "become", "box",
+      "do",     "final",   "macro",   "override", "priv",   "try",
+      "typeof", "unsized", "virtual", "yield"};
   return keywords.contains(name);
 }
 
@@ -1274,7 +1276,8 @@ std::string rustMember(const std::string &name) {
 // Scene3d -> scene3d, SceneGraph -> scene_graph. Modules are lower case in
 // Rust, and this is the same conversion members use.
 std::string rustModuleName(const std::string &moduleName) {
-  return moduleName.empty() ? std::string() : PhScriptNaming::snakeCase(moduleName);
+  return moduleName.empty() ? std::string()
+                            : PhScriptNaming::snakeCase(moduleName);
 }
 
 std::string rustModuleOf(const PhTypeInfo *type) {
@@ -1301,9 +1304,9 @@ std::string rustQualified(const PhTypeInfo *type) {
   if (type->getName() == "Object")
     return "::phantom::PhObject";
   const std::string module = rustModuleOf(type);
-  return module.empty()
-             ? g_rustRoot + "::" + rustTypeName(type->getName())
-             : g_rustRoot + "::" + module + "::" + rustTypeName(type->getName());
+  return module.empty() ? g_rustRoot + "::" + rustTypeName(type->getName())
+                        : g_rustRoot + "::" + module +
+                              "::" + rustTypeName(type->getName());
 }
 
 bool rustDerivesFromObject(const PhTypeInfo *type) {
@@ -1334,15 +1337,24 @@ struct RustType {
 
 RustType rustType(PhTypeInfo *type) {
   static const std::map<std::string, std::string> primitives = {
-      {"bool", "bool"},       {"char", "String"},
-      {"int8_t", "i64"},      {"int16_t", "i64"},
-      {"int32_t", "i64"},     {"int64_t", "i64"},
-      {"uint8_t", "i64"},     {"uint16_t", "i64"},
-      {"uint32_t", "i64"},    {"uint64_t", "i64"},
-      {"int", "i64"},         {"unsigned int", "i64"},
-      {"long", "i64"},        {"unsigned long", "i64"},
-      {"float", "f64"},       {"double", "f64"},
-      {"std::string", "String"}, {"string", "String"},
+      {"bool", "bool"},
+      {"char", "String"},
+      {"int8_t", "i64"},
+      {"int16_t", "i64"},
+      {"int32_t", "i64"},
+      {"int64_t", "i64"},
+      {"uint8_t", "i64"},
+      {"uint16_t", "i64"},
+      {"uint32_t", "i64"},
+      {"uint64_t", "i64"},
+      {"int", "i64"},
+      {"unsigned int", "i64"},
+      {"long", "i64"},
+      {"unsigned long", "i64"},
+      {"float", "f64"},
+      {"double", "f64"},
+      {"std::string", "String"},
+      {"string", "String"},
   };
 
   if (!type)
@@ -1450,7 +1462,8 @@ void emitRustEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
       << " { const PH_TYPE: &'static str = \"" << enumInfo->getName()
       << "\"; }\n";
   out << "impl ::phantom::ToValue for " << name
-      << " { fn to_value(&self) -> ::phantom::Value { ::phantom::Value::Int(*self "
+      << " { fn to_value(&self) -> ::phantom::Value { "
+         "::phantom::Value::Int(*self "
          "as i64) } }\n";
   out << "impl ::phantom::FromValue for " << name << " {\n";
   out << "    fn from_value(value: &::phantom::Value) -> "
@@ -1496,9 +1509,9 @@ void emitRustHookTrait(std::ostringstream &out, PhTypeInfo *type) {
           isEmittableName(parameter.getName())
               ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
               : "arg" + std::to_string(index);
-      parameters += ", " + parameterName + ": " +
-                    (declared.fallible ? rustReturnType(declared)
-                                       : declared.name);
+      parameters +=
+          ", " + parameterName + ": " +
+          (declared.fallible ? rustReturnType(declared) : declared.name);
       ++index;
     }
 
@@ -1572,10 +1585,9 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
     for (const PhConstructorInfo &ctor : type->getConstructors())
       if (arities.insert(ctor.getParameters().size()).second)
         constructors.push_back(&ctor);
-    std::ranges::sort(constructors, std::greater{},
-                      [](const PhConstructorInfo *c) {
-                        return c->getParameters().size();
-                      });
+    std::ranges::sort(
+        constructors, std::greater{},
+        [](const PhConstructorInfo *c) { return c->getParameters().size(); });
 
     bool primary = true;
     for (const PhConstructorInfo *ctorPtr : constructors) {
@@ -1600,8 +1612,8 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
       }
       const std::string function =
           primary ? "new"
-                  : "new_with_" +
-                        std::to_string(ctor.getParameters().size()) + "_args";
+                  : "new_with_" + std::to_string(ctor.getParameters().size()) +
+                        "_args";
       primary = false;
       out << "\n    pub fn " << function << "(" << parameters
           << ") -> ::core::option::Option<Self> {\n";
@@ -1630,10 +1642,12 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
         << rustRead(declared, "self.0.get(\"" + property.getName() + "\")")
         << "\n    }\n";
     if (!property.isReadOnly()) {
-      const std::string setter = "set_" + PhScriptNaming::snakeCase(property.getName());
+      const std::string setter =
+          "set_" + PhScriptNaming::snakeCase(property.getName());
       if (emitted.insert(rustIdentifier(setter)).second) {
-        out << "    pub fn " << rustIdentifier(setter) << "(&self, value: "
-            << rustParameterType(declared) << ") -> bool {\n";
+        out << "    pub fn " << rustIdentifier(setter)
+            << "(&self, value: " << rustParameterType(declared)
+            << ") -> bool {\n";
         out << "        self.0.set(\"" << property.getName() << "\", "
             << rustParameterValue(declared, "value") << ")\n    }\n";
       }
@@ -1807,7 +1821,7 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
   manifest << "# Generated by Phantom Studio. Do not edit.\n"
            << "[package]\n"
            << "name = \"phantom_engine\"\n"
-           << "version = \"0.1.0\"\n"
+           << "version = \"" << PhVersion::version() << "\"\n"
            << "edition = \"2021\"\n\n"
            << "[lib]\n"
            << "path = \"src/lib.rs\"\n\n"
@@ -1825,7 +1839,8 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
 std::string PhScriptStubGenerator::rustAnnotation(const PhTypeInfo *type) {
   // Written from outside the generated crate, which is where a script is.
   g_rustRoot = "phantom_engine";
-  const std::string spelling = rustReturnType(rustType(const_cast<PhTypeInfo *>(type)));
+  const std::string spelling =
+      rustReturnType(rustType(const_cast<PhTypeInfo *>(type)));
   g_rustRoot = "crate";
   return spelling;
 }
@@ -1839,7 +1854,8 @@ PhScriptStubGenerator::rustReturnAnnotation(const PhMethodInfo &method) {
   return spelling;
 }
 
-std::string PhScriptStubGenerator::rustDefaultFor(const std::string &annotation) {
+std::string
+PhScriptStubGenerator::rustDefaultFor(const std::string &annotation) {
   // What a hook that answers has to answer with before the author fills it in.
   if (annotation == "()")
     return {};
