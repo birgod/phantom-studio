@@ -5,6 +5,7 @@
 #include "PhReflection.hpp"
 #include "PhStdioTransport.hpp"
 #include "PhToolCatalog.hpp"
+#include "PhVersion.hpp"
 #include <algorithm>
 #include <exception>
 #include <mutex>
@@ -20,8 +21,6 @@ thread_local std::string currentAgent;
 
 struct PhMcpServer::Impl {
   PhToolCatalog catalog;
-  std::string serverName = "PhantomStudio";
-  std::string serverVersion = "0.1.0";
 
   // Streaming transport session (stdio / in-memory): owns a reader loop.
   std::unique_ptr<PhJsonRpcPeer> streamPeer;
@@ -77,13 +76,14 @@ struct PhMcpServer::Impl {
     using Json = PhJsonRpcPeer::Json;
     using Error = PhJsonRpcPeer::Error;
 
-    p.setMethod("initialize", [this](const Json &params) -> Json {
+    p.setMethod("initialize", [](const Json &params) -> Json {
       const std::string version =
           params.value("protocolVersion", kDefaultProtocolVersion);
       return Json{
           {"protocolVersion", version},
           {"capabilities", {{"tools", Json::object()}}},
-          {"serverInfo", {{"name", serverName}, {"version", serverVersion}}}};
+          {"serverInfo",
+           {{"name", "PhantomStudio"}, {"version", PhVersion::version()}}}};
     });
 
     // Client handshake completion; nothing to do.
@@ -215,12 +215,6 @@ void PhMcpServer::finalize() {
 
 PhToolCatalog &PhMcpServer::catalog() { return _impl->catalog; }
 
-void PhMcpServer::setServerInfo(const std::string &name,
-                                const std::string &version) {
-  _impl->serverName = name;
-  _impl->serverVersion = version;
-}
-
 void PhMcpServer::setDispatcher(
     std::function<void(std::function<void()>)> dispatcher) {
   if (dispatcher)
@@ -316,8 +310,6 @@ PH_REGISTRATION {
   PhType<PhMcpServer>("McpServer")
       .module("AI")
       .base_class<PhSubsystem>()
-      .method("setServerInfo", &PhMcpServer::setServerInfo)
-      .params({"name", "version"})
       .method("setAuthToken", &PhMcpServer::setAuthToken)
       .params({"token"})
       .meta(PhMeta::Internal, true)

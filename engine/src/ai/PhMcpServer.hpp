@@ -33,8 +33,6 @@ public:
 
   PhToolCatalog &catalog();
 
-  void setServerInfo(const std::string &name, const std::string &version);
-
   // Require `Authorization: Bearer <token>` on HTTP requests. Empty (default)
   // disables auth (rely on the localhost bind). No effect on stdio.
   void setAuthToken(const std::string &token);
