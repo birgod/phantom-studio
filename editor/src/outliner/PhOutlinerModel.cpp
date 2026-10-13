@@ -1896,12 +1896,13 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       auto addDisplayItems = [&](QMenu *target, const std::string &targetId,
                                  bool fullscreen) {
         for (const auto &d : displays) {
-          const QString label = QString::fromStdString(d.name) +
+          const QString label = QString::fromStdString(d.label) +
                                 QString(" (%1×%2)").arg(d.width).arg(d.height) +
                                 (d.primary ? tr(" — primary") : QString());
-          // By name: an SDL_DisplayID is only valid for this run, so what is
-          // written down has to be the thing that outlives it.
-          const std::string screen = d.name;
+          // By label, not id: an SDL_DisplayID is only valid for this run. The
+          // device writes down the name and connector the label stands for,
+          // which outlive it and tell two of one model apart.
+          const std::string screen = d.label;
           target->addAction(label, this, [this, targetId, screen, fullscreen] {
             sendOutputToScreen(targetId, screen, fullscreen);
           });

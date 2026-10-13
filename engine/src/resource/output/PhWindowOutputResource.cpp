@@ -26,44 +26,74 @@ PhWindowOutputResource::createTarget(const PhOutputBinding &binding) {
 }
 
 uint32_t PhWindowOutputResource::occupiedDisplay() const {
-  if (_screen.empty() || _screen == kPrimaryScreen)
-    return 0;
-  for (const PhDisplayInfo &display : PhDisplay::list())
-    if (display.name == _screen)
-      return display.id;
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  const PhDisplayInfo *display =
+      PhDisplay::find(displays, _screen, _screenPort);
   // Named a screen nothing answers to. The primary display is the honest
   // answer -- this is a project opened at another venue, and re-patching is
   // where it goes from here.
-  return 0;
+  return display ? display->id : 0;
 }
 
-void PhWindowOutputResource::setScreen(const std::string &screen) {
-  const std::string wanted =
-      (screen.empty() || screen == kPrimaryScreen) ? kPrimaryScreen : screen;
-  if (_screen == wanted)
+void PhWindowOutputResource::assignScreen(const std::string &name,
+                                          const std::string &port) {
+  if (_screen == name && _screenPort == port)
     return;
-  _screen = wanted;
+  _screen = name;
+  _screenPort = port;
   // The live window was opened on another screen, so it has to be opened again.
   invalidateTarget();
 }
 
-const std::string &PhWindowOutputResource::getScreen() const {
-  static const std::string primary = kPrimaryScreen;
-  return _screen.empty() ? primary : _screen;
+void PhWindowOutputResource::setScreen(const std::string &screen) {
+  if (screen.empty() || screen == kPrimaryScreen) {
+    assignScreen({}, {});
+    return;
+  }
+  // The entry already chosen, chosen again: for a screen that is not attached
+  // that is its bare name, and taking it as one would lose the port.
+  if (screen == getScreen())
+    return;
+  for (const PhDisplayInfo &display : PhDisplay::list()) {
+    if (display.label == screen) {
+      assignScreen(display.name, display.port);
+      return;
+    }
+  }
+  assignScreen(screen, {});
+}
+
+std::string PhWindowOutputResource::getScreen() const {
+  if (_screen.empty())
+    return kPrimaryScreen;
+  // Where it lands, said the way the list of screens says it.
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (const PhDisplayInfo *display =
+          PhDisplay::find(displays, _screen, _screenPort))
+    return display->label;
+  return _screen;
+}
+
+void PhWindowOutputResource::setScreenName(const std::string &name) {
+  assignScreen(name == kPrimaryScreen ? std::string() : name, _screenPort);
+}
+
+void PhWindowOutputResource::setScreenPort(const std::string &port) {
+  assignScreen(_screen, port);
 }
 
 std::string PhWindowOutputResource::getScreenOptions() const {
   std::string options = kPrimaryScreen;
-  bool sawCurrent = false;
-  const std::string &current = getScreen();
+  const std::string current = getScreen();
+  bool sawCurrent = current == kPrimaryScreen;
   for (const PhDisplayInfo &display : PhDisplay::list()) {
-    options += "\n" + display.name;
-    if (display.name == current)
+    options += "\n" + display.label;
+    if (display.label == current)
       sawCurrent = true;
   }
   // Named a screen that is not attached: keep it in the list so the panel says
   // where this is meant to go, instead of quietly reading as "primary".
-  if (!sawCurrent && current != kPrimaryScreen)
+  if (!sawCurrent)
     options += "\n" + current;
   return options;
 }
@@ -94,10 +124,25 @@ PH_REGISTRATION {
       .property("screen", &PhWindowOutputResource::getScreen,
                 &PhWindowOutputResource::setScreen)
       .meta("options_method", "getScreenOptions")
+      // Stored as screenName and screenPort; this is the choice over them.
+      .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
-            "Which screen this plays on, by name. Resolved when the window "
-            "opens, so a screen that is not attached falls back to the "
-            "primary one.")
+            "Which screen this plays on. Kept as the screen's name and the "
+            "connector it is on, so two screens of one model stay two. "
+            "Resolved when the window opens, so a screen that is not attached "
+            "falls back to the primary one.")
+      .property("screenName", &PhWindowOutputResource::getScreenName,
+                &PhWindowOutputResource::setScreenName)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The name of the screen this plays on; empty for the primary "
+            "display.")
+      .property("screenPort", &PhWindowOutputResource::getScreenPort,
+                &PhWindowOutputResource::setScreenPort)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The connector the screen was chosen on, which tells screens of "
+            "one name apart.")
       .property("fullscreen", &PhWindowOutputResource::getFullscreen,
                 &PhWindowOutputResource::setFullscreen)
       .meta(PhMeta::Description, "Whether it takes that screen over.")

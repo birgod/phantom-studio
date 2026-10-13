@@ -5,6 +5,7 @@
 #include "PhFilePath.hpp"
 #include "PhResourceServer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
@@ -20,7 +21,8 @@
 // not numbered**. An SDL_DisplayID is only valid within the run that read it,
 // so the name is what is stored and the number is derived whenever a window is
 // opened -- and a name nothing answers to falls back to the primary display,
-// which is what a project opened at another venue looks like.
+// which is what a project opened at another venue looks like. Beside the name
+// goes the connector, since two screens of one model share a name.
 namespace {
 
 namespace fs = std::filesystem;
@@ -73,19 +75,80 @@ TEST_F(PhWindowOutputResourceTest, AFreshDeviceReadsAsPrimaryAndWindowed) {
   EXPECT_EQ(_device->occupiedDisplay(), 0u);
 }
 
-// Naming a screen resolves to the id that screen has right now.
-TEST_F(PhWindowOutputResourceTest, ANamedScreenResolvesToItsIdNow) {
+// Choosing a screen resolves to the id that screen has right now.
+TEST_F(PhWindowOutputResourceTest, AChosenScreenResolvesToItsIdNow) {
   const std::vector<PhDisplayInfo> displays = PhDisplay::list();
   if (displays.empty())
     GTEST_SKIP() << "no displays to name";
   const PhDisplayInfo &screen = displays.back();
 
-  _device->setScreen(screen.name);
+  _device->setScreen(screen.label);
   _device->setFullscreen(true);
 
-  EXPECT_EQ(_device->getScreen(), screen.name);
+  EXPECT_EQ(_device->getScreen(), screen.label);
   EXPECT_EQ(_device->occupiedDisplay(), screen.id);
   EXPECT_TRUE(_device->getFullscreen());
+}
+
+// ⚠️ Every attached screen can be chosen and lands where it was chosen --
+// including each of several of one model, which a name alone cannot tell
+// apart. What is written down is the name and the connector.
+TEST_F(PhWindowOutputResourceTest, EveryAttachedScreenCanBeChosen) {
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (displays.empty())
+    GTEST_SKIP() << "no displays to name";
+  for (size_t i = 0; i < displays.size(); ++i)
+    for (size_t j = i + 1; j < displays.size(); ++j)
+      EXPECT_NE(displays[i].label, displays[j].label)
+          << "two screens one choice";
+
+  for (const PhDisplayInfo &screen : displays) {
+    _device->setScreen(screen.label);
+    EXPECT_EQ(_device->getScreen(), screen.label);
+    EXPECT_EQ(_device->getScreenName(), screen.name);
+    EXPECT_EQ(_device->getScreenPort(), screen.port);
+    EXPECT_EQ(_device->occupiedDisplay(), screen.id) << screen.label;
+  }
+}
+
+// A connector says where something is plugged in, not what: a different screen
+// on the cable the show's projector was on is not the projector.
+TEST_F(PhWindowOutputResourceTest, AConnectorAloneIsNotTheScreen) {
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (displays.empty())
+    GTEST_SKIP() << "no displays to name";
+  _device->setScreenName("A Screen Nobody Has");
+  _device->setScreenPort(displays.front().port);
+  EXPECT_EQ(_device->occupiedDisplay(), 0u);
+}
+
+// A project from before connectors were kept names a screen and nothing more.
+// It still lands on a screen of that name.
+TEST_F(PhWindowOutputResourceTest, ANameAloneStillFindsTheScreen) {
+  const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  if (displays.empty())
+    GTEST_SKIP() << "no displays to name";
+  const PhDisplayInfo &screen = displays.back();
+
+  _device->setScreenName(screen.name);
+  _device->setScreenPort("");
+
+  const uint32_t id = _device->occupiedDisplay();
+  const auto landed =
+      std::find_if(displays.begin(), displays.end(),
+                   [&](const PhDisplayInfo &d) { return d.id == id; });
+  ASSERT_NE(landed, displays.end());
+  EXPECT_EQ(landed->name, screen.name);
+}
+
+// The entry for a screen that is not attached, chosen again from the dropdown,
+// is its bare name. Taking it as a new name would forget the connector.
+TEST_F(PhWindowOutputResourceTest, ChoosingTheMissingScreenAgainKeepsItsPort) {
+  _device->setScreenName("A Screen Nobody Has");
+  _device->setScreenPort("somewhere");
+  _device->setScreen(_device->getScreen());
+  EXPECT_EQ(_device->getScreenName(), "A Screen Nobody Has");
+  EXPECT_EQ(_device->getScreenPort(), "somewhere");
 }
 
 // Choosing the primary entry is how a screen assignment is undone: one control,
@@ -95,11 +158,13 @@ TEST_F(PhWindowOutputResourceTest, ChoosingPrimaryUndoesTheAssignment) {
   if (displays.empty())
     GTEST_SKIP() << "no displays to name";
 
-  _device->setScreen(displays.back().name);
-  ASSERT_EQ(_device->getScreen(), displays.back().name);
+  _device->setScreen(displays.back().label);
+  ASSERT_EQ(_device->getScreen(), displays.back().label);
 
   _device->setScreen("Primary display");
   EXPECT_EQ(_device->getScreen(), "Primary display");
+  EXPECT_EQ(_device->getScreenName(), "");
+  EXPECT_EQ(_device->getScreenPort(), "");
   EXPECT_EQ(_device->occupiedDisplay(), 0u);
 }
 
@@ -128,8 +193,8 @@ TEST_F(PhWindowOutputResourceTest, TheScreenListOffersWhatIsAttached) {
   EXPECT_EQ(options.rfind("Primary display", 0), 0u)
       << "the default is the first entry, not an empty line";
   for (const PhDisplayInfo &display : PhDisplay::list())
-    EXPECT_NE(options.find(display.name), std::string::npos)
-        << display.name << " is attached but not offered";
+    EXPECT_NE(options.find(display.label), std::string::npos)
+        << display.label << " is attached but not offered";
 }
 
 // A window runs at its own size, which starts small enough not to cover the
@@ -168,7 +233,8 @@ TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
     auto device = std::dynamic_pointer_cast<PhWindowOutputResource>(
         assets->openAsset(path));
     ASSERT_NE(device, nullptr);
-    device->setScreen("DisplayPort-2");
+    device->setScreenName("DisplayPort-2");
+    device->setScreenPort("desktop:3840,0");
     device->setFullscreen(true);
     device->setWindowSize({640, 480});
     ASSERT_TRUE(assets->saveInstanceAsset(path));
@@ -181,6 +247,8 @@ TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
   ASSERT_NE(reopened, nullptr);
 
   EXPECT_EQ(reopened->getScreen(), "DisplayPort-2");
+  EXPECT_EQ(reopened->getScreenPort(), "desktop:3840,0")
+      << "without the connector, two of one model are one again";
   EXPECT_TRUE(reopened->getFullscreen());
   EXPECT_EQ(reopened->getWindowSize(), PhVector2i(640, 480));
 }

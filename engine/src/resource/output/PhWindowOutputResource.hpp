@@ -16,6 +16,11 @@
  * time a window is opened, and a name nothing answers to falls back to the
  * primary display -- which is what taking a project to another venue looks
  * like, and where re-patching starts.
+ *
+ * A name alone cannot tell two projectors of one model apart, so the connector
+ * the screen was chosen on is written down beside it. The pair is what is
+ * stored; what is chosen and shown is the screen's label (PhDisplay), which
+ * says which of a model it is.
  */
 class PH_API PhWindowOutputResource : public PhOutputResource {
 public:
@@ -32,10 +37,21 @@ public:
 
   uint32_t occupiedDisplay() const override;
 
-  // The screen this plays on, by name. The primary display is the standing
-  // answer, so choosing it is also how a screen assignment is undone.
+  // The screen this plays on, by its label: the name, told apart from others
+  // of the same name. Choosing one writes down its name and its port. A name
+  // that is not a label of anything attached -- a script naming a model, a
+  // project from before ports were kept -- is taken as a name alone. The
+  // primary display is the standing answer, so choosing it is also how a
+  // screen assignment is undone.
   void setScreen(const std::string &screen);
-  const std::string &getScreen() const;
+  std::string getScreen() const;
+
+  // What is stored: the screen's name, and the connector it was chosen on.
+  // Set apart from each other, so a file can give them in any order.
+  void setScreenName(const std::string &name);
+  const std::string &getScreenName() const { return _screen; }
+  void setScreenPort(const std::string &port);
+  const std::string &getScreenPort() const { return _screenPort; }
 
   // The screens attached right now, for the property panel's dropdown. A screen
   // this device names but which is not attached is listed too: snapping the
@@ -55,7 +71,10 @@ public:
   PhVector2i getWindowSize() const { return _windowSize; }
 
 private:
-  std::string _screen;
+  void assignScreen(const std::string &name, const std::string &port);
+
+  std::string _screen; // empty: the primary display
+  std::string _screenPort;
   bool _fullscreen = false;
   PhVector2i _windowSize{1280, 720};
 };

@@ -33,3 +33,15 @@ set_target_properties(PhProcessTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhProcessTest)
+
+add_executable(PhDisplayTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDisplayTest.cpp)
+
+target_link_libraries(PhDisplayTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDisplayTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDisplayTest)

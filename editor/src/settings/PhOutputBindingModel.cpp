@@ -20,7 +20,7 @@ PhOutputBindings *bindings() {
 }
 
 QString displayLabel(const PhDisplayInfo &display) {
-  return QString::fromStdString(display.name) +
+  return QString::fromStdString(display.label) +
          QStringLiteral(" (%1×%2)").arg(display.width).arg(display.height) +
          (display.primary ? QObject::tr(" — primary") : QString());
 }
