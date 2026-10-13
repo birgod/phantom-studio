@@ -81,6 +81,14 @@ void PhSelectionSet::clear() {
   _anchor.clear();
 }
 
+void PhSelectionSet::remap(
+    const std::function<std::string(const std::string &)> &to) {
+  for (auto &id : _ids)
+    id = to(id);
+  _active = to(_active);
+  _anchor = to(_anchor);
+}
+
 void PhSelectionSet::settleActive(std::span<const std::string> picked) {
   // A click moves the anchor even when it toggled the item off: that is still
   // where the user last clicked, and what a following Shift+click ranges from.

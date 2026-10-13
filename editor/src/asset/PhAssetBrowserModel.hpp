@@ -155,7 +155,10 @@ public:
   // Tree keyboard/double-click activation for a non-folder: scene -> activate,
   // otherwise open.
   Q_INVOKABLE void openOrActivatePath(const QString &assetPath);
-  Q_INVOKABLE void renameByPath(const QString &assetPath, const QString &name);
+  // The one rename every panel goes through (browser, tree, outliner scene
+  // rows, the Properties header): a script's class follows its file, and
+  // assetRenamed tells whoever keys on the path.
+  Q_INVOKABLE bool renameByPath(const QString &assetPath, const QString &name);
   Q_INVOKABLE void showContextMenuForPath(const QString &path);
 
   // Import through the engine's importer registry. The mode-specific wrappers

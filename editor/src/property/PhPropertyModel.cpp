@@ -227,7 +227,8 @@ struct ObjectSnapshot {
 };
 
 struct SceneSnapshot {
-  QString name;
+  QString name;     // the scene's own (its asset's file name)
+  QString typeName; // "Scene3d": the header's icon, tint and type label
   bool running = false;
   bool paused = false;
   QVariantList properties;
@@ -1278,6 +1279,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
   const std::string sceneId = _sceneId;
   if (!hasSceneId(sceneId)) {
     _sceneNameSnapshot.clear();
+    _sceneTypeSnapshot.clear();
     _sceneRunningSnapshot = false;
     _scenePausedSnapshot = false;
     _scenePropertiesSnapshot.clear();
@@ -1293,6 +1295,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
         snapshot = buildSceneSnapshot(&scene);
       });
       _sceneNameSnapshot = std::move(snapshot.name);
+      _sceneTypeSnapshot = std::move(snapshot.typeName);
       _sceneRunningSnapshot = snapshot.running;
       _scenePausedSnapshot = snapshot.paused;
       _scenePropertiesSnapshot = std::move(snapshot.properties);
@@ -1312,6 +1315,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
             if (!guard || guard->_sceneId != sceneId)
               return;
             guard->_sceneNameSnapshot = std::move(snapshot.name);
+            guard->_sceneTypeSnapshot = std::move(snapshot.typeName);
             guard->_sceneRunningSnapshot = snapshot.running;
             guard->_scenePausedSnapshot = snapshot.paused;
             guard->_scenePropertiesSnapshot = std::move(snapshot.properties);
@@ -1323,6 +1327,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
   }
 
   _sceneNameSnapshot.clear();
+  _sceneTypeSnapshot.clear();
   _sceneRunningSnapshot = false;
   _scenePausedSnapshot = false;
   _scenePropertiesSnapshot.clear();
@@ -1549,6 +1554,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
       if (auto sub = resolveAssetResource(assetPath)) {
         setResource(std::move(sub));
         _resourceAssetPath = assetPath;
+        emit headerChanged();
         updatePreview();
         return;
       }
@@ -1563,6 +1569,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
   setResource(rs->getById(asset->id));
   _resourceAssetPath =
       assetPath; // setResource() cleared it; restore for header
+  emit headerChanged();
   updatePreview();
 }
 
@@ -2230,7 +2237,7 @@ QString PhPropertyModel::headerIcon() const {
   case HeaderKind::Object:
     return "point";
   case HeaderKind::Scene: {
-    const QString t = sceneName();
+    const QString &t = _sceneTypeSnapshot;
     if (t.contains("3d", Qt::CaseInsensitive))
       return "cube";
     if (t.contains("Graph", Qt::CaseInsensitive))
@@ -2275,7 +2282,7 @@ QString PhPropertyModel::headerColor() const {
   case HeaderKind::Object:
     return sceneTypeColor("graph");
   case HeaderKind::Scene: {
-    const QString t = sceneName();
+    const QString &t = _sceneTypeSnapshot;
     if (t.contains("3d", Qt::CaseInsensitive))
       return sceneTypeColor("scene3d");
     if (t.contains("Graph", Qt::CaseInsensitive))
@@ -2296,7 +2303,7 @@ QString PhPropertyModel::headerSceneName() const {
   case HeaderKind::Node3d:
   case HeaderKind::Node2d:
   case HeaderKind::Object:
-    return phStripTypePrefix(_sceneNameSnapshot);
+    return _sceneNameSnapshot;
   default:
     break;
   }
@@ -2314,7 +2321,7 @@ QString PhPropertyModel::headerTypeName() const {
   case HeaderKind::Resource:
     return phDisplayTypeName(resourceTypeName());
   case HeaderKind::Scene:
-    return phStripTypePrefix(sceneName());
+    return phStripTypePrefix(_sceneTypeSnapshot);
   case HeaderKind::None:
     return {};
   }
@@ -2362,7 +2369,33 @@ void PhPropertyModel::applyHeaderProperty(std::string name, PhVariant value,
   }
 }
 
+QString PhPropertyModel::headerRenamePath() const {
+  QString path;
+  if (headerKind() == HeaderKind::Resource) {
+    path = _resourceAssetPath;
+  } else if (headerKind() == HeaderKind::Scene) {
+    // A scene is registered under the path of the asset it was opened from.
+    if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+      for (const auto &info : ss->getSceneInfos())
+        if (info.id == _sceneId)
+          path = QString::fromStdString(info.name);
+  }
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  // Only a file of its own can be renamed: a subresource answers to no path.
+  if (path.isEmpty() || !as || !as->getByPath(path.toStdString()) ||
+      !as->isWritable(path.toStdString()))
+    return {};
+  return path;
+}
+
 void PhPropertyModel::setHeaderName(const QString &name) {
+  if (const QString path = headerRenamePath(); !path.isEmpty()) {
+    if (!name.trimmed().isEmpty() && name != headerName())
+      emit assetRenameRequested(path, name);
+    else
+      emit headerChanged(); // put the field back
+    return;
+  }
   // A name is the active object's own: a selection all renamed alike is not
   // what typing into one name field means.
   applyHeaderProperty("name", PhVariant(name.toStdString()), false);
@@ -2376,9 +2409,13 @@ bool PhPropertyModel::headerNameEditable() const {
   case HeaderKind::Node2d:
   case HeaderKind::Object:
     return true;
-  default:
+  case HeaderKind::Resource:
+  case HeaderKind::Scene:
+    return !headerRenamePath().isEmpty();
+  case HeaderKind::None:
     return false;
   }
+  return false;
 }
 
 bool PhPropertyModel::headerLocked() const {
@@ -2570,6 +2607,18 @@ void PhPropertyModel::refreshSelection() {
     refreshSceneSnapshot(false);
     emitSceneChanged();
   }
+}
+
+void PhPropertyModel::followAssetRename(const QString &oldPath,
+                                        const QString &newPath) {
+  const std::string shown = _resourceAssetPath.toStdString();
+  if (!shown.empty() && PhSubAsset::ownerOf(shown) == oldPath.toStdString()) {
+    _resourceAssetPath = QString::fromStdString(
+        PhSubAsset::makeId(newPath.toStdString(), PhSubAsset::localOf(shown)));
+    updatePreview();
+  }
+  refreshSelection();
+  emit headerChanged();
 }
 
 void PhPropertyModel::revealAssetPath() {
@@ -4843,8 +4892,11 @@ SceneSnapshot buildSceneSnapshot(PhScene *scene) {
     return snapshot;
 
   auto *typeInfo = scene->getTypeInfo();
-  snapshot.name =
+  snapshot.typeName =
       typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Scene");
+  snapshot.name = scene->getName().empty()
+                      ? snapshot.typeName
+                      : QString::fromStdString(scene->getName());
   snapshot.running = scene->isRunning();
   snapshot.paused = scene->getSceneState() == PhScene::SceneState::Paused;
   snapshot.properties =

@@ -223,17 +223,24 @@ Rectangle {
                 PhTextField {
                     Layout.fillWidth: true
                     // Imperative sync (not a live text binding) so external
-                    // property changes don't clobber in-progress typing.
+                    // property changes don't clobber in-progress typing. Once
+                    // committed the model has the say again: a renamed file can
+                    // come back as "Foo (1)" with the field still focused.
                     readonly property string modelName: propertyModel.headerName
-                    onModelNameChanged: if (!activeFocus) text = modelName
+                    property bool edited: false
+                    onModelNameChanged: if (!activeFocus || !edited) text = modelName
+                    onTextEdited: edited = true
                     Component.onCompleted: text = modelName
                     enabled: propertyModel.headerNameEditable
                     font.pixelSize: theme.font.size.medium; color: theme.color.textBright
                     leftPadding: 6; implicitHeight: 26
                     background: Rectangle { color: theme.color.field.backgroundFlat
                                             radius: theme.metric.radius }
-                    onEditingFinished: if (propertyModel.headerNameEditable)
-                                           propertyModel.headerName = text
+                    onEditingFinished: {
+                        edited = false
+                        if (propertyModel.headerNameEditable)
+                            propertyModel.headerName = text
+                    }
                 }
             }
 

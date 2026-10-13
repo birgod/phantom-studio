@@ -35,6 +35,7 @@ public:
   void setSourcePath(const std::string &path);
   const std::string &getSourcePath() const;
   bool loadSource(const std::string &path) override;
+  void sourceMoved(const std::string &newPath) override;
 
   // Probed metadata (valid after load)
   bool hasVideo() const;

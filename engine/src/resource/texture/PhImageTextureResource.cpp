@@ -40,6 +40,12 @@ void PhImageTextureResource::setSourcePath(const std::string &path) {
   notifyPropertyChanged("sourcePath");
 }
 
+void PhImageTextureResource::sourceMoved(const std::string &newPath) {
+  // The same file under another name: the pixels read from it still stand.
+  _impl->sourcePath = PhFilePath::shorten(newPath);
+  notifyPropertyChanged("sourcePath");
+}
+
 const std::string &PhImageTextureResource::getSourcePath() const {
   return _impl->sourcePath;
 }
@@ -143,8 +149,7 @@ PH_REGISTRATION {
       .property("sourcePath", &PhImageTextureResource::getSourcePath,
                 &PhImageTextureResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter,
-                     "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
+      .meta(PhMeta::PathFilter, "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhEditorApi.hpp"
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +35,9 @@ public:
   void selectRange(const std::string &target,
                    std::span<const std::string> order, bool additive);
   void clear();
+  // Every id (and both cursors) through `to`: the things selected kept their
+  // identity but changed their name, as a file does when it is renamed.
+  void remap(const std::function<std::string(const std::string &)> &to);
 
   // The anchor is a cursor, not content: moving it is not a selection change.
   bool operator==(const PhSelectionSet &other) const {

@@ -24,6 +24,7 @@ public:
   const std::string &getSourcePath() const;
 
   bool loadSource(const std::string &path) override;
+  void sourceMoved(const std::string &newPath) override;
 
   void setImage(std::shared_ptr<PhImage> image);
   std::shared_ptr<const PhImage> getImage() const;

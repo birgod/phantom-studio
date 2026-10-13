@@ -87,6 +87,16 @@ TEST(PhSelectionSet, RemovingLeavesTheCursorsAlone) {
   EXPECT_EQ(set.active(), "b");
 }
 
+// A renamed file is still the selected one: the set follows it, cursors too.
+TEST(PhSelectionSet, ARemapKeepsTheSelectionUnderNewNames) {
+  PhSelectionSet set("a");
+  apply(set, PhSelectOp::Toggle, {"b"});
+  set.remap([](const std::string &id) { return id == "b" ? "B" : id; });
+  EXPECT_EQ(set.ids(), (Ids{"a", "B"}));
+  EXPECT_EQ(set.active(), "B");
+  EXPECT_EQ(set.anchor(), "B");
+}
+
 TEST(PhSelectionModel, PicksOfAnotherSceneOrKindReplaceTheSet) {
   PhSelectionModel model;
   const Ids a{"a"}, b{"b"}, g{"g"};

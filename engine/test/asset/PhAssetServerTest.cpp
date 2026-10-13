@@ -3,6 +3,8 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhResourceServer.hpp>
@@ -591,6 +593,33 @@ TEST(PhAssetServerTest, RenameUpdatesTheOpenResourcesSourcePath) {
   // Reopening hands back that same resource, not a second one.
   auto reopened = as.openAsset((p.assets / "Rotator.asset").string());
   EXPECT_EQ(reopened.get(), opened.get());
+
+  rs.finalize();
+}
+
+// The same for a texture, whose Source Path the Property panel shows next to
+// the name that was just changed.
+TEST(PhAssetServerTest, RenameUpdatesTheOpenTexturesSourcePath) {
+  TempProject p;
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+
+  const fs::path png = p.root / "chart.png";
+  auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  ASSERT_TRUE(image && image->save(png.string().c_str()));
+  ASSERT_TRUE(as.importAsset(png.string(), p.assets.string()).succeeded);
+  const fs::path assetFile = p.assets / "chart.asset";
+
+  auto opened = std::dynamic_pointer_cast<PhImageTextureResource>(
+      as.openAsset(assetFile.string()));
+  ASSERT_NE(opened, nullptr);
+
+  ASSERT_TRUE(as.renameAsset(assetFile.string(), "Test Chart"));
+  EXPECT_NE(opened->getSourcePath().find("Test Chart.png"), std::string::npos)
+      << "the open texture still points at " << opened->getSourcePath();
 
   rs.finalize();
 }

@@ -467,6 +467,9 @@ public:
   void setHeaderTag(const QString &tag);
   bool headerHasAssetPath() const;
   QString headerAssetPath() const;
+  // The file a scene / asset header renames; empty when the name is not the
+  // user's to change (a subresource, a plugin's bundle, a runtime resource).
+  QString headerRenamePath() const;
   Q_INVOKABLE void revealAssetPath();
 
   QString previewKind() const { return _previewKind; }
@@ -503,6 +506,9 @@ public:
   // Re-emit the active selection's change signal so reflected views recompute
   // (e.g. a referenced resource was renamed: ref fields show the new name).
   void refreshSelection();
+  // An asset moved: an asset (or one of its subresources) shown here keeps
+  // being shown under its new path, and a scene shown here takes its new name.
+  void followAssetRename(const QString &oldPath, const QString &newPath);
 
   // Edit gesture: between beginEdit() and endEdit() property setters apply
   // live without emitting commands; endEdit() emits a single command for the
@@ -533,6 +539,9 @@ signals:
   // Open this object's embedded script in the text editor. The panel does not
   // own docks; the window that does listens for this.
   void scriptEditRequested(const QString &sceneId, const QString &objectId);
+  // A scene or an asset is named by its file, so renaming it moves the file;
+  // the asset browser does that for every panel.
+  void assetRenameRequested(const QString &assetPath, const QString &name);
 
 private:
   void setSelectionCount(int count);
@@ -791,6 +800,7 @@ private:
   bool _objectHasPorts = false; // gates the live port-value timer
   QTimer *_objectPortTimer = nullptr;
   QString _sceneNameSnapshot;
+  QString _sceneTypeSnapshot;
   bool _sceneRunningSnapshot = false;
   bool _scenePausedSnapshot = false;
   QVariantList _scenePropertiesSnapshot;

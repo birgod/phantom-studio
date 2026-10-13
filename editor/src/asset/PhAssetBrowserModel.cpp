@@ -573,18 +573,6 @@ void PhAssetBrowserModel::activateRow(int row) {
     openAsset(n.absolutePath);
 }
 
-void PhAssetBrowserModel::renameByPath(const QString &assetPath,
-                                       const QString &name) {
-  AssetNode *node = findNode(assetPath);
-  if (!node)
-    return;
-  if (node->parent)
-    navigateToPath(node->parent->absolutePath);
-  const int row = rowForPath(assetPath);
-  if (row >= 0)
-    renameItem(row, name);
-}
-
 void PhAssetBrowserModel::showContextMenuForPath(const QString &path) {
   AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
   if (!node) {
@@ -1224,16 +1212,17 @@ bool PhAssetBrowserModel::deleteNode(const AssetNode &n) {
 }
 
 bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
+  const QString path = pathForRow(row);
+  return !path.isEmpty() && renameByPath(path, newName);
+}
+
+bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
+                                       const QString &newName) {
   const QString trimmed = newName.trimmed();
-  if (trimmed.isEmpty())
+  const AssetNode *node = trimmed.isEmpty() ? nullptr : findNode(assetPath);
+  if (!node)
     return false;
-
-  const int childRow = row - parentOffset();
-  if (!_currentNode || childRow < 0 ||
-      childRow >= static_cast<int>(_currentNode->children.size()))
-    return false;
-
-  const AssetNode &n = *_currentNode->children[childRow];
+  const AssetNode &n = *node;
 
   if (!_as) {
     emit importFailed("No project open.");
@@ -1260,6 +1249,9 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
                         QFileInfo(oldPath).dir().absolutePath().toStdString(),
                         trimmed.toStdString(), oldPath.toStdString()));
   const QString newPath = QFileInfo(oldPath).dir().filePath(base + ".asset");
+  const QFileInfo oldInfo(oldPath);
+  if (base == (isDirectory ? oldInfo.fileName() : oldInfo.completeBaseName()))
+    return true;
 
   // A script's class is named after its asset, so renaming one renames the
   // other -- and a class name is a namespace shared with the engine's own
@@ -1311,6 +1303,21 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
           tr("The asset was renamed, but its class was not.\n\n%1")
               .arg(QString::fromStdString(failed)));
 
+  // What was selected is still selected: under its new path, so the refresh
+  // does not take it for something deleted and empty the Property panel.
+  const QString movedPath =
+      isDirectory ? oldInfo.dir().filePath(base) : newPath;
+  _selection.remap([&](const std::string &id) {
+    const QString path = QString::fromStdString(id);
+    if (path == oldPath)
+      return movedPath.toStdString();
+    // A folder's contents, a container's subresources.
+    for (const QChar separator : {QChar('/'), QChar(PhSubAsset::Separator)})
+      if (path.startsWith(oldPath + separator))
+        return (movedPath + path.mid(oldPath.size())).toStdString();
+    return id;
+  });
+  emit selectedPathsChanged();
   refresh();
   if (!isDirectory)
     emit assetRenamed(oldPath, newPath);

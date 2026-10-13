@@ -579,8 +579,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::persistOpenScenes);
   connect(_outlinerModel, &PhOutlinerModel::requestCloseScene, this,
           &PhMainWindow::closeSceneByPath);
-  connect(_outlinerModel, &PhOutlinerModel::requestRenameScene, this,
-          &PhMainWindow::renameSceneByPath);
+  connect(_outlinerModel, &PhOutlinerModel::requestRenameScene, _assetModel,
+          &PhAssetBrowserModel::renameByPath);
+  connect(_propertyModel, &PhPropertyModel::assetRenameRequested, _assetModel,
+          &PhAssetBrowserModel::renameByPath);
   connect(_outlinerModel, &PhOutlinerModel::requestMoveScene, this,
           &PhMainWindow::moveSceneInOrder);
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
@@ -1458,14 +1460,14 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   auto *rs = engine.getSubsystem<PhResourceServer>();
   if (as && rs)
     if (const PhAsset *asset = as->getByPath(newPath.toStdString()))
-      if (auto res = rs->getById(asset->id)) {
+      if (auto res = rs->getById(asset->id))
         res->setName(asset->originalName);
-        _propertyModel->refreshSelection();
-      }
 
   auto it = _sceneEntries.find(oldPath);
-  if (it == _sceneEntries.end())
+  if (it == _sceneEntries.end()) {
+    _propertyModel->followAssetRename(oldPath, newPath);
     return;
+  }
 
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
@@ -1525,8 +1527,8 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   _outlinerModel->renameSceneKeys(oldPath, newPath);
   _outlinerModel->resetTree();
 
-  // Refresh the Inspector breadcrumb if a node of this scene is selected.
-  _propertyModel->refreshHeader();
+  // The scene's own name and the breadcrumb of a node in it.
+  _propertyModel->followAssetRename(oldPath, newPath);
 
   persistOpenScenes();
 }
@@ -1603,28 +1605,6 @@ void PhMainWindow::revealAsset(const QString &assetPath) {
   // for a script is its text.
   _assetModel->revealPath(assetPath);
   _assetModel->openOrActivatePath(assetPath);
-}
-
-void PhMainWindow::renameSceneByPath(const QString &assetPath,
-                                     const QString &newName) {
-  auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  if (!as)
-    return;
-  const QString oldPath = assetPath;
-  const QString dir = QFileInfo(oldPath).dir().absolutePath();
-  // Collision-free base name (excluding this asset so a no-op keeps its name).
-  const QString base = QString::fromStdString(as->uniqueAssetBaseName(
-      dir.toStdString(), newName.toStdString(), oldPath.toStdString()));
-  if (base == QFileInfo(oldPath).completeBaseName())
-    return; // unchanged
-  const QString newPath = QDir(dir).filePath(base + ".asset");
-  if (!as->renameAsset(oldPath.toStdString(), base.toStdString()))
-    return;
-  // Reuse the asset-rename flow (re-keys scene server, docks, outliner) and
-  // refresh the asset browser so its row follows the new file name.
-  _assetModel->refresh();
-  onAssetRenamed(oldPath, newPath);
 }
 
 void PhMainWindow::moveSceneInOrder(const QString &sourcePath,

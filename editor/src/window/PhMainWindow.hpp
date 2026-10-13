@@ -110,7 +110,6 @@ private slots:
   // rename asset, reorder). Closing a scene is the end of it here: the scene
   // is unloaded and its panel is gone.
   void closeSceneByPath(const QString &assetPath);
-  void renameSceneByPath(const QString &assetPath, const QString &newName);
   void moveSceneInOrder(const QString &sourcePath, const QString &targetPath,
                         bool after);
 

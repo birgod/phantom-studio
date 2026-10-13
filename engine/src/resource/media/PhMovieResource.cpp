@@ -32,6 +32,10 @@ bool PhMovieResource::loadSource(const std::string &path) {
   return true;
 }
 
+void PhMovieResource::sourceMoved(const std::string &newPath) {
+  setSourcePath(newPath);
+}
+
 void PhMovieResource::onLoad() {
   if (_impl->sourcePath.empty())
     return;
