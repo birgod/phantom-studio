@@ -347,6 +347,10 @@ Rectangle {
                             outlinerPanel.pasteInto(idx)
                             event.accepted = true
                             return
+                        case Qt.Key_A:
+                            outlinerModel.selectAllIn(idx)
+                            event.accepted = true
+                            return
                         }
                     }
                     switch (event.key) {
@@ -359,6 +363,7 @@ Rectangle {
                         event.accepted = true
                         break
                     case Qt.Key_Delete:
+                    case Qt.Key_Backspace:
                         if (outlinerModel.canDelete(idx)) {
                             outlinerModel.removeNode(idx)
                             selModel.clearCurrentIndex()

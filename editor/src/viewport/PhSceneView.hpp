@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhEditorApi.hpp"
+#include "PhSelectionModel.hpp"
 #include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
 #include <PhScene.hpp>
@@ -54,6 +55,19 @@ public:
   Q_INVOKABLE void beginNavDrag(NavTool tool);
   Q_INVOKABLE void navDrag(qreal dxPixels, qreal dyPixels);
   Q_INVOKABLE void endNavDrag();
+
+  // The shared selection: picks here are reported to it and the view shows it.
+  void setSelectionModel(PhSelectionModel *selection);
+
+  // Edits on the selection from the view's keys (PhSelectionEdits). They act
+  // only on a selection of this view's scene; paste goes beside the active
+  // object, or to the top level when there is none.
+  Q_INVOKABLE void deleteSelection();
+  Q_INVOKABLE void duplicateSelection();
+  Q_INVOKABLE void copySelection();
+  Q_INVOKABLE void cutSelection();
+  Q_INVOKABLE void pasteBesideSelection();
+  Q_INVOKABLE void selectAll();
 
 signals:
   void sceneFpsChanged();
@@ -122,6 +136,8 @@ protected:
     return _surface;
   }
   virtual void onRuntimeChanged() {}
+  // The shared selection changed; show it.
+  virtual void reflectSelection(const PhSelectionModel::Selection &) {}
   // Published scene state, observed on the GUI thread even without new frames.
   virtual void onObjectDirectoryChanged(const PhSceneObjectDirectory &) {}
   // Re-send the current render request; called when rendering resumes so a
@@ -166,6 +182,10 @@ private:
   std::shared_ptr<PhGpuSharedSwapchain>
   sharedTargetsFor(const QSize &pixelSize);
 
+protected:
+  PhSelectionModel *_selection = nullptr;
+
+private:
   bool _leftDown = false;
   bool _marqueeArmed = false;
   QPointF _marqueeOrigin;

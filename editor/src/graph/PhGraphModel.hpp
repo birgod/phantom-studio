@@ -93,8 +93,14 @@ public:
   Q_INVOKABLE QString addPrefabInstance(const QString &path, qreal x, qreal y);
 
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
-  // One step to undo, however many there are.
+  // Edits on nodes (PhSelectionEdits), each one step to undo however many
+  // there are. What they make is selected afterwards; paste goes into the
+  // group the canvas shows.
   Q_INVOKABLE void removeNodes(const QStringList &ids);
+  Q_INVOKABLE void duplicateNodes(const QStringList &ids);
+  Q_INVOKABLE void copyNodes(const QStringList &ids);
+  Q_INVOKABLE void cutNodes(const QStringList &ids);
+  Q_INVOKABLE void pasteNodes();
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);

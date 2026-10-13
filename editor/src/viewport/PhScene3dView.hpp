@@ -45,7 +45,6 @@ public:
 
   void setCameraNodeId(std::string objectId);
   void setTargetPosition(const PhVector3f &pos);
-  void setSelectionModel(PhSelectionModel *selection);
 
   int gizmoMode() const;
   void setGizmoMode(int mode);
@@ -105,7 +104,7 @@ protected:
 
 private:
   void setSelectedNodeId(std::string objectId);
-  void reflectSelection(const PhSelectionModel::Selection &selection);
+  void reflectSelection(const PhSelectionModel::Selection &selection) override;
   void updateRuntimeRenderRequest();
   // Snapshot the camera pose the next orbit / pan / zoom drag is measured from.
   void beginCameraGesture();
@@ -127,7 +126,6 @@ private:
   // Every selected node is outlined; the active one carries the gizmo.
   std::vector<std::string> _selectedObjectIds;
   std::string _selectedObjectId;
-  PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhTransformGizmoComponent3d> _gizmoComponent;
   int _gizmoMode = 0;
   // Mirrors the editor camera's projection for the toolbar. The camera node is

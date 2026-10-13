@@ -525,11 +525,33 @@ Rectangle {
                 clearSelection()
                 e.accepted = true; return
             }
+            // The edit keys every scene panel shares (ViewportEditKeys).
+            if (e.key === Qt.Key_D || e.key === Qt.Key_C || e.key === Qt.Key_X) {
+                if (selectionList().length > 0) {
+                    if (e.key === Qt.Key_D) graphModel.duplicateNodes(selectionList())
+                    else if (e.key === Qt.Key_C) graphModel.copyNodes(selectionList())
+                    else graphModel.cutNodes(selectionList())
+                }
+                e.accepted = true; return
+            }
+            if (e.key === Qt.Key_V) {
+                graphModel.pasteNodes()
+                e.accepted = true; return
+            }
+            // Every node of the group shown.
+            if (e.key === Qt.Key_A) {
+                var all = {}
+                for (var i = 0; i < nodeData.length; ++i)
+                    all[nodeData[i].id] = true
+                selectedIds = all
+                report(selectedNodeId in all ? selectedNodeId
+                       : nodeData.length ? nodeData[nodeData.length - 1].id : "")
+                e.accepted = true; return
+            }
         }
         if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)
                 && selectionList().length > 0) {
             graphModel.removeNodes(selectionList())
-            clearSelection()
             e.accepted = true
         }
     }

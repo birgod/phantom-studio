@@ -1,0 +1,160 @@
+#include <PhCommandServer.hpp>
+#include <PhGraphScene.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneEdits.hpp>
+#include <PhValueNode.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Ids = std::vector<std::string>;
+
+std::vector<std::string> childNames(const PhNode3d &parent) {
+  std::vector<std::string> names;
+  for (size_t i = 0; i < parent.getChildCount(); ++i)
+    names.push_back(parent.getChild(i)->getName());
+  return names;
+}
+
+// A, B (with child B1), C at the top of a 3D scene.
+struct Tree3d {
+  PhScene3d scene;
+  PhCommandServer commands;
+  PhNode3d *a = scene.createNode("A");
+  PhNode3d *b = scene.createNode("B");
+  PhNode3d *b1 = b->createChild("B1");
+  PhNode3d *c = scene.createNode("C");
+
+  std::vector<std::string> top() const {
+    return childNames(*scene.getRootNode());
+  }
+};
+
+} // namespace
+
+TEST(PhSceneEditsTest, TheTopmostAreInDocumentOrder) {
+  Tree3d t;
+  // Selected out of order, with a child of a selected node and a stranger.
+  const Ids ids{t.c->getId(), t.b1->getId(), t.b->getId(), "nobody"};
+  EXPECT_EQ(phTopmostSceneObjects(t.scene, ids),
+            (Ids{t.b->getId(), t.c->getId()}));
+}
+
+TEST(PhSceneEditsTest, DeletingIsOneStepAndSparesTheLocked) {
+  Tree3d t;
+  t.c->setLocked(true);
+  const Ids ids{t.a->getId(), t.b->getId(), t.b1->getId(), t.c->getId()};
+  EXPECT_EQ(phDeleteSceneObjects(t.scene, &t.commands, ids), 2u);
+  EXPECT_EQ(t.top(), (std::vector<std::string>{"C"}));
+
+  t.commands.undo();
+  EXPECT_EQ(t.top(), (std::vector<std::string>{"A", "B", "C"}));
+  EXPECT_EQ(t.b->getChildCount(), 1u) << "the child came back with its parent";
+}
+
+TEST(PhSceneEditsTest, CopiesLandBesideTheirOriginals) {
+  Tree3d t;
+  const Ids copies = phDuplicateSceneObjects(t.scene, &t.commands,
+                                             Ids{t.c->getId(), t.a->getId()});
+  ASSERT_EQ(copies.size(), 2u);
+  EXPECT_EQ(t.top(),
+            (std::vector<std::string>{"A", "A (1)", "B", "C", "C (1)"}));
+  // Document order, not the order they were asked for.
+  EXPECT_EQ(t.scene.findObjectById(copies[0])->getName(), "A (1)");
+
+  t.commands.undo();
+  EXPECT_EQ(t.top(), (std::vector<std::string>{"A", "B", "C"}));
+}
+
+TEST(PhSceneEditsTest, ANumberedNameIsNumberedAgainNotTwice) {
+  Tree3d t;
+  const Ids first =
+      phDuplicateSceneObjects(t.scene, nullptr, Ids{t.a->getId()});
+  ASSERT_EQ(first.size(), 1u);
+  phDuplicateSceneObjects(t.scene, nullptr, first);
+  EXPECT_EQ(t.top(),
+            (std::vector<std::string>{"A", "A (1)", "A (2)", "B", "C"}));
+}
+
+TEST(PhSceneEditsTest, APasteGoesAfterTheGivenSiblingInOrder) {
+  Tree3d t;
+  const std::string text =
+      phCopySceneObjects(t.scene, Ids{t.b->getId(), t.c->getId()});
+  ASSERT_FALSE(text.empty());
+
+  const Ids pasted =
+      phPasteSceneObjects(t.scene, &t.commands, text, {}, t.a->getId());
+  ASSERT_EQ(pasted.size(), 2u);
+  EXPECT_EQ(t.top(),
+            (std::vector<std::string>{"A", "B (1)", "C (1)", "B", "C"}));
+  auto *pastedB = dynamic_cast<PhNode3d *>(t.scene.findObjectById(pasted[0]));
+  ASSERT_NE(pastedB, nullptr);
+  EXPECT_EQ(pastedB->getChildCount(), 1u) << "the subtree came along";
+
+  // Under a node, at its end.
+  phPasteSceneObjects(t.scene, &t.commands, text, t.a->getId());
+  EXPECT_EQ(childNames(*t.a), (std::vector<std::string>{"B", "C"}));
+}
+
+TEST(PhSceneEditsTest, ACopyOnlyGoesIntoItsKindOfScene) {
+  Tree3d t;
+  const std::string text = phCopySceneObjects(t.scene, Ids{t.a->getId()});
+  EXPECT_TRUE(phCanPasteSceneObjects(PhScene::SceneType::Scene3D, text));
+  EXPECT_FALSE(phCanPasteSceneObjects(PhScene::SceneType::Scene2D, text));
+  EXPECT_FALSE(phCanPasteSceneObjects(PhScene::SceneType::Scene3D, "hello"));
+
+  PhScene2d other;
+  EXPECT_TRUE(phPasteSceneObjects(other, nullptr, text, {}).empty());
+}
+
+TEST(PhSceneEditsTest, ParentsAndWhatCanBeSelected) {
+  Tree3d t;
+  EXPECT_EQ(phSceneObjectParentId(t.scene, t.a->getId()), "")
+      << "the root stands for the top level";
+  EXPECT_EQ(phSceneObjectParentId(t.scene, t.b1->getId()), t.b->getId());
+
+  t.c->setFlag(PhNodeFlag::NotSelectable);
+  t.a->setLocked(true);
+  EXPECT_EQ(phSelectableSceneObjects(t.scene),
+            (Ids{t.b->getId(), t.b1->getId()}));
+}
+
+TEST(PhSceneEditsTest, TwoDimensionalNodesToo) {
+  PhScene2d scene;
+  auto *layer = new PhNode2d("Layer");
+  scene.getRootNode()->addChild(layer);
+  const Ids copies =
+      phDuplicateSceneObjects(scene, nullptr, Ids{layer->getId()});
+  ASSERT_EQ(copies.size(), 1u);
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 2u);
+  EXPECT_EQ(
+      phDeleteSceneObjects(scene, nullptr, Ids{layer->getId(), copies[0]}), 2u);
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+}
+
+TEST(PhSceneEditsTest, GraphCopiesStepAsideFromTheOriginal) {
+  PhGraphScene graph;
+  PhCommandServer commands;
+  auto value = std::make_shared<PhValueNode>();
+  value->setPosition({100.0f, 50.0f});
+  auto *node = graph.addNode(value);
+
+  const Ids copies =
+      phDuplicateSceneObjects(graph, &commands, Ids{node->getId()});
+  ASSERT_EQ(copies.size(), 1u);
+  auto *copy = graph.findNodeRecursive(copies[0]);
+  ASSERT_NE(copy, nullptr);
+  EXPECT_GT(copy->position().x(), 100.0f);
+  EXPECT_GT(copy->position().y(), 50.0f);
+
+  EXPECT_EQ(phDeleteSceneObjects(graph, &commands, copies), 1u);
+  EXPECT_EQ(graph.findNodeRecursive(copies[0]), nullptr);
+  commands.undo();
+  EXPECT_NE(graph.findNodeRecursive(copies[0]), nullptr);
+}

@@ -250,17 +250,6 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
   update();
 }
 
-void PhScene3dView::setSelectionModel(PhSelectionModel *selection) {
-  if (_selection == selection)
-    return;
-  if (_selection)
-    disconnect(_selection, nullptr, this, nullptr);
-  _selection = selection;
-  if (_selection)
-    connect(_selection, &PhSelectionModel::changed, this,
-            &PhScene3dView::reflectSelection);
-}
-
 void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   const bool ours = selection.kind == PhSelectionModel::Kind::Node3d &&

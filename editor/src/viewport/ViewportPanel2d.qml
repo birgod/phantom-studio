@@ -12,17 +12,26 @@ Rectangle {
         anchors.fill: parent
         focus: true
 
-
-        Keys.onDeletePressed: (event) => {
-            // In Edit mode Delete removes the selected points; in Select mode
-            // deletion is handled via the hierarchy panel.
-            if (scene2dView.toolMode === PhScene2dView.Edit) {
-                scene2dView.deleteEditSelection()
-                event.accepted = true
-            }
-        }
+        ViewportEditKeys { id: editKeys; view: scene2dView }
 
         Keys.onPressed: (event) => {
+            // In Edit mode Delete and Ctrl+A are the shape's points'; the rest
+            // of the edit keys act on the nodes in either mode.
+            if (scene2dView.toolMode === PhScene2dView.Edit) {
+                if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                    scene2dView.deleteEditSelection()
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
+                    scene2dView.selectAllEditPoints()
+                    event.accepted = true
+                    return
+                }
+            }
+            if (editKeys.handle(event))
+                return
+
             // Tab toggles Select <-> Edit. Entering Edit needs something to
             // edit; when there is nothing it stays in Select rather than
             // switching to an empty overlay. Accepted either way, so Tab never

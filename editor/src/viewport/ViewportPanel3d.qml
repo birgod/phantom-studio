@@ -16,7 +16,10 @@ Rectangle {
     // key events, so they arrive here. Numpad and top-row digits both work:
     // KeypadModifier is simply not part of the match.
     focus: true
+    ViewportEditKeys { id: editKeys; view: scene3dView }
     Keys.onPressed: (event) => {
+        if (editKeys.handle(event))
+            return
         // Blender-style numpad navigation. Ctrl reverses each action: presets
         // snap to the opposite vantage, orbit steps rotate the other way.
         var ctrl = (event.modifiers & Qt.ControlModifier) !== 0

@@ -1,5 +1,6 @@
 #include "PhSceneView.hpp"
 #include "PhInputTranslator.hpp"
+#include "PhSelectionEdits.hpp"
 #include <PhEngine.hpp>
 #include <PhGpuServer.hpp>
 #include <PhSceneRuntime.hpp>
@@ -323,6 +324,47 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
                       static_cast<uint32_t>(newGeometry.height()));
     update();
   }
+}
+
+void PhSceneView::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            [this](const PhSelectionModel::Selection &current) {
+              reflectSelection(current);
+            });
+}
+
+void PhSceneView::deleteSelection() {
+  PhSelectionEdits edits(_selection);
+  edits.remove(baseSceneId(), edits.selectedIn(baseSceneId()));
+}
+
+void PhSceneView::duplicateSelection() {
+  PhSelectionEdits edits(_selection);
+  edits.duplicate(baseSceneId(), edits.selectedIn(baseSceneId()));
+}
+
+void PhSceneView::copySelection() {
+  PhSelectionEdits edits(_selection);
+  edits.copy(baseSceneId(), edits.selectedIn(baseSceneId()));
+}
+
+void PhSceneView::cutSelection() {
+  PhSelectionEdits edits(_selection);
+  edits.cut(baseSceneId(), edits.selectedIn(baseSceneId()));
+}
+
+void PhSceneView::pasteBesideSelection() {
+  PhSelectionEdits(_selection).pasteBesideSelection(baseSceneId());
+}
+
+void PhSceneView::selectAll() {
+  PhSelectionEdits(_selection).selectAll(baseSceneId());
 }
 
 void PhSceneView::armMarquee(const QPointF &origin) {

@@ -28,17 +28,6 @@ void PhCameraPreview::setSceneId(std::string sceneId) {
 
 void PhCameraPreview::clearScene() { setSceneId({}); }
 
-void PhCameraPreview::setSelectionModel(PhSelectionModel *selection) {
-  if (_selection == selection)
-    return;
-  if (_selection)
-    disconnect(_selection, nullptr, this, nullptr);
-  _selection = selection;
-  if (_selection)
-    connect(_selection, &PhSelectionModel::changed, this,
-            &PhCameraPreview::reflectSelection);
-}
-
 void PhCameraPreview::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   std::string nodeId;

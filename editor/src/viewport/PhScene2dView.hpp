@@ -44,8 +44,6 @@ public:
   void setSceneId(std::string sceneId);
   void clearScene() override;
 
-  void setSelectionModel(PhSelectionModel *selection);
-
   float viewZoom() const;
   QPointF viewOffset() const;
 
@@ -66,6 +64,7 @@ public:
   // step. Delete removes them where the editor supports it.
   Q_INVOKABLE void nudgeEditSelection(int dirX, int dirY, bool fine);
   Q_INVOKABLE void deleteEditSelection();
+  Q_INVOKABLE void selectAllEditPoints();
 
 signals:
   void viewChanged();
@@ -98,7 +97,7 @@ protected:
 private:
   QPointF viewportToWorld(const QPointF &vp) const;
   void setSelectedNodeId(std::string objectId);
-  void reflectSelection(const PhSelectionModel::Selection &selection);
+  void reflectSelection(const PhSelectionModel::Selection &selection) override;
   void refreshViewState(bool notify = true);
   void updateRuntimeRenderRequest();
 
@@ -137,7 +136,6 @@ private:
   // Every selected node is outlined; the active one carries the gizmo.
   std::vector<std::string> _selectedObjectIds;
   std::string _selectedObjectId;
-  PhSelectionModel *_selection = nullptr;
   bool _pendingViewFit = false;
   float _viewZoom = 1.0f;
   QPointF _viewOffset{0.0, 0.0};

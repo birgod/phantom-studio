@@ -266,6 +266,16 @@ void PhScene2dView::nudgeEditSelection(int dirX, int dirY, bool fine) {
   update();
 }
 
+void PhScene2dView::selectAllEditPoints() {
+  if (!_editComponent)
+    return;
+  runSceneTask([editor = _editComponent](PhScene &) {
+    constexpr float kEverywhere = 1e9f;
+    editor->selectPointsInRect({-kEverywhere, -kEverywhere},
+                               {kEverywhere, kEverywhere}, false);
+  });
+}
+
 void PhScene2dView::deleteEditSelection() {
   auto editor = _editComponent;
   if (_toolMode != Edit || !editor)
@@ -275,17 +285,6 @@ void PhScene2dView::deleteEditSelection() {
       editor->removeSelection();
   });
   update();
-}
-
-void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
-  if (_selection == selection)
-    return;
-  if (_selection)
-    disconnect(_selection, nullptr, this, nullptr);
-  _selection = selection;
-  if (_selection)
-    connect(_selection, &PhSelectionModel::changed, this,
-            &PhScene2dView::reflectSelection);
 }
 
 void PhScene2dView::reflectSelection(

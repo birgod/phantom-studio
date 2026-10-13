@@ -194,6 +194,8 @@ public:
   // the range.
   Q_INVOKABLE void clickItem(const QModelIndex &index, bool toggle, bool range,
                              const QStringList &rowKeys);
+  // Ctrl+A: every node of the scene the row belongs to.
+  Q_INVOKABLE void selectAllIn(const QModelIndex &index);
   // Double-click "focus": for a graph node, ask the graph canvas to frame it
   // (navigating into its group if needed). Other kinds just select.
   Q_INVOKABLE void activateItem(const QModelIndex &index);
@@ -279,9 +281,6 @@ private:
   // carries it.
   std::vector<Item *> operationTargets(const QModelIndex &index) const;
   void emitSelectedChanged();
-  // Refresh, select what an edit just created and return the last of it.
-  QModelIndex selectCreated(ItemKind kind, const std::string &sceneId,
-                            const std::vector<std::string> &objectIds);
 
   Item *itemFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromItem(const Item *item) const;

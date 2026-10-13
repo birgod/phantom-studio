@@ -1,8 +1,10 @@
 #include "PhGraphModel.hpp"
+
 #include "PhEditor.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhReflectedProperties.hpp"
 #include "PhScriptCreate.hpp"
+#include "PhSelectionEdits.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAddGroupSlotCommand.hpp>
@@ -777,14 +779,17 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                                      PhVariant(!locked)};
         });
   });
-  const QStringList deleteSel = nodesFor(id);
+  const QStringList editSel = nodesFor(id);
+  menu.addAction(tr("Duplicate"), this,
+                 [this, editSel] { duplicateNodes(editSel); });
+  menu.addAction(tr("Copy"), this, [this, editSel] { copyNodes(editSel); });
+  QAction *cut =
+      menu.addAction(tr("Cut"), this, [this, editSel] { cutNodes(editSel); });
+  cut->setEnabled(!locked);
   QAction *del = menu.addAction(
-      deleteSel.size() > 1 ? tr("Delete Nodes (%1)").arg(deleteSel.size())
-                           : tr("Delete Node"),
-      this, [this, deleteSel] {
-        removeNodes(deleteSel);
-        setSelection({}, {});
-      });
+      editSel.size() > 1 ? tr("Delete Nodes (%1)").arg(editSel.size())
+                         : tr("Delete Node"),
+      this, [this, editSel] { removeNodes(editSel); });
   del->setEnabled(!locked);
   menu.exec(QCursor::pos());
 }
@@ -925,11 +930,13 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   QMenu menu(parent);
 
   // Group the current selection, if any, from the canvas background too.
-  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty()) {
+  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty())
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
                    [this, sel] { groupNodes(sel); });
+  if (PhSelectionEdits(_selection).canPaste(_sceneId))
+    menu.addAction(tr("Paste"), this, [this] { pasteNodes(); });
+  if (!menu.isEmpty())
     menu.addSeparator();
-  }
 
   // Group node types into submenus by their reflected "category" metadata
   // (nodes/plugins self-declare via type_meta("category", ...), inheriting a
@@ -1467,34 +1474,45 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   return nodeId;
 }
 
-void PhGraphModel::removeNodes(const QStringList &ids) {
-  if (!hasCurrentGraphScene() || ids.isEmpty())
-    return;
-  std::vector<std::string> nodeIds;
+namespace {
+
+std::vector<std::string> toIds(const QStringList &ids) {
+  std::vector<std::string> out;
   for (const QString &id : ids)
-    nodeIds.push_back(id.toStdString());
-  const std::string groupId = currentGroupId().toStdString();
-  const bool synchronized =
-      runSceneTask([cs = _cs, nodeIds, groupId](PhGraphScene &scene) {
-        auto *container = scene.containerForGroup(groupId);
-        if (!container)
-          return;
-        PhCommandGroupScope group(cs, nodeIds.size(), "Delete Nodes");
-        for (const auto &nodeId : nodeIds) {
-          auto *node = container->findNode(nodeId);
-          // Interface anchors are structural and cannot be deleted on their
-          // own.
-          if (!node || node->isLockedInHierarchy() ||
-              dynamic_cast<PhGraphInterfaceNode *>(node))
-            continue;
-          if (cs)
-            cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node,
-                                                                   groupId));
-          else
-            scene.removeNodeFromGroup(groupId, node);
-        }
-      });
-  if (synchronized)
+    out.push_back(id.toStdString());
+  return out;
+}
+
+} // namespace
+
+void PhGraphModel::removeNodes(const QStringList &ids) {
+  if (hasCurrentGraphScene() &&
+      PhSelectionEdits(_selection).remove(_sceneId, toIds(ids)))
+    refresh();
+}
+
+void PhGraphModel::duplicateNodes(const QStringList &ids) {
+  if (hasCurrentGraphScene() &&
+      !PhSelectionEdits(_selection).duplicate(_sceneId, toIds(ids)).empty())
+    refresh();
+}
+
+void PhGraphModel::copyNodes(const QStringList &ids) {
+  if (hasCurrentGraphScene())
+    PhSelectionEdits(_selection).copy(_sceneId, toIds(ids));
+}
+
+void PhGraphModel::cutNodes(const QStringList &ids) {
+  if (hasCurrentGraphScene() &&
+      PhSelectionEdits(_selection).cut(_sceneId, toIds(ids)))
+    refresh();
+}
+
+void PhGraphModel::pasteNodes() {
+  if (hasCurrentGraphScene() &&
+      !PhSelectionEdits(_selection)
+           .paste(_sceneId, currentGroupId().toStdString())
+           .empty())
     refresh();
 }
 

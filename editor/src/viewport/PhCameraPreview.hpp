@@ -36,7 +36,6 @@ public:
 
   void setSceneId(std::string sceneId);
   void clearScene() override;
-  void setSelectionModel(PhSelectionModel *selection);
 
   bool isActive() const { return !_cameraComponentId.empty(); }
   QString cameraName() const { return _cameraName; }
@@ -54,7 +53,7 @@ protected:
   void doInvalidateSceneGraph() override { _node = nullptr; }
 
 private:
-  void reflectSelection(const PhSelectionModel::Selection &selection);
+  void reflectSelection(const PhSelectionModel::Selection &selection) override;
   // Resolve the selected node's camera on the scene thread and report what was
   // found back to the GUI thread. Called on every selection change, so the
   // answer for "not a camera" is an empty id rather than a failure.
@@ -62,7 +61,6 @@ private:
   void updateRuntimeRenderRequest();
 
   PhSceneFrameNode *_node = nullptr;
-  PhSelectionModel *_selection = nullptr;
 
   std::string _selectedNodeId;
   std::string _cameraComponentId;
