@@ -15,6 +15,7 @@
 #include <PhReflectionArchive.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
+#include <PhResourceContainer.hpp>
 #include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
@@ -1322,4 +1323,20 @@ TEST(PhTextResourceTest, AMissingSourceFileLoadsEmptyInsteadOfThrowing) {
   EXPECT_TRUE(never.text().empty());
 
   fs::remove_all(dir);
+}
+
+// A model's material is shown by its own name everywhere it is referenced,
+// not by "<model>#mat:materials/0".
+TEST(PhResourceContainerTest, ASubresourceCarriesTheNameItWasFiledUnder) {
+  PhResourceContainer container;
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  container.addResource("mat:materials/0", "Brushed Steel",
+                        "PbrMaterial3dResource", material);
+  EXPECT_EQ(material->getName(), "Brushed Steel");
+
+  auto unnamed = std::make_shared<PhPbrMaterial3dResource>();
+  unnamed->setName("Kept");
+  container.addResource("mat:materials/1", "", "PbrMaterial3dResource",
+                        unnamed);
+  EXPECT_EQ(unnamed->getName(), "Kept");
 }

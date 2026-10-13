@@ -20,6 +20,11 @@ bool PhResourceContainer::addResource(const std::string &id,
   if (id.empty() || !resource) {
     return false;
   }
+  // The entry's name is the resource's own name: every reference field and
+  // the property panel read the object, and fall back to its id
+  // ("<container>#mat:materials/0") when it has none.
+  if (!name.empty())
+    resource->setName(name);
 
   auto found = _impl->indexById.find(id);
   if (found != _impl->indexById.end()) {
