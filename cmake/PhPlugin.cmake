@@ -9,6 +9,10 @@
 #       LINK    mujoco::mujoco pugixml::pugixml
 #       NO_VENDOR_DEPS)          # opt out of copying third-party libs in
 #
+# RUNTIME_DIRS names where the third-party libraries to copy in are, for a
+# platform with no rpath to say so: on Windows a DLL is found beside the module,
+# on PATH or nowhere, and an SDK's is usually on none of them.
+#
 # Everything else is derived: the PH_ENABLE_<ID> option, the target name, the
 # source glob, the output layout, the rpath, the staged manifest and the test
 # subdirectory.
@@ -202,7 +206,7 @@ endmacro()
 
 function(ph_add_plugin PLUGIN_ID)
     cmake_parse_arguments(ARG "NO_VENDOR_DEPS;NO_TESTS" ""
-                          "SOURCES;LINK;INCLUDE;PAYLOADS" ${ARGN})
+                          "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS" ${ARGN})
 
     if(NOT PH_PLUGIN_ID STREQUAL PLUGIN_ID)
         message(FATAL_ERROR
@@ -287,6 +291,7 @@ function(ph_add_plugin PLUGIN_ID)
         endif()
     endforeach()
     string(REPLACE ";" "|" PAYLOAD_ARG "${PAYLOAD_DIRS}")
+    string(REPLACE ";" "|" RUNTIME_DIRS_ARG "${ARG_RUNTIME_DIRS}")
 
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -296,6 +301,7 @@ function(ph_add_plugin PLUGIN_ID)
             -DPLATFORM_TAG=${PLATFORM_TAG}
             -DVENDOR_DEPS=${VENDOR_DEPS}
             -DPAYLOAD_DIRS=${PAYLOAD_ARG}
+            -DRUNTIME_DIRS=${RUNTIME_DIRS_ARG}
             -DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}
             -P "${CMAKE_SOURCE_DIR}/cmake/PhPluginBundle.cmake"
         COMMENT "Bundling ${PLUGIN_ID}"

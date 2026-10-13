@@ -8,7 +8,8 @@
 # Absent, NDI_FOUND is false and the plugin is not built -- nothing else in the
 # tree changes.
 #
-# Sets: NDI_FOUND, NDI_INCLUDE_DIR, NDI_LIBRARY_DIR, NDI_LIBS, NDI_LIBRARY
+# Sets: NDI_FOUND, NDI_INCLUDE_DIR, NDI_LIBRARY_DIR, NDI_LIBS, NDI_LIBRARY,
+#       and on Windows NDI_RUNTIME_DIR (where the DLL is)
 
 if(NOT DEFINED NDI_SDK_DIR AND DEFINED ENV{NDI_SDK_DIR})
     set(NDI_SDK_DIR $ENV{NDI_SDK_DIR})
@@ -26,6 +27,9 @@ if(WIN32)
         endif()
         set(NDI_INCLUDE_DIR "${NDI_DIR}/Include")
         set(NDI_LIBRARY_DIR "${NDI_DIR}/Lib/${NDI_ARCH}")
+        # The import library is under Lib; the DLL it names, and the licence
+        # text that goes with it, are under Bin.
+        set(NDI_RUNTIME_DIR "${NDI_DIR}/Bin/${NDI_ARCH}")
         set(NDI_LIBS "Processing.NDI.Lib.${NDI_ARCH}")
     else()
         set(NDI_FOUND FALSE)

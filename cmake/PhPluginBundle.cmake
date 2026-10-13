@@ -9,6 +9,8 @@
 #   PLATFORM_TAG     linux-x64, windows-x64, ...
 #   VENDOR_DEPS      ON/OFF
 #   PAYLOAD_DIRS     ;-list of source directories copied verbatim (assets, ...)
+#   RUNTIME_DIRS     ;-list of directories the vendored libraries are looked for
+#                    in, beyond the module's own rpath
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -39,8 +41,10 @@ if(VENDOR_DEPS)
     # moved to another machine. System libraries are excluded (they are the
     # host's job), and so is anything of ours: PhEngine is the process that
     # loads us, and a sibling plugin is reached through its own bundle.
+    string(REPLACE "|" ";" RUNTIME_DIRS "${RUNTIME_DIRS}")
     file(GET_RUNTIME_DEPENDENCIES
         LIBRARIES "${MODULE_FILE}"
+        DIRECTORIES ${RUNTIME_DIRS}
         RESOLVED_DEPENDENCIES_VAR RESOLVED
         UNRESOLVED_DEPENDENCIES_VAR UNRESOLVED
         PRE_EXCLUDE_REGEXES
