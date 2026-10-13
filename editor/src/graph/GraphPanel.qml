@@ -210,6 +210,35 @@ Rectangle {
         selectedIds = ({})
         report("")
     }
+
+    // Stacking: selecting a node brings it forward, and it stays there after
+    // it is deselected (the active node on top). View state, like the zoom:
+    // not saved, not undone, never dirties the document.
+    property var stackOrder: ({})
+    property int stackTop: 0
+    function bringSelectionForward() {
+        var order = stackOrder
+        // Keep the selection's own stacking among itself (Ctrl+A changes
+        // nothing but the active node), then the active node above it.
+        var ids = selectionList().sort(function(a, b) {
+            return (order[a] || 0) - (order[b] || 0)
+        })
+        var a = ids.indexOf(selectedNodeId)
+        if (a >= 0)
+            ids.push(ids.splice(a, 1)[0])
+        var base = stackTop - ids.length + 1
+        var already = true
+        for (var i = 0; i < ids.length && already; ++i)
+            already = order[ids[i]] === base + i
+        if (already)
+            return
+        var m = Object.assign({}, order)
+        for (var k = 0; k < ids.length; ++k)
+            m[ids[k]] = ++stackTop
+        stackOrder = m
+    }
+    onSelectedIdsChanged: Qt.callLater(bringSelectionForward)
+    onSelectedNodeIdChanged: Qt.callLater(bringSelectionForward)
     // Run a rebuild that was deferred during a drag or field edit, once neither
     // is in progress.
     function maybeFlushRebuild() {
@@ -984,6 +1013,8 @@ Rectangle {
                 property real bodyTop: root.headerH + root.paramsHeight(modelData)
                 width: { root.rev; root.nodeWidthOf(modelData) }
                 height: root.nodeHeight(modelData)
+                // Brought forward by selecting it (root.stackOrder).
+                z: root.stackOrder[nodeId] || 0
                 radius: 6
                 color: theme.color.graph.node
                 border.width: (locked || scriptMissing) ? 1 : 0
