@@ -2,13 +2,6 @@
 #include "PhBuildStamp.hpp"
 #include "PhReflection.hpp"
 
-#ifndef PH_APP_NAME
-#define PH_APP_NAME "Phantom Studio"
-#endif
-#ifndef PH_APP_VERSION
-#define PH_APP_VERSION "0.0.0"
-#endif
-
 std::string PhVersion::name() { return PH_APP_NAME; }
 
 std::string PhVersion::version() { return PH_APP_VERSION; }
