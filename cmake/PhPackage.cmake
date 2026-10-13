@@ -31,7 +31,7 @@
 ph_platform_tag(PH_PACKAGE_PLATFORM)
 
 set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
-set(CPACK_PACKAGE_VENDOR "Naoto Kondo")
+set(CPACK_PACKAGE_VENDOR "${PH_APP_VENDOR}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
     "Plugin-extensible platform integrating 3D / 2D / node-graph scenes")
 set(CPACK_PACKAGE_FILE_NAME

@@ -15,6 +15,7 @@ class PhAboutModel : public QObject {
   Q_PROPERTY(QString commit READ commit CONSTANT)
   // "0.0.1#a1b2c3d"
   Q_PROPERTY(QString buildStamp READ buildStamp CONSTANT)
+  Q_PROPERTY(QString copyright READ copyright CONSTANT)
   // [{plugin, name, spdx, hasText}] -- every [[license]] the loaded plugins
   // declare, theirs and their bundled libraries'. Collected here rather than
   // maintained by hand, so a plugin that ships a licence is credited by
@@ -28,6 +29,7 @@ public:
   QString version() const;
   QString commit() const;
   QString buildStamp() const;
+  QString copyright() const;
   QVariantList licenses() const;
 
   // The declared licence file's text, read from the plugin's bundle. Empty

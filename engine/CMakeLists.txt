@@ -285,9 +285,12 @@ target_compile_definitions(PhEngine PRIVATE
     PH_APP_NAME="Phantom Studio"
     PH_APP_VERSION="${PROJECT_VERSION}"
 )
+# The copyright rides along for the same reason: only PhVersion.cpp reads it.
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/PhBuildStamp.hpp"
-    CONTENT "#define PH_GIT_COMMIT \"${PH_GIT_COMMIT}\"\n"
+    CONTENT "#define PH_GIT_COMMIT \"${PH_GIT_COMMIT}\"
+#define PH_APP_COPYRIGHT \"${PH_APP_COPYRIGHT}\"
+"
 )
 
 # SDL brings its own xkbcommon, linked in here as a static archive. Its symbols

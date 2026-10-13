@@ -5,10 +5,15 @@ file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 
 source_group("" FILES ${SOURCES} ${INCLUDES})
 
-# Executable icon (Explorer / shortcuts). The runtime window icon is separate,
-# see PhBranding::appIcon() in main.cpp.
+# Executable icon and version details (Explorer / shortcuts). The runtime
+# window icon is separate, see PhBranding::appIcon() in main.cpp.
 if(WIN32)
-    list(APPEND SOURCES ${CMAKE_SOURCE_DIR}/branding/dist/windows/PhantomStudio.rc)
+    set(PH_WINDOWS_ICON "${CMAKE_SOURCE_DIR}/branding/dist/windows/icon.ico")
+    # Resource compilers disagree on code pages; ASCII reads the same in all.
+    string(REPLACE "©" "(C)" PH_APP_COPYRIGHT_ASCII "${PH_APP_COPYRIGHT}")
+    configure_file(${CMAKE_SOURCE_DIR}/branding/dist/windows/PhantomStudio.rc.in
+        ${CMAKE_CURRENT_BINARY_DIR}/PhantomStudio.rc @ONLY)
+    list(APPEND SOURCES ${CMAKE_CURRENT_BINARY_DIR}/PhantomStudio.rc)
 endif()
 
 qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES})

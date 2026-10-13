@@ -31,6 +31,10 @@ QString PhAboutModel::buildStamp() const {
   return QString::fromStdString(PhVersion::full());
 }
 
+QString PhAboutModel::copyright() const {
+  return QString::fromStdString(PhVersion::copyright());
+}
+
 namespace {
 
 // Flattened once, in a stable order, so the QML index and licenseText() agree.

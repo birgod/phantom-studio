@@ -1,3 +1,0 @@
-// Executable icon (Explorer / taskbar shortcut). Separate from the runtime
-// window icon, which QApplication::setWindowIcon() sets from the qrc bundle.
-IDI_ICON1 ICON "icon.ico"

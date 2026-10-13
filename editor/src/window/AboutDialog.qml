@@ -3,7 +3,8 @@ import QtQuick.Layouts
 import "../common/controls"
 
 // What this build is. The values come from PhVersion (stamped in by CMake), so
-// nothing here spells out a name or a number.
+// nothing here spells out a name or a number -- except the credits, which are
+// the editor's own and nobody else's to read.
 Rectangle {
     id: root
 
@@ -78,6 +79,23 @@ Rectangle {
                 PauseAnimation { duration: 900 }
                 NumberAnimation { target: copiedHint; property: "opacity"; to: 0; duration: 300 }
             }
+        }
+
+        PhLabel {
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTr("Lead Developer: %1").arg("Naoto Kondo")
+            color: theme.color.text
+            font.pixelSize: theme.font.size.normal
+        }
+
+        PhLabel {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: parent.width
+            text: about.copyright
+            color: theme.color.textFaint
+            font.pixelSize: theme.font.size.small
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
         }
 
         Item { Layout.preferredHeight: 4 }

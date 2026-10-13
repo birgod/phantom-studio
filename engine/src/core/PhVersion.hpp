@@ -16,4 +16,6 @@ public:
   static std::string commit();
   // "0.0.1#a1b2c3d" -- the one string worth pasting into a bug report
   static std::string full();
+  // "Copyright © 2025-2026 birgod.com and Phantom Studio contributors"
+  static std::string copyright();
 };

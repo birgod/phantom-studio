@@ -1,0 +1,32 @@
+// Executable icon (Explorer / taskbar shortcut). Separate from the runtime
+// window icon, which QApplication::setWindowIcon() sets from the qrc bundle.
+// Configured by studio/CMakeLists.txt, so the version and the credits are the
+// ones CMake declares.
+IDI_ICON1 ICON "@PH_WINDOWS_ICON@"
+
+// What Explorer shows under Properties > Details.
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "@PH_APP_VENDOR@"
+      VALUE "FileDescription", "Phantom Studio"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "PhantomStudio"
+      VALUE "LegalCopyright", "@PH_APP_COPYRIGHT_ASCII@"
+      VALUE "OriginalFilename", "PhantomStudio.exe"
+      VALUE "ProductName", "Phantom Studio"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
