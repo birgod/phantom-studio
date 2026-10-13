@@ -723,6 +723,15 @@ QStringList PhEditor::listAudioBuses() const {
   return buses;
 }
 
+void PhEditor::setOverrideCursor(int shape) {
+  QGuiApplication::setOverrideCursor(
+      QCursor(static_cast<Qt::CursorShape>(shape)));
+}
+
+void PhEditor::restoreOverrideCursor() {
+  QGuiApplication::restoreOverrideCursor();
+}
+
 void PhEditor::showEditMenu(QObject *field) {
   if (!field)
     return;

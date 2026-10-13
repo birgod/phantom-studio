@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import "../common/controls"
 import "../property"
+import "../viewport"
 import QtQuick.Shapes
 
 // Node graph editor canvas. Reads snapshots from graphModel (context property)
@@ -464,6 +465,30 @@ Rectangle {
         world.y = height / 2 - cy * world.scale
         return true
     }
+    // Fit every node of the open group in the view, clear of the overlays.
+    // Never past 1:1: a lone node blown up to fill the panel is not "home".
+    // An empty group comes back to the origin at 1:1.
+    function frameAll() {
+        if (nodeData.length === 0) {
+            world.scale = 1; world.x = width / 2; world.y = height / 2
+            return
+        }
+        var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (var i = 0; i < nodeData.length; ++i) {
+            var n = nodeData[i]
+            var nx = nodeX(n.id, n.x), ny = nodeY(n.id, n.y)
+            x0 = Math.min(x0, nx); y0 = Math.min(y0, ny)
+            x1 = Math.max(x1, nx + nodeWidthOf(n))
+            y1 = Math.max(y1, ny + nodeHeight(n))
+        }
+        var margin = 40
+        var s = Math.min((width - 2 * margin) / Math.max(1, x1 - x0),
+                         (height - 2 * margin) / Math.max(1, y1 - y0))
+        s = Math.max(0.2, Math.min(1.0, s))
+        world.scale = s
+        world.x = width / 2 - (x0 + x1) / 2 * s
+        world.y = height / 2 - (y0 + y1) / 2 * s
+    }
     // Center on the pending focus target once it exists in the current view.
     function tryFocusPending() {
         if (!pendingFocusId)
@@ -491,6 +516,49 @@ Rectangle {
             return
         zoomAt(width / 2, height / 2, Math.exp(scaleDelta))
     }
+
+    // Navigation from the overlay buttons (ViewportNavButton), the same three
+    // calls a PhSceneView takes. The drag is the whole movement since the
+    // press applied to the view as it was then, so going back to where the
+    // press began gives the view back.
+    readonly property int navPan: 0
+    readonly property int navZoom: 1
+    property bool navDragging: false
+    property int navTool: navPan
+    property var navBase: ({ x: 0, y: 0, scale: 1 })
+
+    function beginNavDrag(tool) {
+        if (navDragging)
+            endNavDrag()
+        navDragging = true
+        navTool = tool
+        navBase = { x: world.x, y: world.y, scale: world.scale }
+        // For the whole application: the drag leaves the button and the panel.
+        editor.setOverrideCursor(tool === navPan ? Qt.ClosedHandCursor
+                                                 : Qt.SizeVerCursor)
+    }
+    function navDrag(dx, dy) {
+        if (!navDragging)
+            return
+        world.scale = navBase.scale
+        world.x = navBase.x
+        world.y = navBase.y
+        if (navTool === navPan) {
+            world.x += dx
+            world.y += dy
+        } else {
+            // Exponential (equal drags are equal ratios), up zooms in: the 2D
+            // view's rate, so the button feels the same in either panel.
+            zoomAt(width / 2, height / 2, Math.exp(-dy * 0.005))
+        }
+    }
+    function endNavDrag() {
+        if (!navDragging)
+            return
+        navDragging = false
+        editor.restoreOverrideCursor()
+    }
+    Component.onDestruction: endNavDrag()
 
     function isTouchpadScroll(e) {
         return e.phase !== Qt.NoScrollPhase
@@ -1515,6 +1583,43 @@ Rectangle {
             cursorShape: Qt.PointingHandCursor
             onClicked: root.zoomAt(root.width / 2, root.height / 2,
                                    1 / world.scale)
+        }
+    }
+
+    // Home (top-right), where the 2D viewport has it.
+    ViewportToolButton {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 6
+        z: 5
+        icon: "home"
+        label: qsTr("Frame all nodes")
+        onTapped: root.frameAll()
+    }
+
+    // Navigation tools down the right edge, where the 2D and 3D viewports
+    // have them (under the 3D view's 84 px axis gizmo), so the hand is in the
+    // same place whichever kind of scene is open. Press and drag off the
+    // button: up / down zooms, any direction pans.
+    Column {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 6 + 84 + 4
+        anchors.rightMargin: 6
+        spacing: 4
+        z: 5
+
+        ViewportNavButton {
+            view: root
+            tool: root.navZoom
+            icon: "zoom-in"
+            toolTip: qsTr("Zoom — drag up or down")
+        }
+        ViewportNavButton {
+            view: root
+            tool: root.navPan
+            icon: "hand-stop"
+            toolTip: qsTr("Pan — drag")
         }
     }
 

@@ -134,6 +134,11 @@ public:
   // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.
   Q_INVOKABLE void showEditMenu(QObject *field);
 
+  // An application-wide cursor, for a drag that wanders off the item it began
+  // on (the viewport navigation buttons). Each set is matched by one restore.
+  Q_INVOKABLE void setOverrideCursor(int shape);
+  Q_INVOKABLE void restoreOverrideCursor();
+
   // Native choice menu at the cursor (used by PhComboField — QML popups clip
   // and misposition inside QQuickWidget). Non-blocking: the menu is popped up
   // and `callback(index)` is invoked asynchronously with the chosen index (or

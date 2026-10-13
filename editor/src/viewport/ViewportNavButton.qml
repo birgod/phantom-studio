@@ -10,8 +10,9 @@ import QtQuick.Controls
 Rectangle {
     id: root
 
-    // The PhSceneView this button drives, and which of its tools
-    // (PhSceneView.Pan / Zoom, reached through the concrete view type).
+    // What this button drives: anything with beginNavDrag(tool) /
+    // navDrag(dx, dy) / endNavDrag() — a PhSceneView (tool is PhSceneView.Pan /
+    // Zoom, reached through the concrete view type) or the graph panel.
     property var view: null
     property int tool: 0
     property string icon: ""
