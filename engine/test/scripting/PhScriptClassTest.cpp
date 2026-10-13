@@ -258,6 +258,7 @@ TEST_F(PhScriptClassTest, ARenameReachesTheScriptsThatImportIt) {
   // rewritten too. Said here so the trade is a decision rather than a surprise.
   EXPECT_NE(after.find("# Twirler is the fast one"), std::string::npos)
       << after;
+  written.close();
 
   PhScriptType::undefine("Twirler");
   PhScriptType::undefine("User");
@@ -314,6 +315,7 @@ className = "Spinner"
   EXPECT_NE(after.find("label = \"Spinner is the fast one\""),
             std::string::npos)
       << after;
+  written.close();
 
   PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
@@ -359,6 +361,7 @@ TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
   ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_NE(written.readAll().find("class Twirler"), std::string::npos);
   EXPECT_NE(PhTypeRegistry::getTypeByName("Twirler"), nullptr);
+  written.close();
 
   PhScriptType::undefine("Twirler");
   PhFilePath::setAssetsRoot(oldAssetsRoot);

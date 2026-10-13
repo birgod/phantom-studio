@@ -834,7 +834,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   const PhAsset *asset = getByPath(assetPath);
   if (!asset)
     return false;
-  const fs::path resolved = PhFile::resolvePath(assetPath);
+  const fs::path resolved = pathFromString(PhFile::resolvePath(assetPath));
   const fs::path dir = resolved.parent_path();
 
   if (!asset->source.empty()) {
@@ -845,7 +845,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     // takes the new display name and keeps pointing at the external file.
     const std::string srcResolved = PhFile::resolvePath(asset->source);
     if (asset->ownsSource() && PhFile::exists(srcResolved)) {
-      const fs::path srcPath(srcResolved);
+      const fs::path srcPath = pathFromString(srcResolved);
       const std::string newName = newBaseName + pathString(srcPath.extension());
       const fs::path newSrc =
           srcPath.parent_path() / PhFilePath::fromUtf8(newName);
@@ -885,7 +885,7 @@ PhAssetServer::uniqueAssetBaseName(const std::string &dir,
   const fs::path exclude =
       excludePath.empty() ? fs::path{} : PhFilePath::resolve(excludePath);
   auto taken = [&](const std::string &name) {
-    const fs::path p = dirPath / (name + ".asset");
+    const fs::path p = dirPath / PhFilePath::fromUtf8(name + ".asset");
     if (!fs::exists(p))
       return false;
     std::error_code ec; // p exists; the excluded asset (if any) is our own file
@@ -937,7 +937,7 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
                                  const std::string &newName) {
   if (refuseReadOnly(dirPath, "rename the folder"))
     return false;
-  const fs::path resolved = PhFile::resolvePath(dirPath);
+  const fs::path resolved = pathFromString(PhFile::resolvePath(dirPath));
   const fs::path root = canonicalPath(dirPath);
 
   std::vector<std::string> contained;

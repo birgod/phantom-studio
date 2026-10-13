@@ -45,6 +45,17 @@ ProcessCommand shellCommand(const std::string &command) {
 #endif
 }
 
+// The shell's way of writing text without a newline of its own. cmd has no
+// printf: `set /p` with nothing to read prints its prompt instead, and then
+// reports failure, so the line ends by exiting 0.
+std::string printText(const std::string &text) {
+#if defined(_WIN32)
+  return "<nul set /p=" + text + "&exit 0";
+#else
+  return "printf " + text;
+#endif
+}
+
 bool waitForStatus(PhProcessNode &node, const std::string &expected) {
   for (int i = 0; i < 300; ++i) {
     node.process();
@@ -100,7 +111,7 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
   ASSERT_FALSE(node.getInputs().empty());
   EXPECT_TRUE(node.getInputs()[0]->isExec());
-  const auto command = shellCommand("printf process-node");
+  const auto command = shellCommand(printText("process-node"));
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.start();
@@ -122,7 +133,7 @@ TEST(PhProcessNode, RunsFromGraphExecTrigger) {
   PhGraphScene scene;
   auto tick = std::make_shared<PhTickNode>();
   auto process = std::make_shared<PhProcessNode>();
-  const auto command = shellCommand("printf graph-process");
+  const auto command = shellCommand(printText("graph-process"));
   process->setProgram(command.program);
   process->setArguments(command.arguments);
 
@@ -144,7 +155,7 @@ TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
   auto timer = std::make_shared<PhTimerNode>();
   auto process = std::make_shared<PhProcessNode>();
   auto counter = std::make_shared<ExecCounterNode>();
-  const auto command = shellCommand("printf done-chain");
+  const auto command = shellCommand(printText("done-chain"));
   timer->setIntervalSeconds(0.01);
   process->setProgram(command.program);
   process->setArguments(command.arguments);
@@ -181,11 +192,9 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
   auto counter = std::make_shared<ExecCounterNode>();
 #if defined(_WIN32)
   const auto command =
-      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=slow-chain");
-  const std::string expectedOutput = "slow-chain";
+      shellCommand("ping -n 2 127.0.0.1 >NUL & " + printText("slow-chain"));
 #else
-  const auto command = shellCommand("sleep 0.05; printf slow-chain");
-  const std::string expectedOutput = "slow-chain\n";
+  const auto command = shellCommand("sleep 0.05; " + printText("slow-chain"));
 #endif
   timer->setIntervalSeconds(0.01);
   process->setProgram(command.program);
@@ -213,16 +222,16 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
   EXPECT_EQ(counterPtr->count, 2);
   EXPECT_EQ(processPtr->getOutputs()[5]->value().toInteger(), 2);
   EXPECT_EQ(exitCodeOf(*processPtr), 0);
-  EXPECT_EQ(outputOf(*processPtr), expectedOutput);
+  EXPECT_EQ(outputOf(*processPtr), "slow-chain\n");
 }
 
 TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
   PhProcessNode node;
 #if defined(_WIN32)
   const auto command =
-      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=state");
+      shellCommand("ping -n 2 127.0.0.1 >NUL & " + printText("state"));
 #else
-  const auto command = shellCommand("sleep 0.05; printf state");
+  const auto command = shellCommand("sleep 0.05; " + printText("state"));
 #endif
   node.setProgram(command.program);
   node.setArguments(command.arguments);
@@ -261,11 +270,9 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   PhProcessNode node;
 #if defined(_WIN32)
   const auto command =
-      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=ignore-busy");
-  const std::string expectedOutput = "ignore-busy";
+      shellCommand("ping -n 2 127.0.0.1 >NUL & " + printText("ignore-busy"));
 #else
-  const auto command = shellCommand("sleep 0.05; printf ignore-busy");
-  const std::string expectedOutput = "ignore-busy\n";
+  const auto command = shellCommand("sleep 0.05; " + printText("ignore-busy"));
 #endif
   node.setTriggerPolicy(PhAsyncTriggerPolicy::IgnoreWhileRunning);
   node.setProgram(command.program);
@@ -286,7 +293,7 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
 
   EXPECT_EQ(donePulseOf(node), 1);
   EXPECT_EQ(exitCodeOf(node), 0);
-  EXPECT_EQ(outputOf(node), expectedOutput);
+  EXPECT_EQ(outputOf(node), "ignore-busy\n");
 
   node.stop();
 }
@@ -294,7 +301,11 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   PhProcessNode node;
 #if defined(_WIN32)
-  const auto command = shellCommand("set /p LINE=&echo %PH_NODE_VALUE%-%LINE%");
+  // Delayed expansion (/V), because %LINE% would be expanded before `set /p`
+  // had read anything into it.
+  const ProcessCommand command{
+      "cmd", "/V:ON /C \"set /p LINE=&" +
+                 printText("!PH_NODE_VALUE!-!LINE!") + "\""};
 #else
   const auto command =
       shellCommand("read line; printf %s \"$PH_NODE_VALUE-$line\"");

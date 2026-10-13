@@ -453,6 +453,7 @@ TEST_F(PhScriptResourceLanguageTest, NewScriptAssetIsBackedByARealFile) {
   PhFile written(PhFilePath::toUtf8(sourceFile));
   ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_EQ(written.readAll(), "print('hello')\n");
+  written.close();
 
   resourceServer.finalize();
   assetServer.finalize();
@@ -589,6 +590,7 @@ TEST_F(PhScriptResourceLanguageTest, SaveSourceWritesTextAndClearsDirty) {
   PhFile file(PhFilePath::toUtf8(path));
   ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_EQ(file.readAll(), "print('saved')\n");
+  file.close();
 
   std::filesystem::remove(path);
 }
@@ -659,6 +661,7 @@ TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   PhFile file(PhFilePath::toUtf8(path));
   ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_EQ(file.readAll(), "saved text\n");
+  file.close();
 
   std::filesystem::remove(path);
 }
@@ -862,8 +865,8 @@ TEST(PhResourceServerTest, DestroyAll) {
 TEST(PhResourceServerTest, PathResolution) {
   const AssetsRootScope assetsRoot("/project");
 
-  EXPECT_EQ(PhFilePath::resolveString("assets://textures/t.png"),
-            "/project/textures/t.png");
+  EXPECT_EQ(PhFilePath::resolve("assets://textures/t.png"),
+            std::filesystem::path("/project/textures/t.png"));
   EXPECT_EQ(PhFilePath::resolveString("/abs/path.bin"), "/abs/path.bin");
 }
 
@@ -1243,14 +1246,14 @@ TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
   PhAsset copied;
   copied.mode = PhAssetMode::Copy;
   copied.source = "assets://Models/sample.glb";
-  EXPECT_EQ(PhAssetServer::resolveSource(copied),
-            std::filesystem::absolute(model).lexically_normal().string());
+  EXPECT_EQ(std::filesystem::path(PhAssetServer::resolveSource(copied)),
+            std::filesystem::absolute(model).lexically_normal());
 
   PhAsset internal;
   internal.mode = PhAssetMode::Internal;
   internal.source = "assets://Models/sample.glb";
-  EXPECT_EQ(PhAssetServer::resolveSource(internal),
-            std::filesystem::absolute(model).lexically_normal().string());
+  EXPECT_EQ(std::filesystem::path(PhAssetServer::resolveSource(internal)),
+            std::filesystem::absolute(model).lexically_normal());
 
   // A reference points outside the project and resolves to itself.
   PhAsset referenced;

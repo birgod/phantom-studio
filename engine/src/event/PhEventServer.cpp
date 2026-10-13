@@ -141,6 +141,12 @@ void PhEventServer::unregisterQueue(PhObject *owner, PhEventQueue *queue) {
 }
 
 void PhEventServer::pollEvents(PhEventPollMode mode) {
+  SDL_Event e;
+  while (SDL_PollEvent(&e))
+    dispatchSdlEvent(e, mode);
+}
+
+void PhEventServer::dispatchSdlEvent(const SDL_Event &e, PhEventPollMode mode) {
   auto publishSdl = [this](PhEvent event, uint64_t timestamp) {
     pushEvent(PhEventEnvelope{
         .source = PhEventSource::SDL,
@@ -154,188 +160,185 @@ void PhEventServer::pollEvents(PhEventPollMode mode) {
                      : static_cast<float>(value) / 32767.0f;
   };
 
-  SDL_Event e;
-  while (SDL_PollEvent(&e)) {
-    switch (e.type) {
-    case SDL_EVENT_QUIT:
-      if (publishUiEvents)
-        publishSdl(PhQuitEvent{}, e.common.timestamp);
-      break;
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP:
-      if (publishUiEvents) {
-        publishSdl(
-            PhKeyEvent{
-                .keycode = static_cast<uint32_t>(e.key.key),
-                .scancode = static_cast<uint32_t>(e.key.scancode),
-                .action = e.type == SDL_EVENT_KEY_UP
-                              ? PhKeyEvent::Action::Release
-                              : (e.key.repeat ? PhKeyEvent::Action::Repeat
-                                              : PhKeyEvent::Action::Press),
-                .modifiers = sdlModToPhMod(e.key.mod),
-            },
-            e.key.timestamp);
-      }
-      break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP: {
-      if (!publishUiEvents)
-        break;
-      auto btn = PhMouseButtonEvent::Button::Other;
-      if (e.button.button == SDL_BUTTON_LEFT)
-        btn = PhMouseButtonEvent::Button::Left;
-      else if (e.button.button == SDL_BUTTON_RIGHT)
-        btn = PhMouseButtonEvent::Button::Right;
-      else if (e.button.button == SDL_BUTTON_MIDDLE)
-        btn = PhMouseButtonEvent::Button::Middle;
+  switch (e.type) {
+  case SDL_EVENT_QUIT:
+    if (publishUiEvents)
+      publishSdl(PhQuitEvent{}, e.common.timestamp);
+    break;
+  case SDL_EVENT_KEY_DOWN:
+  case SDL_EVENT_KEY_UP:
+    if (publishUiEvents) {
       publishSdl(
-          PhMouseButtonEvent{
-              .button = btn,
-              .action = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN
-                            ? PhMouseButtonEvent::Action::Press
-                            : PhMouseButtonEvent::Action::Release,
-              .x = e.button.x,
-              .y = e.button.y,
-              .modifiers = 0,
+          PhKeyEvent{
+              .keycode = static_cast<uint32_t>(e.key.key),
+              .scancode = static_cast<uint32_t>(e.key.scancode),
+              .action = e.type == SDL_EVENT_KEY_UP
+                            ? PhKeyEvent::Action::Release
+                            : (e.key.repeat ? PhKeyEvent::Action::Repeat
+                                            : PhKeyEvent::Action::Press),
+              .modifiers = sdlModToPhMod(e.key.mod),
           },
-          e.button.timestamp);
-      break;
+          e.key.timestamp);
     }
-    case SDL_EVENT_MOUSE_MOTION:
-      if (publishUiEvents) {
-        publishSdl(
-            PhMouseMoveEvent{
-                .x = e.motion.x,
-                .y = e.motion.y,
-                .dx = e.motion.xrel,
-                .dy = e.motion.yrel,
-            },
-            e.motion.timestamp);
-      }
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP: {
+    if (!publishUiEvents)
       break;
-    case SDL_EVENT_MOUSE_WHEEL:
-      if (publishUiEvents) {
-        publishSdl(
-            PhMouseScrollEvent{
-                .dx = e.wheel.x,
-                .dy = e.wheel.y,
-            },
-            e.wheel.timestamp);
-      }
-      break;
-    case SDL_EVENT_WINDOW_RESIZED:
-      if (publishUiEvents) {
-        publishSdl(
-            PhViewportResizeEvent{
-                .width = static_cast<uint32_t>(e.window.data1),
-                .height = static_cast<uint32_t>(e.window.data2),
-            },
-            e.window.timestamp);
-      }
-      break;
-    case SDL_EVENT_JOYSTICK_AXIS_MOTION:
-      if (!SDL_IsGamepad(e.jaxis.which)) {
-        publishSdl(
-            PhInputAxisEvent{
-                .deviceType = PhInputDeviceType::Joystick,
-                .deviceId = static_cast<uint32_t>(e.jaxis.which),
-                .axis = e.jaxis.axis,
-                .value = normalizedAxis(e.jaxis.value),
-            },
-            e.jaxis.timestamp);
-      }
-      break;
-    case SDL_EVENT_JOYSTICK_HAT_MOTION:
-      if (!SDL_IsGamepad(e.jhat.which)) {
-        publishSdl(
-            PhInputHatEvent{
-                .deviceId = static_cast<uint32_t>(e.jhat.which),
-                .hat = e.jhat.hat,
-                .value = e.jhat.value,
-            },
-            e.jhat.timestamp);
-      }
-      break;
-    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
-    case SDL_EVENT_JOYSTICK_BUTTON_UP:
-      if (!SDL_IsGamepad(e.jbutton.which)) {
-        publishSdl(
-            PhInputButtonEvent{
-                .deviceType = PhInputDeviceType::Joystick,
-                .deviceId = static_cast<uint32_t>(e.jbutton.which),
-                .button = e.jbutton.button,
-                .pressed = e.jbutton.down,
-            },
-            e.jbutton.timestamp);
-      }
-      break;
-    case SDL_EVENT_JOYSTICK_ADDED:
-    case SDL_EVENT_JOYSTICK_REMOVED:
-      if (!SDL_IsGamepad(e.jdevice.which)) {
-        publishSdl(
-            PhInputDeviceEvent{
-                .deviceType = PhInputDeviceType::Joystick,
-                .deviceId = static_cast<uint32_t>(e.jdevice.which),
-                .action = e.type == SDL_EVENT_JOYSTICK_ADDED
-                              ? PhInputDeviceEvent::Action::Added
-                              : PhInputDeviceEvent::Action::Removed,
-            },
-            e.jdevice.timestamp);
-      }
-      break;
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    auto btn = PhMouseButtonEvent::Button::Other;
+    if (e.button.button == SDL_BUTTON_LEFT)
+      btn = PhMouseButtonEvent::Button::Left;
+    else if (e.button.button == SDL_BUTTON_RIGHT)
+      btn = PhMouseButtonEvent::Button::Right;
+    else if (e.button.button == SDL_BUTTON_MIDDLE)
+      btn = PhMouseButtonEvent::Button::Middle;
+    publishSdl(
+        PhMouseButtonEvent{
+            .button = btn,
+            .action = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+                          ? PhMouseButtonEvent::Action::Press
+                          : PhMouseButtonEvent::Action::Release,
+            .x = e.button.x,
+            .y = e.button.y,
+            .modifiers = 0,
+        },
+        e.button.timestamp);
+    break;
+  }
+  case SDL_EVENT_MOUSE_MOTION:
+    if (publishUiEvents) {
+      publishSdl(
+          PhMouseMoveEvent{
+              .x = e.motion.x,
+              .y = e.motion.y,
+              .dx = e.motion.xrel,
+              .dy = e.motion.yrel,
+          },
+          e.motion.timestamp);
+    }
+    break;
+  case SDL_EVENT_MOUSE_WHEEL:
+    if (publishUiEvents) {
+      publishSdl(
+          PhMouseScrollEvent{
+              .dx = e.wheel.x,
+              .dy = e.wheel.y,
+          },
+          e.wheel.timestamp);
+    }
+    break;
+  case SDL_EVENT_WINDOW_RESIZED:
+    if (publishUiEvents) {
+      publishSdl(
+          PhViewportResizeEvent{
+              .width = static_cast<uint32_t>(e.window.data1),
+              .height = static_cast<uint32_t>(e.window.data2),
+          },
+          e.window.timestamp);
+    }
+    break;
+  case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+    if (!SDL_IsGamepad(e.jaxis.which)) {
       publishSdl(
           PhInputAxisEvent{
-              .deviceType = PhInputDeviceType::Gamepad,
-              .deviceId = static_cast<uint32_t>(e.gaxis.which),
-              .axis = e.gaxis.axis,
-              .value = normalizedAxis(e.gaxis.value),
+              .deviceType = PhInputDeviceType::Joystick,
+              .deviceId = static_cast<uint32_t>(e.jaxis.which),
+              .axis = e.jaxis.axis,
+              .value = normalizedAxis(e.jaxis.value),
           },
-          e.gaxis.timestamp);
-      break;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+          e.jaxis.timestamp);
+    }
+    break;
+  case SDL_EVENT_JOYSTICK_HAT_MOTION:
+    if (!SDL_IsGamepad(e.jhat.which)) {
+      publishSdl(
+          PhInputHatEvent{
+              .deviceId = static_cast<uint32_t>(e.jhat.which),
+              .hat = e.jhat.hat,
+              .value = e.jhat.value,
+          },
+          e.jhat.timestamp);
+    }
+    break;
+  case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+  case SDL_EVENT_JOYSTICK_BUTTON_UP:
+    if (!SDL_IsGamepad(e.jbutton.which)) {
       publishSdl(
           PhInputButtonEvent{
-              .deviceType = PhInputDeviceType::Gamepad,
-              .deviceId = static_cast<uint32_t>(e.gbutton.which),
-              .button = e.gbutton.button,
-              .pressed = e.gbutton.down,
+              .deviceType = PhInputDeviceType::Joystick,
+              .deviceId = static_cast<uint32_t>(e.jbutton.which),
+              .button = e.jbutton.button,
+              .pressed = e.jbutton.down,
           },
-          e.gbutton.timestamp);
-      break;
-    case SDL_EVENT_GAMEPAD_ADDED:
-    case SDL_EVENT_GAMEPAD_REMOVED:
-    case SDL_EVENT_GAMEPAD_REMAPPED: {
-      PhInputDeviceEvent::Action action = PhInputDeviceEvent::Action::Remapped;
-      if (e.type == SDL_EVENT_GAMEPAD_ADDED)
-        action = PhInputDeviceEvent::Action::Added;
-      else if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
-        action = PhInputDeviceEvent::Action::Removed;
+          e.jbutton.timestamp);
+    }
+    break;
+  case SDL_EVENT_JOYSTICK_ADDED:
+  case SDL_EVENT_JOYSTICK_REMOVED:
+    if (!SDL_IsGamepad(e.jdevice.which)) {
       publishSdl(
           PhInputDeviceEvent{
-              .deviceType = PhInputDeviceType::Gamepad,
-              .deviceId = static_cast<uint32_t>(e.gdevice.which),
-              .action = action,
+              .deviceType = PhInputDeviceType::Joystick,
+              .deviceId = static_cast<uint32_t>(e.jdevice.which),
+              .action = e.type == SDL_EVENT_JOYSTICK_ADDED
+                            ? PhInputDeviceEvent::Action::Added
+                            : PhInputDeviceEvent::Action::Removed,
           },
-          e.gdevice.timestamp);
-      break;
+          e.jdevice.timestamp);
     }
-    case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
-      publishSdl(
-          PhInputSensorEvent{
-              .deviceId = static_cast<uint32_t>(e.gsensor.which),
-              .sensorType = e.gsensor.sensor,
-              .x = e.gsensor.data[0],
-              .y = e.gsensor.data[1],
-              .z = e.gsensor.data[2],
-              .sensorTimestamp = e.gsensor.sensor_timestamp,
-          },
-          e.gsensor.timestamp);
-      break;
-    default:
-      break;
-    }
+    break;
+  case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    publishSdl(
+        PhInputAxisEvent{
+            .deviceType = PhInputDeviceType::Gamepad,
+            .deviceId = static_cast<uint32_t>(e.gaxis.which),
+            .axis = e.gaxis.axis,
+            .value = normalizedAxis(e.gaxis.value),
+        },
+        e.gaxis.timestamp);
+    break;
+  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+  case SDL_EVENT_GAMEPAD_BUTTON_UP:
+    publishSdl(
+        PhInputButtonEvent{
+            .deviceType = PhInputDeviceType::Gamepad,
+            .deviceId = static_cast<uint32_t>(e.gbutton.which),
+            .button = e.gbutton.button,
+            .pressed = e.gbutton.down,
+        },
+        e.gbutton.timestamp);
+    break;
+  case SDL_EVENT_GAMEPAD_ADDED:
+  case SDL_EVENT_GAMEPAD_REMOVED:
+  case SDL_EVENT_GAMEPAD_REMAPPED: {
+    PhInputDeviceEvent::Action action = PhInputDeviceEvent::Action::Remapped;
+    if (e.type == SDL_EVENT_GAMEPAD_ADDED)
+      action = PhInputDeviceEvent::Action::Added;
+    else if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
+      action = PhInputDeviceEvent::Action::Removed;
+    publishSdl(
+        PhInputDeviceEvent{
+            .deviceType = PhInputDeviceType::Gamepad,
+            .deviceId = static_cast<uint32_t>(e.gdevice.which),
+            .action = action,
+        },
+        e.gdevice.timestamp);
+    break;
+  }
+  case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+    publishSdl(
+        PhInputSensorEvent{
+            .deviceId = static_cast<uint32_t>(e.gsensor.which),
+            .sensorType = e.gsensor.sensor,
+            .x = e.gsensor.data[0],
+            .y = e.gsensor.data[1],
+            .z = e.gsensor.data[2],
+            .sensorTimestamp = e.gsensor.sensor_timestamp,
+        },
+        e.gsensor.timestamp);
+    break;
+  default:
+    break;
   }
 }
 

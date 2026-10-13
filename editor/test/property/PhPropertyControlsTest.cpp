@@ -300,6 +300,9 @@ Column {
 };
 
 TEST_F(PhLabelColumnTest, TheColumnFitsTheLongestLabel) {
+  // Wide enough that 40% is not what stops it, whatever the platform's font
+  // makes of the label.
+  root->setProperty("panelWidth", 1000);
   // "Deactivation Time Constant" is far past the old 60px.
   ASSERT_GT(widest(), 60.0);
   EXPECT_DOUBLE_EQ(columnWidth(), std::round(widest()));
@@ -324,8 +327,9 @@ TEST_F(PhLabelColumnTest, AChosenWidthFollowsThePanel) {
       QMetaObject::invokeMethod(column, "resizeTo", Q_ARG(QVariant, 200)));
   EXPECT_DOUBLE_EQ(root->property("storedRatio").toDouble(), 0.5);
   EXPECT_DOUBLE_EQ(columnWidth(), 200.0);
-  root->setProperty("panelWidth", 500);
-  EXPECT_DOUBLE_EQ(columnWidth(), 250.0);
+  // Wide enough for the labels to fit below the 40% cap once fitted again.
+  root->setProperty("panelWidth", 1000);
+  EXPECT_DOUBLE_EQ(columnWidth(), 500.0);
 
   ASSERT_TRUE(QMetaObject::invokeMethod(column, "fitLabels"));
   EXPECT_LT(root->property("storedRatio").toDouble(), 0.0);

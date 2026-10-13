@@ -6,8 +6,11 @@
 #include <PhAudioBackend.hpp>
 #include <PhNullAudioBackend.hpp>
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 // A backend with a list of devices, the first of which is its default. It
@@ -18,22 +21,36 @@ class FakeBackend : public PhAudioBackend {
 private:
   using Present = std::vector<std::string>;
 
+  // The devices open right now. Locked, because the server closes a lost
+  // device on a thread of its own.
+  struct Held {
+    mutable std::mutex mutex;
+    std::vector<std::string> ids;
+
+    bool contains(const std::string &id) const {
+      std::lock_guard lock(mutex);
+      return std::find(ids.begin(), ids.end(), id) != ids.end();
+    }
+  };
+
   struct Device : public PhNullAudioDevice {
     std::string id;
     std::shared_ptr<Present> present;
-    std::shared_ptr<Present> held;
+    std::shared_ptr<Held> held;
     Device(const PhAudioDeviceDesc &desc, std::string local,
-           std::shared_ptr<Present> attached, std::shared_ptr<Present> open,
+           std::shared_ptr<Present> attached, std::shared_ptr<Held> open,
            int inputs)
         : PhNullAudioDevice(desc.format, desc.direction, desc.callback, inputs),
           id(std::move(local)), present(std::move(attached)),
           held(std::move(open)) {
-      held->push_back(id);
+      std::lock_guard lock(held->mutex);
+      held->ids.push_back(id);
     }
     ~Device() override {
-      const auto mine = std::find(held->begin(), held->end(), id);
-      if (mine != held->end())
-        held->erase(mine);
+      std::lock_guard lock(held->mutex);
+      const auto mine = std::find(held->ids.begin(), held->ids.end(), id);
+      if (mine != held->ids.end())
+        held->ids.erase(mine);
     }
     std::string name() const override { return id; }
     bool isLost() const override {
@@ -43,7 +60,7 @@ private:
 
   std::string _name;
   std::shared_ptr<Present> _devices = std::make_shared<Present>();
-  std::shared_ptr<Present> _held = std::make_shared<Present>();
+  std::shared_ptr<Held> _held = std::make_shared<Held>();
 
 public:
   std::string lastOpened;
@@ -52,7 +69,18 @@ public:
   // server keeps it open.
   PhNullAudioDevice *last = nullptr;
   // How many of this backend's devices are open right now.
-  int openCount() const { return static_cast<int>(_held->size()); }
+  int openCount() const {
+    std::lock_guard lock(_held->mutex);
+    return static_cast<int>(_held->ids.size());
+  }
+  // Wait for a device the server let go of to be closed. A lost device is
+  // closed on a thread nobody waits for, and one that gives itself to one
+  // client will not open again until it has been.
+  bool waitUntilClosed(const std::string &id) const {
+    for (int i = 0; i < 1000 && _held->contains(id); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return !_held->contains(id);
+  }
   // How many channels its devices have, as hardware does. 0 for a device with
   // no width of its own, which is as wide as it is asked to be.
   int hardwareChannels = 0;
@@ -119,8 +147,7 @@ public:
       return nullptr;
     if (desc.direction == PhAudioDirection::Duplex && !duplex)
       return nullptr;
-    if (exclusive &&
-        std::find(_held->begin(), _held->end(), local) != _held->end())
+    if (exclusive && _held->contains(local))
       return nullptr;
     lastOpened = local;
     ++opens;

@@ -441,6 +441,7 @@ TEST(PhAudioDuplexTest,
   i.device()->pump(64);
   EXPECT_FLOAT_EQ(i.device()->buffer()[0], 0.0f);
 
+  ASSERT_TRUE(i.rack->waitUntilClosed("iface"));
   i.rack->attach("iface");
   i.server.checkDevices();
   ASSERT_EQ(i.device()->name(), "iface");

@@ -1085,11 +1085,9 @@ TEST(PhEventServerTest, ReplacingOwnerMailboxKeepsNewRegistration) {
   EXPECT_EQ(newCount, 1);
 }
 
+// Dispatched rather than pushed through SDL_PushEvent: SDL is linked statically,
+// so on Windows this test's SDL is not the one the engine polls.
 TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
-  if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
-    GTEST_SKIP() << SDL_GetError();
-  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
-
   PhEventServer server;
   PhObject owner;
   PhEventQueue queue;
@@ -1100,7 +1098,7 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   key.key.timestamp = 11;
   key.key.key = SDLK_A;
   key.key.scancode = SDL_SCANCODE_A;
-  ASSERT_TRUE(SDL_PushEvent(&key));
+  server.dispatchSdlEvent(key, PhEventPollMode::InputDevicesOnly);
 
   SDL_Event axis{};
   axis.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
@@ -1108,7 +1106,7 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   axis.gaxis.which = 42;
   axis.gaxis.axis = 1;
   axis.gaxis.value = 32767;
-  ASSERT_TRUE(SDL_PushEvent(&axis));
+  server.dispatchSdlEvent(axis, PhEventPollMode::InputDevicesOnly);
 
   SDL_Event joyAxis{};
   joyAxis.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
@@ -1116,7 +1114,7 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   joyAxis.jaxis.which = 7;
   joyAxis.jaxis.axis = 2;
   joyAxis.jaxis.value = -32768;
-  ASSERT_TRUE(SDL_PushEvent(&joyAxis));
+  server.dispatchSdlEvent(joyAxis, PhEventPollMode::InputDevicesOnly);
 
   SDL_Event joyHat{};
   joyHat.type = SDL_EVENT_JOYSTICK_HAT_MOTION;
@@ -1124,7 +1122,7 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   joyHat.jhat.which = 7;
   joyHat.jhat.hat = 1;
   joyHat.jhat.value = SDL_HAT_RIGHTUP;
-  ASSERT_TRUE(SDL_PushEvent(&joyHat));
+  server.dispatchSdlEvent(joyHat, PhEventPollMode::InputDevicesOnly);
 
   SDL_Event joyButton{};
   joyButton.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
@@ -1132,15 +1130,13 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   joyButton.jbutton.which = 7;
   joyButton.jbutton.button = 3;
   joyButton.jbutton.down = true;
-  ASSERT_TRUE(SDL_PushEvent(&joyButton));
+  server.dispatchSdlEvent(joyButton, PhEventPollMode::InputDevicesOnly);
 
   SDL_Event joyDevice{};
   joyDevice.type = SDL_EVENT_JOYSTICK_ADDED;
   joyDevice.jdevice.timestamp = 16;
   joyDevice.jdevice.which = 7;
-  ASSERT_TRUE(SDL_PushEvent(&joyDevice));
-
-  server.pollEvents(PhEventPollMode::InputDevicesOnly);
+  server.dispatchSdlEvent(joyDevice, PhEventPollMode::InputDevicesOnly);
 
   std::vector<PhEventEnvelope> events;
   queue.drain(
@@ -1182,9 +1178,6 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   EXPECT_EQ(joystickDevice.deviceType, PhInputDeviceType::Joystick);
   EXPECT_EQ(joystickDevice.deviceId, 7u);
   EXPECT_EQ(joystickDevice.action, PhInputDeviceEvent::Action::Added);
-
-  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
-  SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }
 
 // ============================================================================

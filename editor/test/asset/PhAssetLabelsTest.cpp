@@ -122,7 +122,7 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   model.setAssetServer(assets);
   model.setResourceServer(resources);
   model.setRootPath(dir.path());
-  EXPECT_TRUE(model.hasPath(QString::fromStdString(xml.string())));
+  EXPECT_TRUE(model.hasPath(dir.filePath("mug.xml")));
 
   if (ownImporter)
     drops->unregisterFileImporter3d("xml");

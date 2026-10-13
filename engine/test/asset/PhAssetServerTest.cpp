@@ -567,7 +567,8 @@ TEST(PhAssetServerTest, NoLanguageMeansNoNewScript) {
 TEST(PhAssetServerTest, RenameScriptAssetInANonAsciiProjectPath) {
   const fs::path root =
       fs::temp_directory_path() /
-      "ph_asset_test_\u65b0\u3057\u3044\u30d5\u30a9\u30eb\u30c0";
+      PhFilePath::fromUtf8(
+          "ph_asset_test_\u65b0\u3057\u3044\u30d5\u30a9\u30eb\u30c0");
   fs::remove_all(root);
   const fs::path assets = root / "assets";
   fs::create_directories(assets);
@@ -577,10 +578,11 @@ TEST(PhAssetServerTest, RenameScriptAssetInANonAsciiProjectPath) {
   as.initialize();
 
   const fs::path assetFile = assets / "Spinner.asset";
-  ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string(), ".py"));
+  ASSERT_TRUE(as.createAsset("ScriptResource", PhFilePath::toUtf8(assetFile),
+                             ".py"));
   ASSERT_TRUE(fs::exists(assets / "Spinner.py"));
 
-  ASSERT_TRUE(as.renameAsset(assetFile.string(), "Rotator"));
+  ASSERT_TRUE(as.renameAsset(PhFilePath::toUtf8(assetFile), "Rotator"));
   EXPECT_TRUE(fs::exists(assets / "Rotator.py"))
       << "the script file kept its old name";
 

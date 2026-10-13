@@ -34,7 +34,10 @@ protected:
     ASSERT_NE(assets, nullptr);
     ASSERT_NE(scenes, nullptr);
     oldAssetsRoot = PhFilePath::assetsRoot();
-    root = fs::temp_directory_path() / "PhSceneAssetTest";
+    // One per test: ctest runs each in a process of its own, side by side.
+    root = fs::temp_directory_path() /
+           (std::string("PhSceneAssetTest_") +
+            ::testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(root);
     fs::create_directories(root / "assets");
     PhFilePath::setAssetsRoot(root / "assets");
