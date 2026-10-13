@@ -1,4 +1,5 @@
 #include "PhGraphArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
@@ -186,14 +187,11 @@ PhGraphArchive::instantiateNode(const PhArchive &node) {
 
 std::shared_ptr<PhGraphNode>
 PhGraphArchive::instantiatePrefab(const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForGraph(path));
+  if (!node)
     return nullptr;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
-  if (!ok)
-    return nullptr;
-  return instantiateNode(node);
+  return instantiateNode(*node);
 }
 
 PhArchive PhGraphArchive::saveScene(const PhGraphScene &scene) {
@@ -249,40 +247,28 @@ bool PhGraphArchive::loadScene(PhGraphScene &scene, const PhArchive &node,
 
 bool PhGraphArchive::savePrefab(const PhGraphNode &node,
                                 const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveNode(node).dump(formatForGraph(path)));
+  return PhArchiveFile::write(path, saveNode(node), formatForGraph(path));
 }
 
 std::shared_ptr<PhGraphNode>
 PhGraphArchive::loadPrefab(const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForGraph(path));
+  if (!node)
     return nullptr;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
-  if (!ok)
-    return nullptr;
-  return createNode(node);
+  return createNode(*node);
 }
 
 bool PhGraphArchive::saveToFile(const PhGraphScene &scene,
                                 const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveScene(scene).dump(formatForGraph(path)));
+  return PhArchiveFile::write(path, saveScene(scene), formatForGraph(path));
 }
 
 bool PhGraphArchive::loadFromFile(PhGraphScene &scene, const std::string &path,
                                   PhAssetServer *as) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForGraph(path));
+  if (!node)
     return false;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
-  if (!ok)
-    return false;
-  return loadScene(scene, node, as);
+  return loadScene(scene, *node, as);
 }

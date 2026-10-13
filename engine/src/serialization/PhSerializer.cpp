@@ -1,5 +1,6 @@
 #include "PhSerializer.hpp"
 #include "PhArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhFile.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhTypeInfo.hpp"
@@ -41,10 +42,8 @@ std::string PhSerializer::serializeToString(void *obj, PhTypeInfo *typeInfo,
 
 bool PhSerializer::saveToFile(void *obj, PhTypeInfo *typeInfo,
                               const std::string &path, Format format) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(serializeToString(obj, typeInfo, format));
+  return PhArchiveFile::write(path, PhReflectionArchive::save(obj, typeInfo),
+                              toArchiveFormat(format));
 }
 
 bool PhSerializer::deserializeFromString(void *obj, PhTypeInfo *typeInfo,
@@ -59,8 +58,7 @@ bool PhSerializer::deserializeFromString(void *obj, PhTypeInfo *typeInfo,
 
 bool PhSerializer::loadFromFile(void *obj, PhTypeInfo *typeInfo,
                                 const std::string &path, Format format) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return false;
-  return deserializeFromString(obj, typeInfo, file.readAll(), format);
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, toArchiveFormat(format));
+  return node && PhReflectionArchive::load(obj, typeInfo, *node);
 }

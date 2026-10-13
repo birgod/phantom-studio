@@ -1,5 +1,6 @@
 #include "PhEngine.hpp"
 #include "PhAiServer.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAudioServer.hpp"
 #include "PhCommandServer.hpp"
@@ -32,8 +33,6 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
-#include <sstream>
-#include <toml++/toml.hpp>
 #include <unordered_map>
 #include <vector>
 
@@ -51,33 +50,26 @@ struct ProjectFile {
 };
 
 bool readProjectFile(ProjectFile &out, const std::string &path) {
-  try {
-    PhFile file(path);
-    if (!file.open(PhFile::ReadOnly | PhFile::Text))
-      return false;
-    const auto table = toml::parse(file.readAll());
-    if (auto v = table["phantom"]["name"].value<std::string>())
-      out.name = *v;
-    if (auto v = table["paths"]["assets"].value<std::string>())
-      out.assets = *v;
-    return true;
-  } catch (...) {
+  const std::optional<PhArchive> project =
+      PhArchiveFile::read(path, PhArchive::Format::TOML);
+  if (!project)
     return false;
-  }
+  if (const PhArchive *phantom = project->find("phantom"))
+    if (const PhArchive *name = phantom->find("name"); name && name->isString())
+      out.name = name->asString();
+  if (const PhArchive *paths = project->find("paths"))
+    if (const PhArchive *assets = paths->find("assets");
+        assets && assets->isString())
+      out.assets = assets->asString();
+  return true;
 }
 
 bool writeProjectFile(const ProjectFile &in, const std::string &path) {
-  toml::table table;
-  table.insert_or_assign("phantom", toml::table{{"name", in.name}});
-  table.insert_or_assign("paths", toml::table{{"assets", in.assets}});
-
-  std::ostringstream text;
-  text << table;
-
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(text.str());
+  PhArchive project = PhArchive::object();
+  project["phantom"]["name"] = in.name;
+  project["paths"]["assets"] = in.assets;
+  return PhArchiveFile::write(path, std::move(project),
+                              PhArchive::Format::TOML);
 }
 
 } // namespace

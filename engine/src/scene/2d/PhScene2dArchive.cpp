@@ -1,4 +1,5 @@
 #include "PhScene2dArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhComponent2d.hpp"
 #include "PhEngine.hpp"
@@ -158,41 +159,29 @@ PhArchive::Format formatForScene(const std::string &path) {
 
 bool PhScene2dArchive::savePrefab(const PhNode2d &node,
                                   const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveNode(node).dump(formatForScene(path)));
+  return PhArchiveFile::write(path, saveNode(node), formatForScene(path));
 }
 
 PhNode2d *PhScene2dArchive::instantiatePrefab(const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return nullptr;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return nullptr;
-  return instantiateNode(node);
+  return instantiateNode(*node);
 }
 
 bool PhScene2dArchive::saveToFile(const PhScene2d &scene,
                                   const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveScene(scene).dump(formatForScene(path)));
+  return PhArchiveFile::write(path, saveScene(scene), formatForScene(path));
 }
 
 bool PhScene2dArchive::loadFromFile(PhScene2d &scene, const std::string &path,
                                     PhAssetServer *as) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return false;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return false;
-  return loadScene(scene, node, as);
+  return loadScene(scene, *node, as);
 }
 
 bool PhScene2dArchive::instantiateScene(PhScene2d &scene, const PhArchive &node,
@@ -207,12 +196,9 @@ bool PhScene2dArchive::instantiateScene(PhScene2d &scene, const PhArchive &node,
 bool PhScene2dArchive::instantiateSceneFromFile(PhScene2d &scene,
                                                 const std::string &path,
                                                 PhAssetServer *as) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return false;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return false;
-  return instantiateScene(scene, node, as);
+  return instantiateScene(scene, *node, as);
 }

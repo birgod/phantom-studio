@@ -1,0 +1,27 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhArchive.hpp"
+#include <cstdint>
+#include <optional>
+#include <string>
+
+// The files a project is made of (phantom.toml, .asset, .res, .scene,
+// prefabs), read and written in one place so each carries the version of the
+// format it was written in. Bumped when a change would make an older reader
+// misread a newer file. A file without one predates 0.1 and reads as 0.
+namespace PhArchiveFile {
+
+inline constexpr int64_t FormatVersion = 1;
+inline constexpr const char *VersionKey = "formatVersion";
+
+// Stamps the version at the top (TOML sorts keys, so after `__type` there).
+PH_API bool write(const std::string &path, PhArchive document,
+                  PhArchive::Format format);
+// Empty when there is no file or it does not parse. A file from a newer engine
+// is read anyway, with a warning: saving it here may drop what this version
+// does not know.
+PH_API std::optional<PhArchive> read(const std::string &path,
+                                     PhArchive::Format format);
+
+} // namespace PhArchiveFile

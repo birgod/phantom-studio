@@ -17,6 +17,11 @@ void PhEventQueue::enqueue(PhEventEnvelope event) {
   _impl->pending.push_back(std::move(event));
 }
 
+std::vector<PhEventEnvelope> PhEventQueue::take() {
+  std::lock_guard lock(_impl->mutex);
+  return std::exchange(_impl->pending, {});
+}
+
 void PhEventQueue::drain(
     const std::function<void(const PhEventEnvelope &)> &callback) {
   {

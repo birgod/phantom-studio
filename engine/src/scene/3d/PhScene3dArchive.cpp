@@ -1,4 +1,5 @@
 #include "PhScene3dArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
@@ -483,53 +484,38 @@ PhArchive::Format formatForScene(const std::string &path) {
 
 bool PhScene3dArchive::savePrefab(const PhNode3d &node,
                                   const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveNode(node).dump(formatForScene(path)));
+  return PhArchiveFile::write(path, saveNode(node), formatForScene(path));
 }
 
 PhNode3d *PhScene3dArchive::instantiatePrefab(const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return nullptr;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return nullptr;
-  return instantiateNode(node);
+  return instantiateNode(*node);
 }
 
 bool PhScene3dArchive::saveToFile(const PhScene3d &scene,
                                   const std::string &path) {
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(saveScene(scene).dump(formatForScene(path)));
+  return PhArchiveFile::write(path, saveScene(scene), formatForScene(path));
 }
 
 bool PhScene3dArchive::loadFromFile(PhScene3d &scene, const std::string &path,
                                     PhResourceServer *rs, PhAssetServer *as) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return false;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return false;
-  return loadScene(scene, node, rs, as);
+  return loadScene(scene, *node, rs, as);
 }
 
 bool PhScene3dArchive::instantiateSceneFromFile(PhScene3d &scene,
                                                 const std::string &path,
                                                 PhResourceServer *rs,
                                                 PhAssetServer *as) {
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (!node)
     return false;
-  bool ok = false;
-  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
-  if (!ok)
-    return false;
-  return instantiateScene(scene, node, rs, as);
+  return instantiateScene(scene, *node, rs, as);
 }

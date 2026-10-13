@@ -1,8 +1,10 @@
 #include "PhSerializer.hpp"
 #include "PhArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhFile.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
@@ -482,10 +484,8 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
 TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
   EXPECT_EQ(PhAssetServer::typeForExtension("png"), "ImageTextureResource");
   EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "ImageTextureResource");
-  EXPECT_EQ(PhAssetServer::typeForExtension("glb"),
-            "SceneContainer3dResource");
-  EXPECT_EQ(PhAssetServer::typeForExtension("obj"),
-            "SceneContainer3dResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("glb"), "SceneContainer3dResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("obj"), "SceneContainer3dResource");
   // An unknown extension has no reflected type; the file still imports.
   EXPECT_TRUE(PhAssetServer::typeForExtension("xyz").empty());
   // A leading dot is tolerated so callers can pass path.extension() directly.
@@ -604,4 +604,49 @@ TEST(PhSceneArchiveTest, FormatNeutralRoundtrip) {
     delete restored;
   }
   delete node;
+}
+
+// Every project file carries the format it was written in, so a later
+// version can tell an old file from a new one.
+TEST(PhArchiveFileTest, AFileSaysWhichFormatItWasWrittenIn) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "PhArchiveFileTest_written.toml";
+  PhArchive document = PhArchive::object();
+  document["name"] = "Stage";
+  document[PhArchiveFile::VersionKey] = int64_t(0); // a stale copy is replaced
+  ASSERT_TRUE(PhArchiveFile::write(path.string(), std::move(document),
+                                   PhArchive::Format::TOML));
+
+  const auto read = PhArchiveFile::read(path.string(), PhArchive::Format::TOML);
+  ASSERT_TRUE(read);
+  ASSERT_NE(read->find(PhArchiveFile::VersionKey), nullptr);
+  EXPECT_EQ(read->find(PhArchiveFile::VersionKey)->asInt(),
+            PhArchiveFile::FormatVersion);
+  EXPECT_EQ(read->find("name")->asString(), "Stage");
+  std::filesystem::remove(path);
+}
+
+// A file from before 0.1 has no version, and one from a newer engine has a
+// higher one. Both are read: the first is simply old, and the second is the
+// user's work, which a warning serves better than a refusal.
+TEST(PhArchiveFileTest, OlderAndNewerFilesAreStillRead) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "PhArchiveFileTest_read.toml";
+  for (const std::string text :
+       {std::string("name = 'Old'\n"),
+        "formatVersion = " + std::to_string(PhArchiveFile::FormatVersion + 1) +
+            "\nname = 'Old'\n"}) {
+    {
+      PhFile file(path.string());
+      ASSERT_TRUE(
+          file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text));
+      ASSERT_TRUE(file.write(text));
+    }
+    const auto read =
+        PhArchiveFile::read(path.string(), PhArchive::Format::TOML);
+    ASSERT_TRUE(read) << text;
+    EXPECT_EQ(read->find("name")->asString(), "Old") << text;
+  }
+  std::filesystem::remove(path);
+  EXPECT_FALSE(PhArchiveFile::read(path.string(), PhArchive::Format::TOML));
 }

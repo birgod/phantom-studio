@@ -1,0 +1,38 @@
+#include "PhArchiveFile.hpp"
+#include "PhFile.hpp"
+#include "PhLog.hpp"
+
+namespace PhArchiveFile {
+
+bool write(const std::string &path, PhArchive document,
+           PhArchive::Format format) {
+  if (document.isObject()) {
+    document.remove(VersionKey);
+    auto &members = document.members();
+    members.insert(members.begin(), {VersionKey, PhArchive(FormatVersion)});
+  }
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(document.dump(format));
+}
+
+std::optional<PhArchive> read(const std::string &path,
+                              PhArchive::Format format) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return std::nullopt;
+  bool ok = false;
+  PhArchive document = PhArchive::parse(file.readAll(), format, &ok);
+  if (!ok)
+    return std::nullopt;
+  if (const PhArchive *version = document.find(VersionKey);
+      version && version->asInt() > FormatVersion)
+    PH_LOG_WARN("'{}' was written by a newer Phantom Studio (format {}, this "
+                "one reads {}); saving it here may lose what this version "
+                "does not know",
+                path, version->asInt(), FormatVersion);
+  return document;
+}
+
+} // namespace PhArchiveFile

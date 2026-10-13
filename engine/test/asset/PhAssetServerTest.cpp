@@ -1,12 +1,14 @@
 #include <PhAsset.hpp>
 #include <PhAssetImporter.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAssetTypeDesc.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMeshResources.hpp>
+#include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTextResource.hpp>
 
@@ -535,6 +537,28 @@ TEST(PhAssetServerTest, RenameScriptAssetRenamesItsSourceFile) {
   EXPECT_EQ(renamed->originalName, "Rotator");
   EXPECT_EQ(PhAssetServer::resolveSource(*renamed),
             (p.assets / "Rotator.py").string());
+}
+
+// With no language to run it (every script plugin turned off), a new script is
+// refused rather than written as a file of some other kind that nothing opens.
+TEST(PhAssetServerTest, NoLanguageMeansNoNewScript) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+
+  PhTypeInfo *script = PhTypeRegistry::getTypeByName("ScriptResource");
+  ASSERT_NE(script, nullptr);
+  const std::string claimed = script->metaString(PhMeta::Extensions);
+  script->addMetadata(PhMeta::Extensions, std::string());
+  PhAssetTypes::invalidate();
+
+  EXPECT_FALSE(
+      as.createAsset("ScriptResource", (p.assets / "Spinner.asset").string()));
+  EXPECT_FALSE(fs::exists(p.assets / "Spinner.txt"));
+  EXPECT_FALSE(fs::exists(p.assets / "Spinner.asset"));
+
+  script->addMetadata(PhMeta::Extensions, claimed);
+  PhAssetTypes::invalidate();
 }
 
 // The same rename, in a project whose path is not ASCII. Paths cross the

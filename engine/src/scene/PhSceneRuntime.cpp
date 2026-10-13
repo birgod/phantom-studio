@@ -995,9 +995,13 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhFrameStamp::now();
   _impl->publishTargetRatio();
+  std::vector<PhEventEnvelope> events;
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
+    // Taken with the tasks, under their lock: an event posted after a task is
+    // never handled before it, even when both land while this step runs.
+    events = _impl->eventQueue.take();
   }
   const bool tasksRan =
       !_impl->processingTasks.empty() || _impl->ranSinceStep.exchange(false);
@@ -1011,11 +1015,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   }
   _impl->processingTasks.clear();
 
-  bool eventsRan = false;
-  _impl->eventQueue.drain([this, &eventsRan](const PhEventEnvelope &e) {
-    eventsRan = true;
-    _impl->scene->onSceneEvent(e);
-  });
+  const bool eventsRan = !events.empty();
+  for (const auto &event : events)
+    _impl->scene->onSceneEvent(event);
 
   const bool running =
       _impl->scene->getSceneState() == PhScene::SceneState::Running;
@@ -1136,10 +1138,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // the views made it, a few milliseconds one frame and fifteen the next, and
   // the output met the frames at uneven intervals: two in one refresh of the
   // display, none in the next.
-  std::stable_partition(requests.begin(), requests.end(),
-                        [](const auto &request) {
-                          return !request.canvasId.empty();
-                        });
+  std::stable_partition(
+      requests.begin(), requests.end(),
+      [](const auto &request) { return !request.canvasId.empty(); });
   bool sharedPublished = false;
   const auto publishShared = [&] {
     if (sharedPublished)
@@ -1213,8 +1214,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (yielded || !feedsOutput)
       return;
     yielded = true;
-    const int64_t untilNs = std::min(PhFrameStamp::now() + framePeriodNs / 2,
-                                     viewsEndNs - costNs);
+    const int64_t untilNs =
+        std::min(PhFrameStamp::now() + framePeriodNs / 2, viewsEndNs - costNs);
     const int64_t waitNs = untilNs - PhFrameStamp::now();
     if (waitNs > 0)
       PhSceneBoard::waitForPresent(presentsBefore,
@@ -1409,9 +1410,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       std::unique_lock gpuLock(gpuRenderMutex(), std::defer_lock);
       if (!mayDefer) {
         gpuLock.lock();
-      } else if (!gpuLock.try_lock_until(
-                     std::chrono::steady_clock::time_point(
-                         std::chrono::nanoseconds(viewsEndNs - state.costNs)))) {
+      } else if (!gpuLock.try_lock_until(std::chrono::steady_clock::time_point(
+                     std::chrono::nanoseconds(viewsEndNs - state.costNs)))) {
         // Someone else's GPU work ran long, and the view would no longer fit
         // behind it. Not an attempt: the quarter second still counts.
         state.lastRenderAttemptTick = previousAttemptTick;
@@ -1636,8 +1636,7 @@ PhSceneRuntime::displayPacing(float fps, int &refreshes) const {
 }
 
 std::string PhSceneRuntime::pacingSource(float fps) const {
-  for (const auto &upstream :
-       PhSceneBoard::upstreamsOf(_impl->scene->getId()))
+  for (const auto &upstream : PhSceneBoard::upstreamsOf(_impl->scene->getId()))
     if (upstream.policy == PhSceneSyncPolicy::Wait &&
         std::abs(PhSceneBoard::targetFps(upstream.upstreamSceneId) - fps) <
             0.01f)
@@ -1667,7 +1666,8 @@ std::string PhSceneRuntime::pacingSource(float fps) const {
 // twice a second, made one.
 void PhSceneRuntime::followSource(const std::string &source, float fps) {
   auto &seen = _impl->sourceSteps[source];
-  const auto stalled = seen.timedOut && PhSceneBoard::stepCount(source) == seen.step;
+  const auto stalled =
+      seen.timedOut && PhSceneBoard::stepCount(source) == seen.step;
   // A stalled source: a frame from when this scene's last step began, its own
   // rate. Otherwise half a frame past when the source's next step was due --
   // counted from the source's last one, not from this scene's.

@@ -43,6 +43,23 @@ std::filesystem::path uniqueTempPath(const std::string &extension) {
           extension);
 }
 
+// Points assets:// somewhere for one test and puts it back afterwards, even
+// when an ASSERT leaves early -- otherwise every later test resolves into a
+// folder that was already deleted.
+class AssetsRootScope {
+public:
+  explicit AssetsRootScope(std::filesystem::path root)
+      : _old(PhFilePath::assetsRoot()) {
+    PhFilePath::setAssetsRoot(std::move(root));
+  }
+  ~AssetsRootScope() { PhFilePath::setAssetsRoot(_old); }
+  AssetsRootScope(const AssetsRootScope &) = delete;
+  AssetsRootScope &operator=(const AssetsRootScope &) = delete;
+
+private:
+  std::filesystem::path _old;
+};
+
 void writeText(const std::filesystem::path &path, const std::string &text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   ASSERT_TRUE(file.is_open());
@@ -389,6 +406,111 @@ TEST(PhScriptResourceTest, InlineCodeUpdatesSizeAndDirtyState) {
   EXPECT_EQ(script.text(), "print('hello')");
   EXPECT_EQ(script.getSize(), std::string("print('hello')").size());
   EXPECT_TRUE(script.isDirty());
+}
+
+// A script asset created from the editor has to be a real file of its
+// language's format. Anything else could not be opened in another editor,
+// watched for changes, or imported by name from another script.
+TEST_F(PhScriptResourceLanguageTest, NewScriptAssetIsBackedByARealFile) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomScriptFileAsset";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Spinner.asset";
+  const std::string extension = language->getExtension();
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assets);
+  const AssetsRootScope assetsRoot(assets);
+
+  PhAssetServer assetServer;
+  PhResourceServer resourceServer;
+  assetServer.setResourceServer(&resourceServer);
+  ASSERT_TRUE(assetServer.initialize());
+  ASSERT_TRUE(resourceServer.initialize());
+
+  // Named, because the engine's own languages are loaded too.
+  ASSERT_TRUE(assetServer.createAsset(
+      "ScriptResource", PhFilePath::toUtf8(assetPath), extension));
+
+  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(asset, nullptr);
+  // A file of the language's own kind, not a .res of serialized properties.
+  EXPECT_TRUE(asset->source.ends_with(extension)) << asset->source;
+  const auto sourceFile = assets / ("Spinner" + extension);
+  EXPECT_TRUE(std::filesystem::exists(sourceFile));
+  EXPECT_EQ(asset->mode, PhAssetMode::Copy);
+
+  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(resource);
+  // The resource points at that file, which is what an external editor opens
+  // and what the file watcher watches.
+  EXPECT_FALSE(resource->sourcePath().empty());
+
+  // Editing and saving goes back to the same file.
+  resource->setText("print('hello')\n");
+  ASSERT_TRUE(resource->saveSource());
+  PhFile written(PhFilePath::toUtf8(sourceFile));
+  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(written.readAll(), "print('hello')\n");
+
+  resourceServer.finalize();
+  assetServer.finalize();
+  std::filesystem::remove_all(root);
+}
+
+TEST_F(PhScriptResourceLanguageTest, ScriptResourceCanBeCreatedAndPersisted) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhAssetServerTest_script";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Scripts" / "hello.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetPath.parent_path());
+  const AssetsRootScope assetsRoot(assets);
+
+  PhAssetServer assetServer;
+  PhResourceServer resourceServer;
+  assetServer.setResourceServer(&resourceServer);
+  ASSERT_TRUE(assetServer.initialize());
+  ASSERT_TRUE(resourceServer.initialize());
+
+  const auto types = assetServer.availableAssetTypes();
+  EXPECT_NE(std::find(types.begin(), types.end(), "ScriptResource"),
+            types.end());
+
+  // Named, because the engine's own languages are loaded too.
+  ASSERT_TRUE(assetServer.createAsset("ScriptResource",
+                                      PhFilePath::toUtf8(assetPath),
+                                      language->getExtension()));
+  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->typeName, "ScriptResource");
+
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
+  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+      resourceServer.getById(asset->id));
+  ASSERT_TRUE(resource);
+  EXPECT_TRUE(resource->text().empty());
+  // File-backed: the script is a real file an external editor can open.
+  EXPECT_FALSE(resource->sourcePath().empty());
+
+  resource->setText("print('persisted')\n");
+  ASSERT_TRUE(resource->saveSource());
+
+  const std::string assetId = asset->id;
+  resourceServer.destroy(assetId);
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
+
+  auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
+      resourceServer.getById(assetId));
+  ASSERT_TRUE(reloaded);
+  EXPECT_EQ(reloaded->text(), "print('persisted')\n");
+  EXPECT_FALSE(reloaded->sourcePath().empty());
+
+  resourceServer.finalize();
+  assetServer.finalize();
+  std::filesystem::remove_all(root);
 }
 
 TEST_F(PhScriptResourceLanguageTest, LoadSourceReadsTextAndInfersLanguage) {
@@ -738,7 +860,7 @@ TEST(PhResourceServerTest, DestroyAll) {
 }
 
 TEST(PhResourceServerTest, PathResolution) {
-  PhFilePath::setAssetsRoot("/project");
+  const AssetsRootScope assetsRoot("/project");
 
   EXPECT_EQ(PhFilePath::resolveString("assets://textures/t.png"),
             "/project/textures/t.png");
@@ -1097,7 +1219,7 @@ TEST(PhAssetServerTest, MakeAssetSourcePathUsesAssetsUriForProjectFiles) {
   const auto external = root / "external.glb";
 
   std::filesystem::create_directories(model.parent_path());
-  PhFilePath::setAssetsRoot(assets);
+  const AssetsRootScope assetsRoot(assets);
 
   EXPECT_EQ(PhAssetServer::makeAssetSourcePath(model.string()),
             "assets://Models/sample.glb");
@@ -1116,7 +1238,7 @@ TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
 
   std::filesystem::create_directories(model.parent_path());
   std::filesystem::create_directories(external.parent_path());
-  PhFilePath::setAssetsRoot(assets);
+  const AssetsRootScope assetsRoot(assets);
 
   PhAsset copied;
   copied.mode = PhAssetMode::Copy;
@@ -1137,58 +1259,6 @@ TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
   EXPECT_EQ(PhAssetServer::resolveSource(referenced), external.string());
 }
 
-TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAndPersisted) {
-  const auto root =
-      std::filesystem::temp_directory_path() / "PhAssetServerTest_script";
-  const auto assets = root / "assets";
-  const auto assetPath = assets / "Scripts" / "hello.asset";
-
-  std::filesystem::remove_all(root);
-  std::filesystem::create_directories(assetPath.parent_path());
-  PhFilePath::setAssetsRoot(assets);
-
-  PhAssetServer assetServer;
-  PhResourceServer resourceServer;
-  assetServer.setResourceServer(&resourceServer);
-  ASSERT_TRUE(assetServer.initialize());
-  ASSERT_TRUE(resourceServer.initialize());
-
-  const auto types = assetServer.availableAssetTypes();
-  EXPECT_NE(std::find(types.begin(), types.end(), "ScriptResource"),
-            types.end());
-
-  ASSERT_TRUE(
-      assetServer.createAsset("ScriptResource", PhFilePath::toUtf8(assetPath)));
-  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
-  ASSERT_NE(asset, nullptr);
-  EXPECT_EQ(asset->typeName, "ScriptResource");
-
-  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
-  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
-      resourceServer.getById(asset->id));
-  ASSERT_TRUE(resource);
-  EXPECT_TRUE(resource->text().empty());
-  // File-backed: the script is a real .py an external editor can open.
-  EXPECT_FALSE(resource->sourcePath().empty());
-
-  resource->setText("print('persisted')\n");
-  ASSERT_TRUE(resource->saveSource());
-
-  const std::string assetId = asset->id;
-  resourceServer.destroy(assetId);
-  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
-
-  auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
-      resourceServer.getById(assetId));
-  ASSERT_TRUE(reloaded);
-  EXPECT_EQ(reloaded->text(), "print('persisted')\n");
-  EXPECT_FALSE(reloaded->sourcePath().empty());
-
-  resourceServer.finalize();
-  assetServer.finalize();
-  std::filesystem::remove_all(root);
-}
-
 TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
   const auto root =
       std::filesystem::temp_directory_path() / "PhAssetServerTest_text";
@@ -1197,7 +1267,7 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
 
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(assetPath.parent_path());
-  PhFilePath::setAssetsRoot(assets);
+  const AssetsRootScope assetsRoot(assets);
 
   PhAssetServer assetServer;
   PhResourceServer resourceServer;
@@ -1236,56 +1306,6 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
 
   resourceServer.finalize();
   assetServer.finalize();
-  std::filesystem::remove_all(root);
-}
-
-// A script or text asset created from the editor has to be a real file of its
-// own format. Anything else could not be opened in another editor, watched for
-// changes, or imported by name from another script.
-TEST(PhAssetServerTest, NewScriptAssetIsBackedByARealFile) {
-  const auto oldAssetsRoot = PhFilePath::assetsRoot();
-  const auto root =
-      std::filesystem::temp_directory_path() / "PhantomScriptFileAsset";
-  const auto assets = root / "assets";
-  const auto assetPath = assets / "Spinner.asset";
-
-  std::filesystem::remove_all(root);
-  std::filesystem::create_directories(assets);
-  PhFilePath::setAssetsRoot(assets);
-
-  PhAssetServer assetServer;
-  PhResourceServer resourceServer;
-  assetServer.setResourceServer(&resourceServer);
-  ASSERT_TRUE(assetServer.initialize());
-  ASSERT_TRUE(resourceServer.initialize());
-
-  ASSERT_TRUE(
-      assetServer.createAsset("ScriptResource", PhFilePath::toUtf8(assetPath)));
-
-  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
-  ASSERT_NE(asset, nullptr);
-  // A .py on disk, not a .res of serialized properties.
-  EXPECT_TRUE(asset->source.ends_with(".py")) << asset->source;
-  EXPECT_TRUE(std::filesystem::exists(assets / "Spinner.py"));
-  EXPECT_EQ(asset->mode, PhAssetMode::Copy);
-
-  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
-      assetServer.openAsset(PhFilePath::toUtf8(assetPath)));
-  ASSERT_TRUE(resource);
-  // The resource points at that file, which is what an external editor opens
-  // and what the file watcher watches.
-  EXPECT_FALSE(resource->sourcePath().empty());
-
-  // Editing and saving goes back to the .py.
-  resource->setText("print('hello')\n");
-  ASSERT_TRUE(resource->saveSource());
-  PhFile written(PhFilePath::toUtf8(assets / "Spinner.py"));
-  ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
-  EXPECT_EQ(written.readAll(), "print('hello')\n");
-
-  resourceServer.finalize();
-  assetServer.finalize();
-  PhFilePath::setAssetsRoot(oldAssetsRoot);
   std::filesystem::remove_all(root);
 }
 

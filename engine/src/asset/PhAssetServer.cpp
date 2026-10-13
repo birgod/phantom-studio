@@ -2,6 +2,7 @@
 #include "PhAssetTypeDesc.hpp"
 #include "PhFileAssetImporter.hpp"
 #include <PhArchive.hpp>
+#include <PhArchiveFile.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -14,6 +15,7 @@
 #include <PhResource.hpp>
 #include <PhResourceContainer.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScene.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
@@ -180,8 +182,8 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
   if (target && actual && actual != target &&
       !PhTypeRegistry::isDerivedFrom(actual, target)) {
     if (error)
-      *error = id + " is a " + actual->getName() + ", not a " +
-               target->getName();
+      *error =
+          id + " is a " + actual->getName() + ", not a " + target->getName();
     return {};
   }
   return resolved;
@@ -198,16 +200,13 @@ bool isInstanceData(const std::string &source) {
 // Restore the most derived type's properties, so a subclass (a plugin's
 // device, a script resource's language) comes back without asking.
 void loadInstanceData(PhResource &resource, const std::string &resPath) {
-  PhFile file(resPath);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(resPath, PhArchive::Format::TOML);
+  if (!node || !node->isObject())
     return; // freshly created asset -- keep defaults
-  bool ok = false;
-  PhArchive node =
-      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
-  if (!ok || !node.isObject())
-    return;
   PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
-  PhReflectionArchive::load(&resource, resource.getTypeInfo(), node, &resolver);
+  PhReflectionArchive::load(&resource, resource.getTypeInfo(), *node,
+                            &resolver);
 }
 
 // Generic source-backed resource factory: instantiate the reflected type and
@@ -572,18 +571,28 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     const auto dataPath =
         fs::path(resolvedAssetPath).replace_extension(".scene");
     asset.source = makeAssetSourcePath(pathString(dataPath));
-    PhFile file(pathString(dataPath));
-    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-      return false;
-    if (!file.write("{}"))
+    // An empty scene, written by its own type: each kind of scene keeps its
+    // own format in a .scene.
+    PhTypeInfo *sceneType = PhTypeRegistry::getTypeByName(canonicalType);
+    auto scene = sceneType ? std::static_pointer_cast<PhScene>(
+                                 sceneType->create().getObjectRef())
+                           : nullptr;
+    if (!scene || !scene->saveToFile(pathString(dataPath)))
       return false;
   } else if (createsSourceFile(canonicalType)) {
     // A format the user edits directly: the asset gets a real file of that
     // kind. Anything else could not be opened in another editor, watched for
     // changes, or imported by name.
     const auto &extensions = PhAssetTypes::describe(canonicalType).extensions;
-    std::string extension =
-        extensions.empty() ? std::string("txt") : extensions.front();
+    // No format claimed (a script with no language plugin loaded): a file of
+    // some other kind would be an asset nothing can open.
+    if (extensions.empty()) {
+      PH_LOG_WARN("PhAssetServer: nothing reads a new {} right now -- the "
+                  "plugin for its format may be turned off",
+                  canonicalType);
+      return false;
+    }
+    std::string extension = extensions.front();
     // Only a format the type actually claims: a caller asking for one it does
     // not would otherwise produce an asset nothing can open.
     if (!sourceExtension.empty()) {
@@ -611,10 +620,8 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // from the live resource by saveInstanceAssets() on project save.
     const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".res");
     asset.source = makeAssetSourcePath(pathString(dataPath));
-    PhFile file(pathString(dataPath));
-    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-      return false;
-    if (!file.write("# PhantomStudio resource instance\n"))
+    if (!PhArchiveFile::write(pathString(dataPath), PhArchive::object(),
+                              PhArchive::Format::TOML))
       return false;
   }
 
@@ -764,11 +771,9 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
     return false;
 
   PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
-  PhArchive node = PhReflectionArchive::save(res.get(), ti, &resolver);
-  PhFile file(src);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(node.dump(PhArchive::Format::TOML));
+  return PhArchiveFile::write(
+      src, PhReflectionArchive::save(res.get(), ti, &resolver),
+      PhArchive::Format::TOML);
 }
 
 void PhAssetServer::saveInstanceAssets() const {
