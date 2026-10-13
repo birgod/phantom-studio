@@ -13,6 +13,7 @@
 #include <PhEngine.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhImage.hpp>
 #include <PhManualTriggerNode.hpp>
 #include <PhMediaPlayer.hpp>
 #include <PhNode2d.hpp>
@@ -218,6 +219,59 @@ TEST_F(PhPlaybackSyncTest, ATimelineStartsItsClipsOnOneSample) {
   scene.unload();
 }
 
+// A player that turns up while the timeline plays -- a node added, a movie
+// that opens on its first frame -- joins where its clip has got to, on the
+// same sample as the ones that were there from the start.
+TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
+  PhScene2d scene;
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Audio);
+  PhNode2d *early = scene.createNode("Early");
+  auto earlyPlayer = std::make_shared<PhAudioPlayerComponent2d>();
+  earlyPlayer->setClip(rampClip(rate));
+  earlyPlayer->setPlayOnStart(false);
+  early->addComponent(earlyPlayer);
+  for (const std::string reference : {early->getId(), std::string("late")}) {
+    PhTimelineClip clip;
+    clip.reference = reference;
+    track.clips.push_back(clip);
+  }
+  auto conductor = std::make_shared<PhTimelineComponent2d>();
+  conductor->setTimeline(timeline);
+  scene.createNode("Timeline")->addComponent(conductor);
+
+  scene.load();
+  scene.start();
+  for (int i = 0; i < 30; ++i) {
+    scene.update(1.0 / 60.0);
+    pump();
+  }
+  ASSERT_TRUE(conductor->playing());
+
+  PhNode2d *late = scene.createNode("Late");
+  late->setId("late");
+  auto latePlayer = std::make_shared<PhAudioPlayerComponent2d>();
+  latePlayer->setClip(rampClip(rate));
+  latePlayer->setPlayOnStart(false);
+  late->addComponent(latePlayer);
+  late->load();
+  scene.update(1.0 / 60.0);
+  played.clear();
+  pump();
+  pump();
+
+  // Both sounding, and at one place in the clip.
+  EXPECT_TRUE(latePlayer->isPlaying());
+  EXPECT_NEAR(latePlayer->transport()->position(),
+              earlyPlayer->transport()->position(), 0.5 / rate);
+  for (size_t i = 1; i < played.size(); ++i)
+    ASSERT_NEAR(played[i].second - played[i - 1].second, 2.0f / rate, 1e-7f)
+        << "both ramps at mix frame " << played[i].first;
+
+  scene.stop();
+  scene.unload();
+}
+
 // A trigger in a graph starts a timeline in another scene: the command is
 // carried to that scene's thread, and the timeline starts its players on one
 // sample. Until then the timeline holds its players, though each would start
@@ -314,6 +368,129 @@ TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
     graph.stop();
     graph.unload();
   }
+}
+
+// A cued movie shows the picture it was cued to: before it ever plays (a
+// timeline holding it at its start), and after it played somewhere else (a
+// timeline stopped and sent back to 0). An H.264 file, as the demos use.
+TEST_F(PhPlaybackSyncTest, ACuedMovieShowsThePictureItWasCuedTo) {
+  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
+  std::filesystem::create_directories(dir);
+  const auto path = (dir / "cue.mp4").string();
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i testsrc2=s=160x90:r=30:d=4 "
+      "-f lavfi -i \"sine=f=440:r=" +
+      std::to_string(rate) +
+      ":d=4\" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \"" + path +
+      "\"";
+  if (std::system(make.c_str()) != 0)
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  if (!movie.open())
+    GTEST_SKIP() << "no decoder for the test movie";
+
+  auto pictureAfterCue = [&](double position) {
+    movie.cue(position);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    PhVideoFrame frame;
+    while (std::chrono::steady_clock::now() < deadline) {
+      frame = movie.acquireFrame();
+      if (movie.isCued() && frame.isValid() &&
+          std::abs(frame.ptsSec - position) < 0.5)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return frame;
+  };
+
+  PhVideoFrame first = pictureAfterCue(0.0);
+  ASSERT_TRUE(first.isValid()) << "a picture before it ever plays";
+  EXPECT_NEAR(first.ptsSec, 0.0, 1.0 / 30.0);
+
+  // Played on to two seconds, then sent back.
+  movie.playAt(server->mixTime() + 0.01, 0.0);
+  while (server->mixFrame() < 2 * rate) {
+    pump();
+    movie.acquireFrame();
+  }
+  PhVideoFrame back = pictureAfterCue(0.5);
+  ASSERT_TRUE(back.isValid());
+  EXPECT_NEAR(back.ptsSec, 0.5, 1.0 / 30.0)
+      << "not the picture it was showing when it stopped";
+  movie.close();
+}
+
+// An MP4 made the ordinary way (libx264 with B-frames, AAC) starts each stream
+// past its own beginning and says so in an edit list: the picture two frames
+// on, the sound past the encoder's priming. Both have to come out on the clock
+// the file means, or the picture is behind the sound by the difference.
+TEST_F(PhPlaybackSyncTest, AnMp4sPictureAndSoundAreOnOneClock) {
+  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
+  std::filesystem::create_directories(dir);
+  const auto path = (dir / "stamped.mp4").string();
+  // Every picture's brightness says which it is (16 + 2 per frame in video
+  // range, 30 fps); the sound is silent until exactly 2s, then a tone.
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i "
+      "\"nullsrc=s=64x64:r=30:d=4,geq=lum='16+N*2':cb=128:cr=128\" "
+      "-f lavfi -i \"aevalsrc='gte(t\\,2)*0.5*sin(2*PI*1000*t)':s=" +
+      std::to_string(rate) +
+      ":d=4\" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \"" + path +
+      "\"";
+  if (std::system(make.c_str()) != 0)
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  if (!movie.open() || !movie.hasAudio())
+    GTEST_SKIP() << "no decoder for the test movie";
+
+  constexpr double kFrom = 1.0;
+  movie.cue(kFrom);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!movie.isCued() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_TRUE(movie.isCued());
+
+  const int64_t start = server->mixFrame() + kBlock;
+  movie.playAt(static_cast<double>(start) / rate, kFrom);
+  int checked = 0;
+  // At the speakers' pace: a decoder is not asked to keep up with a mix
+  // pulled faster than it plays.
+  while (server->mixFrame() < start + int64_t(rate) * 3 / 2) {
+    pump();
+    std::this_thread::sleep_for(
+        std::chrono::microseconds(1'000'000 * kBlock / rate));
+    const PhVideoFrame frame = movie.acquireFrame();
+    if (!frame.isValid() || !frame.image ||
+        frame.image->format() != PhPixelFormat::RGBA8)
+      continue;
+    // The picture stamped with a time is the picture of that time.
+    // Video range stretched to full: 2 steps of luma are 2 * 255 / 219 of red.
+    const double index = frame.image->data()[0] / (2.0 * 255.0 / 219.0);
+    const double shown = index / 30.0;
+    ASSERT_NEAR(shown, frame.ptsSec, 1.5 / 30.0)
+        << "picture " << shown << "s is stamped " << frame.ptsSec << "s";
+    ++checked;
+  }
+  EXPECT_GT(checked, 10);
+
+  // The tone starts at media 2s, which plays one second after the start.
+  const int64_t expected = start + int64_t(rate) * (2.0 - kFrom);
+  int64_t heard = -1;
+  for (const auto &[frame, value] : played)
+    if (frame >= start && std::abs(value) > 0.05f) {
+      heard = frame;
+      break;
+    }
+  ASSERT_GE(heard, 0) << "the tone was heard";
+  EXPECT_NEAR(static_cast<double>(heard - expected) / rate, 0.0, 0.005)
+      << "the sound is on the file's clock";
+  movie.close();
 }
 
 // A movie anchored to the mix clock: from the frame it was given, it sounds

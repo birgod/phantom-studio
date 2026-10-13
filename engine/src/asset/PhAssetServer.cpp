@@ -990,9 +990,20 @@ PH_REGISTRATION {
       .params({"sourcePath"})
       .method("reimport", &PhAssetServer::reimport)
       .params({"assetPath"})
+      .method("importAsset", &PhAssetServer::importAsset)
+      .params({"sourcePath", "assetDir", "mode", "options"})
+      .meta(PhMeta::Description,
+            "Turn a file or folder into assets in assetDir (a folder under the "
+            "project's assets). mode: Copy (into the project, next to the "
+            ".asset) or Reference (the file stays where it is). options: the "
+            "importer's settings as TOML, usually empty. Returns what was "
+            "made; check succeeded.")
       .method("createAsset", &PhAssetServer::createAsset)
+      .params({"typeName", "assetPath", "sourceExtension", "baseTypeName"})
       .method("deleteAsset", &PhAssetServer::deleteAsset)
+      .params({"assetPath"})
       .method("renameAsset", &PhAssetServer::renameAsset)
+      .params({"assetPath", "newBaseName"})
       .method("openAsset", &PhAssetServer::openAsset)
       .params({"assetPath", "resourceServer"})
       .method("openAssetById", &PhAssetServer::openAssetById)
@@ -1004,8 +1015,11 @@ PH_REGISTRATION {
       .method("availableAssetTypes", &PhAssetServer::availableAssetTypes)
       .meta(PhMeta::ReadOnly, true)
       .method("createFolder", &PhAssetServer::createFolder)
+      .params({"parentDir", "name"})
       .method("deleteFolder", &PhAssetServer::deleteFolder)
+      .params({"dirPath"})
       .method("renameFolder", &PhAssetServer::renameFolder)
+      .params({"dirPath", "newName"})
       .type_meta(PhMeta::Description,
                  "Asset import and file management operations");
 }

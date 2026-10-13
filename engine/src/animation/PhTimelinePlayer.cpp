@@ -4,6 +4,7 @@
 #include "PhVariant.hpp"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 // How far ahead a clip is handed its start: past the next audio block and the
@@ -242,19 +243,46 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
   for (auto &b : _activationBindings)
     b.resolve(scene);
 
-  _transports.clear();
-  if (!scene)
+  const auto previous = std::exchange(_transports, {});
+  if (scene)
+    for (const auto &track : activeTimeline().tracks()) {
+      if (track.kind != PhTimelineTrackKind::Media &&
+          track.kind != PhTimelineTrackKind::Audio)
+        continue;
+      for (const auto &clip : track.clips)
+        if (!clip.reference.empty() && !_pinned.contains(clip.reference))
+          if (PhTransport *t =
+                  phFindTransport(scene->findObjectById(clip.reference)))
+            _transports[clip.reference] = t;
+    }
+  if (_transports != previous)
+    joinNewcomers(previous);
+}
+
+// A player can turn up after the timeline has cued or started: a movie opens
+// on its first frame, a node is added, a source is swapped. Cued, the timeline
+// cues again. Playing, the newcomer joins where its clip has got to: started
+// on the moment its clip began, so it is late, and catches up.
+void PhTimelinePlayer::joinNewcomers(
+    const std::map<std::string, PhTransport *> &previous) {
+  if (_state != PhPlaybackState::Playing || _starting) {
+    _cueValid = false;
     return;
-  for (const auto &track : activeTimeline().tracks()) {
-    if (track.kind != PhTimelineTrackKind::Media &&
-        track.kind != PhTimelineTrackKind::Audio)
-      continue;
-    for (const auto &clip : track.clips)
-      if (!clip.reference.empty() && !_pinned.contains(clip.reference))
-        if (PhTransport *t =
-                phFindTransport(scene->findObjectById(clip.reference)))
-          _transports[clip.reference] = t;
   }
+  const double time = timeAt(now());
+  const double at = wrap(time);
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    const auto before = previous.find(clip.reference);
+    if ((before != previous.end() && before->second == &t) ||
+        _pinned.contains(clip.reference) || !clip.activeAt(at))
+      return;
+    // The unwrapped moment this pass of the clip began.
+    const double began = time - (at - clip.start);
+    t.playAt(clockAt(began), 0.0);
+    if (std::find(_engaged.begin(), _engaged.end(), clip.reference) ==
+        _engaged.end())
+      _engaged.push_back(clip.reference);
+  });
 }
 
 void PhTimelinePlayer::pauseAll() {

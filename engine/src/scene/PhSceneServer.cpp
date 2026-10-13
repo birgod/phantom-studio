@@ -60,6 +60,9 @@ struct PhSceneServer::Impl {
   bool initialized = false;
   mutable std::shared_mutex mutex;
   std::unordered_map<std::string, PhSceneEntry> entries;
+  std::mutex openedMutex;
+  std::vector<std::pair<size_t, OpenedCallback>> opened;
+  size_t nextOpenedId = 1;
 };
 
 PhSceneServer::PhSceneServer() : _impl(std::make_unique<Impl>()) {}
@@ -307,7 +310,29 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   if (!registerScene(assetPath, scene))
     return {};
   loadScene(scene->getId());
+
+  std::vector<OpenedCallback> callbacks;
+  {
+    std::lock_guard lock(_impl->openedMutex);
+    for (const auto &[id, callback] : _impl->opened)
+      callbacks.push_back(callback);
+  }
+  for (const auto &callback : callbacks)
+    callback(assetPath, scene->getId());
   return scene->getId();
+}
+
+size_t PhSceneServer::addOpenedCallback(OpenedCallback callback) {
+  std::lock_guard lock(_impl->openedMutex);
+  const size_t id = _impl->nextOpenedId++;
+  _impl->opened.emplace_back(id, std::move(callback));
+  return id;
+}
+
+void PhSceneServer::removeOpenedCallback(size_t id) {
+  std::lock_guard lock(_impl->openedMutex);
+  std::erase_if(_impl->opened,
+                [id](const auto &entry) { return entry.first == id; });
 }
 
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
@@ -634,6 +659,12 @@ PH_REGISTRATION {
       .method("renameScene", &PhSceneServer::renameScene)
       .params({"oldName", "newName"})
       .meta(PhMeta::Internal, true)
+      .method("openSceneAsset", &PhSceneServer::openSceneAsset)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Open a scene asset (by its path, as AssetServer names it) and "
+            "return the scene's id; one already open is handed back. With the "
+            "editor running, it opens as a document too.")
       .method("saveSceneAsset", &PhSceneServer::saveSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,

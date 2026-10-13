@@ -2,6 +2,7 @@
 
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhReflection.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -30,4 +31,19 @@ PhImportProbe PhImportProbe::forPath(const std::string &sourcePath) {
     probe.header.assign(reinterpret_cast<const char *>(bytes), read);
   }
   return probe;
+}
+
+PH_REGISTRATION {
+  PhType<PhImportedAsset>("ImportedAsset")
+      .module("Asset")
+      .constructor<>()
+      .property("asset", &PhImportedAsset::asset)
+      .property("assetPath", &PhImportedAsset::assetPath);
+
+  PhType<PhImportResult>("ImportResult")
+      .module("Asset")
+      .constructor<>()
+      .property("succeeded", &PhImportResult::succeeded)
+      .property("assets", &PhImportResult::assets)
+      .property("mainAssetId", &PhImportResult::mainAssetId);
 }

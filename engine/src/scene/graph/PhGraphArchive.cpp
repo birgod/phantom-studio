@@ -60,8 +60,12 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
 
   PhArchive ports = PhArchive::array();
   for (auto *p : node.getAllPorts()) {
-    if (PhTypeInfo *pt = p->getTypeInfo())
-      ports.push(PhReflectionArchive::save(p, pt, &refs));
+    if (PhTypeInfo *pt = p->getTypeInfo()) {
+      PhArchive port = PhReflectionArchive::save(p, pt, &refs);
+      if (p->isExec())
+        port.remove("value"); // see isPulseCount()
+      ports.push(std::move(port));
+    }
   }
   n["ports"] = std::move(ports);
 
@@ -96,6 +100,16 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
   return n;
 }
 
+// An exec pin's value counts the pulses it has carried: an event, not state.
+// Written down and read back, it arrives as a fresh pulse -- every node that
+// watches the pin for a change runs its command as the graph loads (a
+// Transport would play, pause and stop on opening). Older files have it; it
+// is dropped both ways.
+bool isPulseCount(const PhArchive &port) {
+  const PhArchive *kind = port.find("kind");
+  return kind && kind->asInt() == static_cast<int64_t>(PhGraphPortKind::Exec);
+}
+
 std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
                                             const PhArchiveRefResolver &refs) {
   PhVariant nv = PhReflectionArchive::create(node, &refs);
@@ -110,7 +124,9 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
     graphNode->removePort(p);
 
   if (const PhArchive *ports = node.find("ports"); ports && ports->isArray())
-    for (const auto &elem : ports->elements()) {
+    for (PhArchive elem : ports->elements()) {
+      if (isPulseCount(elem))
+        elem.remove("value");
       PhVariant pv = PhReflectionArchive::create(elem, &refs);
       if (auto psp = pv.getObjectRef())
         graphNode->addPort(std::static_pointer_cast<PhGraphPort>(psp));

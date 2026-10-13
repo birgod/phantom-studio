@@ -417,6 +417,36 @@ TEST(PhGraphSceneTest, ProcessTopologicalOrder) {
 // Serialization round-trip
 // ============================================================================
 
+// An exec pin's value is how many pulses it has carried. Saved and read back,
+// it would arrive as a fresh pulse on opening: a node watching the pin would
+// run its command as the graph loads. A data pin keeps its value.
+TEST(PhGraphArchiveTest, AnExecPinOpensWithoutAPulse) {
+  PhGraphScene scene;
+  auto *node = scene.addNode(std::make_shared<PhGraphNode>("Watcher"));
+  auto *go = node->addExecInput("go");
+  auto *amount = node->addInput("amount", "number");
+  go->receivePulse(PhVariant(uint64_t{3}));
+  amount->setValue(PhVariant(0.5));
+
+  PhArchive archive = PhGraphArchive::saveScene(scene);
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, archive));
+  auto *again = loaded.findNode(node->getId());
+  ASSERT_NE(again, nullptr);
+  EXPECT_EQ(again->findInput("go")->revision(), 0u) << "no pulse on opening";
+  EXPECT_FALSE(again->findInput("go")->value().isValid());
+  EXPECT_DOUBLE_EQ(again->findInput("amount")->value().toReal(), 0.5);
+
+  // A file written before exec values were left out opens quietly too.
+  for (auto &n : archive["nodes"].elements())
+    for (auto &port : n["ports"].elements())
+      if (port.find("name") && port.find("name")->asString() == "go")
+        port["value"] = int64_t{3};
+  PhGraphScene old;
+  ASSERT_TRUE(PhGraphArchive::loadScene(old, archive));
+  EXPECT_EQ(old.findNode(node->getId())->findInput("go")->revision(), 0u);
+}
+
 TEST(PhGraphArchiveTest, SceneRoundTrip) {
   PhGraphScene scene;
   auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));

@@ -83,6 +83,7 @@
 #include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPalette>
+#include <QPointer>
 #include <QProcess>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -96,6 +97,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QSvgRenderer>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -513,6 +515,21 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
+  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    _sceneOpenedCallback = ss->addOpenedCallback(
+        [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
+                                              const std::string &) {
+          if (!self || (QThread::currentThread() == self->thread() &&
+                        self->_openingScene))
+            return;
+          QMetaObject::invokeMethod(
+              self,
+              [self, path = QString::fromStdString(assetPath)] {
+                if (self)
+                  self->openSceneAsset(path);
+              },
+              Qt::QueuedConnection);
+        });
   connect(_assetModel, &PhAssetBrowserModel::assetEditorRequested, this,
           &PhMainWindow::openAssetEditor);
   connect(_assetModel, &PhAssetBrowserModel::assetRenamed, this,
@@ -838,6 +855,9 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+    ss->removeOpenedCallback(_sceneOpenedCallback);
+
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
   // thread while we tear the window down.
   if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
@@ -1118,7 +1138,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
     return;
+  _openingScene = true;
   const std::string sceneId = ss->openSceneAsset(assetPath.toStdString());
+  _openingScene = false;
   std::shared_ptr<PhSceneRuntime> sceneRuntime =
       ss->getRuntimeForSceneId(sceneId);
   if (!sceneRuntime)

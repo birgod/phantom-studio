@@ -299,6 +299,11 @@ private:
     PhSceneView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
+  // A scene opened by anyone else -- a script, a remote tool -- opens here
+  // too (PhSceneServer::addOpenedCallback). Set while this window opens one
+  // itself, so its own opens are not answered twice.
+  size_t _sceneOpenedCallback = 0;
+  bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
 
   // Open text/script documents, keyed by asset path exactly as scenes are:

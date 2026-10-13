@@ -130,6 +130,7 @@ private:
   void schedule(double until);
   void cueAhead(double until);
   void releaseFinished(double time);
+  void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
 
   PhTimeline _timeline;

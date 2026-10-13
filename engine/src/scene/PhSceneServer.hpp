@@ -7,6 +7,7 @@
 #include "PhSceneCapture.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSubsystem.hpp"
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,6 +73,13 @@ public:
   // path; asking again hands back the one already open. Returns its id, empty
   // when the asset is not a scene. The scene is named by the asset's file.
   std::string openSceneAsset(const std::string &assetPath);
+  // Told when openSceneAsset() opens a scene that was not open, on the thread
+  // that opened it: what a front end listens to so that a scene opened by
+  // anyone -- a script, a remote tool -- is shown too.
+  using OpenedCallback = std::function<void(const std::string &assetPath,
+                                            const std::string &sceneId)>;
+  size_t addOpenedCallback(OpenedCallback callback);
+  void removeOpenedCallback(size_t id);
   // Write an open scene back to its asset's file, on the scene's own thread.
   bool saveSceneAsset(const std::string &assetPath);
 

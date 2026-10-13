@@ -300,6 +300,12 @@ struct PhMediaPlayer::Impl {
   // The presentation time of currentFrame, and how many times it has changed.
   double currentPts = 0.0;
   uint64_t frameCount = 0;
+  // Nothing taken since the queue was emptied (opened, or a seek). The first
+  // picture then shows whatever the clock says: a decoder's first frame can be
+  // stamped a little after the place it was sent to (an MP4 edit list a
+  // hardware decoder does not apply), and a held clock never reaches it -- a
+  // cued movie would show nothing, or what it showed before the seek.
+  bool fresh = true;
 
   // Decode thread.
   std::jthread thread;
@@ -375,6 +381,7 @@ struct PhMediaPlayer::Impl {
   void clearVideo() {
     std::lock_guard lock(videoMutex);
     videoQueue.clear();
+    fresh = true;
   }
 
   // Move the queue's front into currentFrame. **Counting belongs with the
@@ -389,6 +396,7 @@ struct PhMediaPlayer::Impl {
     currentPts = videoQueue.front().pts;
     videoQueue.pop_front();
     ++frameCount;
+    fresh = false;
   }
 
   void dropStaleVideo(double clk) {
@@ -757,6 +765,8 @@ PhVideoFrame PhMediaPlayer::acquireFrame() {
   const double clk = _impl->masterClock();
   std::lock_guard lock(_impl->videoMutex);
   while (!_impl->videoQueue.empty() && _impl->videoQueue.front().pts <= clk)
+    _impl->takeFrontLocked();
+  if (_impl->fresh && !_impl->videoQueue.empty())
     _impl->takeFrontLocked();
   // The decoder allocates these; wrapping rather than copying is what keeps
   // that an implementation detail of the decode path. Pooling there is the
