@@ -5013,62 +5013,106 @@ void PhPropertyModel::showAddComponentMenu2d() {
     menu.exec(QCursor::pos());
 }
 
-void PhPropertyModel::addComponent(const QString &typeName) {
-  if (_nodeId.empty())
-    return;
+template <class NodeT, class ComponentT>
+bool PhPropertyModel::addToSelection(
+    const std::string &activeId,
+    const std::vector<std::function<std::shared_ptr<ComponentT>()>> &makers,
+    std::function<void()> refresh) {
+  if (activeId.empty() || makers.empty() || !hasSceneId(_sceneId))
+    return false;
+  std::vector<std::pair<std::string, std::shared_ptr<ComponentT>>> planned;
+  std::vector<std::string> ids{activeId};
+  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
+  for (const auto &id : ids)
+    for (const auto &make : makers)
+      if (auto component = make())
+        planned.emplace_back(id, std::move(component));
+  if (planned.empty())
+    return false;
 
-  auto comp = phCreateComponentInstance<PhComponent3d>(typeName.toStdString());
-  if (!comp)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    const std::string nodeId = _nodeId;
-    auto *commandServer = _cs;
-    postSceneMutationTask(
-        _sceneId,
-        [nodeId, comp, commandServer](PhScene &runtimeScene) {
-          auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId);
-          if (!node)
-            return;
+  auto *commandServer = _cs;
+  postSceneMutationTask(
+      _sceneId,
+      [planned, commandServer](PhScene &scene) {
+        PhCommandGroupScope group(commandServer, planned.size(),
+                                  "Add Component");
+        for (const auto &[id, component] : planned) {
+          auto *node = findSceneNodeById<NodeT>(scene, id);
+          // Asked one at a time: an earlier one may be what a later one
+          // conflicts with, or what it requires.
+          if (!node || node->isLockedInHierarchy() ||
+              !node->componentConflict(*component).empty() ||
+              !phComponentMissingRequirement(component->getTypeInfo(),
+                                             phPresentComponentTypes(*node))
+                   .empty())
+            continue;
           if (commandServer)
             commandServer->execute(
-                std::make_unique<PhAddComponentCommand<PhNode3d>>(node, comp));
+                std::make_unique<PhAddComponentCommand<NodeT>>(node,
+                                                               component));
           else
-            node->addComponent(comp);
-        },
-        [this] { refreshFromLocalEdit(); });
+            node->addComponent(component);
+        }
+      },
+      std::move(refresh));
+  return true;
+}
+
+template <class NodeT>
+void PhPropertyModel::removeFromSelection(const std::string &activeId,
+                                          int index,
+                                          std::function<void()> refresh) {
+  if (activeId.empty() || index < 0 || !hasSceneId(_sceneId))
     return;
-  }
+  std::vector<std::string> ids{activeId};
+  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
+  auto *commandServer = _cs;
+  const auto componentIndex = static_cast<size_t>(index);
+  postSceneMutationTask(
+      _sceneId,
+      [ids, commandServer, componentIndex](PhScene &scene) {
+        auto *active = findSceneNodeById<NodeT>(scene, ids.front());
+        if (!active || componentIndex >= active->getAllComponents().size())
+          return;
+        const PhTypeInfo *type =
+            active->getAllComponents()[componentIndex]->getTypeInfo();
+        std::vector<std::pair<NodeT *, size_t>> removals{
+            {active, componentIndex}};
+        for (size_t i = 1; i < ids.size(); ++i) {
+          auto *node = findSceneNodeById<NodeT>(scene, ids[i]);
+          if (!node || node->isLockedInHierarchy())
+            continue;
+          const auto components = node->getAllComponents();
+          for (size_t c = 0; c < components.size(); ++c)
+            if (components[c] && components[c]->getTypeInfo() == type) {
+              removals.emplace_back(node, c);
+              break;
+            }
+        }
+        PhCommandGroupScope group(commandServer, removals.size(),
+                                  "Remove Component");
+        for (const auto &[node, c] : removals) {
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhRemoveComponentCommand<NodeT>>(node, c));
+          else
+            node->removeComponent(node->getAllComponents()[c]);
+        }
+      },
+      std::move(refresh));
+}
+
+void PhPropertyModel::addComponent(const QString &typeName) {
+  const std::string type = typeName.toStdString();
+  addToSelection<PhNode3d, PhComponent3d>(
+      _nodeId,
+      {[type] { return phCreateComponentInstance<PhComponent3d>(type); }},
+      [this] { refreshFromLocalEdit(); });
 }
 
 void PhPropertyModel::removeComponentAt(int idx) {
-  if (_nodeId.empty())
-    return;
-  if (idx < 0)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    const std::string nodeId = _nodeId;
-    auto *commandServer = _cs;
-    const auto componentIndex = static_cast<size_t>(idx);
-    postSceneMutationTask(
-        _sceneId,
-        [nodeId, commandServer, componentIndex](PhScene &runtimeScene) {
-          auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId);
-          if (!node)
-            return;
-          if (componentIndex >= node->getAllComponents().size())
-            return;
-          if (commandServer)
-            commandServer->execute(
-                std::make_unique<PhRemoveComponentCommand<PhNode3d>>(
-                    node, componentIndex));
-          else
-            node->removeComponent(node->getAllComponents()[componentIndex]);
-        },
-        [this] { refreshFromLocalEdit(); });
-    return;
-  }
+  removeFromSelection<PhNode3d>(_nodeId, idx,
+                                [this] { refreshFromLocalEdit(); });
 }
 
 QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
@@ -5895,17 +5939,17 @@ bool PhPropertyModel::canDropComponent(const QString &descriptor) const {
 }
 
 bool PhPropertyModel::dropComponent(const QString &descriptor) {
-  std::vector<PhDropOutcome> components;
+  std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts;
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
     PhDropSlot slot;
     // A dragged class row already names one ("class:Spinner").
     const std::string fragment = item.fragment.toStdString();
     if (fragment.starts_with("class:"))
       slot.scriptClassName = fragment.substr(6);
-    if (auto outcome = resolveScriptComponent(item.toPayload(), slot))
-      components.push_back(std::move(outcome));
+    if (resolveScriptSlot(item.toPayload(), slot))
+      scripts.emplace_back(item.toPayload(), std::move(slot));
   }
-  return addResolvedComponents(std::move(components));
+  return addScriptComponents(std::move(scripts));
 }
 
 bool PhPropertyModel::attachScriptAsset(const QString &assetPath) {
@@ -5913,158 +5957,77 @@ bool PhPropertyModel::attachScriptAsset(const QString &assetPath) {
   payload.kind = PhDropPayload::Kind::Asset;
   payload.typeName = "ScriptResource";
   payload.path = assetPath.toStdString();
-  std::vector<PhDropOutcome> components;
-  if (auto outcome = resolveScriptComponent(payload, {}))
-    components.push_back(std::move(outcome));
-  return addResolvedComponents(std::move(components));
+  PhDropSlot slot;
+  if (!resolveScriptSlot(payload, slot))
+    return false;
+  return addScriptComponents({{payload, slot}});
 }
 
-PhDropOutcome
-PhPropertyModel::resolveScriptComponent(const PhDropPayload &payload,
-                                        const PhDropSlot &initialSlot) {
+bool PhPropertyModel::resolveScriptSlot(const PhDropPayload &payload,
+                                        PhDropSlot &slot) {
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!drops || !scripting || !hasSceneId(_sceneId) ||
       (_nodeId.empty() && _node2dId.empty()))
-    return {};
+    return false;
   const PhDropTarget target =
       _nodeId.empty() ? PhDropTarget::Component2d : PhDropTarget::Component3d;
-
-  PhDropSlot slot = initialSlot;
-  PhDropOutcome outcome = drops->resolve(target, payload, slot);
-  if (outcome.component3d || outcome.component2d)
-    return outcome;
+  if (drops->resolve(target, payload, slot))
+    return true;
 
   // Ambiguous: several classes and none named. Ask rather than guess.
   auto script = std::dynamic_pointer_cast<PhScriptResource>(
       drops->resolveResource(payload));
   const auto classes = scripting->classesOfScript(script);
   if (classes.size() < 2)
-    return {};
+    return false;
   QMenu menu(qobject_cast<QWidget *>(parent()));
   for (const PhScriptClass &cls : classes)
     menu.addAction(QString::fromStdString(cls.name));
   QAction *chosen = menu.exec(QCursor::pos());
   if (!chosen)
-    return {};
+    return false;
   slot.scriptClassName = chosen->text().toStdString();
-  return drops->resolve(target, payload, slot);
+  return static_cast<bool>(drops->resolve(target, payload, slot));
 }
 
-bool PhPropertyModel::addResolvedComponents(
-    std::vector<PhDropOutcome> outcomes) {
-  const bool is2d = _nodeId.empty();
-  const std::string nodeId = is2d ? _node2dId : _nodeId;
-  // Only the components, not the whole outcomes: they carry unique_ptrs for
-  // the node kinds and so cannot be copied into a queued task.
-  std::vector<std::shared_ptr<PhComponent3d>> components3d;
-  std::vector<std::shared_ptr<PhComponent2d>> components2d;
-  for (auto &outcome : outcomes) {
-    if (is2d && outcome.component2d)
-      components2d.push_back(outcome.component2d);
-    else if (!is2d && outcome.component3d)
-      components3d.push_back(outcome.component3d);
-  }
-  const size_t count = components3d.size() + components2d.size();
-  if (nodeId.empty() || count == 0)
+bool PhPropertyModel::addScriptComponents(
+    std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops || scripts.empty())
     return false;
-
-  auto *commandServer = _cs;
-  postSceneMutationTask(
-      _sceneId,
-      [nodeId, is2d, components3d, components2d, count,
-       commandServer](PhScene &runtimeScene) {
-        PhCommandGroupScope group(commandServer, count, "Add Components");
-        if (is2d) {
-          auto *node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId);
-          for (const auto &component : components2d) {
-            if (!node)
-              break;
-            if (commandServer)
-              commandServer->execute(
-                  std::make_unique<PhAddComponentCommand<PhNode2d>>(node,
-                                                                    component));
-            else
-              node->addComponent(component);
-          }
-        } else {
-          auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId);
-          for (const auto &component : components3d) {
-            if (!node)
-              break;
-            if (commandServer)
-              commandServer->execute(
-                  std::make_unique<PhAddComponentCommand<PhNode3d>>(node,
-                                                                    component));
-            else
-              node->addComponent(component);
-          }
-        }
-      },
-      [this, is2d] {
-        if (is2d)
-          refreshFromLocalEdit2d();
-        else
-          refreshFromLocalEdit();
+  // Each node gets its own instance of each class: resolved once per node.
+  if (_nodeId.empty()) {
+    std::vector<std::function<std::shared_ptr<PhComponent2d>()>> makers;
+    for (const auto &[payload, slot] : scripts)
+      makers.push_back([drops, payload, slot] {
+        return drops->resolve(PhDropTarget::Component2d, payload, slot)
+            .component2d;
       });
-  return true;
+    return addToSelection<PhNode2d, PhComponent2d>(
+        _node2dId, makers, [this] { refreshFromLocalEdit2d(); });
+  }
+  std::vector<std::function<std::shared_ptr<PhComponent3d>()>> makers;
+  for (const auto &[payload, slot] : scripts)
+    makers.push_back([drops, payload, slot] {
+      return drops->resolve(PhDropTarget::Component3d, payload, slot)
+          .component3d;
+    });
+  return addToSelection<PhNode3d, PhComponent3d>(
+      _nodeId, makers, [this] { refreshFromLocalEdit(); });
 }
 
 void PhPropertyModel::addComponent2d(const QString &typeName) {
-  if (_node2dId.empty())
-    return;
-  auto comp = phCreateComponentInstance<PhComponent2d>(typeName.toStdString());
-  if (!comp)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    const std::string nodeId = _node2dId;
-    auto *commandServer = _cs;
-    postSceneMutationTask(
-        _sceneId,
-        [nodeId, comp, commandServer](PhScene &runtimeScene) {
-          auto *node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId);
-          if (!node)
-            return;
-          if (commandServer)
-            commandServer->execute(
-                std::make_unique<PhAddComponentCommand<PhNode2d>>(node, comp));
-          else
-            node->addComponent(comp);
-        },
-        [this] { refreshFromLocalEdit2d(); });
-    return;
-  }
+  const std::string type = typeName.toStdString();
+  addToSelection<PhNode2d, PhComponent2d>(
+      _node2dId,
+      {[type] { return phCreateComponentInstance<PhComponent2d>(type); }},
+      [this] { refreshFromLocalEdit2d(); });
 }
 
 void PhPropertyModel::removeComponent2dAt(int idx) {
-  if (_node2dId.empty())
-    return;
-  if (idx < 0)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    const std::string nodeId = _node2dId;
-    auto *commandServer = _cs;
-    const auto componentIndex = static_cast<size_t>(idx);
-    postSceneMutationTask(
-        _sceneId,
-        [nodeId, commandServer, componentIndex](PhScene &runtimeScene) {
-          auto *node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId);
-          if (!node)
-            return;
-          if (componentIndex >= node->getAllComponents().size())
-            return;
-          if (commandServer)
-            commandServer->execute(
-                std::make_unique<PhRemoveComponentCommand<PhNode2d>>(
-                    node, componentIndex));
-          else
-            node->removeComponent(node->getAllComponents()[componentIndex]);
-        },
-        [this] { refreshFromLocalEdit2d(); });
-    return;
-  }
+  removeFromSelection<PhNode2d>(_node2dId, idx,
+                                [this] { refreshFromLocalEdit2d(); });
 }
 
 void PhPropertyModel::setComponent2dProperty(int componentIndex,

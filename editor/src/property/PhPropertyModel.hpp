@@ -553,9 +553,11 @@ private:
   // Both script-attach routes go through these: resolve a payload into a
   // component, asking which class when the script has several and nothing has
   // said which; then add what was resolved to the node, as one step to undo.
-  PhDropOutcome resolveScriptComponent(const PhDropPayload &payload,
-                                       const PhDropSlot &initialSlot);
-  bool addResolvedComponents(std::vector<PhDropOutcome> outcomes);
+  // Settles which class a payload makes -- asking when the script has several
+  // and nothing has said which -- into `slot`. False when it makes nothing.
+  bool resolveScriptSlot(const PhDropPayload &payload, PhDropSlot &slot);
+  bool addScriptComponents(
+      std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts);
 
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
   HeaderKind headerKind() const;
@@ -667,6 +669,20 @@ private:
   void postSceneMutationTask(const std::string &sceneId,
                              std::function<void(PhScene &)> task,
                              std::function<void()> refresh);
+  // Component edits on the panel's node and every other selected node, as one
+  // step to undo. Adding gives each node a component of its own from each of
+  // `makers` (made here: making one may load an asset); a node it would
+  // conflict with, or that lacks what it requires, or that is locked, is left
+  // out. Removing takes the active node's component at `index` and, from the
+  // others, their first of the same type.
+  template <class NodeT, class ComponentT>
+  bool addToSelection(
+      const std::string &activeId,
+      const std::vector<std::function<std::shared_ptr<ComponentT>()>> &makers,
+      std::function<void()> refresh);
+  template <class NodeT>
+  void removeFromSelection(const std::string &activeId, int index,
+                           std::function<void()> refresh);
   void refreshAfterRuntimePropertyEdit(
       const std::shared_ptr<PhSceneRuntime> &runtime,
       std::function<void()> nonThreadedRefresh);

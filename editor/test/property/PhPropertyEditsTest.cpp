@@ -9,9 +9,11 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCanvasSourceComponent2d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
+#include <PhGuideComponent2d.hpp>
 #include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
@@ -930,6 +932,62 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   runtime->flush();
   EXPECT_EQ(a->transform().position(), PhVector3f(9.0f, 2.0f, 3.0f));
   EXPECT_EQ(b->transform().position(), PhVector3f(9.0f, 5.0f, 3.0f));
+
+  scenes->unregisterScene(sceneName);
+}
+
+// Adding or removing a component with several selected does it to each, as one
+// step to undo; a node that cannot take it is left out.
+TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-multi-component-test";
+  auto scene = std::make_shared<PhScene2d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  auto *c = scene->createNode("C");
+  ASSERT_TRUE(a && b && c);
+  // Guide is one to a node: A already has one.
+  a->addComponent(std::make_shared<PhGuideComponent2d>());
+  c->setLocked(true);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  ASSERT_NE(commands, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+                 std::vector<std::string>{a->getId(), c->getId(), b->getId()},
+                 PhSelectOp::Replace);
+  ASSERT_EQ(selection.current().activeId(), b->getId());
+  PhPropertyModel model;
+  model.setCommandServer(commands);
+  model.setSelection(selection.current());
+
+  const auto guides = [](PhNode2d *node) {
+    size_t n = 0;
+    for (auto *component : node->getAllComponents())
+      n += dynamic_cast<PhGuideComponent2d *>(component) != nullptr;
+    return n;
+  };
+  model.addComponent2d("GuideComponent2d");
+  runtime->flush();
+  EXPECT_EQ(guides(a), 1u) << "it already had the one it may have";
+  EXPECT_EQ(guides(b), 1u);
+  EXPECT_EQ(guides(c), 0u) << "locked";
+
+  commands->undo();
+  EXPECT_EQ(guides(b), 0u) << "one step";
+  EXPECT_EQ(guides(a), 1u);
+  commands->redo();
+  ASSERT_EQ(guides(b), 1u);
+
+  // B's guide, and A's of the same type with it.
+  model.removeComponent2dAt(0);
+  runtime->flush();
+  EXPECT_EQ(guides(a), 0u);
+  EXPECT_EQ(guides(b), 0u);
 
   scenes->unregisterScene(sceneName);
 }
