@@ -16,6 +16,7 @@ std::string findFont() {
       "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
       "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
       "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+      "/System/Library/Fonts/Supplemental/Arial.ttf",
       "/Library/Fonts/Arial.ttf",
       "C:/Windows/Fonts/arial.ttf",
   };
