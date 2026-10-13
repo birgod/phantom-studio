@@ -15,6 +15,7 @@ function(ph_test_use_offscreen_platform target)
 endfunction()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/asset)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/common)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/console)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/outliner)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/property)

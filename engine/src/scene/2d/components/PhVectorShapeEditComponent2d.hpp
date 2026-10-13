@@ -40,6 +40,7 @@ protected:
   void onStop() override;
 
   std::vector<PhVector2f> controlPoints() const override;
+  void selectPoints(std::vector<int> indices, bool add) override;
   bool onMouseButton(const PhMouseButtonEvent &event) override;
   bool onMouseMove(const PhMouseMoveEvent &event) override;
 

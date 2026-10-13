@@ -325,7 +325,18 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
   }
 }
 
+void PhSceneView::armMarquee(const QPointF &origin) {
+  if (!_leftDown)
+    return;
+  _marqueeArmed = true;
+  _marqueeOrigin = origin;
+}
+
 void PhSceneView::mousePressEvent(QMouseEvent *e) {
+  if (e->button() == Qt::LeftButton) {
+    _leftDown = true;
+    _marqueeArmed = false;
+  }
   flushPendingPointerMove();
   const auto event = PhInputTranslator::toPhMouseButtonEvent(
       e, PhMouseButtonEvent::Action::Press);
@@ -346,6 +357,15 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
+  if (_marqueeArmed) {
+    // A press that wobbles is still a click.
+    const QPointF travel = e->position() - _marqueeOrigin;
+    if (!_marqueeRect.isNull() ||
+        qAbs(travel.x()) + qAbs(travel.y()) > kClickTravel) {
+      _marqueeRect = QRectF(_marqueeOrigin, e->position()).normalized();
+      emit marqueeRectChanged();
+    }
+  }
   postPointerMove(static_cast<float>(e->position().x()),
                   static_cast<float>(e->position().y()),
                   PhInputTranslator::toPhModifiers(e->modifiers()),
@@ -354,6 +374,16 @@ void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
+  if (e->button() == Qt::LeftButton) {
+    _leftDown = false;
+    _marqueeArmed = false;
+    if (!_marqueeRect.isNull()) {
+      const QRectF rect = _marqueeRect;
+      _marqueeRect = {};
+      emit marqueeRectChanged();
+      onMarqueeFinished(rect, PhInputTranslator::toPhModifiers(e->modifiers()));
+    }
+  }
   flushPendingPointerMove();
   const auto event = PhInputTranslator::toPhMouseButtonEvent(
       e, PhMouseButtonEvent::Action::Release);

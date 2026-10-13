@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhAABB.hpp"
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhGpuTexture.hpp"
@@ -10,6 +11,7 @@
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <span>
 #include <vector>
 
 class PhNode3d;
@@ -146,6 +148,26 @@ struct PhPickContext {
   float viewportHeight = 0.0f;
 };
 
+// Context for PhComponent3d::pickRect: a rectangle dragged out on screen (a
+// marquee). A shape is in it when the part of it in front of the camera
+// overlaps the rectangle on screen; touching is enough.
+struct PH_API PhRectPickContext {
+  PhVector2f min; // screen-space corners, pixels (origin top-left)
+  PhVector2f max;
+  // Projects the points the queries are given. A component testing its local
+  // geometry hands them over in local space through withModel().
+  PhMatrix4f viewProjection;
+  float viewportWidth = 0.0f;
+  float viewportHeight = 0.0f;
+
+  PhRectPickContext withModel(const PhMatrix4f &model) const;
+  bool containsPoint(const PhVector3f &point) const;
+  // A convex polygon (three points for a triangle, two for a segment).
+  bool overlaps(std::span<const PhVector3f> polygon) const;
+  // Conservative: false only when the box certainly misses the rectangle.
+  bool mayOverlap(const PhAABB &box) const;
+};
+
 class PH_API PhComponent3d : public PhSceneObject {
 private:
   struct Impl;
@@ -208,4 +230,9 @@ public:
   // this component is hit, or a negative value for a miss. Default: miss.
   // Plugin components override this to become selectable.
   virtual float pick(const PhPickContext &context) const { return -1.0f; }
+  // Editor marquee: whether what pick() would hit lies in the rectangle.
+  // Default: no. Components that override pick() override this alongside.
+  virtual bool pickRect(const PhRectPickContext &context) const {
+    return false;
+  }
 };

@@ -74,6 +74,7 @@ public:
   // Editor frustum + direction marker visualization and its screen-space pick.
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
   void onUpdate(double deltaTime) override;

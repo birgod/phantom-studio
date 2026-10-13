@@ -132,7 +132,7 @@ std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
 void PhTimelineModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   _sceneId = selection.sceneId;
-  _objectId = selection.objectId;
+  _objectId = selection.activeId();
   refresh();
 }
 

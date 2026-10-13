@@ -59,6 +59,16 @@ bool PhVectorShapeEditComponent2d::hasTarget() const {
 bool PhVectorShapeEditComponent2d::isDragging() const {
   return _impl->dragging;
 }
+void PhVectorShapeEditComponent2d::selectPoints(std::vector<int> indices,
+                                                bool add) {
+  auto &selection = _impl->selection;
+  if (!add)
+    selection.clear();
+  for (int index : indices)
+    if (!_impl->isSelected(index))
+      selection.push_back(index);
+}
+
 bool PhVectorShapeEditComponent2d::hasSelection() const {
   return !_impl->selection.empty();
 }

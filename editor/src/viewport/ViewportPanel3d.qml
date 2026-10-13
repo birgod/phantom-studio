@@ -10,6 +10,7 @@ Rectangle {
     // objectName, not declaration order: C++ finds the panel's main view with
     // findChild, and this panel now holds two PhSceneView items.
     PhScene3dView { id: scene3dView; objectName: "sceneView"; anchors.fill: parent }
+    PhMarqueeRect { area: scene3dView.marqueeRect }
 
     // View shortcuts. The scene view takes focus on click and does not consume
     // key events, so they arrive here. Numpad and top-row digits both work:

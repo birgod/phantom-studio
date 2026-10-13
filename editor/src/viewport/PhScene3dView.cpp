@@ -46,6 +46,7 @@ PhScene3dView::~PhScene3dView() {
 void PhScene3dView::setSceneId(std::string sceneId) {
   const bool hasScene3d = !sceneId.empty();
   if (_hasScene3d != hasScene3d || baseSceneId() != sceneId) {
+    _selectedObjectIds.clear();
     setSelectedNodeId({});
     setCameraNodeId({});
     _cameraStateValid = false;
@@ -262,12 +263,17 @@ void PhScene3dView::setSelectionModel(PhSelectionModel *selection) {
 
 void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  const std::string objectId =
-      (selection.kind == PhSelectionModel::Kind::Node3d &&
-       selection.isForSceneId(baseSceneId()))
-          ? selection.objectId
-          : std::string{};
-  setSelectedNodeId(objectId);
+  const bool ours = selection.kind == PhSelectionModel::Kind::Node3d &&
+                    selection.isForSceneId(baseSceneId());
+  _selectedObjectIds =
+      ours ? selection.objectIds() : std::vector<std::string>{};
+  setSelectedNodeId(ours ? selection.activeId() : std::string{});
+  // The gizmo sits on the active node and carries the rest along.
+  if (_gizmoComponent && hasScene())
+    runSceneTask([gizmo = _gizmoComponent, ids = _selectedObjectIds](
+                     PhScene &) { gizmo->setSelection(ids); });
+  updateRuntimeRenderRequest();
+  update();
 }
 
 int PhScene3dView::gizmoMode() const { return _gizmoMode; }
@@ -461,8 +467,10 @@ void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
   _pressForSelect = !consumed &&
                     event.button == PhMouseButtonEvent::Button::Left &&
                     !(event.modifiers & (PhModShift | PhModAlt));
-  if (_pressForSelect)
+  if (_pressForSelect) {
     _pressPos = QPointF(event.x, event.y);
+    armMarquee(_pressPos);
+  }
 
   // A middle-button press, or a Shift/Alt+left one, starts a camera orbit/pan;
   // track it so the nav gizmo orientation can be refreshed as the view moves.
@@ -494,7 +502,7 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   // Only a click (not an orbit drag) selects.
   const QPointF releasePos(event.x, event.y);
   const QPointF d = releasePos - _pressPos;
-  if (qAbs(d.x()) + qAbs(d.y()) > 4.0)
+  if (qAbs(d.x()) + qAbs(d.y()) > kClickTravel)
     return;
 
   if (_cameraNodeId.empty())
@@ -503,10 +511,12 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   const uint32_t viewportWidth = static_cast<uint32_t>(width());
   const uint32_t viewportHeight = static_cast<uint32_t>(height());
   const std::string sceneId = baseSceneId();
+  const bool toggle = (event.modifiers & PhModCtrl) != 0;
   QPointer<PhScene3dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
   postSceneTask([view, selection, cameraNodeId, sceneId, x = event.x,
-                 y = event.y, viewportWidth, viewportHeight](PhScene &scene) {
+                 y = event.y, viewportWidth, viewportHeight,
+                 toggle](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene3D)
       return;
     auto *cameraNode = findNode3dById(&scene, cameraNodeId);
@@ -518,16 +528,59 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
     PhNode3d *hit =
         scene3d.pickNode(x, y, *cameraPtr, viewportWidth, viewportHeight,
                          static_cast<uint32_t>(PhNodeFlag::NotSelectable));
-    const std::string hitId = hit ? hit->getId() : std::string{};
+    std::vector<std::string> hitIds;
+    if (hit)
+      hitIds.push_back(hit->getId());
     if (view && selection)
       QMetaObject::invokeMethod(
           view,
-          [view, selection, sceneId, hitId] {
+          [view, selection, sceneId, hitIds, toggle] {
             if (!view || view->baseSceneId() != sceneId || !selection)
               return;
-            if (!selection->selectObjectId(PhSelectionModel::Kind::Node3d,
-                                           hitId, sceneId))
-              selection->selectSceneId(sceneId);
+            // Ctrl adds or removes what is under the cursor; a plain click
+            // makes it the selection, or the scene on empty space.
+            selection->pick(PhSelectionModel::Kind::Node3d, sceneId, hitIds,
+                            toggle ? PhSelectOp::Toggle : PhSelectOp::Replace);
+          },
+          Qt::QueuedConnection);
+  });
+}
+
+void PhScene3dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
+  if (!_hasScene3d || !_selection || _cameraNodeId.empty())
+    return;
+  const std::string cameraNodeId = _cameraNodeId;
+  const uint32_t viewportWidth = static_cast<uint32_t>(width());
+  const uint32_t viewportHeight = static_cast<uint32_t>(height());
+  const std::string sceneId = baseSceneId();
+  const bool add = (modifiers & PhModCtrl) != 0;
+  QPointer<PhScene3dView> view(this);
+  QPointer<PhSelectionModel> selection(_selection);
+  postSceneTask([view, selection, cameraNodeId, sceneId, rect, viewportWidth,
+                 viewportHeight, add](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+      return;
+    auto *cameraNode = findNode3dById(&scene, cameraNodeId);
+    auto *camera =
+        cameraNode ? cameraNode->getComponent<PhCameraComponent3d>() : nullptr;
+    if (!camera)
+      return;
+    std::vector<std::string> hitIds;
+    for (auto *node : static_cast<PhScene3d &>(scene).pickNodesInRect(
+             {static_cast<float>(rect.left()), static_cast<float>(rect.top())},
+             {static_cast<float>(rect.right()),
+              static_cast<float>(rect.bottom())},
+             *camera, viewportWidth, viewportHeight,
+             static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
+      hitIds.push_back(node->getId());
+    if (view && selection)
+      QMetaObject::invokeMethod(
+          view,
+          [view, selection, sceneId, hitIds, add] {
+            if (!view || view->baseSceneId() != sceneId || !selection)
+              return;
+            selection->pick(PhSelectionModel::Kind::Node3d, sceneId, hitIds,
+                            add ? PhSelectOp::Add : PhSelectOp::Replace);
           },
           Qt::QueuedConnection);
   });
@@ -609,8 +662,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   request.height = renderSize.height();
   request.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
   request.cameraId = _cameraComponentId;
-  if (!_selectedObjectId.empty())
-    request.selectedObjectIds.push_back(_selectedObjectId);
+  request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;
   request.shadingMode = _shadingMode;
   request.enabled = request.width > 0 && request.height > 0;

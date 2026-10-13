@@ -75,6 +75,24 @@ PhVector2f PhShapeEditComponent2d::viewportToLocal(float viewportX,
   return transformPoint2d(node->getRenderMatrix().inverse(), world);
 }
 
+void PhShapeEditComponent2d::selectPointsInRect(
+    const PhVector2f &viewportCorner0, const PhVector2f &viewportCorner1,
+    bool add) {
+  const PhVector2f lo(std::min(viewportCorner0.x(), viewportCorner1.x()),
+                      std::min(viewportCorner0.y(), viewportCorner1.y()));
+  const PhVector2f hi(std::max(viewportCorner0.x(), viewportCorner1.x()),
+                      std::max(viewportCorner0.y(), viewportCorner1.y()));
+  std::vector<int> inside;
+  const std::vector<PhVector2f> points = controlPoints();
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector2f p = localToViewport(points[i]);
+    if (p.x() >= lo.x() && p.x() <= hi.x() && p.y() >= lo.y() &&
+        p.y() <= hi.y())
+      inside.push_back(static_cast<int>(i));
+  }
+  selectPoints(std::move(inside), add);
+}
+
 int PhShapeEditComponent2d::hitTest(const PhVector2f &viewportMouse) const {
   const std::vector<PhVector2f> points = controlPoints();
   int best = -1;
@@ -100,7 +118,8 @@ PhVector2f PhShapeEditComponent2d::snapLocalToLines(const PhVector2f &local,
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(*scene, node, xs, ys);
+  const PhNode2d *dragged[] = {node};
+  phCollectSnapLines2d(*scene, dragged, xs, ys);
   if (xs.empty() && ys.empty())
     return local;
 

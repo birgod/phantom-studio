@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <span>
 #include <vector>
 
 class PhNode2d;
@@ -23,13 +24,14 @@ class PhScene2d;
 // |                 |                  | a thing to line another layer up with
 // | guide           | its lattice      | that is what a guide is |
 //
-// `dragged` and everything under it is skipped. A node's own lines sit exactly
+// Every `dragged` node (a selection moves as one) and everything under them is
+// skipped. A node's own lines sit exactly
 // where the node already is, so they would win every contest by a zero-length
 // move and nothing would ever snap to anything else.
 //
 // Empty while the scene has snapping switched off. The switch is read here
 // rather than at each call site, so a drag cannot forget it.
 PH_API void phCollectSnapLines2d(const PhScene2d &scene,
-                                 const PhNode2d *dragged,
+                                 std::span<const PhNode2d *const> dragged,
                                  std::vector<float> &outX,
                                  std::vector<float> &outY);

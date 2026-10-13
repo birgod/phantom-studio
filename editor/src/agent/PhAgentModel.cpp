@@ -91,6 +91,14 @@ ResolvedObject resolveObject(const std::string &id) {
   return resolved;
 }
 
+// What the user dismissed the chip for: the chip comes back once this changes.
+std::string selectionKey(const PhSelectionModel::Selection &selection) {
+  std::string key = selection.sceneId;
+  for (const auto &id : selection.objectIds())
+    key += "," + id;
+  return key;
+}
+
 std::optional<PhSelectionModel::Kind> selectionKind(std::string_view kind) {
   if (kind == PhSceneObjectKind::Node3d)
     return PhSelectionModel::Kind::Node3d;
@@ -256,12 +264,14 @@ void PhAgentModel::send(const QString &text) {
 
   nlohmann::json context;
   refreshSelectionChip();
-  if (!_selectionChip.isEmpty())
-    context = nlohmann::json::array(
-        {{{"id", _selectionChip.value("id").toString().toStdString()},
-          {"name", _selectionChip.value("name").toString().toStdString()},
-          {"type", _selectionChip.value("type").toString().toStdString()},
-          {"scene", _selectionChip.value("scene").toString().toStdString()}}});
+  for (const QVariant &value : _selectionChip.value("objects").toList()) {
+    const QVariantMap object = value.toMap();
+    context.push_back(
+        {{"id", object.value("id").toString().toStdString()},
+         {"name", object.value("name").toString().toStdString()},
+         {"type", object.value("type").toString().toStdString()},
+         {"scene", object.value("scene").toString().toStdString()}});
+  }
 
   {
     std::lock_guard lock(_approvalMutex);
@@ -568,39 +578,52 @@ QString PhAgentModel::nameOfObject(const QString &id) const {
 }
 
 void PhAgentModel::refreshSelectionChip() {
-  QVariantMap chip;
+  QVariantList objects;
   const auto *settings = PhSettingsServer::section<PhAgentSettings>();
   const bool attach = !settings || settings->attachSelection;
   if (_selection && attach) {
     const auto &selection = _selection->current();
-    const std::string key =
-        selection.objectId.empty() ? selection.sceneId : selection.objectId;
+    const std::string key = selectionKey(selection);
     if (key != _dismissedObject)
       _dismissedObject.clear();
+    const QString sceneId = QString::fromStdString(selection.sceneId);
 
-    if (selection.kind == PhSelectionModel::Kind::Scene &&
-        _dismissedObject.empty()) {
+    if (_dismissedObject.empty() &&
+        selection.kind == PhSelectionModel::Kind::Scene) {
       if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>())
         for (const auto &info : scenes->getSceneInfos())
           if (info.id == selection.sceneId)
-            chip = {{"id", QString::fromStdString(info.id)},
-                    {"name", QString::fromStdString(info.name)},
-                    {"type", "Scene"},
-                    {"scene", QString::fromStdString(info.id)}};
-    } else if (selection.kind != PhSelectionModel::Kind::None &&
-               _dismissedObject.empty()) {
-      const auto resolved = resolveObject(selection.objectId);
-      const QString id = QString::fromStdString(selection.objectId);
-      chip = {{"id", id},
-              {"name", resolved.entry
-                           ? QString::fromStdString(resolved.entry->name)
-                           : id.left(8)},
-              {"type", resolved.entry
-                           ? QString::fromStdString(resolved.entry->typeName)
-                           : QString()},
-              {"scene", QString::fromStdString(selection.sceneId)}};
+            objects << QVariantMap{{"id", sceneId},
+                                   {"name", QString::fromStdString(info.name)},
+                                   {"type", "Scene"},
+                                   {"scene", sceneId}};
+    } else if (_dismissedObject.empty()) {
+      for (const auto &objectId : selection.objectIds()) {
+        const auto resolved = resolveObject(objectId);
+        const QString id = QString::fromStdString(objectId);
+        objects << QVariantMap{
+            {"id", id},
+            {"name", resolved.entry
+                         ? QString::fromStdString(resolved.entry->name)
+                         : id.left(8)},
+            {"type", resolved.entry
+                         ? QString::fromStdString(resolved.entry->typeName)
+                         : QString()},
+            {"scene", sceneId}};
+      }
     }
   }
+
+  // One chip for the whole selection: its name, or a count when it is a set.
+  QVariantMap chip;
+  if (objects.size() == 1) {
+    chip = objects.front().toMap();
+  } else if (!objects.isEmpty()) {
+    chip = {{"id", objects.front().toMap().value("id")},
+            {"name", tr("%1 objects").arg(objects.size())}};
+  }
+  if (!chip.isEmpty())
+    chip["objects"] = objects;
   if (chip != _selectionChip) {
     _selectionChip = std::move(chip);
     emit selectionChipChanged();
@@ -727,9 +750,7 @@ void PhAgentModel::removeAttachment(int index) {
 void PhAgentModel::dismissSelection() {
   if (!_selection)
     return;
-  const auto &selection = _selection->current();
-  _dismissedObject =
-      selection.objectId.empty() ? selection.sceneId : selection.objectId;
+  _dismissedObject = selectionKey(_selection->current());
   refreshSelectionChip();
 }
 

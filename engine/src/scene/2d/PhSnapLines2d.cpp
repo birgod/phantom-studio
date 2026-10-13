@@ -4,12 +4,13 @@
 #include "PhNode2d.hpp"
 #include "PhRendererComponent2d.hpp"
 #include "PhScene2d.hpp"
+#include <algorithm>
 
 namespace {
 
-bool isUnder(const PhNode2d *node, const PhNode2d *ancestor) {
+bool isUnder(const PhNode2d *node, std::span<const PhNode2d *const> ancestors) {
   for (const PhNode2d *n = node; n; n = n->getParent())
-    if (n == ancestor)
+    if (std::ranges::find(ancestors, n) != ancestors.end())
       return true;
   return false;
 }
@@ -17,7 +18,8 @@ bool isUnder(const PhNode2d *node, const PhNode2d *ancestor) {
 // A node offers its lines only while it is on screen: something switched off is
 // not there to line up with, and pulling towards it would be pulling towards
 // nothing the person can see.
-bool contributes(const PhComponent2d &component, const PhNode2d *dragged) {
+bool contributes(const PhComponent2d &component,
+                 std::span<const PhNode2d *const> dragged) {
   auto *node = component.getNode();
   return node && component.isEnabled() && node->isActiveInHierarchy() &&
          !isUnder(node, dragged);
@@ -38,7 +40,8 @@ void addLines(const PhNode2d &node, bool edges, std::vector<float> &outX,
 
 } // namespace
 
-void phCollectSnapLines2d(const PhScene2d &scene, const PhNode2d *dragged,
+void phCollectSnapLines2d(const PhScene2d &scene,
+                          std::span<const PhNode2d *const> dragged,
                           std::vector<float> &outX, std::vector<float> &outY) {
   if (!scene.isSnapEnabled())
     return;

@@ -166,6 +166,9 @@ Rectangle {
                     text: (propertyModel.headerSceneName !== ""
                            ? propertyModel.headerSceneName + " > " : "")
                           + propertyModel.headerTypeName
+                          // A multi-selection shows its active object.
+                          + (propertyModel.selectionCount > 1
+                             ? "  (" + propertyModel.selectionCount + " selected)" : "")
                     color: theme.color.text; font.pixelSize: theme.font.size.normal; font.bold: true
                     elide: Text.ElideRight
                 }

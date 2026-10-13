@@ -509,45 +509,54 @@ void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
             [this](const PhSelectionModel::Selection &sel) {
               if (sel.kind == PhSelectionModel::Kind::GraphNode &&
                   sel.sceneId == _sceneId)
-                focusNode(QString::fromStdString(sel.objectId));
+                focusNode(QString::fromStdString(sel.activeId()));
             });
   }
 }
 
-void PhGraphModel::selectNode(const QString &id) {
+void PhGraphModel::setSelection(const QStringList &ids,
+                                const QString &activeId) {
   if (!_selection)
     return;
   if (_sceneId.empty()) {
     _selection->clear();
     return;
   }
-  if (id.isEmpty()) {
+  if (ids.isEmpty()) {
     // Empty canvas: pick the scene itself, mirroring the 2D viewport.
     _selection->selectSceneId(_sceneId);
     return;
   }
 
-  const std::string nodeId = id.toStdString();
+  std::vector<std::string> nodeIds;
+  for (const QString &id : ids)
+    nodeIds.push_back(id.toStdString());
+  const std::string active = activeId.toStdString();
   const std::string sceneId = _sceneId;
   QPointer<PhGraphModel> guard(this);
   QPointer<PhSelectionModel> selection(_selection);
   runSceneTask(
-      [guard, selection, sceneId, nodeId](PhGraphScene &graph) {
-        const bool found = graph.findNodeRecursive(nodeId) != nullptr;
+      [guard, selection, sceneId, nodeIds, active](PhGraphScene &graph) {
+        std::vector<std::string> found;
+        for (const auto &id : nodeIds)
+          if (graph.findNodeRecursive(id))
+            found.push_back(id);
         if (!guard || !selection)
           return;
         QMetaObject::invokeMethod(
             guard,
-            [guard, selection, sceneId, nodeId, found] {
-              if (!guard || !selection)
+            [selection, sceneId, found, active] {
+              if (!selection)
                 return;
-              if (found) {
-                if (selection->selectObjectId(PhSelectionModel::Kind::GraphNode,
-                                              nodeId, sceneId)) {
-                  return;
-                }
-              }
-              selection->selectSceneId(sceneId);
+              PhSelectionModel::Selection next{
+                  PhSelectionModel::Kind::GraphNode, sceneId, {}};
+              next.objects.apply(PhSelectOp::Replace, found);
+              if (next.objects.contains(active))
+                next.objects.apply(PhSelectOp::Add, std::span(&active, 1));
+              if (next.objects.empty())
+                selection->selectSceneId(sceneId);
+              else
+                selection->select(std::move(next));
             },
             Qt::QueuedConnection);
       },
@@ -587,12 +596,29 @@ void PhGraphModel::focusNode(const QString &id) {
 
 void PhGraphModel::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  // Highlight only when the selected graph node lives in this canvas's scene.
-  if (selection.kind == PhSelectionModel::Kind::GraphNode &&
-      selection.sceneId == _sceneId && !selection.objectId.empty())
-    emit selectionChanged(QString::fromStdString(selection.objectId));
-  else
-    emit selectionChanged({});
+  // Highlight only when the selected graph nodes live in this canvas's scene.
+  emit selectionChanged(selectedNodeIds(),
+                        selectedNodeIds().isEmpty()
+                            ? QString()
+                            : QString::fromStdString(selection.activeId()));
+}
+
+QStringList PhGraphModel::selectedNodeIds() const {
+  QStringList ids;
+  if (!_selection)
+    return ids;
+  const auto &selection = _selection->current();
+  if (selection.kind != PhSelectionModel::Kind::GraphNode ||
+      selection.sceneId != _sceneId)
+    return ids;
+  for (const auto &id : selection.objectIds())
+    ids << QString::fromStdString(id);
+  return ids;
+}
+
+QStringList PhGraphModel::nodesFor(const QString &id) const {
+  const QStringList selected = selectedNodeIds();
+  return selected.contains(id) ? selected : QStringList{id};
 }
 
 void PhGraphModel::showNodeMenu(const QString &id) {
@@ -690,8 +716,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
 
   // Group the current multi-selection (falling back to just this node). Hidden
   // for anchors, which cannot be grouped.
-  QStringList groupSel =
-      _canvasSelection.contains(id) ? _canvasSelection : QStringList{id};
+  const QStringList groupSel = nodesFor(id);
   menu.addAction(tr("Group Selection (%1)").arg(groupSel.size()), this,
                  [this, groupSel] { groupNodes(groupSel); });
 
@@ -752,10 +777,14 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                                      PhVariant(!locked)};
         });
   });
-  QAction *del = menu.addAction(tr("Delete Node"), this, [this, id] {
-    removeNode(id);
-    selectNode("");
-  });
+  const QStringList deleteSel = nodesFor(id);
+  QAction *del = menu.addAction(
+      deleteSel.size() > 1 ? tr("Delete Nodes (%1)").arg(deleteSel.size())
+                           : tr("Delete Node"),
+      this, [this, deleteSel] {
+        removeNodes(deleteSel);
+        setSelection({}, {});
+      });
   del->setEnabled(!locked);
   menu.exec(QCursor::pos());
 }
@@ -896,8 +925,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   QMenu menu(parent);
 
   // Group the current selection, if any, from the canvas background too.
-  if (!_canvasSelection.isEmpty()) {
-    const QStringList sel = _canvasSelection;
+  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty()) {
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
                    [this, sel] { groupNodes(sel); });
     menu.addSeparator();
@@ -1230,10 +1258,6 @@ void PhGraphModel::exitToDepth(int depth) {
   refresh();
 }
 
-void PhGraphModel::setCanvasSelection(const QStringList &ids) {
-  _canvasSelection = ids;
-}
-
 void PhGraphModel::groupNodes(const QStringList &ids) {
   if (ids.isEmpty() || !hasCurrentGraphScene() || !_cs)
     return;
@@ -1443,24 +1467,32 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   return nodeId;
 }
 
-void PhGraphModel::removeNode(const QString &id) {
-  if (!hasCurrentGraphScene())
+void PhGraphModel::removeNodes(const QStringList &ids) {
+  if (!hasCurrentGraphScene() || ids.isEmpty())
     return;
-  const std::string nodeId = id.toStdString();
+  std::vector<std::string> nodeIds;
+  for (const QString &id : ids)
+    nodeIds.push_back(id.toStdString());
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, nodeId, groupId](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, nodeIds, groupId](PhGraphScene &scene) {
         auto *container = scene.containerForGroup(groupId);
-        auto *node = container ? container->findNode(nodeId) : nullptr;
-        // Interface anchors are structural and cannot be deleted on their own.
-        if (!node || node->isLockedInHierarchy() ||
-            dynamic_cast<PhGraphInterfaceNode *>(node))
+        if (!container)
           return;
-        if (cs)
-          cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node,
-                                                                 groupId));
-        else
-          scene.removeNodeFromGroup(groupId, node);
+        PhCommandGroupScope group(cs, nodeIds.size(), "Delete Nodes");
+        for (const auto &nodeId : nodeIds) {
+          auto *node = container->findNode(nodeId);
+          // Interface anchors are structural and cannot be deleted on their
+          // own.
+          if (!node || node->isLockedInHierarchy() ||
+              dynamic_cast<PhGraphInterfaceNode *>(node))
+            continue;
+          if (cs)
+            cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node,
+                                                                   groupId));
+          else
+            scene.removeNodeFromGroup(groupId, node);
+        }
       });
   if (synchronized)
     refresh();

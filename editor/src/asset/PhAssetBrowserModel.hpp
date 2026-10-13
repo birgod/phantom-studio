@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSelectionSet.hpp"
 #include <PhAsset.hpp>
 #include <QAbstractListModel>
 #include <QString>
@@ -16,6 +17,10 @@ class PhAssetBrowserModel : public QAbstractListModel {
       QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
   Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
   Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectedRowChanged)
+  // Every selected item, by absolute path, across folders: what the tree and
+  // the grid highlight and what Delete acts on.
+  Q_PROPERTY(
+      QStringList selectedPaths READ selectedPaths NOTIFY selectedPathsChanged)
   // Case-insensitive name filter. Non-empty prunes the whole tree to matches +
   // their ancestor folders (project-wide), like the outliner's search.
   Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY
@@ -88,6 +93,9 @@ public:
   void setRootPath(const QString &path);
   QString currentPath() const;
   int selectedRow() const { return _selectedRow; }
+  QStringList selectedPaths() const;
+  // The current folder's items in grid order: what a Shift range spans there.
+  Q_INVOKABLE QStringList folderPaths() const;
   QString searchText() const { return _searchText; }
   void setSearchText(const QString &text);
   double viewZoom() const { return _viewZoom; }
@@ -124,6 +132,12 @@ public:
   // resetting the grid's list model, so rapid arrow-key navigation over folders
   // never thrashes (and corrupts) the tree's own row state.
   Q_INVOKABLE void previewSelectPath(const QString &path);
+  // A click on `path`: `toggle` (Ctrl) adds or removes it, `range` (Shift)
+  // selects from the last clicked item to it along `order`, the paths as the
+  // view shows them; both together add the range. The last clicked item is
+  // what the Property panel shows.
+  Q_INVOKABLE void clickPath(const QString &path, bool toggle, bool range,
+                             const QStringList &order);
   // Sync the grid's current folder to a tree path (folder -> into it, asset ->
   // its folder + select). Called once when the slider crosses into grid mode.
   Q_INVOKABLE void revealPath(const QString &path);
@@ -174,7 +188,9 @@ public:
                                           const QString &sourceExtension = {},
                                           const QString &baseTypeName = {});
   Q_INVOKABLE void createFolderInteractive(const QString &destDir = {});
-  Q_INVOKABLE void deleteItemInteractive(int row);
+  // Delete what `path` stands for -- the whole selection when it is part of
+  // it -- after asking.
+  Q_INVOKABLE void deleteInteractive(const QString &path);
   Q_INVOKABLE void importFileInteractive();
   // Containing-folder path for a create initiated from `path` (folder ->
   // itself, asset/container child -> nearest real folder, empty -> current
@@ -191,6 +207,7 @@ signals:
   void rootPathChanged();
   void currentPathChanged();
   void selectedRowChanged();
+  void selectedPathsChanged();
   void searchTextChanged();
   void viewZoomChanged();
   void sortChanged();
@@ -281,6 +298,15 @@ private:
   QString ensureThumbnail(const PhAsset &asset, const QString &assetPath);
   void applyThumbnail(const QString &assetPath, const QString &filePath);
   AssetNode *findNode(const QString &absolutePath) const;
+  // Take `selection` as the selection and show its active item, when it is an
+  // asset, in the Property panel.
+  void applySelection(PhSelectionSet selection);
+  // Drop the grid's row and the whole selection (the folder shown changed).
+  void clearSelection();
+  // After the tree is rebuilt: keep the selection, minus what is gone.
+  void pruneSelection();
+  // Delete one item without refreshing; false says why through importFailed.
+  bool deleteNode(const AssetNode &node);
 
   static constexpr int kThumbnailSize = 128;
 
@@ -291,6 +317,7 @@ private:
   std::unique_ptr<AssetNode> _rootNode;
   AssetNode *_currentNode = nullptr;
   int _selectedRow = -1;
+  PhSelectionSet _selection;
   QString _searchText;
   double _viewZoom = 1.0;
   int _sortKey = SortName;

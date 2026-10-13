@@ -27,6 +27,7 @@ public:
 
   // Editor pick: AABB broad phase then triangle raycast in local space.
   float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
   void onLoad() override;

@@ -108,7 +108,7 @@ Rectangle {
     // list model here, or the resulting model reset corrupts the tree's own
     // row tracking during rapid arrow navigation. The grid is synced to the
     // tree selection lazily, when the slider crosses into grid mode.
-    function selectTreeRow(row) {
+    function selectTreeRow(row, extend) {
         if (row < 0 || row >= assetTree.rows)
             return
         var idx = assetTree.index(row, 0)
@@ -116,7 +116,28 @@ Rectangle {
         var path = assetTreeModel.pathAt(idx)
         selectedTreePath = path
         assetTree.positionViewAtRow(row, TableView.Contain)
-        assetModel.previewSelectPath(path)
+        if (extend === true)
+            assetModel.clickPath(path, false, true, treeRowPaths())
+        else
+            assetModel.previewSelectPath(path)
+    }
+
+    // The tree's rows in the order shown: what a Shift range spans there.
+    function treeRowPaths() {
+        var paths = []
+        for (var r = 0; r < assetTree.rows; ++r)
+            paths.push(assetTreeModel.pathAt(assetTree.index(r, 0)))
+        return paths
+    }
+
+    function isPathSelected(path) {
+        return path !== "" && assetModel.selectedPaths.indexOf(path) >= 0
+    }
+
+    // Delete deletes the selection (after asking).
+    function deleteSelection() {
+        if (assetModel.selectedPaths.length > 0)
+            assetModel.deleteInteractive(assetModel.selectedPaths[0])
     }
 
     // ── Expansion persistence ─────────────────────────────────────────────────
@@ -339,13 +360,18 @@ Rectangle {
                     var idx = assetTree.index(row, 0)
                     var isDir = assetTreeModel.isDirAt(idx)
                     var isOpen = assetTree.isExpanded(row)
+                    var extend = (event.modifiers & Qt.ShiftModifier) !== 0
                     switch (event.key) {
                     case Qt.Key_Down:
-                        assetPanel.selectTreeRow(row + 1)
+                        assetPanel.selectTreeRow(row + 1, extend)
                         event.accepted = true
                         break
                     case Qt.Key_Up:
-                        assetPanel.selectTreeRow(row - 1)
+                        assetPanel.selectTreeRow(row - 1, extend)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Delete:
+                        assetPanel.deleteSelection()
                         event.accepted = true
                         break
                     case Qt.Key_Right:
@@ -389,7 +415,7 @@ Rectangle {
                     required property int depth
                     required property int row
                     readonly property var nodeIndex: treeView.index(row, 0)
-                    readonly property bool selected: assetPanel.selectedTreePath === (model.filePath ?? "")
+                    readonly property bool selected: assetPanel.isPathSelected(model.filePath ?? "")
                     readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
                                                        && model.assetType !== "parent"
 
@@ -524,15 +550,24 @@ Rectangle {
                         onReleased: { isDragging = false }
                         onClicked: (mouse) => {
                             assetTree.forceActiveFocus()
-                            assetPanel.selectedTreePath = model.filePath ?? ""
+                            const path = model.filePath ?? ""
+                            assetPanel.selectedTreePath = path
                             treeSel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
                             if (mouse.button === Qt.RightButton) {
+                                // The menu acts on the selection the row is
+                                // part of; another row is picked on its own.
+                                if (!selected)
+                                    assetModel.previewSelectPath(path)
                                 assetModel.showContextMenuForPath(
-                                    model.assetType === "parent" ? "" : (model.filePath ?? ""))
+                                    model.assetType === "parent" ? "" : path)
                                 return
                             }
                             // Light selection only; the grid follows on slide.
-                            assetModel.previewSelectPath(model.filePath ?? "")
+                            const range = (mouse.modifiers & Qt.ShiftModifier) !== 0
+                            assetModel.clickPath(path,
+                                                 (mouse.modifiers & Qt.ControlModifier) !== 0,
+                                                 range,
+                                                 range ? assetPanel.treeRowPaths() : [])
                         }
                         onDoubleClicked: (mouse) => {
                             if (mouse.button !== Qt.LeftButton)
@@ -593,6 +628,10 @@ Rectangle {
                             assetModel.activateRow(assetGrid.currentIndex)
                         event.accepted = true
                         return
+                    case Qt.Key_Delete:
+                        assetPanel.deleteSelection()
+                        event.accepted = true
+                        return
                     default:
                         return
                     }
@@ -620,9 +659,11 @@ Rectangle {
                 delegate: Rectangle {
                     id: assetDelegate
                     width: assetPanel.cellW - 4; height: assetPanel.cellH - 4
-                    color: (assetModel.selectedRow === index && !model.isDirectory) ? theme.color.selectionSoft
+                    readonly property bool selected: model.assetType !== "parent"
+                                                     && assetPanel.isPathSelected(model.filePath ?? "")
+                    color: selected ? theme.color.selectionSoft
                          : rma.containsMouse ? theme.color.rowHover : "transparent"
-                    border.color: (assetModel.selectedRow === index && !model.isDirectory) ? theme.color.accent : "transparent"
+                    border.color: selected ? theme.color.accent : "transparent"
                     border.width: 1
                     radius: 3
 
@@ -743,12 +784,20 @@ Rectangle {
                                 assetGrid.renamingRow = -1
                                 return
                             }
+                            const isParent = model.assetType === "parent"
+                            const path = model.filePath ?? ""
                             if (mouse.button === Qt.RightButton) {
-                                const isParent = model.assetType === "parent"
+                                // The menu acts on the selection the item is
+                                // part of; another item is picked on its own.
+                                if (!isParent && !assetPanel.isPathSelected(path))
+                                    assetModel.clickPath(path, false, false, [])
                                 assetModel.showContextMenu(isParent ? -1 : index)
-                            } else {
-                                if (!model.isDirectory || model.isContainer)
-                                    assetModel.selectAsset(index)
+                            } else if (!isParent) {
+                                const range = (mouse.modifiers & Qt.ShiftModifier) !== 0
+                                assetModel.clickPath(path,
+                                                     (mouse.modifiers & Qt.ControlModifier) !== 0,
+                                                     range,
+                                                     range ? assetModel.folderPaths() : [])
                             }
                         }
                         onDoubleClicked: (mouse) => {

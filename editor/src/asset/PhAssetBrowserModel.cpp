@@ -195,9 +195,7 @@ void PhAssetBrowserModel::resort() {
   rec(_rootNode.get());
   endResetModel();
   emit treeRebuilt();
-  _selectedRow = -1;
-  emit selectedRowChanged();
-  emit assetSelected({});
+  pruneSelection();
 }
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
@@ -336,9 +334,7 @@ void PhAssetBrowserModel::navigateUp() {
   _currentNode = _currentNode->parent;
   endResetModel();
   emit currentPathChanged();
-  _selectedRow = -1;
-  emit selectedRowChanged();
-  emit assetSelected({});
+  clearSelection();
 }
 
 void PhAssetBrowserModel::navigateInto(int row) {
@@ -360,9 +356,7 @@ void PhAssetBrowserModel::navigateInto(int row) {
   _currentNode = child;
   endResetModel();
   emit currentPathChanged();
-  _selectedRow = -1;
-  emit selectedRowChanged();
-  emit assetSelected({});
+  clearSelection();
 }
 
 void PhAssetBrowserModel::selectAsset(int row) {
@@ -370,22 +364,91 @@ void PhAssetBrowserModel::selectAsset(int row) {
   const int childRow = row - offset;
   if (!_currentNode || childRow < 0 ||
       childRow >= static_cast<int>(_currentNode->children.size())) {
-    _selectedRow = -1;
-    emit selectedRowChanged();
-    emit assetSelected({});
+    clearSelection();
     return;
   }
   const AssetNode &n = *_currentNode->children[childRow];
   const bool hasAsset = _as && _as->getByPath(n.absolutePath.toStdString());
   if (n.isDirectory && !hasAsset) {
-    _selectedRow = -1;
-    emit selectedRowChanged();
-    emit assetSelected({});
+    clearSelection();
     return;
   }
   _selectedRow = row;
   emit selectedRowChanged();
-  emit assetSelected(n.absolutePath);
+  applySelection(PhSelectionSet(n.absolutePath.toStdString()));
+}
+
+QStringList PhAssetBrowserModel::selectedPaths() const {
+  QStringList paths;
+  for (const auto &path : _selection.ids())
+    paths << QString::fromStdString(path);
+  return paths;
+}
+
+QStringList PhAssetBrowserModel::folderPaths() const {
+  QStringList paths;
+  if (_currentNode)
+    for (const auto &child : _currentNode->children)
+      paths << child->absolutePath;
+  return paths;
+}
+
+void PhAssetBrowserModel::clickPath(const QString &path, bool toggle,
+                                    bool range, const QStringList &order) {
+  if (path.isEmpty() || !findNode(path))
+    return;
+  PhSelectionSet next = _selection;
+  const std::string target = path.toStdString();
+  if (range) {
+    std::vector<std::string> rows;
+    for (const QString &row : order)
+      rows.push_back(row.toStdString());
+    next.selectRange(target, rows, toggle);
+  } else {
+    next.apply(toggle ? PhSelectOp::Toggle : PhSelectOp::Replace,
+               std::span(&target, 1));
+  }
+  applySelection(std::move(next));
+}
+
+void PhAssetBrowserModel::applySelection(PhSelectionSet selection) {
+  const bool changed = selection != _selection;
+  _selection = std::move(selection);
+  if (changed)
+    emit selectedPathsChanged();
+  // Plain folders clear the asset inspector; assets show in it. A container
+  // that expands like a folder (e.g. a 3D scene container) still backs a real
+  // asset, so it selects like one.
+  const QString active = QString::fromStdString(_selection.active());
+  AssetNode *node = active.isEmpty() ? nullptr : findNode(active);
+  const bool hasAsset =
+      node && _as && _as->getByPath(node->absolutePath.toStdString());
+  emit assetSelected(node && (!node->isDirectory || hasAsset) ? active
+                                                              : QString{});
+}
+
+void PhAssetBrowserModel::pruneSelection() {
+  _selectedRow = -1;
+  emit selectedRowChanged();
+  std::vector<std::string> gone;
+  for (const auto &path : _selection.ids())
+    if (!findNode(QString::fromStdString(path)))
+      gone.push_back(path);
+  if (gone.empty())
+    return;
+  const bool activeGone =
+      std::ranges::find(gone, _selection.active()) != gone.end();
+  _selection.apply(PhSelectOp::Remove, gone);
+  emit selectedPathsChanged();
+  // The Property panel may be showing the asset that went.
+  if (activeGone)
+    emit assetSelected({});
+}
+
+void PhAssetBrowserModel::clearSelection() {
+  _selectedRow = -1;
+  emit selectedRowChanged();
+  applySelection({});
 }
 
 int PhAssetBrowserModel::rowForPath(const QString &absolutePath) const {
@@ -406,9 +469,10 @@ void PhAssetBrowserModel::navigateToPath(const QString &dirPath) {
   _currentNode = node;
   endResetModel();
   emit currentPathChanged();
+  // The grid's row is of the folder it left. The selection is by path and may
+  // span folders (the tree's), so it stays.
   _selectedRow = -1;
   emit selectedRowChanged();
-  emit assetSelected({});
 }
 
 void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
@@ -428,16 +492,11 @@ void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
 }
 
 void PhAssetBrowserModel::previewSelectPath(const QString &path) {
-  AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
-  // Plain folders clear the asset inspector; assets show in it. A container
-  // that expands like a folder (e.g. a 3D scene container) still backs a real
-  // asset, so it selects like one — matching the grid's selectAsset(). No
-  // model reset here — that is what made arrow-navigation over folders
+  // No model reset here -- that is what made arrow-navigation over folders
   // unstable.
-  const bool hasAsset =
-      node && _as && _as->getByPath(node->absolutePath.toStdString());
-  const bool selectable = node && (!node->isDirectory || hasAsset);
-  emit assetSelected(selectable ? node->absolutePath : QString{});
+  applySelection(path.isEmpty() || !findNode(path)
+                     ? PhSelectionSet()
+                     : PhSelectionSet(path.toStdString()));
 }
 
 bool PhAssetBrowserModel::hasPath(const QString &path) const {
@@ -584,9 +643,7 @@ void PhAssetBrowserModel::refresh() {
   endResetModel();
   emit treeRebuilt();
   emit currentPathChanged();
-  _selectedRow = -1;
-  emit selectedRowChanged();
-  emit assetSelected({});
+  pruneSelection();
 
   // Drop cached thumbnails for assets that no longer exist (deleted this
   // session or externally, or orphaned from a previous run).
@@ -1114,9 +1171,14 @@ bool PhAssetBrowserModel::deleteItem(int row) {
   if (!_currentNode || childRow < 0 ||
       childRow >= static_cast<int>(_currentNode->children.size()))
     return false;
+  const bool ok = deleteNode(*_currentNode->children[childRow]);
+  if (ok && _selectedRow == row)
+    clearSelection();
+  refresh();
+  return ok;
+}
 
-  const AssetNode &n = *_currentNode->children[childRow];
-
+bool PhAssetBrowserModel::deleteNode(const AssetNode &n) {
   if (!_as) {
     emit importFailed("No project open.");
     return false;
@@ -1126,7 +1188,6 @@ bool PhAssetBrowserModel::deleteItem(int row) {
   // part of the container, and it comes back the moment that file is read.
   if (n.isVirtual) {
     emit importFailed(n.name + " is part of the file that publishes it.");
-    refresh();
     return false;
   }
 
@@ -1137,18 +1198,9 @@ bool PhAssetBrowserModel::deleteItem(int row) {
   const bool realFolder = n.isDirectory && n.assetType == "directory";
   const bool ok = realFolder ? _as->deleteFolder(n.absolutePath.toStdString())
                              : _as->deleteAsset(n.absolutePath.toStdString());
-  if (!ok) {
+  if (!ok)
     emit importFailed(QString("Failed to delete: %1").arg(n.name));
-    return false;
-  }
-
-  if (_selectedRow == row) {
-    _selectedRow = -1;
-    emit selectedRowChanged();
-    emit assetSelected({});
-  }
-  refresh();
-  return true;
+  return ok;
 }
 
 bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
@@ -1298,16 +1350,35 @@ void PhAssetBrowserModel::createFolderInteractive(const QString &destDir) {
     emit createdItem(newPath, row);
 }
 
-void PhAssetBrowserModel::deleteItemInteractive(int row) {
-  const int childRow = row - parentOffset();
-  if (!_currentNode || childRow < 0 ||
-      childRow >= static_cast<int>(_currentNode->children.size()))
+void PhAssetBrowserModel::deleteInteractive(const QString &path) {
+  QStringList paths = _selection.contains(path.toStdString())
+                          ? selectedPaths()
+                          : QStringList{path};
+  // What is inside a folder that goes goes with it; asking for it again would
+  // find nothing there.
+  auto inside = [&](const QString &candidate) {
+    return std::ranges::any_of(paths, [&](const QString &folder) {
+      return candidate != folder && candidate.startsWith(folder + '/');
+    });
+  };
+  QStringList targets;
+  for (const QString &candidate : paths)
+    if (findNode(candidate) && !inside(candidate))
+      targets << candidate;
+  if (targets.isEmpty())
     return;
-  const QString name = _currentNode->children[childRow]->name;
 
-  if (PhEditor::getInstance().confirm(tr("Delete"),
-                                      tr("Delete \"%1\"?").arg(name)))
-    deleteItem(row);
+  const QString question =
+      targets.size() == 1
+          ? tr("Delete \"%1\"?").arg(findNode(targets.front())->name)
+          : tr("Delete %1 items?").arg(targets.size());
+  if (!PhEditor::getInstance().confirm(tr("Delete"), question))
+    return;
+  for (const QString &target : targets)
+    if (const AssetNode *node = findNode(target))
+      deleteNode(*node);
+  clearSelection();
+  refresh();
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
@@ -1484,8 +1555,9 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
         else
           emit renameRequestedPath(treePath);
       });
+      const QString deletePath = pathForMenu(row, treePath);
       menu.addAction(tr("Delete"), this,
-                     [this, row] { deleteItemInteractive(row); });
+                     [this, deletePath] { deleteInteractive(deletePath); });
     }
     addAssetActions(menu, treePath.isEmpty() ? pathForRow(row) : treePath);
   }

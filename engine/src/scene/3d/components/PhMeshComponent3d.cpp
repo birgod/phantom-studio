@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <span>
 
 namespace {
 
@@ -143,6 +144,61 @@ float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
   return best;
 }
 
+// Every primitive's corners in local space: triangles honour the sub-mesh
+// ranges as the raycast does, lines are flat pairs as pickLines reads them.
+// Stops when `visit` returns true and says so.
+template <typename Visit>
+bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
+  const uint8_t *vbytes = mesh.getVertexData().data();
+  const uint8_t *ibytes = mesh.getIndexData().data();
+  if (!vbytes || !ibytes)
+    return false;
+  const uint32_t vcount = mesh.getVertexCount();
+  const uint32_t icount = mesh.getIndexCount();
+  const auto *vertices =
+      reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
+  const auto *indices = reinterpret_cast<const uint32_t *>(ibytes);
+
+  if (mesh.getTopology() == PhMesh3d::Topology::Lines) {
+    for (uint32_t i = 0; i + 1 < icount; i += 2) {
+      if (indices[i] >= vcount || indices[i + 1] >= vcount)
+        continue;
+      const PhVector3f segment[2] = {vertices[indices[i]].position,
+                                     vertices[indices[i + 1]].position};
+      if (visit(std::span<const PhVector3f>(segment)))
+        return true;
+    }
+    return false;
+  }
+
+  auto triangle = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
+    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
+      return false;
+    const PhVector3f corners[3] = {vertices[i0].position, vertices[i1].position,
+                                   vertices[i2].position};
+    return visit(std::span<const PhVector3f>(corners));
+  };
+  const auto &subs = mesh.getSubMeshes();
+  if (subs.empty()) {
+    for (uint32_t i = 0; i + 2 < icount; i += 3)
+      if (triangle(indices[i], indices[i + 1], indices[i + 2]))
+        return true;
+    return false;
+  }
+  for (const auto &sub : subs) {
+    const uint32_t off = static_cast<uint32_t>(sub.vertexOffset);
+    for (uint32_t k = 0; k + 2 < sub.indexCount; k += 3) {
+      const uint32_t base = sub.firstIndex + k;
+      if (base + 2 >= icount)
+        break;
+      if (triangle(off + indices[base], off + indices[base + 1],
+                   off + indices[base + 2]))
+        return true;
+    }
+  }
+  return false;
+}
+
 } // namespace
 
 struct PhMeshComponent3d::Impl {
@@ -194,6 +250,21 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
   if (!bounds.intersectRay(lo, ld, tAabb))
     return -1.0f;
   return raycastMeshLocal(*mesh, lo, ld);
+}
+
+bool PhMeshComponent3d::pickRect(const PhRectPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return false;
+  PhMesh3dResource *mesh = _impl->mesh.get();
+  if (!mesh)
+    return false;
+  const PhRectPickContext local =
+      context.withModel(getNode()->getWorldMatrix());
+  if (!local.mayOverlap(mesh->getLocalBounds()))
+    return false;
+  return anyPrimitive(*mesh, [&](std::span<const PhVector3f> primitive) {
+    return local.overlaps(primitive);
+  });
 }
 
 void PhMeshComponent3d::onLoad() {

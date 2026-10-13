@@ -311,6 +311,17 @@ float PhPanoramicProjectorComponent3d::pick(
   return t > 0.0f ? t : -1.0f;
 }
 
+// A marquee takes it by where it stands: the node's origin, where its gizmo is
+// centred.
+bool PhPanoramicProjectorComponent3d::pickRect(
+    const PhRectPickContext &context) const {
+  if (!getNode())
+    return false;
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  return context.containsPoint(
+      PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
+}
+
 PH_REGISTRATION {
   PhType<PhPanoramicProjectorComponent3d>("PanoramicProjectorComponent3d")
       .module("Scene3d")

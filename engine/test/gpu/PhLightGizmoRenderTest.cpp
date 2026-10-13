@@ -81,6 +81,20 @@ struct GizmoImage {
 
   int size = 0;
   std::vector<bool> lit;
+  // Red leading green leading blue: the selection's colour.
+  std::vector<bool> orange;
+
+  bool orangeNear(const PhVector2f &p, int radius) const {
+    for (int dy = -radius; dy <= radius; ++dy)
+      for (int dx = -radius; dx <= radius; ++dx) {
+        const int x = static_cast<int>(p.x()) + dx;
+        const int y = static_cast<int>(p.y()) + dy;
+        if (x >= 0 && y >= 0 && x < size && y < size &&
+            orange[static_cast<size_t>(y) * size + x])
+          return true;
+      }
+    return false;
+  }
 
   bool at(int x, int y) const {
     if (x < 0 || y < 0 || x >= size || y >= size)
@@ -188,8 +202,8 @@ PhVector2f project(PhCameraComponent3d &camera, const PhVector3f &world,
 }
 
 // Renders through renderEditor, which is the path that draws gizmos at all.
-bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
-                 int size = 128) {
+bool renderGizmo(PhScene3d &scene, std::vector<PhNode3d *> selection,
+                 GizmoImage &out, int size = 128) {
   PhScene3dRenderer renderer;
   renderer.setSize(size, size);
   renderer.setClearColor(kClearColor);
@@ -199,9 +213,6 @@ bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
   auto *camera = scene.getRuntimeCamera();
   if (!camera)
     return false;
-  std::vector<PhNode3d *> selection;
-  if (selected)
-    selection.push_back(selected);
   if (!renderer.renderEditor(scene, *camera, selection))
     return false;
 
@@ -212,6 +223,7 @@ bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
   out = GizmoImage{};
   out.size = size;
   out.lit.assign(static_cast<size_t>(size) * size, false);
+  out.orange.assign(static_cast<size_t>(size) * size, false);
   for (int y = 0; y < image->height(); ++y) {
     int span = 0;
     for (int x = 0; x < image->width(); ++x) {
@@ -221,6 +233,8 @@ bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
         ++out.litPixels;
         ++span;
         out.lit[static_cast<size_t>(y) * size + x] = true;
+        out.orange[static_cast<size_t>(y) * size + x] =
+            p.r > p.g + 0.1f && p.g > p.b + 0.1f;
         if (p.r + p.g + p.b >
             out.brightest.r + out.brightest.g + out.brightest.b)
           out.brightest = p;
@@ -231,6 +245,14 @@ bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
     }
   }
   return true;
+}
+
+bool renderGizmo(PhScene3d &scene, PhNode3d *selected, GizmoImage &out,
+                 int size = 128) {
+  std::vector<PhNode3d *> selection;
+  if (selected)
+    selection.push_back(selected);
+  return renderGizmo(scene, std::move(selection), out, size);
 }
 
 } // namespace
@@ -267,6 +289,49 @@ TEST_F(PhLightGizmoRender, SelectionTurnsTheGizmoOrange) {
   // Orange: red leads, blue trails.
   EXPECT_GT(selected.brightest.r, selected.brightest.g);
   EXPECT_GT(selected.brightest.g, selected.brightest.b);
+}
+
+// A multi-selection is all orange, not just the first of it.
+TEST_F(PhLightGizmoRender, EverySelectedLightTurnsOrange) {
+  GizmoSceneFixture fixture;
+  auto *second = new PhNode3d("Second");
+  second->transform().setPosition({3.0f, 0.0f, 0.0f});
+  second->addComponent(std::make_shared<PhLightComponent3d>());
+  fixture.scene.getRootNode()->addChild(second);
+  const PhVector2f first =
+      project(*fixture.camera, fixture.lightNode->transform().position(), 128);
+  const PhVector2f other = project(*fixture.camera, {3.0f, 0.0f, 0.0f}, 128);
+
+  GizmoImage one;
+  if (!renderGizmo(fixture.scene, fixture.lightNode, one))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_TRUE(one.orangeNear(first, 6));
+  EXPECT_FALSE(one.orangeNear(other, 6));
+
+  GizmoImage both;
+  ASSERT_TRUE(renderGizmo(fixture.scene, {fixture.lightNode, second}, both));
+  EXPECT_TRUE(both.orangeNear(first, 6));
+  EXPECT_TRUE(both.orangeNear(other, 6))
+      << "the second of the set stayed white";
+}
+
+// A selected object marks its origin with a dot, even one with nothing of its
+// own to draw; an unselected one does not.
+TEST_F(PhLightGizmoRender, ASelectedObjectShowsItsOrigin) {
+  GizmoSceneFixture fixture;
+  auto *empty = new PhNode3d("Empty");
+  empty->transform().setPosition({3.0f, 2.0f, 0.0f});
+  fixture.scene.getRootNode()->addChild(empty);
+  const PhVector2f origin = project(*fixture.camera, {3.0f, 2.0f, 0.0f}, 128);
+
+  GizmoImage plain;
+  if (!renderGizmo(fixture.scene, nullptr, plain))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_FALSE(plain.near(origin.x(), origin.y(), 3));
+
+  GizmoImage selected;
+  ASSERT_TRUE(renderGizmo(fixture.scene, empty, selected));
+  EXPECT_TRUE(selected.orangeNear(origin, 2));
 }
 
 // Sized in pixels, so moving the camera away must not shrink it. This is the

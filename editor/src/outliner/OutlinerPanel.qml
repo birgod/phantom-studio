@@ -140,41 +140,53 @@ Rectangle {
         return false
     }
 
-    function selectRow(row) {
+    // Shift extends the selection from the anchor, as Shift+click does.
+    function selectRow(row, extend) {
         if (row < 0 || row >= treeView.rows)
             return
         var idx = treeView.index(row, 0)
         selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
-        outlinerModel.selectItem(idx)
+        outlinerModel.clickItem(idx, false, extend === true,
+                                extend === true ? rowKeys() : [])
         treeView.positionViewAtRow(row, TableView.Contain)
+    }
+
+    // The rows in the order the tree shows them: what a Shift range spans.
+    function rowKeys() {
+        var keys = []
+        for (var row = 0; row < treeView.rows; ++row)
+            keys.push(outlinerModel.stableKey(treeView.index(row, 0)))
+        return keys
     }
 
     function prepareCreation(parentIdx) {
         outlinerModel.setKeyExpanded(outlinerModel.stableKey(parentIdx), true)
     }
 
-    function rebuildAfterCreation(newIdx, parentIdx) {
+    // `selected` says the model already selected what it created (the copies
+    // of a set); the row is then only made current.
+    function rebuildAfterCreation(newIdx, parentIdx, selected) {
         if (!newIdx || !newIdx.valid)
             return
         var newKey = outlinerModel.stableKey(newIdx)
         var currentParentIdx = outlinerModel.parentIndex(newIdx)
         outlinerModel.setKeyExpanded(outlinerModel.stableKey(currentParentIdx), true)
         outlinerModel.rebuild()
-        if (!selectByStableKey(newKey))
+        if (!selectByStableKey(newKey, selected !== true))
             syncTreeView()
     }
 
-    // The copy lands as a new row, so reuse the creation bookkeeping: expand
-    // its parent, rebuild, and make the copy the current row.
+    // The copies land as new rows, so reuse the creation bookkeeping: expand
+    // their parent, rebuild, and make the last copy the current row.
     function duplicateAt(index) {
         var newIdx = outlinerModel.duplicateNode(index)
-        rebuildAfterCreation(newIdx, outlinerModel.parentIndex(index))
+        rebuildAfterCreation(newIdx, outlinerModel.parentIndex(index), true)
     }
 
     function pasteInto(index) {
         prepareCreation(index)
         var newIdx = outlinerModel.pasteNode(index)
-        rebuildAfterCreation(newIdx, index)
+        rebuildAfterCreation(newIdx, index, true)
     }
 
     function cutAt(index) {
@@ -339,11 +351,19 @@ Rectangle {
                     }
                     switch (event.key) {
                     case Qt.Key_Down:
-                        outlinerPanel.selectRow(row + 1)
+                        outlinerPanel.selectRow(row + 1, (event.modifiers & Qt.ShiftModifier) !== 0)
                         event.accepted = true
                         break
                     case Qt.Key_Up:
-                        outlinerPanel.selectRow(row - 1)
+                        outlinerPanel.selectRow(row - 1, (event.modifiers & Qt.ShiftModifier) !== 0)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Delete:
+                        if (outlinerModel.canDelete(idx)) {
+                            outlinerModel.removeNode(idx)
+                            selModel.clearCurrentIndex()
+                            outlinerPanel.syncTreeView()
+                        }
                         event.accepted = true
                         break
                     case Qt.Key_Right:
@@ -395,7 +415,7 @@ Rectangle {
                     // the stale index points at a freed item.
                     function nodeIndex() { return treeView.index(row, 0) }
                     readonly property string itemKey: model.stableKey
-                    readonly property bool selected: treeView.currentRow === row
+                    readonly property bool selected: model.selected === true
                     readonly property bool isScene: model.itemKind === "scene"
                     // Scenes drag to reorder; nodes drag to reparent/move.
                     readonly property bool canDrag: model.movable === true || isScene
@@ -640,10 +660,22 @@ Rectangle {
                         }
                         onClicked: (mouse) => {
                             treeView.forceActiveFocus()
-                            selModel.setCurrentIndex(nodeIndex(), ItemSelectionModel.ClearAndSelect)
-                            outlinerModel.selectItem(nodeIndex())
-                            if (mouse.button === Qt.RightButton)
+                            if (mouse.button === Qt.RightButton) {
+                                // The menu acts on the selection the row is
+                                // part of; another row is picked on its own.
+                                if (!selected) {
+                                    selModel.setCurrentIndex(nodeIndex(), ItemSelectionModel.ClearAndSelect)
+                                    outlinerModel.selectItem(nodeIndex())
+                                }
                                 outlinerModel.showContextMenu(nodeIndex())
+                                return
+                            }
+                            const range = (mouse.modifiers & Qt.ShiftModifier) !== 0
+                            selModel.setCurrentIndex(nodeIndex(), ItemSelectionModel.ClearAndSelect)
+                            outlinerModel.clickItem(nodeIndex(),
+                                                    (mouse.modifiers & Qt.ControlModifier) !== 0,
+                                                    range,
+                                                    range ? outlinerPanel.rowKeys() : [])
                         }
                         onDoubleClicked: (mouse) => {
                             if (mouse.button !== Qt.LeftButton)

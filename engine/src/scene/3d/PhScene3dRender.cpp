@@ -542,7 +542,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                               PhCameraComponent3d &camera,
                               PhScene3dRenderMode mode, uint32_t viewportWidth,
                               uint32_t viewportHeight,
-                              const PhNode3d *selectedNode) {
+                              std::span<PhNode3d *const> selectedNodes) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
@@ -566,7 +566,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
-                      viewportWidth, viewportHeight, selectedNode);
+                      viewportWidth, viewportHeight, selectedNodes);
 }
 
 void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
@@ -575,7 +575,7 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                   const PhVector3f &cameraPosition,
                                   uint32_t viewportWidth,
                                   uint32_t viewportHeight,
-                                  const PhNode3d *selectedNode) {
+                                  std::span<PhNode3d *const> selectedNodes) {
   if (_impl->rootNode) {
     auto *gizmo =
         _impl->rootNode->getComponentInChildren<PhTransformGizmoComponent3d>();
@@ -588,7 +588,7 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
   _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPosition,
                                 static_cast<float>(viewportWidth),
                                 static_cast<float>(viewportHeight),
-                                getRootNode(), &camera, selectedNode);
+                                getRootNode(), &camera, selectedNodes);
 }
 
 void PhScene3d::collectTargetCameras(PhNode3d *node,

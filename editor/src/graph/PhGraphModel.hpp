@@ -64,9 +64,6 @@ public:
   Q_INVOKABLE void enterGroup(const QString &id);
   // Ascend to the given breadcrumb depth (0 = root).
   Q_INVOKABLE void exitToDepth(int depth);
-  // The canvas pushes its current multi-selection here so native context menus
-  // can offer "Group Selection" for the whole set.
-  Q_INVOKABLE void setCanvasSelection(const QStringList &ids);
   // Wrap the given sibling nodes into a new group in the current view.
   Q_INVOKABLE void groupNodes(const QStringList &ids);
 
@@ -96,7 +93,8 @@ public:
   Q_INVOKABLE QString addPrefabInstance(const QString &path, qreal x, qreal y);
 
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
-  Q_INVOKABLE void removeNode(const QString &id);
+  // One step to undo, however many there are.
+  Q_INVOKABLE void removeNodes(const QStringList &ids);
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
@@ -134,8 +132,10 @@ public:
   // rendered viewport, so only this scene-side FPS is exposed.
   Q_INVOKABLE float sceneFps() const;
 
-  // Canvas picked a node (empty id clears): reported to the selection hub.
-  Q_INVOKABLE void selectNode(const QString &id);
+  // The canvas's new selection, reported to the hub: `activeId` is the node
+  // clicked last. Nothing selected picks the scene itself.
+  Q_INVOKABLE void setSelection(const QStringList &ids,
+                                const QString &activeId);
 
   // Focus/frame a node: navigate into its group (if any) and ask the canvas to
   // center on it. Driven by outliner double-click via the selection hub.
@@ -151,8 +151,8 @@ signals:
   void portValuesChanged();
   void nodePreviewsChanged();
   void breadcrumbChanged();
-  // The canvas should mark this node id as selected (empty clears).
-  void selectionChanged(const QString &id);
+  // The canvas should mark these nodes as selected (empty clears).
+  void selectionChanged(const QStringList &ids, const QString &activeId);
   // The canvas should center the view on this node (after any navigation).
   void nodeFocusRequested(const QString &id);
   // A new asset was written from here (a script node's file), so whatever
@@ -165,6 +165,10 @@ signals:
 private:
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  // The hub's selection when it is nodes of this graph.
+  QStringList selectedNodeIds() const;
+  // What a menu on node `id` acts on: the selection when `id` is part of it.
+  QStringList nodesFor(const QString &id) const;
   bool hasCurrentGraphScene() const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
   std::shared_ptr<PhSceneRuntime>
@@ -189,7 +193,6 @@ private:
   // root). All snapshots and structural edits are scoped to this container.
   std::vector<std::string> _containerPath;
   QVariantList _breadcrumbSnapshot;
-  QStringList _canvasSelection;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
   std::string _propertyEditSceneId;

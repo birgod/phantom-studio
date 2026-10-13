@@ -82,6 +82,7 @@ protected:
                          bool consumed) override;
   void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
+  void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) override;
   void onAfterWheelScroll() override;
   void onNavDragBegin() override;
   void onNavDrag(NavTool tool, float dx, float dy) override;
@@ -118,7 +119,23 @@ private:
 
   PhSceneFrameNode *_sceneNode = nullptr;
 
+  // What a left press on the node `hitId` (empty: nothing, `canvas`: a canvas)
+  // does to the selection, once the scene has said what was under it.
+  void pressSelect(const QPointF &pressPos, bool toggle,
+                   const std::string &hitId, bool canvas);
+  // A press whose selection waits for the release: it applies only if the
+  // press did not turn into a drag (a marquee, or moving the set).
+  void deferClick(const QPointF &pressPos, const std::string &hitId,
+                  bool toggle);
+  void finishClick(const QPointF &releasePos);
+  bool _clickPending = false;
+  QPointF _clickPos;
+  std::string _clickId;
+  bool _clickToggle = false;
+
   bool _hasScene2d = false;
+  // Every selected node is outlined; the active one carries the gizmo.
+  std::vector<std::string> _selectedObjectIds;
   std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   bool _pendingViewFit = false;

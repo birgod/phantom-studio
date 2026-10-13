@@ -6,6 +6,7 @@
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <QQuickItem>
+#include <QRectF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <atomic>
@@ -19,6 +20,9 @@ class QTimer;
 class PH_EDITOR_API PhSceneView : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(float sceneFps READ sceneFps NOTIFY sceneFpsChanged)
+  // The selection rectangle being dragged out, in item coordinates; empty
+  // while there is none.
+  Q_PROPERTY(QRectF marqueeRect READ marqueeRect NOTIFY marqueeRectChanged)
 
 public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
@@ -38,6 +42,7 @@ public:
   // Scene update rate reported by the owning runtime (the runtime-thread loop
   // rate when threaded, or the engine tick rate when non-threaded).
   float sceneFps() const;
+  QRectF marqueeRect() const { return _marqueeRect; }
 
   // Navigation by dragging from an overlay button, for pointers that have no
   // middle button or wheel to speak of (a remote desktop, a pen). The press
@@ -52,6 +57,7 @@ public:
 
 signals:
   void sceneFpsChanged();
+  void marqueeRectChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -79,6 +85,16 @@ protected:
   virtual void onAfterMouseMove() {}
   virtual void onAfterMouseRelease(const PhMouseButtonEvent &event) {}
   virtual void onAfterWheelScroll() {}
+  // A left press the scene did not take may start a marquee: a view calls this
+  // from onAfterMousePress (which lands after the press, so it says nothing if
+  // the button is up by then). Dragged past a few pixels the rectangle shows;
+  // the release hands it to onMarqueeFinished, before onAfterMouseRelease.
+  void armMarquee(const QPointF &origin);
+  // How far (|dx| + |dy|, logical pixels) a press may travel and still be a
+  // click rather than a drag.
+  static constexpr qreal kClickTravel = 4.0;
+  bool isLeftButtonDown() const { return _leftDown; }
+  virtual void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {}
   // The three halves of a navigation drag. Begin snapshots the view; each
   // drag call is measured from that snapshot, never from the previous call.
   virtual void onNavDragBegin() {}
@@ -149,6 +165,11 @@ private:
   // when the size has changed. Null when there are none to offer.
   std::shared_ptr<PhGpuSharedSwapchain>
   sharedTargetsFor(const QSize &pixelSize);
+
+  bool _leftDown = false;
+  bool _marqueeArmed = false;
+  QPointF _marqueeOrigin;
+  QRectF _marqueeRect;
 
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;

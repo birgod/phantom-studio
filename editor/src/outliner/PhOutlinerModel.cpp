@@ -130,16 +130,17 @@ NodeT *findSceneNodeById(PhScene &scene, const std::string &id) {
 // paste can reject a 2D subtree dropped on a 3D scene. Text (TOML) keeps a copy
 // readable and pasteable outside the editor.
 constexpr auto CLIPBOARD_KIND_KEY = "phantomSceneKind";
-constexpr auto CLIPBOARD_NODE_KEY = "node";
+constexpr auto CLIPBOARD_NODES_KEY = "nodes";
 
-QString encodeClipboard(const QString &kind, const PhArchive &node) {
+QString encodeClipboard(const QString &kind, PhArchive nodes) {
   PhArchive doc = PhArchive::object();
   doc[CLIPBOARD_KIND_KEY] = PhArchive(kind.toStdString());
-  doc[CLIPBOARD_NODE_KEY] = node;
+  doc[CLIPBOARD_NODES_KEY] = std::move(nodes);
   return QString::fromStdString(doc.dump(PhArchive::Format::TOML));
 }
 
-bool decodeClipboard(const QString &text, QString &kind, PhArchive &node) {
+bool decodeClipboard(const QString &text, QString &kind,
+                     std::vector<PhArchive> &nodes) {
   if (text.isEmpty())
     return false;
   bool ok = false;
@@ -148,11 +149,12 @@ bool decodeClipboard(const QString &text, QString &kind, PhArchive &node) {
   if (!ok)
     return false;
   const PhArchive *kindNode = doc.find(CLIPBOARD_KIND_KEY);
-  const PhArchive *nodeNode = doc.find(CLIPBOARD_NODE_KEY);
-  if (!kindNode || !kindNode->isString() || !nodeNode || !nodeNode->isObject())
+  const PhArchive *nodesNode = doc.find(CLIPBOARD_NODES_KEY);
+  if (!kindNode || !kindNode->isString() || !nodesNode ||
+      !nodesNode->isArray() || nodesNode->size() == 0)
     return false;
   kind = QString::fromStdString(kindNode->asString());
-  node = *nodeNode;
+  nodes = nodesNode->elements();
   return true;
 }
 
@@ -180,6 +182,21 @@ template <typename NodeT> size_t childIndexOf(NodeT *parent, NodeT *child) {
     if (parent->getChild(i) == child)
       return i;
   return parent ? parent->getChildCount() : 0;
+}
+
+std::optional<PhSelectionModel::Kind>
+selectionKindFor(PhOutlinerModel::ItemKind kind) {
+  switch (kind) {
+  case PhOutlinerModel::ItemKind::Node3d:
+    return PhSelectionModel::Kind::Node3d;
+  case PhOutlinerModel::ItemKind::Node2d:
+    return PhSelectionModel::Kind::Node2d;
+  case PhOutlinerModel::ItemKind::GraphNode:
+    return PhSelectionModel::Kind::GraphNode;
+  case PhOutlinerModel::ItemKind::Scene:
+    break;
+  }
+  return std::nullopt;
 }
 
 bool runtimeVisibleNode(const PhNode3d *node) {
@@ -392,6 +409,8 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
     return item->lockedInHierarchy;
   case StableKeyRole:
     return item->key;
+  case SelectedRole:
+    return isItemSelected(item);
   default:
     return {};
   }
@@ -505,7 +524,8 @@ QHash<int, QByteArray> PhOutlinerModel::roleNames() const {
           {EditableRole, "editable"},
           {LockedRole, "locked"},
           {LockedInHierarchyRole, "lockedInHierarchy"},
-          {StableKeyRole, "stableKey"}};
+          {StableKeyRole, "stableKey"},
+          {SelectedRole, "selected"}};
 }
 
 QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
@@ -1057,22 +1077,15 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
 }
 
 void PhOutlinerModel::removeNode(const QModelIndex &index) {
-  auto *item = itemFromIndex(index);
-  if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
-    return;
+  auto targets = operationTargets(index);
   // A locked object (or one under a locked ancestor) cannot be deleted.
-  if (item->lockedInHierarchy)
+  std::erase_if(targets, [](const Item *t) { return t->lockedInHierarchy; });
+  if (targets.empty())
     return;
 
-  // The node is about to be deleted; drop it from the shared selection so no
-  // reflector keeps a dangling pointer.
-  if (_selection)
-    _selection->clear();
-
-  const std::string sceneId = sceneIdForItem(item);
-  const std::string objectId = item->objectId.toStdString();
-  const ItemKind kind = item->kind;
-
+  const std::string sceneId = sceneIdForItem(targets.front());
+  const ItemKind kind = targets.front()->kind;
+  std::vector<std::string> objectIds;
   // A model reset after the runtime edit is intentional. TreeView keeps
   // QModelIndexes for every expanded descendant; granular removal can leave
   // those indexes pointing at Item objects from the deleted subtree.
@@ -1083,61 +1096,58 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
     for (const Item *child : node->children)
       self(self, child);
   };
-  collectKeys(collectKeys, item);
-
-  bool removed = false;
-  if (kind == ItemKind::Node2d) {
-    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
-      auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId);
-      if (!node)
-        return;
-      if (cs) {
-        cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode2d>>(node));
-        removed = node->getParent() == nullptr;
-      } else if (auto *parent = node->getParent()) {
-        parent->removeChild(node);
-        delete node;
-        removed = true;
-      }
-    };
-    if (!runSceneTaskSync(sceneId, std::move(task)))
-      return;
-  } else if (kind == ItemKind::Node3d) {
-    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
-      auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId);
-      if (!node)
-        return;
-      if (cs) {
-        cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode3d>>(node));
-        removed = node->getParent() == nullptr;
-      } else if (auto *parent = node->getParent()) {
-        parent->removeChild(node);
-        delete node;
-        removed = true;
-      }
-    };
-    if (!runSceneTaskSync(sceneId, std::move(task)))
-      return;
-  } else if (kind == ItemKind::GraphNode) {
-    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
-      auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
-      auto *node = graph ? graph->findNodeRecursive(objectId) : nullptr;
-      if (!graph || !node)
-        return;
-      const std::string groupId =
-          node->getParent() ? node->getParent()->getId() : std::string{};
-      if (cs)
-        cs->execute(
-            std::make_unique<PhRemoveGraphNodeCommand>(graph, node, groupId));
-      else
-        graph->removeNodeFromGroup(groupId, node);
-      removed = graph->findNodeRecursive(objectId) == nullptr;
-    };
-    if (!runSceneTaskSync(sceneId, std::move(task)))
-      return;
+  for (const Item *target : targets) {
+    objectIds.push_back(target->objectId.toStdString());
+    collectKeys(collectKeys, target);
   }
 
-  if (!removed)
+  // The nodes are about to be deleted; drop them from the shared selection so
+  // no reflector keeps a dangling pointer.
+  if (_selection)
+    _selection->clear();
+
+  bool removed = false;
+  auto removeOne = [cs = _cs, kind](PhScene &taskScene,
+                                    const std::string &objectId) {
+    auto removeNodeT = [&]<typename NodeT>() {
+      auto *node = findSceneNodeById<NodeT>(taskScene, objectId);
+      if (!node)
+        return false;
+      if (cs) {
+        cs->execute(std::make_unique<PhDeleteNodeCommand<NodeT>>(node));
+        return node->getParent() == nullptr;
+      }
+      auto *parent = node->getParent();
+      if (!parent)
+        return false;
+      parent->removeChild(node);
+      delete node;
+      return true;
+    };
+    if (kind == ItemKind::Node2d)
+      return removeNodeT.template operator()<PhNode2d>();
+    if (kind == ItemKind::Node3d)
+      return removeNodeT.template operator()<PhNode3d>();
+
+    auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
+    auto *node = graph ? graph->findNodeRecursive(objectId) : nullptr;
+    if (!node)
+      return false;
+    const std::string groupId =
+        node->getParent() ? node->getParent()->getId() : std::string{};
+    if (cs)
+      cs->execute(
+          std::make_unique<PhRemoveGraphNodeCommand>(graph, node, groupId));
+    else
+      graph->removeNodeFromGroup(groupId, node);
+    return graph->findNodeRecursive(objectId) == nullptr;
+  };
+  auto task = [cs = _cs, &objectIds, &removed, removeOne](PhScene &taskScene) {
+    PhCommandGroupScope group(cs, objectIds.size(), "Delete Nodes");
+    for (const auto &objectId : objectIds)
+      removed |= removeOne(taskScene, objectId);
+  };
+  if (!runSceneTaskSync(sceneId, std::move(task)) || !removed)
     return;
 
   bool expansionChanged = false;
@@ -1185,13 +1195,18 @@ QString clipboardKindForScene(PhScene::SceneType type) {
 QModelIndex PhOutlinerModel::duplicateNode(const QModelIndex &index) {
   if (!canDuplicate(index))
     return {};
-  auto *item = itemFromIndex(index);
-  const std::string sceneId = sceneIdForItem(item);
-  const std::string objectId = item->objectId.toStdString();
-  const ItemKind kind = item->kind;
+  const auto targets = operationTargets(index);
+  if (targets.empty())
+    return {};
+  const std::string sceneId = sceneIdForItem(targets.front());
+  const ItemKind kind = targets.front()->kind;
+  std::vector<std::string> objectIds;
+  for (const Item *target : targets)
+    objectIds.push_back(target->objectId.toStdString());
 
-  auto insertedId = std::make_shared<std::string>();
-  auto task = [cs = _cs, objectId, kind, insertedId](PhScene &taskScene) {
+  std::vector<std::string> insertedIds;
+  auto duplicateOne = [cs = _cs, kind, &insertedIds](
+                          PhScene &taskScene, const std::string &objectId) {
     if (kind == ItemKind::GraphNode) {
       auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
       auto *src = graph ? graph->findNodeRecursive(objectId) : nullptr;
@@ -1203,7 +1218,7 @@ QModelIndex PhOutlinerModel::duplicateNode(const QModelIndex &index) {
         return;
       auto *parent = src->getParent();
       const std::string groupId = parent ? parent->getId() : std::string{};
-      *insertedId = copy->getId();
+      insertedIds.push_back(copy->getId());
       if (cs)
         cs->execute(std::make_unique<PhAddGraphNodeCommand>(
             graph, std::move(copy), groupId));
@@ -1223,7 +1238,7 @@ QModelIndex PhOutlinerModel::duplicateNode(const QModelIndex &index) {
       if (!copy)
         return;
       copy->setName(uniqueChildName(parent, src->getName()));
-      *insertedId = copy->getId();
+      insertedIds.push_back(copy->getId());
       const size_t insertIndex = childIndexOf(parent, src) + 1;
       if (cs)
         cs->execute(std::make_unique<PhInsertNodeCommand<NodeT>>(
@@ -1239,43 +1254,51 @@ QModelIndex PhOutlinerModel::duplicateNode(const QModelIndex &index) {
       duplicateInto.template operator()<PhNode2d, PhScene2dArchive>(
           findSceneNodeById<PhNode2d>(taskScene, objectId));
   };
+  auto task = [cs = _cs, &objectIds, duplicateOne](PhScene &taskScene) {
+    PhCommandGroupScope group(cs, objectIds.size(), "Duplicate Nodes");
+    for (const auto &objectId : objectIds)
+      duplicateOne(taskScene, objectId);
+  };
 
-  if (!runSceneTaskSync(sceneId, std::move(task)) || insertedId->empty())
+  if (!runSceneTaskSync(sceneId, std::move(task)) || insertedIds.empty())
     return {};
-  refresh();
-  return indexFromObjectId(QString::fromStdString(*insertedId));
+  return selectCreated(kind, sceneId, insertedIds);
 }
 
 bool PhOutlinerModel::copyNode(const QModelIndex &index) {
-  auto *item = itemFromIndex(index);
-  if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
+  const auto targets = operationTargets(index);
+  if (targets.empty())
     return false;
-  const QString kind = clipboardKindFor(item->kind);
+  const QString kind = clipboardKindFor(targets.front()->kind);
   if (kind.isEmpty())
     return false;
-  const std::string sceneId = sceneIdForItem(item);
-  const std::string objectId = item->objectId.toStdString();
-  const ItemKind itemKind = item->kind;
+  const std::string sceneId = sceneIdForItem(targets.front());
+  const ItemKind itemKind = targets.front()->kind;
+  std::vector<std::string> objectIds;
+  for (const Item *target : targets)
+    objectIds.push_back(target->objectId.toStdString());
 
-  auto text = std::make_shared<QString>();
-  auto task = [objectId, itemKind, kind, text](PhScene &taskScene) {
-    if (itemKind == ItemKind::Node3d) {
-      if (auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId))
-        *text = encodeClipboard(kind, PhScene3dArchive::saveNode(*node));
-    } else if (itemKind == ItemKind::Node2d) {
-      if (auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId))
-        *text = encodeClipboard(kind, PhScene2dArchive::saveNode(*node));
-    } else if (itemKind == ItemKind::GraphNode) {
-      auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
-      if (auto *node = graph ? graph->findNodeRecursive(objectId) : nullptr)
-        *text = encodeClipboard(kind, PhGraphArchive::saveNode(*node));
+  PhArchive nodes = PhArchive::array();
+  auto task = [&objectIds, itemKind, &nodes](PhScene &taskScene) {
+    for (const auto &objectId : objectIds) {
+      if (itemKind == ItemKind::Node3d) {
+        if (auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId))
+          nodes.push(PhScene3dArchive::saveNode(*node));
+      } else if (itemKind == ItemKind::Node2d) {
+        if (auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId))
+          nodes.push(PhScene2dArchive::saveNode(*node));
+      } else if (itemKind == ItemKind::GraphNode) {
+        auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
+        if (auto *node = graph ? graph->findNodeRecursive(objectId) : nullptr)
+          nodes.push(PhGraphArchive::saveNode(*node));
+      }
     }
   };
 
-  if (!runSceneTaskSync(sceneId, std::move(task)) || text->isEmpty())
+  if (!runSceneTaskSync(sceneId, std::move(task)) || nodes.size() == 0)
     return false;
   if (auto *clipboard = QGuiApplication::clipboard())
-    clipboard->setText(*text);
+    clipboard->setText(encodeClipboard(kind, std::move(nodes)));
   return true;
 }
 
@@ -1297,8 +1320,8 @@ QModelIndex PhOutlinerModel::pasteNode(const QModelIndex &index) {
 
   auto *clipboard = QGuiApplication::clipboard();
   QString kind;
-  PhArchive archive;
-  if (!clipboard || !decodeClipboard(clipboard->text(), kind, archive))
+  std::vector<PhArchive> archives;
+  if (!clipboard || !decodeClipboard(clipboard->text(), kind, archives))
     return {};
   // A subtree only means something in a scene of the kind it came from.
   if (kind != clipboardKindForScene(*sceneType))
@@ -1308,9 +1331,9 @@ QModelIndex PhOutlinerModel::pasteNode(const QModelIndex &index) {
   const std::string parentId = target->kind == ItemKind::Scene
                                    ? std::string{}
                                    : target->objectId.toStdString();
-  auto insertedId = std::make_shared<std::string>();
-  auto task = [cs = _cs, parentId, kind, archive,
-               insertedId](PhScene &taskScene) {
+  std::vector<std::string> insertedIds;
+  auto pasteOne = [cs = _cs, &parentId, &kind,
+                   &insertedIds](PhScene &taskScene, const PhArchive &archive) {
     if (kind == "graph") {
       auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
       if (!graph)
@@ -1318,7 +1341,7 @@ QModelIndex PhOutlinerModel::pasteNode(const QModelIndex &index) {
       auto node = PhGraphArchive::instantiateNode(archive);
       if (!node)
         return;
-      *insertedId = node->getId();
+      insertedIds.push_back(node->getId());
       if (cs)
         cs->execute(std::make_unique<PhAddGraphNodeCommand>(
             graph, std::move(node), parentId));
@@ -1334,7 +1357,7 @@ QModelIndex PhOutlinerModel::pasteNode(const QModelIndex &index) {
       if (!node)
         return;
       node->setName(uniqueChildName(parent, node->getName()));
-      *insertedId = node->getId();
+      insertedIds.push_back(node->getId());
       if (cs)
         cs->execute(std::make_unique<PhInsertNodeCommand<NodeT>>(
             parent, std::move(node), "Paste Node"));
@@ -1351,11 +1374,29 @@ QModelIndex PhOutlinerModel::pasteNode(const QModelIndex &index) {
           parentId.empty() ? static_cast<PhScene2d &>(taskScene).getRootNode()
                            : findSceneNodeById<PhNode2d>(taskScene, parentId));
   };
+  auto task = [cs = _cs, &archives, pasteOne](PhScene &taskScene) {
+    PhCommandGroupScope group(cs, archives.size(), "Paste Nodes");
+    for (const auto &archive : archives)
+      pasteOne(taskScene, archive);
+  };
 
-  if (!runSceneTaskSync(sceneId, std::move(task)) || insertedId->empty())
+  if (!runSceneTaskSync(sceneId, std::move(task)) || insertedIds.empty())
     return {};
+  const ItemKind pastedKind = kind == "scene3d"   ? ItemKind::Node3d
+                              : kind == "scene2d" ? ItemKind::Node2d
+                                                  : ItemKind::GraphNode;
+  return selectCreated(pastedKind, sceneId, insertedIds);
+}
+
+QModelIndex
+PhOutlinerModel::selectCreated(ItemKind kind, const std::string &sceneId,
+                               const std::vector<std::string> &objectIds) {
   refresh();
-  return indexFromObjectId(QString::fromStdString(*insertedId));
+  // The copies are what the user works on next, as a set when there are many.
+  if (_selection)
+    if (const auto selectionKind = selectionKindFor(kind))
+      _selection->pick(*selectionKind, sceneId, objectIds, PhSelectOp::Replace);
+  return indexFromObjectId(QString::fromStdString(objectIds.back()));
 }
 
 bool PhOutlinerModel::canDuplicate(const QModelIndex &index) const {
@@ -1377,8 +1418,8 @@ bool PhOutlinerModel::canPaste(const QModelIndex &index) const {
     return false;
   auto *clipboard = QGuiApplication::clipboard();
   QString kind;
-  PhArchive archive;
-  if (!clipboard || !decodeClipboard(clipboard->text(), kind, archive))
+  std::vector<PhArchive> nodes;
+  if (!clipboard || !decodeClipboard(clipboard->text(), kind, nodes))
     return false;
   return kind == clipboardKindForScene(*sceneType);
 }
@@ -1428,88 +1469,78 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
       sourceSceneId != destSceneId || sourceItem == parentItem ||
       sourceItem->objectId.isEmpty())
     return {};
-
-  // Cannot move a locked object, nor move anything into a locked parent.
-  if (sourceItem->lockedInHierarchy || parentItem->lockedInHierarchy)
+  const ItemKind kind = sourceItem->kind;
+  if (kind != ItemKind::Node2d && kind != ItemKind::Node3d)
+    return {};
+  // Nothing moves into a locked parent.
+  if (parentItem->lockedInHierarchy)
     return {};
 
-  for (auto *current = parentItem; current; current = current->parent)
-    if (current == sourceItem)
-      return {};
-
-  auto parentIdFor = [&](ItemKind kind) -> std::string {
-    if (parentItem->kind == kind)
-      return parentItem->objectId.toStdString();
+  // A dragged selection moves together. Rows that cannot go there stay: a
+  // locked one, and the parent itself or anything above it.
+  auto targets = operationTargets(index);
+  std::erase_if(targets, [parentItem](const Item *target) {
+    if (target->lockedInHierarchy)
+      return true;
+    for (auto *current = parentItem; current; current = current->parent)
+      if (current == target)
+        return true;
+    return false;
+  });
+  if (targets.empty())
     return {};
-  };
 
-  const int visibleRow = std::clamp(row, 0, rowCount(newParentIndex));
+  // The scene row moves to the root; a node row of the same kind as a child.
   const bool movingToSceneRoot = parentItem->kind == ItemKind::Scene;
+  if (!movingToSceneRoot && parentItem->kind != kind)
+    return {};
+  const std::string newParentId =
+      movingToSceneRoot ? std::string{} : parentItem->objectId.toStdString();
+  const int visibleRow = std::clamp(row, 0, rowCount(newParentIndex));
   const QString movedId = sourceItem->objectId;
-  const std::string nodeId = sourceItem->objectId.toStdString();
+  std::vector<std::string> nodeIds;
+  for (const Item *target : targets)
+    nodeIds.push_back(target->objectId.toStdString());
 
-  if (sourceItem->kind == ItemKind::Node2d) {
-    const std::string newParentId = parentIdFor(ItemKind::Node2d);
-    if (newParentId.empty() && !movingToSceneRoot)
-      return {};
-    bool moved = false;
-    const bool synchronized =
-        runSceneTaskSync(destSceneId, [cs = _cs, nodeId, newParentId,
-                                       visibleRow, &moved](PhScene &taskScene) {
-          auto *node = findSceneNodeById<PhNode2d>(taskScene, nodeId);
-          auto *newParent =
-              newParentId.empty()
-                  ? static_cast<PhScene2d &>(taskScene).getRootNode()
-                  : findSceneNodeById<PhNode2d>(taskScene, newParentId);
-          if (!node || !newParent || node == newParent ||
-              runtimeIsDescendantOf(newParent, node))
-            return;
-          const size_t rawIndex =
-              runtimeRawInsertIndexForVisibleRow(newParent, visibleRow);
-          if (cs)
-            cs->execute(std::make_unique<PhMoveNodeCommand<PhNode2d>>(
-                node, newParent, rawIndex));
-          else
-            newParent->insertChild(node, rawIndex);
-          moved = true;
-        });
-    if (!synchronized || !moved)
-      return {};
-    refresh();
-    return indexFromObjectId(movedId);
-  }
-
-  if (sourceItem->kind == ItemKind::Node3d) {
-    const std::string newParentId = parentIdFor(ItemKind::Node3d);
-    if (newParentId.empty() && !movingToSceneRoot)
-      return {};
-    bool moved = false;
-    const bool synchronized =
-        runSceneTaskSync(destSceneId, [cs = _cs, nodeId, newParentId,
-                                       visibleRow, &moved](PhScene &taskScene) {
-          auto *node = findSceneNodeById<PhNode3d>(taskScene, nodeId);
-          auto *newParent =
-              newParentId.empty()
-                  ? static_cast<PhScene3d &>(taskScene).getRootNode()
-                  : findSceneNodeById<PhNode3d>(taskScene, newParentId);
-          if (!node || !newParent || node == newParent ||
-              runtimeIsDescendantOf(newParent, node))
-            return;
-          const size_t rawIndex =
-              runtimeRawInsertIndexForVisibleRow(newParent, visibleRow);
-          if (cs)
-            cs->execute(std::make_unique<PhMoveNodeCommand<PhNode3d>>(
-                node, newParent, rawIndex));
-          else
-            newParent->insertChild(node, rawIndex);
-          moved = true;
-        });
-    if (!synchronized || !moved)
-      return {};
-    refresh();
-    return indexFromObjectId(movedId);
-  }
-  return {};
+  bool moved = false;
+  auto task = [cs = _cs, kind, &nodeIds, &newParentId, visibleRow,
+               &moved](PhScene &taskScene) {
+    auto moveAll = [&]<typename NodeT, typename SceneT>() {
+      auto *newParent = newParentId.empty()
+                            ? static_cast<SceneT &>(taskScene).getRootNode()
+                            : findSceneNodeById<NodeT>(taskScene, newParentId);
+      if (!newParent)
+        return;
+      PhCommandGroupScope group(cs, nodeIds.size(), "Move Nodes");
+      // The first lands on the dropped row, the rest follow it in tree order.
+      NodeT *previous = nullptr;
+      for (const auto &nodeId : nodeIds) {
+        auto *node = findSceneNodeById<NodeT>(taskScene, nodeId);
+        if (!node || node == newParent ||
+            runtimeIsDescendantOf(newParent, node))
+          continue;
+        const size_t rawIndex =
+            previous
+                ? childIndexOf(newParent, previous) + 1
+                : runtimeRawInsertIndexForVisibleRow(newParent, visibleRow);
+        if (cs)
+          cs->execute(std::make_unique<PhMoveNodeCommand<NodeT>>(
+              node, newParent, rawIndex));
+        else
+          newParent->insertChild(node, rawIndex);
+        previous = node;
+        moved = true;
+      }
+    };
+    if (kind == ItemKind::Node2d)
+      moveAll.template operator()<PhNode2d, PhScene2d>();
+    else
+      moveAll.template operator()<PhNode3d, PhScene3d>();
+  };
+  if (!runSceneTaskSync(destSceneId, std::move(task)) || !moved)
+    return {};
+  refresh();
+  return indexFromObjectId(movedId);
 }
 
 QModelIndex PhOutlinerModel::parentIndex(const QModelIndex &index) const {
@@ -1701,6 +1732,11 @@ void PhOutlinerModel::activateItem(const QModelIndex &index) {
 }
 
 void PhOutlinerModel::selectItem(const QModelIndex &index) {
+  clickItem(index, false, false, {});
+}
+
+void PhOutlinerModel::clickItem(const QModelIndex &index, bool toggle,
+                                bool range, const QStringList &rowKeys) {
   if (!_selection)
     return;
   auto *item = itemFromIndex(index);
@@ -1709,29 +1745,71 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
     return;
   }
   const std::string sceneId = item->sceneId;
-  switch (item->kind) {
-  case ItemKind::Scene:
-    _selection->selectSceneId(sceneId);
-    break;
-  case ItemKind::Node3d:
-  case ItemKind::Node2d:
-  case ItemKind::GraphNode: {
-    if (sceneId.empty() || item->objectId.isEmpty())
-      return;
-    const auto kind =
-        item->kind == ItemKind::Node3d   ? PhSelectionModel::Kind::Node3d
-        : item->kind == ItemKind::Node2d ? PhSelectionModel::Kind::Node2d
-                                         : PhSelectionModel::Kind::GraphNode;
-    const std::string objectId = item->objectId.toStdString();
-    if (!_selection->selectObjectId(kind, objectId, sceneId))
+  const auto kind = selectionKindFor(item->kind);
+  if (!kind || sceneId.empty() || item->objectId.isEmpty()) {
+    // A scene row is the selection of its own; it does not join a set.
+    if (item->kind == ItemKind::Scene)
       _selection->selectSceneId(sceneId);
-    break;
+    return;
   }
+
+  const std::string objectId = item->objectId.toStdString();
+  if (!range) {
+    _selection->pick(*kind, sceneId, std::span(&objectId, 1),
+                     toggle ? PhSelectOp::Toggle : PhSelectOp::Replace);
+    return;
   }
+  // Only rows that could join this set count: the same kind in the same scene.
+  std::vector<std::string> order;
+  order.reserve(rowKeys.size());
+  for (const QString &key : rowKeys) {
+    const auto *row = itemFromIndex(indexForStableKey(key));
+    if (row && row->kind == item->kind && row->sceneId == sceneId &&
+        !row->objectId.isEmpty())
+      order.push_back(row->objectId.toStdString());
+  }
+  _selection->pickRange(*kind, sceneId, objectId, order, toggle);
+}
+
+bool PhOutlinerModel::isItemSelected(const Item *item) const {
+  if (!_selection || !item)
+    return false;
+  const auto &selection = _selection->current();
+  if (item->kind == ItemKind::Scene)
+    return selection.kind == PhSelectionModel::Kind::Scene &&
+           selection.sceneId == item->sceneId;
+  return selectionKindFor(item->kind) == selection.kind &&
+         selection.sceneId == item->sceneId &&
+         selection.contains(item->objectId.toStdString());
+}
+
+std::vector<PhOutlinerModel::Item *>
+PhOutlinerModel::operationTargets(const QModelIndex &index) const {
+  auto *item = itemFromIndex(index);
+  if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
+    return {};
+  if (!isItemSelected(item))
+    return {item};
+
+  Item *sceneItem = item;
+  while (sceneItem->parent)
+    sceneItem = sceneItem->parent;
+  std::vector<Item *> targets;
+  auto walk = [&](const auto &self, const Item *parent) -> void {
+    for (Item *child : parent->children) {
+      if (isItemSelected(child))
+        targets.push_back(child);
+      else
+        self(self, child);
+    }
+  };
+  walk(walk, sceneItem);
+  return targets;
 }
 
 void PhOutlinerModel::reflectSelection(
     const PhSelectionModel::Selection &selection) {
+  emitSelectedChanged();
   if (selection.kind == PhSelectionModel::Kind::None) {
     emit externalSelectionRequested({});
     return;
@@ -1739,19 +1817,25 @@ void PhOutlinerModel::reflectSelection(
   QModelIndex idx =
       selection.kind == PhSelectionModel::Kind::Scene
           ? indexFromSceneId(selection.sceneId)
-          : indexFromObjectId(QString::fromStdString(selection.objectId));
+          : indexFromObjectId(QString::fromStdString(selection.activeId()));
   if (!idx.isValid()) {
     // The item may not be built yet (scene just opened); rebuild and retry.
     refresh();
     idx = selection.kind == PhSelectionModel::Kind::Scene
               ? indexFromSceneId(selection.sceneId)
-              : indexFromObjectId(QString::fromStdString(selection.objectId));
+              : indexFromObjectId(QString::fromStdString(selection.activeId()));
   }
   auto *item = itemFromIndex(idx);
   if (!item)
     return;
-  // Expand ancestors so the row is present in the flattened view before the
-  // panel searches for it by stable key.
+  // Expand ancestors so every selected row is in the flattened view (a marquee
+  // takes children of collapsed rows too), the active one before the panel
+  // searches for it by stable key.
+  for (const auto &id : selection.objectIds())
+    if (auto *selected =
+            itemFromIndex(indexFromObjectId(QString::fromStdString(id))))
+      for (auto *p = selected->parent; p; p = p->parent)
+        setKeyExpanded(p->key, true);
   for (auto *p = item->parent; p; p = p->parent)
     setKeyExpanded(p->key, true);
   emit externalSelectionRequested(item->key);
@@ -2488,7 +2572,19 @@ void PhOutlinerModel::emitDataChangedForVisible() {
                         ItemKindRole, ObjectTypeRole, SceneTypeRole,
                         SceneStateRole, ActiveSceneRole, MovableRole,
                         EditableRole, LockedRole, LockedInHierarchyRole,
-                        StableKeyRole});
+                        StableKeyRole, SelectedRole});
+    for (int row = 0; row < count; ++row)
+      self(self, index(row, 0, parent));
+  };
+  walk(walk, QModelIndex{});
+}
+
+void PhOutlinerModel::emitSelectedChanged() {
+  auto walk = [this](const auto &self, const QModelIndex &parent) -> void {
+    const int count = rowCount(parent);
+    if (count > 0)
+      emit dataChanged(index(0, 0, parent), index(count - 1, 0, parent),
+                       {SelectedRole});
     for (int row = 0; row < count; ++row)
       self(self, index(row, 0, parent));
   };

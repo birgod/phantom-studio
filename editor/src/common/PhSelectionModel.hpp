@@ -1,16 +1,24 @@
 #pragma once
 
 #include "PhEditorApi.hpp"
+#include "PhSelectionSet.hpp"
 #include <QObject>
+#include <span>
 #include <string>
+#include <vector>
 
 // Editor-wide selection hub. One current selection shared by every panel that
 // can pick or display an item (outliner, 2D/3D viewports, graph canvas,
-// inspector). Each participant reports user picks via select() and reflects the
+// inspector). Each participant reports user picks via pick() and reflects the
 // current selection by reacting to changed(). Routing every participant through
 // this single object replaces the previous N×N web of per-pair signals.
 //
-// changed() is idempotent: re-selecting the current item does not ask
+// The selection is a set of objects of one kind in one scene, plus the active
+// one (what the Property panel shows, where the gizmo sits). Keeping the set
+// homogeneous lets every operation on it (delete, duplicate, transform) assume
+// its members are alike: a pick of another kind or scene replaces the set.
+//
+// changed() is idempotent: re-selecting the current set does not ask
 // reflectors to update their highlight again. activated() still fires for every
 // selection request so content views can restore an item whose presentation was
 // temporarily replaced without changing the shared selection.
@@ -25,9 +33,14 @@ public:
     Kind kind = Kind::None;
     // IDs are the selection payload; consumers resolve live objects through
     // SceneServer / runtime context.
-    std::string objectId;
     std::string sceneId;
+    PhSelectionSet objects;
 
+    const std::string &activeId() const { return objects.active(); }
+    const std::vector<std::string> &objectIds() const { return objects.ids(); }
+    bool contains(std::string_view objectId) const {
+      return objects.contains(objectId);
+    }
     bool operator==(const Selection &) const = default;
     bool isForSceneId(const std::string &candidateSceneId) const;
   };
@@ -35,7 +48,7 @@ public:
   explicit PhSelectionModel(QObject *parent = nullptr) : QObject(parent) {}
 
   const Selection &current() const { return _current; }
-  const std::string &objectId() const { return _current.objectId; }
+  const std::string &activeId() const { return _current.activeId(); }
   const std::string &sceneId() const { return _current.sceneId; }
   Kind kind() const { return _current.kind; }
   bool isForSceneId(const std::string &sceneId) const {
@@ -46,6 +59,15 @@ public:
   void selectSceneId(const std::string &sceneId);
   bool selectObjectId(Kind kind, const std::string &objectId,
                       const std::string &sceneId);
+  // Combine `objectIds` with the current set. Replacing with nothing selects
+  // the scene itself (a click on empty space); adding nothing changes nothing.
+  void pick(Kind kind, const std::string &sceneId,
+            std::span<const std::string> objectIds, PhSelectOp op);
+  // Shift+click in a list: from the anchor to `objectId` along `order`, the
+  // ids of the same kind and scene in the order the rows are shown.
+  void pickRange(Kind kind, const std::string &sceneId,
+                 const std::string &objectId,
+                 std::span<const std::string> order, bool additive);
   // Select the object and additionally ask focusing reflectors (e.g. the graph
   // canvas) to frame it — used for outliner double-click "focus".
   void requestFocus(Kind kind, const std::string &objectId,
@@ -66,5 +88,9 @@ signals:
   void focusRequested(const Selection &selection);
 
 private:
+  // The set a pick of `kind` in `sceneId` builds on: the current one when it
+  // holds the same kind of object in the same scene, otherwise an empty one.
+  Selection base(Kind kind, const std::string &sceneId) const;
+
   Selection _current;
 };

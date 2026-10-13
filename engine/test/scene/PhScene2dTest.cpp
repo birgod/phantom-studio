@@ -18,6 +18,8 @@
 #include <PhTransformGizmoComponent2d.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhWarpComponent2d.hpp>
+#include <PhWarpEditComponent2d.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -254,6 +256,118 @@ TEST(PhTransformGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
       PhMouseMoveEvent{.x = 550.0f, .y = 550.0f, .dx = 0.0f, .dy = 0.0f});
 
   EXPECT_EQ(gizmo->desiredCursor(), PhCursorShape::ResizeNWSE);
+}
+
+namespace {
+
+PhMouseButtonEvent leftButton(PhMouseButtonEvent::Action action, float x,
+                              float y) {
+  return {PhMouseButtonEvent::Button::Left, action, x, y, PhModNone};
+}
+
+} // namespace
+
+// The gizmo sits on one node of a selection; pressing any of them drags all.
+TEST(PhTransformGizmoComponent2dTest, ABodyDragMovesTheWholeSelection) {
+  GizmoFixture fixture;
+  fixture.scene.setSnapEnabled(false);
+  auto *other = new PhNode2d("Other");
+  other->setPosition({200.0f, 0.0f});
+  other->setSize({100.0f, 100.0f});
+  fixture.scene.getRootNode()->addChild(other);
+  auto *outside = new PhNode2d("Outside");
+  outside->setPosition({-200.0f, 0.0f});
+  outside->setSize({100.0f, 100.0f});
+  fixture.scene.getRootNode()->addChild(outside);
+  fixture.gizmo->setSelection({fixture.node->getId(), other->getId()});
+
+  // A node outside the selection is the editor's to pick, not the gizmo's.
+  EXPECT_FALSE(fixture.gizmo->onEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 300.0f, 500.0f)));
+
+  // `other` (world x 200) sits at viewport x 700.
+  ASSERT_TRUE(fixture.gizmo->onEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 700.0f, 500.0f)));
+  fixture.gizmo->onEvent(
+      PhMouseMoveEvent{.x = 750.0f, .y = 470.0f, .dx = 0.0f, .dy = 0.0f});
+  EXPECT_NEAR(fixture.node->position().x(), 50.0f, 1e-3f);
+  EXPECT_NEAR(fixture.node->position().y(), 30.0f, 1e-3f);
+  EXPECT_NEAR(other->position().x(), 250.0f, 1e-3f);
+  EXPECT_NEAR(other->position().y(), 30.0f, 1e-3f);
+  EXPECT_FLOAT_EQ(outside->position().x(), -200.0f);
+}
+
+TEST(PhTransformGizmoComponent2dTest, AChildOfAMovingNodeIsCarriedOnlyOnce) {
+  GizmoFixture fixture;
+  fixture.scene.setSnapEnabled(false);
+  auto *child = new PhNode2d("Child");
+  child->setPosition({10.0f, 0.0f});
+  child->setSize({20.0f, 20.0f});
+  fixture.node->addChild(child);
+  fixture.gizmo->setSelection({fixture.node->getId(), child->getId()});
+
+  ASSERT_TRUE(fixture.gizmo->onEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 480.0f, 480.0f)));
+  fixture.gizmo->onEvent(
+      PhMouseMoveEvent{.x = 520.0f, .y = 480.0f, .dx = 0.0f, .dy = 0.0f});
+  EXPECT_NEAR(fixture.node->position().x(), 40.0f, 1e-3f);
+  EXPECT_FLOAT_EQ(child->position().x(), 10.0f);
+}
+
+// Ctrl on a body is the editor's (it toggles the node in the selection), and
+// the editor can tell a press on the body from one on a handle after the fact.
+TEST(PhTransformGizmoComponent2dTest, TheBodyIsTheEditorsUnderCtrl) {
+  GizmoFixture fixture;
+  auto press = [&](float x, float y, uint32_t modifiers) {
+    return fixture.gizmo->onEvent(
+        PhMouseButtonEvent{PhMouseButtonEvent::Button::Left,
+                           PhMouseButtonEvent::Action::Press, x, y, modifiers});
+  };
+  auto release = [&](float x, float y) {
+    fixture.gizmo->onEvent(
+        leftButton(PhMouseButtonEvent::Action::Release, x, y));
+  };
+  EXPECT_FALSE(press(500.0f, 500.0f, PhModCtrl));
+
+  ASSERT_TRUE(press(500.0f, 500.0f, PhModNone));
+  release(500.0f, 500.0f);
+  EXPECT_TRUE(fixture.gizmo->pressedBody()) << "still known after the release";
+
+  ASSERT_TRUE(press(550.0f, 500.0f, PhModNone)); // the right edge handle
+  release(550.0f, 500.0f);
+  EXPECT_FALSE(fixture.gizmo->pressedBody());
+}
+
+// Edit mode: a marquee picks the shape's points.
+TEST(PhShapeEditComponent2dTest, AMarqueeSelectsThePointsInside) {
+  GizmoFixture fixture;
+  auto warp = std::make_shared<PhWarpComponent2d>();
+  fixture.node->addComponent(warp);
+  auto editor = std::make_shared<PhWarpEditComponent2d>();
+  fixture.node->addComponent(editor);
+  const auto before = warp->warp().controlPoints();
+  ASSERT_EQ(before.size(), 4u);
+  // Nudge the selection and count what moved, then put the points back.
+  auto movedPoints = [&] {
+    editor->nudgeSelection(0.0f, 10.0f);
+    const auto after = warp->warp().controlPoints();
+    int moved = 0;
+    for (size_t i = 0; i < after.size(); ++i) {
+      moved += after[i].isApprox(before[i]) ? 0 : 1;
+      warp->setControlPoint(static_cast<int>(i % 2), static_cast<int>(i / 2),
+                            before[i]);
+    }
+    return moved;
+  };
+
+  // The node spans viewport 450..550 both ways; this takes its upper corners.
+  editor->selectPointsInRect({430.0f, 430.0f}, {570.0f, 470.0f}, false);
+  EXPECT_EQ(movedPoints(), 2);
+  // Ctrl adds the lower ones; without it the next marquee replaces.
+  editor->selectPointsInRect({570.0f, 570.0f}, {430.0f, 530.0f}, true);
+  EXPECT_EQ(movedPoints(), 4);
+  editor->selectPointsInRect({0.0f, 0.0f}, {10.0f, 10.0f}, false);
+  EXPECT_FALSE(editor->hasSelection());
 }
 
 TEST(PhSpriteComponent2dTest, SourceAndRendererEditsNotifyNode) {
@@ -649,6 +763,35 @@ TEST(PhScene2dPickTest, ALockedNodeLetsTheClickThroughToWhatIsBehindIt) {
   // The lock is a switch, not a door: unlocking makes it pickable again.
   f.front->setLocked(false);
   EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), f.front);
+}
+
+// A marquee dragged across a canvas is after what is in it: the layers it
+// touches, and the canvas only when it is wholly inside.
+TEST(PhScene2dPickTest, AMarqueeTakesTheLayersItTouchesButNotTheCanvas) {
+  PickFixture f;
+  EXPECT_EQ(f.scene.pickNodesInRect({-50.0f, -50.0f}, {50.0f, 50.0f}),
+            (std::vector<PhNode2d *>{f.front, f.back}))
+      << "topmost first";
+  // Just touching the layers' edge (they span -100..100).
+  EXPECT_EQ(f.scene.pickNodesInRect({99.0f, 99.0f}, {300.0f, 300.0f}).size(),
+            2u);
+  EXPECT_TRUE(
+      f.scene.pickNodesInRect({150.0f, 150.0f}, {300.0f, 300.0f}).empty());
+  EXPECT_EQ(f.scene.pickNodesInRect({-600.0f, -600.0f}, {600.0f, 600.0f}),
+            (std::vector<PhNode2d *>{f.front, f.back, f.canvas}));
+}
+
+TEST(PhScene2dPickTest, AMarqueeMeetsARotatedLayerWhereItIs) {
+  PickFixture f;
+  // A thin bar turned 45 degrees: its bounding box would reach the corner, the
+  // bar itself does not.
+  f.front->setSize({400.0f, 10.0f});
+  f.front->setRotation(45.0f);
+  f.back->setLocked(true);
+  EXPECT_TRUE(
+      f.scene.pickNodesInRect({120.0f, -200.0f}, {200.0f, -120.0f}).empty());
+  EXPECT_EQ(f.scene.pickNodesInRect({100.0f, 100.0f}, {200.0f, 200.0f}),
+            (std::vector<PhNode2d *>{f.front}));
 }
 
 // Locking a canvas puts its layers out of the way too, which is what makes a

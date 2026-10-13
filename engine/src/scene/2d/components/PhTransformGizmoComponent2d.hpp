@@ -9,6 +9,8 @@
 #include "PhVector.hpp"
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 class PhGpuCommandBuffer;
 
@@ -39,7 +41,15 @@ public:
   PhTransformGizmoComponent2d &
   operator=(const PhTransformGizmoComponent2d &) = delete;
 
+  // The editor's whole selection. Moving or turning moves and turns all of it
+  // with the gizmo's node (a resize stays the gizmo node's own), and a press on
+  // any of it drags the lot.
+  void setSelection(std::vector<std::string> objectIds);
   bool isDragging() const;
+  // Whether the last press it took was on a body (a move) rather than on a
+  // handle. Kept after the release: the editor asks once the press has come
+  // back from the scene, and a quick click is over by then.
+  bool pressedBody() const;
   PhTransformGizmoHandle2d getHighlightHandle() const;
   PhCursorShape desiredCursor() const;
 

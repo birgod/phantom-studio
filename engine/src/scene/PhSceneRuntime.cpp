@@ -1460,10 +1460,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             break;
           }
         } else {
+          std::vector<PhNode2d *> selectedNodes;
+          selectedNodes.reserve(request.selectedObjectIds.size());
+          for (const auto &id : request.selectedObjectIds)
+            if (auto *node = findSceneObjectById<PhNode2d>(*scene2d, id))
+              selectedNodes.push_back(node);
+
           state.renderer2d.setSize(request.width, request.height);
           state.renderer2d.setClearColor(scene2d->getClearColor());
           state.renderer2d.setPipelinedReadback(pipelineReadback);
-          if (state.renderer2d.render(*scene2d)) {
+          if (state.renderer2d.render(*scene2d, selectedNodes)) {
             rendered = true;
             image = state.renderer2d.image();
           }

@@ -86,6 +86,7 @@ Rectangle {
             }
         }
     }
+    PhMarqueeRect { area: scene2dView.marqueeRect }
 
     // Zoom indicator
     Text {

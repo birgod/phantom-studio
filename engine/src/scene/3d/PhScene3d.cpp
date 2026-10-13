@@ -360,6 +360,41 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
   return best;
 }
 
+std::vector<PhNode3d *>
+PhScene3d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
+                           const PhCameraComponent3d &camera,
+                           uint32_t viewportWidth, uint32_t viewportHeight,
+                           uint32_t excludeFlags) {
+  std::vector<PhNode3d *> hits;
+  if (viewportWidth == 0 || viewportHeight == 0)
+    return hits;
+  PhRectPickContext ctx;
+  ctx.min = {std::min(corner0.x(), corner1.x()),
+             std::min(corner0.y(), corner1.y())};
+  ctx.max = {std::max(corner0.x(), corner1.x()),
+             std::max(corner0.y(), corner1.y())};
+  ctx.viewProjection = camera.getViewProjectionMatrix();
+  ctx.viewportWidth = static_cast<float>(viewportWidth);
+  ctx.viewportHeight = static_cast<float>(viewportHeight);
+
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || !node->isActiveInHierarchy())
+      return;
+    if ((node->getFlags() & excludeFlags) == 0) {
+      for (auto *c : node->getAllComponents()) {
+        if (c && c->isEnabled() && c != &camera && c->pickRect(ctx)) {
+          hits.push_back(node);
+          break;
+        }
+      }
+    }
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      walk(node->getChild(i));
+  };
+  walk(getRootNode());
+  return hits;
+}
+
 void PhScene3d::removeNodeSafe(PhNode3d *node) {
   if (!node || node->isDestroyPending())
     return;

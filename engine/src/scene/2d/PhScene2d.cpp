@@ -8,6 +8,7 @@
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -552,6 +553,34 @@ bool pickable(const PhNode2d &node, uint32_t excludeFlags) {
   return (node.getFlags() & excludeFlags) == 0 && !node.isLockedInHierarchy();
 }
 
+// Separating axes of an axis-aligned rectangle and a (rotated) quad.
+bool overlapsRect(const std::array<PhVector2f, 4> &quad, const PhRectf &rect) {
+  const std::array<PhVector2f, 4> box = {
+      rect.min(), PhVector2f(rect.max().x(), rect.y()), rect.max(),
+      PhVector2f(rect.x(), rect.max().y())};
+  auto separated = [&](const PhVector2f &axis) {
+    auto extent = [&](const std::array<PhVector2f, 4> &points) {
+      float lo = points[0].dot(axis), hi = lo;
+      for (const auto &p : points) {
+        lo = std::min(lo, p.dot(axis));
+        hi = std::max(hi, p.dot(axis));
+      }
+      return std::pair(lo, hi);
+    };
+    const auto [qLo, qHi] = extent(quad);
+    const auto [bLo, bHi] = extent(box);
+    return qHi < bLo || qLo > bHi;
+  };
+  if (separated({1.0f, 0.0f}) || separated({0.0f, 1.0f}))
+    return false;
+  for (size_t i = 0; i < 2; ++i) {
+    const PhVector2f edge = quad[i + 1] - quad[i];
+    if (edge.squaredNorm() > 1e-12f && separated({-edge.y(), edge.x()}))
+      return false;
+  }
+  return true;
+}
+
 } // namespace
 
 PhNode2d *PhScene2d::pickNode(const PhVector2f &canvasPos,
@@ -573,6 +602,42 @@ std::vector<PhNode2d *> PhScene2d::pickAllNodes(const PhVector2f &canvasPos,
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
     if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
       hits.push_back(*it);
+  }
+  return hits;
+}
+
+std::vector<PhNode2d *>
+PhScene2d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
+                           uint32_t excludeFlags) const {
+  const PhRectf rect = PhRectf::fromMinMax(corner0, corner1);
+  std::vector<PhNode2d *> nodes;
+  collectRenderNodes(_impl->root.get(), nodes);
+  std::vector<PhNode2d *> hits;
+  for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+    PhNode2d *node = *it;
+    if (!pickable(*node, excludeFlags))
+      continue;
+    // The node's rectangle as it lies in the canvas, possibly rotated.
+    const PhRectf local = node->localBounds();
+    const PhMatrix4f world = node->getWorldMatrix();
+    std::array<PhVector2f, 4> quad;
+    const PhVector2f corners[4] = {local.min(),
+                                   {local.max().x(), local.y()},
+                                   local.max(),
+                                   {local.x(), local.max().y()}};
+    for (size_t i = 0; i < 4; ++i)
+      quad[i] = {world(0, 0) * corners[i].x() + world(0, 1) * corners[i].y() +
+                     world(0, 3),
+                 world(1, 0) * corners[i].x() + world(1, 1) * corners[i].y() +
+                     world(1, 3)};
+
+    const bool hit =
+        node->getComponent<PhCanvasComponent2d>()
+            ? std::ranges::all_of(
+                  quad, [&](const auto &p) { return rect.contains(p); })
+            : overlapsRect(quad, rect);
+    if (hit)
+      hits.push_back(node);
   }
   return hits;
 }

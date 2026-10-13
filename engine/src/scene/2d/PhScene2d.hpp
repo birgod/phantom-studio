@@ -131,6 +131,13 @@ public:
                      uint32_t excludeFlags = 0) const;
   std::vector<PhNode2d *> pickAllNodes(const PhVector2f &canvasPos,
                                        uint32_t excludeFlags = 0) const;
+  // Nodes a marquee between two canvas-space corners takes, topmost first.
+  // Touching is enough, except for a canvas, which has to be inside: a canvas
+  // is where content lives, so a marquee dragged across one is after what is
+  // in it.
+  std::vector<PhNode2d *> pickNodesInRect(const PhVector2f &corner0,
+                                          const PhVector2f &corner1,
+                                          uint32_t excludeFlags = 0) const;
 
   // Hover-highlighted node (maintained by the editor view; rendered as a
   // viewport overlay outline). Cleared automatically when the node goes away.

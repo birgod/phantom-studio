@@ -51,7 +51,7 @@ TEST(PhSnapLines2dTest, ACanvasOffersItsEdgesAndItsCentre) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
 
   EXPECT_TRUE(hasLine(xs, -960.0f));
   EXPECT_TRUE(hasLine(xs, 0.0f)) << "the canvas centre";
@@ -70,7 +70,7 @@ TEST(PhSnapLines2dTest, ALayerOffersItsCentreOnly) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
 
   EXPECT_TRUE(hasLine(xs, 300.0f)) << "the layer centre";
   EXPECT_TRUE(hasLine(ys, 100.0f));
@@ -89,11 +89,30 @@ TEST(PhSnapLines2dTest, TheDraggedNodeOffersNothing) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, dragged, xs, ys);
+  const PhNode2d *moving[] = {dragged};
+  phCollectSnapLines2d(scene, moving, xs, ys);
 
   EXPECT_FALSE(hasLine(xs, 300.0f)) << "its own centre";
   EXPECT_TRUE(hasLine(xs, -300.0f)) << "the other layer still pulls";
   EXPECT_TRUE(hasLine(xs, -960.0f)) << "and so does the canvas it is in";
+}
+
+// A selection moves as one: none of it is anything to line the rest up with.
+TEST(PhSnapLines2dTest, EveryMovingNodeOffersNothing) {
+  PhScene2d scene;
+  auto *canvas = makeCanvas(scene);
+  auto *a = makeLayer(canvas, "A", {300.0f, 0.0f}, {200.0f, 100.0f});
+  auto *b = makeLayer(canvas, "B", {-300.0f, 0.0f}, {200.0f, 100.0f});
+  makeLayer(canvas, "Still", {0.0f, 0.0f}, {200.0f, 100.0f});
+
+  std::vector<float> xs;
+  std::vector<float> ys;
+  const PhNode2d *moving[] = {a, b};
+  phCollectSnapLines2d(scene, moving, xs, ys);
+
+  EXPECT_FALSE(hasLine(xs, 300.0f));
+  EXPECT_FALSE(hasLine(xs, -300.0f));
+  EXPECT_TRUE(hasLine(xs, 0.0f)) << "what stays still still pulls";
 }
 
 // Dragging a canvas moves its layers with it, so their lines travel too and
@@ -107,7 +126,8 @@ TEST(PhSnapLines2dTest, WhatMovesWithTheDraggedNodeOffersNothingEither) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, canvas, xs, ys);
+  const PhNode2d *moving[] = {canvas};
+  phCollectSnapLines2d(scene, moving, xs, ys);
 
   EXPECT_FALSE(hasLine(xs, 300.0f)) << "a child of the dragged node";
   EXPECT_TRUE(hasLine(xs, 4000.0f)) << "the other canvas is not moving";
@@ -126,7 +146,7 @@ TEST(PhSnapLines2dTest, GuidesContributeTheirLattice) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
   EXPECT_TRUE(hasLine(xs, 0.0f)) << "the seam between the two columns";
   EXPECT_TRUE(hasLine(xs, 600.0f));
 }
@@ -141,7 +161,7 @@ TEST(PhSnapLines2dTest, HiddenThingsDoNotPull) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
   EXPECT_FALSE(hasLine(xs, 300.0f));
 }
 
@@ -155,13 +175,13 @@ TEST(PhSnapLines2dTest, SwitchingSnappingOffLeavesNothingToLandOn) {
 
   std::vector<float> xs;
   std::vector<float> ys;
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
   EXPECT_TRUE(xs.empty());
   EXPECT_TRUE(ys.empty());
 
   // And back on again: the switch is state, not a one-way door.
   scene.setSnapEnabled(true);
-  phCollectSnapLines2d(scene, nullptr, xs, ys);
+  phCollectSnapLines2d(scene, {}, xs, ys);
   EXPECT_FALSE(xs.empty());
 }
 

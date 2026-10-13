@@ -13,6 +13,7 @@
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhPrimitiveMeshResources.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -21,6 +22,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
+#include <PhTransformGizmoComponent3d.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
@@ -849,6 +851,180 @@ TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   scene.getRootNode()->addChild(cameraNode);
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600), cameraNode);
+}
+
+namespace {
+
+// A view from z = -5 towards the origin, 800x600: one unit at the origin is
+// about 104 pixels, and +y is up on screen.
+struct MarqueeFixture {
+  PhScene3d scene;
+  PhNode3d viewNode{"ViewCamera"};
+  std::shared_ptr<PhCameraComponent3d> view =
+      std::make_shared<PhCameraComponent3d>();
+  PhNode3d *upper = nullptr;
+  PhNode3d *lower = nullptr;
+  PhNode3d *behind = nullptr;
+  PhNode3d *light = nullptr;
+
+  MarqueeFixture() {
+    viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
+    viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
+    view->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+    viewNode.addComponent(view);
+    upper = addBox("Upper", {0.0f, 1.5f, 0.0f});
+    lower = addBox("Lower", {0.0f, -1.5f, 0.0f});
+    behind = addBox("Behind", {0.0f, 0.0f, -8.0f});
+    light = new PhNode3d("Light");
+    light->transform().setPosition({2.0f, 0.0f, 0.0f});
+    light->addComponent(std::make_shared<PhLightComponent3d>());
+    scene.getRootNode()->addChild(light);
+  }
+
+  PhNode3d *addBox(const char *name, const PhVector3f &position) {
+    auto box = std::make_shared<PhBoxMesh3dResource>();
+    box->load();
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(box));
+    auto *node = new PhNode3d(name);
+    node->transform().setPosition(position);
+    node->addComponent(mesh);
+    scene.getRootNode()->addChild(node);
+    return node;
+  }
+
+  std::vector<PhNode3d *> pick(float x0, float y0, float x1, float y1) {
+    return scene.pickNodesInRect({x0, y0}, {x1, y1}, *view, 800, 600);
+  }
+};
+
+} // namespace
+
+TEST(PhScene3dTest, AMarqueeTakesWhatItTouches) {
+  MarqueeFixture f;
+  // The upper box spans roughly y 96..196 on screen; the corner just reaches.
+  EXPECT_EQ(f.pick(0.0f, 0.0f, 800.0f, 120.0f),
+            (std::vector<PhNode3d *>{f.upper}));
+  // Either way round: the corners may be dragged out in any direction.
+  EXPECT_EQ(f.pick(800.0f, 600.0f, 0.0f, 480.0f),
+            (std::vector<PhNode3d *>{f.lower}));
+  // The light is taken by its marker, at its origin.
+  EXPECT_EQ(f.pick(0.0f, 290.0f, 800.0f, 310.0f),
+            (std::vector<PhNode3d *>{f.light}));
+  EXPECT_TRUE(f.pick(390.0f, 250.0f, 410.0f, 260.0f).empty());
+}
+
+TEST(PhScene3dTest, AMarqueeNeverTakesWhatIsBehindTheCamera) {
+  MarqueeFixture f;
+  const auto all = f.pick(0.0f, 0.0f, 800.0f, 600.0f);
+  EXPECT_EQ(all, (std::vector<PhNode3d *>{f.upper, f.lower, f.light}));
+}
+
+TEST(PhScene3dTest, AMarqueeTakesAMeshCutByTheCameraPlane) {
+  MarqueeFixture f;
+  // Long enough to reach from in front of the camera to behind it.
+  auto *slab = f.addBox("Slab", {0.0f, -2.0f, -5.0f});
+  auto box = std::make_shared<PhBoxMesh3dResource>();
+  box->setSize({1.0f, 0.2f, 8.0f});
+  box->load();
+  slab->getComponent<PhMeshComponent3d>()->setMesh(
+      PhSharedRef<PhMesh3dResource>(box));
+  const auto hits = f.pick(0.0f, 560.0f, 800.0f, 600.0f);
+  EXPECT_NE(std::find(hits.begin(), hits.end(), slab), hits.end());
+}
+
+TEST(PhScene3dTest, AMarqueeRespectsNotSelectable) {
+  MarqueeFixture f;
+  f.upper->setFlag(PhNodeFlag::NotSelectable);
+  EXPECT_TRUE(
+      f.scene
+          .pickNodesInRect({0.0f, 0.0f}, {800.0f, 120.0f}, *f.view, 800, 600,
+                           static_cast<uint32_t>(PhNodeFlag::NotSelectable))
+          .empty());
+}
+
+namespace {
+
+PhVector2f toScreen(const PhCameraComponent3d &camera,
+                    const PhVector3f &world) {
+  const auto clip = camera.getViewProjectionMatrix() *
+                    PhVector4f(world.x(), world.y(), world.z(), 1.0f);
+  return {(clip(0) / clip(3) * 0.5f + 0.5f) * 800.0f,
+          (0.5f - clip(1) / clip(3) * 0.5f) * 600.0f};
+}
+
+// Press the X handle `along` pixels from the pivot (the arrow runs one way or
+// the other across the screen) and drag it `further` on. Says which way it ran.
+float dragXHandle(PhTransformGizmoComponent3d &gizmo,
+                  const PhCameraComponent3d &camera, float along,
+                  float further) {
+  const PhVector2f pivot = toScreen(camera, gizmo.getPivot());
+  auto press = [&](float side) {
+    return gizmo.onEvent(PhMouseButtonEvent{
+        PhMouseButtonEvent::Button::Left, PhMouseButtonEvent::Action::Press,
+        pivot.x() + side * along, pivot.y(), PhModNone});
+  };
+  float side = 1.0f;
+  if (!press(side)) {
+    side = -1.0f;
+    if (!press(side))
+      return 0.0f;
+  }
+  gizmo.onEvent(PhMouseMoveEvent{.x = pivot.x() + side * (along + further),
+                                 .y = pivot.y(),
+                                 .dx = 0.0f,
+                                 .dy = 0.0f});
+  return side;
+}
+
+} // namespace
+
+TEST(PhTransformGizmoComponent3dTest, ADragMovesTheWholeSelection) {
+  MarqueeFixture f;
+  auto *lead = f.addBox("Lead", {0.0f, 0.0f, 0.0f});
+  auto *child = new PhNode3d("Child");
+  child->transform().setPosition({0.0f, 0.5f, 0.0f});
+  lead->addChild(child);
+  auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
+  lead->addComponent(gizmo);
+  gizmo->setView(f.view.get(), 800, 600);
+  gizmo->setSelection(
+      {lead->getId(), f.upper->getId(), f.lower->getId(), child->getId()});
+
+  ASSERT_NE(dragXHandle(*gizmo, *f.view, 40.0f, 40.0f), 0.0f);
+  const float moved = lead->transform().position().x();
+  EXPECT_GT(std::abs(moved), 0.1f);
+  EXPECT_NEAR(f.upper->transform().position().x(), moved, 1e-4f);
+  EXPECT_NEAR(f.lower->transform().position().x(), moved, 1e-4f);
+  EXPECT_NEAR(f.upper->transform().position().y(), 1.5f, 1e-4f);
+  // Carried by its parent, not moved a second time.
+  EXPECT_NEAR(child->transform().position().x(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.behind->transform().position().x(), 0.0f, 1e-4f);
+}
+
+// The handles stand at the middle of the selection, and a stretch is about it
+// -- not about whichever node the gizmo happens to sit on.
+TEST(PhTransformGizmoComponent3dTest, AStretchIsAboutTheMiddleOfTheSelection) {
+  MarqueeFixture f;
+  auto *left = f.addBox("Left", {-1.0f, 0.0f, 0.0f});
+  auto *right = f.addBox("Right", {1.0f, 0.0f, 0.0f});
+  auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
+  left->addComponent(gizmo);
+  gizmo->setView(f.view.get(), 800, 600);
+  EXPECT_TRUE(gizmo->getPivot().isApprox(PhVector3f(-1.0f, 0.0f, 0.0f)));
+
+  gizmo->setSelection({left->getId(), right->getId()});
+  EXPECT_TRUE(gizmo->getPivot().isApprox(PhVector3f(0.0f, 0.0f, 0.0f)));
+
+  gizmo->setMode(PhTransformGizmoMode::Scale);
+  // The scale handle sits at nine tenths of the 90px arrow.
+  ASSERT_NE(dragXHandle(*gizmo, *f.view, 81.0f, 60.0f), 0.0f);
+  const float l = left->transform().position().x();
+  const float r = right->transform().position().x();
+  EXPECT_LT(l, -1.1f) << "pushed away from the middle";
+  EXPECT_NEAR(l, -r, 1e-4f) << "symmetrically about it";
+  EXPECT_GT(left->transform().scale().x(), 1.1f);
+  EXPECT_NEAR(left->transform().scale().y(), 1.0f, 1e-4f);
 }
 
 TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {

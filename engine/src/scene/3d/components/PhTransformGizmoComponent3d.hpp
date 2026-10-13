@@ -7,6 +7,8 @@
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhGpuCommandBuffer;
 class PhCameraComponent3d;
@@ -29,6 +31,14 @@ public:
   PhTransformGizmoComponent3d &
   operator=(PhTransformGizmoComponent3d &&) = delete;
 
+  // The editor's whole selection. A drag moves all of it, the gizmo's own node
+  // included, by one world-space change: a move, or a turn or stretch about
+  // the pivot.
+  void setSelection(std::vector<std::string> objectIds);
+  // Where the handles stand: the median of the selected nodes' origins (the
+  // gizmo's own node alone when nothing else is selected). A turn or stretch
+  // is about this point.
+  PhVector3f getPivot() const;
   void setMode(PhTransformGizmoMode mode);
   PhTransformGizmoMode getMode() const;
   bool isDragging() const;

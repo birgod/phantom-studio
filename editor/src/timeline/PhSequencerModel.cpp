@@ -123,7 +123,7 @@ std::shared_ptr<PhSceneRuntime> PhSequencerModel::runtime() const {
 void PhSequencerModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   _sceneId = selection.sceneId;
-  _objectId = selection.objectId;
+  _objectId = selection.activeId();
   refresh();
 }
 

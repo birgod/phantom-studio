@@ -350,8 +350,8 @@ bool PhScene3dRenderer::renderImpl(
   if (commandBuffer->beginRenderPass(&overlayTarget, 1, &overlayDepth)) {
     scene.renderOverlay(
         *commandBuffer, *camera, mode, viewportWidth, viewportHeight,
-        selectedNodes && !selectedNodes->empty() ? selectedNodes->front()
-                                                 : nullptr);
+        selectedNodes ? std::span<PhNode3d *const>(*selectedNodes)
+                      : std::span<PhNode3d *const>());
     commandBuffer->endRenderPass();
   }
 

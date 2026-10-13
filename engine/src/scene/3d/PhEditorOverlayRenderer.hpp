@@ -4,6 +4,7 @@
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <span>
 
 class PhGpuCommandBuffer;
 class PhNode3d;
@@ -23,7 +24,7 @@ public:
               const PhVector3f &camPos, float viewportWidth,
               float viewportHeight, PhNode3d *root,
               const PhCameraComponent3d *viewCamera = nullptr,
-              const PhNode3d *selectedNode = nullptr);
+              std::span<PhNode3d *const> selectedNodes = {});
 
   void invalidate();
 

@@ -509,6 +509,16 @@ float PhProjectorComponent3d::pick(const PhPickContext &context) const {
                                   context.rayDirection);
 }
 
+// A marquee takes it by where it stands: the node's origin, where its gizmo is
+// centred.
+bool PhProjectorComponent3d::pickRect(const PhRectPickContext &context) const {
+  if (!getNode())
+    return false;
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  return context.containsPoint(
+      PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
+}
+
 void PhProjectorComponent3d::onLoad() {
   _impl->active = true;
   _impl->texture.setActive(true);

@@ -35,12 +35,19 @@ public:
   virtual void nudgeSelection(float worldDx, float worldDy) = 0;
   // Removes the selected points (Delete). No-op where the count is fixed.
   virtual void removeSelection() {}
+  // Marquee: selects the control points inside the viewport rectangle between
+  // two corners, adding them to the selection when `add` (Ctrl).
+  void selectPointsInRect(const PhVector2f &viewportCorner0,
+                          const PhVector2f &viewportCorner1, bool add);
 
   bool onEvent(const PhEvent &event) final;
 
 protected:
   // Control points in the node's [0,1] local frame, in index order.
   virtual std::vector<PhVector2f> controlPoints() const = 0;
+
+  // Take `indices` as the selected points, or add them to it.
+  virtual void selectPoints(std::vector<int> indices, bool add) = 0;
 
   virtual bool onMouseButton(const PhMouseButtonEvent &event) = 0;
   virtual bool onMouseMove(const PhMouseMoveEvent &event) = 0;

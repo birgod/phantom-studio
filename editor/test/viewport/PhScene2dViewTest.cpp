@@ -38,7 +38,8 @@ TEST_P(PhScene2dViewTest, SelectedLayerTracksEditableComponentChanges) {
   view.setSceneId(scene->getId());
   view.setRuntime(runtime);
   view.setSelectionModel(&selection);
-  selection.select({PhSelectionModel::Kind::Node2d, nodeId, scene->getId()});
+  selection.selectObjectId(PhSelectionModel::Kind::Node2d, nodeId,
+                           scene->getId());
   runtime->runTaskSync([](PhScene &) {});
   QCoreApplication::processEvents();
   EXPECT_FALSE(view.selectionEditable());
@@ -54,7 +55,7 @@ TEST_P(PhScene2dViewTest, SelectedLayerTracksEditableComponentChanges) {
   runtime->runTaskSync([&](PhScene &) { node->addComponent(component); });
   EXPECT_TRUE(waitUntil([&] { return view.selectionEditable(); }));
   EXPECT_EQ(editableChanges, 1);
-  EXPECT_EQ(selection.objectId(), nodeId);
+  EXPECT_EQ(selection.activeId(), nodeId);
 
   view.setToolMode(PhScene2dView::Edit);
   runtime->runTaskSync([](PhScene &) {});
@@ -72,7 +73,7 @@ TEST_P(PhScene2dViewTest, SelectedLayerTracksEditableComponentChanges) {
   runtime->runTaskSync([&](PhScene &) { node->addComponent(component); });
   EXPECT_TRUE(waitUntil([&] { return view.selectionEditable(); }));
   EXPECT_EQ(editableChanges, 3);
-  EXPECT_EQ(selection.objectId(), nodeId);
+  EXPECT_EQ(selection.activeId(), nodeId);
   selection.clear();
   runtime->setThreaded(false);
   runtime->flush();

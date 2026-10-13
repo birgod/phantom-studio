@@ -41,8 +41,8 @@ Rectangle {
     property var live: ({})
     property int rev: 0
 
-    // Primary selection (mirrored to the outliner/inspector hub) plus the full
-    // multi-selection set (id -> true) used for group/delete/drag.
+    // The shared selection as this canvas draws it: the active node and the
+    // whole set (id -> true) used for group/delete/drag.
     property string selectedNodeId: ""
     property var selectedIds: ({})
 
@@ -64,9 +64,6 @@ Rectangle {
     // switching focus from one field to another — so defer rebuilds until no
     // field is being edited.
     property int editingFields: 0
-
-    // Keep the model informed of the selection so native menus can act on it.
-    onSelectedIdsChanged: if (graphModel) graphModel.setCanvasSelection(selectionList())
 
     // Breadcrumb path (root -> current group) as [{id,name}].
     property var breadcrumbData: []
@@ -186,26 +183,31 @@ Rectangle {
     // ── Selection helpers ─────────────────────────────────────────────────────
     function isSelected(id) { return id in selectedIds }
     function selectionList() { return Object.keys(selectedIds) }
-    // Inform the shared hub of the primary selection (empty picks the scene).
-    function syncPrimary(id) { selectedNodeId = id; graphModel.selectNode(id) }
+    // A pick is drawn at once (a drag may start on the same press) and
+    // reported to the shared hub, whose answer comes back as the same set.
+    function report(active) {
+        selectedNodeId = active
+        graphModel.setSelection(selectionList(), active)
+    }
     function selectOnly(id) {
         var m = {}; m[id] = true; selectedIds = m
-        syncPrimary(id)
+        report(id)
     }
     function toggleSelect(id) {
         var m = Object.assign({}, selectedIds)
         if (id in m) {
             delete m[id]; selectedIds = m
             var keys = Object.keys(m)
-            syncPrimary(keys.length ? keys[keys.length - 1] : "")
+            report(selectedNodeId in m ? selectedNodeId
+                   : keys.length ? keys[keys.length - 1] : "")
         } else {
             m[id] = true; selectedIds = m
-            syncPrimary(id)
+            report(id)
         }
     }
     function clearSelection() {
-        selectedIds = ({}); selectedNodeId = ""
-        graphModel.selectNode("")
+        selectedIds = ({})
+        report("")
     }
     // Run a rebuild that was deferred during a drag or field edit, once neither
     // is in progress.
@@ -249,7 +251,8 @@ Rectangle {
         }
         selectedIds = m
         var keys = Object.keys(m)
-        syncPrimary(keys.length ? keys[keys.length - 1] : "")
+        report(selectedNodeId in m ? selectedNodeId
+               : keys.length ? keys[keys.length - 1] : "")
     }
 
     function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
@@ -403,15 +406,14 @@ Rectangle {
         function onNodePreviewsChanged() {
             root.nodePreviews = graphModel.nodePreviews()
         }
-        // Outliner (or another editor) selected a node: mirror the highlight.
-        // Keep the local multi-selection when the incoming id is already part of
-        // it (this also absorbs the echo of our own selectNode calls).
-        function onSelectionChanged(id) {
-            if (id === "") { root.selectedIds = ({}); root.selectedNodeId = ""; return }
-            if (root.isSelected(id)) { root.selectedNodeId = id; return }
-            var m = {}; m[id] = true
+        // The shared selection changed (here, in the outliner, anywhere):
+        // draw it.
+        function onSelectionChanged(ids, active) {
+            var m = {}
+            for (var i = 0; i < ids.length; ++i)
+                m[ids[i]] = true
             root.selectedIds = m
-            root.selectedNodeId = id
+            root.selectedNodeId = active
         }
         function onBreadcrumbChanged() {
             root.breadcrumbData = graphModel ? graphModel.breadcrumb() : []
@@ -526,9 +528,7 @@ Rectangle {
         }
         if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)
                 && selectionList().length > 0) {
-            var ids = selectionList()
-            for (var i = 0; i < ids.length; ++i)
-                graphModel.removeNode(ids[i])
+            graphModel.removeNodes(selectionList())
             clearSelection()
             e.accepted = true
         }
@@ -1497,16 +1497,14 @@ Rectangle {
     }
 
     // ── Marquee (rubber-band) selection rectangle, in screen coordinates ──────
-    Rectangle {
-        visible: root.marqueeActive
+    PhMarqueeRect {
         z: 4
-        x: Math.min(root.marqueeX0, root.marqueeX1)
-        y: Math.min(root.marqueeY0, root.marqueeY1)
-        width: Math.abs(root.marqueeX1 - root.marqueeX0)
-        height: Math.abs(root.marqueeY1 - root.marqueeY0)
-        color: theme.color.graph.marqueeFill
-        border.color: theme.color.graph.marqueeBorder
-        border.width: 1
+        area: root.marqueeActive
+              ? Qt.rect(Math.min(root.marqueeX0, root.marqueeX1),
+                        Math.min(root.marqueeY0, root.marqueeY1),
+                        Math.abs(root.marqueeX1 - root.marqueeX0),
+                        Math.abs(root.marqueeY1 - root.marqueeY0))
+              : Qt.rect(0, 0, 0, 0)
     }
 
     // ── Breadcrumb: "Root > AAA > BBB", always shown (Root at the top level) ───

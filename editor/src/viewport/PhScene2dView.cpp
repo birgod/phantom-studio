@@ -50,6 +50,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
 
   _hasScene2d = !sceneId.empty();
   if (!_hasScene2d) {
+    _selectedObjectIds.clear();
     _selectedObjectId.clear();
     _editComponent.reset();
     setSelectionEditable(false);
@@ -289,12 +290,17 @@ void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
 
 void PhScene2dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  const std::string objectId =
-      (selection.kind == PhSelectionModel::Kind::Node2d &&
-       selection.isForSceneId(baseSceneId()))
-          ? selection.objectId
-          : std::string{};
-  setSelectedNodeId(objectId);
+  const bool ours = selection.kind == PhSelectionModel::Kind::Node2d &&
+                    selection.isForSceneId(baseSceneId());
+  _selectedObjectIds =
+      ours ? selection.objectIds() : std::vector<std::string>{};
+  setSelectedNodeId(ours ? selection.activeId() : std::string{});
+  // The gizmo sits on the active node and carries the rest along.
+  if (_gizmoComponent && hasScene())
+    runSceneTask([gizmo = _gizmoComponent, ids = _selectedObjectIds](
+                     PhScene &) { gizmo->setSelection(ids); });
+  updateRuntimeRenderRequest();
+  update();
 }
 
 float PhScene2dView::viewZoom() const { return _viewZoom; }
@@ -443,30 +449,61 @@ void PhScene2dView::onHoverMoved(float x, float y) {
 
 void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
                                       bool consumed) {
+  _clickPending = false;
+  // The gizmo took a press on the body of the selection: a drag moves all of
+  // it, a click without one picks out the node clicked.
+  if (consumed && event.button == PhMouseButtonEvent::Button::Left &&
+      !(event.modifiers & (PhModShift | PhModAlt | PhModCtrl)) &&
+      _toolMode == Select && _gizmoComponent && _selection) {
+    const std::string sceneId = baseSceneId();
+    const QPointF pressPos(event.x, event.y);
+    QPointer<PhScene2dView> view(this);
+    postSceneTask(
+        [view, gizmo = _gizmoComponent, sceneId, pressPos](PhScene &scene) {
+          if (scene.getSceneType() != PhScene::SceneType::Scene2D ||
+              !gizmo->pressedBody())
+            return;
+          auto &scene2d = static_cast<PhScene2d &>(scene);
+          PhNode2d *hit = scene2d.pickNode(
+              scene2d.viewportToWorld(static_cast<float>(pressPos.x()),
+                                      static_cast<float>(pressPos.y())),
+              static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
+          if (!hit || !view)
+            return;
+          QMetaObject::invokeMethod(
+              view,
+              [view, sceneId, pressPos, hitId = hit->getId()] {
+                if (view && view->baseSceneId() == sceneId)
+                  view->deferClick(pressPos, hitId, false);
+              },
+              Qt::QueuedConnection);
+        });
+  }
   // Shift/Alt+Left pans the view; don't let it change the selection
   if (!consumed && event.button == PhMouseButtonEvent::Button::Left &&
       !(event.modifiers & (PhModShift | PhModAlt)) && _selection) {
     const std::string sceneId = baseSceneId();
+    const bool toggle = (event.modifiers & PhModCtrl) != 0;
+    const QPointF pressPos(event.x, event.y);
     QPointer<PhScene2dView> view(this);
     QPointer<PhSelectionModel> selection(_selection);
-    postSceneTask([view, selection, sceneId, x = event.x,
-                   y = event.y](PhScene &scene) {
+    postSceneTask([view, selection, sceneId, pressPos, toggle](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
-      PhNode2d *hit =
-          scene2d.pickNode(scene2d.viewportToWorld(x, y),
-                           static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
+      PhNode2d *hit = scene2d.pickNode(
+          scene2d.viewportToWorld(static_cast<float>(pressPos.x()),
+                                  static_cast<float>(pressPos.y())),
+          static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
       const std::string hitId = hit ? hit->getId() : std::string{};
+      const bool canvas = hit && hit->getComponent<PhCanvasComponent2d>();
       if (view && selection)
         QMetaObject::invokeMethod(
             view,
-            [view, selection, sceneId, hitId] {
+            [view, selection, sceneId, pressPos, toggle, hitId, canvas] {
               if (!view || view->baseSceneId() != sceneId || !selection)
                 return;
-              if (!selection->selectObjectId(PhSelectionModel::Kind::Node2d,
-                                             hitId, sceneId))
-                selection->selectSceneId(sceneId);
+              view->pressSelect(pressPos, toggle, hitId, canvas);
             },
             Qt::QueuedConnection);
     });
@@ -474,9 +511,113 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
   refreshViewState(true);
 }
 
+void PhScene2dView::pressSelect(const QPointF &pressPos, bool toggle,
+                                const std::string &hitId, bool canvas) {
+  const std::string sceneId = baseSceneId();
+  // Edit mode: a drag picks the shape's points, which the editor holds; only
+  // a click without Ctrl (that one is the points') changes which node it is.
+  if (_toolMode == Edit && _editComponent) {
+    armMarquee(pressPos);
+    if (!toggle)
+      deferClick(pressPos, hitId, false);
+    return;
+  }
+  const auto &current = _selection->current();
+  const bool selected = current.kind == PhSelectionModel::Kind::Node2d &&
+                        current.isForSceneId(sceneId) &&
+                        current.contains(hitId);
+  // Empty space or a canvas not yet selected: what is pressed there is the
+  // content, so a drag is a marquee, and only a click selects what was hit.
+  if (hitId.empty() || (canvas && !selected)) {
+    armMarquee(pressPos);
+    deferClick(pressPos, hitId, toggle);
+  } else if (toggle) {
+    _selection->pick(PhSelectionModel::Kind::Node2d, sceneId,
+                     std::span(&hitId, 1), PhSelectOp::Toggle);
+  } else if (selected) {
+    // Pressing one of the set keeps the set, so it can be dragged as one; a
+    // click that does not drag picks that one out of it.
+    deferClick(pressPos, hitId, false);
+  } else {
+    _selection->pick(PhSelectionModel::Kind::Node2d, sceneId,
+                     std::span(&hitId, 1), PhSelectOp::Replace);
+  }
+}
+
+void PhScene2dView::deferClick(const QPointF &pressPos,
+                               const std::string &hitId, bool toggle) {
+  _clickPending = true;
+  _clickPos = pressPos;
+  _clickId = hitId;
+  _clickToggle = toggle;
+  // The pick went through the scene, and a quick click can be over before it
+  // came back: the release has gone by already, so this was the click.
+  if (!isLeftButtonDown())
+    finishClick(pressPos);
+}
+
+void PhScene2dView::finishClick(const QPointF &releasePos) {
+  if (!_clickPending || !_selection)
+    return;
+  _clickPending = false;
+  const QPointF travel = releasePos - _clickPos;
+  if (qAbs(travel.x()) + qAbs(travel.y()) > kClickTravel)
+    return;
+  std::vector<std::string> ids;
+  if (!_clickId.empty())
+    ids.push_back(_clickId);
+  _selection->pick(PhSelectionModel::Kind::Node2d, baseSceneId(), ids,
+                   _clickToggle ? PhSelectOp::Toggle : PhSelectOp::Replace);
+}
+
 void PhScene2dView::onAfterMouseMove() { refreshViewState(true); }
-void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &) {
+
+void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
+  if (event.button == PhMouseButtonEvent::Button::Left)
+    finishClick(QPointF(event.x, event.y));
   refreshViewState(true);
+}
+
+void PhScene2dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
+  _clickPending = false;
+  if (!_hasScene2d || !_selection)
+    return;
+  const std::string sceneId = baseSceneId();
+  const bool add = (modifiers & PhModCtrl) != 0;
+  if (_toolMode == Edit && _editComponent) {
+    runSceneTask([editor = _editComponent, rect, add](PhScene &) {
+      editor->selectPointsInRect(
+          {static_cast<float>(rect.left()), static_cast<float>(rect.top())},
+          {static_cast<float>(rect.right()), static_cast<float>(rect.bottom())},
+          add);
+    });
+    return;
+  }
+  QPointer<PhScene2dView> view(this);
+  QPointer<PhSelectionModel> selection(_selection);
+  postSceneTask([view, selection, sceneId, rect, add](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    std::vector<std::string> hitIds;
+    for (auto *node : scene2d.pickNodesInRect(
+             scene2d.viewportToWorld(static_cast<float>(rect.left()),
+                                     static_cast<float>(rect.top())),
+             scene2d.viewportToWorld(static_cast<float>(rect.right()),
+                                     static_cast<float>(rect.bottom())),
+             static_cast<uint32_t>(PhNode2dFlag::NotSelectable)))
+      hitIds.push_back(node->getId());
+    if (view && selection)
+      QMetaObject::invokeMethod(
+          view,
+          [view, selection, sceneId, hitIds, add] {
+            if (!view || view->baseSceneId() != sceneId || !selection)
+              return;
+            selection->pick(PhSelectionModel::Kind::Node2d, sceneId, hitIds,
+                            add ? PhSelectOp::Add : PhSelectOp::Replace);
+          },
+          Qt::QueuedConnection);
+  });
 }
 void PhScene2dView::onAfterWheelScroll() { refreshViewState(true); }
 
@@ -580,6 +721,7 @@ void PhScene2dView::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;
   request.width = static_cast<int>(width());
   request.height = static_cast<int>(height());
+  request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));

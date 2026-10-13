@@ -6,7 +6,9 @@
 #include "PhMatrix.hpp"
 #include <memory>
 #include <optional>
+#include <span>
 
+class PhNode2d;
 class PhScene2d;
 class PhGpuTexture;
 
@@ -38,9 +40,11 @@ public:
   // own view, the one the editor pans and zooms; a render that looks somewhere
   // else must not move that view under the person using it.
   void setView(std::optional<PhMatrix4f> worldToNdc);
-  // Hover outline and tool overlays (on by default).
+  // Hover outline, selection outlines and tool overlays (on by default).
   void setEditorOverlays(bool on);
-  bool render(PhScene2d &scene);
+  // `selected` is outlined as the editor's selection (the active one's gizmo
+  // draws over its outline).
+  bool render(PhScene2d &scene, std::span<PhNode2d *const> selected = {});
   const PhImage *image() const;
 
 private:

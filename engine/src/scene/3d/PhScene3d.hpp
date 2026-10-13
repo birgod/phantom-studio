@@ -122,7 +122,7 @@ public:
   void renderOverlay(PhGpuCommandBuffer &commandBuffer,
                      PhCameraComponent3d &camera, PhScene3dRenderMode mode,
                      uint32_t viewportWidth, uint32_t viewportHeight,
-                     const PhNode3d *selectedNode = nullptr);
+                     std::span<PhNode3d *const> selectedNodes = {});
 
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).
@@ -190,6 +190,13 @@ public:
   PhNode3d *pickNode(float screenX, float screenY,
                      const PhCameraComponent3d &camera, uint32_t viewportWidth,
                      uint32_t viewportHeight, uint32_t excludeFlags = 0);
+  // Every node something pickNode() could hit lies in, within the screen
+  // rectangle between two corners (a marquee; touching is enough), in
+  // document order. Not depth-tested: what is hidden behind is taken too.
+  std::vector<PhNode3d *>
+  pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
+                  const PhCameraComponent3d &camera, uint32_t viewportWidth,
+                  uint32_t viewportHeight, uint32_t excludeFlags = 0);
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
@@ -245,7 +252,7 @@ private:
                          const PhMatrix4f &viewProjection,
                          const PhVector3f &cameraPosition,
                          uint32_t viewportWidth, uint32_t viewportHeight,
-                         const PhNode3d *selectedNode);
+                         std::span<PhNode3d *const> selectedNodes);
 
   // Collect all cameras with a target texture from the node tree.
   void collectTargetCameras(PhNode3d *node,

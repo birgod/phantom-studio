@@ -42,3 +42,25 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };
+
+// One undo step for everything executed while it lives, when an edit applies
+// to more than one object (a multi-selection). A single object's command keeps
+// its own name in the history.
+class PhCommandGroupScope {
+public:
+  PhCommandGroupScope(PhCommandServer *server, size_t count,
+                      std::string_view name)
+      : _server(count > 1 ? server : nullptr) {
+    if (_server)
+      _server->beginGroup(name);
+  }
+  ~PhCommandGroupScope() {
+    if (_server)
+      _server->endGroup();
+  }
+  PhCommandGroupScope(const PhCommandGroupScope &) = delete;
+  PhCommandGroupScope &operator=(const PhCommandGroupScope &) = delete;
+
+private:
+  PhCommandServer *_server;
+};

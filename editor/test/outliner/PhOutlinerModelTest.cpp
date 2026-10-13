@@ -267,6 +267,117 @@ TEST_F(PhOutlinerModelTest, SelectingCurrentItemActivatesItAgain) {
   EXPECT_EQ(activatedCount, 2);
 }
 
+// A non-threaded runtime: the outliner's synchronous edits run on the spot.
+struct SetScene {
+  explicit SetScene(const char *name) : name(name) {
+    scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    scene = std::make_shared<PhScene3d>();
+    auto *root = scene->getRootNode();
+    for (const char *child : {"Parent", "A", "B", "C", "D"})
+      root->createChild(child);
+    scenes->registerScene(name, scene);
+    model.setSelectionModel(&selection);
+    model.refresh();
+    sceneIndex = findSceneIndex(model, name);
+  }
+  ~SetScene() { scenes->unregisterScene(name); }
+
+  QModelIndex row(const QString &display) const {
+    return findChildIndex(model, sceneIndex, display);
+  }
+  std::string id(const QString &display) const {
+    for (size_t i = 0; i < scene->getRootNode()->getChildCount(); ++i) {
+      auto *child = scene->getRootNode()->getChild(i);
+      if (QString::fromStdString(child->getName()) == display)
+        return child->getId();
+    }
+    return {};
+  }
+  // Every row as the tree shows it fully expanded, as the panel passes it.
+  QStringList rowKeys() const {
+    QStringList keys{model.stableKey(sceneIndex)};
+    for (int r = 0; r < model.rowCount(sceneIndex); ++r)
+      keys << model.stableKey(model.index(r, 0, sceneIndex));
+    return keys;
+  }
+  bool highlighted(const QString &display) const {
+    return model.data(row(display), PhOutlinerModel::SelectedRole).toBool();
+  }
+
+  const char *name;
+  PhSceneServer *scenes = nullptr;
+  std::shared_ptr<PhScene3d> scene;
+  PhSelectionModel selection;
+  PhOutlinerModel model;
+  QModelIndex sceneIndex;
+};
+
+TEST_F(PhOutlinerModelTest, ModifierClicksBuildASet) {
+  SetScene set("outliner-modifier-clicks-test");
+  ASSERT_TRUE(set.sceneIndex.isValid());
+
+  set.model.clickItem(set.row("A"), false, false, {});
+  set.model.clickItem(set.row("C"), true, false, {});
+  EXPECT_EQ(set.selection.current().objectIds(),
+            (std::vector<std::string>{set.id("A"), set.id("C")}));
+  EXPECT_TRUE(set.highlighted("A"));
+  EXPECT_FALSE(set.highlighted("B"));
+  EXPECT_TRUE(set.highlighted("C"));
+
+  // Shift ranges from the last click; the scene row in between is not a node.
+  set.model.clickItem(set.row("D"), false, true, set.rowKeys());
+  EXPECT_EQ(set.selection.current().objectIds(),
+            (std::vector<std::string>{set.id("C"), set.id("D")}));
+  set.model.clickItem(set.row("A"), true, true, set.rowKeys());
+  EXPECT_EQ(set.selection.current().objectIds().size(), 4u);
+  EXPECT_EQ(set.selection.activeId(), set.id("A"));
+  EXPECT_FALSE(set.highlighted("Parent"));
+}
+
+TEST_F(PhOutlinerModelTest, EditsOnASelectedRowApplyToTheWholeSet) {
+  SetScene set("outliner-set-edits-test");
+  ASSERT_TRUE(set.sceneIndex.isValid());
+
+  set.model.clickItem(set.row("B"), false, false, {});
+  set.model.clickItem(set.row("C"), true, false, {});
+  set.model.duplicateNode(set.row("B"));
+  EXPECT_EQ(childDisplays(set.model, set.sceneIndex),
+            (QStringList{"Parent", "A", "B", "B (1)", "C", "C (1)", "D"}));
+  // The copies are the selection now.
+  EXPECT_EQ(set.selection.current().objectIds(),
+            (std::vector<std::string>{set.id("B (1)"), set.id("C (1)")}));
+
+  set.model.removeNode(set.row("C (1)"));
+  set.sceneIndex = findSceneIndex(set.model, set.name);
+  EXPECT_EQ(childDisplays(set.model, set.sceneIndex),
+            (QStringList{"Parent", "A", "B", "C", "D"}));
+
+  // A row outside the selection is edited on its own.
+  set.model.clickItem(set.row("A"), false, false, {});
+  set.model.clickItem(set.row("B"), true, false, {});
+  set.model.duplicateNode(set.row("D"));
+  EXPECT_EQ(childDisplays(set.model, set.sceneIndex),
+            (QStringList{"Parent", "A", "B", "C", "D", "D (1)"}));
+}
+
+TEST_F(PhOutlinerModelTest, DraggingASelectedRowMovesTheSetInTreeOrder) {
+  SetScene set("outliner-set-move-test");
+  ASSERT_TRUE(set.sceneIndex.isValid());
+
+  // Selected out of order; they keep their order in the tree.
+  set.model.clickItem(set.row("C"), false, false, {});
+  set.model.clickItem(set.row("A"), true, false, {});
+  set.model.clickItem(set.row("Parent"), true, false, {});
+  // Dropped into one of its own members: that one stays where it is.
+  ASSERT_TRUE(
+      set.model.reparentNode(set.row("A"), set.row("Parent")).isValid());
+
+  const QModelIndex parent = set.row("Parent");
+  EXPECT_EQ(childDisplays(set.model, set.sceneIndex),
+            (QStringList{"Parent", "B", "D"}));
+  EXPECT_EQ(childDisplays(set.model, parent), (QStringList{"A", "C"}));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {

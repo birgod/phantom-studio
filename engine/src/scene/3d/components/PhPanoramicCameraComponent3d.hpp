@@ -57,6 +57,7 @@ public:
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
   void onLoad() override;

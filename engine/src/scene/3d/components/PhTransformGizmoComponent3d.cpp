@@ -9,7 +9,9 @@
 #include "PhProjection3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflectionArchive.hpp"
+#include "PhScene.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -128,7 +130,42 @@ static int hitTestPlane(const PhVector3f &rayOrigin, const PhVector3f &rayDir,
 // ---------------------------------------------------------------------------
 // Impl
 // ---------------------------------------------------------------------------
+namespace {
+
+// What a drag has done so far, in world space about where the gizmo stood when
+// it began: the change every other moving node goes through too.
+struct GizmoChange {
+  PhVector3f translation{0.0f, 0.0f, 0.0f};
+  PhQuaternionf rotation;
+  PhVector3f scale{1.0f, 1.0f, 1.0f}; // per world axis
+};
+
+} // namespace
+
 struct PhTransformGizmoComponent3d::Impl {
+  // A node the drag moves, as it was when the drag began. Held by id: the
+  // drag spans many events, and the node may go between them.
+  struct Target {
+    std::string id;
+    PhVector3f position;
+    PhQuaternionf rotation;
+    PhVector3f scale;
+    PhVector3f worldPosition;
+    PhQuaternionf worldRotation;
+  };
+
+  // The gizmo's own node and the rest of the selection, once each.
+  std::vector<PhNode3d *> selected(PhNode3d &leader) const;
+  // Where the gizmo stands: the median of the selected nodes' origins.
+  PhVector3f pivot(PhNode3d &leader) const;
+  void gatherTargets(PhNode3d &leader);
+  void moveTargets(PhNode3d &leader, const GizmoChange &change);
+  void commitTargets(PhNode3d &leader, PhCommandServer *cs);
+  PhNode3d *resolve(const PhNode3d &leader, const std::string &id) const;
+
+  std::vector<std::string> selection;
+  std::vector<Target> targets;
+
   PhTransformGizmoMode mode = PhTransformGizmoMode::Translate;
   int highlightAxis = -1;
   PhCameraComponent3d *camera = nullptr;
@@ -140,12 +177,9 @@ struct PhTransformGizmoComponent3d::Impl {
   // drag state
   int dragAxis = -1;
   PhVector3f dragWorldStart;
-  PhVector3f dragNodeStart;
   float dragParamStart = 0.0f;
-  PhQuaternionf dragRotStart;
   float dragAngleLast = 0.0f;
   float dragAngleAccum = 0.0f;
-  PhVector3f dragScaleStart;
   float dragWorldScale = 1.0f;
   // Single-axis scale: the axis' screen-space direction and the press mouse
   // position, so scale is driven by mouse travel projected onto that direction.
@@ -158,6 +192,135 @@ struct PhTransformGizmoComponent3d::Impl {
   float dragPlaneDistStart = 1.0f;
 };
 
+PhNode3d *
+PhTransformGizmoComponent3d::Impl::resolve(const PhNode3d &leader,
+                                           const std::string &id) const {
+  auto *scene = leader.getScene();
+  return scene ? dynamic_cast<PhNode3d *>(scene->findObjectById(id)) : nullptr;
+}
+
+std::vector<PhNode3d *>
+PhTransformGizmoComponent3d::Impl::selected(PhNode3d &leader) const {
+  std::vector<PhNode3d *> nodes{&leader};
+  for (const auto &id : selection)
+    if (auto *node = resolve(leader, id);
+        node && std::ranges::find(nodes, node) == nodes.end())
+      nodes.push_back(node);
+  return nodes;
+}
+
+PhVector3f PhTransformGizmoComponent3d::Impl::pivot(PhNode3d &leader) const {
+  const auto nodes = selected(leader);
+  PhVector3f sum(0.0f, 0.0f, 0.0f);
+  for (const auto *node : nodes)
+    sum = sum + PhTransformf(node->getWorldMatrix()).position();
+  return sum / static_cast<float>(nodes.size());
+}
+
+void PhTransformGizmoComponent3d::Impl::gatherTargets(PhNode3d &leader) {
+  targets.clear();
+  const auto nodes = selected(leader);
+  auto isAncestor = [](const PhNode3d *ancestor, const PhNode3d *node) {
+    for (auto *p = node->getParent(); p; p = p->getParent())
+      if (p == ancestor)
+        return true;
+    return false;
+  };
+  for (auto *node : nodes) {
+    // A node under another that moves is carried by it.
+    if (node->isLockedInHierarchy() ||
+        std::ranges::any_of(nodes, [&](const PhNode3d *other) {
+          return isAncestor(other, node);
+        }))
+      continue;
+    const PhTransformf world(node->getWorldMatrix());
+    targets.push_back({node->getId(), node->transform().position(),
+                       node->transform().rotation(), node->transform().scale(),
+                       world.position(), world.rotation()});
+  }
+}
+
+void PhTransformGizmoComponent3d::Impl::moveTargets(PhNode3d &leader,
+                                                    const GizmoChange &change) {
+  const PhVector3f pivot = dragWorldStart;
+  for (const auto &target : targets) {
+    auto *node = resolve(leader, target.id);
+    if (!node)
+      continue;
+    const PhMatrix4f parentWorld = node->getParent()
+                                       ? node->getParent()->getWorldMatrix()
+                                       : PhMatrix4f::Identity();
+    auto toParent = [&](const PhVector3f &world) {
+      const auto local = parentWorld.inverse() *
+                         PhVector4f(world.x(), world.y(), world.z(), 1);
+      return PhVector3f(local(0), local(1), local(2));
+    };
+
+    if (mode == PhTransformGizmoMode::Translate) {
+      node->transform().setPosition(
+          target.position + node->worldDirectionToParent(change.translation));
+    } else if (mode == PhTransformGizmoMode::Rotate) {
+      node->transform().setPosition(
+          toParent(pivot + change.rotation * (target.worldPosition - pivot)));
+      const PhQuaternionf parentRotation = PhTransformf(parentWorld).rotation();
+      node->transform().setRotation(
+          (parentRotation.inverse() * change.rotation * parentRotation *
+           target.rotation)
+              .normalized());
+    } else {
+      const PhVector3f offset = target.worldPosition - pivot;
+      node->transform().setPosition(
+          toParent(pivot + PhVector3f(offset.x() * change.scale.x(),
+                                      offset.y() * change.scale.y(),
+                                      offset.z() * change.scale.z())));
+      // Each world axis stretches the local axes by how much they lie along
+      // it. This follows the world axis for a rotated object (Blender-like)
+      // without shear; an unrotated one scales exactly the axes dragged.
+      PhVector3f scale = target.scale;
+      for (int i = 0; i < 3; ++i) {
+        float stretch = 1.0f;
+        for (int a = 0; a < 3; ++a) {
+          const PhVector3f n = target.worldRotation.inverse() * AXIS_DIRS[a];
+          stretch += (change.scale[a] - 1.0f) * n[i] * n[i];
+        }
+        scale[i] = std::max(0.001f, target.scale[i] * stretch);
+      }
+      node->transform().setScale(scale);
+    }
+  }
+}
+
+void PhTransformGizmoComponent3d::Impl::commitTargets(PhNode3d &leader,
+                                                      PhCommandServer *cs) {
+  auto commit = [&](PhNode3d *node, const char *prop, PhVariant oldV,
+                    PhVariant newV) {
+    if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
+      cs->execute(
+          std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
+  };
+  auto vec3 = [](const PhVector3f &v) {
+    return PhVariant(std::make_shared<PhVector3f>(v));
+  };
+  for (const auto &target : targets) {
+    auto *node = resolve(leader, target.id);
+    if (!node)
+      continue;
+    // Put it back where it was, so the commands are what move it.
+    const PhVector3f position = node->transform().position();
+    const PhQuaternionf rotation = node->transform().rotation();
+    const PhVector3f scale = node->transform().scale();
+    node->transform().setPosition(target.position);
+    node->transform().setRotation(target.rotation);
+    node->transform().setScale(target.scale);
+    commit(node, "position", vec3(target.position), vec3(position));
+    commit(node, "rotation",
+           PhVariant(std::make_shared<PhQuaternionf>(target.rotation)),
+           PhVariant(std::make_shared<PhQuaternionf>(rotation)));
+    commit(node, "scale", vec3(target.scale), vec3(scale));
+  }
+  targets.clear();
+}
+
 // ---------------------------------------------------------------------------
 // PhTransformGizmoComponent3d
 // ---------------------------------------------------------------------------
@@ -166,6 +329,16 @@ PhTransformGizmoComponent3d::PhTransformGizmoComponent3d()
   setFlag(PhComponentFlag::EditorOnly);
 }
 PhTransformGizmoComponent3d::~PhTransformGizmoComponent3d() = default;
+
+void PhTransformGizmoComponent3d::setSelection(
+    std::vector<std::string> objectIds) {
+  _impl->selection = std::move(objectIds);
+}
+
+PhVector3f PhTransformGizmoComponent3d::getPivot() const {
+  auto *node = getNode();
+  return node ? _impl->pivot(*node) : PhVector3f(0.0f, 0.0f, 0.0f);
+}
 
 void PhTransformGizmoComponent3d::setMode(PhTransformGizmoMode mode) {
   _impl->mode = mode;
@@ -224,8 +397,7 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
   (void)vp;
   (void)cameraPos;
 
-  PhMatrix4f world = node->getWorldMatrix();
-  PhVector3f pos(world(0, 3), world(1, 3), world(2, 3));
+  const PhVector3f pos = _impl->pivot(*node);
   PhMatrix4f gizmoVP;
   float scale;
   gizmoView(pos, gizmoVP, scale);
@@ -332,8 +504,10 @@ PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
   float ndcX = 2.0f * screenX / w - 1.0f;
   float ndcY = 1.0f - 2.0f * screenY / h;
 
-  PhMatrix4f world = node->getWorldMatrix();
-  PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
+  // The pivot stays where the drag began while one is going: the ray must not
+  // move under the cursor as the selection does.
+  const PhVector3f gizmoPos =
+      _impl->dragAxis >= 0 ? _impl->dragWorldStart : _impl->pivot(*node);
   PhMatrix4f gizmoVP;
   float scale;
   gizmoView(gizmoPos, gizmoVP, scale);
@@ -415,8 +589,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     if (rayDir.norm() < 0.5f)
       return false;
 
-    PhMatrix4f world = node->getWorldMatrix();
-    PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
+    const PhVector3f gizmoPos = _impl->pivot(*node);
     PhMatrix4f gizmoVP;
     float scale;
     gizmoView(gizmoPos, gizmoVP, scale);
@@ -474,23 +647,19 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
     _impl->dragAxis = hitAxis;
     _impl->dragWorldStart = gizmoPos;
+    _impl->gatherTargets(*node);
 
     if (hitAxis >= 3) { // Plane handle
       _impl->dragPlaneStart = planeHit;
-      if (_impl->mode == PhTransformGizmoMode::Translate) {
-        _impl->dragNodeStart = node->transform().position();
-      } else { // Scale
-        _impl->dragScaleStart = node->transform().scale();
+      if (_impl->mode == PhTransformGizmoMode::Scale) {
         _impl->dragPlaneDistStart = (planeHit - gizmoPos).norm();
         if (_impl->dragPlaneDistStart < 1e-4f)
           _impl->dragPlaneDistStart = 1e-4f;
       }
     } else if (_impl->mode == PhTransformGizmoMode::Translate) {
-      _impl->dragNodeStart = node->transform().position();
       _impl->dragParamStart =
           closestAxisParam(rayOrigin, rayDir, gizmoPos, AXIS_DIRS[hitAxis]);
     } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
-      _impl->dragRotStart = node->transform().rotation();
       float denom = AXIS_DIRS[hitAxis].dot(rayDir);
       float t = std::abs(denom) > 1e-6f
                     ? AXIS_DIRS[hitAxis].dot(gizmoPos - rayOrigin) / denom
@@ -501,8 +670,6 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
                                         RING_TANGENT1[hitAxis].dot(local));
       _impl->dragAngleAccum = 0.0f;
     } else { // Scale (single axis)
-      _impl->dragScaleStart = node->transform().scale();
-      _impl->dragRotStart = node->transform().rotation();
       _impl->dragMouseStartX = e.x;
       _impl->dragMouseStartY = e.y;
       // Screen-space direction of the axis: mouse travel projected onto it
@@ -526,38 +693,16 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   }
 
   if (e.action == PhMouseButtonEvent::Action::Release && _impl->dragAxis >= 0) {
-    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
-    int axis = _impl->dragAxis;
     _impl->dragAxis = -1;
-
-    // Record one command per drag, but only if the value actually changed
-    // (a click without movement leaves the value untouched).
-    auto commit = [&](const char *prop, PhVariant oldV, PhVariant newV) {
-      if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-        cs->execute(
-            std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
-    };
-
-    if (_impl->mode == PhTransformGizmoMode::Translate) {
-      PhVector3f finalPos = node->transform().position();
-      node->transform().setPosition(_impl->dragNodeStart);
-      commit("position",
-             PhVariant(std::make_shared<PhVector3f>(_impl->dragNodeStart)),
-             PhVariant(std::make_shared<PhVector3f>(finalPos)));
-    } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
-      PhQuaternionf finalRot = node->transform().rotation();
-      node->transform().setRotation(_impl->dragRotStart);
-      commit("rotation",
-             PhVariant(std::make_shared<PhQuaternionf>(_impl->dragRotStart)),
-             PhVariant(std::make_shared<PhQuaternionf>(finalRot)));
-    } else {
-      PhVector3f finalScale = node->transform().scale();
-      node->transform().setScale(_impl->dragScaleStart);
-      commit("scale",
-             PhVariant(std::make_shared<PhVector3f>(_impl->dragScaleStart)),
-             PhVariant(std::make_shared<PhVector3f>(finalScale)));
-    }
-    (void)axis;
+    // One command per node and property that actually changed (a click
+    // without movement leaves them untouched), the whole selection one step.
+    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    PhCommandGroupScope group(
+        cs, _impl->targets.size(),
+        _impl->mode == PhTransformGizmoMode::Translate ? "Move"
+        : _impl->mode == PhTransformGizmoMode::Rotate  ? "Rotate"
+                                                       : "Scale");
+    _impl->commitTargets(*node, cs);
     return true;
   }
   return false;
@@ -576,8 +721,7 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       return false;
     }
 
-    PhMatrix4f world = node->getWorldMatrix();
-    PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
+    const PhVector3f gizmoPos = _impl->pivot(*node);
     PhMatrix4f gizmoVP;
     float scale;
     gizmoView(gizmoPos, gizmoVP, scale);
@@ -627,26 +771,13 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     return false; // don't consume hover moves
   }
 
-  // Handles act on global axes, but a node's transform is stated relative to
-  // its parent, so anything computed in world space has to come back through
-  // the parent before it is written. Without this a rotated parent -- an
-  // imported model's basis change, say -- sends the object off along the wrong
-  // axis.
-  const PhQuaternionf toParent =
-      node->getParent() ? PhTransformf(node->getParent()->getWorldMatrix())
-                              .rotation()
-                              .inverse()
-                        : PhQuaternionf();
-  auto worldDirToParent = [&](const PhVector3f &world) {
-    return node->worldDirectionToParent(world);
-  };
-
   // Active drag
   auto [rayOrigin, rayDir] = computeRay(e.x, e.y);
   if (rayDir.norm() < 0.5f)
     return true;
 
   int axis = _impl->dragAxis;
+  GizmoChange change;
   if (axis >= 3) { // Plane handle (translate or scale on two axes)
     const int perp = axis - 3;
     const PhVector3f &n = AXIS_DIRS[perp];
@@ -655,25 +786,18 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       float t = n.dot(_impl->dragWorldStart - rayOrigin) / denom;
       PhVector3f hit = rayOrigin + rayDir * t;
       if (_impl->mode == PhTransformGizmoMode::Translate) {
-        PhVector3f delta = hit - _impl->dragPlaneStart; // lies in the plane
-        node->transform().setPosition(_impl->dragNodeStart +
-                                      worldDirToParent(delta));
+        change.translation = hit - _impl->dragPlaneStart; // lies in the plane
       } else { // Scale the two in-plane axes together
         float factor =
             (hit - _impl->dragWorldStart).norm() / _impl->dragPlaneDistStart;
-        PhVector3f s = _impl->dragScaleStart;
-        float comp[3] = {s.x(), s.y(), s.z()};
-        comp[PLANE_AXES[perp][0]] *= factor;
-        comp[PLANE_AXES[perp][1]] *= factor;
-        node->transform().setScale(PhVector3f(comp[0], comp[1], comp[2]));
+        change.scale[PLANE_AXES[perp][0]] = factor;
+        change.scale[PLANE_AXES[perp][1]] = factor;
       }
     }
   } else if (_impl->mode == PhTransformGizmoMode::Translate) {
     float t = closestAxisParam(rayOrigin, rayDir, _impl->dragWorldStart,
                                AXIS_DIRS[axis]);
-    PhVector3f delta = AXIS_DIRS[axis] * (t - _impl->dragParamStart);
-    node->transform().setPosition(_impl->dragNodeStart +
-                                  worldDirToParent(delta));
+    change.translation = AXIS_DIRS[axis] * (t - _impl->dragParamStart);
 
   } else if (_impl->mode == PhTransformGizmoMode::Rotate) {
     float denom = AXIS_DIRS[axis].dot(rayDir);
@@ -690,31 +814,15 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
         delta += 2.0f * std::numbers::pi_v<float>;
       _impl->dragAngleLast = angleNow;
       _impl->dragAngleAccum += delta;
-      PhQuaternionf axRot((toParent * AXIS_DIRS[axis]).normalized(),
-                          _impl->dragAngleAccum);
-      node->transform().setRotation((axRot * _impl->dragRotStart).normalized());
+      change.rotation = PhQuaternionf(AXIS_DIRS[axis], _impl->dragAngleAccum);
     }
   } else { // Scale (single axis)
     float dx = e.x - _impl->dragMouseStartX;
     float dy = e.y - _impl->dragMouseStartY;
     float along =
         dx * _impl->dragAxisScreen.x() + dy * _impl->dragAxisScreen.y();
-    float factor = std::max(0.001f, 1.0f + along / SCALE_PIXELS);
-
-    // Distribute the global-axis scale onto the object's local scale factors by
-    // how much each local axis aligns with the global axis. This follows the
-    // world axis for a rotated object (Blender-like) without introducing shear;
-    // for an unrotated object it scales exactly the one axis.
-    PhVector3f nLocal =
-        _impl->dragRotStart.inverse() * (toParent * AXIS_DIRS[axis]);
-    float w[3] = {nLocal.x() * nLocal.x(), nLocal.y() * nLocal.y(),
-                  nLocal.z() * nLocal.z()};
-    PhVector3f newScale = _impl->dragScaleStart;
-    float *sc = &newScale.x();
-    for (int i = 0; i < 3; i++)
-      sc[i] = std::max(0.001f, _impl->dragScaleStart[i] *
-                                   (1.0f + (factor - 1.0f) * w[i]));
-    node->transform().setScale(newScale);
+    change.scale[axis] = std::max(0.001f, 1.0f + along / SCALE_PIXELS);
   }
+  _impl->moveTargets(*node, change);
   return true;
 }

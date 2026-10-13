@@ -56,6 +56,7 @@ public:
   // Selectable by clicking its marker, which is measured in screen pixels
   // because that is how it is drawn.
   float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
   void onUpdate(double deltaTime) override;

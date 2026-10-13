@@ -1174,6 +1174,7 @@ void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
 }
 
 void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
+  setSelectionCount(0);
   if (_resource == resource &&
       (!resource ||
        (_nodeId.empty() && _node2dId.empty() && _objectId.empty()))) {
@@ -1228,6 +1229,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
       setResource(nullptr);
     return;
   }
+  setSelectionCount(0);
   if (!as || !rs) {
     setResource(nullptr);
     return;
@@ -1739,6 +1741,7 @@ void PhPropertyModel::setLabelRatio(double ratio) {
 }
 
 void PhPropertyModel::setSceneId(const std::string &sceneId) {
+  setSelectionCount(0);
   const std::string nextSceneId =
       !sceneId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
   if (_sceneId == nextSceneId && _nodeId.empty() && _node2dId.empty() &&
@@ -1823,18 +1826,31 @@ void PhPropertyModel::setObjectId(const std::string &sceneId,
   emit objectChanged();
 }
 
+void PhPropertyModel::setSelectionCount(int count) {
+  if (_selectionCount == count)
+    return;
+  _selectionCount = count;
+  emit selectionCountChanged();
+}
+
 void PhPropertyModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   using Kind = PhSelectionModel::Kind;
+  // Set after the content: showing a scene or a resource resets it.
+  struct CountScope {
+    PhPropertyModel *model;
+    int count;
+    ~CountScope() { model->setSelectionCount(count); }
+  } countScope{this, static_cast<int>(selection.objectIds().size())};
   switch (selection.kind) {
   case Kind::Node3d:
-    setNodeId(selection.sceneId, selection.objectId);
+    setNodeId(selection.sceneId, selection.activeId());
     return;
   case Kind::Node2d:
-    setNode2dId(selection.sceneId, selection.objectId);
+    setNode2dId(selection.sceneId, selection.activeId());
     return;
   case Kind::GraphNode:
-    setObjectId(selection.sceneId, selection.objectId);
+    setObjectId(selection.sceneId, selection.activeId());
     return;
   case Kind::Scene:
     setSceneId(selection.sceneId);

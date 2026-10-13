@@ -19,7 +19,9 @@
 
 // Hover highlight: outline of the topmost layer under the mouse
 static const PhColor kHoverColor{0.45f, 0.7f, 1.0f, 1.0f};
-static constexpr float kHoverOutlineWidth = 1.5f; // viewport px
+// The 3D selection outline's colour: a selection reads the same in both.
+static const PhColor kSelectionColor{1.0f, 0.6f, 0.1f, 1.0f};
+static constexpr float kOutlineWidth = 1.5f; // viewport px
 
 // Uniform layouts matching sprite.vert / sprite.frag
 struct CompositorVertUniform {
@@ -248,7 +250,7 @@ struct PhScene2dRenderer::Impl {
   int height = 0;
   PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
   CanvasCompositor compositor;
-  PhPrimitiveBatch hoverBatch;
+  PhPrimitiveBatch outlineBatch;
   bool pipelinedReadback = false;
   // Where the picture goes instead of being read back (setSharedTarget).
   PhGpuTexture *sharedTarget = nullptr;
@@ -257,9 +259,8 @@ struct PhScene2dRenderer::Impl {
 };
 
 // Outline of the hover node's bounds (canvas space, world transform applied)
-static void drawHoverOutline(PhPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
-                             PhNode2d &node, const PhMatrix4f &ortho,
-                             float viewportW, float viewportH) {
+static void addNodeOutline(PhPrimitiveBatch &batch, const PhNode2d &node,
+                           const PhColor &color) {
   const auto &sz = node.size();
   const auto &piv = node.pivot();
   float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
@@ -271,11 +272,7 @@ static void drawHoverOutline(PhPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
             world(1, 0) * x + world(1, 1) * y + world(1, 3), 0.0f};
   };
   const PhVector3f corners[4] = {xf(l, t), xf(r, t), xf(r, b), xf(l, b)};
-
-  batch.setDepthFormat(PhGpuTextureFormat::Unknown);
-  batch.clear();
-  batch.addPolyline(corners, 4, kHoverOutlineWidth, kHoverColor, true);
-  batch.flush(cb, ortho, viewportW, viewportH);
+  batch.addPolyline(corners, 4, kOutlineWidth, color, true);
 }
 
 // A viewport colour target, cleared to `clearColor` by the composite pass.
@@ -385,7 +382,8 @@ void PhScene2dRenderer::setSharedTarget(PhGpuTexture *target) {
   _impl->sharedTarget = target;
 }
 
-bool PhScene2dRenderer::render(PhScene2d &scene) {
+bool PhScene2dRenderer::render(PhScene2d &scene,
+                               std::span<PhNode2d *const> selected) {
   if (!isReady())
     return false;
 
@@ -439,12 +437,18 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   }
 
   if (_impl->editorOverlays) {
-    // Hover highlight outline (under the selection gizmo)
+    // Hover and selection outlines (under the selection gizmo)
+    auto &batch = _impl->outlineBatch;
+    batch.setDepthFormat(PhGpuTextureFormat::Unknown);
+    batch.clear();
     if (PhNode2d *hover = scene.getHoverNode();
         hover && hover->isActiveInHierarchy())
-      drawHoverOutline(_impl->hoverBatch, *commandBuffer, *hover, ortho,
-                       static_cast<float>(_impl->width),
-                       static_cast<float>(_impl->height));
+      addNodeOutline(batch, *hover, kHoverColor);
+    for (const PhNode2d *node : selected)
+      if (node && node->isShown())
+        addNodeOutline(batch, *node, kSelectionColor);
+    batch.flush(*commandBuffer, ortho, static_cast<float>(_impl->width),
+                static_cast<float>(_impl->height));
 
     // Gizmo overlays — same viewport ortho, no canvas scissor
     scene.renderOverlays(*commandBuffer, ortho);

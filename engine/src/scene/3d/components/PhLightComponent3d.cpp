@@ -406,6 +406,16 @@ float PhLightComponent3d::pick(const PhPickContext &context) const {
   return t > 0.0f ? t : -1.0f;
 }
 
+// A marquee takes it by where it stands: the node's origin, where its gizmo is
+// centred.
+bool PhLightComponent3d::pickRect(const PhRectPickContext &context) const {
+  if (!getNode())
+    return false;
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  return context.containsPoint(
+      PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
+}
+
 bool PhLightComponent3d::wantsDepthMap() const { return _impl->castShadows; }
 
 uint32_t PhLightComponent3d::depthMapCount() const {

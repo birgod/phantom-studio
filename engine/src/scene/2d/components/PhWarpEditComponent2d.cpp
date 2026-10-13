@@ -56,6 +56,15 @@ bool PhWarpEditComponent2d::hasTarget() const {
   return warpComponent() != nullptr;
 }
 bool PhWarpEditComponent2d::isDragging() const { return _impl->dragging; }
+void PhWarpEditComponent2d::selectPoints(std::vector<int> indices, bool add) {
+  auto &selection = _impl->selection;
+  if (!add)
+    selection.clear();
+  for (int index : indices)
+    if (!_impl->isSelected(index))
+      selection.push_back(index);
+}
+
 bool PhWarpEditComponent2d::hasSelection() const {
   return !_impl->selection.empty();
 }

@@ -55,6 +55,7 @@ public:
     LockedRole,
     LockedInHierarchyRole,
     StableKeyRole,
+    SelectedRole,
   };
   Q_ENUM(Roles)
 
@@ -187,6 +188,12 @@ public:
   // Item pointers in cached indexes.
   void resetTree();
   Q_INVOKABLE void selectItem(const QModelIndex &index);
+  // A mouse click on a row. `toggle` (Ctrl) adds or removes the row, `range`
+  // (Shift) selects from the last clicked row to this one along `rowKeys`,
+  // the stable keys of the rows as the view shows them; both together add
+  // the range.
+  Q_INVOKABLE void clickItem(const QModelIndex &index, bool toggle, bool range,
+                             const QStringList &rowKeys);
   // Double-click "focus": for a graph node, ask the graph canvas to frame it
   // (navigating into its group if needed). Other kinds just select.
   Q_INVOKABLE void activateItem(const QModelIndex &index);
@@ -262,8 +269,19 @@ private:
     QString key;
   };
 
-  // Highlight the row matching the hub's current selection (or clear it).
+  // Highlight the rows of the hub's current selection and make its active
+  // row current.
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  bool isItemSelected(const Item *item) const;
+  // The rows an operation on `index` acts on, in tree order: the whole
+  // selection when the row is part of it, otherwise the row alone. A row under
+  // another one in the list is left out: the operation on its ancestor already
+  // carries it.
+  std::vector<Item *> operationTargets(const QModelIndex &index) const;
+  void emitSelectedChanged();
+  // Refresh, select what an edit just created and return the last of it.
+  QModelIndex selectCreated(ItemKind kind, const std::string &sceneId,
+                            const std::vector<std::string> &objectIds);
 
   Item *itemFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromItem(const Item *item) const;

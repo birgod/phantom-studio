@@ -92,6 +92,7 @@ protected:
                          bool consumed) override;
   void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
+  void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) override;
   void onAfterWheelScroll() override;
   void onNavDragBegin() override;
   void onNavDrag(NavTool tool, float dx, float dy) override;
@@ -123,6 +124,8 @@ private:
   std::string _cameraComponentId;
   std::shared_ptr<PhCameraControllerComponent3d> _cameraComponent;
 
+  // Every selected node is outlined; the active one carries the gizmo.
+  std::vector<std::string> _selectedObjectIds;
   std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhTransformGizmoComponent3d> _gizmoComponent;
@@ -143,9 +146,9 @@ private:
   // camera, so the nav gizmo orientation can be refreshed live.
   bool _cameraDragging = false;
 
-  // Click-to-select: plain left-drag orbits the camera, so we only pick when
-  // the press wasn't consumed by the gizmo and the release is a click (no drag
-  // beyond a small threshold). Press position is in logical viewport pixels.
+  // Click-to-select: a plain left press the gizmo did not take picks on
+  // release when it did not travel, and drags out a marquee when it did.
+  // Press position is in logical viewport pixels.
   QPointF _pressPos;
   bool _pressForSelect = false;
 };

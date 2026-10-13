@@ -301,6 +301,25 @@ float PhPointCloudRendererComponent3d::pick(
   return bestT == std::numeric_limits<float>::max() ? -1.0f : bestT;
 }
 
+bool PhPointCloudRendererComponent3d::pickRect(
+    const PhRectPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return false;
+  auto *resource = _impl->pointCloud.get();
+  if (!resource || resource->getPointCount() == 0)
+    return false;
+  const PhRectPickContext local =
+      context.withModel(getNode()->getWorldMatrix());
+  if (!local.mayOverlap(resource->getLocalBounds()))
+    return false;
+  const auto &cloud = resource->getPointCloud();
+  PhVector3f p;
+  for (uint32_t i = 0; i < cloud.getPointCount(); ++i)
+    if (cloud.readPosition(i, p) && local.containsPoint(p))
+      return true;
+  return false;
+}
+
 void PhPointCloudRendererComponent3d::onLoad() {
   _impl->active = true;
   _impl->pointCloud.setActive(true);

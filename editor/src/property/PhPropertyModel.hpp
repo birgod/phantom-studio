@@ -147,6 +147,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // resource, scene). headerChanged fans in from all per-kind signals so the
   // QML rebinds whatever is selected.
   Q_PROPERTY(bool hasHeader READ hasHeader NOTIFY headerChanged)
+  // How many objects the shared selection holds while the panel shows its
+  // active one; 0 when it shows something else (an asset).
+  Q_PROPERTY(
+      int selectionCount READ selectionCount NOTIFY selectionCountChanged)
   Q_PROPERTY(QString headerIcon READ headerIcon NOTIFY headerChanged)
   Q_PROPERTY(QString headerColor READ headerColor NOTIFY headerChanged)
   Q_PROPERTY(QString headerSceneName READ headerSceneName NOTIFY headerChanged)
@@ -432,6 +436,7 @@ public:
 
   // ── Unified identity header ──────────────────────────────────────────────
   bool hasHeader() const;
+  int selectionCount() const { return _selectionCount; }
   QString headerIcon() const;
   QString headerColor() const;
   QString headerSceneName() const;
@@ -505,6 +510,7 @@ signals:
   void objectChanged();
   void objectPortValuesChanged();
   void headerChanged();
+  void selectionCountChanged();
   void previewChanged();
   void previewExpandedChanged();
   void labelRatioChanged();
@@ -517,6 +523,8 @@ signals:
   void scriptEditRequested(const QString &sceneId, const QString &objectId);
 
 private:
+  void setSelectionCount(int count);
+  int _selectionCount = 0;
   // Both script-attach routes end here: resolve the payload into a component
   // and add it to the selected node, asking which class when the script has
   // several and nothing has said which.
