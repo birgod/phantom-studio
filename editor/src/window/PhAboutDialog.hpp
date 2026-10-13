@@ -13,7 +13,6 @@ class PhAboutModel : public QObject {
   Q_PROPERTY(QString name READ name CONSTANT)
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QString commit READ commit CONSTANT)
-  // "0.0.1#a1b2c3d"
   Q_PROPERTY(QString buildStamp READ buildStamp CONSTANT)
   Q_PROPERTY(QString copyright READ copyright CONSTANT)
   // [{plugin, name, spdx, hasText}] -- every [[license]] the loaded plugins
