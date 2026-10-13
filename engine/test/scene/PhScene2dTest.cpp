@@ -314,6 +314,85 @@ TEST(PhTransformGizmoComponent2dTest, AChildOfAMovingNodeIsCarriedOnlyOnce) {
   EXPECT_FLOAT_EQ(child->position().x(), 10.0f);
 }
 
+namespace {
+
+// The fixture's node (world -50..50 square) and another to its right
+// (150..250), selected together: their box is x -50..250, y -50..50.
+struct PairFixture : GizmoFixture {
+  PhNode2d *other = nullptr;
+
+  PairFixture() {
+    scene.setSnapEnabled(false);
+    other = new PhNode2d("Other");
+    other->setPosition({200.0f, 0.0f});
+    other->setSize({100.0f, 100.0f});
+    scene.getRootNode()->addChild(other);
+    gizmo->setSelection({node->getId(), other->getId()});
+  }
+
+  // Viewport = world + (500, 500), y flipped. Not released: with no command
+  // server the release puts everything back for the commands to redo.
+  void drag(PhVector2f from, PhVector2f to, uint32_t modifiers = PhModNone) {
+    ASSERT_TRUE(gizmo->onEvent(PhMouseButtonEvent{
+        PhMouseButtonEvent::Button::Left, PhMouseButtonEvent::Action::Press,
+        500.0f + from.x(), 500.0f - from.y(), modifiers}));
+    gizmo->onEvent(PhMouseMoveEvent{.x = 500.0f + to.x(),
+                                    .y = 500.0f - to.y(),
+                                    .dx = 0.0f,
+                                    .dy = 0.0f,
+                                    .modifiers = modifiers});
+  }
+};
+
+} // namespace
+
+// A selection's handles stand on the box around all of it, and an edge scales
+// everyone about the opposite side.
+TEST(PhTransformGizmoComponent2dTest, AnEdgeOfASelectionScalesItAll) {
+  PairFixture f;
+  f.drag({250.0f, 0.0f}, {550.0f, 0.0f}); // the right edge, twice as far
+  EXPECT_NEAR(f.node->position().x(), 50.0f, 1e-3f);
+  EXPECT_NEAR(f.other->position().x(), 450.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.other->size().x(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().y(), 100.0f, 1e-3f) << "an edge scales one way";
+}
+
+TEST(PhTransformGizmoComponent2dTest, ACornerKeepsTheSelectionsProportions) {
+  PairFixture f;
+  f.drag({250.0f, 50.0f}, {550.0f, 70.0f});
+  EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().y(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().y(), 50.0f, 1e-3f);
+
+  PairFixture free;
+  free.drag({250.0f, 50.0f}, {550.0f, 70.0f}, PhModShift);
+  EXPECT_NEAR(free.node->size().y(), 120.0f, 1e-3f) << "Shift: free";
+}
+
+// A turned node takes the scale along its own axes, so it does not shear.
+TEST(PhTransformGizmoComponent2dTest, ATurnedMemberScalesAlongItsOwnAxes) {
+  PairFixture f;
+  f.other->setRotation(90.0f);
+  f.drag({250.0f, 0.0f}, {550.0f, 0.0f});
+  EXPECT_NEAR(f.other->size().x(), 100.0f, 1e-2f) << "its x lies along y";
+  EXPECT_NEAR(f.other->size().y(), 200.0f, 1e-2f);
+  EXPECT_FLOAT_EQ(f.other->rotation(), 90.0f);
+}
+
+// The knob turns the whole selection about the middle of its box.
+TEST(PhTransformGizmoComponent2dTest, ASelectionTurnsAboutItsMiddle) {
+  PairFixture f;
+  // The knob is 30px beyond the box's top edge, over its middle (x 100).
+  f.drag({100.0f, 80.0f}, {180.0f, 0.0f}); // a quarter turn clockwise
+  EXPECT_NEAR(f.node->rotation(), -90.0f, 1e-3f);
+  EXPECT_NEAR(f.other->rotation(), -90.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().x(), 100.0f, 1e-2f);
+  EXPECT_NEAR(f.node->position().y(), 100.0f, 1e-2f);
+  EXPECT_NEAR(f.other->position().x(), 100.0f, 1e-2f);
+  EXPECT_NEAR(f.other->position().y(), -100.0f, 1e-2f);
+}
+
 // Ctrl on a body is the editor's (it toggles the node in the selection), and
 // the editor can tell a press on the body from one on a handle after the fact.
 TEST(PhTransformGizmoComponent2dTest, TheBodyIsTheEditorsUnderCtrl) {

@@ -95,6 +95,12 @@ private:
   // says which). One reach for all of them, so a snap feels like one behaviour
   // rather than several that disagree.
   void snapMoveToLines();
+  // The smallest canvas-space move that puts an edge or the middle of
+  // `bounds` on a line; zero when none is within reach.
+  PhVector2f moveSnapDelta(const PhRectf &bounds) const;
+  // A drag of several selected nodes as one: moved, turned about the middle of
+  // their box, or scaled about the side opposite the handle.
+  void dragGroup(const PhVector2f &canvasMouse, uint32_t modifiers);
   // World-space AABB of the canvas containing the gizmo's node, if any.
   std::optional<PhRectf> containingCanvasBounds() const;
 };

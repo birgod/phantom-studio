@@ -87,18 +87,32 @@ struct PhTransformGizmoComponent2d::Impl {
     PhVector2f position; // parent-local
     float rotation = 0.0f;
     PhVector2f canvasPosition;
+    PhVector2f size;
+    PhVector2f axis{1.0f, 0.0f}; // its local x, in canvas space
   };
 
   PhNode2d *resolve(const PhNode2d &leader, const std::string &id) const;
   bool isSelected(const PhNode2d &leader, const PhNode2d *node) const;
-  void gatherFollowers(PhNode2d &leader);
+  // `withLeader`: the gizmo's own node is one of them too (a group drag,
+  // where everyone moves by the same rule about the selection's box).
+  void gatherFollowers(PhNode2d &leader, bool withLeader = false);
   // Move and turn the followers the way the leader has gone since the press:
   // by `canvasDelta`, then by `degrees` about `pivot` (canvas space).
   void moveFollowers(PhNode2d &leader, const PhVector2f &canvasDelta,
                      float degrees, const PhVector2f &pivot);
+  // Scale the followers about `fixed` (canvas space) by `factor` along the
+  // canvas axes. A rotated one takes the scale along its own axes in
+  // proportion to how they lie along the canvas's, so it never shears.
+  void scaleFollowers(PhNode2d &leader, const PhVector2f &fixed,
+                      const PhVector2f &factor);
   void commitFollowers(PhNode2d &leader, PhCommandServer *cs);
   // What snapping leaves out: everything that moves.
   std::vector<const PhNode2d *> moving(const PhNode2d &leader) const;
+  // The canvas-space box around the whole selection, when it is more than the
+  // gizmo's own node: the frame the handles stand on.
+  std::optional<PhRectf> selectionBounds(const PhNode2d &leader) const;
+  // The box around what is moving now.
+  PhRectf movingBounds(const PhNode2d &leader) const;
 
   std::vector<std::string> selection;
   std::vector<Follower> followers;
@@ -121,6 +135,14 @@ struct PhTransformGizmoComponent2d::Impl {
   float rotateDragStartAngle = 0.0f;
   float rotateDragStartNodeRot = 0.0f;
   PhVector2f rotatePivotLocal;
+
+  // Group: the drag moves the whole selection about its box (canvas space).
+  bool group = false;
+  PhVector2f groupStartMouse;
+  PhVector2f groupPivot;  // rotate: the box's centre
+  PhVector2f groupFixed;  // resize: the handle opposite the dragged one
+  PhVector2f groupHandle; // resize: where the dragged handle started
+  float groupStartAngle = 0.0f;
 
   // Resize
   PhVector2f resizeDragFixedLocal;
@@ -259,12 +281,27 @@ bool PhTransformGizmoComponent2d::Impl::isSelected(const PhNode2d &leader,
           std::ranges::find(selection, node->getId()) != selection.end());
 }
 
-void PhTransformGizmoComponent2d::Impl::gatherFollowers(PhNode2d &leader) {
+void PhTransformGizmoComponent2d::Impl::gatherFollowers(PhNode2d &leader,
+                                                        bool withLeader) {
   followers.clear();
   std::vector<PhNode2d *> nodes;
   for (const auto &id : selection)
     if (auto *node = resolve(leader, id); node && node != &leader)
       nodes.push_back(node);
+  const auto follow = [&](PhNode2d &node) {
+    const PhMatrix4f parent = parentWorldOf(node);
+    const float radians = node.rotation() * std::numbers::pi_v<float> / 180.0f;
+    PhVector2f axis(
+        parent(0, 0) * std::cos(radians) + parent(0, 1) * std::sin(radians),
+        parent(1, 0) * std::cos(radians) + parent(1, 1) * std::sin(radians));
+    const float length = axis.norm();
+    followers.push_back(
+        {node.getId(), node.position(), node.rotation(),
+         transformPoint2d(parent, node.position()), node.size(),
+         length > 1e-6f ? PhVector2f(axis / length) : PhVector2f(1.0f, 0.0f)});
+  };
+  if (withLeader)
+    follow(leader);
 
   auto isAncestor = [](const PhNode2d *ancestor, const PhNode2d *node) {
     for (auto *p = node->getParent(); p; p = p->getParent())
@@ -281,9 +318,7 @@ void PhTransformGizmoComponent2d::Impl::gatherFollowers(PhNode2d &leader) {
           return isAncestor(other, node);
         }))
       continue;
-    followers.push_back(
-        {node->getId(), node->position(), node->rotation(),
-         transformPoint2d(parentWorldOf(*node), node->position())});
+    follow(*node);
   }
 }
 
@@ -306,6 +341,51 @@ void PhTransformGizmoComponent2d::Impl::moveFollowers(
   }
 }
 
+void PhTransformGizmoComponent2d::Impl::scaleFollowers(
+    PhNode2d &leader, const PhVector2f &fixed, const PhVector2f &factor) {
+  for (const auto &follower : followers) {
+    auto *node = resolve(leader, follower.id);
+    if (!node)
+      continue;
+    const PhVector2f offset = follower.canvasPosition - fixed;
+    const PhVector2f canvas =
+        fixed + PhVector2f(offset.x() * factor.x(), offset.y() * factor.y());
+    node->setPosition(transformPoint2d(parentWorldOf(*node).inverse(), canvas));
+    const float xx = follower.axis.x() * follower.axis.x();
+    const float yy = follower.axis.y() * follower.axis.y();
+    const PhVector2f along(xx * factor.x() + yy * factor.y(),
+                           yy * factor.x() + xx * factor.y());
+    node->setSize({std::max(1.0f, follower.size.x() * along.x()),
+                   std::max(1.0f, follower.size.y() * along.y())});
+  }
+}
+
+std::optional<PhRectf> PhTransformGizmoComponent2d::Impl::selectionBounds(
+    const PhNode2d &leader) const {
+  std::optional<PhRectf> bounds;
+  int count = 0;
+  const auto add = [&](const PhNode2d &node) {
+    const PhRectf b = node.worldBounds();
+    bounds = bounds ? bounds->merged(b) : b;
+    ++count;
+  };
+  add(leader);
+  for (const auto &id : selection)
+    if (auto *node = resolve(leader, id); node && node != &leader)
+      add(*node);
+  if (count < 2)
+    return std::nullopt;
+  return bounds;
+}
+
+PhRectf
+PhTransformGizmoComponent2d::Impl::movingBounds(const PhNode2d &leader) const {
+  PhRectf bounds = leader.worldBounds();
+  for (const auto *node : moving(leader))
+    bounds = bounds.merged(node->worldBounds());
+  return bounds;
+}
+
 void PhTransformGizmoComponent2d::Impl::commitFollowers(PhNode2d &leader,
                                                         PhCommandServer *cs) {
   for (const auto &follower : followers) {
@@ -315,10 +395,17 @@ void PhTransformGizmoComponent2d::Impl::commitFollowers(PhNode2d &leader,
     // Put it back where it was, so the commands are what move it.
     const PhVector2f position = node->position();
     const float rotation = node->rotation();
+    const PhVector2f size = node->size();
     node->setPosition(follower.position);
     node->setRotation(follower.rotation);
+    if (size != follower.size)
+      node->setSize(follower.size);
     if (!cs)
       continue;
+    if (size != follower.size)
+      cs->execute(std::make_unique<PhSetPropertyCommand>(
+          node, "size", PhVariant(std::make_shared<PhVector2f>(follower.size)),
+          PhVariant(std::make_shared<PhVector2f>(size))));
     const PhVariant oldPosition(
         std::make_shared<PhVector2f>(follower.position));
     const PhVariant newPosition(std::make_shared<PhVector2f>(position));
@@ -336,7 +423,7 @@ std::vector<const PhNode2d *>
 PhTransformGizmoComponent2d::Impl::moving(const PhNode2d &leader) const {
   std::vector<const PhNode2d *> nodes{&leader};
   for (const auto &follower : followers)
-    if (auto *node = resolve(leader, follower.id))
+    if (auto *node = resolve(leader, follower.id); node && node != &leader)
       nodes.push_back(node);
   return nodes;
 }
@@ -382,6 +469,29 @@ PhTransformGizmoComponent2d::computeHandlesLocal() const {
   auto *node = getNode();
   if (!node)
     return h;
+
+  // Several selected: the handles stand on the box around all of them, in
+  // canvas space (brought into the node's parent frame like everything else).
+  if (const auto box = _impl->selectionBounds(*node)) {
+    const float l = box->min().x(), r = box->max().x();
+    const float t = box->min().y(), b = box->max().y();
+    const float mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
+    auto *scene = static_cast<PhScene2d *>(node->getScene());
+    const float zoom =
+        scene && scene->getViewZoom() > 0.0f ? scene->getViewZoom() : 1.0f;
+    h.tl = canvasToLocal({l, t});
+    h.tc = canvasToLocal({mx, t});
+    h.tr = canvasToLocal({r, t});
+    h.ml = canvasToLocal({l, my});
+    h.mr = canvasToLocal({r, my});
+    h.bl = canvasToLocal({l, b});
+    h.bc = canvasToLocal({mx, b});
+    h.br = canvasToLocal({r, b});
+    h.rot = canvasToLocal({mx, b + kRotHandleOffset / zoom});
+    h.valid = true;
+    return h;
+  }
+
   const auto &pos = node->position();
   const auto &sz = node->size();
   const auto &sc = node->scale();
@@ -529,9 +639,66 @@ bool PhTransformGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
         !_impl->isSelected(*node, topmost))
       return false;
 
-    auto local = viewportToLocal(e.x, e.y);
-
     _impl->pressedBody = hit == PhTransformGizmoHandle2d::Body;
+    // Several selected: everyone, this node too, moves by one rule about the
+    // box around the selection.
+    _impl->group = false;
+    if (const auto box = _impl->selectionBounds(*node)) {
+      _impl->group = true;
+      _impl->gatherFollowers(*node, true);
+      const PhVector2f mouse = viewportToCanvas(e.x, e.y);
+      _impl->groupStartMouse = mouse;
+      if (hit == PhTransformGizmoHandle2d::Body) {
+        _impl->dragMode = DragMode2d::Move;
+        return true;
+      }
+      if (hit == PhTransformGizmoHandle2d::RotateHandle) {
+        _impl->dragMode = DragMode2d::Rotate;
+        _impl->groupPivot = box->center();
+        _impl->groupStartAngle = std::atan2(mouse.y() - _impl->groupPivot.y(),
+                                            mouse.x() - _impl->groupPivot.x()) *
+                                 180.0f / std::numbers::pi_v<float>;
+        return true;
+      }
+      const float l = box->min().x(), r = box->max().x();
+      const float t = box->min().y(), b = box->max().y();
+      const float mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
+      PhVector2f handle;
+      PhVector2f fixed;
+      switch (hit) {
+      case PhTransformGizmoHandle2d::TL:
+        handle = {l, t}, fixed = {r, b};
+        break;
+      case PhTransformGizmoHandle2d::TR:
+        handle = {r, t}, fixed = {l, b};
+        break;
+      case PhTransformGizmoHandle2d::BL:
+        handle = {l, b}, fixed = {r, t};
+        break;
+      case PhTransformGizmoHandle2d::BR:
+        handle = {r, b}, fixed = {l, t};
+        break;
+      case PhTransformGizmoHandle2d::TC:
+        handle = {mx, t}, fixed = {mx, b};
+        break;
+      case PhTransformGizmoHandle2d::BC:
+        handle = {mx, b}, fixed = {mx, t};
+        break;
+      case PhTransformGizmoHandle2d::ML:
+        handle = {l, my}, fixed = {r, my};
+        break;
+      default:
+        handle = {r, my}, fixed = {l, my};
+        break;
+      }
+      _impl->dragMode = DragMode2d::Resize;
+      _impl->resizeHandle = hit;
+      _impl->groupHandle = handle;
+      _impl->groupFixed = fixed;
+      return true;
+    }
+
+    auto local = viewportToLocal(e.x, e.y);
     if (hit == PhTransformGizmoHandle2d::RotateHandle ||
         hit == PhTransformGizmoHandle2d::Body)
       _impl->gatherFollowers(*node);
@@ -622,10 +789,20 @@ bool PhTransformGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
             std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
     };
 
+    const char *step = _impl->dragMode == DragMode2d::Rotate   ? "Rotate"
+                       : _impl->dragMode == DragMode2d::Resize ? "Resize"
+                                                               : "Move";
+    if (_impl->group) {
+      // Every one of them, this node too, is a follower.
+      PhCommandGroupScope group(cs, _impl->followers.size(), step);
+      _impl->commitFollowers(*node, cs);
+      _impl->dragMode = DragMode2d::None;
+      _impl->resizeHandle = PhTransformGizmoHandle2d::None;
+      _impl->group = false;
+      return true;
+    }
     // The whole selection is one step to undo.
-    PhCommandGroupScope group(cs, _impl->followers.size() + 1,
-                              _impl->dragMode == DragMode2d::Rotate ? "Rotate"
-                                                                    : "Move");
+    PhCommandGroupScope group(cs, _impl->followers.size() + 1, step);
     _impl->commitFollowers(*node, cs);
     switch (_impl->dragMode) {
     case DragMode2d::Move: {
@@ -677,6 +854,10 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   auto *node = getNode();
   if (!node)
     return false;
+  if (_impl->group) {
+    dragGroup(viewportToCanvas(e.x, e.y), e.modifiers);
+    return true;
+  }
 
   auto local = viewportToLocal(e.x, e.y);
 
@@ -751,29 +932,29 @@ bool PhTransformGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   return true;
 }
 
-void PhTransformGizmoComponent2d::snapMoveToLines() {
+PhVector2f
+PhTransformGizmoComponent2d::moveSnapDelta(const PhRectf &bounds) const {
   auto *node = getNode();
   auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
   if (!s)
-    return;
+    return {0.0f, 0.0f};
 
   std::vector<float> xs;
   std::vector<float> ys;
   phCollectSnapLines2d(*s, _impl->moving(*node), xs, ys);
   if (xs.empty() && ys.empty())
-    return;
+    return {0.0f, 0.0f};
 
   const float z = std::max(s->getViewZoom(), 1e-4f);
   const float threshold = kMoveSnapThresholdPx / z;
 
-  // Three places on the node can land on a line: either edge, or its middle.
+  // Three places on the box can land on a line: either edge, or its middle.
   // The middle is what centres a surface in a cell, which is most of what a
   // video wall is made of.
-  const PhRectf nb = node->worldBounds();
-  const float px[3] = {nb.min().x(), nb.center().x(), nb.max().x()};
-  const float py[3] = {nb.min().y(), nb.center().y(), nb.max().y()};
+  const float px[3] = {bounds.min().x(), bounds.center().x(), bounds.max().x()};
+  const float py[3] = {bounds.min().y(), bounds.center().y(), bounds.max().y()};
 
-  // The smallest move that puts any of them on any line wins, so the node goes
+  // The smallest move that puts any of them on any line wins, so the box goes
   // to the nearest agreement rather than to whichever candidate came first.
   auto bestDelta = [&](const float (&points)[3],
                        const std::vector<float> &lines) {
@@ -787,8 +968,16 @@ void PhTransformGizmoComponent2d::snapMoveToLines() {
         }
     return best;
   };
-  const float dx = bestDelta(px, xs);
-  const float dy = bestDelta(py, ys);
+  return {bestDelta(px, xs), bestDelta(py, ys)};
+}
+
+void PhTransformGizmoComponent2d::snapMoveToLines() {
+  auto *node = getNode();
+  if (!node)
+    return;
+  const PhVector2f d = moveSnapDelta(node->worldBounds());
+  const float dx = d.x();
+  const float dy = d.y();
   if (dx == 0.0f && dy == 0.0f)
     return;
 
@@ -796,6 +985,106 @@ void PhTransformGizmoComponent2d::snapMoveToLines() {
   PhMatrix4f inv = parentWorldMatrix().inverse();
   node->setPosition({node->position().x() + inv(0, 0) * dx + inv(0, 1) * dy,
                      node->position().y() + inv(1, 0) * dx + inv(1, 1) * dy});
+}
+
+void PhTransformGizmoComponent2d::dragGroup(const PhVector2f &mouse,
+                                            uint32_t modifiers) {
+  auto *node = getNode();
+  auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
+  if (!s)
+    return;
+  const bool snap = !(modifiers & PhModCtrl); // Ctrl: no snapping
+  switch (_impl->dragMode) {
+  case DragMode2d::Move: {
+    const PhVector2f delta = mouse - _impl->groupStartMouse;
+    _impl->moveFollowers(*node, delta, 0.0f, {0.0f, 0.0f});
+    if (!snap)
+      break;
+    if (const PhVector2f d = moveSnapDelta(_impl->movingBounds(*node));
+        d.x() != 0.0f || d.y() != 0.0f)
+      _impl->moveFollowers(*node, delta + d, 0.0f, {0.0f, 0.0f});
+    break;
+  }
+  case DragMode2d::Rotate: {
+    const PhVector2f &pivot = _impl->groupPivot;
+    float degrees = std::atan2(mouse.y() - pivot.y(), mouse.x() - pivot.x()) *
+                        180.0f / std::numbers::pi_v<float> -
+                    _impl->groupStartAngle;
+    // The turn snaps, as one node's angle does: Shift quantises, otherwise
+    // it is pulled onto the quarter turns when close.
+    if (snap) {
+      if (modifiers & PhModShift) {
+        degrees = std::round(degrees / kRotateSnapStepDeg) * kRotateSnapStepDeg;
+      } else {
+        const float quarter = std::round(degrees / 90.0f) * 90.0f;
+        if (std::abs(degrees - quarter) <= kRotateSnapRangeDeg)
+          degrees = quarter;
+      }
+    }
+    _impl->moveFollowers(*node, {0.0f, 0.0f}, degrees, pivot);
+    break;
+  }
+  case DragMode2d::Resize: {
+    const PhVector2f &fixed = _impl->groupFixed;
+    const PhVector2f &handle = _impl->groupHandle;
+    const PhVector2f span = handle - fixed;
+    const auto handleKind = _impl->resizeHandle;
+    const bool movesX = handleKind != PhTransformGizmoHandle2d::TC &&
+                        handleKind != PhTransformGizmoHandle2d::BC;
+    const bool movesY = handleKind != PhTransformGizmoHandle2d::ML &&
+                        handleKind != PhTransformGizmoHandle2d::MR;
+    const bool corner = movesX && movesY;
+
+    std::vector<float> xs;
+    std::vector<float> ys;
+    if (snap)
+      phCollectSnapLines2d(*s, _impl->moving(*node), xs, ys);
+    const float z = std::max(s->getViewZoom(), 1e-4f);
+    const float threshold = kSnapThresholdPx / z;
+    // How far along its span the handle is when it sits at `value`.
+    const auto factorAt = [](float value, float from, float length) {
+      return std::abs(length) > 1e-4f ? (value - from) / length : 1.0f;
+    };
+    // The factor that puts the handle on the nearest line within reach.
+    const auto snapFactor = [&](float factor, const std::vector<float> &lines,
+                                float from, float length) {
+      float best = factor;
+      float bestGap = threshold;
+      for (float line : lines) {
+        const float candidate = factorAt(line, from, length);
+        if (const float gap = std::abs(candidate - factor) * std::abs(length);
+            candidate > 0.0f && gap < bestGap) {
+          bestGap = gap;
+          best = candidate;
+        }
+      }
+      return best;
+    };
+
+    float sx = movesX ? factorAt(mouse.x(), fixed.x(), span.x()) : 1.0f;
+    float sy = movesY ? factorAt(mouse.y(), fixed.y(), span.y()) : 1.0f;
+    // A corner keeps the box's proportions unless Shift is held.
+    if (corner && !(modifiers & PhModShift)) {
+      float factor = std::max(sx, sy);
+      const float fx = snapFactor(factor, xs, fixed.x(), span.x());
+      const float fy = snapFactor(factor, ys, fixed.y(), span.y());
+      factor = std::abs(fx - factor) <= std::abs(fy - factor) ? fx : fy;
+      sx = sy = factor;
+    } else {
+      if (movesX)
+        sx = snapFactor(sx, xs, fixed.x(), span.x());
+      if (movesY)
+        sy = snapFactor(sy, ys, fixed.y(), span.y());
+    }
+    // Never through the fixed side: past it the box would turn inside out.
+    constexpr float kMinFactor = 1e-3f;
+    _impl->scaleFollowers(*node, fixed,
+                          {std::max(sx, kMinFactor), std::max(sy, kMinFactor)});
+    break;
+  }
+  default:
+    break;
+  }
 }
 
 void PhTransformGizmoComponent2d::applyResize(float mx, float my,
@@ -1021,7 +1310,10 @@ void PhTransformGizmoComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
   stripes.clear();
   PhGpuScissor stripeScissors[4];
   size_t stripeScissorCount = 0;
-  if (auto canvasBounds = containingCanvasBounds()) {
+  // The out-of-canvas stripes are one node's; the box of a selection has none.
+  if (auto canvasBounds = _impl->selectionBounds(*node)
+                              ? std::nullopt
+                              : containingCanvasBounds()) {
     const PhVector2f canvasMin = canvasBounds->min();
     const PhVector2f canvasMax = canvasBounds->max();
     const auto &pos = node->position();
