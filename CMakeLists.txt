@@ -29,7 +29,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
         "Minimum macOS version to build for" FORCE)
 endif()
 
-project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
+project(PhantomStudio VERSION 0.1.0 LANGUAGES C CXX)
 
 # Who makes it. The About dialog, the package vendor and the copyright the
 # macOS / Windows file properties show all read these; NOTICE says the same.
