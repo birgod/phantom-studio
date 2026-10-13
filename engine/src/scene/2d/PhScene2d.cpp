@@ -7,6 +7,7 @@
 #include "PhNode2d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhScene2dArchive.hpp"
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -407,13 +408,22 @@ static void updateNodeContent(PhNode2d *node) {
 
 void PhScene2d::updateContent() { updateNodeContent(_impl->root.get()); }
 
+bool PhScene2d::saveToFile(const std::string &path) const {
+  return PhScene2dArchive::saveToFile(*this, path);
+}
+
+bool PhScene2d::loadFromFile(const std::string &path) {
+  return PhScene2dArchive::loadFromFile(*this, path);
+}
+
 namespace {
 // `roots` and everything they show, each after the ones it shows. Depth first
 // over "shows": a canvas comes once everything it shows has. A loop is refused
 // by the layer that would close it, so a canvas met again while still open is
 // simply not waited for.
-std::vector<PhNode2d *> canvasRenderOrder(const PhScene2d &scene,
-                                          const std::vector<PhNode2d *> &roots) {
+std::vector<PhNode2d *>
+canvasRenderOrder(const PhScene2d &scene,
+                  const std::vector<PhNode2d *> &roots) {
   std::vector<PhNode2d *> order;
   std::vector<const PhNode2d *> open;
   auto visit = [&](auto &self, PhNode2d *node) -> void {

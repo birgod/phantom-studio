@@ -119,8 +119,8 @@ public:
   std::string dumpArchive(const std::string &format = "yaml") const;
   bool loadArchiveText(const std::string &text,
                        const std::string &format = "yaml");
-  bool saveToFile(const std::string &path) const;
-  bool loadFromFile(const std::string &path);
+  bool saveToFile(const std::string &path) const override;
+  bool loadFromFile(const std::string &path) override;
 
   std::vector<PhObject *> collectObjects() const override;
 

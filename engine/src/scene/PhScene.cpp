@@ -200,6 +200,10 @@ PhObject *PhScene::findObjectByIdString(const std::string &id) const {
 
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
+bool PhScene::saveToFile(const std::string &) const { return false; }
+
+bool PhScene::loadFromFile(const std::string &) { return false; }
+
 PH_REGISTRATION {
   // "running" is transient live state, intentionally not reflected: it must not
   // be serialized nor applied mid-load. Persistence of the running state is
@@ -249,6 +253,10 @@ PH_REGISTRATION {
                 &PhScene::setWaitForSources)
       .property("followDisplay", &PhScene::followDisplay,
                 &PhScene::setFollowDisplay)
+      .method("saveToFile", &PhScene::saveToFile)
+      .params({"path"})
+      .method("loadFromFile", &PhScene::loadFromFile)
+      .params({"path"})
       .method("load", &PhScene::load)
       .method("unload", &PhScene::unload)
       .method("isLoaded", &PhScene::isLoaded)

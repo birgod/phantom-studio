@@ -74,6 +74,11 @@ public:
   // types walk their own objects. See PhSceneObject::updateContent.
   virtual void updateContent() {}
 
+  // The scene's contents to and from its file. Each scene type writes its own
+  // archive; the base has none.
+  virtual bool saveToFile(const std::string &path) const;
+  virtual bool loadFromFile(const std::string &path);
+
   bool isRunning() const;
   void setRunning(bool running);
 

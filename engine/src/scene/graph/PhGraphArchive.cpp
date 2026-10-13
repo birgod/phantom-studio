@@ -4,7 +4,6 @@
 #include "PhFile.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
-#include "PhSceneIdRemap.hpp"
 #include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
@@ -13,6 +12,7 @@
 #include "PhObject.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
+#include "PhSceneIdRemap.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -95,8 +95,8 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
   return n;
 }
 
-std::shared_ptr<PhGraphNode>
-createNodeImpl(const PhArchive &node, const PhArchiveRefResolver &refs) {
+std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
+                                            const PhArchiveRefResolver &refs) {
   PhVariant nv = PhReflectionArchive::create(node, &refs);
   auto sp = nv.getObjectRef();
   if (!sp)
@@ -198,9 +198,12 @@ PhGraphArchive::instantiatePrefab(const std::string &path) {
 
 PhArchive PhGraphArchive::saveScene(const PhGraphScene &scene) {
   PhArchiveRefResolver refs = makeResolver(nullptr);
-  PhArchive root = PhReflectionArchive::save(
-      const_cast<PhGraphScene *>(&scene),
-      PhTypeRegistry::getType<PhGraphScene>(), &refs);
+  PhArchive root =
+      PhReflectionArchive::save(const_cast<PhGraphScene *>(&scene),
+                                PhTypeRegistry::getType<PhGraphScene>(), &refs);
+  // A scene is named by its asset's file (PhSceneServer); a copy here would
+  // only go stale when the file is renamed.
+  root.remove("name");
 
   PhArchive nodes = PhArchive::array();
   for (auto *node : scene.getNodes())

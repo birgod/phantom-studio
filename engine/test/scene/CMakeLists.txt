@@ -272,3 +272,19 @@ set_target_properties(PhSceneEditsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSceneEditsTest)
+
+add_executable(PhSceneAssetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneAssetTest.cpp)
+
+target_link_libraries(PhSceneAssetTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhSceneAssetTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSceneAssetTest)

@@ -1,9 +1,14 @@
 #include "PhSceneServer.hpp"
+#include "PhAssetServer.hpp"
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhEngine.hpp"
+#include "PhFile.hpp"
+#include "PhFilePath.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectAffinity.hpp"
@@ -37,6 +42,13 @@ const PhScene *sceneOf(const PhObject &object) {
     return port->getNode() ? port->getNode()->getGraph() : nullptr;
   return nullptr;
 }
+
+namespace {
+// What a scene opened from an asset is called: the asset's file name.
+std::string sceneNameForAsset(const std::string &assetPath) {
+  return PhFilePath::toUtf8(PhFilePath::fromUtf8(assetPath).stem());
+}
+} // namespace
 
 struct PhSceneEntry {
   std::string sceneId;
@@ -266,6 +278,54 @@ size_t PhSceneServer::getSceneCount() const {
   return _impl->entries.size();
 }
 
+std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
+  if (std::string open = getSceneId(assetPath); !open.empty())
+    return open;
+
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
+  PhTypeInfo *type =
+      asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+  if (!type || !PhTypeRegistry::isDerivedFrom(
+                   type, PhTypeRegistry::getType<PhScene>())) {
+    PH_LOG_ERROR("PhSceneServer: '{}' is not a scene asset", assetPath);
+    return {};
+  }
+  auto scene = std::static_pointer_cast<PhScene>(type->create().getObjectRef());
+  if (!scene)
+    return {};
+
+  // Stopped, unless the file says it was left running. A new asset has no
+  // file yet and starts empty.
+  scene->setAutoStart(false);
+  const std::string source = PhAssetServer::resolveSource(*asset);
+  if (PhFile::exists(source) && !scene->loadFromFile(source))
+    PH_LOG_WARN("PhSceneServer: could not read '{}'; '{}' opens empty", source,
+                assetPath);
+  scene->setName(sceneNameForAsset(assetPath));
+
+  if (!registerScene(assetPath, scene))
+    return {};
+  loadScene(scene->getId());
+  return scene->getId();
+}
+
+bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
+  auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
+  if (!runtime || !asset || asset->source.empty())
+    return false;
+  const std::string path = PhAssetServer::resolveSource(*asset);
+  bool saved = false;
+  runtime->runTaskSync([&](PhScene &scene) {
+    // Opened again the way it was left: running or not.
+    scene.setAutoStart(scene.isRunning());
+    saved = scene.saveToFile(path);
+  });
+  return saved;
+}
+
 bool PhSceneServer::registerScene(const std::string &name,
                                   std::shared_ptr<PhScene> scene) {
   if (!scene) {
@@ -316,7 +376,14 @@ bool PhSceneServer::renameScene(const std::string &oldName,
 
   auto entry = std::move(it->second);
   _impl->entries.erase(it);
+  const auto runtime = entry.runtime;
   _impl->entries.emplace(newName, std::move(entry));
+  lock.unlock();
+
+  if (runtime)
+    runtime->runTaskSync([name = sceneNameForAsset(newName)](PhScene &scene) {
+      scene.setName(name);
+    });
   return true;
 }
 
@@ -566,6 +633,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("renameScene", &PhSceneServer::renameScene)
       .params({"oldName", "newName"})
+      .meta(PhMeta::Internal, true)
+      .method("saveSceneAsset", &PhSceneServer::saveSceneAsset)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Write an open scene (by its asset path, as getSceneInfos names "
+            "it) back to its file.")
       .method("loadScene", &PhSceneServer::loadScene)
       .params({"sceneId"})
       .method("unloadScene", &PhSceneServer::unloadScene)

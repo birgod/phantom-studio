@@ -68,8 +68,17 @@ public:
   PhSceneCaptureResult capture(const PhSceneCaptureRequest &request) const;
   size_t getSceneCount() const;
 
+  // The scene a scene asset holds, opened and registered under the asset's
+  // path; asking again hands back the one already open. Returns its id, empty
+  // when the asset is not a scene. The scene is named by the asset's file.
+  std::string openSceneAsset(const std::string &assetPath);
+  // Write an open scene back to its asset's file, on the scene's own thread.
+  bool saveSceneAsset(const std::string &assetPath);
+
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);
+  // The asset of an open scene moved: the scene follows under its new path,
+  // and takes its new file name.
   bool renameScene(const std::string &oldName, const std::string &newName);
 
   bool loadScene(const std::string &sceneId);

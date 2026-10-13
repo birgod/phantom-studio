@@ -611,9 +611,5 @@ PH_REGISTRATION {
       .defaults({"yaml"})
       .method("loadArchiveText", &PhGraphScene::loadArchiveText)
       .params({"text", "format"})
-      .defaults({"yaml"})
-      .method("saveToFile", &PhGraphScene::saveToFile)
-      .params({"path"})
-      .method("loadFromFile", &PhGraphScene::loadFromFile)
-      .params({"path"});
+      .defaults({"yaml"});
 }

@@ -6,6 +6,7 @@
 #include "PhNode3d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
 #include <algorithm>
 #include <map>
@@ -306,6 +307,14 @@ void updateNodeContent(PhNode3d *node) {
 } // namespace
 
 void PhScene3d::updateContent() { updateNodeContent(getRootNode()); }
+
+bool PhScene3d::saveToFile(const std::string &path) const {
+  return PhScene3dArchive::saveToFile(*this, path);
+}
+
+bool PhScene3d::loadFromFile(const std::string &path) {
+  return PhScene3dArchive::loadFromFile(*this, path);
+}
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
                               const PhCameraComponent3d &camera,

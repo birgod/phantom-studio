@@ -37,7 +37,6 @@
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
-#include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
@@ -50,9 +49,7 @@
 #include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
-#include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
-#include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhScriptEditorSettings.hpp>
@@ -452,27 +449,6 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   grid->setFlag(PhComponentFlag::EditorOnly);
   gridNode->addComponent(grid);
   scene.getRootNode()->addChild(gridNode);
-}
-
-bool saveSceneToFile(PhScene &scene, const std::string &path) {
-  scene.setAutoStart(scene.isRunning());
-  switch (scene.getSceneType()) {
-  case PhScene::SceneType::Scene2D:
-    if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene))
-      return PhScene2dArchive::saveToFile(*scene2d, path);
-    return false;
-  case PhScene::SceneType::SceneGraph:
-    if (auto *graphScene = dynamic_cast<PhGraphScene *>(&scene))
-      return PhGraphArchive::saveToFile(*graphScene, path);
-    return false;
-  case PhScene::SceneType::Scene3D:
-    if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene))
-      return PhScene3dArchive::saveToFile(*scene3d, path);
-    return false;
-  case PhScene::SceneType::Custom:
-    return false;
-  }
-  return false;
 }
 
 // Render a bundled Tabler icon for native widgets (the QML side uses the
@@ -1135,7 +1111,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
   auto *ss = engine.getSubsystem<PhSceneServer>();
   if (!as || !ss)
     return;
@@ -1143,6 +1118,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
     return;
+  const std::string sceneId = ss->openSceneAsset(assetPath.toStdString());
+  std::shared_ptr<PhSceneRuntime> sceneRuntime =
+      ss->getRuntimeForSceneId(sceneId);
+  if (!sceneRuntime)
+    return;
+  // Runs on the calling thread until the threading policy is applied below,
+  // so the editor's setup lands before the first frame.
+  const PhSceneLifecycleSnapshot opened = sceneRuntime->lifecycleSnapshot();
 
   const QString sceneName = QFileInfo(assetPath).completeBaseName();
   // A saved layout knows the scene's tab by the asset's id, which a rename
@@ -1150,61 +1133,39 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const QString panelId = kScenePanelPrefix + QString::fromStdString(asset->id);
 
   // --- Scene2d path ---
-  if (asset->typeName == "Scene2d") {
-    auto scene = std::make_shared<PhScene2d>();
-    scene->setAutoStart(false);
-
-    const QString sourcePath2d =
-        QString::fromStdString(PhAssetServer::resolveSource(*asset));
-    if (sourcePath2d.endsWith(".scene") && QFileInfo::exists(sourcePath2d))
-      PhScene2dArchive::loadFromFile(*scene, sourcePath2d.toStdString(), as);
-
-    // A fresh scene (no file, or a file with no canvas) needs at least one
-    // canvas to host content.
-    if (scene->getCanvases().empty()) {
-      auto *canvasNode = new PhNode2d("Canvas");
-      canvasNode->setSize({1920.0f, 1080.0f});
-      canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-      scene->getRootNode()->addChild(canvasNode);
-    }
-
-    // After load: the archive's reflection pass overwrites the scene name, so
-    // set the editor display name (asset basename) afterwards.
-    scene->setName(sceneName.toStdString());
-
-    // Restore the saved canvas pan/zoom before the view first lays out: the
-    // view only auto-fits a default (zoom 1, offset 0) view, so a restored
-    // non-default value is preserved.
-    if (const auto *saved = savedViewFor(assetPath);
-        saved && saved->kind == "2d") {
-      scene->setViewOffset(saved->offset[0], saved->offset[1]);
-      scene->setViewZoom(saved->zoom);
-    }
-
-    ss->registerScene(assetPath.toStdString(), scene);
-    ss->loadScene(scene->getId());
-    std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
+  if (opened.sceneType == PhScene::SceneType::Scene2D) {
+    const auto *saved = savedViewFor(assetPath);
+    sceneRuntime->runTaskSync([saved](PhScene &taskScene) {
+      auto &scene = static_cast<PhScene2d &>(taskScene);
+      // A fresh scene (no file, or a file with no canvas) needs at least one
+      // canvas to host content.
+      if (scene.getCanvases().empty()) {
+        auto *canvasNode = new PhNode2d("Canvas");
+        canvasNode->setSize({1920.0f, 1080.0f});
+        canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+        scene.getRootNode()->addChild(canvasNode);
+      }
+      // Restore the saved canvas pan/zoom before the view first lays out: the
+      // view only auto-fits a default (zoom 1, offset 0) view, so a restored
+      // non-default value is preserved.
+      if (saved && saved->kind == "2d") {
+        scene.setViewOffset(saved->offset[0], saved->offset[1]);
+        scene.setViewZoom(saved->zoom);
+      }
+    });
     applySceneThreadingPolicy(sceneRuntime);
-    // Restore the saved running state (persisted via autoStart on save). New
-    // scenes default to OFF: setAutoStart(false) above is not overwritten when
-    // there is no .scene file to load.
-    if (scene->autoStart()) {
-      if (sceneRuntime)
-        sceneRuntime->start();
-    }
+    // Restore the saved running state (persisted via autoStart on save).
+    if (opened.autoStart)
+      sceneRuntime->start();
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     DockPanel *panel = createScenePanel(panelId, sceneName, "square", qw);
 
-    const std::string sceneId = scene->getId();
-
     SceneEntry entry;
     entry.sceneId = sceneId;
-    // Taken from the scene, not assumed: an output layout opens through this
-    // same path and is a 2D scene of a different type.
-    entry.sceneType = scene->getSceneType();
+    entry.sceneType = opened.sceneType;
     entry.panel = panel;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
@@ -1241,23 +1202,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   // --- Graph scene path ---
-  if (asset->typeName == "GraphScene") {
-    auto scene = std::make_shared<PhGraphScene>();
-    scene->setAutoStart(false);
-
-    const QString sourcePathGraph =
-        QString::fromStdString(PhAssetServer::resolveSource(*asset));
-    if (sourcePathGraph.endsWith(".scene") &&
-        QFileInfo::exists(sourcePathGraph))
-      PhGraphArchive::loadFromFile(*scene, sourcePathGraph.toStdString(), as);
-
-    // After load: the archive's reflection pass overwrites the scene name, so
-    // set the editor display name (asset basename) afterwards.
-    scene->setName(sceneName.toStdString());
-
-    ss->registerScene(assetPath.toStdString(), scene);
-    ss->loadScene(scene->getId());
-    std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
+  if (opened.sceneType == PhScene::SceneType::SceneGraph) {
     applySceneThreadingPolicy(sceneRuntime);
 
     // Isolated: `graphModel` is per graph panel, and a shared engine would
@@ -1266,9 +1211,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
     // Keyboard shortcuts (zoom, delete) need the widget to take focus.
     qw->setFocusPolicy(Qt::StrongFocus);
-
-    const std::string sceneId = scene->getId();
-    const bool shouldAutoStart = scene->autoStart();
 
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
@@ -1318,32 +1260,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     showDocumentPanel(panel);
 
     // Restore the saved running state (persisted via autoStart on save).
-    if (shouldAutoStart) {
-      if (sceneRuntime)
-        sceneRuntime->start();
-    }
+    if (opened.autoStart)
+      sceneRuntime->start();
 
     persistOpenScenes();
     return;
   }
 
   // --- Scene3d path ---
-  auto scene = std::make_shared<PhScene3d>();
-  scene->setAutoStart(false);
-
-  const QString sourcePath =
-      QString::fromStdString(PhAssetServer::resolveSource(*asset));
-  if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
-    PhScene3dArchive::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
-
-  // After load: the archive's reflection pass overwrites the scene name, so
-  // set the editor display name (asset basename) afterwards.
-  scene->setName(sceneName.toStdString());
-
-  ss->registerScene(assetPath.toStdString(), scene);
-  ss->loadScene(scene->getId());
-  std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
-
   // Resolve the editor camera view to bake into the camera node: the persisted
   // per-scene view if one exists, otherwise the default diagonal framing.
   PhVector3f camPos = defaultEditorCameraPosition();
@@ -1361,35 +1285,25 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   std::string cameraNodeId;
-  if (sceneRuntime) {
-    sceneRuntime->postTask(
-        [&cameraNodeId, camPos, camTarget](PhScene &taskScene) {
-          if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
-            return;
-          auto *editorCameraNode = ensureSingleEditorCamera(
-              static_cast<PhScene3d &>(taskScene), camPos, camTarget);
-          ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
-          cameraNodeId =
-              editorCameraNode ? editorCameraNode->getId() : std::string{};
-        });
-    sceneRuntime->flush();
-    // Threading is applied after the synchronous editor-camera setup above so
-    // that flush() still drains it on the calling thread.
-    applySceneThreadingPolicy(sceneRuntime);
-    // Restore the saved running state (persisted via autoStart on save). New
-    // scenes default to OFF: setAutoStart(false) above is not overwritten when
-    // there is no .scene file to load.
-    if (scene->autoStart())
-      sceneRuntime->start();
-  }
+  sceneRuntime->runTaskSync([&cameraNodeId, camPos,
+                             camTarget](PhScene &taskScene) {
+    if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
+      return;
+    auto *editorCameraNode = ensureSingleEditorCamera(
+        static_cast<PhScene3d &>(taskScene), camPos, camTarget);
+    ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
+    cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
+  });
+  applySceneThreadingPolicy(sceneRuntime);
+  // Restore the saved running state (persisted via autoStart on save).
+  if (opened.autoStart)
+    sceneRuntime->start();
 
   auto *qw = createQuickWidget();
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
   DockPanel *panel = createScenePanel(panelId, sceneName, "cube", qw);
-
-  const std::string sceneId = scene->getId();
 
   SceneEntry entry;
   entry.sceneId = sceneId;
@@ -1471,16 +1385,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
-  // Update the scene's display name (shown in the Inspector breadcrumb).
-  if (auto runtime = runtimeForPath(oldPath))
-    runtime->runTaskSync([name = newSceneName.toStdString()](PhScene &scene) {
-      scene.setName(name);
-    });
-
-  // Re-key the scene server registration so the outliner picks up the new name.
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+  // The scene follows its file: new path, new name.
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
     ss->renameScene(oldPath.toStdString(), newPath.toStdString());
-  }
 
   // The tab follows; its id is the asset's, which a rename leaves alone.
   it->second.panel->setTitle(newSceneName);
@@ -1893,18 +1800,9 @@ void PhMainWindow::saveProject() {
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (as)
     as->saveInstanceAssets();
-  if (as) {
-    for (auto &[assetPath, entry] : _sceneEntries) {
-      const PhAsset *asset = as->getByPath(assetPath.toStdString());
-      if (!asset || asset->source.empty())
-        continue;
-      const std::string dest = PhAssetServer::resolveSource(*asset);
-      if (auto runtime = runtimeForPath(assetPath)) {
-        runtime->runTaskSync(
-            [dest](PhScene &scene) { saveSceneToFile(scene, dest); });
-      }
-    }
-  }
+  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    for (const auto &[assetPath, entry] : _sceneEntries)
+      ss->saveSceneAsset(assetPath.toStdString());
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 

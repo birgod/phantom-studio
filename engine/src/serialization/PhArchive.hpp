@@ -8,8 +8,8 @@
 #include <vector>
 
 // Format-neutral document tree. Reflection and scene graphs serialize into a
-// PhArchive; the concrete on-disk format (TOML/JSON/YAML/XML) is selected only at
-// dump()/parse() time. This is the single intermediate representation: each
+// PhArchive; the concrete on-disk format (TOML/JSON/YAML/XML) is selected only
+// at dump()/parse() time. This is the single intermediate representation: each
 // format implements one read and one write conversion, nothing more.
 class PH_API PhArchive {
 public:
@@ -49,6 +49,7 @@ public:
   PhArchive &operator[](const std::string &key);
   const PhArchive *find(const std::string &key) const;
   bool has(const std::string &key) const;
+  void remove(const std::string &key);
   std::vector<Member> &members();
   const std::vector<Member> &members() const;
 

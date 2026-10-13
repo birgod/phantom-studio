@@ -83,6 +83,8 @@ public:
 
   void updateContent() override;
   bool hasLiveContent() const override;
+  bool saveToFile(const std::string &path) const override;
+  bool loadFromFile(const std::string &path) override;
 
   // Render epoch: bumped once per runtime step. Canvases render their master
   // texture at most once per epoch so multiple consumers in a step (editor

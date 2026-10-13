@@ -87,7 +87,14 @@ const PhArchive *PhArchive::find(const std::string &key) const {
   return nullptr;
 }
 
-bool PhArchive::has(const std::string &key) const { return find(key) != nullptr; }
+bool PhArchive::has(const std::string &key) const {
+  return find(key) != nullptr;
+}
+
+void PhArchive::remove(const std::string &key) {
+  if (auto *members = std::get_if<std::vector<Member>>(&_value))
+    std::erase_if(*members, [&](const Member &m) { return m.first == key; });
+}
 
 std::vector<PhArchive::Member> &PhArchive::members() {
   if (!std::holds_alternative<std::vector<Member>>(_value))

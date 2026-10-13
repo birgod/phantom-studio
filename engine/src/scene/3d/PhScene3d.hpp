@@ -176,6 +176,8 @@ public:
   // that is not running.
   bool hasLiveContent() const override;
   void updateContent() override;
+  bool saveToFile(const std::string &path) const override;
+  bool loadFromFile(const std::string &path) override;
 
   // Register a component to receive events before the normal tree traversal.
   // Useful for editor-only components (gizmo) that need guaranteed priority.

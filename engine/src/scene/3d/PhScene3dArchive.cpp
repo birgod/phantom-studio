@@ -400,6 +400,9 @@ PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,
   PhArchive root =
       PhReflectionArchive::save(const_cast<PhScene3d *>(&scene),
                                 PhTypeRegistry::getType<PhScene3d>(), &refs);
+  // A scene is named by its asset's file (PhSceneServer); a copy here would
+  // only go stale when the file is renamed.
+  root.remove("name");
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : scene.getRootNode()->getChildren())
