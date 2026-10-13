@@ -91,7 +91,7 @@ Rectangle {
         PhLabel {
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: parent.width
-            text: about.copyright
+            text: about.copyright + "\n" + qsTr("Licensed under the Apache License 2.0")
             color: theme.color.textFaint
             font.pixelSize: theme.font.size.small
             wrapMode: Text.WordWrap

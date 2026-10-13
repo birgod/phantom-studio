@@ -32,7 +32,7 @@ endif()
 project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
 
 # Who makes it. The About dialog, the package vendor and the copyright the
-# macOS / Windows file properties show all read these; LICENSE says the same.
+# macOS / Windows file properties show all read these; NOTICE says the same.
 set(PH_APP_VENDOR "birgod.com")
 set(PH_APP_COPYRIGHT
     "Copyright © 2025-2026 birgod.com and Phantom Studio contributors")
@@ -182,7 +182,10 @@ if(Python3_Interpreter_FOUND)
     )
 endif()
 
+# Apache-2.0: the NOTICE travels with the LICENSE, and with anything built
+# from this.
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+              "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE"
     DESTINATION "${PH_INSTALL_DIR}"
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
