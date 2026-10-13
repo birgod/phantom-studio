@@ -19,7 +19,7 @@ if(PH_USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickControls2 QuickWidgets Svg REQUIRED)
+find_package(Qt6 6.9 COMPONENTS Widgets Quick QuickControls2 QuickWidgets Svg REQUIRED)
 
 # Qt Quick private headers. Two packaging layouts must both work:
 #   - upstream / Arch ship a separate Qt6QuickPrivate component config, which
@@ -28,7 +28,7 @@ find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickControls2 QuickWidgets Svg RE
 #     already defined above and has no component config to find.
 # Requesting it as an OPTIONAL_COMPONENT loads the config where it exists and is
 # a no-op where it does not, so the target-existence check below covers both.
-find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS QuickPrivate)
+find_package(Qt6 6.9 QUIET OPTIONAL_COMPONENTS QuickPrivate)
 if(NOT TARGET Qt6::QuickPrivate)
     message(FATAL_ERROR
         "Qt Quick private headers are required (install qt6-declarative-private-dev "
@@ -41,7 +41,7 @@ file(GLOB_RECURSE QML_FILES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DI
 
 source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES})
 
-qt6_standard_project_setup(REQUIRES 6.8)
+qt6_standard_project_setup(REQUIRES 6.9)
 
 qt6_add_library(PhEditor SHARED ${SOURCES} ${INCLUDES})
 

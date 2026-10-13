@@ -95,7 +95,7 @@ include(PhWindowsQt)
 include(PhPlugin)
 
 if(PH_USE_SYSTEM_QT)
-    ph_detect_windows_qt(MIN_VERSION 6.8)
+    ph_detect_windows_qt(MIN_VERSION 6.9)
 endif()
 
 if(PH_USE_CONAN)

@@ -9,7 +9,7 @@ function(ph_detect_windows_qt)
     endif()
 
     if(NOT PH_QT_MIN_VERSION)
-        set(PH_QT_MIN_VERSION 6.8)
+        set(PH_QT_MIN_VERSION 6.9)
     endif()
 
     _ph_use_explicit_qt_dir(explicit_qt_dir)
