@@ -1,4 +1,5 @@
 #include "PhVersion.hpp"
+#include "PhAppVersion.hpp"
 #include "PhBuildStamp.hpp"
 #include "PhReflection.hpp"
 

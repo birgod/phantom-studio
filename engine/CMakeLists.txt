@@ -284,9 +284,18 @@ target_compile_definitions(PhEngine
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/PhBuildStamp.hpp"
     CONTENT "#define PH_APP_NAME \"Phantom Studio\"
-#define PH_APP_VERSION \"${PROJECT_VERSION}\"
 #define PH_GIT_COMMIT \"${PH_GIT_COMMIT}\"
 #define PH_APP_COPYRIGHT \"${PH_APP_COPYRIGHT}\"
+"
+)
+# The version on its own, on the public include path: every plugin stamps the
+# engine it was built against into its ABI descriptor (PhPluginAbi.hpp). Apart
+# from the build stamp because that one changes with every commit, and this
+# only with a version bump.
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/PhAppVersion.hpp"
+    CONTENT "#pragma once
+#define PH_APP_VERSION \"${PROJECT_VERSION}\"
 "
 )
 
@@ -330,6 +339,7 @@ endforeach()
 target_include_directories(PhEngine
     PUBLIC
         ${PH_PUBLIC_INCLUDE_DIRS}
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>
         $<INSTALL_INTERFACE:include>
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>
