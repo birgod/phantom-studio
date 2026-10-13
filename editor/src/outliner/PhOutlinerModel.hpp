@@ -127,6 +127,8 @@ public:
                           PhScene::SceneType sceneType,
                           const PhDropPayload &payload, const PhDragItem &item);
 
+  // Every item of a selection's descriptor is dropped, as one step to undo,
+  // and what was made is selected. Returns the first.
   Q_INVOKABLE QModelIndex dropItem(const QString &descriptor,
                                    const QModelIndex &parentIndex);
   // Whether such a drop would produce anything, for drop-target feedback.
@@ -350,6 +352,8 @@ private:
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
+  void refreshAfterPublish();
+  QModelIndex dropOne(const PhDragItem &item, const QModelIndex &parentIndex);
   PhSelectionModel *_selection = nullptr;
   size_t _historyCallbackId = 0;
   QString _searchText;

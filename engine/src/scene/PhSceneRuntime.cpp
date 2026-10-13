@@ -1,9 +1,9 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
-#include "PhDisplayClock.hpp"
-#include "PhSceneBoard.hpp"
 #include "PhCanvasComponent2d.hpp"
+#include "PhCommandServer.hpp"
+#include "PhDisplayClock.hpp"
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
@@ -27,6 +27,7 @@
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhThread.hpp"
 #include <SDL3/SDL.h>
@@ -1894,33 +1895,56 @@ void PhSceneRuntime::postPropertyEdit(uint64_t sessionId,
                                       bool enforceLock) {
   if (!builder)
     return;
+  postPropertyEdits(
+      sessionId,
+      [builder = std::move(builder)](PhScene &scene) {
+        std::vector<PhScenePropertyEdit> edits;
+        if (auto edit = builder(scene))
+          edits.push_back(std::move(*edit));
+        return edits;
+      },
+      commandServer, enforceLock);
+}
+
+void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
+                                       PropertyEditsBuilder builder,
+                                       PhCommandServer *commandServer,
+                                       bool enforceLock) {
+  if (!builder)
+    return;
   postTask([this, sessionId, builder = std::move(builder), commandServer,
             enforceLock](PhScene &scene) mutable {
-    auto edit = builder(scene);
-    if (!edit)
-      return;
-    auto *resolvedTarget = edit->target.get();
-    if (!resolvedTarget)
-      return;
-
+    auto edits = builder(scene);
     // Edit lock: reject editor-driven property edits on locked objects. The
     // "locked" property itself is always allowed so unlock is never trapped.
     // Runtime/graph-driven edits (enforceLock=false) bypass the lock.
-    if (enforceLock && edit->name != "locked") {
-      if (auto *so = dynamic_cast<PhSceneObject *>(resolvedTarget);
-          so && so->isLockedInHierarchy())
-        return;
-    }
+    std::erase_if(edits, [enforceLock](const PhScenePropertyEdit &edit) {
+      auto *target = edit.target.get();
+      if (!target)
+        return true;
+      auto *so = dynamic_cast<PhSceneObject *>(target);
+      return enforceLock && edit.name != "locked" && so &&
+             so->isLockedInHierarchy();
+    });
+    if (edits.empty())
+      return;
 
     if (sessionId != 0) {
-      _impl->propertyEditSessions[sessionId].apply(
-          commandServer, resolvedTarget, edit->name, std::move(edit->value));
+      auto &session = _impl->propertyEditSessions[sessionId];
+      for (auto &edit : edits)
+        session.apply(commandServer, edit.target.get(), std::move(edit.name),
+                      std::move(edit.value));
       return;
     }
 
-    PhPropertyEditSession session;
-    session.apply(commandServer, resolvedTarget, std::move(edit->name),
-                  std::move(edit->value));
+    // Each edit is discrete; together they are one step to undo.
+    const std::string label = "Set " + edits.front().name;
+    PhCommandGroupScope group(commandServer, edits.size(), label);
+    for (auto &edit : edits) {
+      PhPropertyEditSession session;
+      session.apply(commandServer, edit.target.get(), std::move(edit.name),
+                    std::move(edit.value));
+    }
   });
 }
 

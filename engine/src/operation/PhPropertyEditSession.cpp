@@ -7,6 +7,7 @@
 #include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include "PhString.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <typeinfo>
@@ -135,7 +136,7 @@ PhVariant PhPropertyEditSession::read(PhObject *target,
 
 void PhPropertyEditSession::begin() {
   if (_depth++ == 0)
-    _captured = false;
+    _captured.clear();
   _active = true;
 }
 
@@ -149,17 +150,21 @@ void PhPropertyEditSession::end(PhCommandServer *cs) {
 }
 
 void PhPropertyEditSession::flush(PhCommandServer *cs) {
-  if (!_captured)
+  auto captured = std::move(_captured);
+  _captured.clear();
+  if (!cs)
     return;
-  _captured = false;
-  auto *target = _target.get();
-  if (!target || !cs)
-    return;
-  // No command for a gesture that ended on the same value it started with.
-  if (PhReflectionArchive::valueEquals(_oldValue, _newValue))
-    return;
-  cs->execute(std::make_unique<PhSetPropertyCommand>(
-      target, _property, _oldValue, _newValue, 0, _afterApply));
+  // No command for what ended on the same value it started with.
+  std::erase_if(captured, [](const Captured &c) {
+    return !c.target.get() ||
+           PhReflectionArchive::valueEquals(c.oldValue, c.newValue);
+  });
+  const std::string label =
+      captured.empty() ? std::string{} : "Set " + captured.front().property;
+  PhCommandGroupScope group(cs, captured.size(), label);
+  for (auto &c : captured)
+    cs->execute(std::make_unique<PhSetPropertyCommand>(
+        c.target.get(), c.property, c.oldValue, c.newValue, 0, c.afterApply));
 }
 
 void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
@@ -173,17 +178,16 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
     return;
 
   if (_active) {
-    // Switching property/target mid-gesture flushes the previous one.
-    if (_captured && (_target.get() != target || _property != name))
-      flush(cs);
-    if (!_captured) {
-      _target = target;
-      _property = name;
-      _oldValue = read(target, name);
-      _afterApply = afterApply;
-      _captured = true;
-    }
-    _newValue = value;
+    auto it = std::ranges::find_if(_captured, [&](const Captured &c) {
+      return c.target.get() == target && c.property == name;
+    });
+    if (it == _captured.end())
+      it = _captured.insert(_captured.end(), Captured{PhRef<PhObject>(target),
+                                                      name,
+                                                      read(target, name),
+                                                      {},
+                                                      afterApply});
+    it->newValue = value;
     applyDirect(target, name, value); // live preview, no command yet
     if (afterApply)
       afterApply(target);

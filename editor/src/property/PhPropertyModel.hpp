@@ -15,6 +15,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -28,6 +29,7 @@ class PhSceneRuntime;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
+struct PhSceneObjectDirectory;
 class PhScene3dPreview;
 class PhMaterial3dPreview;
 class PhMediaDecoder;
@@ -151,6 +153,13 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // active one; 0 when it shows something else (an asset).
   Q_PROPERTY(
       int selectionCount READ selectionCount NOTIFY selectionCountChanged)
+  // Over a multi-selection: the transform channels whose value differs among
+  // the selected objects ("posX", "rotY", "sizeW", ...: true), and how many of
+  // the panel's components are left out for not being on every one of them.
+  // Reflected rows say the same with their own "mixed".
+  Q_PROPERTY(QVariantMap mixed READ mixed NOTIFY mixedChanged)
+  Q_PROPERTY(
+      int hiddenComponentCount READ hiddenComponentCount NOTIFY mixedChanged)
   Q_PROPERTY(QString headerIcon READ headerIcon NOTIFY headerChanged)
   Q_PROPERTY(QString headerColor READ headerColor NOTIFY headerChanged)
   Q_PROPERTY(QString headerSceneName READ headerSceneName NOTIFY headerChanged)
@@ -437,6 +446,8 @@ public:
   // ── Unified identity header ──────────────────────────────────────────────
   bool hasHeader() const;
   int selectionCount() const { return _selectionCount; }
+  QVariantMap mixed() const { return _mixed; }
+  int hiddenComponentCount() const { return _hiddenComponentCount; }
   QString headerIcon() const;
   QString headerColor() const;
   QString headerSceneName() const;
@@ -511,6 +522,7 @@ signals:
   void objectPortValuesChanged();
   void headerChanged();
   void selectionCountChanged();
+  void mixedChanged();
   void previewChanged();
   void previewExpandedChanged();
   void labelRatioChanged();
@@ -525,18 +537,35 @@ signals:
 private:
   void setSelectionCount(int count);
   int _selectionCount = 0;
-  // Both script-attach routes end here: resolve the payload into a component
-  // and add it to the selected node, asking which class when the script has
-  // several and nothing has said which.
-  bool attachScript(const PhDropPayload &payload,
-                    const PhDropSlot &initialSlot);
+  // The rest of the shared selection: objects of the panel's object's kind in
+  // its scene, which edits reach as well.
+  std::vector<std::string> _selectionOthers;
+  QVariantMap _mixed;
+  int _hiddenComponentCount = 0;
+  // Compare the panel's node with the rest of the selection (from `directory`,
+  // or the live scene when there is none): mark what differs and keep only
+  // the components every one of them has.
+  void mergeSelection3d(const PhSceneObjectDirectory *directory);
+  void mergeSelection2d(const PhSceneObjectDirectory *directory);
+  void setMixed(QVariantMap mixed, int hiddenComponents);
+  std::array<std::string, 3> activeIds() const;
+  void refreshSelectionSnapshots();
+  // Both script-attach routes go through these: resolve a payload into a
+  // component, asking which class when the script has several and nothing has
+  // said which; then add what was resolved to the node, as one step to undo.
+  PhDropOutcome resolveScriptComponent(const PhDropPayload &payload,
+                                       const PhDropSlot &initialSlot);
+  bool addResolvedComponents(std::vector<PhDropOutcome> outcomes);
 
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
   HeaderKind headerKind() const;
   // The editable object behind the header (node/object), or null for
   // scene/resource. setHeaderName/Active/Tag route a reflected write to it and
   // refresh the active channel, so one path covers all node kinds.
-  void applyHeaderProperty(std::string name, PhVariant value);
+  // `toSelection`: the rest of the selection takes the value too (a node's
+  // name is its own; its active and lock switches are the selection's).
+  void applyHeaderProperty(std::string name, PhVariant value,
+                           bool toSelection = true);
 
   void clearResourcePropertyChangeConnection();
   void attachResourcePropertyChangeConnection();
@@ -598,7 +627,26 @@ private:
                              PhVariant value);
   void applySceneObjectProperty(const std::string &sceneId,
                                 const std::string &objectId, std::string name,
-                                PhVariant value, std::function<void()> refresh);
+                                PhVariant value, std::function<void()> refresh,
+                                bool toSelection = true);
+  // Posts an edit of the panel's object and, when `toSelection`, the same
+  // edit of the same thing on every other selected node (the node itself, or
+  // its first component of that type) -- one step to undo, or part of the open
+  // gesture.
+  using EditTarget = std::function<PhObject *(PhScene &)>;
+  using EditMaker =
+      std::function<std::optional<PhScenePropertyEdit>(PhObject *)>;
+  void postEdit(const std::shared_ptr<PhSceneRuntime> &runtime,
+                uint64_t sessionId, EditTarget target, EditMaker make,
+                bool toSelection = true);
+  // A transform property of the panel's node and every other selected node,
+  // each from its own current value: changing one channel leaves the others
+  // of every node where they were. `valueFor(node, active)` runs on the
+  // runtime thread.
+  void applyTransform(const std::string &activeId, std::string name,
+                      std::function<PhVariant(PhObject *, bool)> valueFor,
+                      std::function<void()> refresh);
+  uint64_t editSessionIdFor(const std::string &sceneId) const;
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;
   std::string sceneIdForCurrentEdit() const;

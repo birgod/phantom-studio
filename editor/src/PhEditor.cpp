@@ -30,8 +30,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJSEngine>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
@@ -302,27 +300,21 @@ QString PhEditor::dragKey() const {
 
 QString PhEditor::makeAssetDrag(const QString &filePath,
                                 const QString &typeName) const {
-  const std::string ref = filePath.toStdString();
-  QJsonObject o;
-  o["kind"] = "asset";
-  o["typeName"] = typeName;
-  o["path"] = QString::fromStdString(PhSubAsset::ownerOf(ref));
-  if (PhSubAsset::isSubAsset(ref))
-    o["fragment"] = QString::fromStdString(PhSubAsset::localOf(ref));
-  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+  const PhDragItem item = PhDragItem::asset(filePath, typeName);
+  return PhDragItem::describe(std::span(&item, 1));
 }
 
 QString PhEditor::makeObjectDrag(const QString &objectId,
                                  const QString &typeName,
                                  const QString &sceneId,
                                  const QString &label) const {
-  QJsonObject o;
-  o["kind"] = "object";
-  o["typeName"] = typeName;
-  o["objectId"] = objectId;
-  o["sceneId"] = sceneId;
-  o["label"] = label;
-  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+  PhDragItem item;
+  item.kind = PhDragItem::Kind::Object;
+  item.typeName = typeName;
+  item.objectId = objectId;
+  item.sceneId = sceneId;
+  item.label = label;
+  return PhDragItem::describe(std::span(&item, 1));
 }
 
 bool PhEditor::canDropOnSlot(const QString &descriptor,

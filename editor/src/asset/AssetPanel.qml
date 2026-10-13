@@ -422,7 +422,8 @@ Rectangle {
                     Drag.active: treeMouse.isDragging
                     Drag.dragType: Drag.Automatic
                     Drag.mimeData: ({ "application/x-phantom-dragitem":
-                        editor.makeAssetDrag(model.filePath ?? "", model.typeName ?? "") })
+                        assetModel.dragFor(model.filePath ?? "", model.typeName ?? "",
+                           assetModel.selectedPaths) })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 
@@ -678,7 +679,8 @@ Rectangle {
                     // target decides what it becomes (see PhEditor.dragKey /
                     // PhDropServer).
                     Drag.mimeData: ({ "application/x-phantom-dragitem":
-                        editor.makeAssetDrag(model.filePath ?? "", model.typeName ?? "") })
+                        assetModel.dragFor(model.filePath ?? "", model.typeName ?? "",
+                           assetModel.selectedPaths) })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 

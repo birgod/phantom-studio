@@ -3,10 +3,14 @@
 #include "PhAddGraphNodeCommand.hpp"
 #include "PhArchive.hpp"
 #include "PhCommandServer.hpp"
+#include "PhConnectGraphCommand.hpp"
 #include "PhDeleteNodeCommand.hpp"
 #include "PhGraphArchive.hpp"
+#include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
 #include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
+#include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
 #include "PhInsertNodeCommand.hpp"
@@ -17,8 +21,11 @@
 #include "PhScene2dArchive.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneIdRemap.hpp"
 #include <algorithm>
 #include <memory>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace {
@@ -137,6 +144,72 @@ void addGraphNode(PhCommandServer *commands, PhGraphScene &graph,
     graph.addNodeToGroup(groupId, std::move(node));
 }
 
+// Graph nodes travel with the links among them. The nodes and those links go
+// in one document whose ids are freshened at once (PhSceneIdRemap), so a link
+// between two of the copied nodes joins their copies, not the originals.
+constexpr auto kLinksKey = "connections";
+
+PhArchive linksAmong(PhGraphScene &graph,
+                     const std::vector<PhGraphNode *> &nodes) {
+  const std::unordered_set<const PhGraphNode *> copied(nodes.begin(),
+                                                       nodes.end());
+  std::unordered_set<PhGraphContainer *> containers;
+  for (auto *node : nodes)
+    if (auto *container = graph.containerForGroup(groupIdOf(*node)))
+      containers.insert(container);
+  PhArchive links = PhArchive::array();
+  for (auto *container : containers)
+    for (auto *connection : container->getConnections()) {
+      auto *from = connection->fromPort();
+      auto *to = connection->toPort();
+      if (!from || !to || !copied.contains(from->getNode()) ||
+          !copied.contains(to->getNode()))
+        continue;
+      PhArchive link = PhArchive::object();
+      link["from"] = PhArchive(from->getId());
+      link["to"] = PhArchive(to->getId());
+      links.push(std::move(link));
+    }
+  return links;
+}
+
+// Adds the nodes of `doc` (ids already fresh) to the group `groupOf(i)` says,
+// moved by `offset`, then links them as `doc` says. Returns the new ids.
+template <typename GroupOf>
+std::vector<std::string> addGraphCopies(PhGraphScene &graph,
+                                        PhCommandServer *commands,
+                                        const PhArchive &doc, GroupOf groupOf,
+                                        const PhVector2f &offset) {
+  std::vector<std::string> ids;
+  std::unordered_map<std::string, std::string> groupOfNode;
+  const PhArchive *nodes = doc.find(kNodesKey);
+  for (size_t i = 0; nodes && i < nodes->size(); ++i) {
+    auto node = PhGraphArchive::createNode(nodes->elements()[i]);
+    if (!node)
+      continue;
+    const PhVector2f &at = node->position();
+    node->setPosition({at.x() + offset.x(), at.y() + offset.y()});
+    const std::string group = groupOf(i);
+    ids.push_back(node->getId());
+    groupOfNode[node->getId()] = group;
+    addGraphNode(commands, graph, std::move(node), group);
+  }
+  if (const PhArchive *links = doc.find(kLinksKey); links && links->isArray())
+    for (const auto &link : links->elements()) {
+      auto *from = graph.findPort(link.find("from")->asString());
+      auto *to = graph.findPort(link.find("to")->asString());
+      if (!from || !to || !from->getNode())
+        continue;
+      const std::string &group = groupOfNode[from->getNode()->getId()];
+      if (commands)
+        commands->execute(
+            std::make_unique<PhConnectGraphCommand>(&graph, from, to, group));
+      else if (auto *container = graph.containerForGroup(group))
+        container->connect(from, to);
+    }
+  return ids;
+}
+
 // Copies `archive` into `parent` (a 2D/3D node) as its child at `index`. The
 // copy stays alive once inserted (the parent or the command owns it).
 template <typename NodeT, typename ArchiveT>
@@ -224,6 +297,7 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
   const auto targets = topmostObjects(scene, ids);
   PhCommandGroupScope group(commands, targets.size(), "Duplicate Nodes");
   std::vector<std::string> copies;
+  std::vector<PhGraphNode *> graphSources;
   auto duplicate = [&]<typename NodeT, typename ArchiveT>(NodeT *source) {
     auto *parent = source->getParent();
     if (!parent || source->isLockedInHierarchy())
@@ -239,20 +313,25 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
     } else if (auto *node2d = dynamic_cast<PhNode2d *>(object)) {
       duplicate.template operator()<PhNode2d, PhScene2dArchive>(node2d);
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
-      auto *graph = dynamic_cast<PhGraphScene *>(&scene);
-      if (!graph || graphNode->isLockedInHierarchy() ||
-          dynamic_cast<PhGraphInterfaceNode *>(graphNode))
-        continue;
-      auto copy =
-          PhGraphArchive::instantiateNode(PhGraphArchive::saveNode(*graphNode));
-      if (!copy)
-        continue;
-      const PhVector2f &at = graphNode->position();
-      copy->setPosition(
-          {at.x() + kGraphCopyOffset.x(), at.y() + kGraphCopyOffset.y()});
-      copies.push_back(copy->getId());
-      addGraphNode(commands, *graph, std::move(copy), groupIdOf(*graphNode));
+      if (!graphNode->isLockedInHierarchy() &&
+          !dynamic_cast<PhGraphInterfaceNode *>(graphNode))
+        graphSources.push_back(graphNode);
     }
+  }
+  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene);
+      graph && !graphSources.empty()) {
+    PhArchive doc = PhArchive::object();
+    PhArchive nodes = PhArchive::array();
+    for (auto *source : graphSources)
+      nodes.push(PhGraphArchive::saveNode(*source));
+    doc[kNodesKey] = std::move(nodes);
+    doc[kLinksKey] = linksAmong(*graph, graphSources);
+    PhSceneIdRemap::freshen(doc);
+    auto ids = addGraphCopies(
+        *graph, commands, doc,
+        [&](size_t i) { return groupIdOf(*graphSources[i]); },
+        kGraphCopyOffset);
+    copies.insert(copies.end(), ids.begin(), ids.end());
   }
   return copies;
 }
@@ -260,46 +339,52 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
 std::string phCopySceneObjects(PhScene &scene,
                                std::span<const std::string> ids) {
   PhArchive nodes = PhArchive::array();
+  std::vector<PhGraphNode *> graphNodes;
   for (auto *object : topmostObjects(scene, ids)) {
     if (auto *node = dynamic_cast<PhNode3d *>(object))
       nodes.push(PhScene3dArchive::saveNode(*node));
     else if (auto *node2d = dynamic_cast<PhNode2d *>(object))
       nodes.push(PhScene2dArchive::saveNode(*node2d));
-    else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object))
+    else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
       nodes.push(PhGraphArchive::saveNode(*graphNode));
+      graphNodes.push_back(graphNode);
+    }
   }
   if (nodes.size() == 0)
     return {};
   PhArchive doc = PhArchive::object();
   doc[kKindKey] = PhArchive(std::string(kindOf(scene.getSceneType())));
   doc[kNodesKey] = std::move(nodes);
+  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene))
+    doc[kLinksKey] = linksAmong(*graph, graphNodes);
   return doc.dump(PhArchive::Format::TOML);
 }
 
 namespace {
 
-// The archives a copy carries, when it is a copy for a scene of `type`.
-std::vector<PhArchive> archivesFor(PhScene::SceneType type,
-                                   std::string_view text) {
+// The copy `text` holds, when it is a copy for a scene of `type` with
+// something in it; null otherwise.
+std::optional<PhArchive> copyFor(PhScene::SceneType type,
+                                 std::string_view text) {
   if (text.empty())
-    return {};
+    return std::nullopt;
   bool ok = false;
-  const PhArchive doc =
+  PhArchive doc =
       PhArchive::parse(std::string(text), PhArchive::Format::TOML, &ok);
   if (!ok)
-    return {};
+    return std::nullopt;
   const PhArchive *kind = doc.find(kKindKey);
   const PhArchive *nodes = doc.find(kNodesKey);
   if (!kind || !kind->isString() || kind->asString() != kindOf(type) ||
-      !nodes || !nodes->isArray())
-    return {};
-  return nodes->elements();
+      !nodes || !nodes->isArray() || nodes->size() == 0)
+    return std::nullopt;
+  return doc;
 }
 
 } // namespace
 
 bool phCanPasteSceneObjects(PhScene::SceneType type, std::string_view text) {
-  return !archivesFor(type, text).empty();
+  return copyFor(type, text).has_value();
 }
 
 std::vector<std::string> phPasteSceneObjects(PhScene &scene,
@@ -307,7 +392,21 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
                                              std::string_view text,
                                              const std::string &parentId,
                                              const std::string &afterId) {
-  const auto archives = archivesFor(scene.getSceneType(), text);
+  auto doc = copyFor(scene.getSceneType(), text);
+  if (!doc)
+    return {};
+  // A graph copy is placed as a whole, links and all.
+  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene)) {
+    PhSceneIdRemap::freshen(*doc);
+    const PhArchive *links = doc->find(kLinksKey);
+    PhCommandGroupScope group(
+        commands, doc->find(kNodesKey)->size() + (links ? links->size() : 0),
+        "Paste Nodes");
+    return addGraphCopies(
+        *graph, commands, *doc, [&](size_t) { return parentId; },
+        PhVector2f(0.0f, 0.0f));
+  }
+  const auto &archives = doc->find(kNodesKey)->elements();
   PhCommandGroupScope group(commands, archives.size(), "Paste Nodes");
   std::vector<std::string> pasted;
   PhObject *parentObject =
@@ -334,11 +433,6 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
     } else if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene)) {
       copy = pasteInto.template operator()<PhNode2d, PhScene2dArchive>(
           scene2d->getRootNode(), archive);
-    } else if (auto *graph = dynamic_cast<PhGraphScene *>(&scene)) {
-      if (auto node = PhGraphArchive::instantiateNode(archive)) {
-        copy = node.get();
-        addGraphNode(commands, *graph, std::move(node), parentId);
-      }
     }
     if (copy) {
       previous = copy;

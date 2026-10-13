@@ -1,5 +1,8 @@
 #include <PhCommandServer.hpp>
+#include <PhGraphConnection.hpp>
+#include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhLogNode.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene2d.hpp>
@@ -157,4 +160,65 @@ TEST(PhSceneEditsTest, GraphCopiesStepAsideFromTheOriginal) {
   EXPECT_EQ(graph.findNodeRecursive(copies[0]), nullptr);
   commands.undo();
   EXPECT_NE(graph.findNodeRecursive(copies[0]), nullptr);
+}
+
+namespace {
+
+// value -> log, plus a second value that also feeds the log, outside the copy.
+struct LinkedGraph {
+  PhGraphScene graph;
+  PhCommandServer commands;
+  PhGraphNode *value = graph.addNode(std::make_shared<PhValueNode>());
+  PhGraphNode *log = graph.addNode(std::make_shared<PhLogNode>());
+  PhGraphNode *outside = graph.addNode(std::make_shared<PhValueNode>());
+
+  LinkedGraph() {
+    graph.connect(value->getOutputs()[0], log->getInputs()[0]);
+    graph.connect(outside->getOutputs()[0], log->getInputs()[0]);
+  }
+
+  // Whether some connection runs from a node of `from` to a node of `to`.
+  bool linked(const std::string &from, const std::string &to) const {
+    for (auto *c : graph.getConnections())
+      if (c->fromPort() && c->toPort() &&
+          c->fromPort()->getNode()->getId() == from &&
+          c->toPort()->getNode()->getId() == to)
+        return true;
+    return false;
+  }
+};
+
+} // namespace
+
+TEST(PhSceneEditsTest, GraphCopiesKeepTheLinksAmongThemselves) {
+  LinkedGraph g;
+  const size_t before = g.graph.getConnections().size();
+  const Ids copies = phDuplicateSceneObjects(
+      g.graph, &g.commands, Ids{g.value->getId(), g.log->getId()});
+  ASSERT_EQ(copies.size(), 2u);
+  EXPECT_TRUE(g.linked(copies[0], copies[1])) << "the copies are joined";
+  EXPECT_FALSE(g.linked(g.outside->getId(), copies[1]))
+      << "a link from outside the copy stays with the original";
+  EXPECT_TRUE(g.linked(g.value->getId(), g.log->getId()))
+      << "the originals keep theirs";
+  EXPECT_EQ(g.graph.getConnections().size(), before + 1);
+
+  g.commands.undo();
+  EXPECT_EQ(g.graph.findNodeRecursive(copies[0]), nullptr);
+  EXPECT_EQ(g.graph.getConnections().size(), before) << "one step to undo";
+}
+
+TEST(PhSceneEditsTest, AGraphPasteBringsItsLinks) {
+  LinkedGraph g;
+  const std::string text =
+      phCopySceneObjects(g.graph, Ids{g.value->getId(), g.log->getId()});
+  PhGraphScene other;
+  const Ids pasted = phPasteSceneObjects(other, nullptr, text, {});
+  ASSERT_EQ(pasted.size(), 2u);
+  ASSERT_EQ(other.getConnections().size(), 1u);
+  EXPECT_EQ(other.getConnections()[0]->fromPort()->getNode()->getId(),
+            pasted[0]);
+  // Pasted twice, the two copies are separate graphs.
+  phPasteSceneObjects(other, nullptr, text, {});
+  EXPECT_EQ(other.getConnections().size(), 2u);
 }

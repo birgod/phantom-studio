@@ -64,6 +64,8 @@ RowLayout {
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
     readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
     readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
+    // The selected objects disagree on this row; it shows the active one's.
+    readonly property bool pMixed: prop.mixed ?? false
 
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
@@ -106,8 +108,10 @@ RowLayout {
         var signature = "<span style=\"color:" + theme.color.textFaint + "\">"
                 + escapeHtml(pName) + " : " + escapeHtml(pTypeLabel) + "</span>"
         var description = pMeta.description ?? ""
-        return description !== "" ? escapeHtml(description) + "<br>" + signature
-                                  : signature
+        var text = description !== "" ? escapeHtml(description) + "<br>" + signature
+                                      : signature
+        return pMixed ? text + "<br>" + qsTr("Differs among the selected objects")
+                      : text
     }
 
     function editorFor() {
@@ -232,6 +236,7 @@ RowLayout {
     Text { id: labelText
            text: pLabel; color: theme.color.textMuted
            font.pixelSize: field.compact ? theme.font.size.small : theme.font.size.normal
+           font.italic: field.pMixed
            Layout.preferredWidth: field.labelColumn ? field.labelColumn.width
                                                     : (field.compact ? 46 : 60)
            elide: Text.ElideRight
@@ -281,6 +286,7 @@ RowLayout {
             min: pMin; max: pMax
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: Number(prop.value ?? 0)
+            mixed: field.pMixed
             onCommit: v => field.doCommit(v)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
@@ -288,10 +294,12 @@ RowLayout {
 
     Component { id: stringEditor
         PhTextField {
-            text: prop.value ?? ""
+            text: field.pMixed ? "" : (prop.value ?? "")
+            placeholderText: field.pMixed ? "\u2014" : ""
             font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
-            onEditingFinished: field.doCommit(text)
+            // Left empty, a mixed row stays as each object has it.
+            onEditingFinished: if (!(field.pMixed && text === "")) field.doCommit(text)
         } }
 
     // Credential (PhMeta::Secret). Masked, and the stored value is never put in
@@ -565,6 +573,7 @@ RowLayout {
     // the unchanged axes.
     Component { id: vec2Editor
         PhVec2Field {
+            mixed: field.pMixed
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: nx})
@@ -575,6 +584,7 @@ RowLayout {
 
     Component { id: vec3Editor
         PhVec3Field {
+            mixed: field.pMixed
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
             onXCommit: nx => field.doCommit({x: nx})
@@ -589,6 +599,7 @@ RowLayout {
     // own row in the panel.
     Component { id: quatEditor
         PhVec4Field {
+            mixed: field.pMixed
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 1
@@ -614,6 +625,7 @@ RowLayout {
 
     Component { id: vec4Editor
         PhVec4Field {
+            mixed: field.pMixed
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
             onXCommit: nx => field.doCommit({x: nx})
@@ -628,6 +640,7 @@ RowLayout {
     // and a unit step; commits are rounded so the int property stays exact.
     Component { id: vec2iEditor
         PhVec2Field {
+            mixed: field.pMixed
             decimals: 0; step: 1
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
@@ -639,6 +652,7 @@ RowLayout {
 
     Component { id: vec3iEditor
         PhVec3Field {
+            mixed: field.pMixed
             decimals: 0; step: 1
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
@@ -651,6 +665,7 @@ RowLayout {
 
     Component { id: vec4iEditor
         PhVec4Field {
+            mixed: field.pMixed
             decimals: 0; step: 1
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0

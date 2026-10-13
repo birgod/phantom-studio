@@ -138,6 +138,12 @@ public:
   // what the Property panel shows.
   Q_INVOKABLE void clickPath(const QString &path, bool toggle, bool range,
                              const QStringList &order);
+  // The drag descriptor for a drag begun on `path`: the whole of `selected`
+  // when the path is part of it (folders stay behind), otherwise the path
+  // alone. The selection is an argument so that a QML binding on this
+  // re-evaluates when it changes.
+  Q_INVOKABLE QString dragFor(const QString &path, const QString &typeName,
+                              const QStringList &selected) const;
   // Sync the grid's current folder to a tree path (folder -> into it, asset ->
   // its folder + select). Called once when the slider crosses into grid mode.
   Q_INVOKABLE void revealPath(const QString &path);

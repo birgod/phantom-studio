@@ -126,6 +126,10 @@ protected:
 
   void postSceneTask(std::function<void(PhScene &)> task);
   bool runSceneTask(std::function<void(PhScene &)> task);
+  // `afterPublish` runs on the GUI thread once the task's step has published
+  // the object directory, so the panels that read it see what the task made.
+  bool runSceneTask(std::function<void(PhScene &)> task,
+                    std::function<void()> afterPublish);
   void setSceneId(std::string sceneId);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;

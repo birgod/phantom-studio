@@ -240,7 +240,7 @@ void PhOutlinerModel::setCommandServer(PhCommandServer *cs) {
     QPointer<PhOutlinerModel> guard(this);
     _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
       if (guard)
-        QMetaObject::invokeMethod(guard, &PhOutlinerModel::refresh,
+        QMetaObject::invokeMethod(guard, &PhOutlinerModel::refreshAfterPublish,
                                   Qt::QueuedConnection);
     });
   }
@@ -774,7 +774,36 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
 // sprite, …); this just picks the target by scene kind and commits the node.
 QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
                                       const QModelIndex &parentIndex) {
-  const PhDragItem item = PhDragItem::parse(descriptor);
+  const auto items = PhDragItem::parseAll(descriptor);
+  // Each goes in at the top of the target, so the last is dropped first and
+  // they end up in the order they were dragged.
+  std::vector<QString> made;
+  {
+    PhCommandGroupScope group(_cs, items.size(), "Add Items");
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
+      const QModelIndex index = dropOne(*it, parentIndex);
+      if (auto *item = itemFromIndex(index))
+        made.insert(made.begin(), item->objectId);
+    }
+  }
+  if (made.empty())
+    return {};
+  const QModelIndex first = indexFromObjectId(made.front());
+  // What was made is what was just done, so it is selected -- all of it.
+  auto *firstItem = itemFromIndex(first);
+  const auto kind =
+      firstItem ? selectionKindFor(firstItem->kind) : std::nullopt;
+  if (_selection && kind) {
+    std::vector<std::string> ids;
+    for (const QString &id : made)
+      ids.push_back(id.toStdString());
+    _selection->pick(*kind, firstItem->sceneId, ids, PhSelectOp::Replace);
+  }
+  return first;
+}
+
+QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
+                                     const QModelIndex &parentIndex) {
   if (!item.isValid())
     return {};
 
@@ -916,26 +945,32 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
 // per-row highlight so an incompatible drop reads as rejected before release.
 bool PhOutlinerModel::canDropItem(const QString &descriptor,
                                   const QModelIndex &parentIndex) const {
-  const PhDragItem item = PhDragItem::parse(descriptor);
-  if (!item.isValid() || !itemFromIndex(parentIndex) ||
-      !canCreateChild(parentIndex))
+  if (!itemFromIndex(parentIndex) || !canCreateChild(parentIndex))
     return false;
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   auto sceneType =
       _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
   if (!drops || !sceneType)
     return false;
-
+  PhDropTarget target;
   switch (*sceneType) {
   case PhScene::SceneType::Scene2D:
-    return drops->canAccept(PhDropTarget::Scene2d, item.toPayload());
+    target = PhDropTarget::Scene2d;
+    break;
   case PhScene::SceneType::Scene3D:
-    return drops->canAccept(PhDropTarget::Scene3d, item.toPayload());
+    target = PhDropTarget::Scene3d;
+    break;
   case PhScene::SceneType::SceneGraph:
-    return drops->canAccept(PhDropTarget::SceneGraph, item.toPayload());
+    target = PhDropTarget::SceneGraph;
+    break;
   default:
     return false;
   }
+  // Takes the drop when any of the dragged items makes something here.
+  return std::ranges::any_of(
+      PhDragItem::parseAll(descriptor), [&](const PhDragItem &item) {
+        return drops->canAccept(target, item.toPayload());
+      });
 }
 
 QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
@@ -1551,6 +1586,29 @@ void PhOutlinerModel::refresh() {
     return;
   }
   syncTree();
+}
+
+void PhOutlinerModel::refreshAfterPublish() {
+  // An undo applies right away, but the tree is read from each scene's
+  // directory, which only shows it once the scene's next step has published.
+  refresh();
+  if (!_ss)
+    return;
+  QPointer<PhOutlinerModel> guard(this);
+  for (const PhSceneInfo &info : _ss->getSceneInfos()) {
+    auto runtime = info.hasRuntime ? runtimeForSceneId(info.id) : nullptr;
+    if (!runtime)
+      continue;
+    runtime->postTask([](PhScene &) {},
+                      [guard] {
+                        if (guard)
+                          QMetaObject::invokeMethod(guard,
+                                                    &PhOutlinerModel::refresh,
+                                                    Qt::QueuedConnection);
+                      });
+    if (!runtime->isThreaded())
+      runtime->flush();
+  }
 }
 
 void PhOutlinerModel::refreshData() {

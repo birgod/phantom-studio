@@ -2,6 +2,7 @@
 #include "PhFakeScriptLanguage.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhReflectedProperties.hpp"
+#include "PhSelectionModel.hpp"
 
 #include "PhEditor.hpp"
 
@@ -841,6 +842,97 @@ TEST_F(PhPropertyEditsTest, ATypeNameLosesOnlyThePhPrefix) {
 }
 
 } // namespace
+
+// Several nodes selected: the panel shows the active one's rows, says where the
+// others differ, keeps only the components all of them have, and an edit
+// reaches every one -- each from its own value.
+TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-multi-edit-test";
+  auto scene = std::make_shared<PhScene2d>();
+  auto *a = scene->createNodeWithComponent("WarpComponent2d", "A");
+  auto *b = scene->createNodeWithComponent("WarpComponent2d", "B");
+  ASSERT_TRUE(a && b);
+  a->addComponent(std::make_shared<PhCanvasComponent2d>());
+  a->setPosition({10.0f, 5.0f});
+  b->setPosition({20.0f, 5.0f});
+  b->getComponent<PhWarpComponent2d>()->setWarpMode(PhWarpMode::Warp);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+                 std::vector<std::string>{b->getId(), a->getId()},
+                 PhSelectOp::Replace);
+  ASSERT_EQ(selection.current().activeId(), a->getId());
+  PhPropertyModel model;
+  model.setSelection(selection.current());
+
+  EXPECT_TRUE(model.mixed().value("posX2d").toBool());
+  EXPECT_FALSE(model.mixed().value("posY2d").toBool());
+  EXPECT_FLOAT_EQ(model.posX2d(), 10.0f) << "the active one's value";
+  ASSERT_EQ(model.components2d().size(), 1) << "the canvas is only on A";
+  EXPECT_EQ(model.hiddenComponentCount(), 1);
+  const QVariantMap warpMode = rowNamed(
+      model.components2d().front().toMap()["properties"].toList(), "warpMode");
+  EXPECT_TRUE(warpMode.value("mixed").toBool());
+
+  // One channel: each keeps its own other one.
+  model.setPosY2d(7.0f);
+  model.setComponent2dProperty(0, "warpMode",
+                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+  runtime->flush();
+  EXPECT_EQ(a->position(), PhVector2f(10.0f, 7.0f));
+  EXPECT_EQ(b->position(), PhVector2f(20.0f, 7.0f));
+  EXPECT_EQ(a->getComponent<PhWarpComponent2d>()->getWarpMode(),
+            PhWarpMode::Warp);
+
+  // Alone again, nothing is mixed.
+  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+                 std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  EXPECT_TRUE(model.mixed().isEmpty());
+  EXPECT_EQ(model.components2d().size(), 2);
+
+  scenes->unregisterScene(sceneName);
+}
+
+TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-multi-edit-3d-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  a->transform().setPosition({1.0f, 2.0f, 3.0f});
+  b->transform().setPosition({1.0f, 5.0f, 3.0f});
+  b->transform().setRotation(PhQuaternionf::fromEuler(0.0f, 0.5f, 0.0f));
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+                 std::vector<std::string>{b->getId(), a->getId()},
+                 PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setSelection(selection.current());
+
+  const QVariantMap mixed = model.mixed();
+  EXPECT_FALSE(mixed.value("posX").toBool());
+  EXPECT_TRUE(mixed.value("posY").toBool());
+  EXPECT_TRUE(mixed.value("rotY").toBool());
+  EXPECT_FALSE(mixed.value("rotX").toBool());
+
+  model.setPosX(9.0f);
+  runtime->flush();
+  EXPECT_EQ(a->transform().position(), PhVector3f(9.0f, 2.0f, 3.0f));
+  EXPECT_EQ(b->transform().position(), PhVector3f(9.0f, 5.0f, 3.0f));
+
+  scenes->unregisterScene(sceneName);
+}
 
 int main(int argc, char **argv) {
   // Not GTest::gtest_main: the refreshes under test here arrive as queued

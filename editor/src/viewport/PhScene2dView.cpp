@@ -732,87 +732,103 @@ void PhScene2dView::updateRuntimeRenderRequest() {
 void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_hasScene2d)
     return;
-  const PhDragItem item = PhDragItem::parse(descriptor);
-  if (!item.isValid())
-    return;
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   if (!drops)
     return;
 
-  const QPointF worldPos = viewportToWorld(QPointF(vpX, vpY));
-  auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
-  PhNode2d *node = outcome.node2d.release();
-  if (!node)
+  // Each dragged item becomes a node, the later ones stepping down-right from
+  // the cursor so a selection dropped at once does not land in one stack.
+  struct Dropped {
+    std::shared_ptr<std::unique_ptr<PhNode2d>> node;
+    PhVector2f world;
+  };
+  std::vector<Dropped> dropped;
+  constexpr qreal kStepPx = 24.0;
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
+    auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
+    if (!outcome.node2d)
+      continue;
+    const qreal step = kStepPx * static_cast<qreal>(dropped.size());
+    const QPointF world = viewportToWorld(QPointF(vpX + step, vpY + step));
+    dropped.push_back(
+        {std::make_shared<std::unique_ptr<PhNode2d>>(std::move(outcome.node2d)),
+         PhVector2f(static_cast<float>(world.x()),
+                    static_cast<float>(world.y()))});
+  }
+  if (dropped.empty())
     return;
 
-  const std::string name = node->getName();
-  auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
-      std::unique_ptr<PhNode2d>(node));
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
-  const PhVector2f world(static_cast<float>(worldPos.x()),
-                         static_cast<float>(worldPos.y()));
   QPointer<PhScene2dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
 
-  // New nodes go to the top of the target's children (index 0). A canvas drops
-  // at the scene root; other content drops into the canvas under the cursor
-  // (else the first canvas), positioned in that canvas's local frame.
-  runSceneTask([view, selection, cs, nodeBox, sceneId, name,
-                world](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
-      return;
-    auto &scene2d = static_cast<PhScene2d &>(scene);
-    auto *root = scene2d.getRootNode();
-    if (!root || !*nodeBox)
-      return;
-    auto *inserted = nodeBox->get();
-    const std::string insertedId = inserted->getId();
+  // New nodes go to the top of the target's children (index 0), in the order
+  // they were dragged. A canvas drops at the scene root; other content drops
+  // into the canvas under it (else the first canvas), positioned in that
+  // canvas's local frame.
+  auto insertedIds = std::make_shared<std::vector<std::string>>();
+  runSceneTask(
+      [cs, dropped = std::move(dropped), insertedIds](PhScene &scene) {
+        if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+          return;
+        auto &scene2d = static_cast<PhScene2d &>(scene);
+        auto *root = scene2d.getRootNode();
+        if (!root)
+          return;
+        {
+          PhCommandGroupScope group(cs, dropped.size(), "Add Items");
+          for (auto it = dropped.rbegin(); it != dropped.rend(); ++it) {
+            auto &nodeBox = *it->node;
+            if (!nodeBox)
+              continue;
+            auto *inserted = nodeBox.get();
+            insertedIds->insert(insertedIds->begin(), inserted->getId());
 
-    PhNode2d *parent = root;
-    if (!inserted->getComponent<PhCanvasComponent2d>()) {
-      const auto canvases = scene2d.getCanvases();
-      for (auto *c : canvases)
-        if (c->containsPoint(world)) {
-          parent = c;
-          break;
+            PhNode2d *parent = root;
+            if (!inserted->getComponent<PhCanvasComponent2d>()) {
+              const auto canvases = scene2d.getCanvases();
+              for (auto *c : canvases)
+                if (c->containsPoint(it->world)) {
+                  parent = c;
+                  break;
+                }
+              if (parent == root && !canvases.empty())
+                parent = canvases.front();
+            }
+
+            PhVector2f localPos = it->world;
+            if (parent != root) {
+              const PhMatrix4f inv = parent->getWorldMatrix().inverse();
+              const PhVector2f &w = it->world;
+              localPos = {inv(0, 0) * w.x() + inv(0, 1) * w.y() + inv(0, 3),
+                          inv(1, 0) * w.x() + inv(1, 1) * w.y() + inv(1, 3)};
+            }
+            inserted->setPosition(localPos);
+
+            const std::string name = inserted->getName();
+            if (cs) {
+              cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+                  parent, std::move(nodeBox), "Add " + name, 0));
+            } else {
+              parent->insertChild(nodeBox.release(), 0);
+            }
+            if (scene.getSceneState() == PhScene::SceneState::Running)
+              inserted->start();
+          }
         }
-      if (parent == root && !canvases.empty())
-        parent = canvases.front();
-    }
-
-    PhVector2f localPos = world;
-    if (parent != root) {
-      const PhMatrix4f inv = parent->getWorldMatrix().inverse();
-      localPos = {inv(0, 0) * world.x() + inv(0, 1) * world.y() + inv(0, 3),
-                  inv(1, 0) * world.x() + inv(1, 1) * world.y() + inv(1, 3)};
-    }
-    inserted->setPosition(localPos);
-
-    if (cs) {
-      cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          parent, std::move(*nodeBox), "Add " + name, 0));
-    } else {
-      parent->insertChild(nodeBox->release(), 0);
-    }
-    if (scene.getSceneState() == PhScene::SceneState::Running)
-      inserted->start();
-    if (!view)
-      return;
-    QMetaObject::invokeMethod(
-        view,
-        [view, selection, sceneId, insertedId] {
-          if (!view || view->baseSceneId() != sceneId)
-            return;
-          if (selection)
-            selection->selectObjectId(PhSelectionModel::Kind::Node2d,
-                                      insertedId, sceneId);
-          else
-            view->setSelectedNodeId(insertedId);
-          view->update();
-        },
-        Qt::QueuedConnection);
-  });
+      },
+      // After the publish: the outliner and the panel read the directory.
+      [view, selection, sceneId, insertedIds] {
+        if (!view || view->baseSceneId() != sceneId || insertedIds->empty())
+          return;
+        if (selection)
+          selection->pick(PhSelectionModel::Kind::Node2d, sceneId, *insertedIds,
+                          PhSelectOp::Replace);
+        else
+          view->setSelectedNodeId(insertedIds->front());
+        view->update();
+      });
 }
 
 static void registerQmlTypes_PhScene2dView() {

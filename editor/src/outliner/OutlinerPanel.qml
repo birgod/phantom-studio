@@ -835,13 +835,11 @@ Rectangle {
                             if (!desc || !outlinerModel.canDropItem(desc, nodeIndex()))
                                 return
                             outlinerPanel.prepareCreation(nodeIndex())
+                            // The model selects what it made (all of a dragged set).
                             var newIdx = outlinerModel.dropItem(desc, nodeIndex())
-                            outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex())
-                            if (newIdx.valid) {
+                            outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex(), true)
+                            if (newIdx.valid)
                                 treeView.expand(row)
-                                selModel.setCurrentIndex(newIdx, ItemSelectionModel.ClearAndSelect)
-                                outlinerModel.selectItem(newIdx)
-                            }
                             drop.accept()
                         }
 

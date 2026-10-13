@@ -501,6 +501,7 @@ Rectangle {
                 label: "Position"; labelColumn: root.labels; decimals: 1; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.posX2d; vy: propertyModel.posY2d
+                mixedX: !!propertyModel.mixed.posX2d; mixedY: !!propertyModel.mixed.posY2d
                 onXCommit: v => propertyModel.posX2d = v
                 onYCommit: v => propertyModel.posY2d = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
@@ -510,6 +511,7 @@ Rectangle {
                 label: "Rotation"; labelColumn: root.labels; decimals: 2; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 value: propertyModel.rot2d
+                mixed: !!propertyModel.mixed.rot2d
                 onCommit: v => propertyModel.rot2d = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
@@ -518,6 +520,7 @@ Rectangle {
                 label: "Scale"; labelColumn: root.labels; decimals: 3; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
+                mixedX: !!propertyModel.mixed.scaleX2d; mixedY: !!propertyModel.mixed.scaleY2d
                 onXCommit: v => propertyModel.scaleX2d = v
                 onYCommit: v => propertyModel.scaleY2d = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
@@ -527,6 +530,7 @@ Rectangle {
                 label: "Size"; labelColumn: root.labels; decimals: 1; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.sizeW; vy: propertyModel.sizeH
+                mixedX: !!propertyModel.mixed.sizeW; mixedY: !!propertyModel.mixed.sizeH
                 onXCommit: v => propertyModel.sizeW = v
                 onYCommit: v => propertyModel.sizeH = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
@@ -536,6 +540,7 @@ Rectangle {
                 label: "Pivot"; labelColumn: root.labels; decimals: 3; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.pivotX; vy: propertyModel.pivotY
+                mixedX: !!propertyModel.mixed.pivotX; mixedY: !!propertyModel.mixed.pivotY
                 onXCommit: v => propertyModel.pivotX = v
                 onYCommit: v => propertyModel.pivotY = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
@@ -546,6 +551,7 @@ Rectangle {
                 slider: true; min: 0; max: 1; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 value: propertyModel.opacity2d
+                mixed: !!propertyModel.mixed.opacity2d
                 onCommit: v => propertyModel.opacity2d = v
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
@@ -555,6 +561,17 @@ Rectangle {
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Components"; color: theme.color.section.title
                    font.pixelSize: theme.font.size.normal; font.bold: true } }
+
+        // With several selected, only the components every one of them has.
+        PhLabel {
+            visible: propertyModel.hasNode2d && propertyModel.hiddenComponentCount > 0
+            Layout.fillWidth: true; leftPadding: 8; rightPadding: 8
+            wrapMode: Text.WordWrap; color: theme.color.textMuted
+            font.pixelSize: theme.font.size.small
+            text: propertyModel.hiddenComponentCount === 1
+                  ? "1 component is not on every selected object"
+                  : propertyModel.hiddenComponentCount + " components are not on every selected object"
+        }
 
         Repeater {
             model: propertyModel.hasNode2d ? propertyModel.components2d : []
@@ -651,6 +668,7 @@ Rectangle {
                 syncKey: propertyModel.revision
                 forceSyncKey: propertyModel.nodeKey
                 vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
+                mixedX: !!propertyModel.mixed.posX; mixedY: !!propertyModel.mixed.posY; mixedZ: !!propertyModel.mixed.posZ
                 onXCommit: v => propertyModel.posX = v
                 onYCommit: v => propertyModel.posY = v
                 onZCommit: v => propertyModel.posZ = v
@@ -665,6 +683,7 @@ Rectangle {
                 syncKey: propertyModel.revision
                 forceSyncKey: propertyModel.nodeKey
                 vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
+                mixedX: !!propertyModel.mixed.rotX; mixedY: !!propertyModel.mixed.rotY; mixedZ: !!propertyModel.mixed.rotZ
                 onXCommit: v => propertyModel.rotX = v
                 onYCommit: v => propertyModel.rotY = v
                 onZCommit: v => propertyModel.rotZ = v
@@ -679,6 +698,7 @@ Rectangle {
                 syncKey: propertyModel.revision
                 forceSyncKey: propertyModel.nodeKey
                 vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
+                mixedX: !!propertyModel.mixed.scaleX; mixedY: !!propertyModel.mixed.scaleY; mixedZ: !!propertyModel.mixed.scaleZ
                 onXCommit: v => propertyModel.scaleX = v
                 onYCommit: v => propertyModel.scaleY = v
                 onZCommit: v => propertyModel.scaleZ = v
@@ -690,6 +710,17 @@ Rectangle {
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Components"; color: theme.color.section.title
                    font.pixelSize: theme.font.size.normal; font.bold: true } }
+
+        // With several selected, only the components every one of them has.
+        PhLabel {
+            visible: propertyModel.hasNode && propertyModel.hiddenComponentCount > 0
+            Layout.fillWidth: true; leftPadding: 8; rightPadding: 8
+            wrapMode: Text.WordWrap; color: theme.color.textMuted
+            font.pixelSize: theme.font.size.small
+            text: propertyModel.hiddenComponentCount === 1
+                  ? "1 component is not on every selected object"
+                  : propertyModel.hiddenComponentCount + " components are not on every selected object"
+        }
 
         // Component list
         Repeater {

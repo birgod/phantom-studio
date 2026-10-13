@@ -1,12 +1,20 @@
 #pragma once
 
 #include "PhDropServer.hpp"
+#include "PhEditorApi.hpp"
+#include <QJsonObject>
 #include <QString>
+#include <span>
+#include <vector>
 
 // Editor-side decode of the single drag MIME payload (built by PhEditor's
 // makeAssetDrag / makeObjectDrag). Drop targets parse the descriptor here and
 // bridge it to the engine's PhDropPayload.
-struct PhDragItem {
+//
+// A descriptor is one item, or a selection's several as {"items": [...]}.
+// Targets that make things take them all (parseAll); a slot that holds one
+// value takes the first (parse).
+struct PH_EDITOR_API PhDragItem {
   enum class Kind { Asset, Object };
   Kind kind = Kind::Asset;
   QString typeName;
@@ -20,7 +28,14 @@ struct PhDragItem {
     return kind == Kind::Object ? !objectId.isEmpty() : !path.isEmpty();
   }
 
+  // `filePath` may carry a "#fragment" sub-asset selector; it is split out.
+  static PhDragItem asset(const QString &filePath, const QString &typeName);
+
   static PhDragItem parse(const QString &json);
+  static std::vector<PhDragItem> parseAll(const QString &json);
+  static QString describe(std::span<const PhDragItem> items);
+
+  QJsonObject toJson() const;
 
   PhDropPayload toPayload() const {
     PhDropPayload p;

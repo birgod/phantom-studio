@@ -20,6 +20,7 @@
 class PhAgentSession;
 class PhClaudeCodeAuth;
 class PhSelectionModel;
+struct PhDragItem;
 
 // The Agent panel's side of a PhAgentSession: which session is open, what the
 // composer sends with it, and the approvals it waits on. A turn runs on a
@@ -118,8 +119,8 @@ public:
   // Ask for files and attach them, all in one place: the picker, the reading
   // and what went wrong belong together.
   Q_INVOKABLE void attachFromDialog();
-  // A project asset dragged from the asset browser: attached by id, so the
-  // agent opens it with the asset tools rather than reading its bytes.
+  // Project assets dragged from the asset browser: attached by id, so the
+  // agent opens them with the asset tools rather than reading their bytes.
   Q_INVOKABLE QString attachDropped(const QString &descriptor);
   // The clipboard's image (a screenshot), if it holds one.
   Q_INVOKABLE QString attachClipboardImage();
@@ -167,6 +168,7 @@ private:
   void refreshSessions();
   void refreshSelectionChip();
   QString addAttachment(PhAgentAttachment attachment);
+  QString attachDroppedItem(const PhDragItem &item);
   bool requestApproval(const PhAgentToolUse &use);
   void resolve(const QString &toolId, bool decision, bool always);
   void releaseApprovals();

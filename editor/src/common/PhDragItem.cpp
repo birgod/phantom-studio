@@ -1,13 +1,15 @@
 #include "PhDragItem.hpp"
 
+#include <PhAsset.hpp>
+#include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
 
-PhDragItem PhDragItem::parse(const QString &json) {
+namespace {
+
+PhDragItem fromJson(const QJsonObject &o) {
   PhDragItem item;
-  const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
-  item.kind =
-      o.value("kind").toString() == "object" ? Kind::Object : Kind::Asset;
+  item.kind = o.value("kind").toString() == "object" ? PhDragItem::Kind::Object
+                                                     : PhDragItem::Kind::Asset;
   item.typeName = o.value("typeName").toString();
   item.path = o.value("path").toString();
   item.fragment = o.value("fragment").toString();
@@ -15,4 +17,65 @@ PhDragItem PhDragItem::parse(const QString &json) {
   item.sceneId = o.value("sceneId").toString();
   item.label = o.value("label").toString();
   return item;
+}
+
+} // namespace
+
+PhDragItem PhDragItem::asset(const QString &filePath, const QString &typeName) {
+  const std::string ref = filePath.toStdString();
+  PhDragItem item;
+  item.typeName = typeName;
+  item.path = QString::fromStdString(PhSubAsset::ownerOf(ref));
+  if (PhSubAsset::isSubAsset(ref))
+    item.fragment = QString::fromStdString(PhSubAsset::localOf(ref));
+  return item;
+}
+
+PhDragItem PhDragItem::parse(const QString &json) {
+  auto items = parseAll(json);
+  return items.empty() ? PhDragItem{} : items.front();
+}
+
+std::vector<PhDragItem> PhDragItem::parseAll(const QString &json) {
+  const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+  std::vector<PhDragItem> items;
+  if (!o.contains("items")) {
+    if (PhDragItem item = fromJson(o); item.isValid())
+      items.push_back(std::move(item));
+    return items;
+  }
+  for (const QJsonValue &v : o.value("items").toArray())
+    if (PhDragItem item = fromJson(v.toObject()); item.isValid())
+      items.push_back(std::move(item));
+  return items;
+}
+
+QString PhDragItem::describe(std::span<const PhDragItem> items) {
+  QJsonObject o;
+  if (items.size() == 1) {
+    o = items.front().toJson();
+  } else {
+    QJsonArray list;
+    for (const PhDragItem &item : items)
+      list.append(item.toJson());
+    o["items"] = list;
+  }
+  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+QJsonObject PhDragItem::toJson() const {
+  QJsonObject o;
+  o["typeName"] = typeName;
+  if (kind == Kind::Object) {
+    o["kind"] = "object";
+    o["objectId"] = objectId;
+    o["sceneId"] = sceneId;
+    o["label"] = label;
+  } else {
+    o["kind"] = "asset";
+    o["path"] = path;
+    if (!fragment.isEmpty())
+      o["fragment"] = fragment;
+  }
+  return o;
 }

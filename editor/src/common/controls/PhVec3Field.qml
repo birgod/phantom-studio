@@ -17,6 +17,10 @@ RowLayout {
     property real step: 0.01
     property var syncKey: null
     property var forceSyncKey: null
+    // The selected objects disagree, on every channel or on one: "—" until it
+    // is edited, which starts from the active object's value.
+    property bool mixed: false
+    property bool mixedX: false; property bool mixedY: false; property bool mixedZ: false
     signal xCommit(real v)
     signal yCommit(real v)
     signal zCommit(real v)
@@ -57,10 +61,14 @@ RowLayout {
             readonly property var rowSyncKey: root.syncKey
             readonly property var rowForceSyncKey: root.forceSyncKey
             readonly property int rowDecimals: root.decimals
+            readonly property bool channelMixed:
+                root.mixed || root["mixed" + modelData.key.toUpperCase()]
             function sync(force) {
                 if (force || !channelField.activeFocus)
-                    channelField.text = root.formattedValue(channelValue)
+                    channelField.text = channelMixed ? "\u2014"
+                                                     : root.formattedValue(channelValue)
             }
+            onChannelMixedChanged: sync(false)
             onChannelValueChanged: sync(false)
             onRowSyncKeyChanged: sync(false)
             onRowForceSyncKeyChanged: sync(true)
@@ -80,9 +88,23 @@ RowLayout {
                 // would commit a value frozen at focus time over one driven
                 // externally.
                 property bool _dirty: false
+                // Typed into since it took focus. A mixed channel left
+                // untouched goes back to "—"; an edited one keeps what was
+                // typed until the model has it.
+                property bool _typed: false
                 Component.onCompleted: channel.sync(true)
-                onActiveFocusChanged: { if (activeFocus) { _dirty = false; root.editBegin() } else root.editEnd() }
-                onTextEdited: { _dirty = true; var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onActiveFocusChanged: {
+                    if (activeFocus) {
+                        _dirty = false; _typed = false
+                        if (channel.channelMixed)
+                            text = root.formattedValue(channel.channelValue)
+                        root.editBegin()
+                    } else {
+                        root.editEnd()
+                        if (channel.channelMixed && !_typed) channel.sync(false)
+                    }
+                }
+                onTextEdited: { _dirty = true; _typed = true; var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
                 onEditingFinished: {
                     if (!_dirty) return
                     _dirty = false
@@ -99,6 +121,7 @@ RowLayout {
                         var v = parseFloat(channelField.text)
                         if (!Number.isFinite(v)) v = channel.channelValue
                         v += (delta / 120) * s
+                        channelField._typed = true
                         channelField.text = root.formattedValue(v)
                         root.wheelStep(channel.modelData.key, v); wheel.accepted = true
                     }

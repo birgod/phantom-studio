@@ -154,6 +154,27 @@ bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
   return true;
 }
 
+bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task,
+                               std::function<void()> afterPublish) {
+  if (!_runtime || _sceneId.empty() || !task)
+    return false;
+  QPointer<PhSceneView> view(this);
+  _runtime->postTask(sceneIdGuardedTask(_sceneId, std::move(task)),
+                     [view, afterPublish = std::move(afterPublish)] {
+                       QMetaObject::invokeMethod(
+                           view.data(),
+                           [view, afterPublish] {
+                             if (view && afterPublish)
+                               afterPublish();
+                           },
+                           Qt::QueuedConnection);
+                     });
+  if (_runtime->isThreaded())
+    return false;
+  _runtime->flush();
+  return true;
+}
+
 void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
   if (!_runtime || _sceneId.empty())
     return;

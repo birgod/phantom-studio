@@ -5,16 +5,19 @@
 #include "PhVariant.hpp"
 #include <functional>
 #include <string>
+#include <vector>
 
 class PhObject;
 class PhCommandServer;
 
 // Coalesces a continuous property-edit gesture (typing, drag, wheel burst)
-// into a single undo command: between begin() and end() values apply live via
+// into a single undo step: between begin() and end() values apply live via
 // reflection without emitting commands, and end() emits one old->new
-// PhSetPropertyCommand. Outside a gesture apply() emits a discrete command.
-// begin/end are reference-counted so overlapping gestures (focus + wheel)
-// coalesce rather than tearing each other down.
+// PhSetPropertyCommand for each target and property the gesture touched, as
+// one group -- a gesture on a multi-selection writes every selected object.
+// Outside a gesture apply() emits a discrete command. begin/end are
+// reference-counted so overlapping gestures (focus + wheel) coalesce rather
+// than tearing each other down.
 class PH_API PhPropertyEditSession {
 public:
   using ApplyCallback = std::function<void(PhObject *)>;
@@ -33,12 +36,17 @@ public:
 private:
   void flush(PhCommandServer *cs);
 
+  // What the gesture changed: each target and property once, with the value
+  // it had when the gesture first reached it.
+  struct Captured {
+    PhRef<PhObject> target;
+    std::string property;
+    PhVariant oldValue;
+    PhVariant newValue;
+    ApplyCallback afterApply;
+  };
+
   int _depth = 0;
   bool _active = false;
-  bool _captured = false;
-  PhRef<PhObject> _target;
-  std::string _property;
-  PhVariant _oldValue;
-  PhVariant _newValue;
-  ApplyCallback _afterApply;
+  std::vector<Captured> _captured;
 };

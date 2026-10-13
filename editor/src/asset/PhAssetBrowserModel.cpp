@@ -1,4 +1,5 @@
 #include "PhAssetBrowserModel.hpp"
+#include "PhDragItem.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
 #include "PhReflectedProperties.hpp"
@@ -376,6 +377,25 @@ void PhAssetBrowserModel::selectAsset(int row) {
   _selectedRow = row;
   emit selectedRowChanged();
   applySelection(PhSelectionSet(n.absolutePath.toStdString()));
+}
+
+QString PhAssetBrowserModel::dragFor(const QString &path,
+                                     const QString &typeName,
+                                     const QStringList &selected) const {
+  std::vector<PhDragItem> items;
+  if (selected.contains(path)) {
+    for (const QString &other : selected) {
+      if (other == path) {
+        items.push_back(PhDragItem::asset(path, typeName));
+      } else if (const AssetNode *node = findNode(other);
+                 node && !node->isDirectory && !node->typeName.isEmpty()) {
+        items.push_back(PhDragItem::asset(other, node->typeName));
+      }
+    }
+  } else {
+    items.push_back(PhDragItem::asset(path, typeName));
+  }
+  return PhDragItem::describe(items);
 }
 
 QStringList PhAssetBrowserModel::selectedPaths() const {

@@ -558,6 +558,46 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
   EXPECT_EQ(scene->object.getName(), "Second");
 }
 
+// The same row of every selected object, as one step to undo: discrete, and
+// as a gesture that reaches each of them over and over.
+TEST(PhSceneRuntimeTest, EditsOnSeveralObjectsAreOneStep) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  PhSceneRuntime runtime(scene);
+  PhCommandServer commands;
+  ASSERT_TRUE(commands.initialize());
+
+  auto rename = [&](std::string value) {
+    return [a, b, value](PhScene &) {
+      return std::vector<PhScenePropertyEdit>{
+          {PhRef<PhObject>(a), "name", PhVariant(value)},
+          {PhRef<PhObject>(b), "name", PhVariant(value)}};
+    };
+  };
+
+  runtime.postPropertyEdits(0, rename("Once"), &commands);
+  runtime.update();
+  EXPECT_EQ(a->getName(), "Once");
+  EXPECT_EQ(b->getName(), "Once");
+  commands.undo();
+  EXPECT_EQ(a->getName(), "A");
+  EXPECT_EQ(b->getName(), "B");
+
+  constexpr uint64_t sessionId = 7;
+  runtime.beginPropertyEdit(sessionId);
+  runtime.postPropertyEdits(sessionId, rename("Drag 1"), &commands);
+  runtime.postPropertyEdits(sessionId, rename("Drag 2"), &commands);
+  runtime.endPropertyEdit(sessionId, &commands);
+  runtime.update();
+  EXPECT_EQ(a->getName(), "Drag 2");
+  EXPECT_EQ(b->getName(), "Drag 2");
+  commands.undo();
+  EXPECT_EQ(a->getName(), "A") << "back to where the gesture began";
+  EXPECT_EQ(b->getName(), "B");
+  EXPECT_FALSE(commands.canUndo()) << "nothing left: it was one step";
+}
+
 TEST(PhSceneRuntimeTest, PostPropertyEditResolvesTargetInsideRuntimeTask) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);

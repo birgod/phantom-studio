@@ -685,9 +685,20 @@ void PhAgentModel::attachFromDialog() {
 }
 
 QString PhAgentModel::attachDropped(const QString &descriptor) {
-  const PhDragItem item = PhDragItem::parse(descriptor);
-  if (!item.isValid())
+  const auto items = PhDragItem::parseAll(descriptor);
+  if (items.empty())
     return QStringLiteral("nothing recognizable was dropped");
+  // Each one attaches on its own; the first refusal is what is said.
+  QString firstError;
+  for (const PhDragItem &item : items) {
+    const QString error = attachDroppedItem(item);
+    if (firstError.isEmpty())
+      firstError = error;
+  }
+  return firstError;
+}
+
+QString PhAgentModel::attachDroppedItem(const PhDragItem &item) {
   if (item.kind == PhDragItem::Kind::Object)
     return QStringLiteral("a scene object goes with the message by selecting "
                           "it, not by dropping it here");

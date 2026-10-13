@@ -125,6 +125,8 @@ public:
   using TaskCompletion = std::function<void()>;
   using PropertyEditBuilder =
       std::function<std::optional<PhScenePropertyEdit>(PhScene &)>;
+  using PropertyEditsBuilder =
+      std::function<std::vector<PhScenePropertyEdit>(PhScene &)>;
 
   // Serializes all GPU render/download work across threads (runtime loop
   // threads, thumbnail worker). Hold it around any offscreen render.
@@ -179,6 +181,11 @@ public:
   void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
                         PhCommandServer *commandServer,
                         bool enforceLock = true);
+  // Several edits from one action -- the same row of every selected object --
+  // as one step to undo (or, in a session, part of its one step).
+  void postPropertyEdits(uint64_t sessionId, PropertyEditsBuilder builder,
+                         PhCommandServer *commandServer,
+                         bool enforceLock = true);
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);

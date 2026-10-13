@@ -23,19 +23,23 @@ RowLayout {
     property real max: Infinity
     property var syncKey: null
     property var forceSyncKey: null
+    // The selected objects disagree: "—" until it is edited, which starts from
+    // `value` (the active object's).
+    property bool mixed: false
     signal commit(real v)
     signal editBegin()
     signal editEnd()
 
     onValueChanged: syncValue()
     onDecimalsChanged: syncText()
+    onMixedChanged: syncText()
     onSyncKeyChanged: syncValue()
     onForceSyncKeyChanged: syncValue(true)
     Component.onCompleted: syncValue()
 
     function syncText(force) {
         if (force || (!field.activeFocus && !sliderItem.pressed))
-            field.text = formattedValue(value)
+            field.text = mixed ? "\u2014" : formattedValue(value)
     }
     function syncValue(force) {
         // Release keeps the local position until the model publishes its value.
@@ -115,9 +119,21 @@ RowLayout {
         // editingFinished also fires on plain focus-out, which would otherwise
         // commit a value frozen at focus time over one driven externally.
         property bool _dirty: false
-        Component.onCompleted: text = formattedValue(value)
-        onActiveFocusChanged: { if (activeFocus) { _dirty = false; root.editBegin() } else root.editEnd() }
-        onTextEdited: { _dirty = true; var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
+        // Typed into since it took focus. A mixed field left untouched goes
+        // back to "—"; an edited one keeps what was typed until the model has it.
+        property bool _typed: false
+        Component.onCompleted: root.syncText(true)
+        onActiveFocusChanged: {
+            if (activeFocus) {
+                _dirty = false; _typed = false
+                if (root.mixed) text = formattedValue(value)
+                root.editBegin()
+            } else {
+                root.editEnd()
+                if (root.mixed && !_typed) root.syncText()
+            }
+        }
+        onTextEdited: { _dirty = true; _typed = true; var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
         onEditingFinished: {
             if (!_dirty) return
             _dirty = false
@@ -134,6 +150,7 @@ RowLayout {
                 var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
                 var v = parsedValue(value) + (delta / 120) * s
                 v = clamped(integer ? Math.round(v) : v)
+                field._typed = true
                 field.text = formattedValue(v); root.wheelStep(v); wheel.accepted = true
             }
         }
