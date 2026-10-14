@@ -1,7 +1,8 @@
 #include "PhCanvasTextureResource.hpp"
 #include "PhReflection.hpp"
 
-PhCanvasTextureResource::PhCanvasTextureResource() = default;
+PhCanvasTextureResource::PhCanvasTextureResource()
+    : PhTextureResource(WrapMode::ClampToEdge) {}
 PhCanvasTextureResource::~PhCanvasTextureResource() = default;
 
 void PhCanvasTextureResource::publish(std::shared_ptr<PhGpuTexture> texture) {

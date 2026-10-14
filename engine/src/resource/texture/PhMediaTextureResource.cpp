@@ -26,7 +26,8 @@ struct PhMediaTextureResource::Impl {
 };
 
 PhMediaTextureResource::PhMediaTextureResource()
-    : _impl(std::make_unique<Impl>()) {}
+    : PhTextureResource(WrapMode::ClampToEdge),
+      _impl(std::make_unique<Impl>()) {}
 
 PhMediaTextureResource::~PhMediaTextureResource() = default;
 

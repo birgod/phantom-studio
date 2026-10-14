@@ -45,10 +45,13 @@ struct PhTextureResource::Impl {
       PhTextureResource::FilterMode::Linear;
   PhTextureResource::WrapMode wrapU = PhTextureResource::WrapMode::Repeat;
   PhTextureResource::WrapMode wrapV = PhTextureResource::WrapMode::Repeat;
-  PhTextureResource::WrapMode wrapW = PhTextureResource::WrapMode::Repeat;
 };
 
-PhTextureResource::PhTextureResource() : _impl(std::make_unique<Impl>()) {}
+PhTextureResource::PhTextureResource(WrapMode wrap)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->wrapU = wrap;
+  _impl->wrapV = wrap;
+}
 
 PhTextureResource::~PhTextureResource() { destroyGpuResources(); }
 
@@ -412,8 +415,7 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   const uint32_t key = static_cast<uint32_t>(_impl->minFilter) |
                        static_cast<uint32_t>(_impl->magFilter) << 1 |
                        static_cast<uint32_t>(_impl->wrapU) << 2 |
-                       static_cast<uint32_t>(_impl->wrapV) << 4 |
-                       static_cast<uint32_t>(_impl->wrapW) << 6;
+                       static_cast<uint32_t>(_impl->wrapV) << 4;
   if (auto it = _impl->samplers.find(key); it != _impl->samplers.end())
     return it->second.get();
 
@@ -444,7 +446,7 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   sampler->setMagFilter(mapFilter(_impl->magFilter));
   sampler->setAddressModeU(mapWrap(_impl->wrapU));
   sampler->setAddressModeV(mapWrap(_impl->wrapV));
-  sampler->setAddressModeW(mapWrap(_impl->wrapW));
+  sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
   if (!sampler->create())
     return nullptr;
 
@@ -558,7 +560,28 @@ bool assignLocked(std::mutex &mutex, T &field, T value) {
   return true;
 }
 
+template <typename T> T readLocked(std::mutex &mutex, const T &field) {
+  std::lock_guard lock(mutex);
+  return field;
+}
+
 } // namespace
+
+PhTextureResource::FilterMode PhTextureResource::getMinFilter() const {
+  return readLocked(_impl->gpuMutex, _impl->minFilter);
+}
+
+PhTextureResource::FilterMode PhTextureResource::getMagFilter() const {
+  return readLocked(_impl->gpuMutex, _impl->magFilter);
+}
+
+PhTextureResource::WrapMode PhTextureResource::getWrapU() const {
+  return readLocked(_impl->gpuMutex, _impl->wrapU);
+}
+
+PhTextureResource::WrapMode PhTextureResource::getWrapV() const {
+  return readLocked(_impl->gpuMutex, _impl->wrapV);
+}
 
 // A sampler setting only changes which sampler the next getGpuSampler() hands
 // out. The texture is left alone -- rebuilding it from here, on whatever thread
@@ -590,13 +613,6 @@ void PhTextureResource::setWrapV(WrapMode mode) {
     return;
   markDirty();
   notifyPropertyChanged("wrapV");
-}
-
-void PhTextureResource::setWrapW(WrapMode mode) {
-  if (!assignLocked(_impl->gpuMutex, _impl->wrapW, mode))
-    return;
-  markDirty();
-  notifyPropertyChanged("wrapW");
 }
 
 void PhTextureResource::update() {}
@@ -643,6 +659,17 @@ void PhTextureResource::destroyGpuResources() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhTextureResource::FilterMode>("TextureFilter")
+      .module("Resource")
+      .value("Nearest", PhTextureResource::FilterMode::Nearest)
+      .value("Linear", PhTextureResource::FilterMode::Linear);
+
+  PhEnum<PhTextureResource::WrapMode>("TextureWrap")
+      .module("Resource")
+      .value("Repeat", PhTextureResource::WrapMode::Repeat)
+      .value("ClampToEdge", PhTextureResource::WrapMode::ClampToEdge)
+      .value("MirroredRepeat", PhTextureResource::WrapMode::MirroredRepeat);
+
   PhType<PhTextureResource>("TextureResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Texture")
@@ -652,5 +679,26 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#ce9178")
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhTextureResource::prepareGpuResources)
-      .readonly_property("isGpuReady", &PhTextureResource::isGpuReady);
+      .readonly_property("isGpuReady", &PhTextureResource::isGpuReady)
+      .property("wrapU", &PhTextureResource::getWrapU,
+                &PhTextureResource::setWrapU)
+      .meta(PhMeta::Description,
+            "What is sampled past the left and right edges. Repeat tiles the "
+            "picture, so linear filtering blends each edge with the opposite "
+            "one; ClampToEdge keeps a single picture's edges clean.")
+      .property("wrapV", &PhTextureResource::getWrapV,
+                &PhTextureResource::setWrapV)
+      .meta(PhMeta::Description,
+            "What is sampled past the top and bottom edges. Repeat tiles the "
+            "picture, so linear filtering blends each edge with the opposite "
+            "one; ClampToEdge keeps a single picture's edges clean.")
+      .property("minFilter", &PhTextureResource::getMinFilter,
+                &PhTextureResource::setMinFilter)
+      .meta(PhMeta::Description,
+            "How the picture is sampled when it is drawn smaller than it is.")
+      .property("magFilter", &PhTextureResource::getMagFilter,
+                &PhTextureResource::setMagFilter)
+      .meta(PhMeta::Description,
+            "How the picture is sampled when it is drawn larger than it is. "
+            "Nearest keeps pixel art and test patterns sharp.");
 }

@@ -13,7 +13,8 @@ struct PhMediaPlayerComponent2d::Impl {
   bool flipH = false;
   bool flipV = false;
   std::shared_ptr<PhImageTextureResource> frameTexture =
-      std::make_shared<PhImageTextureResource>();
+      std::make_shared<PhImageTextureResource>(
+          PhTextureResource::WrapMode::ClampToEdge);
   std::shared_ptr<const PhImage> lastFrame; // last frame pushed to the texture
   uint64_t lastFrameCount = 0;              // which one, by the source's count
 };

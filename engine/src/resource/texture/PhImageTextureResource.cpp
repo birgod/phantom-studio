@@ -25,8 +25,8 @@ struct PhImageTextureResource::Impl {
   std::shared_ptr<const PhImage> readable;
 };
 
-PhImageTextureResource::PhImageTextureResource()
-    : _impl(std::make_unique<Impl>()) {}
+PhImageTextureResource::PhImageTextureResource(WrapMode wrap)
+    : PhTextureResource(wrap), _impl(std::make_unique<Impl>()) {}
 
 PhImageTextureResource::~PhImageTextureResource() = default;
 
