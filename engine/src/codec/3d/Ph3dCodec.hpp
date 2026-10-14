@@ -102,6 +102,20 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodePrimitive> primitives;
 };
 
+// Turns a mesh's triangles over. A mirroring transform reverses the winding,
+// so whatever applies one rewinds to keep the triangles facing out.
+inline void ph3dRewind(Ph3dDecodeMesh &mesh) {
+  if (mesh.topology != Ph3dDecodeTopology::Triangles)
+    return;
+  // Without indices the vertices themselves are the triangle list.
+  if (mesh.indices.empty())
+    for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3)
+      std::swap(mesh.vertices[i + 1], mesh.vertices[i + 2]);
+  else
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+      std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+}
+
 // Brings a right-handed, Y-up result into the engine's left-handed frame (Y up,
 // Z forward, X right) by mirroring it through its depth axis and rewinding its
 // triangles. A file that is Z-up turns its up onto Y first and then calls this.
@@ -117,15 +131,7 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
       vertex.position.z() = -vertex.position.z();
       vertex.normal.z() = -vertex.normal.z();
     }
-    if (mesh.topology != Ph3dDecodeTopology::Triangles)
-      continue;
-    // Without indices the vertices themselves are the triangle list.
-    if (mesh.indices.empty())
-      for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3)
-        std::swap(mesh.vertices[i + 1], mesh.vertices[i + 2]);
-    else
-      for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
-        std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+    ph3dRewind(mesh);
   }
 }
 

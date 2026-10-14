@@ -6,8 +6,12 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
+
+#include <Eigen/Dense>
 
 #define TINYGLTF_IMPLEMENTATION
 #define TINYGLTF_NO_INCLUDE_STB_IMAGE
@@ -186,6 +190,60 @@ Ph3dDecodeMaterial translateMaterial(const tinygltf::Model &model,
   return result;
 }
 
+// A node's transform relative to its parent: its matrix, or else T * R * S.
+Eigen::Matrix4d localMatrix(const tinygltf::Node &node) {
+  Eigen::Matrix4d result = Eigen::Matrix4d::Identity();
+  if (node.matrix.size() == 16) {
+    for (int i = 0; i < 16; ++i)
+      result(i % 4, i / 4) = node.matrix[i]; // column major
+    return result;
+  }
+  if (node.translation.size() == 3)
+    result.topRightCorner<3, 1>() = Eigen::Vector3d(
+        node.translation[0], node.translation[1], node.translation[2]);
+  Eigen::Matrix3d linear = Eigen::Matrix3d::Identity();
+  if (node.rotation.size() == 4)
+    linear = Eigen::Quaterniond(node.rotation[3], node.rotation[0],
+                                node.rotation[1], node.rotation[2])
+                 .normalized()
+                 .toRotationMatrix();
+  if (node.scale.size() == 3)
+    linear = linear * Eigen::Vector3d(node.scale[0], node.scale[1],
+                                      node.scale[2])
+                          .asDiagonal();
+  result.topLeftCorner<3, 3>() = linear;
+  return result;
+}
+
+// A primitive moved from its mesh's space to where its node puts it. Normals
+// take the inverse transpose, and a mirroring transform rewinds.
+Ph3dDecodePrimitive placed(Ph3dDecodePrimitive primitive,
+                           const Eigen::Matrix4d &toWorld) {
+  if (toWorld.isIdentity())
+    return primitive;
+  const Eigen::Matrix3d linear = toWorld.topLeftCorner<3, 3>();
+  const Eigen::Matrix3d normalMatrix = linear.inverse().transpose();
+  for (auto &vertex : primitive.mesh.vertices) {
+    const Eigen::Vector4d p =
+        toWorld * Eigen::Vector4d(vertex.position.x(), vertex.position.y(),
+                                  vertex.position.z(), 1.0);
+    vertex.position = PhVector3f(static_cast<float>(p.x()),
+                                 static_cast<float>(p.y()),
+                                 static_cast<float>(p.z()));
+    Eigen::Vector3d n =
+        normalMatrix * Eigen::Vector3d(vertex.normal.x(), vertex.normal.y(),
+                                       vertex.normal.z());
+    if (n.squaredNorm() > 1e-24)
+      n.normalize();
+    vertex.normal = PhVector3f(static_cast<float>(n.x()),
+                               static_cast<float>(n.y()),
+                               static_cast<float>(n.z()));
+  }
+  if (linear.determinant() < 0.0)
+    ph3dRewind(primitive.mesh);
+  return primitive;
+}
+
 } // namespace
 
 const char *PhGltfCodec::name() const { return "gltf"; }
@@ -227,18 +285,11 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     out.materials.push_back(
         translateMaterial(model, material, out, textureIndices));
 
-  std::unordered_map<int, std::string> meshNodeNames;
-  for (const auto &node : model.nodes) {
-    if (node.mesh >= 0 && !node.name.empty()) {
-      meshNodeNames.emplace(node.mesh, node.name);
-    }
-  }
-
+  // Each mesh decoded once, in its own space; the nodes place it below.
+  std::vector<std::vector<Ph3dDecodePrimitive>> meshPrimitives(
+      model.meshes.size());
   for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex) {
     const auto &gltfMesh = model.meshes[meshIndex];
-    auto nodeNameIt = meshNodeNames.find(static_cast<int>(meshIndex));
-    const std::string nodeName =
-        nodeNameIt != meshNodeNames.end() ? nodeNameIt->second : std::string();
     for (const auto &primitive : gltfMesh.primitives) {
       auto posIt = primitive.attributes.find("POSITION");
       if (posIt == primitive.attributes.end())
@@ -278,7 +329,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
 
       Ph3dDecodePrimitive primitiveData;
-      primitiveData.mesh.name = sourceMeshName(gltfMesh, nodeName, filepath);
+      primitiveData.mesh.name = sourceMeshName(gltfMesh, {}, filepath);
       if (primitive.material >= 0 &&
           primitive.material < static_cast<int>(out.materials.size()))
         primitiveData.material = primitive.material;
@@ -374,9 +425,60 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
         }
       }
 
-      out.primitives.push_back(std::move(primitiveData));
+      meshPrimitives[meshIndex].push_back(std::move(primitiveData));
     }
   }
+
+  // Where the scene's nodes put each mesh. The result has no hierarchy, so
+  // the transforms are baked in -- without them a model built from placed
+  // parts landed with every part at the origin. A mesh used by two nodes is
+  // there twice.
+  std::vector<int> roots;
+  const int sceneIndex = model.defaultScene >= 0 ? model.defaultScene : 0;
+  if (sceneIndex < static_cast<int>(model.scenes.size())) {
+    roots = model.scenes[static_cast<size_t>(sceneIndex)].nodes;
+  } else {
+    // No scene: every node nobody parents is a root.
+    std::vector<bool> parented(model.nodes.size(), false);
+    for (const auto &node : model.nodes)
+      for (int child : node.children)
+        if (child >= 0 && child < static_cast<int>(parented.size()))
+          parented[static_cast<size_t>(child)] = true;
+    for (size_t i = 0; i < parented.size(); ++i)
+      if (!parented[i])
+        roots.push_back(static_cast<int>(i));
+  }
+  std::vector<bool> visited(model.nodes.size(), false);
+  std::function<void(int, const Eigen::Matrix4d &)> place =
+      [&](int index, const Eigen::Matrix4d &parentToWorld) {
+        if (index < 0 || index >= static_cast<int>(model.nodes.size()) ||
+            visited[static_cast<size_t>(index)])
+          return; // out of range, or a cycle the spec forbids
+        visited[static_cast<size_t>(index)] = true;
+        const auto &node = model.nodes[static_cast<size_t>(index)];
+        const Eigen::Matrix4d toWorld = parentToWorld * localMatrix(node);
+        if (node.mesh >= 0 &&
+            node.mesh < static_cast<int>(meshPrimitives.size()))
+          for (const auto &primitive :
+               meshPrimitives[static_cast<size_t>(node.mesh)]) {
+            Ph3dDecodePrimitive instance = placed(primitive, toWorld);
+            instance.mesh.name = sourceMeshName(
+                model.meshes[static_cast<size_t>(node.mesh)], node.name,
+                filepath);
+            out.primitives.push_back(std::move(instance));
+          }
+        for (int child : node.children)
+          place(child, toWorld);
+        visited[static_cast<size_t>(index)] = false;
+      };
+  for (int root : roots)
+    place(root, Eigen::Matrix4d::Identity());
+
+  // A file whose meshes no node places still has something to show.
+  if (out.primitives.empty())
+    for (auto &primitives : meshPrimitives)
+      for (auto &primitive : primitives)
+        out.primitives.push_back(std::move(primitive));
 
   ph3dMirrorDepth(out); // glTF is right handed, Y up
   return true;

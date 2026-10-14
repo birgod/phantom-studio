@@ -69,6 +69,19 @@ constexpr const char *kGltfTriangle = R"({
 }
 )";
 
+// The same triangle placed by the scene: a parent 2 m up, and the mesh used
+// twice -- as is, and mirrored by a negative scale 3 m along X.
+const std::string kGltfPlacedTriangles = [] {
+  std::string text = kGltfTriangle;
+  const std::string from = R"("nodes": [{"mesh": 0}])";
+  text.replace(text.find(from), from.size(),
+               R"("nodes": [{"translation": [0, 2, 0], "children": [1, 2]},
+                            {"mesh": 0},
+                            {"mesh": 0, "translation": [3, 0, 0],
+                             "scale": [-1, 1, 1]}])");
+  return text;
+}();
+
 // The same triangle in OBJ, whose V counts up from the bottom.
 constexpr const char *kObjTriangle = R"(v 0 0 1
 v 1 0 1
@@ -138,12 +151,31 @@ Connections:  {
 }
 )";
 
+// Toward the Front view, which looks from -Z (the side it faced in the tool),
+// lifted by `lift`, and wound to face out: front faces are clockwise, which in
+// a left-handed frame is (b - a) x (c - a) along the normal.
+void expectFacesFrontAndOut(const Ph3dDecodeMesh &mesh, float lift) {
+  ASSERT_EQ(mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size(),
+            3u);
+  const auto vertex = [&](size_t i) -> const Ph3dDecodeVertex & {
+    return mesh.vertices[mesh.indices.empty() ? i : mesh.indices[i]];
+  };
+  for (size_t i = 0; i < 3; ++i) {
+    EXPECT_NEAR(vertex(i).position.z(), -1.0f, 1e-5f);
+    EXPECT_NEAR(vertex(i).normal.z(), -1.0f, 1e-5f);
+    EXPECT_GE(vertex(i).position.y(), lift - 1e-5f);
+    EXPECT_LE(vertex(i).position.y(), lift + 1.0f + 1e-5f);
+  }
+  const PhVector3f e1 = vertex(1).position - vertex(0).position;
+  const PhVector3f e2 = vertex(2).position - vertex(0).position;
+  EXPECT_GT(e1.cross(e2).dot(vertex(0).normal), 0.0f) << "wound inward";
+}
+
 void expectFacesTheFrontView(const Ph3dDecodeResult &result,
                              float lift = 0.0f) {
   ASSERT_EQ(result.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = result.primitives.front().mesh;
-  ASSERT_EQ(mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size(),
-            3u);
+  expectFacesFrontAndOut(mesh, lift);
   // Without indices the vertices are the triangle list.
   const auto vertex = [&](size_t i) -> const Ph3dDecodeVertex & {
     return mesh.vertices[mesh.indices.empty() ? i : mesh.indices[i]];
@@ -151,20 +183,8 @@ void expectFacesTheFrontView(const Ph3dDecodeResult &result,
   const auto &a = vertex(0);
   const auto &b = vertex(1);
   const auto &c = vertex(2);
-
-  // Toward the Front view, which looks from -Z: the side it faced in the tool.
-  for (const auto *v : {&a, &b, &c}) {
-    EXPECT_NEAR(v->position.z(), -1.0f, 1e-5f);
-    EXPECT_NEAR(v->normal.z(), -1.0f, 1e-5f);
-    EXPECT_GE(v->position.y(), lift - 1e-5f);
-    EXPECT_LE(v->position.y(), lift + 1.0f + 1e-5f);
-  }
-
-  // Wound to face out: front faces are clockwise, which in a left-handed
-  // frame is (b - a) x (c - a) along the normal.
   const PhVector3f e1 = b.position - a.position;
   const PhVector3f e2 = c.position - a.position;
-  EXPECT_GT(e1.cross(e2).dot(a.normal), 0.0f) << "wound inward";
 
   // Not mirrored: with V down, U across and V down make the normal.
   const float du1 = b.texCoord.x() - a.texCoord.x();
@@ -207,4 +227,25 @@ TEST(PhModelHandedness, FbxIsReadInItsOwnAxesUnitsAndPlacement) {
   ASSERT_TRUE(
       decode(fixture.write("tri.fbx", kFbxTriangleZUp), "fbx", result));
   expectFacesTheFrontView(result, 2.0f);
+}
+
+TEST(PhModelHandedness, GltfIsPlacedByItsNodes) {
+  FileFixture fixture;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles),
+                     "gltf", result));
+  ASSERT_EQ(result.primitives.size(), 2u);
+
+  // As authored, 2 m up: the same as the unplaced triangle, lifted.
+  Ph3dDecodeResult first;
+  first.primitives.push_back(result.primitives[0]);
+  expectFacesTheFrontView(first, 2.0f);
+
+  // Mirrored about x = 3: still facing the Front view and wound out.
+  const Ph3dDecodeMesh &mirrored = result.primitives[1].mesh;
+  expectFacesFrontAndOut(mirrored, 2.0f);
+  for (const auto &vertex : mirrored.vertices) {
+    EXPECT_GE(vertex.position.x(), 2.0f - 1e-5f);
+    EXPECT_LE(vertex.position.x(), 3.0f + 1e-5f);
+  }
 }
