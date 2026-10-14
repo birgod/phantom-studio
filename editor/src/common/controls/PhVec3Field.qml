@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "PhNumberExpr.js" as NumberExpr
 
 // Reusable XYZ editor row: one field per channel with a left tint bar. Text is
 // updated imperatively (node switch, wheel, etc.) so it never goes stale via a
@@ -104,11 +105,11 @@ RowLayout {
                         if (channel.channelMixed && !_typed) channel.sync(false)
                     }
                 }
-                onTextEdited: { _dirty = true; _typed = true; var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onTextEdited: { _dirty = true; _typed = true; var v = NumberExpr.evaluate(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
                 onEditingFinished: {
                     if (!_dirty) return
                     _dirty = false
-                    var v = parseFloat(text)
+                    var v = NumberExpr.evaluate(text)
                     if (Number.isFinite(v)) { text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v) }
                 }
                 WheelHandler {
@@ -118,7 +119,7 @@ RowLayout {
                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                         if (delta === 0) return
                         var s = (wheel.modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
-                        var v = parseFloat(channelField.text)
+                        var v = NumberExpr.evaluate(channelField.text)
                         if (!Number.isFinite(v)) v = channel.channelValue
                         v += (delta / 120) * s
                         channelField._typed = true

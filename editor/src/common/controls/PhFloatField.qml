@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "PhNumberExpr.js" as NumberExpr
 
 // Reusable single-float row (same imperative sync model as Vec2Field to avoid
 // stale text when switching nodes).
@@ -53,7 +54,7 @@ RowLayout {
         return n.toFixed(decimals)
     }
     function parsedValue(fallback) {
-        var v = parseFloat(field.text)
+        var v = NumberExpr.evaluate(field.text)
         if (!Number.isFinite(v)) return fallback
         return clamped(integer ? Math.round(v) : v)
     }

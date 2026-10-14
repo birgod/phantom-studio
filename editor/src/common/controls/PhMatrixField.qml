@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "PhNumberExpr.js" as NumberExpr
 
 // Reusable square-matrix editor: the cells laid out as the matrix reads.
 //
@@ -83,14 +84,14 @@ GridLayout {
             }
             onTextEdited: {
                 dirty = true
-                var v = parseFloat(text)
+                var v = NumberExpr.evaluate(text)
                 if (Number.isFinite(v))
                     root.cellCommit(root.keyOf(cellRow, cellCol), v)
             }
             onEditingFinished: {
                 if (!dirty) return
                 dirty = false
-                var v = parseFloat(text)
+                var v = NumberExpr.evaluate(text)
                 if (Number.isFinite(v)) {
                     text = root.formattedValue(v)
                     root.cellCommit(root.keyOf(cellRow, cellCol), v)
@@ -105,7 +106,7 @@ GridLayout {
                     if (delta === 0) return
                     var s = (wheel.modifiers & Qt.ShiftModifier)
                             ? root.step * 10 : root.step
-                    var v = parseFloat(cellField.text)
+                    var v = NumberExpr.evaluate(cellField.text)
                     if (!Number.isFinite(v)) v = cellField.cellValue
                     v += (delta / 120) * s
                     cellField.text = root.formattedValue(v)
