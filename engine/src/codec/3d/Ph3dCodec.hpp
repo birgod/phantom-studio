@@ -8,6 +8,7 @@
 #include <PhVector.hpp>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
@@ -101,6 +102,33 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodePrimitive> primitives;
 };
 
+// Brings a right-handed, Y-up result into the engine's left-handed frame (Y up,
+// Z forward, X right) by mirroring it through its depth axis and rewinding its
+// triangles. A file that is Z-up turns its up onto Y first and then calls this.
+//
+// Mirroring through depth rather than X is what keeps the named views
+// together: the engine's Front, Top and Right show what the authoring tool's
+// views of the same name showed, and a model that faced its front view faces
+// the engine's.
+inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
+  for (auto &primitive : result.primitives) {
+    Ph3dDecodeMesh &mesh = primitive.mesh;
+    for (auto &vertex : mesh.vertices) {
+      vertex.position.z() = -vertex.position.z();
+      vertex.normal.z() = -vertex.normal.z();
+    }
+    if (mesh.topology != Ph3dDecodeTopology::Triangles)
+      continue;
+    // Without indices the vertices themselves are the triangle list.
+    if (mesh.indices.empty())
+      for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3)
+        std::swap(mesh.vertices[i + 1], mesh.vertices[i + 2]);
+    else
+      for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+  }
+}
+
 class PH_API Ph3dCodecInterface {
 public:
   virtual ~Ph3dCodecInterface() = default;
@@ -113,6 +141,8 @@ public:
   // engine change.
   virtual const std::vector<std::string> &extensions() const = 0;
 
+  // Into the engine's frame (see ph3dMirrorDepth): a codec never hands back
+  // a file's own handedness.
   virtual bool decode(const std::string &filepath, Ph3dDecodeResult &out,
                       const Ph3dDecodeParams &params = {}) const = 0;
 };

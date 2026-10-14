@@ -182,8 +182,8 @@ void PhAudioSourceComponent3d::onUpdate(double deltaTime) {
     return;
   }
 
-  // Into the listener's frame. Y up, Z forward, right handed, so an azimuth of
-  // zero is straight ahead and a quarter turn is to the right.
+  // Into the listener's frame. Y up, Z forward, X right (left handed), so an
+  // azimuth of zero is straight ahead and a quarter turn is to the right.
   const PhMatrix4f m = listener->getNode()->getWorldMatrix().inverse();
   const float sx = source.x(), sy = source.y(), sz = source.z();
   const float x = m(0, 0) * sx + m(0, 1) * sy + m(0, 2) * sz + m(0, 3);

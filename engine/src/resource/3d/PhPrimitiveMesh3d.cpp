@@ -54,8 +54,9 @@ void appendCap(std::vector<Vertex> &vertices, std::vector<uint32_t> &indices,
   for (int i = 0; i <= segments; ++i) {
     float a = i * 2.0f * kPi / segments;
     float c = std::cos(a), s = std::sin(a);
+    // Laid out as the box's top and bottom faces.
     vertices.push_back(makeVertex(c * radius, y, s * radius, 0, ny, 0,
-                                  c * 0.5f + 0.5f, s * 0.5f + 0.5f));
+                                  0.5f - c * 0.5f, 0.5f + ny * s * 0.5f));
   }
   for (int i = 0; i < segments; ++i) {
     uint32_t i0 = center + 1 + i;
@@ -104,8 +105,9 @@ std::shared_ptr<PhMesh3d> makeBoxGeometry(float width, float height,
       float p[3];
       for (int c = 0; c < 3; ++c)
         p[c] = (f.n[c] + f.u[c] * su + f.v[c] * sv) * half[c];
+      // Left handed, a face's right as seen from outside is -u.
       vertices.push_back(makeVertex(p[0], p[1], p[2], f.n[0], f.n[1], f.n[2],
-                                    su * 0.5f + 0.5f, 0.5f - sv * 0.5f));
+                                    0.5f - su * 0.5f, 0.5f - sv * 0.5f));
     }
     indices.insert(indices.end(),
                    {base, base + 1, base + 2, base, base + 2, base + 3});
@@ -117,10 +119,10 @@ std::shared_ptr<PhMesh3d> makeBoxGeometry(float width, float height,
 std::shared_ptr<PhMesh3d> makePlaneGeometry(float width, float depth) {
   const float x = width * 0.5f, z = depth * 0.5f;
   const std::vector<Vertex> vertices = {
-      makeVertex(-x, 0, -z, 0, 1, 0, 0, 0),
-      makeVertex(x, 0, -z, 0, 1, 0, 1, 0),
-      makeVertex(x, 0, z, 0, 1, 0, 1, 1),
-      makeVertex(-x, 0, z, 0, 1, 0, 0, 1),
+      makeVertex(-x, 0, -z, 0, 1, 0, 1, 0),
+      makeVertex(x, 0, -z, 0, 1, 0, 0, 0),
+      makeVertex(x, 0, z, 0, 1, 0, 0, 1),
+      makeVertex(-x, 0, z, 0, 1, 0, 1, 1),
   };
   const std::vector<uint32_t> indices = {0, 2, 1, 0, 3, 2};
   return makeGeometry(vertices, indices);
@@ -131,10 +133,10 @@ std::shared_ptr<PhMesh3d> makeQuadGeometry(float width, float height) {
   // V=0 on the top edge: the sampler reads V upwards from the first row, so the
   // top of the picture belongs on the top of the quad.
   const std::vector<Vertex> vertices = {
-      makeVertex(-x, -y, 0, 0, 0, 1, 0, 1),
-      makeVertex(x, -y, 0, 0, 0, 1, 1, 1),
-      makeVertex(x, y, 0, 0, 0, 1, 1, 0),
-      makeVertex(-x, y, 0, 0, 0, 1, 0, 0),
+      makeVertex(-x, -y, 0, 0, 0, 1, 1, 1),
+      makeVertex(x, -y, 0, 0, 0, 1, 0, 1),
+      makeVertex(x, y, 0, 0, 0, 1, 0, 0),
+      makeVertex(-x, y, 0, 0, 0, 1, 1, 0),
   };
   const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
   return makeGeometry(vertices, indices);
@@ -182,7 +184,7 @@ std::shared_ptr<PhMesh3d> makeCylinderGeometry(float radius, float height,
   }
   for (int i = 0; i < segments; ++i) {
     uint32_t i0 = i * 2;
-    indices.insert(indices.end(), {i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3});
+    indices.insert(indices.end(), {i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2});
   }
 
   appendCap(vertices, indices, radius, h, 1.0f, segments);
@@ -210,7 +212,7 @@ std::shared_ptr<PhMesh3d> makeConeGeometry(float radius, float height,
   }
   for (int i = 0; i < segments; ++i) {
     uint32_t i0 = i * 2;
-    indices.insert(indices.end(), {i0, i0 + 2, i0 + 1});
+    indices.insert(indices.end(), {i0, i0 + 1, i0 + 2});
   }
 
   appendCap(vertices, indices, radius, -h, -1.0f, segments);
@@ -233,14 +235,15 @@ std::shared_ptr<PhMesh3d> makeTorusGeometry(float radius, float tubeRadius,
       vertices.push_back(makeVertex(
           ca * (radius + cb * tubeRadius), sb * tubeRadius,
           sa * (radius + cb * tubeRadius), nx, ny, nz,
-          static_cast<float>(i) / segments, static_cast<float>(r) / rings));
+          static_cast<float>(i) / segments,
+          1.0f - static_cast<float>(r) / rings));
     }
   }
   for (int i = 0; i < segments; ++i) {
     for (int r = 0; r < rings; ++r) {
       uint32_t i0 = i * (rings + 1) + r;
       uint32_t i1 = i0 + rings + 1;
-      indices.insert(indices.end(), {i0, i1, i0 + 1, i0 + 1, i1, i1 + 1});
+      indices.insert(indices.end(), {i0, i0 + 1, i1, i0 + 1, i1 + 1, i1});
     }
   }
   return makeGeometry(vertices, indices);

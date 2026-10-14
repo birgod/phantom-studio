@@ -126,8 +126,8 @@ bool PhAssimpCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   for (unsigned i = 0; i < scene->mNumMaterials; ++i)
     out.materials.push_back(toMaterial(*scene->mMaterials[i]));
 
-  // Into the engine's frame: Z-up files turn so their up is Y. A rotation, so
-  // the winding and the normals stay valid.
+  // Z-up files turn so their up is Y; ph3dMirrorDepth at the end takes the
+  // right-handed result into the engine's frame.
   const auto orient = [format](const aiVector3D &v) {
     return format->zUp ? PhVector3f(v.x, v.z, -v.y) : PhVector3f(v.x, v.y, v.z);
   };
@@ -195,6 +195,7 @@ bool PhAssimpCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       for (auto &vertex : primitive.mesh.vertices)
         vertex.position -= centre;
   }
+  ph3dMirrorDepth(out);
   return true;
 }
 

@@ -1,0 +1,141 @@
+#include <Ph3dCodec.hpp>
+#include <PhCodecRegistry.hpp>
+#include <PhCodecs.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <string>
+
+// Model files are right handed; the engine is left handed (Y up, Z forward,
+// X right). A file read without converting comes in as its mirror image, which
+// still looks like a model -- so these tests read back what arrives: one
+// triangle that faces the authoring tool's front view, textured upright.
+namespace {
+
+namespace fs = std::filesystem;
+
+class FileFixture {
+public:
+  FileFixture()
+      : _dir(fs::temp_directory_path() /
+             ("ph-model-handedness-" +
+              std::to_string(std::chrono::steady_clock::now()
+                                 .time_since_epoch()
+                                 .count()))) {
+    fs::create_directories(_dir);
+  }
+  ~FileFixture() {
+    std::error_code ec;
+    fs::remove_all(_dir, ec);
+  }
+
+  FileFixture(const FileFixture &) = delete;
+  FileFixture &operator=(const FileFixture &) = delete;
+
+  std::string write(const std::string &name, const std::string &contents) {
+    const fs::path path = _dir / name;
+    std::ofstream out(path, std::ios::binary);
+    out << contents;
+    return path.string();
+  }
+
+private:
+  fs::path _dir;
+};
+
+// (0,0,1) (1,0,1) (0,1,1), normals +Z, UVs with the picture upright as seen
+// from +Z: a right-handed tool's front view. No indices, as glTF allows.
+constexpr const char *kGltfTriangle = R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes":
+    {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}}]}],
+  "accessors": [
+    {"bufferView": 0, "byteOffset": 0, "componentType": 5126, "count": 3,
+     "type": "VEC3", "min": [0,0,1], "max": [1,1,1]},
+    {"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3,
+     "type": "VEC3"},
+    {"bufferView": 0, "byteOffset": 72, "componentType": 5126, "count": 3,
+     "type": "VEC2"}
+  ],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 96}],
+  "buffers": [{
+    "byteLength": 96,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAIA/AACAPwAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAAAA"
+  }]
+}
+)";
+
+// The same triangle in OBJ, whose V counts up from the bottom.
+constexpr const char *kObjTriangle = R"(v 0 0 1
+v 1 0 1
+v 0 1 1
+vt 0 0
+vt 1 0
+vt 0 1
+vn 0 0 1
+f 1/1/1 2/2/1 3/3/1
+)";
+
+void expectFacesTheFrontView(const Ph3dDecodeResult &result) {
+  ASSERT_EQ(result.primitives.size(), 1u);
+  const Ph3dDecodeMesh &mesh = result.primitives.front().mesh;
+  ASSERT_EQ(mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size(),
+            3u);
+  // Without indices the vertices are the triangle list.
+  const auto vertex = [&](size_t i) -> const Ph3dDecodeVertex & {
+    return mesh.vertices[mesh.indices.empty() ? i : mesh.indices[i]];
+  };
+  const auto &a = vertex(0);
+  const auto &b = vertex(1);
+  const auto &c = vertex(2);
+
+  // Toward the Front view, which looks from -Z: the side it faced in the tool.
+  for (const auto *v : {&a, &b, &c}) {
+    EXPECT_NEAR(v->position.z(), -1.0f, 1e-6f);
+    EXPECT_NEAR(v->normal.z(), -1.0f, 1e-6f);
+  }
+
+  // Wound to face out: front faces are clockwise, which in a left-handed
+  // frame is (b - a) x (c - a) along the normal.
+  const PhVector3f e1 = b.position - a.position;
+  const PhVector3f e2 = c.position - a.position;
+  EXPECT_GT(e1.cross(e2).dot(a.normal), 0.0f) << "wound inward";
+
+  // Not mirrored: with V down, U across and V down make the normal.
+  const float du1 = b.texCoord.x() - a.texCoord.x();
+  const float dv1 = b.texCoord.y() - a.texCoord.y();
+  const float du2 = c.texCoord.x() - a.texCoord.x();
+  const float dv2 = c.texCoord.y() - a.texCoord.y();
+  const float det = du1 * dv2 - du2 * dv1;
+  ASSERT_GT(std::abs(det), 1e-6f);
+  const PhVector3f dPdu = (e1 * dv2 - e2 * dv1) / det;
+  const PhVector3f dPdv = (e2 * du1 - e1 * du2) / det;
+  EXPECT_GT(dPdu.cross(dPdv).dot(a.normal), 0.0f) << "texture mirrored";
+  // And upright: down the picture is down the screen.
+  EXPECT_LT(dPdv.y(), 0.0f) << "texture upside down";
+}
+
+bool decode(const std::string &path, const char *ext, Ph3dDecodeResult &out) {
+  auto *codec = Ph3dCodecForExtension(ext);
+  return codec && codec->decode(path, out);
+}
+
+} // namespace
+
+TEST(PhModelHandedness, GltfComesInFacingTheFrontViewUnmirrored) {
+  FileFixture fixture;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("tri.gltf", kGltfTriangle), "gltf", result));
+  expectFacesTheFrontView(result);
+}
+
+TEST(PhModelHandedness, ObjComesInFacingTheFrontViewUnmirrored) {
+  FileFixture fixture;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("tri.obj", kObjTriangle), "obj", result));
+  expectFacesTheFrontView(result);
+}

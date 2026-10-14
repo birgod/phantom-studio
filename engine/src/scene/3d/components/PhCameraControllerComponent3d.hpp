@@ -24,7 +24,7 @@ class PH_API PhCameraControllerComponent3d : public PhComponent3d {
 public:
   // Axis-aligned vantage points around the current pivot, at the current orbit
   // distance. Front looks from -Z toward +Z (the coordinate system is Y up /
-  // Z forward / right handed, so this is the default editor vantage).
+  // Z forward / X right, left handed, so this is the default editor vantage).
   enum class ViewPreset { Front, Back, Left, Right, Top, Bottom };
 
 private:

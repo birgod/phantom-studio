@@ -7,7 +7,9 @@ class PhMesh3d;
 class PhMesh3dResource;
 
 // Procedural primitive mesh generators. All meshes are centered at the
-// origin (Y up, right-handed), with normals, white vertex colors and UVs,
+// origin (Y up, Z forward, X right: left handed, as SDL GPU is), wound
+// clockwise to face out, with normals, white vertex colors and UVs that read the
+// right way round from outside,
 // a single sub mesh and one material slot.
 //
 // Two layers: makeXGeometry(...) returns bare CPU geometry (PhMesh3d) for

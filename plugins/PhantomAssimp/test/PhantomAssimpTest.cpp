@@ -90,17 +90,29 @@ TEST(PhAssimpCodecTest, ReadsAsciiStlInMillimetresWithYUp) {
   ASSERT_EQ(triangleCount(result), 1u);
 
   const auto &mesh = result.primitives.front().mesh;
-  float maxX = 0.0f, minZ = 0.0f;
+  float maxX = 0.0f, maxZ = 0.0f;
   for (const auto &vertex : mesh.vertices) {
     maxX = std::max(maxX, vertex.position.x());
-    minZ = std::min(minZ, vertex.position.z());
+    maxZ = std::max(maxZ, vertex.position.z());
     // The file's XY plane is the ground, so every point sits at y = 0.
     EXPECT_NEAR(vertex.position.y(), 0.0f, 1e-6f);
     // Facing file +Z is facing engine +Y.
     EXPECT_NEAR(vertex.normal.y(), 1.0f, 1e-4f);
   }
-  EXPECT_NEAR(maxX, 0.010f, 1e-6f);  // 10 mm
-  EXPECT_NEAR(minZ, -0.020f, 1e-6f); // file +Y is engine -Z
+  EXPECT_NEAR(maxX, 0.010f, 1e-6f); // 10 mm
+  // Left handed: file +Y (away from a CAD front view) is engine +Z (away
+  // from the Front view), so the Top view shows the file's plan unmirrored.
+  EXPECT_NEAR(maxZ, 0.020f, 1e-6f);
+
+  // Still facing out: the engine's front faces wind clockwise, which in its
+  // left-handed frame is (b - a) x (c - a) along the normal.
+  const auto &a = mesh.vertices[mesh.indices[0]];
+  const auto &b = mesh.vertices[mesh.indices[1]];
+  const auto &c = mesh.vertices[mesh.indices[2]];
+  EXPECT_GT((b.position - a.position)
+                .cross(c.position - a.position)
+                .dot(a.normal),
+            0.0f);
 }
 
 TEST(PhAssimpCodecTest, ReadsBinaryStl) {

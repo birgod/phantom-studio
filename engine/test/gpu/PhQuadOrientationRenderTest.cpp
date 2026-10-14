@@ -46,16 +46,18 @@ protected:
 
 bool PhQuadOrientationRender::_engineReady = false;
 
-// Red over blue, split across the middle row. Row 0 is the top of a picture,
-// which is the whole point of the test.
-std::shared_ptr<PhImageTextureResource> redOverBlue() {
+// Red over blue, split across the middle row, with green added to the left
+// half. Row 0 is the top of a picture and column 0 its left edge, which is the
+// whole point of the test.
+std::shared_ptr<PhImageTextureResource> redOverBlueGreenLeft() {
   constexpr int kSize = 16;
   PhImage image(kSize, kSize, PhPixelFormat::RGBA8);
   for (int y = 0; y < kSize; ++y)
     for (int x = 0; x < kSize; ++x)
       image.setPixel(x, y,
-                     y < kSize / 2 ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
-                                   : PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+                     PhColor(y < kSize / 2 ? 1.0f : 0.0f,
+                             x < kSize / 2 ? 1.0f : 0.0f,
+                             y < kSize / 2 ? 0.0f : 1.0f, 1.0f));
 
   auto texture = std::make_shared<PhImageTextureResource>();
   texture->pushImage(std::make_shared<PhImage>(std::move(image)));
@@ -82,7 +84,7 @@ struct QuadSceneFixture {
 
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColorMap(
-        std::static_pointer_cast<PhTextureResource>(redOverBlue()));
+        std::static_pointer_cast<PhTextureResource>(redOverBlueGreenLeft()));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, std::move(material));
     quadNode->addComponent(std::move(renderer));
@@ -101,7 +103,7 @@ struct QuadSceneFixture {
 
 } // namespace
 
-TEST_F(PhQuadOrientationRender, FirstTextureRowLandsOnTheTopEdge) {
+TEST_F(PhQuadOrientationRender, ThePictureComesOutUprightAndUnmirrored) {
   QuadSceneFixture fixture;
 
   PhScene3dRenderer renderer;
@@ -124,4 +126,10 @@ TEST_F(PhQuadOrientationRender, FirstTextureRowLandsOnTheTopEdge) {
   EXPECT_LT(top.b, 0.5f);
   EXPECT_GT(bottom.b, 0.5f) << "the bottom of the picture is not at the bottom";
   EXPECT_LT(bottom.r, 0.5f);
+
+  // Left handed: looking at the quad's front, its first column is on the left.
+  EXPECT_GT(image->getPixel(22, 32).g, 0.5f)
+      << "the left of the picture is not on the left";
+  EXPECT_LT(image->getPixel(42, 32).g, 0.5f)
+      << "the right of the picture is not on the right";
 }

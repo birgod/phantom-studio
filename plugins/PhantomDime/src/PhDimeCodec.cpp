@@ -304,7 +304,8 @@ bool PhDimeCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     primitive.mesh.vertices.reserve(layer.points.size());
     for (const auto &point : layer.points) {
       Ph3dDecodeVertex vertex;
-      // DXF is Z-up; the engine is Y-up. The drawing plane lies on the ground.
+      // DXF is Z-up; the engine is Y-up. The drawing plane lies on the ground,
+      // read the right way round from the Top view after ph3dMirrorDepth.
       vertex.position = PhVector3f(
           static_cast<float>((point.position.x - cx) * unitScale),
           static_cast<float>((point.position.z - cz) * unitScale),
@@ -317,6 +318,7 @@ bool PhDimeCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     primitive.mesh.indices = std::move(layer.indices);
     out.primitives.push_back(std::move(primitive));
   }
+  ph3dMirrorDepth(out); // DXF is right handed
   return true;
 }
 

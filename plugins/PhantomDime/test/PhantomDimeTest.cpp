@@ -131,11 +131,12 @@ TEST(PhDimeCodecTest, CirclesBecomeSegmentsWithinTheError) {
   const auto *wall = findLayer(result, "WALL");
   ASSERT_NE(wall, nullptr);
 
-  // Circle at drawing (0, 5), radius 1: engine (0, 0, -5).
+  // Circle at drawing (0, 5), radius 1: engine (0, 0, 5) -- the plan seen from
+  // the Top view, +X right and drawing +Y up the screen.
   size_t onCircle = 0;
   for (const auto &vertex : wall->mesh.vertices) {
     const float dx = vertex.position.x();
-    const float dz = vertex.position.z() + 5.0f;
+    const float dz = vertex.position.z() - 5.0f;
     if (std::abs(std::hypot(dx, dz) - 1.0f) < 1e-3f)
       ++onCircle;
   }

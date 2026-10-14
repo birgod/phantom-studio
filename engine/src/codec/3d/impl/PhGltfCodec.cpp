@@ -378,6 +378,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     }
   }
 
+  ph3dMirrorDepth(out); // glTF is right handed, Y up
   return true;
 }
 

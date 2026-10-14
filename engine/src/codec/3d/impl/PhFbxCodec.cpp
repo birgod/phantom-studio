@@ -298,8 +298,10 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
             if (fbxMesh->vertex_uv.exists) {
               ufbx_vec2 uv = ufbx_get_vertex_vec2(&fbxMesh->vertex_uv, index);
+              // FBX and OBJ count V up from the bottom; the engine, like
+              // glTF, down from the top.
               v.texCoord = PhVector2f(static_cast<float>(uv.x),
-                                      static_cast<float>(uv.y));
+                                      1.0f - static_cast<float>(uv.y));
             } else {
               v.texCoord = PhVector2f(0.0f, 0.0f);
             }
@@ -364,6 +366,9 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   ufbx_free_scene(scene);
+  // Read as right handed and Y up, which OBJ is by convention and FBX by
+  // default. The file's own axes live in the node transforms, not read here.
+  ph3dMirrorDepth(out);
   return true;
 }
 
