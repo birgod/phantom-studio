@@ -105,6 +105,10 @@ int takeTexture(const ufbx_material_map &map, Ph3dDecodeResult &out,
   entry.height = decoded.height;
   entry.channels = decoded.channels;
   entry.data = std::move(decoded.data);
+  entry.wrapU = texture->wrap_u == UFBX_WRAP_CLAMP ? PhTextureWrap::ClampToEdge
+                                                   : PhTextureWrap::Repeat;
+  entry.wrapV = texture->wrap_v == UFBX_WRAP_CLAMP ? PhTextureWrap::ClampToEdge
+                                                   : PhTextureWrap::Repeat;
 
   const int index = static_cast<int>(out.textures.size());
   out.textures.push_back(std::move(entry));

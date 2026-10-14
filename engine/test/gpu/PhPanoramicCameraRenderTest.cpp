@@ -244,9 +244,9 @@ TEST_F(PhPanoramicCameraRender, SamplerSettingsKeepTheTargetAndItsPixels) {
   ASSERT_NE(color, nullptr);
   ASSERT_NE(linear, nullptr);
 
-  const PhTextureResource::WrapMode wrap = fixture.target->getWrapU();
-  fixture.target->setMinFilter(PhTextureResource::FilterMode::Nearest);
-  fixture.target->setWrapU(PhTextureResource::WrapMode::MirroredRepeat);
+  const PhTextureWrap wrap = fixture.target->getWrapU();
+  fixture.target->setMinFilter(PhTextureFilter::Nearest);
+  fixture.target->setWrapU(PhTextureWrap::MirroredRepeat);
 
   EXPECT_EQ(fixture.target->getColorTarget(), color)
       << "a sampler setting rebuilt the texture";
@@ -261,7 +261,7 @@ TEST_F(PhPanoramicCameraRender, SamplerSettingsKeepTheTargetAndItsPixels) {
       << "the pixels did not survive a sampler change";
 
   // Going back hands out the sampler from before, not yet another one.
-  fixture.target->setMinFilter(PhTextureResource::FilterMode::Linear);
+  fixture.target->setMinFilter(PhTextureFilter::Linear);
   fixture.target->setWrapU(wrap);
   EXPECT_EQ(fixture.target->getGpuSampler(), linear);
 }

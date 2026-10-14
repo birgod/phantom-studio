@@ -353,7 +353,11 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     auto image = toImage(result.textures[i]);
     if (!image)
       continue;
-    auto texture = std::make_shared<PhImageTextureResource>();
+    const auto &source = result.textures[i];
+    auto texture = std::make_shared<PhImageTextureResource>(source.wrapU);
+    texture->setWrapV(source.wrapV);
+    texture->setMinFilter(source.minFilter);
+    texture->setMagFilter(source.magFilter);
     texture->setImage(image);
     const std::string index = std::to_string(i);
     const std::string textureId = "textures/" + index;

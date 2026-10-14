@@ -39,15 +39,13 @@ struct PhTextureResource::Impl {
 
   mutable std::mutex gpuMutex;
 
-  PhTextureResource::FilterMode minFilter =
-      PhTextureResource::FilterMode::Linear;
-  PhTextureResource::FilterMode magFilter =
-      PhTextureResource::FilterMode::Linear;
-  PhTextureResource::WrapMode wrapU = PhTextureResource::WrapMode::Repeat;
-  PhTextureResource::WrapMode wrapV = PhTextureResource::WrapMode::Repeat;
+  PhTextureFilter minFilter = PhTextureFilter::Linear;
+  PhTextureFilter magFilter = PhTextureFilter::Linear;
+  PhTextureWrap wrapU = PhTextureWrap::Repeat;
+  PhTextureWrap wrapV = PhTextureWrap::Repeat;
 };
 
-PhTextureResource::PhTextureResource(WrapMode wrap)
+PhTextureResource::PhTextureResource(PhTextureWrap wrap)
     : _impl(std::make_unique<Impl>()) {
   _impl->wrapU = wrap;
   _impl->wrapV = wrap;
@@ -425,18 +423,18 @@ PhGpuSampler *PhTextureResource::currentSampler() {
 
   auto sampler = gs->getDevice()->newSampler();
 
-  auto mapFilter = [](FilterMode mode) {
-    return mode == FilterMode::Linear ? PhGpuSamplerFilter::Linear
-                                      : PhGpuSamplerFilter::Nearest;
+  auto mapFilter = [](PhTextureFilter mode) {
+    return mode == PhTextureFilter::Linear ? PhGpuSamplerFilter::Linear
+                                           : PhGpuSamplerFilter::Nearest;
   };
 
-  auto mapWrap = [](WrapMode mode) {
+  auto mapWrap = [](PhTextureWrap mode) {
     switch (mode) {
-    case WrapMode::ClampToEdge:
+    case PhTextureWrap::ClampToEdge:
       return PhGpuSamplerAddressMode::ClampToEdge;
-    case WrapMode::MirroredRepeat:
+    case PhTextureWrap::MirroredRepeat:
       return PhGpuSamplerAddressMode::MirrorRepeat;
-    case WrapMode::Repeat:
+    case PhTextureWrap::Repeat:
     default:
       return PhGpuSamplerAddressMode::Repeat;
     }
@@ -567,19 +565,19 @@ template <typename T> T readLocked(std::mutex &mutex, const T &field) {
 
 } // namespace
 
-PhTextureResource::FilterMode PhTextureResource::getMinFilter() const {
+PhTextureFilter PhTextureResource::getMinFilter() const {
   return readLocked(_impl->gpuMutex, _impl->minFilter);
 }
 
-PhTextureResource::FilterMode PhTextureResource::getMagFilter() const {
+PhTextureFilter PhTextureResource::getMagFilter() const {
   return readLocked(_impl->gpuMutex, _impl->magFilter);
 }
 
-PhTextureResource::WrapMode PhTextureResource::getWrapU() const {
+PhTextureWrap PhTextureResource::getWrapU() const {
   return readLocked(_impl->gpuMutex, _impl->wrapU);
 }
 
-PhTextureResource::WrapMode PhTextureResource::getWrapV() const {
+PhTextureWrap PhTextureResource::getWrapV() const {
   return readLocked(_impl->gpuMutex, _impl->wrapV);
 }
 
@@ -587,28 +585,28 @@ PhTextureResource::WrapMode PhTextureResource::getWrapV() const {
 // out. The texture is left alone -- rebuilding it from here, on whatever thread
 // the setter runs, would pull it out from under a renderer, and for a render
 // target throw away what was drawn into it.
-void PhTextureResource::setMinFilter(FilterMode mode) {
+void PhTextureResource::setMinFilter(PhTextureFilter mode) {
   if (!assignLocked(_impl->gpuMutex, _impl->minFilter, mode))
     return;
   markDirty();
   notifyPropertyChanged("minFilter");
 }
 
-void PhTextureResource::setMagFilter(FilterMode mode) {
+void PhTextureResource::setMagFilter(PhTextureFilter mode) {
   if (!assignLocked(_impl->gpuMutex, _impl->magFilter, mode))
     return;
   markDirty();
   notifyPropertyChanged("magFilter");
 }
 
-void PhTextureResource::setWrapU(WrapMode mode) {
+void PhTextureResource::setWrapU(PhTextureWrap mode) {
   if (!assignLocked(_impl->gpuMutex, _impl->wrapU, mode))
     return;
   markDirty();
   notifyPropertyChanged("wrapU");
 }
 
-void PhTextureResource::setWrapV(WrapMode mode) {
+void PhTextureResource::setWrapV(PhTextureWrap mode) {
   if (!assignLocked(_impl->gpuMutex, _impl->wrapV, mode))
     return;
   markDirty();
@@ -659,17 +657,6 @@ void PhTextureResource::destroyGpuResources() {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhTextureResource::FilterMode>("TextureFilter")
-      .module("Resource")
-      .value("Nearest", PhTextureResource::FilterMode::Nearest)
-      .value("Linear", PhTextureResource::FilterMode::Linear);
-
-  PhEnum<PhTextureResource::WrapMode>("TextureWrap")
-      .module("Resource")
-      .value("Repeat", PhTextureResource::WrapMode::Repeat)
-      .value("ClampToEdge", PhTextureResource::WrapMode::ClampToEdge)
-      .value("MirroredRepeat", PhTextureResource::WrapMode::MirroredRepeat);
-
   PhType<PhTextureResource>("TextureResource")
       .module("Resource")
       .type_meta(PhMeta::Category, "Texture")

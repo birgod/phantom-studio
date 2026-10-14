@@ -82,6 +82,30 @@ std::string sourceTextureName(const tinygltf::Texture &texture,
   return texture.name;
 }
 
+PhTextureWrap gltfWrap(int mode) {
+  switch (mode) {
+  case TINYGLTF_TEXTURE_WRAP_CLAMP_TO_EDGE:
+    return PhTextureWrap::ClampToEdge;
+  case TINYGLTF_TEXTURE_WRAP_MIRRORED_REPEAT:
+    return PhTextureWrap::MirroredRepeat;
+  default:
+    return PhTextureWrap::Repeat;
+  }
+}
+
+// The mipmap half of a minification filter says how levels blend, not how a
+// level is read, so only the base filter carries over. Unset (-1) is linear.
+PhTextureFilter gltfFilter(int filter) {
+  switch (filter) {
+  case TINYGLTF_TEXTURE_FILTER_NEAREST:
+  case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST:
+  case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR:
+    return PhTextureFilter::Nearest;
+  default:
+    return PhTextureFilter::Linear;
+  }
+}
+
 // Copy a glTF texture into the result's shared table, once. glTF already
 // indexes its textures, so the same index always yields the same entry -- the
 // map is what turns "used by five materials" into one copy.
@@ -109,6 +133,16 @@ int takeTexture(const tinygltf::Model &model, int textureIndex,
   entry.data =
       PhByteArray(reinterpret_cast<const uint8_t *>(image.image.data()),
                   image.image.size());
+  // The sampler belongs to the texture, not the image: one image under two
+  // samplers is two textures here too, keyed by the texture index above.
+  if (texture.sampler >= 0 &&
+      texture.sampler < static_cast<int>(model.samplers.size())) {
+    const auto &sampler = model.samplers[texture.sampler];
+    entry.wrapU = gltfWrap(sampler.wrapS);
+    entry.wrapV = gltfWrap(sampler.wrapT);
+    entry.minFilter = gltfFilter(sampler.minFilter);
+    entry.magFilter = gltfFilter(sampler.magFilter);
+  }
 
   const int index = static_cast<int>(out.textures.size());
   out.textures.push_back(std::move(entry));

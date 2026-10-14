@@ -12,7 +12,7 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  explicit PhImageTextureResource(WrapMode wrap = WrapMode::Repeat);
+  explicit PhImageTextureResource(PhTextureWrap wrap = PhTextureWrap::Repeat);
   ~PhImageTextureResource() override;
 
   PhImageTextureResource(const PhImageTextureResource &) = delete;

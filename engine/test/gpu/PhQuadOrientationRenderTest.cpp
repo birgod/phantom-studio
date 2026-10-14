@@ -69,8 +69,7 @@ std::shared_ptr<PhImageTextureResource> redOverBlueGreenLeft() {
 
 // Black with a white bottom row, like a video with a white strip along its
 // bottom edge: wrapping vertically puts that row right above the top one.
-std::shared_ptr<PhImageTextureResource>
-blackOverWhiteRow(PhTextureResource::WrapMode wrap) {
+std::shared_ptr<PhImageTextureResource> blackOverWhiteRow(PhTextureWrap wrap) {
   constexpr int kSize = 8;
   PhImage image(kSize, kSize, PhPixelFormat::RGBA8);
   for (int y = 0; y < kSize; ++y)
@@ -169,7 +168,7 @@ float topRowOfTheQuad(const PhImage &image, int x) {
   return -1.0f;
 }
 
-float renderTopEdge(PhTextureResource::WrapMode wrap) {
+float renderTopEdge(PhTextureWrap wrap) {
   QuadSceneFixture fixture(blackOverWhiteRow(wrap));
 
   PhScene3dRenderer renderer;
@@ -188,12 +187,12 @@ float renderTopEdge(PhTextureResource::WrapMode wrap) {
 // filtering blends the first row with the last one (the white bottom strip),
 // which is the thin line seen along the top of a video on a plane.
 TEST_F(PhQuadOrientationRender, AClampedPictureKeepsItsEdgeClean) {
-  const float clamped = renderTopEdge(PhTextureResource::WrapMode::ClampToEdge);
+  const float clamped = renderTopEdge(PhTextureWrap::ClampToEdge);
   ASSERT_GE(clamped, 0.0f) << "the quad was not found";
   EXPECT_LT(clamped, 0.02f) << "the top edge picked up the bottom row";
 
   // The same picture repeated does blend -- otherwise this test proves nothing.
-  const float repeated = renderTopEdge(PhTextureResource::WrapMode::Repeat);
+  const float repeated = renderTopEdge(PhTextureWrap::Repeat);
   ASSERT_GE(repeated, 0.0f) << "the quad was not found";
   EXPECT_GT(repeated, 0.1f);
 }
@@ -201,7 +200,7 @@ TEST_F(PhQuadOrientationRender, AClampedPictureKeepsItsEdgeClean) {
 // A frame (video, camera, render target) is one picture and is never tiled; an
 // image file may be, as glTF's own default says.
 TEST(PhTextureWrapDefaults, FramesClampAndImagesRepeat) {
-  using Wrap = PhTextureResource::WrapMode;
+  using Wrap = PhTextureWrap;
   PhMediaTextureResource media;
   EXPECT_EQ(media.getWrapU(), Wrap::ClampToEdge);
   EXPECT_EQ(media.getWrapV(), Wrap::ClampToEdge);

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhResource.hpp"
+#include "PhTextureSampling.hpp"
 #include <memory>
 
 class PhImage;
@@ -20,13 +21,10 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  enum class FilterMode { Nearest, Linear };
-  enum class WrapMode { Repeat, ClampToEdge, MirroredRepeat };
-
   // `wrap` is the type's default for both axes: Repeat for pictures that may be
   // tiled, ClampToEdge for a single frame (video, render target), whose edge
   // would otherwise be filtered with the opposite one.
-  explicit PhTextureResource(WrapMode wrap = WrapMode::Repeat);
+  explicit PhTextureResource(PhTextureWrap wrap = PhTextureWrap::Repeat);
   ~PhTextureResource() override;
 
   // Delete copy and move
@@ -43,14 +41,14 @@ public:
 
   // Sampler settings. Safe from any thread: they take effect at the next
   // getGpuSampler(), and the texture itself is never rebuilt for them.
-  FilterMode getMinFilter() const;
-  void setMinFilter(FilterMode mode);
-  FilterMode getMagFilter() const;
-  void setMagFilter(FilterMode mode);
-  WrapMode getWrapU() const;
-  void setWrapU(WrapMode mode);
-  WrapMode getWrapV() const;
-  void setWrapV(WrapMode mode);
+  PhTextureFilter getMinFilter() const;
+  void setMinFilter(PhTextureFilter mode);
+  PhTextureFilter getMagFilter() const;
+  void setMagFilter(PhTextureFilter mode);
+  PhTextureWrap getWrapU() const;
+  void setWrapU(PhTextureWrap mode);
+  PhTextureWrap getWrapV() const;
+  void setWrapV(PhTextureWrap mode);
 
   // Called once per frame by owners (e.g. a texture source component).
   // Override in streaming textures to upload new data.

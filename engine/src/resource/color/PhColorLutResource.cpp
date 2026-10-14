@@ -25,8 +25,8 @@ struct PhColorLutResource::Impl {
       return;
     // A tap never leaves its tile, so the wrap mode is never consulted; clamp
     // is what a table would mean if it were.
-    texture = std::make_shared<PhImageTextureResource>(
-        PhTextureResource::WrapMode::ClampToEdge);
+    texture =
+        std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
     texture->setImage(lut.toImage());
     if (enabled)
       texture->enable();

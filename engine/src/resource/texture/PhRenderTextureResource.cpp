@@ -96,7 +96,7 @@ struct PhRenderTextureResource::Impl {
 };
 
 PhRenderTextureResource::PhRenderTextureResource()
-    : PhTextureResource(WrapMode::ClampToEdge),
+    : PhTextureResource(PhTextureWrap::ClampToEdge),
       _impl(std::make_unique<Impl>()) {}
 
 PhRenderTextureResource::~PhRenderTextureResource() = default;

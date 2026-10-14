@@ -1594,8 +1594,8 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
       auto imageTexture = std::make_shared<PhImageTextureResource>();
       imageTexture->setImage(std::move(image));
       if (isCubeTexture(model, texId)) {
-        imageTexture->setWrapU(PhTextureResource::WrapMode::ClampToEdge);
-        imageTexture->setWrapV(PhTextureResource::WrapMode::ClampToEdge);
+        imageTexture->setWrapU(PhTextureWrap::ClampToEdge);
+        imageTexture->setWrapV(PhTextureWrap::ClampToEdge);
       }
       const char *textureName = mj_id2name(model, mjOBJ_TEXTURE, texId);
       const std::string textureResourceId = "tex_" + std::to_string(texId);

@@ -12,8 +12,7 @@
 struct PhVectorShapeComponent2d::Impl {
   PhVectorShape2d mask;
   PhVectorShapeMaterial2d material; // holds the fill colour
-  PhImageTextureResource distanceField{
-      PhTextureResource::WrapMode::ClampToEdge};
+  PhImageTextureResource distanceField{PhTextureWrap::ClampToEdge};
   PhShape2d shape; // cached polygon mesh or spline distance-field quad
   bool meshDirty = true;
   uint64_t revision = 0;

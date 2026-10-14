@@ -22,8 +22,7 @@ struct PhMediaPlayerComponent3d::Impl {
   PhMediaPlayback playback;
   bool playOnStart = true;
   std::shared_ptr<PhImageTextureResource> frameTexture =
-      std::make_shared<PhImageTextureResource>(
-          PhTextureResource::WrapMode::ClampToEdge);
+      std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
   std::shared_ptr<const PhImage> lastFrame;
   uint64_t lastFrameCount = 0; // last frame pushed to the texture
   std::shared_ptr<PhMesh3dResource> quad;

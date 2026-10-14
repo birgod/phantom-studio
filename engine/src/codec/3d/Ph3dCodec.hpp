@@ -4,12 +4,13 @@
 
 #include <PhByteArray.hpp>
 #include <PhColor.hpp>
+#include <PhTextureSampling.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <cstdint>
 #include <string>
-#include <utility>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using Ph3dDecodeParams = std::unordered_map<std::string, PhVariant>;
@@ -37,6 +38,12 @@ struct Ph3dDecodeTexture {
   int width = 0;
   int height = 0;
   int channels = 0;
+  // How the file asks for it to be sampled (a glTF sampler, an FBX texture's
+  // wrap). Repeat and linear are what both formats mean when they say nothing.
+  PhTextureWrap wrapU = PhTextureWrap::Repeat;
+  PhTextureWrap wrapV = PhTextureWrap::Repeat;
+  PhTextureFilter minFilter = PhTextureFilter::Linear;
+  PhTextureFilter magFilter = PhTextureFilter::Linear;
 };
 
 // A material as the file describes it, in the vocabulary the engine shades

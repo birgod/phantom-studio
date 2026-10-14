@@ -3,6 +3,8 @@
 #include <PhCodecs.hpp>
 #include <PhColor.hpp>
 #include <PhImage.hpp>
+#include <PhSceneContainer3dResource.hpp>
+#include <PhTextureResource.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -178,6 +180,52 @@ TEST(PhModelMaterialImport, GltfSharesOneTextureBetweenMaterials) {
   EXPECT_EQ(result.materials[0].baseColorMap, 0);
   EXPECT_EQ(result.materials[1].baseColorMap, 0)
       << "the second material points at a different copy of the same image";
+}
+
+// The sampler is the texture's, so one image under two samplers arrives as two
+// textures, each sampled the way the file says. A texture with no sampler is
+// glTF's default: repeat, linear.
+TEST(PhModelMaterialImport, GltfSamplersReachTheTextures) {
+  ModelFixture fixture;
+  const std::string png = fixture.writePng("label.png");
+  if (png.empty())
+    GTEST_SKIP() << "no PNG encoder available";
+
+  const std::string path = fixture.write("sampled.gltf", gltfWithMaterials(
+                                                             R"([
+    {"name": "Label", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+     "emissiveTexture": {"index": 1}}
+  ])",
+                                                             R"(,
+  "samplers": [{"wrapS": 33071, "wrapT": 33648, "magFilter": 9728,
+                "minFilter": 9986}],
+  "textures": [{"source": 0, "sampler": 0}, {"source": 0}],
+  "images": [{"uri": "label.png"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.textures.size(), 2u);
+
+  const auto &sampled = result.textures[result.materials[0].baseColorMap];
+  EXPECT_EQ(sampled.wrapU, PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(sampled.wrapV, PhTextureWrap::MirroredRepeat);
+  EXPECT_EQ(sampled.magFilter, PhTextureFilter::Nearest);
+  EXPECT_EQ(sampled.minFilter, PhTextureFilter::Nearest);
+
+  const auto &plain = result.textures[result.materials[0].emissionColorMap];
+  EXPECT_EQ(plain.wrapU, PhTextureWrap::Repeat);
+  EXPECT_EQ(plain.wrapV, PhTextureWrap::Repeat);
+  EXPECT_EQ(plain.magFilter, PhTextureFilter::Linear);
+
+  // And the texture the model publishes is sampled that way.
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  auto texture = model.getTexture(
+      "textures/" + std::to_string(result.materials[0].baseColorMap));
+  ASSERT_TRUE(texture);
+  EXPECT_EQ(texture->getWrapU(), PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(texture->getWrapV(), PhTextureWrap::MirroredRepeat);
+  EXPECT_EQ(texture->getMagFilter(), PhTextureFilter::Nearest);
 }
 
 // The shader multiplies vertex colour by the material's base colour. Seeding

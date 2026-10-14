@@ -74,8 +74,8 @@ std::shared_ptr<PhImageTextureResource> patchTexture() {
   auto texture = std::make_shared<PhImageTextureResource>();
   // One texel per patch, so the middle of a patch is that texel and nothing
   // of its neighbours.
-  texture->setMinFilter(PhTextureResource::FilterMode::Nearest);
-  texture->setMagFilter(PhTextureResource::FilterMode::Nearest);
+  texture->setMinFilter(PhTextureFilter::Nearest);
+  texture->setMagFilter(PhTextureFilter::Nearest);
   texture->pushImage(std::make_shared<PhImage>(std::move(image)));
   texture->update();
   return texture;
