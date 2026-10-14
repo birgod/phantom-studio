@@ -10,6 +10,7 @@
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSceneContainer3dResource.hpp>
 #include <PhTextResource.hpp>
 
 #include <cstdio>
@@ -1032,4 +1033,193 @@ TEST(PhAssetServerTest, InstanceAssetsReopenWithWhatWasSaved) {
   EXPECT_FLOAT_EQ(materialRes->getBaseMetalness(), 0.25f);
 
   rs.finalize();
+}
+
+namespace {
+
+// A red 2x2 PNG at `path`.
+bool writePng(const fs::path &path) {
+  auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  return image && image->save(path.string().c_str());
+}
+
+// An asset server and resource server as a fresh run of the editor has them:
+// nothing open, the project's .asset files read from disk.
+struct Session {
+  PhResourceServer rs;
+  PhAssetServer as;
+  explicit Session(const fs::path &assets) {
+    rs.initialize();
+    as.setResourceServer(&rs);
+    as.initialize();
+    as.scanDirectory(assets.string());
+  }
+  ~Session() { rs.finalize(); }
+};
+
+} // namespace
+
+// An imported resource is rebuilt from its file every time it opens, so what
+// was changed on it has to be kept somewhere else -- the .asset, as what
+// differs from the file. It used to be kept nowhere: the property panel took
+// the edit, and the next run opened the texture exactly as the file said.
+TEST(PhAssetOverridesTest, AnImportedTextureReopensWithItsEdits) {
+  TempProject p;
+  const fs::path png = p.root / "label.png";
+  ASSERT_TRUE(writePng(png));
+  const fs::path assetFile = p.assets / "label.asset";
+  {
+    Session first(p.assets);
+    ASSERT_TRUE(
+        first.as.importAsset(png.string(), p.assets.string()).succeeded);
+    auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+        first.as.openAsset(assetFile.string()));
+    ASSERT_NE(texture, nullptr);
+    texture->setWrapV(PhTextureWrap::ClampToEdge);
+    first.as.saveAssets();
+  }
+
+  // Only the edit is written, not everything the file already says.
+  const PhAsset written = PhAsset::load(assetFile.string());
+  ASSERT_TRUE(written.overrides.isObject());
+  EXPECT_EQ(written.overrides.size(), 1u);
+  ASSERT_NE(written.overrides.find("wrapV"), nullptr);
+  EXPECT_EQ(written.overrides.find("wrapV")->asString(), "ClampToEdge");
+
+  Session second(p.assets);
+  auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      second.as.openAsset(assetFile.string()));
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(texture->getWrapV(), PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(texture->getWrapU(), PhTextureWrap::Repeat);
+
+  // Putting it back is no longer an edit.
+  texture->setWrapV(PhTextureWrap::Repeat);
+  second.as.saveAssets();
+  EXPECT_TRUE(PhAsset::load(assetFile.string()).overrides.isNull());
+}
+
+// The same for what a model publishes, keyed by the subresource's local id.
+// Opening and saving without touching anything writes nothing: a material
+// refers to its texture by id, and that must not read as a change.
+TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
+  TempProject p;
+  const fs::path dir = p.root / "external";
+  ASSERT_TRUE(writePng(dir / "label.png"));
+  const fs::path gltf = dir / "sign.gltf";
+  {
+    std::FILE *f = std::fopen(gltf.string().c_str(), "w");
+    std::fputs(R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+  "textures": [{"source": 0}],
+  "images": [{"uri": "label.png"}]
+})",
+               f);
+    std::fclose(f);
+  }
+  const fs::path assetFile = p.assets / "sign.asset";
+  {
+    Session first(p.assets);
+    ASSERT_TRUE(first.as
+                    .importAsset(gltf.string(), p.assets.string(),
+                                 PhAssetMode::Reference)
+                    .succeeded);
+    auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        first.as.openAsset(assetFile.string()));
+    ASSERT_NE(model, nullptr);
+    ASSERT_NE(model->getTexture("textures/0"), nullptr);
+
+    first.as.saveAssets();
+    const PhAsset untouched = PhAsset::load(assetFile.string());
+    EXPECT_TRUE(untouched.overrides.isNull());
+    EXPECT_TRUE(untouched.subresourceOverrides.isNull())
+        << "opening the model recorded an edit nobody made";
+
+    model->getTexture("textures/0")->setWrapU(PhTextureWrap::ClampToEdge);
+    first.as.saveAssets();
+  }
+
+  const PhAsset written = PhAsset::load(assetFile.string());
+  const PhArchive *texture =
+      written.subresourceOverrides.find("tex:textures/0");
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(texture->size(), 1u);
+  EXPECT_EQ(written.subresourceOverrides.size(), 1u);
+
+  Session second(p.assets);
+  auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      second.as.openAsset(assetFile.string()));
+  ASSERT_NE(model, nullptr);
+  ASSERT_NE(model->getTexture("textures/0"), nullptr);
+  EXPECT_EQ(model->getTexture("textures/0")->getWrapU(),
+            PhTextureWrap::ClampToEdge);
+}
+
+// Renaming moves the file, and the open texture follows it. Where the file is
+// now is not an edit, so it must not be written as one -- a recorded path
+// would point at the old name after the next rename.
+TEST(PhAssetOverridesTest, ARenameIsNotRecordedAsAnEdit) {
+  TempProject p;
+  const fs::path png = p.root / "chart.png";
+  ASSERT_TRUE(writePng(png));
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(png.string(), p.assets.string()).succeeded);
+  ASSERT_NE(session.as.openAsset((p.assets / "chart.asset").string()), nullptr);
+
+  ASSERT_TRUE(
+      session.as.renameAsset((p.assets / "chart.asset").string(), "Chart"));
+  session.as.saveAssets();
+  EXPECT_TRUE(
+      PhAsset::load((p.assets / "Chart.asset").string()).overrides.isNull());
+}
+
+// Moving into another folder is the same as a rename for the open texture.
+TEST(PhAssetOverridesTest, AMoveIsNotRecordedAsAnEdit) {
+  TempProject p;
+  const fs::path png = p.root / "chart.png";
+  ASSERT_TRUE(writePng(png));
+  fs::create_directories(p.assets / "charts");
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(png.string(), p.assets.string()).succeeded);
+  ASSERT_NE(session.as.openAsset((p.assets / "chart.asset").string()), nullptr);
+
+  const std::string moved = session.as.move((p.assets / "chart.asset").string(),
+                                            (p.assets / "charts").string());
+  ASSERT_FALSE(moved.empty());
+  session.as.saveAssets();
+  EXPECT_TRUE(PhAsset::load(moved).overrides.isNull());
+}
+
+// Reimporting rewrites the .asset from what the importer says. The edits are
+// the user's, not the importer's, so they carry over with the id.
+TEST(PhAssetOverridesTest, ReimportKeepsTheEdits) {
+  TempProject p;
+  const fs::path png = p.root / "label.png";
+  ASSERT_TRUE(writePng(png));
+  const fs::path assetFile = p.assets / "label.asset";
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(png.string(), p.assets.string()).succeeded);
+  auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      session.as.openAsset(assetFile.string()));
+  ASSERT_NE(texture, nullptr);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+  session.as.saveAssets();
+
+  ASSERT_TRUE(session.as.reimport(assetFile.string()));
+  const PhArchive *filter =
+      PhAsset::load(assetFile.string()).overrides.find("magFilter");
+  ASSERT_NE(filter, nullptr);
+  EXPECT_EQ(filter->asString(), "Nearest");
 }

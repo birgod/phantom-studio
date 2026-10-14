@@ -1828,7 +1828,7 @@ void PhMainWindow::saveProject() {
 
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (as)
-    as->saveInstanceAssets();
+    as->saveAssets();
   if (auto *ss = engine.getSubsystem<PhSceneServer>())
     for (const auto &[assetPath, entry] : _sceneEntries)
       ss->saveSceneAsset(assetPath.toStdString());

@@ -65,6 +65,9 @@ public:
                          bool *ok = nullptr);
   static Format inferFormat(const std::string &path);
 
+  // Same tree: same types and values, objects in the same member order.
+  bool operator==(const PhArchive &) const = default;
+
 private:
   using Value = std::variant<std::monostate, bool, int64_t, double, std::string,
                              std::vector<PhArchive>, std::vector<Member>>;

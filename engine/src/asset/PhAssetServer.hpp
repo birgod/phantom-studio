@@ -7,6 +7,7 @@
 #include <PhApi.hpp>
 #include <PhSubsystem.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -171,8 +172,15 @@ public:
   // instead of the whole project.
   bool saveInstanceAsset(const std::string &assetPath) const;
 
-  // Same for every asset. Called on project save, mirroring how scenes persist.
-  void saveInstanceAssets() const;
+  // Write what was changed on one opened source-backed resource (an imported
+  // image, a model's textures) into its .asset, as the properties that differ
+  // from what its file produced. The file itself is never touched. False when
+  // the asset is not opened, not source-backed, or writing failed.
+  bool saveOverrides(const std::string &assetPath);
+
+  // Both of the above for every asset. Called on project save, mirroring how
+  // scenes persist.
+  void saveAssets();
 
   // Open an asset by its id (resolves the path internally).
   std::shared_ptr<PhResource> openAssetById(const std::string &id);
@@ -212,6 +220,14 @@ public:
 
 private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
+  // Remember what a freshly read source-backed resource looks like, then put
+  // the asset's overrides on it. Once per resource instance.
+  void applyOverrides(const PhAsset &asset,
+                      const std::shared_ptr<PhResource> &resource);
+  // Tell an open resource where its file went, without that reading as an
+  // edit on the next save.
+  void followSourceMove(const std::string &assetId, PhResource &resource,
+                        const std::string &newPath);
   // The one place a write into a plugin's assets is refused. Every mutating
   // entry point above goes through it, the way every gated property edit goes
   // through postPropertyEdit.
@@ -234,5 +250,15 @@ private:
   std::unordered_map<std::string, std::string> _idToPath; // id → canonical path
   std::vector<std::shared_ptr<PhAssetImporter>> _importers;
   std::vector<PhAssetMount> _mounts;
+
+  // A source-backed resource as its file produced it, before its overrides:
+  // what the next save diffs against. Keyed by asset id.
+  struct SourceBaseline {
+    std::weak_ptr<PhResource> resource;
+    PhArchive state;
+    std::unordered_map<std::string, PhArchive> subresources; // by local id
+  };
+  std::mutex _baselineMutex;
+  std::unordered_map<std::string, SourceBaseline> _baselines;
   PhResourceServer *_resourceServer = nullptr;
 };

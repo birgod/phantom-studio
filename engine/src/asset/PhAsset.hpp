@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhApi.hpp>
+#include <PhArchive.hpp>
 #include <string>
 #include <string_view>
 
@@ -24,6 +25,13 @@ struct PH_API PhAsset {
   // (TOML). Empty for internally authored assets. Reimport replays both.
   std::string importer;
   std::string importOptions;
+  // What the user changed on a source-backed resource: the properties that
+  // differ from what its source file produced, reapplied every time the file is
+  // read. `overrides` is the resource itself, `subresourceOverrides` maps a
+  // container's local ids ("tex:textures/0") to theirs. Empty for internal
+  // assets, whose data file already holds everything.
+  PhArchive overrides;
+  PhArchive subresourceOverrides;
 
   bool isValid() const { return !id.empty() && !source.empty(); }
   // True when the data file lives in the project and dies with the asset.

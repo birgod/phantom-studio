@@ -266,6 +266,40 @@ PhArchive::Format sceneFileFormat(const std::string &path) {
   return PhArchive::inferFormat(path);
 }
 
+// What can be edited on a resource, as an archive: every persisted property
+// but its identity. The id is the asset's and the name the file's, so neither
+// is something the user changed.
+PhArchive editableState(PhResource &resource) {
+  const PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
+  PhArchive state =
+      PhReflectionArchive::save(&resource, resource.getTypeInfo(), &resolver);
+  state.remove("__type");
+  state.remove("id");
+  state.remove("name");
+  return state;
+}
+
+// The members of `now` that `base` lacks or holds differently. Null rather
+// than an empty object when there are none, which is how a file without them
+// reads back.
+PhArchive changedMembers(const PhArchive &base, const PhArchive &now) {
+  PhArchive changed;
+  for (const auto &[key, value] : now.members()) {
+    const PhArchive *before = base.find(key);
+    if (!before || !(*before == value))
+      changed[key] = value;
+  }
+  return changed;
+}
+
+void applyArchive(PhResource &resource, const PhArchive &overrides) {
+  if (!overrides.isObject() || overrides.size() == 0)
+    return;
+  const PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
+  PhReflectionArchive::load(&resource, resource.getTypeInfo(), overrides,
+                            &resolver);
+}
+
 } // namespace
 
 bool PhAssetServer::initialize() {
@@ -280,6 +314,8 @@ void PhAssetServer::finalize() {
   _byPath.clear();
   _importers.clear();
   _mounts.clear();
+  std::lock_guard lock(_baselineMutex);
+  _baselines.clear();
 }
 
 bool PhAssetServer::registerAsset(PhAsset asset,
@@ -509,22 +545,26 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
   // Identity belongs to the imported source, not to the descriptor filename.
   // A folder importer may move mug.png from mug.asset to mug.png.asset when it
   // discovers a same-stem scene. Preserve ids within the destination folder so
-  // that repair does not break existing references.
-  std::unordered_map<std::string, std::string> idsBySource;
+  // that repair does not break existing references -- and the overrides, which
+  // are the user's edits to that same source.
+  std::unordered_map<std::string, const PhAsset *> bySource;
   for (const auto &[path, asset] : _byPath) {
     const fs::path parent = pathFromString(path).parent_path();
     const std::string key =
         pathString(parent) + '\n' + canonicalPath(resolveSource(asset));
-    idsBySource.emplace(key, asset.id);
+    bySource.emplace(key, &asset);
   }
   for (auto &imported : result.assets) {
     const fs::path parent =
         pathFromString(canonicalPath(imported.assetPath)).parent_path();
     const std::string key = pathString(parent) + '\n' +
                             canonicalPath(resolveSource(imported.asset));
-    if (const auto existing = idsBySource.find(key);
-        existing != idsBySource.end())
-      imported.asset.id = existing->second;
+    if (const auto existing = bySource.find(key); existing != bySource.end()) {
+      imported.asset.id = existing->second->id;
+      imported.asset.overrides = existing->second->overrides;
+      imported.asset.subresourceOverrides =
+          existing->second->subresourceOverrides;
+    }
   }
 
   // Record what produced each asset so reimport can find the importer again,
@@ -572,8 +612,11 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
   // Keep the original id so every existing reference stays valid.
   for (auto &imported : result.assets) {
     if (imported.assetPath == previous.source ||
-        canonicalPath(imported.assetPath) == canonicalPath(assetPath))
+        canonicalPath(imported.assetPath) == canonicalPath(assetPath)) {
       imported.asset.id = previous.id;
+      imported.asset.overrides = previous.overrides;
+      imported.asset.subresourceOverrides = previous.subresourceOverrides;
+    }
     imported.asset.importer = importer->name();
     imported.asset.importOptions = previous.importOptions;
     if (imported.asset.save(imported.assetPath))
@@ -647,7 +690,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten
-    // from the live resource by saveInstanceAssets() on project save.
+    // from the live resource by saveAssets() on project save.
     const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".res");
     asset.source = makeAssetSourcePath(pathString(dataPath));
     if (!PhArchiveFile::write(pathString(dataPath), PhArchive::object(),
@@ -684,8 +727,9 @@ void PhAssetServer::preloadAll() {
     if (rs->isCreated(id))
       continue;
     const std::string source = resolveSource(*asset);
-    rs->createAsyncInternal(
-        id, [ti, source]() { return makeResource(ti, source); });
+    applyOverrides(*asset, rs->createAsyncInternal(id, [ti, source]() {
+      return makeResource(ti, source);
+    }));
   }
 }
 
@@ -718,7 +762,41 @@ PhAssetServer::openAsset(const std::string &assetPath) {
   // so they resolve/serialize like any other (e.g. imported model meshes).
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
     container->publishInto(*rs);
+  applyOverrides(*asset, resource);
   return resource;
+}
+
+// After publishing, so a subresource's references to its siblings are written
+// by the global ids they will have when the overrides are read back.
+void PhAssetServer::applyOverrides(
+    const PhAsset &asset, const std::shared_ptr<PhResource> &resource) {
+  if (!resource || isInstanceData(resolveSource(asset)))
+    return;
+  {
+    std::lock_guard lock(_baselineMutex);
+    const auto it = _baselines.find(asset.id);
+    if (it != _baselines.end() && it->second.resource.lock() == resource)
+      return;
+  }
+
+  SourceBaseline baseline;
+  baseline.resource = resource;
+  baseline.state = editableState(*resource);
+  auto *container = dynamic_cast<PhResourceContainer *>(resource.get());
+  if (container)
+    for (const auto &entry : container->getResourceEntries())
+      if (entry.resource)
+        baseline.subresources[entry.id] = editableState(*entry.resource);
+
+  applyArchive(*resource, asset.overrides);
+  if (container && asset.subresourceOverrides.isObject())
+    for (const auto &[localId, overrides] :
+         asset.subresourceOverrides.members())
+      if (auto sub = container->getResource(localId))
+        applyArchive(*sub, overrides);
+
+  std::lock_guard lock(_baselineMutex);
+  _baselines[asset.id] = std::move(baseline);
 }
 
 std::shared_ptr<PhResource>
@@ -806,9 +884,58 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
       PhArchive::Format::TOML);
 }
 
-void PhAssetServer::saveInstanceAssets() const {
-  for (const auto &[path, asset] : _byPath)
+bool PhAssetServer::saveOverrides(const std::string &assetPath) {
+  const auto known = _byPath.find(canonicalPath(assetPath));
+  if (known == _byPath.end() || mountFor(known->first))
+    return false;
+  PhAsset &asset = known->second;
+
+  SourceBaseline baseline;
+  {
+    std::lock_guard lock(_baselineMutex);
+    const auto it = _baselines.find(asset.id);
+    if (it == _baselines.end())
+      return false;
+    baseline = it->second;
+  }
+  const auto resource = baseline.resource.lock();
+  if (!resource)
+    return false;
+
+  PhArchive overrides =
+      changedMembers(baseline.state, editableState(*resource));
+  // Overrides of subresources the file no longer has are kept: the model may
+  // be mid-way through being re-exported, and the next read may bring them
+  // back.
+  PhArchive subresources = asset.subresourceOverrides;
+  if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
+    for (const auto &entry : container->getResourceEntries()) {
+      const auto base = baseline.subresources.find(entry.id);
+      if (!entry.resource || base == baseline.subresources.end())
+        continue;
+      PhArchive changed =
+          changedMembers(base->second, editableState(*entry.resource));
+      if (changed.isNull())
+        subresources.remove(entry.id);
+      else
+        subresources[entry.id] = std::move(changed);
+    }
+  if (subresources.isObject() && subresources.size() == 0)
+    subresources = PhArchive();
+
+  if (overrides == asset.overrides &&
+      subresources == asset.subresourceOverrides)
+    return true;
+  asset.overrides = std::move(overrides);
+  asset.subresourceOverrides = std::move(subresources);
+  return asset.save(known->first);
+}
+
+void PhAssetServer::saveAssets() {
+  for (auto &[path, asset] : _byPath) {
     saveInstanceAsset(path);
+    saveOverrides(path);
+  }
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
@@ -891,9 +1018,8 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
         // for it to follow.
         if (PhResourceServer *rs = resourceServer();
             rs && !isInstanceData(pathString(newSrc)))
-          if (auto resource =
-                  std::dynamic_pointer_cast<PhResource>(rs->getById(asset->id)))
-            resource->sourceMoved(pathString(newSrc));
+          if (auto resource = rs->getById(asset->id))
+            followSourceMove(asset->id, *resource, pathString(newSrc));
       }
     }
     updated.save(assetPath);
@@ -1266,6 +1392,22 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
   return target;
 }
 
+// Where the file is now is not an edit: what moving changes on the resource
+// goes into its baseline, so the next save does not record it as one -- a
+// recorded path would point at the old place after the next move.
+void PhAssetServer::followSourceMove(const std::string &assetId,
+                                     PhResource &resource,
+                                     const std::string &newPath) {
+  const PhArchive before = editableState(resource);
+  resource.sourceMoved(newPath);
+  const PhArchive moved = changedMembers(before, editableState(resource));
+  std::lock_guard lock(_baselineMutex);
+  if (auto it = _baselines.find(assetId);
+      it != _baselines.end() && moved.isObject())
+    for (const auto &[key, value] : moved.members())
+      it->second.state[key] = value;
+}
+
 void PhAssetServer::relocate(const std::string &oldPath,
                              const std::string &newPath, PhAsset asset,
                              const std::string &newData) {
@@ -1276,7 +1418,7 @@ void PhAssetServer::relocate(const std::string &oldPath,
     if (PhResourceServer *rs = resourceServer();
         rs && !isInstanceData(newData))
       if (auto resource = rs->getById(asset.id))
-        resource->sourceMoved(newData);
+        followSourceMove(asset.id, *resource, newData);
   }
   unloadAsset(oldPath);
   asset.save(newPath);
@@ -1331,13 +1473,13 @@ PH_REGISTRATION {
       .method("renameAsset", &PhAssetServer::renameAsset)
       .params({"assetPath", "newBaseName"})
       .method("openAsset", &PhAssetServer::openAsset)
-      .params({"assetPath", "resourceServer"})
+      .params({"assetPath"})
       .method("openAssetById", &PhAssetServer::openAssetById)
-      .params({"id", "resourceServer"})
+      .params({"id"})
       .method("preloadAll", &PhAssetServer::preloadAll)
-      .params({"resourceServer"})
-      .method("saveInstanceAssets", &PhAssetServer::saveInstanceAssets)
-      .params({"resourceServer"})
+      .method("saveOverrides", &PhAssetServer::saveOverrides)
+      .params({"assetPath"})
+      .method("saveAssets", &PhAssetServer::saveAssets)
       .method("availableAssetTypes", &PhAssetServer::availableAssetTypes)
       .meta(PhMeta::ReadOnly, true)
       .method("createFolder", &PhAssetServer::createFolder)

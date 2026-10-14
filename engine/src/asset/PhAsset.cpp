@@ -1,22 +1,47 @@
 #include "PhAsset.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhEnum.hpp"
 #include "PhRandom.hpp"
 #include "PhReflection.hpp"
-#include "PhSerializer.hpp"
+#include "PhReflectionArchive.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
+namespace {
+
+// The overrides are archives already, not reflected values, so they ride next
+// to the reflected fields rather than through them.
+constexpr const char *kOverrides = "overrides";
+constexpr const char *kSubresourceOverrides = "subresourceOverrides";
+
+bool hasMembers(const PhArchive &node) {
+  return node.isObject() && node.size() > 0;
+}
+
+} // namespace
+
 PhAsset PhAsset::load(const std::string &assetPath) {
   PhAsset asset;
-  PhSerializer::loadFromFile(&asset, PhTypeRegistry::getType<PhAsset>(),
-                             assetPath, PhSerializer::Format::TOML);
+  const std::optional<PhArchive> node =
+      PhArchiveFile::read(assetPath, PhArchive::Format::TOML);
+  if (!node || !node->isObject())
+    return asset;
+  PhReflectionArchive::load(&asset, PhTypeRegistry::getType<PhAsset>(), *node);
+  if (const PhArchive *overrides = node->find(kOverrides))
+    asset.overrides = *overrides;
+  if (const PhArchive *overrides = node->find(kSubresourceOverrides))
+    asset.subresourceOverrides = *overrides;
   return asset;
 }
 
 bool PhAsset::save(const std::string &assetPath) const {
-  return PhSerializer::saveToFile(const_cast<PhAsset *>(this),
-                                  PhTypeRegistry::getType<PhAsset>(), assetPath,
-                                  PhSerializer::Format::TOML);
+  PhArchive node = PhReflectionArchive::save(
+      const_cast<PhAsset *>(this), PhTypeRegistry::getType<PhAsset>());
+  if (hasMembers(overrides))
+    node[kOverrides] = overrides;
+  if (hasMembers(subresourceOverrides))
+    node[kSubresourceOverrides] = subresourceOverrides;
+  return PhArchiveFile::write(assetPath, node, PhArchive::Format::TOML);
 }
 
 std::string PhAsset::generateId() { return PhRandom::randId(); }
