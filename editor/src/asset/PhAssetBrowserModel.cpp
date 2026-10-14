@@ -1289,6 +1289,9 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
     }
   }
 
+  // Taken now: after the rename and refresh, `n` is gone.
+  const QStringList contained =
+      isDirectory ? assetPathsUnder(n) : QStringList{};
   const bool ok =
       isDirectory ? _as->renameFolder(oldPath.toStdString(), base.toStdString())
                   : _as->renameAsset(oldPath.toStdString(), base.toStdString());
@@ -1329,6 +1332,10 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
   refresh();
   if (!isDirectory)
     emit assetRenamed(oldPath, newPath);
+  // Everything in a renamed folder has a new path too; an open scene in there
+  // keys on it like on its own name.
+  for (const QString &asset : contained)
+    emit assetRenamed(asset, movedPath + asset.mid(oldPath.size()));
   return true;
 }
 
@@ -1482,6 +1489,15 @@ bool PhAssetBrowserModel::putOnClipboard(const QString &path, bool cut) {
   return true;
 }
 
+QStringList PhAssetBrowserModel::assetPathsUnder(const AssetNode &node) {
+  QStringList paths;
+  if (!node.isVirtual && node.absolutePath.endsWith(QStringLiteral(".asset")))
+    paths << node.absolutePath;
+  for (const auto &child : node.children)
+    paths << assetPathsUnder(*child);
+  return paths;
+}
+
 void PhAssetBrowserModel::syncCutPaths() {
   const QMimeData *data = clipboardData();
   const QStringList paths = data && data->hasFormat(kAssetCutMime)
@@ -1544,16 +1560,7 @@ void PhAssetBrowserModel::pasteFromClipboard(const QString &destPath) {
       failed << QFileInfo(source).fileName();
       continue;
     }
-    std::vector<QString> assets;
-    if (cut) {
-      std::function<void(const AssetNode &)> collect = [&](const AssetNode &n) {
-        if (!n.isVirtual && n.absolutePath.endsWith(QStringLiteral(".asset")))
-          assets.push_back(n.absolutePath);
-        for (const auto &child : n.children)
-          collect(*child);
-      };
-      collect(*node);
-    }
+    const QStringList assets = cut ? assetPathsUnder(*node) : QStringList{};
     const std::string landed =
         cut ? _as->move(source.toStdString(), dir.toStdString())
             : _as->copy(source.toStdString(), dir.toStdString());

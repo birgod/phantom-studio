@@ -343,6 +343,9 @@ private:
   // anywhere (nothing open, or a plugin's read-only assets).
   QString pasteDirFor(const QString &destPath) const;
   bool putOnClipboard(const QString &path, bool cut);
+  // The .asset files `node` is or holds, at any depth: what has a new path
+  // when it moves or a folder above it is renamed.
+  static QStringList assetPathsUnder(const AssetNode &node);
   // Re-read what a Cut left on the clipboard into _cutPaths.
   void syncCutPaths();
   // A paste or duplicate made `made` (the last one landing in `dir`): show

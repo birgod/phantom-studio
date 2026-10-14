@@ -967,22 +967,18 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
                                  const std::string &newName) {
   if (refuseReadOnly(dirPath, "rename the folder"))
     return false;
-  const fs::path resolved = pathFromString(PhFile::resolvePath(dirPath));
-  const fs::path root = canonicalPath(dirPath);
-
-  std::vector<std::string> contained;
-  for (const auto &[path, asset] : _byPath) {
-    fs::path rel;
-    if (isPathInside(pathFromString(path), root, rel))
-      contained.push_back(path);
-  }
-  for (const std::string &p : contained)
-    unloadAsset(p);
-
-  const fs::path newDir =
-      resolved.parent_path() / PhFilePath::fromUtf8(newName);
-  if (!PhFile::rename(dirPath, pathString(newDir)))
+  // A move that stays in the same parent. Re-reading the .asset files under
+  // the new name is not enough: a project-owned file is named from the assets
+  // root ("assets://<folder>/x.png"), so what each asset inside calls its data
+  // has to follow the folder too.
+  const fs::path source = pathFromString(canonicalPath(dirPath));
+  const fs::path newDir = source.parent_path() / PhFilePath::fromUtf8(newName);
+  std::error_code ec;
+  if (pathExists(newDir) && !fs::equivalent(newDir, source, ec))
     return false;
+  if (moveFolder(pathString(source), pathString(newDir)).empty())
+    return false;
+  // Picks up any .asset in there the registry did not know yet.
   scanDirectory(pathString(newDir));
   return true;
 }

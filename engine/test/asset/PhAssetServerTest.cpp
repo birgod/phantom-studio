@@ -440,6 +440,40 @@ TEST(PhAssetServerTest, MoveOntoATakenNameIsRefused) {
   EXPECT_NE(as.getByPath((p.assets / "balloons.asset").string()), nullptr);
 }
 
+// Renaming a folder is moving it in place: a project-owned file is named from
+// the assets root ("assets://model/data/nested.png"), so the name every asset
+// inside knows its data by has to follow, and the ids stay.
+TEST(PhAssetServerTest, RenameFolderKeepsItsAssetsData) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  const fs::path modelDir = p.root / "external" / "model";
+  fs::create_directories(modelDir / "data");
+  std::FILE *h = std::fopen((modelDir / "data" / "nested.png").string().c_str(),
+                            "w");
+  std::fputs("x", h);
+  std::fclose(h);
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
+  const std::string id =
+      as.getByPath((p.assets / "model" / "data" / "nested.asset").string())
+          ->id;
+
+  ASSERT_TRUE(as.renameFolder((p.assets / "model").string(), "renamed"));
+  const PhAsset *asset = as.getByPath(
+      (p.assets / "renamed" / "data" / "nested.asset").string());
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->id, id);
+  EXPECT_TRUE(fs::exists(PhAssetServer::resolveSource(*asset)))
+      << "the asset still names " << asset->source;
+  EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
+                             p.assets / "renamed" / "data" / "nested.png"));
+  EXPECT_EQ(as.getByPath((p.assets / "model" / "data" / "nested.asset")
+                             .string()),
+            nullptr);
+}
+
 TEST(PhAssetServerTest, MoveFolderIntoItselfIsRefused) {
   TempProject p;
   PhAssetServer as;
