@@ -197,10 +197,10 @@ TEST_F(PhWindowOutputResourceTest, TheScreenListOffersWhatIsAttached) {
         << display.label << " is attached but not offered";
 }
 
-// A window runs at its own size, which starts small enough not to cover the
-// editor it was opened from.
+// A window runs at its own size, which starts at 1920x1080 like the rest.
 TEST_F(PhWindowOutputResourceTest, AWindowRunsAtItsOwnSize) {
-  EXPECT_EQ(_device->getWindowSize(), PhVector2i(1280, 720));
+  EXPECT_EQ(_device->getWindowSize(), PhVector2i(1920, 1080));
+  EXPECT_EQ(_device->defaultResolution(), PhVector2i(1920, 1080));
   _device->setWindowSize({640, 480});
   EXPECT_EQ(_device->getWindowSize(), PhVector2i(640, 480));
   EXPECT_EQ(_device->defaultResolution(), PhVector2i(640, 480));

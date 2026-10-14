@@ -64,9 +64,8 @@ public:
 
   // How large the window is when it is not fullscreen. The canvas is fitted
   // into it, so a 4K canvas can perfectly well be watched in a small window
-  // while rigging. 1280x720 rather than the screen's own size by default: a
-  // window is the target you reach for while rigging, and one that opened
-  // full-screen-sized would cover the editor it was made from.
+  // while rigging. 1920x1080 by default, the resolution most content and most
+  // devices start from -- a camera's and a projector's default too.
   void setWindowSize(const PhVector2i &size);
   PhVector2i getWindowSize() const { return _windowSize; }
 
@@ -76,5 +75,5 @@ private:
   std::string _screen; // empty: the primary display
   std::string _screenPort;
   bool _fullscreen = false;
-  PhVector2i _windowSize{1280, 720};
+  PhVector2i _windowSize{1920, 1080};
 };
