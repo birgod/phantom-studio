@@ -295,7 +295,8 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
   root->transform().setPosition(PhVector3f(1.f, 2.f, 3.f));
 
   auto cam = std::make_shared<PhCameraComponent3d>();
-  cam->setPerspective(50.f, 1.5f, 0.5f, 200.f);
+  cam->setResolution({1500, 1000});
+  cam->setPerspective(50.f, 0.5f, 200.f);
   root->addComponent(cam);
 
   auto *child = new PhNode3d("Child");
@@ -313,6 +314,8 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
   auto *restoredCam = restored->getComponent<PhCameraComponent3d>();
   ASSERT_NE(restoredCam, nullptr);
   EXPECT_FLOAT_EQ(restoredCam->getFieldOfView(), 50.f);
+  EXPECT_EQ(restoredCam->getResolution(), PhVector2i(1500, 1000));
+  EXPECT_FLOAT_EQ(restoredCam->getAspectRatio(), 1.5f);
 
   ASSERT_EQ(restored->getChildCount(), 1u);
   EXPECT_EQ(restored->getChild(0)->getTag(), "player");

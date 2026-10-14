@@ -88,7 +88,8 @@ struct TwoCameraFixture {
     node->transform().setPosition(position);
     node->transform().lookAt(target);
     auto camera = std::make_shared<PhCameraComponent3d>();
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     node->addComponent(camera);
     return camera;
   }

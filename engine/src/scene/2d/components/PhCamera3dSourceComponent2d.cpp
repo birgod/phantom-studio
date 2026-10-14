@@ -18,6 +18,65 @@ int pictureSide(float pixels) {
   return std::clamp(static_cast<int>(std::lround(pixels)), 1, kMaxPictureSide);
 }
 
+// The pixels the layer covers on the canvas it is drawn into: its size, scaled
+// by whatever lies between it and the canvas, and not by where the canvas
+// sits.
+PhVector2f layerPixels(PhNode2d &node) {
+  PhMatrix4f toCanvas = node.getWorldMatrix();
+  if (auto *canvas = PhScene2d::enclosingCanvas(&node);
+      canvas && canvas != &node)
+    toCanvas = canvas->getWorldMatrix().inverse() * toCanvas;
+  return {node.size().x() * std::hypot(toCanvas(0, 0), toCanvas(1, 0)),
+          node.size().y() * std::hypot(toCanvas(0, 1), toCanvas(1, 1))};
+}
+
+// The picture to ask for, before rounding. Fill's is of the layer's shape --
+// the 3D scene crops the frame to it -- and Fit's and Stretch's of the
+// frame's, so that they are the whole frame.
+PhVector2f pictureSize(PhVector2f layer, PhVector2f camera,
+                       PhCamera3dSourceComponent2d::FitMode fit,
+                       PhCamera3dSourceComponent2d::ResolutionMode resolution) {
+  using FitMode = PhCamera3dSourceComponent2d::FitMode;
+  using ResolutionMode = PhCamera3dSourceComponent2d::ResolutionMode;
+  if (!(layer.x() > 0.0f && layer.y() > 0.0f))
+    return {0.0f, 0.0f};
+  // A camera not published yet is taken to be the layer, until it is.
+  if (!(camera.x() > 0.0f && camera.y() > 0.0f))
+    camera = layer;
+  const float layerAspect = layer.x() / layer.y();
+  const float cameraAspect = camera.x() / camera.y();
+  const bool wider = layerAspect > cameraAspect;
+
+  if (resolution == ResolutionMode::Camera) {
+    if (fit != FitMode::Fill)
+      return camera;
+    // The part of the camera's pixels the layer's shape keeps.
+    return wider ? PhVector2f(camera.x(), camera.x() / layerAspect)
+                 : PhVector2f(camera.y() * layerAspect, camera.y());
+  }
+
+  switch (fit) {
+  case FitMode::Fill:
+    return layer;
+  case FitMode::Fit:
+    // The letterbox the frame occupies.
+    return wider ? PhVector2f(layer.y() * cameraAspect, layer.y())
+                 : PhVector2f(layer.x(), layer.x() / cameraAspect);
+  case FitMode::Stretch:
+    // As many pixels as the layer covers, in the frame's shape.
+    break;
+  }
+  const float area = layer.x() * layer.y();
+  return {std::sqrt(area * cameraAspect), std::sqrt(area / cameraAspect)};
+}
+
+PhVector2f cameraResolution(const std::string &id) {
+  const auto camera = PhCameraFeed::findCamera(id);
+  return camera ? PhVector2f(static_cast<float>(camera->width),
+                             static_cast<float>(camera->height))
+                : PhVector2f(0.0f, 0.0f);
+}
+
 bool feedMatches(const PhCameraFeed *feed, const std::string &sceneId,
                  const std::string &cameraId, int width, int height) {
   return feed && feed->sceneId() == sceneId && feed->cameraId() == cameraId &&
@@ -28,6 +87,8 @@ bool feedMatches(const PhCameraFeed *feed, const std::string &sceneId,
 
 struct PhCamera3dSourceComponent2d::Impl {
   std::string sourceCamera;
+  FitMode fitMode = FitMode::Fill;
+  ResolutionMode resolutionMode = ResolutionMode::Camera;
   // What is shown, and -- while the layer changes size or camera -- the feed
   // that replaces it once it has a picture, so the layer never shows nothing
   // in between.
@@ -61,33 +122,77 @@ std::string PhCamera3dSourceComponent2d::getSourceCameraOptions() const {
   return options;
 }
 
+void PhCamera3dSourceComponent2d::setFitMode(FitMode mode) {
+  if (_impl->fitMode == mode)
+    return;
+  _impl->fitMode = mode;
+  notifyPropertyChanged("fitMode");
+}
+
+PhCamera3dSourceComponent2d::FitMode
+PhCamera3dSourceComponent2d::getFitMode() const {
+  return _impl->fitMode;
+}
+
+void PhCamera3dSourceComponent2d::setResolutionMode(ResolutionMode mode) {
+  if (_impl->resolutionMode == mode)
+    return;
+  _impl->resolutionMode = mode;
+  notifyPropertyChanged("resolutionMode");
+}
+
+PhCamera3dSourceComponent2d::ResolutionMode
+PhCamera3dSourceComponent2d::getResolutionMode() const {
+  return _impl->resolutionMode;
+}
+
 int PhCamera3dSourceComponent2d::pictureWidth() const {
   auto *node = getNode();
   if (!node)
     return 0;
-  // Measured in the canvas's own pixels: the layer's size, scaled by whatever
-  // lies between it and the canvas, and not by where the canvas sits.
-  PhMatrix4f toCanvas = node->getWorldMatrix();
-  if (auto *canvas = PhScene2d::enclosingCanvas(node); canvas && canvas != node)
-    toCanvas = canvas->getWorldMatrix().inverse() * toCanvas;
-  const float scale = std::hypot(toCanvas(0, 0), toCanvas(1, 0));
-  return pictureSide(node->size().x() * scale);
+  return pictureSide(pictureSize(layerPixels(*node),
+                                 cameraResolution(_impl->sourceCamera),
+                                 _impl->fitMode, _impl->resolutionMode)
+                         .x());
 }
 
 int PhCamera3dSourceComponent2d::pictureHeight() const {
   auto *node = getNode();
   if (!node)
     return 0;
-  PhMatrix4f toCanvas = node->getWorldMatrix();
-  if (auto *canvas = PhScene2d::enclosingCanvas(node); canvas && canvas != node)
-    toCanvas = canvas->getWorldMatrix().inverse() * toCanvas;
-  const float scale = std::hypot(toCanvas(0, 1), toCanvas(1, 1));
-  return pictureSide(node->size().y() * scale);
+  return pictureSide(pictureSize(layerPixels(*node),
+                                 cameraResolution(_impl->sourceCamera),
+                                 _impl->fitMode, _impl->resolutionMode)
+                         .y());
 }
 
 PhTextureResource *PhCamera3dSourceComponent2d::texture() const {
   const auto &feed = _impl->feed;
   return feed && feed->hasFrame() ? &feed->texture() : nullptr;
+}
+
+PhRectf PhCamera3dSourceComponent2d::contentRect() const {
+  const PhRectf whole(0.0f, 0.0f, 1.0f, 1.0f);
+  auto *node = getNode();
+  if (!node || _impl->fitMode != FitMode::Fit)
+    return whole;
+  // The shape of what was drawn, which is the frame's: the camera's
+  // resolution may have moved on since, and the picture is what is shown.
+  const auto &feed = _impl->feed;
+  if (!feed)
+    return whole;
+  const PhVector2f layer = layerPixels(*node);
+  if (!(layer.x() > 0.0f && layer.y() > 0.0f))
+    return whole;
+  const float layerAspect = layer.x() / layer.y();
+  const float pictureAspect =
+      static_cast<float>(feed->width()) / static_cast<float>(feed->height());
+  if (layerAspect > pictureAspect) {
+    const float width = pictureAspect / layerAspect;
+    return {(1.0f - width) * 0.5f, 0.0f, width, 1.0f};
+  }
+  const float height = layerAspect / pictureAspect;
+  return {0.0f, (1.0f - height) * 0.5f, 1.0f, height};
 }
 
 bool PhCamera3dSourceComponent2d::hasLiveContent() const {
@@ -144,5 +249,34 @@ PH_REGISTRATION {
       // An object reference, picked from the cameras the options method
       // lists; a camera node dropped from another scene's outliner fits too.
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "getSourceCameraOptions");
+      .meta("options_method", "getSourceCameraOptions")
+      .begin_enum<PhCamera3dSourceComponent2d::FitMode>("Camera3dSourceFitMode")
+      .value("Fill", PhCamera3dSourceComponent2d::FitMode::Fill)
+      .value("Fit", PhCamera3dSourceComponent2d::FitMode::Fit)
+      .value("Stretch", PhCamera3dSourceComponent2d::FitMode::Stretch)
+      .end_enum()
+      .property(
+          "fitMode",
+          [](const PhCamera3dSourceComponent2d &c) {
+            return static_cast<int>(c.getFitMode());
+          },
+          [](PhCamera3dSourceComponent2d &c, int v) {
+            c.setFitMode(static_cast<PhCamera3dSourceComponent2d::FitMode>(v));
+          })
+      .meta(PhMeta::Enum, "Camera3dSourceFitMode")
+      .begin_enum<PhCamera3dSourceComponent2d::ResolutionMode>(
+          "Camera3dSourceResolutionMode")
+      .value("Camera", PhCamera3dSourceComponent2d::ResolutionMode::Camera)
+      .value("Layer", PhCamera3dSourceComponent2d::ResolutionMode::Layer)
+      .end_enum()
+      .property(
+          "resolutionMode",
+          [](const PhCamera3dSourceComponent2d &c) {
+            return static_cast<int>(c.getResolutionMode());
+          },
+          [](PhCamera3dSourceComponent2d &c, int v) {
+            c.setResolutionMode(
+                static_cast<PhCamera3dSourceComponent2d::ResolutionMode>(v));
+          })
+      .meta(PhMeta::Enum, "Camera3dSourceResolutionMode");
 }

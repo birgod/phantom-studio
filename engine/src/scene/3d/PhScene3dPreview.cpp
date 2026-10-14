@@ -111,7 +111,9 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   scn.getRootNode()->addChild(builtCameraNode);
   auto camera = std::make_shared<PhCameraComponent3d>();
   builtCameraNode->addComponent(camera);
-  camera->setPerspective(kFovDegrees, 1.0f, nearPlane, farPlane);
+  // Square, drawn at whatever size the thumbnail is: only the shape matters.
+  camera->setResolution({1, 1});
+  camera->setPerspective(kFovDegrees, nearPlane, farPlane);
   scn.setRuntimeCamera(camera.get());
   cameraNode = builtCameraNode;
   applyOrbit();

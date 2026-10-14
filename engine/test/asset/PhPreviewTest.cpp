@@ -425,7 +425,8 @@ TEST(PhPreviewScene, RendersSavedScene) {
     auto *cameraNode = new PhNode3d("Camera");
     cameraNode->transform().setPosition(PhVector3f(0.0f, 0.0f, 3.0f));
     auto camera = std::make_shared<PhCameraComponent3d>();
-    camera->setPerspective(45.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(45.0f, 0.1f, 100.0f);
     cameraNode->addComponent(camera);
     scene.getRootNode()->addChild(cameraNode);
     scene.setRuntimeCamera(camera.get());

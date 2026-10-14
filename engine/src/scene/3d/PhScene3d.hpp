@@ -261,12 +261,11 @@ private:
                             std::vector<PhCameraComponent3d *> &out);
 
   // One camera into one render texture: the lit scene, the post-process chain,
-  // then the overlay pass. With `adoptAspect` the camera takes the texture's
-  // aspect as its own (its target texture is what it is for); without, the
-  // aspect is used for this picture only (a feed, one of possibly several).
-  // True once the texture holds the new picture. Called with renderMutex held.
+  // then the overlay pass. The camera keeps its own resolution; a texture of
+  // another shape gets the middle of its frame (getViewProjectionMatrix with
+  // an aspect). True once the texture holds the new picture. Called with
+  // renderMutex held.
   bool renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhCameraComponent3d &camera,
-                              PhRenderTextureResource &target,
-                              bool adoptAspect);
+                              PhRenderTextureResource &target);
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhRect.hpp"
 #include <string_view>
 
 class PhTextureResource;
@@ -29,4 +30,10 @@ public:
   // own UVs so it ignores them.
   virtual bool flipHorizontal() const { return false; }
   virtual bool flipVertical() const { return false; }
+
+  // Where on the default rect the picture goes, in fractions of the node's
+  // size (0..1, top-left origin). The whole node unless a source letterboxes
+  // its picture: the rest of the node is then left empty. Honored, and
+  // ignored, where the flips are.
+  virtual PhRectf contentRect() const { return {0.0f, 0.0f, 1.0f, 1.0f}; }
 };

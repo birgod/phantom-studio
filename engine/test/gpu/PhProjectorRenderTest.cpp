@@ -111,7 +111,8 @@ struct ProjectorSceneFixture {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     target.setRuntimeCamera(camera.get());
   }
 
@@ -132,7 +133,8 @@ struct ProjectorSceneFixture {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(camera.get());
   }
 
@@ -554,7 +556,8 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   cameraNode->addComponent(camera);
   cameraNode->transform().setPosition({0.0f, 1.5f, 4.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
-  camera->setPerspective(45.0f, 1.0f, 0.1f, 100.0f);
+  camera->setResolution({512, 512});
+  camera->setPerspective(45.0f, 0.1f, 100.0f);
   scene.getRootNode()->addChild(cameraNode);
   scene.setRuntimeCamera(camera.get());
 

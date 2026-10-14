@@ -12,10 +12,15 @@ class PhCameraFeed;
  * @brief A layer that shows a camera of a 3D scene
  *
  * The 3D scene is another scene, on another runtime, so the layer does not
- * draw it: it asks that scene for a feed (PhCameraFeed) of the camera at the
- * layer's own size, and shows what comes back. The picture therefore always
- * has the resolution and the shape of the place it is shown in -- the camera's
- * aspect is taken from the layer, not the other way round.
+ * draw it: it asks that scene for a feed (PhCameraFeed) of the camera and
+ * shows what comes back.
+ *
+ * The camera has a resolution of its own (PhCameraComponent3d::getResolution)
+ * and the layer never changes it: one camera can be shown in many places. What
+ * the layer decides is how that frame meets its own shape (FitMode) and how
+ * many pixels the picture is drawn with (ResolutionMode). Whatever it
+ * decides, the picture is only ever the camera's frame or the middle of it --
+ * never more than the camera sees.
  *
  * What a render texture asset does, without the asset: nothing to create,
  * nothing to size, nothing to wire on two sides. The asset still has its own
@@ -31,6 +36,23 @@ class PhCameraFeed;
  */
 class PH_API PhCamera3dSourceComponent2d : public PhComponent2d,
                                            public PhTextureProvider2d {
+public:
+  // How the camera's frame meets a layer of another shape.
+  //
+  // `Fill` covers the layer with the middle of the frame, cutting off what
+  // overhangs. `Fit` shows the whole frame and leaves the rest of the layer
+  // empty. `Stretch` shows the whole frame over the whole layer, out of
+  // proportion. Of one shape, all three are the same picture.
+  enum class FitMode { Fill, Fit, Stretch };
+
+  // How many pixels the picture is drawn with.
+  //
+  // `Camera` is the camera's own resolution, wherever and however large the
+  // layer is shown: what it would really record. `Layer` is the pixels the
+  // layer covers on its canvas, so a small layer costs little and a large one
+  // stays sharp.
+  enum class ResolutionMode { Camera, Layer };
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -51,12 +73,20 @@ public:
   // open 3D scene.
   std::string getSourceCameraOptions() const;
 
-  // The size the picture is asked for at: the layer's, in the pixels of the
-  // canvas it is drawn into.
+  void setFitMode(FitMode mode);
+  FitMode getFitMode() const;
+
+  void setResolutionMode(ResolutionMode mode);
+  ResolutionMode getResolutionMode() const;
+
+  // The size the picture is asked for at, per the two modes: of the frame's
+  // shape, or of the layer's for Fill.
   int pictureWidth() const;
   int pictureHeight() const;
 
   PhTextureResource *texture() const override;
+  // Fit's letterbox: the frame's shape, centred in the layer.
+  PhRectf contentRect() const override;
 
   // The picture changes on the 3D scene's clock, not this one's.
   bool hasLiveContent() const override;

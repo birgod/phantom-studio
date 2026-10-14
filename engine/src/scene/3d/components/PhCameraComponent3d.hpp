@@ -26,8 +26,8 @@ public:
   PhCameraComponent3d(PhCameraComponent3d &&) = delete;
   PhCameraComponent3d &operator=(PhCameraComponent3d &&) = delete;
 
-  void setPerspective(float fov, float aspectRatio, float nearPlane,
-                      float farPlane);
+  // The aspect is the resolution's (setResolution), as a projector's is.
+  void setPerspective(float fov, float nearPlane, float farPlane);
   void setOrthographic(float left, float right, float bottom, float top,
                        float nearPlane, float farPlane);
 
@@ -37,15 +37,22 @@ public:
   PhMatrix4f getProjectionMatrix() const;
   PhMatrix4f getViewMatrix() const;
   PhMatrix4f getViewProjectionMatrix() const;
-  // The same for a picture of another aspect, leaving the camera's own alone:
-  // a camera shown in several places at once has one aspect per place, and
-  // setting it for each would be a property change every frame.
+  // The same frame in a picture of another shape: the middle of it, cropped
+  // to that shape -- never more than the camera sees, and never stretched.
+  // The camera itself is left alone: one camera shown in several places has
+  // one shape per place, and taking each on would be a property change every
+  // frame.
   PhMatrix4f getViewProjectionMatrix(float aspectRatio) const;
 
   void setFieldOfView(float fov);
   float getFieldOfView() const;
 
-  void setAspectRatio(float aspectRatio);
+  // The camera's native resolution, in pixels: what it is, not where it is
+  // shown. The aspect ratio is derived from it, and a picture asked of the
+  // camera at another size is the same frame (see the overload above).
+  void setResolution(const PhVector2i &resolution);
+  PhVector2i getResolution() const;
+
   float getAspectRatio() const;
 
   void setNearPlane(float nearPlane);

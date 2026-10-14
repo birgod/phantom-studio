@@ -66,7 +66,8 @@ struct GizmoSceneFixture {
     cameraNode->addComponent(cameraComponent);
     cameraNode->transform().setPosition({0.0f, 0.0f, 10.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    cameraComponent->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    cameraComponent->setResolution({512, 512});
+    cameraComponent->setPerspective(60.0f, 0.1f, 100.0f);
     camera = cameraComponent.get();
     scene.setRuntimeCamera(cameraComponent.get());
   }

@@ -794,8 +794,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 
   for (auto *cam : cameras)
     if (auto *rt = cam->getTargetTexture().get();
-        rt && renderCameraIntoLocked(commandBuffer, *cam, *rt,
-                                     /*adoptAspect=*/true))
+        rt && renderCameraIntoLocked(commandBuffer, *cam, *rt))
       _impl->offscreenVersions[rt] = rt->getVersion();
 }
 
@@ -812,16 +811,14 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     // Not cleared to the scene's colour: a feed is a layer, and where the
     // camera sees nothing the layers beneath show through -- as they do
     // through a render texture, which is transparent unless told otherwise.
-    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture(),
-                               /*adoptAspect=*/false))
+    if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture()))
       feed->markFrame();
   }
 }
 
 bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        PhCameraComponent3d &camera,
-                                       PhRenderTextureResource &target,
-                                       bool adoptAspect) {
+                                       PhRenderTextureResource &target) {
   auto *cam = &camera;
   auto *rt = &target;
   {
@@ -842,8 +839,6 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     const float targetHeight = static_cast<float>(color->height());
     const float aspect =
         targetHeight > 0.0f ? targetWidth / targetHeight : 1.0f;
-    if (adoptAspect)
-      cam->setAspectRatio(aspect);
 
     PhGpuColorTargetInfo colorInfo;
     colorInfo.texture = scene;
@@ -861,9 +856,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       return false;
-    const PhMatrix4f viewProjection = adoptAspect
-                                          ? cam->getViewProjectionMatrix()
-                                          : cam->getViewProjectionMatrix(aspect);
+    // The camera's frame, cropped to the target's shape when it has another.
+    const PhMatrix4f viewProjection = cam->getViewProjectionMatrix(aspect);
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;

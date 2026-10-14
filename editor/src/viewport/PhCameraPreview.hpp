@@ -47,6 +47,8 @@ signals:
 protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onRuntimeChanged() override;
+  // The camera's resolution can be edited while it is shown.
+  void onObjectDirectoryChanged(const PhSceneObjectDirectory &) override;
   void refreshRenderRequest() override { updateRuntimeRenderRequest(); }
   void doRender() override {}
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;

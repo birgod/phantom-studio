@@ -2052,9 +2052,13 @@ void PhSceneRuntime::publishObjectDirectory() {
       const auto *node = directory->findObject(entry.parentId);
       const std::string &name =
           node && !node->name.empty() ? node->name : entry.name;
+      PhVector2i resolution(0, 0);
+      if (auto *camera =
+              findSceneObjectById<PhCameraComponent3d>(*_impl->scene, entry.id))
+        resolution = camera->getResolution();
       cameras.push_back({entry.id, _impl->scene->getId(),
                          sceneName.empty() ? name : sceneName + " / " + name,
-                         entry.parentId});
+                         entry.parentId, resolution.x(), resolution.y()});
     }
     PhCameraFeed::publishCameras(_impl->scene->getId(), std::move(cameras));
   }

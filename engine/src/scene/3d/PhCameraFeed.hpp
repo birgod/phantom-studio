@@ -16,6 +16,10 @@ struct PH_API PhCameraFeedSource {
   std::string label;
   // The node the camera is on: what dragging it from an outliner names.
   std::string nodeId;
+  // The camera's resolution (PhCameraComponent3d::getResolution): what a
+  // layer showing it sizes and shapes its picture by.
+  int width = 0;
+  int height = 0;
 };
 
 /**

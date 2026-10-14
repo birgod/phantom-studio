@@ -49,7 +49,7 @@ void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
   cameraNode->transform().setPosition(cameraPosition);
   cameraNode->transform().lookAt(target);
   auto camera = std::make_shared<PhCameraComponent3d>();
-  camera->setPerspective(52.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+  camera->setPerspective(52.0f, 0.1f, 100.0f);
   cameraNode->addComponent(camera);
 
   PhScene3dRenderer renderer;

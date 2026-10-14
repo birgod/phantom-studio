@@ -83,7 +83,8 @@ struct PanoramaSceneFixture {
     viewNode->addComponent(view);
     viewNode->transform().setPosition({0.0f, 0.0f, 12.0f});
     viewNode->transform().lookAt(PhVector3f::Zero());
-    view->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    view->setResolution({512, 512});
+    view->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(view.get());
 
     // The editor's path: a loaded scene is what makes a component's resources

@@ -195,10 +195,16 @@ float cameraVisualizationHitDistance(const CameraVisualization &visualization,
   return bestT;
 }
 
+float aspectRatioOf(const PhVector2i &resolution) {
+  return static_cast<float>(resolution.x()) /
+         static_cast<float>(resolution.y());
+}
+
 } // namespace
 
 struct PhCameraComponent3d::Impl {
   PhProjection3d projection;
+  PhVector2i resolution = PhVector2i(1920, 1080);
 
   // Viewport (normalized 0-1)
   PhVector4f viewport = PhVector4f(0.0f, 0.0f, 1.0f, 1.0f);
@@ -210,20 +216,22 @@ struct PhCameraComponent3d::Impl {
   PhSharedRef<PhRenderTextureResource> targetTexture;
 };
 
-PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {
+  _impl->projection.setAspectRatio(aspectRatioOf(_impl->resolution));
+}
 
 PhCameraComponent3d::~PhCameraComponent3d() = default;
 
-void PhCameraComponent3d::setPerspective(float fov, float aspectRatio,
-                                         float nearPlane, float farPlane) {
+void PhCameraComponent3d::setPerspective(float fov, float nearPlane,
+                                         float farPlane) {
   if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
       _impl->projection.getFieldOfView() == fov &&
-      _impl->projection.getAspectRatio() == aspectRatio &&
       _impl->projection.getNearPlane() == nearPlane &&
       _impl->projection.getFarPlane() == farPlane) {
     return;
   }
-  _impl->projection.setPerspective(fov, aspectRatio, nearPlane, farPlane);
+  _impl->projection.setPerspective(fov, aspectRatioOf(_impl->resolution),
+                                   nearPlane, farPlane);
   notifyPropertyChanged("projection");
 }
 
@@ -275,9 +283,16 @@ PhMatrix4f PhCameraComponent3d::getViewProjectionMatrix() const {
 
 PhMatrix4f
 PhCameraComponent3d::getViewProjectionMatrix(float aspectRatio) const {
-  PhProjection3d projection = _impl->projection;
-  projection.setAspectRatio(aspectRatio);
-  return projection.getMatrix() * getViewMatrix();
+  // Cropped in clip space, after the projection: whatever the projection is --
+  // perspective or orthographic, shifted or not -- the middle of its frame
+  // stays the middle, and the picture is only ever a part of what it frames.
+  const float own = getAspectRatio();
+  PhMatrix4f crop = PhMatrix4f::Identity();
+  if (aspectRatio > own)
+    crop(1, 1) = aspectRatio / own; // wider: the frame's top and bottom go
+  else if (aspectRatio > 0.0f && aspectRatio < own)
+    crop(0, 0) = own / aspectRatio; // taller: its sides go
+  return crop * getViewProjectionMatrix();
 }
 
 void PhCameraComponent3d::setFieldOfView(float fov) {
@@ -292,12 +307,20 @@ float PhCameraComponent3d::getFieldOfView() const {
   return _impl->projection.getFieldOfView();
 }
 
-void PhCameraComponent3d::setAspectRatio(float aspectRatio) {
-  if (_impl->projection.getAspectRatio() == aspectRatio) {
+void PhCameraComponent3d::setResolution(const PhVector2i &resolution) {
+  const PhVector2i clamped(std::max(resolution.x(), 1),
+                           std::max(resolution.y(), 1));
+  if (_impl->resolution == clamped) {
     return;
   }
-  _impl->projection.setAspectRatio(aspectRatio);
+  _impl->resolution = clamped;
+  _impl->projection.setAspectRatio(aspectRatioOf(clamped));
+  notifyPropertyChanged("resolution");
   notifyPropertyChanged("aspectRatio");
+}
+
+PhVector2i PhCameraComponent3d::getResolution() const {
+  return _impl->resolution;
 }
 
 float PhCameraComponent3d::getAspectRatio() const {
@@ -435,6 +458,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Widget, "slider")
+      .property("resolution", &PhCameraComponent3d::getResolution,
+                &PhCameraComponent3d::setResolution)
+      .meta(PhMeta::Min, 1)
       .property(
           "nearPlane",
           [](const PhCameraComponent3d &c) { return c.getNearPlane(); },

@@ -517,8 +517,9 @@ void PhCameraControllerComponent3d::updateAspectRatio() {
   if (!getNode())
     return;
   auto *cam = getNode()->getComponent<PhCameraComponent3d>();
-  if (cam && _impl->viewH > 0)
-    cam->setAspectRatio(float(_impl->viewW) / float(_impl->viewH));
+  // A view's camera is as large as the view: its picture is the viewport.
+  if (cam && _impl->viewW > 0 && _impl->viewH > 0)
+    cam->setResolution({_impl->viewW, _impl->viewH});
   syncProjection();
 }
 

@@ -75,7 +75,8 @@ struct FlatSceneFixture {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(camera.get());
   }
 };
@@ -249,7 +250,8 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 5.0f, 0.01f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(camera.get());
   };
 
@@ -309,7 +311,8 @@ TEST_F(PhPostProcessRender, ToneMappingDoesNotTouchOverlays) {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 2.0f, 4.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(camera.get());
 
     PhScene3dRenderer renderer;

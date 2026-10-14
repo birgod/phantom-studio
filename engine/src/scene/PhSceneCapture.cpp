@@ -125,15 +125,16 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
         return result;
       }
       rig->transform() = PhTransformf(projector->getNode()->getWorldMatrix());
-      aspect = projector->getAspectRatio();
-      eye->setPerspective(projector->getFieldOfView(), aspect,
+      eye->setResolution(projector->getResolution());
+      aspect = eye->getAspectRatio();
+      eye->setPerspective(projector->getFieldOfView(),
                           projector->getNearPlane(), projector->getFarPlane());
       eye->setLensShift(projector->getLensShift());
     } else {
       rig->transform().setPosition(request.position);
       rig->transform().lookAt(request.target);
-      aspect = 16.0f / 9.0f;
-      eye->setPerspective(request.fieldOfView, aspect, 0.01f, 1000.0f);
+      aspect = eye->getAspectRatio(); // the default resolution's, 16:9
+      eye->setPerspective(request.fieldOfView, 0.01f, 1000.0f);
     }
     camera = eye.get();
   }

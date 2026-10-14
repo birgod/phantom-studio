@@ -383,7 +383,18 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (!_impl->uploadShape(*shape, fh, fv))
     return;
 
-  const PhMatrix4f mvp = ortho * node->getRenderMatrix();
+  PhMatrix4f mvp = ortho * node->getRenderMatrix();
+  // A letterboxed source fills only part of the default rect. A shape
+  // provider's geometry is its own, as its UVs are (see the flips above).
+  if (!sp && !materialTexture && tp) {
+    const PhRectf content = tp->contentRect();
+    PhMatrix4f place = PhMatrix4f::Identity();
+    place(0, 0) = content.width();
+    place(1, 1) = content.height();
+    place(0, 3) = content.x();
+    place(1, 3) = content.y();
+    mvp = mvp * place;
+  }
 
   cb.bindGraphicsPipeline(*pipeline);
   cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);

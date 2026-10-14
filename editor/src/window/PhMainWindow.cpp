@@ -388,7 +388,7 @@ PhNode3d *createEditorCameraNode(const PhVector3f &position,
   camNode->transform().lookAt(target);
   auto cam = std::make_shared<PhCameraComponent3d>();
   cam->setFlag(PhComponentFlag::EditorOnly);
-  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  cam->setPerspective(60.0f, 0.1f, 1000.0f);
   camNode->addComponent(cam);
   return camNode;
 }
@@ -428,7 +428,7 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
     auto *camera = keep->getComponent<PhCameraComponent3d>();
     if (!camera) {
       auto newCamera = std::make_shared<PhCameraComponent3d>();
-      newCamera->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+      newCamera->setPerspective(60.0f, 0.1f, 1000.0f);
       keep->addComponent(newCamera);
       camera = newCamera.get();
     }

@@ -106,7 +106,8 @@ struct DomeSceneFixture {
     cameraNode->addComponent(cam);
     cameraNode->transform().setPosition(axis * 1.5f);
     cameraNode->transform().lookAt(axis * 6.0f);
-    cam->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    cam->setResolution({512, 512});
+    cam->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(cam.get());
 
     scene.load();

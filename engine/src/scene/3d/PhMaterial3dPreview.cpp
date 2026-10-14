@@ -52,7 +52,9 @@ struct PhMaterial3dPreview::Impl {
     cameraNode->transform().setPosition(
         PhVector3f(0.25f, 0.2f, 1.0f).normalized() * distance);
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(kFovDegrees, 1.0f, distance * 0.1f,
+    // Square, drawn at whatever size the thumbnail is: only the shape matters.
+    camera->setResolution({1, 1});
+    camera->setPerspective(kFovDegrees, distance * 0.1f,
                            distance + kSphereRadius * 4.0f);
     builtScene->setRuntimeCamera(camera.get());
 

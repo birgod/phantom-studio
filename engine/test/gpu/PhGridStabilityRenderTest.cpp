@@ -83,8 +83,9 @@ struct GridScene {
     const float az = radians(azimuthDegrees), el = radians(elevation);
     const PhVector3f offset(std::cos(el) * std::sin(az), std::sin(el),
                             std::cos(el) * std::cos(az));
-    camera->setPerspective(kFov, 1.0f,
-                           std::clamp(distance * 0.01f, 0.001f, 0.1f), kFar);
+    camera->setResolution({512, 512});
+    camera->setPerspective(kFov, std::clamp(distance * 0.01f, 0.001f, 0.1f),
+                           kFar);
     cameraNode->transform().setPosition(pivot + offset * distance);
     cameraNode->transform().lookAt(pivot);
   }

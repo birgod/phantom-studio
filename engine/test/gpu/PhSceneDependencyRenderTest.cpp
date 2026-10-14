@@ -117,7 +117,8 @@ protected:
     auto *cameraNode = new PhNode3d("Stage Cam");
     _studio->getRootNode()->addChild(cameraNode);
     auto camera = std::make_shared<PhCameraComponent3d>();
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({32, 32}); // the layer's: one picture, unscaled
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
     auto *screenNode = new PhNode3d("Screen");

@@ -81,7 +81,8 @@ struct Scene3dFixture {
     cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
     auto cam = std::make_shared<PhCameraComponent3d>();
-    cam->setPerspective(60.0f, 2.0f, 0.1f, 100.0f);
+    cam->setResolution({200, 100});
+    cam->setPerspective(60.0f, 0.1f, 100.0f);
     camera = cam.get();
     cameraNode->addComponent(cam);
 

@@ -896,7 +896,8 @@ std::shared_ptr<PhScene3d> emptyScene(std::string &cameraId) {
   cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
   auto camera = std::make_shared<PhCameraComponent3d>();
-  camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+  camera->setResolution({512, 512});
+  camera->setPerspective(60.0f, 0.1f, 100.0f);
   cameraId = camera->getId();
   cameraNode->addComponent(camera);
   return scene;

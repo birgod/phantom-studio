@@ -538,7 +538,8 @@ TEST(PhCameraComponent3dTest, ViewMatrixConvertsWorldForwardToNegativeViewZ) {
 TEST(PhCameraComponent3dTest,
      PerspectiveProjectionMapsNearAndFarToZeroOneDepth) {
   PhCameraComponent3d camera;
-  camera.setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+  camera.setResolution({512, 512});
+  camera.setPerspective(60.0f, 0.1f, 100.0f);
 
   PhMatrix4f projection = camera.getProjectionMatrix();
   PhVector4f nearClip =
@@ -565,13 +566,63 @@ TEST(PhCameraComponent3dTest,
   EXPECT_NEAR(farClip.z(), 1.0f, 1e-5f);
 }
 
+// A camera's shape is its resolution's, as a projector's is.
+TEST(PhCameraComponent3dTest, DerivesAspectRatioFromResolution) {
+  PhCameraComponent3d camera;
+
+  EXPECT_EQ(camera.getResolution(), PhVector2i(1920, 1080));
+  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 16.0f / 9.0f);
+
+  camera.setResolution({1440, 1080});
+  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 4.0f / 3.0f);
+
+  const PhMatrix4f projection = camera.getProjectionMatrix();
+  const float tanHalfFov =
+      std::tan(camera.getFieldOfView() * (std::numbers::pi_v<float> / 360.0f));
+  EXPECT_NEAR(projection(0, 0), 1.0f / ((4.0f / 3.0f) * tanHalfFov), 1e-5f);
+
+  camera.setResolution({0, 0});
+  EXPECT_EQ(camera.getResolution(), PhVector2i(1, 1));
+  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 1.0f);
+}
+
+// ⚠️ A picture of another shape is the middle of the camera's frame: cropped,
+// never widened past what the camera sees and never stretched.
+TEST(PhCameraComponent3dTest, APictureOfAnotherShapeIsTheMiddleOfTheFrame) {
+  PhCameraComponent3d camera;
+  camera.setResolution({200, 100});
+  camera.setPerspective(60.0f, 0.1f, 100.0f);
+  camera.setLensShift({0.2f, -0.1f});
+
+  const auto ndc = [](const PhMatrix4f &viewProjection) {
+    const PhVector4f clip(viewProjection * PhVector4f(0.3f, 0.2f, -5.0f, 1.0f));
+    return PhVector2f(clip.x() / clip.w(), clip.y() / clip.w());
+  };
+  const PhVector2f own = ndc(camera.getViewProjectionMatrix());
+
+  // Square: the frame's sides go, so what is left is twice as wide on screen.
+  const PhVector2f square = ndc(camera.getViewProjectionMatrix(1.0f));
+  EXPECT_NEAR(square.x(), own.x() * 2.0f, 1e-5f);
+  EXPECT_NEAR(square.y(), own.y(), 1e-5f);
+
+  // Wider still: its top and bottom go.
+  const PhVector2f wide = ndc(camera.getViewProjectionMatrix(4.0f));
+  EXPECT_NEAR(wide.x(), own.x(), 1e-5f);
+  EXPECT_NEAR(wide.y(), own.y() * 2.0f, 1e-5f);
+
+  // Its own shape is its own frame, and asking changes nothing about it.
+  EXPECT_TRUE(camera.getViewProjectionMatrix(2.0f).isApprox(
+      camera.getViewProjectionMatrix()));
+  EXPECT_EQ(camera.getResolution(), PhVector2i(200, 100));
+}
+
 TEST(PhProjection3dTest, MatchesCameraPerspectiveProjection) {
   PhProjection3d projectionData;
   projectionData.setPerspective(45.0f, 16.0f / 9.0f, 0.25f, 250.0f);
   projectionData.setLensShift({0.1f, -0.2f});
 
   PhCameraComponent3d camera;
-  camera.setPerspective(45.0f, 16.0f / 9.0f, 0.25f, 250.0f);
+  camera.setPerspective(45.0f, 0.25f, 250.0f);
   camera.setLensShift({0.1f, -0.2f});
 
   EXPECT_TRUE(
@@ -603,7 +654,7 @@ makeControlledCamera(std::shared_ptr<PhCameraControllerComponent3d> &outCtrl) {
   node->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
   node->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
   auto cam = std::make_shared<PhCameraComponent3d>();
-  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  cam->setPerspective(60.0f, 0.1f, 1000.0f);
   node->addComponent(cam);
   outCtrl = std::make_shared<PhCameraControllerComponent3d>();
   node->addComponent(outCtrl);
@@ -843,7 +894,8 @@ TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
   viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
   auto viewCamera = std::make_shared<PhCameraComponent3d>();
-  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewCamera->setResolution({640, 480});
+  viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
   auto *cameraNode = new PhNode3d("Camera");
@@ -870,7 +922,8 @@ struct MarqueeFixture {
   MarqueeFixture() {
     viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
     viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
-    view->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+    view->setResolution({640, 480});
+    view->setPerspective(60.0f, 0.1f, 100.0f);
     viewNode.addComponent(view);
     upper = addBox("Upper", {0.0f, 1.5f, 0.0f});
     lower = addBox("Lower", {0.0f, -1.5f, 0.0f});
@@ -1034,7 +1087,8 @@ TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
   viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
   viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
   auto viewCamera = std::make_shared<PhCameraComponent3d>();
-  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewCamera->setResolution({640, 480});
+  viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
   auto *cameraNode = new PhNode3d("Camera");
@@ -1054,7 +1108,8 @@ TEST(PhScene3dTest, PickNodeSelectsProjectorVisualization) {
   viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
   viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
   auto viewCamera = std::make_shared<PhCameraComponent3d>();
-  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewCamera->setResolution({640, 480});
+  viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
   auto *projectorNode = new PhNode3d("Projector");

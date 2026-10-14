@@ -28,16 +28,17 @@
 
 // A 2D layer showing a camera of a 3D scene directly, with no render texture
 // asset in between. The 3D scene is drawn by its own runtime -- the layer only
-// asks for a picture at its size -- so these run both runtimes and nothing
-// else: no viewport is open on either scene.
+// asks for a picture -- so these run both runtimes and nothing else: no
+// viewport is open on either scene.
 namespace {
 
 constexpr const char *kStudioPath = "scenes/studio.scene";
 constexpr const char *kShowPath = "scenes/show.scene";
-// Twice as wide as tall, so a picture taken at the camera's own aspect, or
-// stretched, is not the same picture.
+// The layer twice as wide as tall and the camera square, so a picture of
+// either shape, or a stretched one, is not the same picture.
 constexpr int kLayerWidth = 48;
 constexpr int kLayerHeight = 24;
+constexpr int kCameraSide = 32;
 constexpr PhColor kRed{1.0f, 0.0f, 0.0f, 1.0f};
 
 class PhCamera3dSourceRender : public ::testing::Test {
@@ -108,7 +109,8 @@ protected:
     auto *cameraNode = new PhNode3d("Stage Cam");
     _studio->getRootNode()->addChild(cameraNode);
     auto camera = std::make_shared<PhCameraComponent3d>();
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({kCameraSide, kCameraSide});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
     cameraNode->transform().lookAt(PhVector3f(0.0f, 0.0f, -1.0f));
@@ -178,6 +180,33 @@ protected:
       frame();
   }
 
+  // What the layer shows, or null before it shows anything.
+  static std::shared_ptr<const PhImage>
+  pictureOf(const PhCamera3dSourceComponent2d *layer) {
+    auto *texture = layer->texture();
+    return texture ? texture->acquireImage() : nullptr;
+  }
+
+  // A ball so close to the camera that it fills the whole frame.
+  void fillTheFrame() {
+    editStudio([&] {
+      auto ball = PhPrimitiveMesh3d::createSphere(1.0f, 24, 16);
+      auto material = std::make_shared<PhUnlitMaterial3dResource>();
+      material->setBaseColor(kRed);
+      _keepAlive.push_back(ball);
+      _keepAlive.push_back(material);
+      auto *node = new PhNode3d("Wall");
+      _studio->getRootNode()->addChild(node);
+      node->transform().setPosition({0.0f, 0.0f, -1.5f});
+      auto mesh = std::make_shared<PhMeshComponent3d>();
+      mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+      node->addComponent(std::move(mesh));
+      auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+      renderer->setMaterialAt(0, material);
+      node->addComponent(std::move(renderer));
+    });
+  }
+
   bool canvasImage(PhImage &image) {
     auto master = _canvas->getSharedGpuTexture();
     if (!master)
@@ -195,29 +224,30 @@ bool PhCamera3dSourceRender::_engineReady = false;
 
 } // namespace
 
-// The camera's picture, at the layer's size, the right way up -- on the layer
-// and on the canvas that carries it -- with nothing rendering the 3D scene
-// but its own runtime.
-TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnSize) {
+// The camera's picture, at the camera's resolution and cropped to the layer's
+// shape, the right way up -- on the layer and on the canvas that carries it --
+// with nothing rendering the 3D scene but its own runtime.
+TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnResolution) {
   point(_layer);
   frames(4);
 
-  auto *texture = _layer->texture();
-  if (!texture)
+  auto picture = pictureOf(_layer);
+  if (!picture)
     GTEST_SKIP() << "offscreen render unavailable";
-  auto picture = texture->acquireImage();
-  ASSERT_TRUE(picture && picture->isValid());
-  EXPECT_EQ(picture->width(), kLayerWidth);
-  EXPECT_EQ(picture->height(), kLayerHeight);
+  ASSERT_TRUE(picture->isValid());
+  // The camera's width, and as much of its height as a 2:1 layer keeps.
+  EXPECT_EQ(picture->width(), kCameraSide);
+  EXPECT_EQ(picture->height(), kCameraSide / 2);
 
-  const int x = kLayerWidth / 2;
-  EXPECT_GT(picture->getPixel(x, kLayerHeight / 4).r, 0.5f)
+  const int px = picture->width() / 2;
+  EXPECT_GT(picture->getPixel(px, picture->height() / 4).r, 0.5f)
       << "the ball above the middle is not at the top";
-  EXPECT_LT(picture->getPixel(x, kLayerHeight * 3 / 4).r, 0.1f)
+  EXPECT_LT(picture->getPixel(px, picture->height() * 3 / 4).r, 0.1f)
       << "the bottom of the picture is not empty";
 
   PhImage canvas;
   ASSERT_TRUE(canvasImage(canvas));
+  const int x = kLayerWidth / 2;
   EXPECT_GT(canvas.getPixel(x, kLayerHeight / 4).r, 0.5f)
       << "the canvas shows the picture upside down";
   EXPECT_LT(canvas.getPixel(x, kLayerHeight * 3 / 4).r, 0.1f);
@@ -230,12 +260,12 @@ TEST_F(PhCamera3dSourceRender, TheCamerasNodeNamesItToo) {
   _layer->setSourceCamera(_camera->getNode()->getId());
   frames(4);
 
-  auto *texture = _layer->texture();
-  if (!texture)
+  auto picture = pictureOf(_layer);
+  if (!picture)
     GTEST_SKIP() << "offscreen render unavailable";
-  auto picture = texture->acquireImage();
-  ASSERT_TRUE(picture && picture->isValid());
-  EXPECT_GT(picture->getPixel(kLayerWidth / 2, kLayerHeight / 4).r, 0.5f)
+  ASSERT_TRUE(picture->isValid());
+  EXPECT_GT(picture->getPixel(picture->width() / 2, picture->height() / 4).r,
+            0.5f)
       << "the node's camera is the one shown";
 }
 
@@ -246,15 +276,14 @@ TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
   point(_layer);
   frames(4);
 
-  auto *texture = _layer->texture();
-  if (!texture)
+  auto picture = pictureOf(_layer);
+  if (!picture)
     GTEST_SKIP() << "offscreen render unavailable";
-  auto picture = texture->acquireImage();
-  ASSERT_TRUE(picture && picture->isValid());
-  const int x = kLayerWidth / 2;
-  EXPECT_GT(picture->getPixel(x, kLayerHeight / 4).a, 0.9f)
+  ASSERT_TRUE(picture->isValid());
+  const int x = picture->width() / 2;
+  EXPECT_GT(picture->getPixel(x, picture->height() / 4).a, 0.9f)
       << "the ball itself is not opaque";
-  EXPECT_LT(picture->getPixel(x, kLayerHeight * 3 / 4).a, 0.1f)
+  EXPECT_LT(picture->getPixel(x, picture->height() * 3 / 4).a, 0.1f)
       << "the empty part of the picture is not transparent";
 }
 
@@ -265,6 +294,8 @@ TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
 TEST_F(PhCamera3dSourceRender,
        TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   point(_layer);
+  // Drawn at the layer's size, for enough of an edge to look at.
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
   _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);
 
@@ -296,13 +327,112 @@ TEST_F(PhCamera3dSourceRender,
   EXPECT_GT(edges, 0) << "the edge is not anti-aliased at all";
 }
 
-// ⚠️ The layer's aspect is the picture's, and it is not written back: the
-// camera may be shown somewhere else at another one, and changing it every
-// frame would be a property change every frame.
-TEST_F(PhCamera3dSourceRender, TheCameraKeepsItsOwnAspect) {
+// ⚠️ The layer's shape is not written back to the camera: the camera may be
+// shown somewhere else at another one, and changing it every frame would be a
+// property change every frame.
+TEST_F(PhCamera3dSourceRender, TheCameraKeepsItsOwnResolution) {
+  point(_layer);
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
+  frames(4);
+  EXPECT_EQ(_camera->getResolution(), PhVector2i(kCameraSide, kCameraSide));
+  EXPECT_FLOAT_EQ(_camera->getAspectRatio(), 1.0f);
+}
+
+// At the camera's resolution, the layer's size is only how large the picture
+// is shown: the picture follows the camera instead.
+TEST_F(PhCamera3dSourceRender, AtTheCamerasResolutionThePictureFollowsIt) {
   point(_layer);
   frames(4);
-  EXPECT_FLOAT_EQ(_camera->getAspectRatio(), 1.0f);
+  if (!pictureOf(_layer))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  _layer->getNode()->setSize({kLayerWidth * 2, kLayerHeight * 2});
+  frames(4);
+  auto picture = pictureOf(_layer);
+  ASSERT_TRUE(picture);
+  EXPECT_EQ(picture->width(), kCameraSide) << "the layer's size was taken";
+  EXPECT_EQ(picture->height(), kCameraSide / 2);
+
+  editStudio(
+      [&] { _camera->setResolution({kCameraSide * 2, kCameraSide * 2}); });
+  frames(4);
+  picture = pictureOf(_layer);
+  ASSERT_TRUE(picture);
+  EXPECT_EQ(picture->width(), kCameraSide * 2)
+      << "the camera's new resolution was not taken";
+  EXPECT_EQ(picture->height(), kCameraSide);
+}
+
+// Fill crops the frame to the layer; Fit shows the whole frame and leaves the
+// rest of the layer empty, so what is beneath shows there.
+TEST_F(PhCamera3dSourceRender, FitShowsTheWholeFrameBetweenEmptyBars) {
+  point(_layer);
+  fillTheFrame();
+  frames(4);
+  if (!pictureOf(_layer))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  PhImage canvas;
+  ASSERT_TRUE(canvasImage(canvas));
+  const int middle = kLayerHeight / 2;
+  EXPECT_GT(canvas.getPixel(2, middle).r, 0.5f) << "Fill left the side empty";
+
+  _layer->setFitMode(PhCamera3dSourceComponent2d::FitMode::Fit);
+  frames(4);
+  auto picture = pictureOf(_layer);
+  ASSERT_TRUE(picture);
+  EXPECT_EQ(picture->width(), kCameraSide) << "not the whole frame";
+  EXPECT_EQ(picture->height(), kCameraSide);
+  // A square frame in a 2:1 layer: the middle half.
+  const PhRectf content = _layer->contentRect();
+  EXPECT_FLOAT_EQ(content.x(), 0.25f);
+  EXPECT_FLOAT_EQ(content.width(), 0.5f);
+  EXPECT_FLOAT_EQ(content.height(), 1.0f);
+
+  ASSERT_TRUE(canvasImage(canvas));
+  EXPECT_GT(canvas.getPixel(kLayerWidth / 2, middle).r, 0.5f)
+      << "the frame is not in the middle";
+  EXPECT_LT(canvas.getPixel(2, middle).r, 0.1f) << "the left bar is not empty";
+  EXPECT_LT(canvas.getPixel(kLayerWidth - 3, middle).r, 0.1f)
+      << "the right bar is not empty";
+}
+
+// Stretch shows the whole frame over the whole layer.
+TEST_F(PhCamera3dSourceRender, StretchShowsTheWholeFrameOverTheWholeLayer) {
+  point(_layer);
+  fillTheFrame();
+  _layer->setFitMode(PhCamera3dSourceComponent2d::FitMode::Stretch);
+  frames(4);
+  auto picture = pictureOf(_layer);
+  if (!picture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_EQ(picture->width(), kCameraSide);
+  EXPECT_EQ(picture->height(), kCameraSide);
+  EXPECT_EQ(_layer->contentRect(), PhRectf(0.0f, 0.0f, 1.0f, 1.0f));
+
+  PhImage canvas;
+  ASSERT_TRUE(canvasImage(canvas));
+  EXPECT_GT(canvas.getPixel(2, kLayerHeight / 2).r, 0.5f)
+      << "the frame does not reach the layer's side";
+}
+
+// At the layer's resolution, each fit asks for the pixels it covers.
+TEST_F(PhCamera3dSourceRender,
+       AtTheLayersResolutionEachFitIsSizedToWhatItCovers) {
+  point(_layer);
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
+  EXPECT_EQ(_layer->pictureWidth(), kLayerWidth);
+  EXPECT_EQ(_layer->pictureHeight(), kLayerHeight);
+
+  _layer->setFitMode(PhCamera3dSourceComponent2d::FitMode::Fit);
+  EXPECT_EQ(_layer->pictureWidth(), kLayerHeight) << "not the letterbox";
+  EXPECT_EQ(_layer->pictureHeight(), kLayerHeight);
+
+  // As many pixels as the layer, in the frame's shape.
+  _layer->setFitMode(PhCamera3dSourceComponent2d::FitMode::Stretch);
+  EXPECT_EQ(_layer->pictureWidth(), _layer->pictureHeight());
+  EXPECT_NEAR(_layer->pictureWidth() * _layer->pictureHeight(),
+              kLayerWidth * kLayerHeight, kLayerWidth);
 }
 
 // Two layers of one size on one camera are one picture, drawn once.
@@ -313,10 +443,11 @@ TEST_F(PhCamera3dSourceRender, LayersOfOneSizeShareOneFeed) {
   EXPECT_EQ(PhCameraFeed::forScene(studioId()).size(), 1u);
 }
 
-// A layer that grows asks for a new picture at the new size, and the old one
-// goes once nothing shows it.
+// At the layer's resolution, a layer that grows asks for a new picture at the
+// new size, and the old one goes once nothing shows it.
 TEST_F(PhCamera3dSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
   point(_layer);
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
   frames(4);
   if (!_layer->texture())
     GTEST_SKIP() << "offscreen render unavailable";
@@ -363,7 +494,8 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
     auto *backNode = new PhNode3d("Back Cam");
     _studio->getRootNode()->addChild(backNode);
     auto back = std::make_shared<PhCameraComponent3d>();
-    back->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    back->setResolution({kCameraSide, kCameraSide});
+    back->setPerspective(60.0f, 0.1f, 100.0f);
     backCamera = back.get();
     backNode->addComponent(std::move(back));
     backNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
@@ -375,6 +507,7 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
   ASSERT_NE(texture, nullptr);
   auto picture = texture->acquireImage();
   ASSERT_TRUE(picture);
-  EXPECT_LT(picture->getPixel(kLayerWidth / 2, kLayerHeight / 4).r, 0.1f)
+  EXPECT_LT(picture->getPixel(picture->width() / 2, picture->height() / 4).r,
+            0.1f)
       << "still showing the first camera";
 }

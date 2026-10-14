@@ -1,5 +1,6 @@
 #include "PhCameraPreview.hpp"
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraFeed.hpp>
 #include <PhNode3d.hpp>
 #include <PhPanoramicCameraComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -106,6 +107,19 @@ void PhCameraPreview::onViewportResized(uint32_t, uint32_t) {
 }
 
 void PhCameraPreview::onRuntimeChanged() { updateRuntimeRenderRequest(); }
+
+void PhCameraPreview::onObjectDirectoryChanged(const PhSceneObjectDirectory &) {
+  // Read from what the scene published with the directory, not asked of the
+  // scene: asking is a task, and a task publishes another directory.
+  const auto camera = PhCameraFeed::findCamera(_cameraComponentId);
+  if (!camera || camera->width <= 0 || camera->height <= 0)
+    return;
+  const qreal aspect = qreal(camera->width) / qreal(camera->height);
+  if (qFuzzyCompare(aspect, _cameraAspect))
+    return;
+  _cameraAspect = aspect;
+  emit cameraChanged();
+}
 
 void PhCameraPreview::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;

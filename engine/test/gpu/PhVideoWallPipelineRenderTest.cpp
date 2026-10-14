@@ -130,7 +130,8 @@ protected:
     auto *cameraNode = new PhNode3d("Camera");
     _studio->getRootNode()->addChild(cameraNode);
     auto camera = std::make_shared<PhCameraComponent3d>();
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     camera->setTargetTexture(PhSharedRef<PhRenderTextureResource>(
         _cameraTexture));
     cameraNode->addComponent(std::move(camera));

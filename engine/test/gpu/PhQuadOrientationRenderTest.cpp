@@ -96,7 +96,8 @@ struct QuadSceneFixture {
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 3.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
-    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    camera->setResolution({512, 512});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
     scene.setRuntimeCamera(camera.get());
   }
 };
