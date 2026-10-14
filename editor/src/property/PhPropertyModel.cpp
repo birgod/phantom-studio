@@ -3772,12 +3772,26 @@ std::vector<SceneObjectRef> collectSceneObjectRefs() {
 }
 
 // Friendly name for a scene-object reference stored as a bare id ("" -> None).
+// A target outside every scene is a resource -- a Transport node playing a
+// media texture on a material -- so it is named the way a resource field
+// names it.
 QString objectRefDisplayName(const std::string &id) {
   if (id.empty())
     return QString("None");
   for (const auto &ref : collectSceneObjectRefs())
     if (ref.id == id)
       return QString::fromStdString(ref.label);
+  if (auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+    if (auto resource = rs->getById(id)) {
+      if (!resource->getName().empty())
+        return QString::fromStdString(resource->getName());
+      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+        if (const auto *asset = as->getById(id);
+            asset && !asset->originalName.empty())
+          return QString::fromStdString(asset->originalName);
+      if (auto *type = resource->getTypeInfo())
+        return phDisplayTypeName(QString::fromStdString(type->getName()));
+    }
   return QString::fromStdString(id); // referent not currently addressable
 }
 
