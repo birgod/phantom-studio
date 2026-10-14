@@ -6,11 +6,15 @@
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
+#include <algorithm>
 
 struct PhGpuCommandBuffer::Impl {
   PhGpuDeviceRef device;
   SDL_GPUCommandBuffer *commandBuffer = nullptr;
   SDL_GPURenderPass *renderPass = nullptr;
+  // The open pass's attachments, as SDL measures them for its scissor check.
+  uint32_t targetWidth = UINT32_MAX;
+  uint32_t targetHeight = UINT32_MAX;
   // SDL forbids cancelling a command buffer once it holds a swapchain texture;
   // such a buffer can only be submitted.
   bool swapchainAcquired = false;
@@ -182,6 +186,14 @@ bool PhGpuCommandBuffer::beginRenderPass(
   if (!_impl->renderPass)
     return false;
 
+  _impl->targetWidth = UINT32_MAX;
+  _impl->targetHeight = UINT32_MAX;
+  for (uint32_t i = 0; i < colorTargetCount; ++i) {
+    if (const PhGpuTexture *texture = colorTargets[i].texture) {
+      _impl->targetWidth = std::min(_impl->targetWidth, texture->width());
+      _impl->targetHeight = std::min(_impl->targetHeight, texture->height());
+    }
+  }
   return true;
 }
 
@@ -304,11 +316,25 @@ void PhGpuCommandBuffer::setScissor(const PhGpuScissor &scissor) {
   if (!_impl->renderPass)
     return;
 
+  // Cut to the attachments, which is where the GPU clips anyway. A scissor
+  // reaching past them trips SDL's validation, whose assertion halts the
+  // rendering thread -- and one can: a 2D view resized mid-step renders into
+  // a target of the new size while its scene, whose overlays size their
+  // scissors by it, has yet to hear of the resize.
+  const int64_t maxW = _impl->targetWidth;
+  const int64_t maxH = _impl->targetHeight;
+  const int64_t x0 = std::clamp<int64_t>(scissor.x, 0, maxW);
+  const int64_t y0 = std::clamp<int64_t>(scissor.y, 0, maxH);
+  const int64_t x1 =
+      std::clamp<int64_t>(int64_t{scissor.x} + scissor.w, x0, maxW);
+  const int64_t y1 =
+      std::clamp<int64_t>(int64_t{scissor.y} + scissor.h, y0, maxH);
+
   SDL_Rect sc{};
-  sc.x = scissor.x;
-  sc.y = scissor.y;
-  sc.w = scissor.w;
-  sc.h = scissor.h;
+  sc.x = static_cast<int>(x0);
+  sc.y = static_cast<int>(y0);
+  sc.w = static_cast<int>(x1 - x0);
+  sc.h = static_cast<int>(y1 - y0);
 
   SDL_SetGPUScissor(_impl->renderPass, &sc);
 }
