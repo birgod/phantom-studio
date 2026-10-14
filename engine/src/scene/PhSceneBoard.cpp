@@ -113,9 +113,12 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
         const auto *node = scene.directory->findObject(entry.parentId);
         const std::string &name =
             node && !node->name.empty() ? node->name : entry.name;
-        cameras[entry.id] = {scene.id, scene.name.empty()
-                                           ? name
-                                           : scene.name + " / " + name};
+        cameras[entry.id] = {
+            scene.id, scene.name.empty() ? name : scene.name + " / " + name};
+        // A layer may name the camera's node instead
+        // (PhCameraFeed::findCamera).
+        if (!entry.parentId.empty())
+          cameras[entry.parentId] = cameras[entry.id];
       }
       for (const auto &ref : entry.resourceReferences)
         if (ref.propertyName == "targetTexture" && !ref.resourceId.empty()) {

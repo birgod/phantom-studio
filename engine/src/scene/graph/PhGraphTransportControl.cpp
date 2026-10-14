@@ -1,6 +1,7 @@
 #include "PhGraphTransportControl.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhTransport.hpp"
 #include "PhVariant.hpp"
 
@@ -28,11 +29,21 @@ void PhTransportCommands::applyTo(PhTransport &transport) const {
   if (restart) {
     // Stopped first, so a player that ran to its end does not go back to 0.
     transport.stop();
-    transport.seek(from);
-    transport.play();
+    if (at >= 0.0) {
+      transport.playAt(at, from);
+    } else {
+      transport.seek(from);
+      transport.play();
+    }
   }
-  if (play)
-    transport.play();
+  if (play && !transport.isPlaying()) {
+    if (at >= 0.0)
+      transport.playAt(at, transport.playbackState() == PhPlaybackState::Ended
+                               ? 0.0
+                               : transport.position());
+    else
+      transport.play();
+  }
   if (mute)
     transport.setMute(*mute);
 }
@@ -54,6 +65,9 @@ PhTransportCommands PhGraphTransportControl::take(PhGraphNode &node) {
   commands.cue = pulsed(node, "cue", _lastCue);
   commands.restart = pulsed(node, "restart", _lastRestart);
   commands.play = pulsed(node, "play", _lastPlay);
+  if (commands.play || commands.restart)
+    if (auto *graph = node.getGraph())
+      commands.at = graph->startMoment();
   if (auto *from = node.findInput("from"); from && from->value().isValid())
     commands.from = from->value().toReal();
   if (auto *mute = node.findInput("mute");

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhRef.hpp"
 #include "PhTextureResource.hpp"
+#include "PhTransportProvider.hpp"
 #include <memory>
 #include <string>
 
@@ -29,7 +30,8 @@ class PhMediaResource;
  * this texture is enabled and released when it is disabled, so values chosen in
  * the property panel have to outlive it.
  */
-class PH_API PhMediaTextureResource : public PhTextureResource {
+class PH_API PhMediaTextureResource : public PhTextureResource,
+                                      public PhTransportProvider {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -70,6 +72,10 @@ public:
   void pause();
   void stop();
   void seek(double seconds);
+
+  // The movie's playhead, so a timeline or a Transport node can start it with
+  // others. Null for a live input, and until the texture is in use.
+  PhTransport *transport() override;
 
   void prepareGpuResources() override;
   void update() override;

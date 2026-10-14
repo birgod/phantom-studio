@@ -2053,7 +2053,8 @@ void PhSceneRuntime::publishObjectDirectory() {
       const std::string &name =
           node && !node->name.empty() ? node->name : entry.name;
       cameras.push_back({entry.id, _impl->scene->getId(),
-                         sceneName.empty() ? name : sceneName + " / " + name});
+                         sceneName.empty() ? name : sceneName + " / " + name,
+                         entry.parentId});
     }
     PhCameraFeed::publishCameras(_impl->scene->getId(), std::move(cameras));
   }

@@ -17,6 +17,9 @@ struct PH_API PhTransportCommands {
   bool restart = false;
   bool play = false;
   double from = 0.0; // where cue and restart go
+  // When play and restart start, on the mix clock: the step's start moment, so
+  // everything one pulse starts starts on one sample. Negative starts at once.
+  double at = -1.0;
   std::optional<bool> mute;
 
   bool any() const { return stop || pause || cue || restart || play || mute; }

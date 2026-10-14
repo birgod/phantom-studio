@@ -2037,6 +2037,31 @@ TEST(PhGraphDataflowTest, ManualProcessNodePropagatesExecOutputs) {
   scene.stop();
 }
 
+// trigger() reached from outside the graph's run -- a remote tool, the
+// console -- sends the pulse on at once, the way the Trigger button does. A
+// Manual Trigger is never run by the graph on its own, so a pulse left on its
+// pin for the next frame would never be picked up.
+TEST(PhGraphDataflowTest, TriggerFromOutsideReachesWhatIsWired) {
+  PhGraphScene scene;
+  auto *trigger = static_cast<PhManualTriggerNode *>(
+      scene.addNode(std::make_shared<PhManualTriggerNode>()));
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(scene.connect(trigger->getOutputs()[0], counterPtr->getInputs()[0]),
+            nullptr);
+
+  EXPECT_TRUE(trigger->trigger("trigger")); // graph not even started
+  EXPECT_EQ(counterPtr->processCount, 1);
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(counterPtr->processCount, 1) << "sent once, not again next frame";
+  EXPECT_TRUE(trigger->trigger("trigger"));
+  EXPECT_EQ(counterPtr->processCount, 2);
+  scene.stop();
+}
+
 TEST(PhGraphDataflowTest, ManualTriggerNodePulsesOnDemand) {
   PhGraphScene scene;
   auto trigger = std::make_shared<PhManualTriggerNode>();

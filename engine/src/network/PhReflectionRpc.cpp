@@ -1115,11 +1115,14 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
       throw Error{PhJsonRpcPeer::kInvalidParams,
                   "cannot assign a list to " + property.getName(),
                   {}};
+    // Wrapped as the type the element names, as loading a scene does: the
+    // container takes an element only by that type, and wrapped as anything
+    // else (the resource's own, most derived type) it takes a null in its
+    // place -- the list kept its length and every material came back empty.
     PhTypeInfo *element = typeNamedBy(property, PhMeta::RefElement);
     info->clear(container);
     for (const auto &item : value)
-      info->pushBack(container,
-                     referenceFromJson(item, info->getElementType(), element));
+      info->pushBack(container, referenceFromJson(item, element, element));
     return current;
   }
 

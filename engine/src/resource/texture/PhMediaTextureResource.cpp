@@ -97,6 +97,10 @@ void PhMediaTextureResource::seek(double seconds) {
   _impl->playback.seek(seconds);
 }
 
+PhTransport *PhMediaTextureResource::transport() {
+  return _impl->playback.transport();
+}
+
 void PhMediaTextureResource::prepareGpuResources() {
   // Deliberately does not acquire: for a positioned source, taking a frame
   // advances the playhead to the clock, and this runs at a different moment in

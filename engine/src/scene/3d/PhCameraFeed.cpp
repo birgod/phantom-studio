@@ -44,8 +44,8 @@ struct PhCameraFeed::Impl {
   std::atomic<bool> hasFrame{false};
 };
 
-PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId,
-                           int width, int height)
+PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId, int width,
+                           int height)
     : _impl(std::make_unique<Impl>()) {
   _impl->sceneId = std::move(sceneId);
   _impl->cameraId = std::move(cameraId);
@@ -72,9 +72,9 @@ PhRenderTextureResource &PhCameraFeed::texture() const {
 bool PhCameraFeed::hasFrame() const { return _impl->hasFrame.load(); }
 void PhCameraFeed::markFrame() { _impl->hasFrame.store(true); }
 
-std::shared_ptr<PhCameraFeed>
-PhCameraFeed::acquire(const std::string &sceneId, const std::string &cameraId,
-                      int width, int height) {
+std::shared_ptr<PhCameraFeed> PhCameraFeed::acquire(const std::string &sceneId,
+                                                    const std::string &cameraId,
+                                                    int width, int height) {
   if (sceneId.empty() || cameraId.empty() || width <= 0 || height <= 0)
     return nullptr;
   auto &reg = registry();
@@ -123,11 +123,14 @@ std::vector<PhCameraFeedSource> PhCameraFeed::availableCameras() {
   return reg.cameras;
 }
 
-std::string PhCameraFeed::sceneOfCamera(const std::string &cameraId) {
+std::optional<PhCameraFeedSource>
+PhCameraFeed::findCamera(const std::string &id) {
+  if (id.empty())
+    return std::nullopt;
   auto &reg = cameraRegistry();
   std::lock_guard lock(reg.mutex);
   for (const auto &camera : reg.cameras)
-    if (camera.cameraId == cameraId)
-      return camera.sceneId;
-  return {};
+    if (camera.cameraId == id || camera.nodeId == id)
+      return camera;
+  return std::nullopt;
 }

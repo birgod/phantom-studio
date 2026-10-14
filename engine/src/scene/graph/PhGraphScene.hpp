@@ -112,6 +112,9 @@ public:
   // Evaluate nodes in dependency (topological) order.
   void process();
   void processNode(PhGraphNode *node);
+  // See PhGraphExecutor::routePulses / startMoment.
+  void routePulses(PhGraphNode &node);
+  double startMoment();
   int64_t processUntilIdle(int64_t maxTicks = 64,
                            int64_t sleepMilliseconds = 1);
 

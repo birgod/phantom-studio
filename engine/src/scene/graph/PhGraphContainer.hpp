@@ -35,8 +35,7 @@ public:
   static bool canConnect(const PhGraphPort *from, const PhGraphPort *to);
   PhGraphConnection *connect(PhGraphPort *from, PhGraphPort *to);
   PhGraphConnection *addConnection(std::shared_ptr<PhGraphConnection> conn);
-  std::shared_ptr<PhGraphConnection>
-  detachConnection(PhGraphConnection *conn);
+  std::shared_ptr<PhGraphConnection> detachConnection(PhGraphConnection *conn);
   void removeConnection(PhGraphConnection *conn);
   void removeConnectionsForNode(const PhGraphNode *node);
   std::vector<PhGraphConnection *> getConnections() const;

@@ -90,7 +90,8 @@ public:
   // What a C++ node kind does by hand -- put a rising pulse on the pin, which
   // is what the executor watches. Named rather than by index so a script can
   // say `trigger("done")`, and reflected so anything that can reach a node can
-  // pulse it (the console, a test, the AI tools).
+  // pulse it (the console, a test, the AI tools). From outside the graph's own
+  // run the pulse is sent on at once, the way the Trigger button runs a node.
   //
   // False when there is no output pin of that name, or it carries data rather
   // than execution.

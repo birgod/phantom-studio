@@ -456,6 +456,12 @@ void PhGraphScene::rebindConnections() {
 
 void PhGraphScene::process() { _impl->executor.processAll(*this); }
 
+void PhGraphScene::routePulses(PhGraphNode &node) {
+  _impl->executor.routePulses(*this, node);
+}
+
+double PhGraphScene::startMoment() { return _impl->executor.startMoment(); }
+
 void PhGraphScene::processNode(PhGraphNode *node) {
   _impl->executor.processNode(*this, node);
 }

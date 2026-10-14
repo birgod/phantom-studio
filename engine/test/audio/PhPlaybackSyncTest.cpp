@@ -16,6 +16,8 @@
 #include <PhImage.hpp>
 #include <PhManualTriggerNode.hpp>
 #include <PhMediaPlayer.hpp>
+#include <PhMediaTextureResource.hpp>
+#include <PhMovieResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhNullAudioBackend.hpp>
 #include <PhScene2d.hpp>
@@ -359,10 +361,12 @@ TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
     EXPECT_EQ(firstHeard(), -1) << "waits for its trigger, run " << run;
 
     graph.processNode(trigger); // what the Trigger button does
+    // It starts on the step's moment, a little ahead, on the mix clock.
+    const int64_t start = std::llround(graph.startMoment() * rate);
     played.clear();
-    pump();
-    EXPECT_EQ(firstHeard(), played.front().first)
-        << "plays from the next block, run " << run;
+    while (server->mixFrame() < start + kBlock)
+      pump();
+    EXPECT_EQ(firstHeard(), start) << "run " << run;
     EXPECT_TRUE(player->findOutput("playing")->value().toBool());
 
     graph.stop();
@@ -491,6 +495,73 @@ TEST_F(PhPlaybackSyncTest, AnMp4sPictureAndSoundAreOnOneClock) {
   EXPECT_NEAR(static_cast<double>(heard - expected) / rate, 0.0, 0.005)
       << "the sound is on the file's clock";
   movie.close();
+}
+
+// One pulse in a graph starts everything wired to it on one sample: two audio
+// players of the graph's own and a movie on a media texture -- the texture of
+// a material on a 3D object, a resource in no scene.
+TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
+  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
+  std::filesystem::create_directories(dir);
+  const auto path = (dir / "texture.mp4").string();
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i testsrc2=s=160x90:r=30:d=4 "
+      "-c:v libx264 -pix_fmt yuv420p \"" +
+      path + "\"";
+  if (std::system(make.c_str()) != 0)
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+
+  auto movie = std::make_shared<PhMovieResource>();
+  movie->setSourcePath(path);
+  auto texture = std::make_shared<PhMediaTextureResource>();
+  texture->setSource(std::static_pointer_cast<PhMediaResource>(movie));
+  texture->enable();
+  texture->update(); // what drawing it does: opens the movie
+  ASSERT_NE(texture->transport(), nullptr) << "a texture in use has a playhead";
+
+  PhGraphScene graph;
+  auto *trigger = static_cast<PhManualTriggerNode *>(
+      graph.addNode(std::make_shared<PhManualTriggerNode>()));
+  PhAudioPlayerNode *players[2];
+  for (auto *&player : players) {
+    player = static_cast<PhAudioPlayerNode *>(
+        graph.addNode(std::make_shared<PhAudioPlayerNode>()));
+    player->setClip(rampClip(rate));
+    ASSERT_NE(graph.connect(trigger->findOutput("trigger"),
+                            player->findInput("play")),
+              nullptr);
+  }
+  auto *video = static_cast<PhTransportNode *>(
+      graph.addNode(std::make_shared<PhTransportNode>()));
+  video->setTargetId(texture->getId());
+  ASSERT_NE(
+      graph.connect(trigger->findOutput("trigger"), video->findInput("play")),
+      nullptr);
+  graph.load();
+  graph.start();
+
+  EXPECT_TRUE(trigger->trigger("trigger")); // as a remote tool would
+  const double moment = graph.startMoment();
+  const int64_t start = std::llround(moment * rate);
+  while (server->mixFrame() < start + 4 * kBlock) {
+    pump();
+    texture->update();
+  }
+
+  EXPECT_EQ(firstHeard(), start);
+  for (const auto &[frame, value] : played)
+    if (frame >= start)
+      ASSERT_FLOAT_EQ(value, 2.0f * rampAt(frame - start, rate))
+          << "both clips on one sample, at mix frame " << frame;
+  // The movie is on the same clock: where it is is how long since the moment.
+  EXPECT_EQ(texture->transport()->playbackState(), PhPlaybackState::Playing);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_NEAR(texture->transport()->position(), server->mixTime() - moment,
+              1e-9);
+
+  graph.stop();
+  graph.unload();
+  texture->disable();
 }
 
 // A movie anchored to the mix clock: from the frame it was given, it sounds

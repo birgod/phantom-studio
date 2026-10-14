@@ -251,8 +251,7 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
         continue;
       for (const auto &clip : track.clips)
         if (!clip.reference.empty() && !_pinned.contains(clip.reference))
-          if (PhTransport *t =
-                  phFindTransport(scene->findObjectById(clip.reference)))
+          if (PhTransport *t = phFindTransport(scene, clip.reference))
             _transports[clip.reference] = t;
     }
   if (_transports != previous)

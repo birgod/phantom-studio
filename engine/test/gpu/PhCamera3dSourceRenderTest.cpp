@@ -128,8 +128,7 @@ protected:
     _layer = addLayer(_canvasNode);
 
     ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
-    ASSERT_TRUE(
-        _scenes->loadScene(_scenes->getSceneId(kShowPath)));
+    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kShowPath)));
   }
 
   PhCamera3dSourceComponent2d *addLayer(PhNode2d *parent) {
@@ -224,6 +223,22 @@ TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnSize) {
   EXPECT_LT(canvas.getPixel(x, kLayerHeight * 3 / 4).r, 0.1f);
 }
 
+// The camera's node names it as well as the camera does: what dragging the
+// camera from the other scene's outliner, or a remote tool that has the node,
+// gives the layer.
+TEST_F(PhCamera3dSourceRender, TheCamerasNodeNamesItToo) {
+  _layer->setSourceCamera(_camera->getNode()->getId());
+  frames(4);
+
+  auto *texture = _layer->texture();
+  if (!texture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto picture = texture->acquireImage();
+  ASSERT_TRUE(picture && picture->isValid());
+  EXPECT_GT(picture->getPixel(kLayerWidth / 2, kLayerHeight / 4).r, 0.5f)
+      << "the node's camera is the one shown";
+}
+
 // ⚠️ Where the camera sees nothing, the layer is transparent: it is one layer
 // among others on the canvas, as a render texture shown by a sprite is. The
 // studio is cleared to opaque black, and that must not come with it.
@@ -247,7 +262,8 @@ TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
 // with is how much of the pixel the ball covers, never its colour: a layer
 // is composited with straight alpha, so an edge darkened towards the
 // transparent black around it shows as a black rim over whatever is beneath.
-TEST_F(PhCamera3dSourceRender, TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
+TEST_F(PhCamera3dSourceRender,
+       TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   point(_layer);
   _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);

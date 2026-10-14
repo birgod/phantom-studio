@@ -36,6 +36,19 @@ public:
   void processNode(PhGraphScene &scene, PhGraphNode *node);
   void update(PhGraphScene &scene, const PhGraphFrameContext &context);
 
+  // Send on the pulses a node put on its exec outputs from outside the graph's
+  // own run -- a remote tool, the console, a test calling trigger(). Within a
+  // run they are picked up as it finishes; outside one they go at once, as
+  // the Trigger button's processNode does.
+  void routePulses(PhGraphScene &scene, PhGraphNode &node);
+
+  // The moment, on the mix clock (PhAudioServer::mixTime), that players started
+  // by this step start at: one per step, so everything one pulse starts --
+  // here or in another scene -- starts on the same sample. A little ahead of
+  // now, for the commands to arrive first. Negative with no mixer.
+  double startMoment();
+  static constexpr double kStartLead = 0.1;
+
   // Recompile and publish the signal chain if the topology changed. Called by
   // update(); public so a test can drive it without a frame.
   void syncSignalChain(PhGraphScene &scene);

@@ -331,10 +331,14 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 
   auto *tp = node->getComponent<PhTextureProvider2d>();
 
+  // A shape provider with nothing to draw draws nothing -- a text with no font
+  // yet, a vector shape with no points. Only a renderer with no provider at all
+  // is the plain quad; filling it in for an empty shape put a solid block where
+  // the text was going to be.
   auto *sp = node->getComponent<PhShapeProvider2d>();
-  const PhShape2d *shape = sp ? sp->shape() : nullptr;
+  const PhShape2d *shape = sp ? sp->shape() : &_impl->defaultShape;
   if (!shape || shape->empty())
-    shape = &_impl->defaultShape;
+    return;
 
   auto *mp = node->getComponent<PhMaterialProvider2d>();
   PhMaterial2d *material =

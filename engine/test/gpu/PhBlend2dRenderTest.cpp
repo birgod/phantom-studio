@@ -11,6 +11,7 @@
 #include <PhNode2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
+#include <PhTextComponent2d.hpp>
 #include <PhVectorShapeComponent2d.hpp>
 #include <gtest/gtest.h>
 #include <memory>
@@ -354,4 +355,20 @@ TEST_F(PhBlend2dRender, LinearVectorShapeFadeRendersFromDistanceField) {
   // swaps these two samples and catches the on-screen vertical mirror.
   EXPECT_GT(image.getPixel(16, 16).r, 0.95f);
   EXPECT_LT(image.getPixel(16, 48).r, 0.05f);
+}
+
+// A text with no font has no shape yet. It is a layer with nothing to draw,
+// not a rectangle filled with the text's colour.
+TEST_F(PhBlend2dRender, ATextWithNoFontDrawsNothing) {
+  OverlapFixture fixture;
+  auto text = std::make_shared<PhTextComponent2d>();
+  text->setText("no font yet");
+  text->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  fixture.leftNode->addComponent(std::move(text));
+
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  // Left of where the other layer starts: only the text's layer is here.
+  const PhColor where = image.getPixel(kCanvasSize / 8, kCanvasSize / 2);
+  EXPECT_NEAR(where.r, 0.0f, 0.02f) << "the canvas shows through";
 }

@@ -2,6 +2,7 @@
 #include "PhEngine.hpp"
 #include "PhGraphScene.hpp"
 #include "PhGraphTransportControl.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhSceneRuntime.hpp"
@@ -62,8 +63,17 @@ void PhTransportNode::process() {
 
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
-  if (!runtime)
+  if (!runtime) {
+    // In no scene: a resource -- a media texture on a material. Its player
+    // takes commands from any thread.
+    if (PhTransport *transport =
+            phFindTransport(PhObjectRegistry::resolve(id))) {
+      commands.applyTo(*transport);
+      _impl->control.report(*this, transport->playbackState(),
+                            transport->position());
+    }
     return;
+  }
   std::shared_ptr<Status> status = _impl->status;
   if (commands.any() || !status->asking.exchange(true))
     runtime->postTask([id, commands, status](PhScene &scene) {

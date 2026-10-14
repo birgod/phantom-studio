@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,8 @@ struct PH_API PhCameraFeedSource {
   std::string sceneId;
   // "Scene / Camera": what a dropdown shows for it.
   std::string label;
+  // The node the camera is on: what dragging it from an outliner names.
+  std::string nodeId;
 };
 
 /**
@@ -80,6 +83,7 @@ public:
                              std::vector<PhCameraFeedSource> cameras);
   static void forgetScene(const std::string &sceneId);
   static std::vector<PhCameraFeedSource> availableCameras();
-  // The scene the camera is in, or empty when no open scene has it.
-  static std::string sceneOfCamera(const std::string &cameraId);
+  // The camera an id names -- the camera's own, or the node it is on -- or
+  // nothing when no open scene has it.
+  static std::optional<PhCameraFeedSource> findCamera(const std::string &id);
 };

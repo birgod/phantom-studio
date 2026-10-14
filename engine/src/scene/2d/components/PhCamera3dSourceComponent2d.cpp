@@ -95,10 +95,11 @@ bool PhCamera3dSourceComponent2d::hasLiveContent() const {
 }
 
 void PhCamera3dSourceComponent2d::onUpdateContent() {
-  const std::string &cameraId = _impl->sourceCamera;
-  // Asked every step: the scene may close, or open only now.
-  const std::string sceneId =
-      cameraId.empty() ? std::string{} : PhCameraFeed::sceneOfCamera(cameraId);
+  // Asked every step: the scene may close, or open only now. The id is the
+  // camera's or the node it is on -- a node dragged from an outliner.
+  const auto camera = PhCameraFeed::findCamera(_impl->sourceCamera);
+  const std::string sceneId = camera ? camera->sceneId : std::string{};
+  const std::string cameraId = camera ? camera->cameraId : std::string{};
   if (sceneId.empty() || cameraId.empty()) {
     _impl->feed.reset();
     _impl->pending.reset();

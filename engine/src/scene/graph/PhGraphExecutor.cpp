@@ -1,4 +1,5 @@
 #include "PhGraphExecutor.hpp"
+#include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
@@ -9,9 +10,10 @@
 #include "PhGroupNode.hpp"
 #include "PhLog.hpp"
 #include "PhSignalChainBuilder.hpp"
-#include "PhAudioServer.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 #include <deque>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -208,6 +210,35 @@ struct PhGraphExecutor::Impl {
   std::deque<PhGraphExecEvent> nextExecQueue;
   PhGraphExecutionLimits limits;
 
+  // How deep in a step the executor is: nodes are being run, so a pulse put on
+  // an exec output now is picked up as they finish rather than sent at once.
+  int depth = 0;
+  // Nodes that pulsed an output from outside their own process() while a step
+  // ran (a script calling another node's trigger()).
+  std::vector<PhGraphNode *> pulsed;
+  // The step's start moment, when something has asked for it.
+  std::optional<double> moment;
+
+  struct Step {
+    Impl &impl;
+    explicit Step(Impl &i) : impl(i) {
+      if (impl.depth++ == 0)
+        impl.moment.reset();
+    }
+    ~Step() { --impl.depth; }
+  };
+
+  // Send on what pulsed nodes put on their outputs, and what that runs.
+  void drainWithPulses(const PhGraphPlan &plan,
+                       std::unordered_set<PhGraphNode *> &ranNodes) {
+    drainExecQueue(plan, ranNodes);
+    while (!pulsed.empty()) {
+      for (auto *node : std::exchange(pulsed, {}))
+        enqueueExecOutputs(*node, plan, ranNodes);
+      drainExecQueue(plan, ranNodes);
+    }
+  }
+
   void pullDataInputs(PhGraphNode &node, const PhGraphPlan &plan) {
     for (auto *input : node.getInputs()) {
       if (!input->isData())
@@ -343,6 +374,7 @@ PhGraphExecutor::PhGraphExecutor() : _impl(std::make_unique<Impl>()) {}
 PhGraphExecutor::~PhGraphExecutor() = default;
 
 void PhGraphExecutor::processAll(PhGraphScene &scene) {
+  Impl::Step step(*_impl);
   const PhGraphPlan plan = buildPlan(scene);
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
@@ -353,12 +385,13 @@ void PhGraphExecutor::processAll(PhGraphScene &scene) {
     ranNodes.insert(node);
     _impl->enqueueExecOutputs(*node, plan, ranNodes);
   }
-  _impl->drainExecQueue(plan, ranNodes);
+  _impl->drainWithPulses(plan, ranNodes);
 }
 
 void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
   if (!node)
     return;
+  Impl::Step step(*_impl);
   const PhGraphPlan plan = buildPlan(scene);
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
@@ -367,7 +400,7 @@ void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
   _impl->snapshotInputs(*node);
   ranNodes.insert(node);
   _impl->enqueueExecOutputs(*node, plan, ranNodes);
-  _impl->drainExecQueue(plan, ranNodes);
+  _impl->drainWithPulses(plan, ranNodes);
 }
 
 // Rebuild and publish the DSP chain when the signal topology changed.
@@ -410,6 +443,7 @@ void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
 void PhGraphExecutor::update(PhGraphScene &scene,
                              const PhGraphFrameContext &context) {
   (void)context;
+  Impl::Step step(*_impl);
   syncSignalChain(scene);
   const PhGraphPlan plan = buildPlan(scene);
   _impl->carryDeferredExecEvents();
@@ -444,7 +478,30 @@ void PhGraphExecutor::update(PhGraphScene &scene,
       _impl->enqueueExecOutputs(*node, plan, ranNodes);
     }
   }
-  _impl->drainExecQueue(plan, ranNodes);
+  _impl->drainWithPulses(plan, ranNodes);
+}
+
+void PhGraphExecutor::routePulses(PhGraphScene &scene, PhGraphNode &node) {
+  if (_impl->depth > 0) {
+    if (std::find(_impl->pulsed.begin(), _impl->pulsed.end(), &node) ==
+        _impl->pulsed.end())
+      _impl->pulsed.push_back(&node);
+    return;
+  }
+  Impl::Step step(*_impl);
+  const PhGraphPlan plan = buildPlan(scene);
+  _impl->carryDeferredExecEvents();
+  std::unordered_set<PhGraphNode *> ranNodes;
+  _impl->enqueueExecOutputs(node, plan, ranNodes);
+  _impl->drainWithPulses(plan, ranNodes);
+}
+
+double PhGraphExecutor::startMoment() {
+  if (!_impl->moment) {
+    auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    _impl->moment = audio ? audio->mixTime() + kStartLead : -1.0;
+  }
+  return *_impl->moment;
 }
 
 PhGraphExecutionLimits PhGraphExecutor::executionLimits() const {

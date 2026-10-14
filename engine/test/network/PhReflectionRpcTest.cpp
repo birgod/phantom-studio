@@ -6,6 +6,7 @@
 #include "PhMemoryTransport.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
@@ -575,6 +576,24 @@ TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
   PhReflectionRpc::setProperty(
       {{"object", id}, {"property", "mesh"}, {"value", nullptr}});
   EXPECT_EQ(component->getMesh().get(), nullptr);
+}
+
+// A list of references by id: every element the object with that id, held as
+// the type the list names -- a PBR material in a list of materials. Wrapped
+// as its own most derived type it was taken as nothing, and the renderer got a
+// list of empty slots: a mesh that drew nothing.
+TEST(PhReflectionRpcReferences, AListOfReferencesHoldsTheObjects) {
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto first = std::make_shared<PhPbrMaterial3dResource>();
+  auto second = std::make_shared<PhPbrMaterial3dResource>();
+
+  PhReflectionRpc::setProperty({{"object", renderer->getId()},
+                                {"property", "materials"},
+                                {"value", {first->getId(), second->getId()}}});
+  const auto materials = renderer->getMaterials();
+  ASSERT_EQ(materials.size(), 2u);
+  EXPECT_EQ(materials[0].get(), first.get());
+  EXPECT_EQ(materials[1].get(), second.get());
 }
 
 // With no carrier of its own, an image travels as a PNG in the JSON; one that

@@ -23,7 +23,8 @@ public:
   static bool savePrefab(const PhGraphNode &node, const std::string &path);
   static std::shared_ptr<PhGraphNode> loadPrefab(const std::string &path);
   // Load a prefab as a fresh instance (new ids). Use for drops / duplication.
-  static std::shared_ptr<PhGraphNode> instantiatePrefab(const std::string &path);
+  static std::shared_ptr<PhGraphNode>
+  instantiatePrefab(const std::string &path);
 
   static PhArchive saveScene(const PhGraphScene &scene);
   static bool loadScene(PhGraphScene &scene, const PhArchive &node,

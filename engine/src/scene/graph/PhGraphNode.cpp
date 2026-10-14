@@ -257,6 +257,8 @@ bool PhGraphNode::trigger(const std::string &name) {
   if (!port || !port->isExec())
     return false;
   port->setValue(++_impl->pulse);
+  if (auto *graph = getGraph())
+    graph->routePulses(*this);
   return true;
 }
 
