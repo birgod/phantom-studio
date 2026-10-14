@@ -1002,7 +1002,7 @@ void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
     msgBox.addButton("Cancel", QMessageBox::RejectRole);
     msgBox.setDefaultButton(refBtn);
 
-    msgBox.exec();
+    PhEditor::getInstance().execDialog(msgBox);
 
     if (msgBox.clickedButton() == refBtn)
       importAsReference(url);

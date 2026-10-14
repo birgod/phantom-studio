@@ -16,6 +16,7 @@
 #include <vector>
 
 class PhMainWindow;
+class QDialog;
 class QQuickItem;
 class QQuickWidget;
 class QTimer;
@@ -115,6 +116,11 @@ public:
   Q_INVOKABLE void warn(const QString &title, const QString &message);
   Q_INVOKABLE QStringList openFiles(const QString &title,
                                     const QString &filter = QString());
+  // Runs a modal dialog on the host window and makes it the active window,
+  // even when another application holds the foreground -- right after a file
+  // drop from Explorer it does, and Windows would otherwise only flash the
+  // taskbar, leaving the dialog behind other windows.
+  int execDialog(QDialog &dialog);
 
   // Non-modal native color picker (with alpha). `callback(r, g, b, a)` runs
   // only when a color is accepted. `anchor` identifies the QQuickWidget that

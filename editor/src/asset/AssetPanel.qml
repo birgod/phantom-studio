@@ -830,7 +830,9 @@ Rectangle {
                     var urls = []
                     for (var i = 0; i < drop.urls.length; i++)
                         urls.push(drop.urls[i].toString())
-                    assetModel.importWithDialog(urls)
+                    // Deferred past the drop: the dialog is modal, and the drag
+                    // source (Explorer) stays blocked until the drop returns.
+                    Qt.callLater(() => assetModel.importWithDialog(urls))
                 }
                 Rectangle {
                     anchors.fill: parent; visible: parent.containsDrag

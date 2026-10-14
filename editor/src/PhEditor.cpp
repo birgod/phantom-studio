@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QColorDialog>
 #include <QCursor>
+#include <QDialog>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -43,6 +44,11 @@
 #include <QSGRendererInterface>
 #include <QTimer>
 #include <QWidget>
+
+#ifdef Q_OS_WIN
+// QWindowsApplication (window activation behaviour) is Qt GUI private API.
+#include <QtGui/private/qguiapplication_p.h>
+#endif
 
 namespace {
 
@@ -508,6 +514,40 @@ void PhEditor::warn(const QString &title, const QString &message) {
 
 QStringList PhEditor::openFiles(const QString &title, const QString &filter) {
   return QFileDialog::getOpenFileNames(hostWidget(), title, QString(), filter);
+}
+
+int PhEditor::execDialog(QDialog &dialog) {
+  // Unparented, the dialog is a top-level of its own that other windows can
+  // cover. Reparenting resets the window flags, so they are carried over.
+  if (!dialog.parentWidget())
+    dialog.setParent(hostWidget(), dialog.windowFlags());
+
+#ifdef Q_OS_WIN
+  // Windows refuses to hand the foreground to an inactive application; Qt can
+  // force it (by attaching to the foreground thread's input), but only when
+  // asked to. Asked for this dialog alone so nothing else starts stealing focus.
+  using QNativeInterface::Private::QWindowsApplication;
+  auto *windowsApp = qGuiApp->nativeInterface<QWindowsApplication>();
+  const auto previousBehavior = windowsApp
+                                    ? windowsApp->windowActivationBehavior()
+                                    : QWindowsApplication::DefaultActivateWindow;
+  if (windowsApp)
+    windowsApp->setWindowActivationBehavior(
+        QWindowsApplication::AlwaysActivateWindow);
+#endif
+
+  // Queued so it runs inside exec(), once the dialog is shown.
+  QTimer::singleShot(0, &dialog, [&dialog] {
+    dialog.raise();
+    dialog.activateWindow();
+  });
+  const int result = dialog.exec();
+
+#ifdef Q_OS_WIN
+  if (windowsApp)
+    windowsApp->setWindowActivationBehavior(previousBehavior);
+#endif
+  return result;
 }
 
 // Existing path (file pre-selected) or its directory, falling back to home.
