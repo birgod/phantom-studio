@@ -207,8 +207,8 @@ private:
   createPanel(const QString &id, const QString &title, const QString &qmlFile,
               const QList<QPair<QString, QObject *>> &props,
               const QFlexDock::DockPlacement &placement);
-  // A scene or a text document: a tab among the documents in the centre,
-  // until it is dragged elsewhere.
+  // A scene or a text document: a panel like any other, which starts out as a
+  // tab beside the document worked in last (documentPlacement).
   QFlexDock::DockPanel *createDocumentPanel(const QString &id,
                                             const QString &title,
                                             const QString &iconName,
@@ -219,6 +219,12 @@ private:
                                          const QString &iconName,
                                          QQuickWidget *content);
   void showDocumentPanel(QFlexDock::DockPanel *panel);
+  // Where a document goes when nothing remembers a place for it. `except` is
+  // the document being placed, which is no place for itself.
+  QFlexDock::DockPlacement documentPlacement(const QString &except) const;
+  // Without a project the tool panels have nothing to show: they are put
+  // away, which leaves the window to the welcome page.
+  void showWelcomePage();
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
                         PhTextEditorModel *model, QQuickWidget *content);
@@ -240,12 +246,9 @@ private:
   // destructor body has deleted _dockManager and with it every QQuickWidget.
   std::unique_ptr<QQmlEngine> _qmlEngine;
   QFlexDock::DockManager *_dockManager = nullptr;
-  // Where the tool panels start out, around the centre...
+  // The window's one workspace: tool panels and documents dock in it alike,
+  // and the welcome page fills it while nothing is docked.
   QFlexDock::DockWorkspace *_workspace = nullptr;
-  // ...and where the scenes and text documents do, in it: a workspace of its
-  // own, which is the content of the fixed panel in the middle of the other.
-  // Any panel may be dragged from one into the other.
-  QFlexDock::DockWorkspace *_documents = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
   // Language servers for the built-in editor, one per language that names a

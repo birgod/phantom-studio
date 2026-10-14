@@ -72,7 +72,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -241,8 +243,8 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
 // The fixed panels have a plain word; a document's id names what it shows,
 // behind a prefix that keeps the kinds apart.
 const QString kMainWorkspace = QStringLiteral("main");
-const QString kDocumentsWorkspace = QStringLiteral("documents");
-const QString kViewportPanel = QStringLiteral("viewport");
+const QString kOutlinerPanel = QStringLiteral("outliner");
+const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kScenePanelPrefix = QStringLiteral("scene:");
 const QString kTextPanelPrefix = QStringLiteral("text:");
@@ -266,6 +268,18 @@ QFlexDock::DockPlacement besidePanel(const QString &panel, DockArea area,
       inWorkspace(kMainWorkspace, area, fraction);
   placement.relativeTo = panel;
   return placement;
+}
+
+// The documents used to dock in a workspace of their own, inside a fixed panel
+// in the middle of the tool panels. A layout saved then has no place for them
+// here, and is not restored.
+bool isNestedDocumentsLayout(const QByteArray &state) {
+  const QJsonArray windows =
+      QJsonDocument::fromJson(state).object().value("windows").toArray();
+  for (const QJsonValue &window : windows)
+    if (window.toObject().value("id").toString() == "documents")
+      return true;
+  return false;
 }
 
 // Bundled Tabler icon name for each fixed panel, by its id (a plugin's panel
@@ -616,9 +630,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->setRestoresWindowGeometry(false);
   _dockManager->setUndoLimit(0);
 
-  // The tool panels dock in the window's workspace, with a margin around it
-  // (applyDockTheme) so the outermost panels stand as far from the window's
-  // edge as from each other.
+  // Every panel docks in the window's one workspace, the documents (scenes and
+  // text) among the tool panels as their equals: no part of it is kept for
+  // them, so a group goes with its last tab and a maximized one fills the
+  // window. A margin around it (applyDockTheme) has the outermost panels
+  // stand as far from the window's edge as from each other.
   _workspace = _dockManager->createWorkspace(kMainWorkspace);
   auto *central = new QWidget(this);
   auto *centralLayout = new QVBoxLayout(central);
@@ -626,27 +642,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   centralLayout->addWidget(_workspace);
   setCentralWidget(central);
 
-  // The centre is a panel that stays where it is: no header, nothing to drag
-  // or close it by. What it holds is a second workspace, for the documents
-  // (scenes and text), so they tab and split among themselves in the middle
-  // of the tool panels.
-  auto *viewport = new QWidget;
-  auto *viewportLayout = new QVBoxLayout(viewport);
-  viewportLayout->setContentsMargins(0, 0, 0, 0);
-  _documents = _dockManager->createWorkspace(kDocumentsWorkspace, viewport);
-  viewportLayout->addWidget(_documents);
-  DockPanel *viewportPanel =
-      _dockManager->registerPanel(kViewportPanel, viewport, tr("Viewport"));
-  viewportPanel->setFeatures({});
-  viewportPanel->setHeaderVisible(false);
-  viewportPanel->setDefaultPlacement(
-      inWorkspace(kMainWorkspace, DockArea::Center));
-
-  // While no document is docked there the centre shows the welcome page: the
-  // project picker while no project is open, an empty background otherwise.
+  // While nothing is docked the workspace shows the welcome page: the project
+  // picker while no project is open (showWelcomePage), an empty background
+  // otherwise.
   auto *welcomeWidget = createQuickWidget();
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
-  _documents->setPlaceholderWidget(welcomeWidget);
+  _workspace->setPlaceholderWidget(welcomeWidget);
   // The document being worked in, or last worked in, says which scene the
   // outliner and the properties are about. Documents dock anywhere, so it is
   // followed by panel rather than asked of the centre. A layout change may
@@ -669,7 +670,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(th, &PhTheme::changed, this, &PhMainWindow::applyDockTheme);
 
   DockPanel *outlinerPanel =
-      createPanel(QStringLiteral("outliner"), tr("Outliner"),
+      createPanel(kOutlinerPanel, tr("Outliner"),
                   "qrc:/src/outliner/OutlinerPanel.qml",
                   {{"outlinerModel", _outlinerModel},
                    {"propertyModel", _propertyModel},
@@ -678,15 +679,17 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *qw = qobject_cast<QQuickWidget *>(outlinerPanel->widget()))
     qw->setAcceptDrops(true);
 
-  createPanel(QStringLiteral("properties"), tr("Properties"),
+  createPanel(kPropertiesPanel, tr("Properties"),
               "qrc:/src/property/PropertiesPanel.qml",
               {{"propertyModel", _propertyModel}},
               inWorkspace(kMainWorkspace, DockArea::Right, 0.2));
 
+  // The middle, between the outliner and the properties; the documents open
+  // above it (documentPlacement).
   DockPanel *assetPanel = createPanel(
       kAssetsPanel, tr("Assets"), "qrc:/src/asset/AssetPanel.qml",
       {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}},
-      besidePanel(kViewportPanel, DockArea::Bottom, 0.25));
+      inWorkspace(kMainWorkspace, DockArea::Center));
   if (auto *qw = qobject_cast<QQuickWidget *>(assetPanel->widget()))
     qw->setAcceptDrops(true);
 
@@ -761,9 +764,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     qw->setAcceptDrops(true);
 
   // The default arrangement is every panel at its default placement: the
-  // outliner and the properties a fifth of the window each on either side of
-  // the centre, and everything else as tabs in the quarter below it.
-  _workspace->addPanel(kViewportPanel);
+  // browser and the tabs beside it in the middle, docked first so that the
+  // outliner and the properties go along either side of it.
+  _workspace->addPanel(kAssetsPanel);
   _dockManager->openPanels(_panelIds);
   // Tabbing raises the last added panel; the browser is the everyday tab.
   _dockManager->raisePanel(kAssetsPanel);
@@ -802,6 +805,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject)) {
     _startupModePending = !_launchMode.has_value();
     loadProject(lastProject);
+  } else {
+    showWelcomePage();
   }
 
   refreshEditorState();
@@ -829,28 +834,30 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   if (_dockManager->hasPanel(id))
     return;
 
+  // A tab among the panels on that side, or among the documents.
   QFlexDock::DockPlacement placement;
   switch (desc.area) {
   case PhPanelDescriptor::Area::Left:
-    placement = besidePanel(kViewportPanel, DockArea::Left);
+    placement = besidePanel(kOutlinerPanel, DockArea::Center);
     break;
   case PhPanelDescriptor::Area::Bottom:
-    placement = besidePanel(kViewportPanel, DockArea::Bottom);
+    placement = besidePanel(kAssetsPanel, DockArea::Center);
     break;
   case PhPanelDescriptor::Area::Center:
-    placement = inWorkspace(kDocumentsWorkspace, DockArea::Center);
+    placement = documentPlacement({});
     break;
   case PhPanelDescriptor::Area::Right:
   default:
-    placement = besidePanel(kViewportPanel, DockArea::Right);
+    placement = besidePanel(kPropertiesPanel, DockArea::Center);
     break;
   }
   DockPanel *panel =
       createPanel(id, desc.title, desc.qmlUrl, desc.contextObjects, placement);
   applyPanelIcon(panel, panelIconName(desc.title));
   // (A layout restored before the plugin arrived may have kept the panel's
-  // place, and registering it put it there.)
-  if (!panel->isOpen())
+  // place, and registering it put it there.) Not over the welcome page: it
+  // comes out with the others when a project opens.
+  if (!panel->isOpen() && !_workspace->panels().isEmpty())
     _dockManager->openPanels({id});
 }
 
@@ -921,8 +928,8 @@ void PhMainWindow::applyDockTheme() {
   const int margin = theme()->dockWindowMargin();
   dockTheme.floatingBorderWidth = margin;
   dockTheme.floatingCornerRadius = theme()->dockWindowRadius();
-  // A drag is aimed at buttons: with the documents in a workspace inside the
-  // tools', they are what tells docking in the centre from docking beside it.
+  // A drag is aimed at buttons: they are what tells joining a group's tabs
+  // from docking beside it.
   dockTheme.overlay.guide = QFlexDock::DockGuide::Buttons;
   _dockManager->setTheme(dockTheme);
   centralWidget()->layout()->setContentsMargins(margin, margin, margin, margin);
@@ -1893,6 +1900,8 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   if (!engine.load(phantomTomlPath.toStdString())) {
     // The editor was waiting on this project to say how to come up; it has
     // nothing to say, and the failure needs a window to be read in.
+    if (_phantomTomlPath.isEmpty())
+      showWelcomePage();
     if (atLaunch)
       comeUp(PhStartupMode::Editor);
     QMessageBox::critical(
@@ -1912,9 +1921,18 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // would otherwise leak the previous project's session into this one.
   _session = PhEditorSession{};
   loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
+  std::erase_if(_session.layout.templates, [](const auto &tpl) {
+    return isNestedDocumentsLayout(QByteArray::fromStdString(tpl.state));
+  });
   applyMcpConfig();
 
   applyProjectToUi();
+  // From the default arrangement, which is what a session without a layout of
+  // its own keeps, and brings the tool panels back from the welcome page.
+  // Opened as well: the plugins' panels, registered after the default was
+  // taken.
+  _dockManager->resetLayout();
+  _dockManager->openPanels(_panelIds);
   restoreOpenScenes();
   applyLayoutState(QByteArray::fromStdString(_session.layout.current));
   // Persist only after both the scene panels and their saved layout have
@@ -2517,7 +2535,7 @@ std::string PhMainWindow::captureLayoutState() const {
 // at its default placement: an open document it was saved without, a panel
 // that is new to it. (A panel the user closed is one it knows, and closes.)
 void PhMainWindow::applyLayoutState(const QByteArray &state) {
-  if (state.isEmpty() || !_dockManager)
+  if (state.isEmpty() || !_dockManager || isNestedDocumentsLayout(state))
     return;
   // Refused, it is not a layout this build reads (a session from before the
   // docking changed, say), and the arrangement stays as it is.
@@ -2679,11 +2697,10 @@ DockPanel *PhMainWindow::createDocumentPanel(const QString &id,
     _dockManager->unregisterPanel(
         id, QFlexDock::DockManager::PlacementMemory::Forget);
   DockPanel *panel = _dockManager->registerPanel(id, content, title);
-  // Documents start out in the centre, and dock anywhere from there: which of
-  // them was worked in last is what the rest of the editor follows.
+  // Documents dock anywhere: which of them was worked in last is what the
+  // rest of the editor follows.
   _documentHistory.append(id);
-  panel->setDefaultPlacement(
-      inWorkspace(kDocumentsWorkspace, DockArea::Center));
+  panel->setDefaultPlacement(documentPlacement(id));
   // A closed document is gone, not put away: closing it is the editor's to do
   // (closeSceneByPath, closeTextDocument).
   panel->setClosesOnRequest(false);
@@ -2703,11 +2720,30 @@ DockPanel *PhMainWindow::createScenePanel(const QString &id,
 }
 
 void PhMainWindow::showDocumentPanel(DockPanel *panel) {
-  // Where a restored layout kept a place for it, or among the documents.
+  // Where a restored layout kept a place for it, or among the documents as
+  // they are now.
+  panel->setDefaultPlacement(documentPlacement(panel->id()));
   _dockManager->openPanel(panel->id());
   // Said outright: opening activates the panel only while the window has the
   // user's attention.
   setCurrentDocument(panel->id());
+}
+
+QFlexDock::DockPlacement
+PhMainWindow::documentPlacement(const QString &except) const {
+  // A tab beside the document worked in last, wherever it was docked...
+  for (const QString &id : _documentHistory) {
+    const DockPanel *panel = id == except ? nullptr : _dockManager->panel(id);
+    if (panel && panel->isOpen() && !panel->isAutoHidden())
+      return besidePanel(id, DockArea::Center);
+  }
+  // ...or, with none open, above the browser, where the default arrangement
+  // has room for it.
+  return besidePanel(kAssetsPanel, DockArea::Top, 0.75);
+}
+
+void PhMainWindow::showWelcomePage() {
+  _dockManager->closePanels(_panelIds);
 }
 
 DockPanel *
