@@ -80,7 +80,66 @@ vn 0 0 1
 f 1/1/1 2/2/1 3/3/1
 )";
 
-void expectFacesTheFrontView(const Ph3dDecodeResult &result) {
+// The same triangle saved the way 3ds Max saves: Z up, the front facing -Y,
+// in centimetres, placed by its node 2 m up. Read through the file's axes,
+// units and node transform, it lands where the others do, lifted by 2 m.
+constexpr const char *kFbxTriangleZUp = R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",2
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",1
+		P: "FrontAxisSign", "int", "Integer", "",-1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 1000, "Geometry::Tri", "Mesh" {
+		Vertices: *9 {
+			a: 0,-100,0,100,-100,0,0,-100,100
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "Direct"
+			UV: *6 {
+				a: 0,0,1,0,0,1
+			}
+		}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementUV"
+				TypedIndex: 0
+			}
+		}
+	}
+	Model: 2000, "Model::Tri", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",0,0,200
+		}
+	}
+}
+Connections:  {
+	C: "OO",2000,0
+	C: "OO",1000,2000
+}
+)";
+
+void expectFacesTheFrontView(const Ph3dDecodeResult &result,
+                             float lift = 0.0f) {
   ASSERT_EQ(result.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = result.primitives.front().mesh;
   ASSERT_EQ(mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size(),
@@ -95,8 +154,10 @@ void expectFacesTheFrontView(const Ph3dDecodeResult &result) {
 
   // Toward the Front view, which looks from -Z: the side it faced in the tool.
   for (const auto *v : {&a, &b, &c}) {
-    EXPECT_NEAR(v->position.z(), -1.0f, 1e-6f);
-    EXPECT_NEAR(v->normal.z(), -1.0f, 1e-6f);
+    EXPECT_NEAR(v->position.z(), -1.0f, 1e-5f);
+    EXPECT_NEAR(v->normal.z(), -1.0f, 1e-5f);
+    EXPECT_GE(v->position.y(), lift - 1e-5f);
+    EXPECT_LE(v->position.y(), lift + 1.0f + 1e-5f);
   }
 
   // Wound to face out: front faces are clockwise, which in a left-handed
@@ -138,4 +199,12 @@ TEST(PhModelHandedness, ObjComesInFacingTheFrontViewUnmirrored) {
   Ph3dDecodeResult result;
   ASSERT_TRUE(decode(fixture.write("tri.obj", kObjTriangle), "obj", result));
   expectFacesTheFrontView(result);
+}
+
+TEST(PhModelHandedness, FbxIsReadInItsOwnAxesUnitsAndPlacement) {
+  FileFixture fixture;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(
+      decode(fixture.write("tri.fbx", kFbxTriangleZUp), "fbx", result));
+  expectFacesTheFrontView(result, 2.0f);
 }

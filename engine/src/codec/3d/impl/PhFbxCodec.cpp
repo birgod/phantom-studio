@@ -202,6 +202,14 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // scripts are; a missing sidecar must not fail the whole load.
   opts.load_external_files = true;
   opts.ignore_missing_external_files = true;
+  // Whatever axes and units the file was saved in, into right handed, Y up and
+  // metres; ph3dMirrorDepth takes it the rest of the way. The rotation lands
+  // in the node transforms, which are baked into the vertices below. OBJ says
+  // nothing about either, so it is read as already being there.
+  opts.target_axes = ufbx_axes_right_handed_y_up;
+  opts.target_unit_meters = 1.0f;
+  opts.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
+  opts.obj_axes = ufbx_axes_right_handed_y_up;
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
 
@@ -234,6 +242,17 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     ufbx_mesh *fbxMesh = node->mesh;
     const std::string meshName = sourceMeshName(*node, *fbxMesh, filepath);
     const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
+
+    // Baked into the vertices: the result has no hierarchy, and without it
+    // every part of a model sat at the origin. A mirroring transform turns
+    // the winding over, so its triangles are read the other way round.
+    const ufbx_matrix &toWorld = node->geometry_to_world;
+    const bool mirrored = ufbx_matrix_determinant(&toWorld) < 0.0;
+    const ufbx_matrix normalToWorld = ufbx_matrix_for_normals(&toWorld);
+    const float normalSign = mirrored ? -1.0f : 1.0f; // undo its flip
+    constexpr size_t kForward[3] = {0, 1, 2};
+    constexpr size_t kReversed[3] = {0, 2, 1};
+    const size_t *corners = mirrored ? kReversed : kForward;
 
     // One primitive per material. A mesh drawn with three materials is three
     // things to draw, and taking only the first painted the whole model in it.
@@ -275,21 +294,23 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
         for (size_t tri = 0; tri < numTris; ++tri) {
           for (size_t vi = 0; vi < 3; ++vi) {
-            uint32_t index = triIndices[tri * 3 + vi];
+            uint32_t index = triIndices[tri * 3 + corners[vi]];
             Ph3dDecodeVertex v;
 
-            ufbx_vec3 pos =
-                ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index);
+            ufbx_vec3 pos = ufbx_transform_position(
+                &toWorld, ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index));
             v.position =
                 PhVector3f(static_cast<float>(pos.x), static_cast<float>(pos.y),
                            static_cast<float>(pos.z));
 
             if (!needsSmoothNormals) {
-              ufbx_vec3 normal =
-                  ufbx_get_vertex_vec3(&fbxMesh->vertex_normal, index);
+              ufbx_vec3 normal = ufbx_vec3_normalize(ufbx_transform_direction(
+                  &normalToWorld,
+                  ufbx_get_vertex_vec3(&fbxMesh->vertex_normal, index)));
               v.normal = PhVector3f(static_cast<float>(normal.x),
                                     static_cast<float>(normal.y),
-                                    static_cast<float>(normal.z));
+                                    static_cast<float>(normal.z)) *
+                         normalSign;
             } else {
               v.normal = PhVector3f(0.0f, 1.0f, 0.0f);
               posIndices.push_back(
@@ -366,8 +387,6 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   ufbx_free_scene(scene);
-  // Read as right handed and Y up, which OBJ is by convention and FBX by
-  // default. The file's own axes live in the node transforms, not read here.
   ph3dMirrorDepth(out);
   return true;
 }

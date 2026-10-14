@@ -254,7 +254,7 @@ aggregateMassProperties(const mjModel *model, const mjData *data, int owner,
                         const std::vector<bool> &generatedFlexBody) {
   CompoundMassProperties result;
   const Eigen::Matrix3d toPhantom =
-      (Eigen::Matrix3d() << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0)
+      (Eigen::Matrix3d() << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0)
           .finished();
   const Eigen::Matrix3d ownerRotation = mujocoRotation(data->xmat + 9 * owner);
   const Eigen::Vector3d ownerPosition(data->xpos[3 * owner],
@@ -517,40 +517,41 @@ bool hasAuthoredKeyframe(const std::string &path) {
   return hasAuthoredKeyframe(std::filesystem::path(path), visited);
 }
 
-// MuJoCo is Z-up, Phantom Y-up. The change of basis is applied to every value
-// as it is read, rather than rotating the tree at its root: a root rotation
-// leaves each node's own transform in MuJoCo's frame, where a body's position
-// reads Z for what the viewport shows as Y, and sends anything computed in
-// world space (a gizmo drag, another backend's reading of a collider) off along
-// the wrong axis.
+// MuJoCo is right handed and Z up, Phantom left handed and Y up: the two
+// differ by swapping Y and Z, a mirror (every right-handed file comes in
+// through one, see ph3dMirrorDepth). It is applied to every value as it is
+// read, rather than at the root of the tree: a root transform leaves each
+// node's own transform in MuJoCo's frame, and sends anything computed in world
+// space (a gizmo drag, another backend's reading of a collider) off along the
+// wrong axis.
 //
-// Local vectors take B; local rotations are conjugated by it. The per-primitive
-// axis fix falls out of the same change and is gone: MuJoCo's Z-axis capsule
-// *is* Phantom's Y-axis one under B, and a box's extents simply permute with
-// its frame.
-constexpr mjtNum kSqrt1_2 = 0.70710678118654752440;
-constexpr mjtNum kToPhantomQuat[4] = {kSqrt1_2, -kSqrt1_2, 0.0, 0.0}; // Rx(-90)
-
-// (x, y, z)_Z-up -> (x, z, -y)_Y-up
-PhVector3f toPhantom(const mjtNum *v) {
+// Points and directions swap. A rotation is conjugated by the mirror, which
+// for a quaternion turns its axis the other way. An axial vector (a hinge's
+// axis, a torque, an angular velocity) does too, so a hinge keeps its angle
+// and a motor its sense. Triangles and tetrahedra swap two corners to keep
+// facing out. MuJoCo's Z-axis capsule is Phantom's Y-axis one, and a box's
+// extents swap with its frame. PhMujocoWorld writes back through the same
+// mirror, so an imported model simulates as the file it came from.
+template <typename T> PhVector3f toPhantom(const T *v) {
   return {static_cast<float>(v[0]), static_cast<float>(v[2]),
-          static_cast<float>(-v[1])};
+          static_cast<float>(v[1])};
+}
+
+template <typename T> PhVector3f toPhantomAxial(const T *v) {
+  return -toPhantom(v);
 }
 
 // Extents and inertia diagonals are stated along the frame's axes, so they
-// follow the axes rather than being rotated: the y and z components swap.
+// follow the axes: the y and z components swap.
 PhVector3f toPhantomExtents(float x, float y, float z) { return {x, z, y}; }
 
-PhQuaternionf toPhantom(const mjtNum *quat, bool) = delete; // avoid ambiguity
-
 PhQuaternionf toPhantomRotation(const mjtNum *quat) {
-  mjtNum inverse[4], tmp[4], out[4];
-  mju_negQuat(inverse, kToPhantomQuat);
-  mju_mulQuat(tmp, kToPhantomQuat, quat);
-  mju_mulQuat(out, tmp, inverse);
-  return {static_cast<float>(out[0]), static_cast<float>(out[1]),
-          static_cast<float>(out[2]), static_cast<float>(out[3])};
+  return {static_cast<float>(quat[0]), static_cast<float>(-quat[1]),
+          static_cast<float>(-quat[3]), static_cast<float>(-quat[2])};
 }
+
+// The corner of a triangle or tetrahedron read in the k'th place.
+constexpr int kRewound[4] = {0, 2, 1, 3};
 
 bool looksLikeMjcf(const std::string &path) {
   std::ifstream file(path, std::ios::binary);
@@ -918,7 +919,7 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
     // Vertices are points in the geom's frame, so they take the basis change
     // like any other local value.
     const float *p = m->mesh_vert + 3 * (vadr + i);
-    verts[static_cast<size_t>(i)].position = {p[0], p[2], -p[1]};
+    verts[static_cast<size_t>(i)].position = toPhantom(p);
     verts[static_cast<size_t>(i)].normal = {0.0f, 0.0f, 0.0f};
     verts[static_cast<size_t>(i)].color = {1.0f, 1.0f, 1.0f, 1.0f};
     verts[static_cast<size_t>(i)].texCoord = {0.0f, 0.0f};
@@ -927,8 +928,9 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
     const int *face = m->mesh_face + 3 * (fadr + f);
     const PhVector3f &a = verts[static_cast<uint32_t>(face[0])].position;
     const PhVector3f n =
-        (verts[static_cast<uint32_t>(face[1])].position - a)
-            .cross(verts[static_cast<uint32_t>(face[2])].position - a);
+        (verts[static_cast<uint32_t>(face[kRewound[1]])].position - a)
+            .cross(verts[static_cast<uint32_t>(face[kRewound[2]])].position -
+                   a);
     for (int k = 0; k < 3; ++k)
       verts[static_cast<uint32_t>(face[k])].normal =
           verts[static_cast<uint32_t>(face[k])].normal + n;
@@ -967,12 +969,13 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
       }
       for (int k = 0; k < 3; ++k) {
         const size_t out = static_cast<size_t>(3 * f + k);
-        PhMesh3d::Vertex v = verts[static_cast<uint32_t>(face[k])];
+        const int corner = kRewound[k];
+        PhMesh3d::Vertex v = verts[static_cast<uint32_t>(face[corner])];
         if (cubeMapped) {
-          const float *p = m->mesh_vert + 3 * (vadr + face[k]);
+          const float *p = m->mesh_vert + 3 * (vadr + face[corner]);
           v.texCoord = atlasUv(cubeAtlasUv(p, cubeFaceIndex), cubeFaceSize);
         } else {
-          const float *t = m->mesh_texcoord + 2 * (tcadr + ftc[k]);
+          const float *t = m->mesh_texcoord + 2 * (tcadr + ftc[corner]);
           // MuJoCo already flips V into top-left origin at mesh load (and
           // stores texture rows top-to-bottom), which is the convention the
           // renderer samples with -- so the texcoords are used as-is.
@@ -991,7 +994,7 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
       const int *face = m->mesh_face + 3 * (fadr + f);
       for (int k = 0; k < 3; ++k)
         indices[static_cast<size_t>(3 * f + k)] =
-            static_cast<uint32_t>(face[k]);
+            static_cast<uint32_t>(face[kRewound[k]]);
     }
     mesh->setVertexData(
         PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()),
@@ -1048,7 +1051,7 @@ makeTactileSensor(const mjModel *model, int sensorIndex) {
   positions.reserve(static_cast<size_t>(vertexCount));
   for (int vertex = 0; vertex < vertexCount; ++vertex) {
     const float *value = model->mesh_vert + 3 * (vertexAddress + vertex);
-    positions.emplace_back(value[0], value[2], -value[1]);
+    positions.push_back(toPhantom(value));
   }
   sensor->setTaxelPositions(std::move(positions));
 
@@ -1068,10 +1071,10 @@ makeTactileSensor(const mjModel *model, int sensorIndex) {
     const float *source = model->mesh_normal + 3 * normalAddress;
     for (int vertex = 0; vertex < vertexCount; ++vertex) {
       const float *normal = source + stride * vertex;
-      normals.emplace_back(normal[0], normal[2], -normal[1]);
+      normals.push_back(toPhantom(normal));
       if (hasFrame) {
-        tangent1.emplace_back(normal[3], normal[5], -normal[4]);
-        tangent2.emplace_back(normal[6], normal[8], -normal[7]);
+        tangent1.push_back(toPhantom(normal + 3));
+        tangent2.push_back(toPhantom(normal + 6));
       }
     }
   }
@@ -1086,7 +1089,7 @@ makeTactileSensor(const mjModel *model, int sensorIndex) {
   for (int face = 0; face < faceCount; ++face)
     for (int corner = 0; corner < 3; ++corner)
       triangles.push_back(static_cast<uint32_t>(
-          model->mesh_face[3 * (faceAddress + face) + corner]));
+          model->mesh_face[3 * (faceAddress + face) + kRewound[corner]]));
   sensor->setTriangles(std::move(triangles));
   return sensor;
 }
@@ -1105,7 +1108,7 @@ std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
   float hi[3] = {-1e30f, -1e30f, -1e30f};
   for (int i = 0; i < vnum; ++i) {
     const float *p = m->mesh_vert + 3 * (vadr + i);
-    const float phantom[3] = {p[0], p[2], -p[1]};
+    const PhVector3f phantom = toPhantom(p);
     for (int k = 0; k < 3; ++k) {
       lo[k] = std::min(lo[k], phantom[k]);
       hi[k] = std::max(hi[k], phantom[k]);
@@ -1265,16 +1268,17 @@ buildFlexMeshes(const mjModel *model, mjData *data) {
     for (int face = 0; face < faceCount; ++face) {
       for (int corner = 0; corner < 3; ++corner) {
         const size_t destination = static_cast<size_t>(face) * 3 + corner;
-        const size_t source =
-            static_cast<size_t>(faceAddress + face) * 9 + corner * 3;
+        const size_t source = static_cast<size_t>(faceAddress + face) * 9 +
+                              kRewound[corner] * 3;
         const float *position = scene.flexface + source;
         const float *normal = scene.flexnormal + source;
         auto &vertex = vertices[destination];
-        vertex.position = {position[0], position[2], -position[1]};
-        vertex.normal = {normal[0], normal[2], -normal[1]};
+        vertex.position = toPhantom(position);
+        vertex.normal = toPhantom(normal);
         if (scene.flextexcoord && model->flex_texcoordadr[f] >= 0) {
           const size_t textureSource =
-              static_cast<size_t>(faceAddress + face) * 6 + corner * 2;
+              static_cast<size_t>(faceAddress + face) * 6 +
+              kRewound[corner] * 2;
           vertex.texCoord = {scene.flextexcoord[textureSource],
                              scene.flextexcoord[textureSource + 1]};
         }
@@ -1840,7 +1844,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   // The model's <option> becomes the world the subtree simulates in, so a
   // dropped MJCF brings its own gravity and medium instead of inheriting
   // whatever the scene happened to be set to. Gravity is stated in MuJoCo's
-  // Z-up frame; the world is read in Phantom's Y-up one.
+  // frame, like everything else read here.
   auto world = std::make_shared<PhPhysicsWorldComponent3d>();
   // Pin the backend: the model is authored against MuJoCo's semantics
   // (gravcomp, ellipsoid fluid drag, spatial tendons), which another engine
@@ -2133,7 +2137,10 @@ PhNode3d *importMujocoScene(const std::string &path,
     const mjtNum *anchor = model->jnt_pos + 3 * j;
     const mjtNum *axis = model->jnt_axis + 3 * j;
     joint->setAnchor(toPhantom(anchor));
-    joint->setAxis(toPhantom(axis));
+    // A hinge's axis is axial (it says which way round is positive); a
+    // slide's is a direction.
+    joint->setAxis(type == PhPhysicsJointType::Slider ? toPhantom(axis)
+                                                      : toPhantomAxial(axis));
     if (model->jnt_limited[j]) {
       joint->setLowerLimit(static_cast<float>(model->jnt_range[2 * j]));
       joint->setUpperLimit(static_cast<float>(model->jnt_range[2 * j + 1]));
@@ -2495,7 +2502,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       actuator->setTargetBody(PhRef<PhRigidBodyComponent3d>(body));
       const mjtNum *gear = model->actuator_gear + 6 * a;
       actuator->setForceGear(toPhantom(gear));
-      actuator->setTorqueGear(toPhantom(gear + 3));
+      actuator->setTorqueGear(toPhantomAxial(gear + 3));
       siteNodes[static_cast<size_t>(site)]->addComponent(std::move(actuator));
       continue;
     }
@@ -2583,7 +2590,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setSettings(pluginSettings.get(model, model->geom_plugin[g]));
       const mjtNum *surfaceVelocity = model->geom_surfacevel + 6 * g;
       collider->setSurfaceLinearVelocity(toPhantom(surfaceVelocity));
-      collider->setSurfaceAngularVelocity(toPhantom(surfaceVelocity + 3));
+      collider->setSurfaceAngularVelocity(toPhantomAxial(surfaceVelocity + 3));
       collider->setLayer(static_cast<uint32_t>(model->geom_contype[g]));
       collider->setMask(static_cast<uint32_t>(model->geom_conaffinity[g]));
       // Carry the geom's sliding friction so contacts damp like the source
@@ -2734,9 +2741,14 @@ PhNode3d *importMujocoScene(const std::string &path,
     const int elementAddress = model->flex_elemdataadr[f];
     std::vector<uint32_t> elements;
     elements.reserve(static_cast<size_t>(elementCount));
+    // A triangle or tetrahedron turns over in the mirror; an edge does not.
+    const auto corner = [elementSize](int i) {
+      return elementSize >= 3 ? i - i % elementSize + kRewound[i % elementSize]
+                              : i;
+    };
     for (int i = 0; i < elementCount; ++i)
       elements.push_back(
-          static_cast<uint32_t>(model->flex_elem[elementAddress + i]));
+          static_cast<uint32_t>(model->flex_elem[elementAddress + corner(i)]));
     deformable->setElements(std::move(elements));
 
     std::vector<uint32_t> fixedVertices;
@@ -2934,7 +2946,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       bool validTextureCoordinates = true;
       for (int i = 0; i < elementCount; ++i) {
         const int sourceCoordinate =
-            model->flex_elemtexcoord[elementAddress + i];
+            model->flex_elemtexcoord[elementAddress + corner(i)];
         if (sourceCoordinate < 0) {
           validTextureCoordinates = false;
           break;

@@ -217,10 +217,10 @@ size_t pluginInstances(const PhPhysicsSceneSnapshot &snapshot) {
   return instances.size();
 }
 
-// MuJoCo is Z-up, Phantom Y-up.
+// MuJoCo is right handed and Z up, Phantom left handed and Y up: Y and Z swap.
 PhVector3f toPhantom(const mjtNum *v) {
   return {static_cast<float>(v[0]), static_cast<float>(v[2]),
-          static_cast<float>(-v[1])};
+          static_cast<float>(v[1])};
 }
 
 std::string caseName(const std::string &model) {

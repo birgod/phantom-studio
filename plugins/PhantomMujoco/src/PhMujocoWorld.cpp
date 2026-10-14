@@ -596,22 +596,40 @@ std::string quat(const PhQuaternionf &q) {
   return out.str();
 }
 
-constexpr float kSqrt1_2 = 0.70710678118654752440f;
-const PhQuaternionf kToMujocoRotation(kSqrt1_2, kSqrt1_2, 0.0f, 0.0f);
+// Phantom is left handed and Y up; MuJoCo is right handed and Z up (its flex
+// vertex equality is defined in the model's XY plane, so the generated model
+// stays in MuJoCo's own frame). The two differ by swapping Y and Z -- a
+// mirror, the same one PhMujocoImporter reads with, so a model imported and
+// simulated is the file it came from.
+//
+// Points and directions swap. A rotation is conjugated by the mirror, which
+// for a quaternion turns its axis the other way. An axial vector (angular
+// velocity, torque, a hinge's axis) does too, so a hinge keeps its angle and
+// a motor its sense. Triangles and tetrahedra swap two corners to keep
+// facing out.
+PhVector3f toMujoco(const PhVector3f &v) { return {v.x(), v.z(), v.y()}; }
 
-// Phantom is Y-up while MuJoCo's flex vertex equality is defined in the
-// model's global XY plane. Keep the generated model in MuJoCo's native Z-up
-// frame and convert at the backend boundary.
-PhVector3f toMujoco(const PhVector3f &v) { return {v.x(), -v.z(), v.y()}; }
+PhVector3f toPhantom(const PhVector3f &v) { return {v.x(), v.z(), v.y()}; }
 
-PhVector3f toPhantom(const PhVector3f &v) { return {v.x(), v.z(), -v.y()}; }
+PhVector3f toMujocoAxial(const PhVector3f &v) { return -toMujoco(v); }
+
+PhVector3f toPhantomAxial(const PhVector3f &v) { return -toPhantom(v); }
 
 PhQuaternionf toMujoco(const PhQuaternionf &q) {
-  return kToMujocoRotation * q * kToMujocoRotation.conjugate();
+  return {q.w(), -q.x(), -q.z(), -q.y()};
 }
 
-PhQuaternionf toPhantom(const PhQuaternionf &q) {
-  return kToMujocoRotation.conjugate() * q * kToMujocoRotation;
+PhQuaternionf toPhantom(const PhQuaternionf &q) { return toMujoco(q); }
+
+// Corner order of a simplex across the mirror: a triangle or tetrahedron
+// turns over, so its second and third corners trade places.
+template <typename Index>
+std::vector<Index> rewound(const std::vector<Index> &indices, size_t size) {
+  std::vector<Index> out = indices;
+  if (size >= 3)
+    for (size_t i = 0; i + size <= out.size(); i += size)
+      std::swap(out[i + 1], out[i + 2]);
+  return out;
 }
 
 PhVector3f toMujocoExtents(const PhVector3f &v) {
@@ -825,7 +843,7 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
   const PhVector3f position = toMujoco(transform.position());
   const PhQuaternionf rotation = toMujoco(transform.rotation());
   const PhVector3f nativeLinearVelocity = toMujoco(linearVelocity);
-  const PhVector3f nativeAngularVelocity = toMujoco(angularVelocity);
+  const PhVector3f nativeAngularVelocity = toMujocoAxial(angularVelocity);
   data->qpos[qposAdr + 0] = position.x();
   data->qpos[qposAdr + 1] = position.y();
   data->qpos[qposAdr + 2] = position.z();
@@ -1060,7 +1078,7 @@ struct PhMujocoWorld::Impl {
           collider.surfaceAngularVelocity.squaredNorm() > 0.0f) {
         xml << " surfacevel=\""
             << vec3(toMujoco(collider.surfaceLinearVelocity)) << ' '
-            << vec3(toMujoco(collider.surfaceAngularVelocity)) << "\"";
+            << vec3(toMujocoAxial(collider.surfaceAngularVelocity)) << "\"";
       }
       // The colliders are what the medium acts on unless the body names an
       // ellipsoid of its own.
@@ -1349,10 +1367,13 @@ struct PhMujocoWorld::Impl {
       // MuJoCo would take the distance to the hull instead.
       if (shape.type == PhCollisionShapeType::TriangleMesh &&
           shape.mesh->getIndexCount() >= 3) {
-        const auto *indices = reinterpret_cast<const uint32_t *>(
+        const auto *data = reinterpret_cast<const uint32_t *>(
             shape.mesh->getIndexData().data());
+        const auto indices = rewound(
+            std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()),
+            3);
         assets << " face=\"";
-        for (uint32_t i = 0; i < shape.mesh->getIndexCount(); ++i)
+        for (size_t i = 0; i < indices.size(); ++i)
           assets << (i ? " " : "") << indices[i];
         assets << '"';
       }
@@ -1384,8 +1405,9 @@ struct PhMujocoWorld::Impl {
       }
       if (!sensor.triangles.empty()) {
         assets << "\" face=\"";
-        for (size_t i = 0; i < sensor.triangles.size(); ++i)
-          assets << (i ? " " : "") << sensor.triangles[i];
+        const auto triangles = rewound(sensor.triangles, 3);
+        for (size_t i = 0; i < triangles.size(); ++i)
+          assets << (i ? " " : "") << triangles[i];
       }
       assets << "\"/>\n";
       tactileMeshNamesBySensorId[sensor.sensorId] = meshName;
@@ -1528,8 +1550,10 @@ struct PhMujocoWorld::Impl {
         xml << points[i].x() << ' ' << points[i].y() << ' ' << points[i].z();
       }
       xml << "\" element=\"";
-      for (size_t i = 0; i < deformable.elements.size(); ++i)
-        xml << (i ? " " : "") << deformable.elements[i];
+      const auto elements =
+          rewound(deformable.elements, deformable.dimension + 1);
+      for (size_t i = 0; i < elements.size(); ++i)
+        xml << (i ? " " : "") << elements[i];
       xml << "\">\n";
       emitFlexContact(deformable, indent);
       xml << indent << "  <edge equality=\""
@@ -1658,7 +1682,11 @@ struct PhMujocoWorld::Impl {
                   << "\" type=\"" << jointTypeName(j->type) << "\" pos=\""
                   << vec3(toMujoco(j->anchor)) << "\"";
               if (j->type != PhPhysicsJointType::Ball)
-                xml << " axis=\"" << vec3(toMujoco(j->axis)) << "\"";
+                xml << " axis=\""
+                    << vec3(j->type == PhPhysicsJointType::Slider
+                                ? toMujoco(j->axis)
+                                : toMujocoAxial(j->axis))
+                    << "\"";
               if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
                 xml << " range=\"" << std::setprecision(9) << j->lowerLimit
                     << ' ' << j->upperLimit << "\" limited=\"true\"";
@@ -1810,8 +1838,10 @@ struct PhMujocoWorld::Impl {
             << std::max(0.0f, deformable->radius) << "\" body=\""
             << xmlEscape(bodies.str().substr(1)) << "\" vertex=\""
             << offsets.str().substr(1) << "\" element=\"";
-        for (size_t i = 0; i < deformable->elements.size(); ++i)
-          xml << (i ? " " : "") << deformable->elements[i];
+        const auto elements =
+            rewound(deformable->elements, deformable->dimension + 1);
+        for (size_t i = 0; i < elements.size(); ++i)
+          xml << (i ? " " : "") << elements[i];
         xml << "\">\n";
         emitFlexContact(*deformable, "    ");
         xml << "      <edge stiffness=\"" << deformable->edgeStiffness
@@ -2042,7 +2072,7 @@ struct PhMujocoWorld::Impl {
         xml << "    <" << actuatorTypeName(act.type) << " name=\""
             << xmlEscape(actName) << "\" site=\"" << xmlEscape(site->second)
             << "\" gear=\"" << vec3(toMujoco(act.forceGear)) << ' '
-            << vec3(toMujoco(act.torqueGear)) << "\"";
+            << vec3(toMujocoAxial(act.torqueGear)) << "\"";
         if (act.ctrlMin != act.ctrlMax)
           xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
               << "\" ctrllimited=\"true\"";
@@ -2616,7 +2646,7 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     const PhVector3f centerOffset =
         toMujocoVector3(&_impl->data->xipos[3 * record.bodyIndex]) -
         nativePosition;
-    body.angularVelocity = toPhantom(nativeAngularVelocity);
+    body.angularVelocity = toPhantomAxial(nativeAngularVelocity);
     body.linearVelocity = toPhantom(nativeOriginVelocity +
                                     nativeAngularVelocity.cross(centerOffset));
     body.hasVelocity = true;
