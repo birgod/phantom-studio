@@ -37,6 +37,14 @@ TEST(PhAssetTypeDescTest, KindIsInheritedFromTheNearestDeclaringBase) {
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").kind, "scene");
 }
 
+TEST(PhAssetTypeDescTest, EveryKindOfSceneIsInTheSceneGroup) {
+  // The "New Asset" menu groups by this; a scene kind without it fell into
+  // "Other" rather than sitting with the rest.
+  EXPECT_EQ(PhAssetTypes::describe("Scene3d").group, "Scene");
+  EXPECT_EQ(PhAssetTypes::describe("Scene2d").group, "Scene");
+  EXPECT_EQ(PhAssetTypes::describe("GraphScene").group, "Scene");
+}
+
 TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   // PhImageTextureResource overrides the surface its base declares.
   EXPECT_EQ(PhAssetTypes::describe("TextureResource").preview, "texture");

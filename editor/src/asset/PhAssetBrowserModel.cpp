@@ -1663,11 +1663,11 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
   // Preferred category order first; unknown categories alphabetically, then the
   // "Other" catch-all last.
   static const QStringList kOrder = {
-      QStringLiteral("Geometry"),  QStringLiteral("Material"),
-      QStringLiteral("Texture"),   QStringLiteral("Text"),
-      QStringLiteral("Animation"), QStringLiteral("Physics"),
-      QStringLiteral("Media"),     QStringLiteral("AI"),
-      QStringLiteral("Script")};
+      QStringLiteral("Scene"),     QStringLiteral("Geometry"),
+      QStringLiteral("Material"),  QStringLiteral("Texture"),
+      QStringLiteral("Text"),      QStringLiteral("Animation"),
+      QStringLiteral("Physics"),   QStringLiteral("Media"),
+      QStringLiteral("AI"),        QStringLiteral("Script")};
   QStringList categories = kOrder;
   QStringList extras;
   for (const QString &c : byCategory.keys())

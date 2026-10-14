@@ -213,6 +213,9 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .type_meta(PhMeta::AssetKind, "scene")
       .type_meta(PhMeta::AssetColor, "#dcdcaa")
+      // Every kind of scene -- a plugin's included -- under one "New Asset"
+      // group, inherited down the type chain like the kind and colour above.
+      .type_meta(PhMeta::Category, "Scene")
       .begin_enum<PhScene::SceneType>("SceneType")
       .value("Scene3D", PhScene::SceneType::Scene3D)
       .value("Scene2D", PhScene::SceneType::Scene2D)
